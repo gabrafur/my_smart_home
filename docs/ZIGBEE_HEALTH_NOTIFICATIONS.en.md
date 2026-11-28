@@ -313,6 +313,15 @@ communication. Uncertain installation responses are reconciled without resending
 Restoration support is checked before flashing. Failure alerts resolve after
 confirmed recovery; physical damage and storage loss remain outside this guarantee.
 
+The SLZB-MRW10U itself stays on the Release firmware channel (Release + Dev made
+Home Assistant offer test builds), with web login, a socket IP allow-list limited
+to the Raspberry Pi and a password on its fallback Wi-Fi access point. The
+firmware worker reuses the login stored by the HA SMLIGHT integration, and a
+verified install asks HA to re-read the firmware version at once. Coverage
+diagnosis and proposed improvements (leaving channel 26, an extra router, LQI in
+HA, a Zigbee2MQTT frontend login) are in the
+[Portuguese coordinator guide](SLZB_COORDINATOR.md).
+
 The external LELLKI JZ-ZB-001 converter is scoped to application 5/firmware 2.0.1.
 It exposes the actual startup value as read-only because this firmware rejects
 writes; it does not pretend a rejected setting was applied.

@@ -145,8 +145,9 @@ O SLZB fica configurado no canal de firmware **Release** (OTA → `fw_ch=1`), n�
 "Release + Dev". A integração do HA consulta o canal escolhido no aparelho; com
 "Release + Dev" ela oferecia builds de teste como atualização disponível.
 A atualização automática de rádio do próprio aparelho fica desligada: quem
-atualiza é a manutenção protegida acima. O aparelho também usa o fuso
-`<-03>3` (Brasília) e não envia estatísticas ao fabricante.
+atualiza é a manutenção protegida acima. O painel do aparelho exige login; o
+worker usa a credencial guardada pela integração SMLIGHT do HA. Configuração
+completa, credenciais e diagnóstico de cobertura: [SLZB_COORDINATOR.md](SLZB_COORDINATOR.md).
 
 O diário privado grava a intenção antes da chamada de firmware. Resposta perdida
 não repete a instalação: o próximo ciclo apenas observa a versão. O firmware

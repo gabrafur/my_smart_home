@@ -60,6 +60,7 @@ summary in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md):
 - [Resume after a power loss](NODERED_STARTUP_RECOVERY.md) — canonical authorization to resume external tasks
 - [Canonical Codex alerts](CODEX_ALERTAS_NODERED.md) — level and delivery of Codex usage alerts
 - [Zigbee coordinator recovery](ZIGBEE_COORDINATOR_RECOVERY.md) — validated backup, bounded reconnection, last-good copy
+- [SLZB coordinator](SLZB_COORDINATOR.md) — applied settings, credentials, coverage diagnosis and proposed improvements
 - [Canvas style guide](node-red/CANVAS_STYLE_GUIDE.md) and [visual migration inventory](NODERED_VISUAL_MIGRATION_INVENTORY.md)
 - [Manual iCloud re-authentication](ICLOUD_MANUAL_AUTH.en.md) (English) · [Português](ICLOUD_MANUAL_AUTH.md)
 
