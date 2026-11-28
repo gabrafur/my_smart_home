@@ -19,7 +19,7 @@ const set = (obj, key, value) => {
   dest[last] = value;
 };
 function fixture() {
-  const store = new Map(), dedupe = new Map(), effects = [], dry = [], alerts = [], protectedRoutes = [];
+  const store = new Map(), dedupe = new Map(), effects = [], dry = [], alerts = [], protectedRoutes = [], refreshes = [];
   const flow = { get: key => store.get(key), set: (key, value) => store.set(key, structuredClone(value)) };
   const node = { status() {}, warn() {}, error(message) { throw Error(message); } };
   async function run(start, input) {
@@ -31,6 +31,7 @@ function fixture() {
         if (value) for (const target of n.wires?.[i] ?? []) queue.push([target, structuredClone(value)]);
       };
       if (id === 'daily_update_firmware_install') { effects.push(msg); continue; }
+      if (id === 'daily_update_coordinator_ha_refresh') { refreshes.push(msg); continue; }
       if (id === 'daily_update_dry_run_terminal') { dry.push(msg); continue; }
       if (id === 'operations_daily_firmware_automatic') {
         const event = JSON.parse(n.rules[0].to); assert.equal(event.active, false);
@@ -77,7 +78,7 @@ function fixture() {
       else assert.fail(`unexpected real boundary: ${id} (${n.type})`);
     }
   }
-  return { run, effects, dry, alerts, protectedRoutes };
+  return { run, effects, dry, alerts, protectedRoutes, refreshes };
 }
 const fact = (attrs = {}, entity_id = 'update.synthetic_controller') => ({
   entity_id, state: 'on', attributes: { device_class: 'firmware', friendly_name: 'Synthetic controller', installed_version: '1', latest_version: '2', in_progress: false, ...attrs },
@@ -135,6 +136,20 @@ assert.equal(coordinator.effects.length,0,'full replay never installs firmware')
  assert.equal(slow.dry.length,0,'confirmed update after pending sends nothing');
  const stuck=fixture();await stuck.run('daily_update_coordinator_result',{payload:pending,_ha_updates_test:true,monitor_now:t+15*60000});
  assert.equal(stuck.dry.at(-1)?.payload.observer_kind,'domain_alert','pending for 15 min alerts');}
+// The vendor flash bypasses HA, so a verified install asks HA to re-read it
+// once per job; pending or failed results never do, and TESTE stays dry.
+{const ev=(id,status,entity_id='update.slzb_core_firmware')=>({id,entity_id,status,reason:'x',at:1});
+ const f=fixture(),receipt=events=>({payload:JSON.stringify({schema_version:1,events})});
+ await f.run('daily_update_coordinator_refresh',receipt([ev('a','pending')]));
+ assert.equal(f.refreshes.length,0,'pending never refreshes HA');
+ await f.run('daily_update_coordinator_refresh',receipt([ev('a','pending'),ev('a','updated'),ev('b','failed')]));
+ assert.deepEqual(f.refreshes.map(m=>m.payload),[{entity_id:'update.slzb_core_firmware'}],'verified install refreshes HA once');
+ await f.run('daily_update_coordinator_refresh',receipt([ev('a','pending'),ev('a','updated'),ev('b','failed')]));
+ assert.equal(f.refreshes.length,1,'the same receipt is not replayed every minute');
+ await f.run('daily_update_coordinator_refresh',receipt([ev('c','updated','update.bad entity')]));
+ assert.equal(f.refreshes.length,1,'malformed entity ids are ignored');
+ await f.run('daily_update_coordinator_test_refresh',{});
+ assert.equal(f.refreshes.length,1,'TESTE never calls HA');assert.equal(f.dry.at(-1).payload.entity_id,'update.synthetic_slzb_coordinator');}
 console.log('Firmware automatic latest: real generated decisions, freshness, in-progress, dedupe, protected integrations and full dry-run passed.');
 
 const independent=fixture(),now=Date.now(),stable={entity_id:'update.synthetic_slzb_coordinator',installed_version:'20240101',latest_version:'20260101',is_stable:true,observed_at:now};

@@ -134,6 +134,20 @@ uma nova biblioteca da aplicação.
 Os contadores Zigbee são preservados/avançados; não se deve copiar um backup
 antigo diretamente para uma rede ativa.
 
+Como o firmware é gravado direto pelo SDK, o Home Assistant não fica sabendo e
+só relê as versões do SMLIGHT na consulta própria de 24 horas. Quando o recibo
+traz `updated`, o nó "Instalação confirmada → HA relê o firmware" chama
+`homeassistant.update_entity` na entidade, uma única vez por pedido (estado
+persistente `coordinator_firmware_ha_refreshed`). Recibos `pending` ou `failed`
+não disparam nada, e o TESTE vai só para o dry-run.
+
+O SLZB fica configurado no canal de firmware **Release** (OTA → `fw_ch=1`), não em
+"Release + Dev". A integração do HA consulta o canal escolhido no aparelho; com
+"Release + Dev" ela oferecia builds de teste como atualização disponível.
+A atualização automática de rádio do próprio aparelho fica desligada: quem
+atualiza é a manutenção protegida acima. O aparelho também usa o fuso
+`<-03>3` (Brasília) e não envia estatísticas ao fabricante.
+
 O diário privado grava a intenção antes da chamada de firmware. Resposta perdida
 não repete a instalação: o próximo ciclo apenas observa a versão. O firmware
 do núcleo pode demorar mais que os 3 minutos de observação de um ciclo; o
