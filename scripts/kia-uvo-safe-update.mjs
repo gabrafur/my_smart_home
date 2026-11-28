@@ -11,6 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyTreeSync } from "./copy-tree.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
@@ -189,7 +190,7 @@ async function downloadArchive(version, destination) {
 }
 
 function copyComponent(source, destination) {
-  fs.cpSync(source, destination, {
+  copyTreeSync(source, destination, {
     recursive: true,
     filter: (candidate) =>
       !candidate.includes(`${path.sep}__pycache__`) &&

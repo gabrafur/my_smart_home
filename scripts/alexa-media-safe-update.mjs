@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPublicMemory } from "./public-memory-check.mjs";
 import { scanEntries } from "./privacy-check.mjs";
+import { copyTreeSync } from "./copy-tree.mjs";
 import { STOP_ARGS, announcePlannedRestart } from "./home-assistant-planned-stop.mjs";
 import { readRepositoryRecord, snapshotRepository, restoreRepository } from "./integration-repository.mjs";
 
@@ -205,7 +206,7 @@ async function downloadRepository(metadata, ref, workspace) {
 }
 
 function copyComponent(source, destination) {
-  fs.cpSync(source, destination, {
+  copyTreeSync(source, destination, {
     recursive: true,
     filter: (candidate) =>
       !candidate.includes(`${path.sep}__pycache__`) && !candidate.endsWith(".pyc"),
