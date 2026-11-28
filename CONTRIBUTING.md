@@ -30,9 +30,10 @@ are welcome when they preserve that boundary.
 
 ## Ambiente e validação / Environment and validation
 
-Requisitos: Git, Node.js 20, GNU Make, Docker Engine com Compose e Python 3.
-Requirements: Git, Node.js 20, GNU Make, Docker Engine with Compose, and
-Python 3.
+Requisitos: Git, Node.js 22 ou mais recente (o Node.js 20 saiu de suporte em
+abril de 2026), GNU Make, Docker Engine com Compose e Python 3.
+Requirements: Git, Node.js 22 or newer (Node.js 20 reached end of life in
+April 2026), GNU Make, Docker Engine with Compose, and Python 3.
 
 ```bash
 git clone https://github.com/SEU_USUARIO/my_smart_home.git
