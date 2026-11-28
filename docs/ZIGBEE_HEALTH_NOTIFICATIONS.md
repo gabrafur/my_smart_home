@@ -164,13 +164,22 @@ Os critérios são complementados pela [política de retomada](NODERED_STARTUP_R
 - depois da carência inicial de 180 s, `offline`, broker desconectado ou
   estado ainda desconhecido por 30 segundos confirma a queda;
 - `online` contínuo por 60 segundos confirma a recuperação;
+- manutenção planejada do host (`maintenance_active` em
+  `zigbee-recovery/facts.json`, lido a cada 15 s e válido por 120 s) segura a
+  queda: firmware do coordenador, atualização de contêineres e backup externo
+  param o Zigbee2MQTT de propósito. Se a ponte voltar durante a janela, não há
+  alerta nem recuperação; se continuar offline depois da manutenção, ou por
+  mais de 30 minutos dentro dela, a queda é confirmada normalmente. Em
+  28/11/2026 a gravação do firmware do coordenador gerou um alerta falso às
+  03:02 por falta dessa regra;
 - `online` retained no startup estabelece apenas o estado inicial e não gera
   falsa recuperação;
 - um incidente aberto não duplica a queda dentro da janela e, se continuar
   aberto, atualiza o mesmo alerta e repete push/voz a cada 24 horas.
 
-Os três valores aparecem no grupo `CONFIG` do canvas: queda 30 s (limite
-1–300 s), retorno 60 s (1–600 s) e lembrete 24 h (1–168 h). Um candidato
+Os valores aparecem no grupo `CONFIG` do canvas: queda 30 s (limite
+1–300 s), retorno 60 s (1–600 s), lembrete 24 h (1–168 h) e limite da
+manutenção 1.800 s (`maintenance_hold_max_s`, 60–7.200 s). Um candidato
 inválido é rejeitado sem substituir a última política persistente válida. Os
 `switch` nomeados mostram estado bruto, incidente aberto, limites exatos,
 lembrete vencido e tipo de evento; a agenda nativa de 10 s também fica visível.

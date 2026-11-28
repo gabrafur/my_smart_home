@@ -135,8 +135,13 @@ Os contadores Zigbee são preservados/avançados; não se deve copiar um backup
 antigo diretamente para uma rede ativa.
 
 O diário privado grava a intenção antes da chamada de firmware. Resposta perdida
-não repete a instalação: o próximo ciclo apenas observa a versão. Resultado
-incerto mantém a proteção e gera alerta no monitor global. Depois da recuperação
+não repete a instalação: o próximo ciclo apenas observa a versão. O firmware
+do núcleo pode demorar mais que os 3 minutos de observação de um ciclo; o
+resultado `pending` (`install_outcome_unknown`) é então normal e o ciclo
+seguinte, um minuto depois, costuma confirmar a versão e a rede. Por isso o
+canvas só alerta um `pending` que continue sem resultado posterior por 15
+minutos (em 28/11/2026 o aviso saiu às 03:05 e a conclusão às 03:07). Resultado
+incerto persistente mantém a proteção e gera alerta no monitor global. Depois da recuperação
 confirmada, o alerta é encerrado. Falhas de integridade e limites de restauração
 exigem intervenção; nenhuma condição desconhecida autoriza nova gravação.
 

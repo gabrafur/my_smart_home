@@ -85,7 +85,11 @@ last valid ping, last outage, last recovery, and outage duration as attributes.
 
 Bridge health comes directly from `zigbee2mqtt/bridge/state` plus MQTT broker
 connection status. After a 180-second runtime startup grace: 30 seconds offline
-confirms failure and 60 seconds continuously online confirms recovery. A
+confirms failure and 60 seconds continuously online confirms recovery.
+Planned host maintenance (`maintenance_active` in `zigbee-recovery/facts.json`,
+read every 15 s, trusted for 120 s) holds a new outage for up to 30 minutes
+(`maintenance_hold_max_s`): a bridge that returns inside the window produces no
+alert and no recovery notice. A
 retained online value at startup establishes a baseline without a recovery
 alert. States are exposed through `binary_sensor.zigbee_network` and
 `sensor.zigbee_network_state`.

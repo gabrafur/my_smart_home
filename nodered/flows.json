@@ -7021,7 +7021,10 @@
             "zigbee_discovery_out",
             "zigbee_settle_tick_out",
             "zigbee_live_out",
-            "zigbee_test_route_log_in"
+            "zigbee_test_route_log_in",
+            "zigbee_maintenance_tick",
+            "zigbee_maintenance_read",
+            "zigbee_maintenance_store"
         ],
         "style": {
             "label": true,
@@ -61278,8 +61281,8 @@
     {
         "g": "grp_zigbee_triggers",
         "id": "zigbee_policy_note",
-        "info": "Limites: startup 30–900 s; estabilidade de rota 60–3.600 s; queda 1–300 s, retorno 1–600 s, lembrete 1–168 h, cooldown 1–1.440 min e 1–5 tentativas. Valor inválido não substitui a última política válida.",
-        "name": "Padrões: startup 180 s; queda 30 s; retorno 60 s; rota estável 300 s; 3 tentativas / 15 min.",
+        "info": "Limites: startup 30–900 s; estabilidade de rota 60–3.600 s; queda 1–300 s, retorno 1–600 s, lembrete 1–168 h, cooldown 1–1.440 min, 1–5 tentativas e manutenção 60–7.200 s. Valor inválido não substitui a última política válida.",
+        "name": "Padrões: startup 180 s; queda 30 s; retorno 60 s; rota estável 300 s; 3 tentativas / 15 min; manutenção segura a queda até 30 min.",
         "type": "comment",
         "wires": [],
         "x": 590,
@@ -61298,7 +61301,7 @@
         "props": [
             {
                 "p": "payload",
-                "v": "{\"failure_confirmation_s\":30,\"recovery_confirmation_s\":60,\"reminder_interval_h\":24,\"route_recovery_cooldown_min\":15,\"route_recovery_max_attempts\":3,\"startup_grace_s\":180,\"route_stability_s\":300}",
+                "v": "{\"failure_confirmation_s\":30,\"recovery_confirmation_s\":60,\"reminder_interval_h\":24,\"route_recovery_cooldown_min\":15,\"route_recovery_max_attempts\":3,\"startup_grace_s\":180,\"route_stability_s\":300,\"maintenance_hold_max_s\":1800}",
                 "vt": "json"
             }
         ],
@@ -61316,7 +61319,7 @@
     },
     {
         "finalize": "",
-        "func": "const candidate = msg.payload && typeof msg.payload === \"object\" ? msg.payload : {};\nconst failure = Number(candidate.failure_confirmation_s);\nconst recovery = Number(candidate.recovery_confirmation_s);\nconst reminder = Number(candidate.reminder_interval_h);\nconst routeCooldown = Number(candidate.route_recovery_cooldown_min);\nconst routeAttempts = Number(candidate.route_recovery_max_attempts);\nconst startup = Number(candidate.startup_grace_s);\nconst stability = Number(candidate.route_stability_s);\nconst errors = [];\nif (!Number.isInteger(failure) || failure < 1 || failure > 300) errors.push(\"failure_confirmation_s\");\nif (!Number.isInteger(recovery) || recovery < 1 || recovery > 600) errors.push(\"recovery_confirmation_s\");\nif (!Number.isInteger(reminder) || reminder < 1 || reminder > 168) errors.push(\"reminder_interval_h\");\nif (!Number.isInteger(routeCooldown) || routeCooldown < 1 || routeCooldown > 1440) errors.push(\"route_recovery_cooldown_min\");\nif (!Number.isInteger(routeAttempts) || routeAttempts < 1 || routeAttempts > 5) errors.push(\"route_recovery_max_attempts\");\nif (!Number.isInteger(startup) || startup < 30 || startup > 900) errors.push(\"startup_grace_s\");\nif (!Number.isInteger(stability) || stability < 60 || stability > 3600) errors.push(\"route_stability_s\");\nmsg.policy_valid = errors.length === 0;\nmsg.policy_error = errors.join(\",\");\nmsg.policy_candidate = msg.policy_valid ? {\n    version: 2,\n    failure_confirmation_s: failure,\n    recovery_confirmation_s: recovery,\n    reminder_interval_h: reminder,\n    route_recovery_cooldown_min: routeCooldown,\n    route_recovery_max_attempts: routeAttempts,\n    startup_grace_s: startup, route_stability_s: stability\n} : null;\nreturn msg;",
+        "func": "const candidate = msg.payload && typeof msg.payload === \"object\" ? msg.payload : {};\nconst failure = Number(candidate.failure_confirmation_s);\nconst recovery = Number(candidate.recovery_confirmation_s);\nconst reminder = Number(candidate.reminder_interval_h);\nconst routeCooldown = Number(candidate.route_recovery_cooldown_min);\nconst routeAttempts = Number(candidate.route_recovery_max_attempts);\nconst startup = Number(candidate.startup_grace_s);\nconst stability = Number(candidate.route_stability_s);\nconst maintenanceHold = Number(candidate.maintenance_hold_max_s);\nconst errors = [];\nif (!Number.isInteger(failure) || failure < 1 || failure > 300) errors.push(\"failure_confirmation_s\");\nif (!Number.isInteger(recovery) || recovery < 1 || recovery > 600) errors.push(\"recovery_confirmation_s\");\nif (!Number.isInteger(reminder) || reminder < 1 || reminder > 168) errors.push(\"reminder_interval_h\");\nif (!Number.isInteger(routeCooldown) || routeCooldown < 1 || routeCooldown > 1440) errors.push(\"route_recovery_cooldown_min\");\nif (!Number.isInteger(routeAttempts) || routeAttempts < 1 || routeAttempts > 5) errors.push(\"route_recovery_max_attempts\");\nif (!Number.isInteger(startup) || startup < 30 || startup > 900) errors.push(\"startup_grace_s\");\nif (!Number.isInteger(stability) || stability < 60 || stability > 3600) errors.push(\"route_stability_s\");\nif (!Number.isInteger(maintenanceHold) || maintenanceHold < 60 || maintenanceHold > 7200) errors.push(\"maintenance_hold_max_s\");\nmsg.policy_valid = errors.length === 0;\nmsg.policy_error = errors.join(\",\");\nmsg.policy_candidate = msg.policy_valid ? {\n    version: 2,\n    failure_confirmation_s: failure,\n    recovery_confirmation_s: recovery,\n    reminder_interval_h: reminder,\n    route_recovery_cooldown_min: routeCooldown,\n    route_recovery_max_attempts: routeAttempts,\n    startup_grace_s: startup, route_stability_s: stability,\n    maintenance_hold_max_s: maintenanceHold\n} : null;\nreturn msg;",
         "g": "grp_zigbee_triggers",
         "id": "zigbee_policy_validate",
         "initialize": "",
@@ -62055,7 +62058,7 @@
     },
     {
         "finalize": "",
-        "func": "const testMode = msg._zigbee_test === true;\nconst stateKey = testMode ? \"zigbee_network_monitor_state_v1__test\" : \"zigbee_network_monitor_state_v1\";\nconst historyKey = testMode ? \"zigbee_network_monitor_history_v1__test\" : \"zigbee_network_monitor_history_v1\";\nconst observationKey = testMode ? \"zigbee_bridge_observation__test\" : \"zigbee_bridge_observation\";\nconst get = (key, store) => testMode ? flow.get(key) : flow.get(key, store);\nlet state = get(stateKey, \"persistent\");\nif (!state || typeof state !== \"object\") state = {\n    version: 1, phase: \"checking\", incident_open: false,\n    outage_started_at: null, last_outage_at: null, last_recovery_at: null,\n    last_outage_duration_s: null, last_notification_at: null, next_reminder_at: null\n};\nconst history = get(historyKey, \"persistent\") || {};\nstate.last_outage_at ??= history.last_outage_at ?? null;\nstate.last_recovery_at ??= history.last_recovery_at ?? null;\nstate.last_outage_duration_s ??= history.last_outage_duration_s ?? null;\nconst now = Number(msg.monitor_now ?? msg.zigbee_now ?? Date.now());\nconst bootKey = \"zigbee_boot_at\" + (testMode ? \"__test\" : \"\");\nlet boot = get(bootKey, \"memoryOnly\");\nif (!Number.isFinite(boot)) {\n    boot = now;\n    if (testMode) flow.set(bootKey, boot); else flow.set(bootKey, boot, \"memoryOnly\");\n}\nmsg.zigbee_boot_age_ms = Math.max(0, now - boot);\nlet observation = get(observationKey, \"memoryOnly\");\nif (!observation) {\n    observation = { state: \"unknown\", changed_at: now };\n    if (testMode) flow.set(observationKey, observation);\n    else flow.set(observationKey, observation, \"memoryOnly\");\n}\nconst changedAt = Number(observation.changed_at ?? now);\nmsg.zigbee_state_key = stateKey;\nmsg.zigbee_history_key = historyKey;\nmsg.zigbee_state = state;\nmsg.zigbee_raw_state = observation.state;\nmsg.zigbee_now = now;\nmsg.zigbee_now_iso = new Date(now).toISOString();\nmsg.zigbee_stable_for_ms = Math.max(0, now - changedAt);\nconst lastNotice = Date.parse(state.last_notification_at || state.outage_started_at || \"\");\nconst next = Date.parse(state.next_reminder_at || \"\");\nmsg.zigbee_next_reminder_ms = Number.isFinite(next) ? next :\n    (Number.isFinite(lastNotice) ? lastNotice + msg.policy.reminder_interval_h * 3600000 : now + msg.policy.reminder_interval_h * 3600000);\nreturn msg;",
+        "func": "const testMode = msg._zigbee_test === true;\nconst stateKey = testMode ? \"zigbee_network_monitor_state_v1__test\" : \"zigbee_network_monitor_state_v1\";\nconst historyKey = testMode ? \"zigbee_network_monitor_history_v1__test\" : \"zigbee_network_monitor_history_v1\";\nconst observationKey = testMode ? \"zigbee_bridge_observation__test\" : \"zigbee_bridge_observation\";\nconst get = (key, store) => testMode ? flow.get(key) : flow.get(key, store);\nlet state = get(stateKey, \"persistent\");\nif (!state || typeof state !== \"object\") state = {\n    version: 1, phase: \"checking\", incident_open: false,\n    outage_started_at: null, last_outage_at: null, last_recovery_at: null,\n    last_outage_duration_s: null, last_notification_at: null, next_reminder_at: null\n};\nconst history = get(historyKey, \"persistent\") || {};\nstate.last_outage_at ??= history.last_outage_at ?? null;\nstate.last_recovery_at ??= history.last_recovery_at ?? null;\nstate.last_outage_duration_s ??= history.last_outage_duration_s ?? null;\nconst now = Number(msg.monitor_now ?? msg.zigbee_now ?? Date.now());\nconst bootKey = \"zigbee_boot_at\" + (testMode ? \"__test\" : \"\");\nlet boot = get(bootKey, \"memoryOnly\");\nif (!Number.isFinite(boot)) {\n    boot = now;\n    if (testMode) flow.set(bootKey, boot); else flow.set(bootKey, boot, \"memoryOnly\");\n}\nmsg.zigbee_boot_age_ms = Math.max(0, now - boot);\nlet observation = get(observationKey, \"memoryOnly\");\nif (!observation) {\n    observation = { state: \"unknown\", changed_at: now };\n    if (testMode) flow.set(observationKey, observation);\n    else flow.set(observationKey, observation, \"memoryOnly\");\n}\nconst changedAt = Number(observation.changed_at ?? now);\nmsg.zigbee_state_key = stateKey;\nmsg.zigbee_history_key = historyKey;\nmsg.zigbee_state = state;\nmsg.zigbee_raw_state = observation.state;\nmsg.zigbee_now = now;\nmsg.zigbee_now_iso = new Date(now).toISOString();\nmsg.zigbee_stable_for_ms = Math.max(0, now - changedAt);\n// Planned maintenance holds a new outage, bounded by policy; fresh facts only.\nconst maintenance = testMode ? msg.zigbee_test_maintenance : get(\"zigbee_maintenance_window\", \"memoryOnly\");\nconst maintenanceAt = Number(maintenance?.observed_at);\nmsg.zigbee_maintenance_active = maintenance?.active === true && Number.isFinite(maintenanceAt) &&\n    maintenanceAt <= now + 5000 && now - maintenanceAt <= 120000;\nmsg.zigbee_maintenance_hold = msg.zigbee_maintenance_active &&\n    msg.zigbee_stable_for_ms < Number(msg.policy.maintenance_hold_max_s ?? 1800) * 1000;\nconst lastNotice = Date.parse(state.last_notification_at || state.outage_started_at || \"\");\nconst next = Date.parse(state.next_reminder_at || \"\");\nmsg.zigbee_next_reminder_ms = Number.isFinite(next) ? next :\n    (Number.isFinite(lastNotice) ? lastNotice + msg.policy.reminder_interval_h * 3600000 : now + msg.policy.reminder_interval_h * 3600000);\nreturn msg;",
         "g": "grp_zigbee_state",
         "id": "zigbee_network_state_read",
         "initialize": "flow.set(\"zigbee_boot_at\", Date.now(), \"memoryOnly\"); flow.set(\"zigbee_route_live\", {}, \"memoryOnly\");",
@@ -62427,9 +62430,9 @@
         "checkall": "true",
         "g": "grp_zigbee_state",
         "id": "zigbee_network_failure_stable",
-        "name": "Startup concluído e queda confirmada?",
+        "name": "Startup concluído, fora da manutenção e queda confirmada?",
         "outputs": 2,
-        "property": "zigbee_boot_age_ms >= policy.startup_grace_s * 1000 and zigbee_stable_for_ms >= policy.failure_confirmation_s * 1000",
+        "property": "zigbee_boot_age_ms >= policy.startup_grace_s * 1000 and zigbee_stable_for_ms >= policy.failure_confirmation_s * 1000 and zigbee_maintenance_hold != true",
         "propertyType": "jsonata",
         "repair": false,
         "rules": [
@@ -101338,7 +101341,7 @@
     },
     {
         "finalize": "",
-        "func": "let p=msg.payload;try{if(typeof p==='string')p=JSON.parse(p)}catch{return null}if(p?.schema_version!==1||!Array.isArray(p.events))return null;const test=msg._ha_updates_test===true,key='coordinator_firmware_notices'+(test?'__test':''),store=test?'memoryOnly':'persistent',seen=flow.get(key,store)||{};const out=[];for(const r of p.events){const recovery=['updated','not_needed'].includes(r.status)&&Object.keys(seen).some(k=>k.startsWith(r.id+':'));if(!['failed','pending'].includes(r.status)&&!recovery)continue;const id=r.id+':'+r.status+':'+r.reason;if(seen[id])continue;seen[id]=true;out.push({...msg,coordinator_result:r,payload:{observer_kind:recovery?'domain_recovery':'domain_alert',persistent_incident_kind:'domain_alert',persistent_notification_operation:recovery?'dismiss':'create',mobile_notification:!recovery,incident_key:'coordinator_firmware_'+r.id,test_mode:test,reason:r.reason,source_observed_at:r.at,source_time_kind:'native',policy_decided_at:Date.now()},alert:{title:'Manutenção do coordenador requer atenção',message:'A atualização do coordenador não teve conclusão funcional confirmada. O backup foi preservado e a instalação não será repetida sem evidência. Veja atualizacoes_diarias.'}})}flow.set(key,seen,store);return [out];",
+        "func": "let p=msg.payload;try{if(typeof p==='string')p=JSON.parse(p)}catch{return null}if(p?.schema_version!==1||!Array.isArray(p.events))return null;const test=msg._ha_updates_test===true,key='coordinator_firmware_notices'+(test?'__test':''),store=test?'memoryOnly':'persistent',seen=flow.get(key,store)||{};const out=[],now=Number(msg.monitor_now??Date.now()),PENDING_GRACE_MS=15*60000;for(const [i,r] of p.events.entries()){if(r.status==='pending'&&(now-Number(r.at)<PENDING_GRACE_MS||p.events.slice(i+1).some(e=>e.id===r.id)))continue;const recovery=['updated','not_needed'].includes(r.status)&&Object.keys(seen).some(k=>k.startsWith(r.id+':'));if(!['failed','pending'].includes(r.status)&&!recovery)continue;const id=r.id+':'+r.status+':'+r.reason;if(seen[id])continue;seen[id]=true;out.push({...msg,coordinator_result:r,payload:{observer_kind:recovery?'domain_recovery':'domain_alert',persistent_incident_kind:'domain_alert',persistent_notification_operation:recovery?'dismiss':'create',mobile_notification:!recovery,incident_key:'coordinator_firmware_'+r.id,test_mode:test,reason:r.reason,source_observed_at:r.at,source_time_kind:'native',policy_decided_at:Date.now()},alert:{title:'Manutenção do coordenador requer atenção',message:'A atualização do coordenador não teve conclusão funcional confirmada. O backup foi preservado e a instalação não será repetida sem evidência. Veja atualizacoes_diarias.'}})}flow.set(key,seen,store);return [out];",
         "g": "daily_update_coordinator_group",
         "id": "daily_update_coordinator_result",
         "initialize": "",
@@ -106852,5 +106855,69 @@
         "wires": [],
         "z": "daily_host_updates_tab",
         "g": "daily_update_vpn_key_tests_group"
+    },
+    {
+        "id": "zigbee_maintenance_tick",
+        "type": "inject",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_triggers",
+        "name": "FONTE: janela de manutenção a cada 15 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "15",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "3",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1060,
+        "y": 870,
+        "wires": [
+            [
+                "zigbee_maintenance_read"
+            ]
+        ]
+    },
+    {
+        "id": "zigbee_maintenance_read",
+        "type": "file in",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_triggers",
+        "name": "Ler fatos sanitizados do host",
+        "filename": "/data/zigbee-recovery/facts.json",
+        "filenameType": "str",
+        "format": "utf8",
+        "chunk": false,
+        "sendError": false,
+        "encoding": "none",
+        "allProps": false,
+        "x": 1060,
+        "y": 930,
+        "wires": [
+            [
+                "zigbee_maintenance_store"
+            ]
+        ]
+    },
+    {
+        "id": "zigbee_maintenance_store",
+        "type": "function",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_triggers",
+        "name": "Guardar só a janela de manutenção",
+        "func": "// Keep only the planned-maintenance flag from the host facts. Missing or\n// unreadable facts simply age out: the network decision then ignores them.\nlet facts = msg.payload;\nif (typeof facts === \"string\") {\n    try {\n        facts = JSON.parse(facts);\n    } catch {\n        return null;\n    }\n}\nconst observedAt = Number(facts?.observed_at);\nif (facts?.schema_version !== 1 || !Number.isFinite(observedAt) || typeof facts.maintenance_active !== \"boolean\") return null;\nflow.set(\"zigbee_maintenance_window\", { active: facts.maintenance_active, observed_at: observedAt }, \"memoryOnly\");\nnode.status(facts.maintenance_active\n    ? { fill: \"yellow\", shape: \"dot\", text: \"manutenção do host em andamento\" }\n    : { fill: \"green\", shape: \"dot\", text: \"sem manutenção\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 990,
+        "wires": []
     }
 ]

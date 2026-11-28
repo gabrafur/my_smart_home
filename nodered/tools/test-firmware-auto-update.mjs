@@ -125,6 +125,16 @@ await coordinator.run('daily_update_coordinator_test_reset',{});await coordinato
 assert.equal(coordinator.dry.length,2,'maintenance queues an intent; the host lock serializes the actual effect');
 await coordinator.run('daily_update_coordinator_test_failure',{});assert.equal(coordinator.dry.at(-1).payload.observer_kind,'domain_alert');
 assert.equal(coordinator.effects.length,0,'full replay never installs firmware');
+// A slow core flash returns pending first; the next run usually confirms it.
+// Pending only alerts after 15 min without a later result for the same job.
+{const t=Date.UTC(2026,0,1),ev=(status,reason,at)=>({id:'slow',status,reason,at});
+ const slow=fixture(),pending={schema_version:1,events:[ev('pending','install_outcome_unknown',t)]};
+ await slow.run('daily_update_coordinator_result',{payload:pending,_ha_updates_test:true,monitor_now:t+180000});
+ assert.equal(slow.dry.length,0,'young pending is not an alert');
+ await slow.run('daily_update_coordinator_result',{payload:{schema_version:1,events:[...pending.events,ev('updated','network_verified',t+160000)]},_ha_updates_test:true,monitor_now:t+240000});
+ assert.equal(slow.dry.length,0,'confirmed update after pending sends nothing');
+ const stuck=fixture();await stuck.run('daily_update_coordinator_result',{payload:pending,_ha_updates_test:true,monitor_now:t+15*60000});
+ assert.equal(stuck.dry.at(-1)?.payload.observer_kind,'domain_alert','pending for 15 min alerts');}
 console.log('Firmware automatic latest: real generated decisions, freshness, in-progress, dedupe, protected integrations and full dry-run passed.');
 
 const independent=fixture(),now=Date.now(),stable={entity_id:'update.synthetic_slzb_coordinator',installed_version:'20240101',latest_version:'20260101',is_stable:true,observed_at:now};

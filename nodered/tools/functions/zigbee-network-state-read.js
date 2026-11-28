@@ -35,6 +35,13 @@ msg.zigbee_raw_state = observation.state;
 msg.zigbee_now = now;
 msg.zigbee_now_iso = new Date(now).toISOString();
 msg.zigbee_stable_for_ms = Math.max(0, now - changedAt);
+// Planned maintenance holds a new outage, bounded by policy; fresh facts only.
+const maintenance = testMode ? msg.zigbee_test_maintenance : get("zigbee_maintenance_window", "memoryOnly");
+const maintenanceAt = Number(maintenance?.observed_at);
+msg.zigbee_maintenance_active = maintenance?.active === true && Number.isFinite(maintenanceAt) &&
+    maintenanceAt <= now + 5000 && now - maintenanceAt <= 120000;
+msg.zigbee_maintenance_hold = msg.zigbee_maintenance_active &&
+    msg.zigbee_stable_for_ms < Number(msg.policy.maintenance_hold_max_s ?? 1800) * 1000;
 const lastNotice = Date.parse(state.last_notification_at || state.outage_started_at || "");
 const next = Date.parse(state.next_reminder_at || "");
 msg.zigbee_next_reminder_ms = Number.isFinite(next) ? next :
