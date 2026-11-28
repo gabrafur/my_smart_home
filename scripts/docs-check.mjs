@@ -176,6 +176,10 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
   if (!tracked.has(i18nManifest)) errors.push(`missing tracked i18n manifest: ${i18nManifest}`);
   let documents = [];
   let pairs = 0;
+  // Documents an English reader can open: English halves of full pairs,
+  // bilingual single files, and summaries declared in English.
+  const englishDocuments = new Set();
+  const landingPage = "README.md";
   if (tracked.has(i18nManifest)) {
     try {
       const manifest = JSON.parse(readTracked(i18nManifest));
@@ -205,6 +209,7 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
 
           if (document.strategy === "full pair" && typeof document.pt === "string" && typeof document.en === "string") {
             pairs += 1;
+            englishDocuments.add(document.en);
             for (const file of [document.pt, document.en]) {
               classify(file);
               if (!tracked.has(file)) errors.push(`missing required tracked bilingual document: ${file}`);
@@ -222,6 +227,7 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
               && typeof document.path === "string" && Array.isArray(document.languages)
               && document.languages.includes("pt-BR") && document.languages.includes("en")) {
             pairs += 1;
+            englishDocuments.add(document.path);
             classify(document.path);
             if (!tracked.has(document.path)) errors.push(`missing tracked bilingual document: ${document.path}`);
             continue;
@@ -232,6 +238,7 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
             continue;
           }
           classify(document.path);
+          if (document.language === "en") englishDocuments.add(document.path);
           if (!tracked.has(document.path)) errors.push(`missing tracked i18n document: ${document.path}`);
           if (document.strategy === "summary pair") {
             if (typeof document.summary !== "string" || !tracked.has(document.summary)) {
@@ -280,6 +287,14 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
       if (!tracked.has(resolved.target)) {
         errors.push(`${file}:${lineNumber(content, link.offset)}: broken or untracked relative link: ${link.target}`);
         continue;
+      }
+      // The GitHub landing page is English: it must not send readers to a
+      // Portuguese-only guide. Link the English pair or summary instead.
+      if (file === landingPage && !link.image && englishDocuments.size
+          && markdownExtensions.has(path.extname(resolved.target).toLowerCase())
+          && isHumanDocument(resolved.target) && !englishDocuments.has(resolved.target)
+          && resolved.target !== landingPage && resolved.target !== "README.pt-BR.md") {
+        errors.push(`${file}:${lineNumber(content, link.offset)}: English landing page links to a guide without an English version: ${link.target}`);
       }
       if (link.image && !assetExtensions.has(path.extname(resolved.target).toLowerCase())) {
         errors.push(`${file}:${lineNumber(content, link.offset)}: image target has unsupported type: ${link.target}`);
