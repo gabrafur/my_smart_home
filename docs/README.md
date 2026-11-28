@@ -12,6 +12,7 @@ placeholders.
 
 | Documento | Quando usar | Inglês |
 | --- | --- | --- |
+| [Resumos em inglês dos guias](GUIDE_SUMMARIES.en.md) | Para quem não lê português: o que cada guia só em português faz, seu contrato e como é testado | é o próprio resumo |
 | [Tour técnico de portfólio](ENGINEERING_TOUR.pt-BR.md) | Caminhos de evidência para 30 segundos, 5 minutos e 15 minutos | [English](ENGINEERING_TOUR.md) |
 | [Componentes reaproveitáveis](REUSABLE_COMPONENTS.md) | Peças que podem ser usadas em outros projetos, dependências e como extraí-las | [English](REUSABLE_COMPONENTS.en.md) |
 | [Changelog](CHANGELOG.md) | Novidades e desempenho por mês, a partir dos commits | bilíngue no mesmo arquivo |

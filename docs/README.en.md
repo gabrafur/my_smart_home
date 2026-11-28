@@ -12,6 +12,7 @@ physical identifiers must appear only as placeholders.
 | Document | Use it for | Portuguese |
 | --- | --- | --- |
 | [Technical portfolio tour](ENGINEERING_TOUR.md) | 30-second, 5-minute, and 15-minute evidence paths | [Português](ENGINEERING_TOUR.pt-BR.md) |
+| [English summaries of the Portuguese guides](GUIDE_SUMMARIES.en.md) | What each Portuguese-only feature and operations guide does, its contract, and how it is tested | [Portuguese guides](README.md) |
 | [Reusable components](REUSABLE_COMPONENTS.en.md) | Pieces you can use in other projects, their dependencies, and how to extract them | [Português](REUSABLE_COMPONENTS.md) |
 | [Changelog](CHANGELOG.md) | Monthly features and performance changes from commits | bilingual single file |
 | [Installation and restore](INSTALLATION_RESTORE.en.md) | Fresh clones, recovery, and host migration | [Português](INSTALACAO_RESTAURACAO_SMART_HOME.md) |
@@ -51,7 +52,8 @@ physical identifiers must appear only as placeholders.
 
 ## Node-RED operations
 
-These guides are maintained in Brazilian Portuguese:
+These guides are maintained in Brazilian Portuguese; each has an English
+summary in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md):
 
 - [Daily Git backup](GIT_BACKUP_NODERED.md) — first stage of the nightly chain
 - [Recorder retention](RECORDER_RETENTION_NODERED.md) — selective history compaction and purge
@@ -65,7 +67,8 @@ These guides are maintained in Brazilian Portuguese:
 
 Brazilian Portuguese is the system's primary operating language. The alarm and
 garage gate guides below have full English versions; the others are in
-Portuguese, summarised in English further down:
+Portuguese, with English summaries in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md)
+and short notes further down:
 
 - [External lighting in Node-RED](ILUMINACAO_EXTERNA_NODERED.md)
 - [House alarm in Node-RED](ALARME_CASA_NODERED.en.md)
