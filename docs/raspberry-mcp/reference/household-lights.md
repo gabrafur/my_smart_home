@@ -113,6 +113,12 @@ porque só ele e quem mora na casa têm acesso a ela. Duas ferramentas, no mesmo
 
 - `ha_entities_read` lista as entidades controláveis (filtro por `domain` e por `search`,
   até 100 linhas) com estado e os serviços aceitos.
+  Para cada `climate.*` (todos os termostatos e ar-condicionados) a linha traz sempre a
+  temperatura medida (`current_temperature`) e a ajustada (`temperature`), com `null`
+  quando o aparelho não informa, e ainda, se houver, `target_temp_low`/`target_temp_high`
+  (faixa), `current_humidity`, `hvac_action`, `fan_mode`, `swing_mode`, `preset_mode` e a
+  unidade: só números e palavras curtas, nenhum outro atributo sai (28/11/2026, pedido do
+  proprietário).
 - `ha_service_call` (`destructiveHint: true`) chama um serviço em uma entidade:
   `domain`, `service`, `entity_id` e `data` opcional.
 

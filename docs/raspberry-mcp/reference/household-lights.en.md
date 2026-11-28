@@ -121,6 +121,11 @@ Two tools, on the same broker:
 
 - `ha_entities_read` lists controllable entities (filter by `domain` and
   `search`, up to 100 rows) with state and accepted services.
+  Every `climate.*` row (all thermostats and air conditioners) always carries the measured
+  temperature (`current_temperature`) and the set one (`temperature`), `null` when the
+  device does not report it, plus, when present, `target_temp_low`/`target_temp_high`
+  (range), `current_humidity`, `hvac_action`, `fan_mode`, `swing_mode`, `preset_mode` and the
+  unit: numbers and short words only, no other attribute leaves (28/11/2026, owner's request).
 - `ha_service_call` (`destructiveHint: true`) calls a service on one entity:
   `domain`, `service`, `entity_id`, and optional `data`.
 

@@ -205,7 +205,8 @@ class ActionTests(unittest.TestCase):
 
 class HouseHA(FakeHA):
     def all_states(self):
-        return [{'entity_id': e, 'state': st, 'attributes': {'friendly_name': e.split('.')[1].replace('_', ' ')}} for e, st in self.states.items()]
+        extra = getattr(self, 'attributes', {})
+        return [{'entity_id': e, 'state': st, 'attributes': dict({'friendly_name': e.split('.')[1].replace('_', ' ')}, **extra.get(e, {}))} for e, st in self.states.items()]
 
     def call(self, domain, service, entity, data=None):
         self.calls.append((domain, service, entity, data))
@@ -285,6 +286,25 @@ class HouseTests(unittest.TestCase):
         self.assertNotIn('switch.rele_acionador_portao', ids)
         self.assertNotIn('sensor.temp', ids)
         self.assertNotIn('button.zigbee2mqtt_bridge_restart', ids)
+
+    def test_entities_read_reports_the_measured_temperature_of_every_thermostat(self):
+        self.ha.states.update({'climate.escritorio': 'cool', 'climate.quarto': 'off'})
+        self.ha.attributes = {'climate.escritorio': {'current_temperature': 23, 'temperature': 23.0, 'hvac_action': 'cooling',
+                                                     'fan_mode': 'auto', 'hvac_modes': ['off', 'cool'], 'notes': 'x' * 200},
+                              'climate.quarto': {'current_temperature': 21.5, 'target_temp_low': 19, 'target_temp_high': 24,
+                                                 'temperature': None, 'temperature_unit': '°C'}}
+        rows = {x['entity_id']: x for x in self.run_req({'name': 'ha_entities_read', 'arguments': {'host': 'raspberry', 'domain': 'climate'}})['entities']}
+        self.assertEqual(rows['climate.escritorio']['current_temperature'], 23)
+        self.assertEqual(rows['climate.escritorio']['temperature'], 23.0)
+        self.assertEqual(rows['climate.escritorio']['hvac_action'], 'cooling')
+        self.assertNotIn('notes', rows['climate.escritorio'])
+        self.assertNotIn('hvac_modes', rows['climate.escritorio'])
+        self.assertEqual(rows['climate.quarto']['current_temperature'], 21.5)
+        self.assertEqual((rows['climate.quarto']['target_temp_low'], rows['climate.quarto']['target_temp_high']), (19, 24))
+        self.assertIsNone(rows['climate.quarto']['temperature'])
+        self.assertEqual(rows['climate.quarto']['temperature_unit'], '°C')
+        light = self.run_req({'name': 'ha_entities_read', 'arguments': {'host': 'raspberry', 'domain': 'light'}})['entities'][0]
+        self.assertNotIn('current_temperature', light)
 
 
 if __name__ == '__main__':

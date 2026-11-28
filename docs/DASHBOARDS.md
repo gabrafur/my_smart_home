@@ -72,6 +72,21 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   `device_tracker.resident_*_location`; aparelhos com nome pessoal entram por
   cartão de área, sem citar o `entity_id` no repositório.
 
+## Ar-condicionado do escritório
+
+O ar tem uma seção própria no Início e outra igual em Ambientes › Escritório, sem
+depender do diálogo padrão do Home Assistant (pedido do proprietário em 28/11/2026):
+
+- o título mostra a temperatura medida no ambiente;
+- o cartão mostra o modo e a temperatura medida; **tocar liga ou desliga**
+  (`climate.toggle`, volta ao último modo) e **segurar** abre o diálogo nativo;
+- botões de modo (desligado, frio, desumidificar, ventilar), temperatura alvo com
+  − e +, ventilador (seis velocidades) e swing ficam no próprio cartão;
+- ao lado, a luz do visor do aparelho e o timer para desligar.
+
+O teste `test_office_ac_is_fully_controlled_without_the_default_dialog` impede que
+algum desses controles suma de um dos dois lugares.
+
 ## Falar na Alexa
 
 A seção da aba Início tem o campo de texto, o botão **Falar agora** e frases

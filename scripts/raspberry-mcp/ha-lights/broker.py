@@ -261,6 +261,25 @@ def describe_action(policy, key, ha):
             'last_changed': observed['last_changed'], 'available': usable, 'collection_error': error}
 
 
+# current_temperature is measured; temperature (or the low/high pair) is what the owner set.
+CLIMATE_READINGS = ('current_temperature', 'temperature', 'target_temp_low', 'target_temp_high', 'current_humidity',
+                    'hvac_action', 'fan_mode', 'swing_mode', 'preset_mode', 'temperature_unit', 'unit_of_measurement')
+
+
+def climate_readings(attributes):
+    """Numbers and short mode words only: every thermostat reports its measured and set temperatures."""
+    out = {'current_temperature': None, 'temperature': None}  # always present: null means not reported
+    for key in CLIMATE_READINGS:
+        value = attributes.get(key)
+        if type(value) is bool or value is None:
+            continue
+        if type(value) in (int, float):
+            out[key] = value
+        elif type(value) is str and len(value) <= 32:
+            out[key] = value
+    return out
+
+
 def entities_read(args, policy, ha, base):
     generic = policy['generic']
     try:
@@ -279,8 +298,11 @@ def entities_read(args, policy, ha, base):
             continue
         if needle and needle not in entity.lower() and needle not in str(name).lower():
             continue
-        out.append({'entity_id': entity, 'name': str(name)[:64], 'state': str(row.get('state'))[:32],
-                    'services': generic['domains'][domain]})
+        item = {'entity_id': entity, 'name': str(name)[:64], 'state': str(row.get('state'))[:32],
+                'services': generic['domains'][domain]}
+        if domain == 'climate':
+            item.update(climate_readings(row.get('attributes') or {}))
+        out.append(item)
     out.sort(key=lambda r: r['entity_id'])
     return dict(base, state='observed', entities=out[:100], total=len(out), truncated=len(out) > 100,
                 control_enabled=policy['enabled'] and not policy['revoked'], collection_error=None)
