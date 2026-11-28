@@ -64610,7 +64610,8 @@
         "g": "grp_zigbee_notify",
         "id": "zigbee_discovery_in",
         "links": [
-            "zigbee_discovery_out"
+            "zigbee_discovery_out",
+            "zigbee_path_coverage_out"
         ],
         "name": "Receber discovery HA",
         "type": "link in",
@@ -65961,7 +65962,8 @@
             "zigbee_publication_dry_out",
             "zigbee_route_recovery_dry_out",
             "zigbee_route_configure_dry_out",
-            "zigbee_path_scan_dry"
+            "zigbee_path_scan_dry",
+            "zigbee_path_coverage_dry"
         ],
         "name": "Receber qualquer efeito TESTE",
         "type": "link in",
@@ -102390,7 +102392,11 @@
             "zigbee_path_refresh_in",
             "zigbee_path_map_parents",
             "notification_hub_wire_out_50bb430d29ef",
-            "notification_hub_wire_in_50bb430d29ef"
+            "notification_hub_wire_in_50bb430d29ef",
+            "zigbee_path_coverage",
+            "zigbee_path_coverage_publish",
+            "zigbee_path_coverage_dry",
+            "zigbee_path_coverage_out"
         ],
         "style": {
             "label": true,
@@ -102686,7 +102692,8 @@
         "type": "function",
         "wires": [
             [
-                "zigbee_path_map_out"
+                "zigbee_path_map_out",
+                "zigbee_path_coverage"
             ]
         ],
         "x": 2400,
@@ -107056,5 +107063,78 @@
                 "daily_update_coordinator_refresh"
             ]
         ]
+    },
+    {
+        "id": "zigbee_path_coverage",
+        "type": "function",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_paths",
+        "name": "Cobertura: melhor LQI por dispositivo",
+        "func": "// Best link per device (strongest neighbor, either direction); state = weakest.\nconst map = msg.zigbee_path_map, nodes = msg.zigbee_path_nodes;\nconst unusable = () => { if (msg._zigbee_test !== true) node.status({ fill: \"grey\", shape: \"ring\", text: \"mapa sem enlace utilizável; valor anterior mantido\" }); return null; };\nif (!map || !Array.isArray(map.links) || !Array.isArray(nodes)) return unusable();\nconst co = String(msg.zigbee_path_coordinator || \"\").toLowerCase(), best = {};\nfor (const link of map.links) {\n    const q = Number(link?.lqi ?? link?.linkquality);\n    if (!Number.isFinite(q) || q <= 0) continue;\n    for (const end of [link?.source?.ieeeAddr, link?.target?.ieeeAddr]) {\n        const key = String(end || \"\").toLowerCase();\n        if (key && key !== co) best[key] = Math.max(best[key] ?? 0, Math.min(255, Math.round(q)));\n    }\n}\nconst devices = {}, without = [];\nfor (const item of nodes) {\n    const key = String(item?.ieeeAddr || \"\").toLowerCase();\n    if (!key || key === co || item?.type === \"Coordinator\") continue;\n    const name = String(item.friendlyName || item.friendly_name || key).toLowerCase().replace(/[^a-z0-9_]/g, \"_\").slice(0, 64);\n    devices[name] = best[key] ?? null;\n    if (devices[name] === null) without.push(name);\n}\nconst ranked = Object.entries(devices).filter(([, v]) => v !== null).sort((a, b) => a[1] - b[1]);\nif (!ranked.length) return unusable();\nmsg.zigbee_coverage = {\n    state: ranked[0][1], devices: Object.keys(devices),\n    attributes: { ...devices, weakest_device: ranked[0][0], devices_with_link: ranked.length,\n        devices_without_link: without.join(\",\") || \"nenhum\", scanned_at: new Date(Number(msg.monitor_now ?? Date.now())).toISOString() },\n};\nif (msg._zigbee_test !== true) node.status({ fill: \"green\", shape: \"dot\", text: `pior: ${ranked[0][0]} ${ranked[0][1]}` });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2700,
+        "y": 4640,
+        "wires": [
+            [
+                "zigbee_path_coverage_publish"
+            ]
+        ]
+    },
+    {
+        "id": "zigbee_path_coverage_publish",
+        "type": "function",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_paths",
+        "name": "Cobertura → descoberta e estado HA",
+        "func": "// Retained HA discovery + values: one summary sensor and one per device.\n// TESTE goes to the dry-run only.\nconst c = msg.zigbee_coverage;\nif (!c) return null;\nconst device = { identifiers: [\"node_red_infrastructure_monitoring\"], name: \"Monitoramento de infraestrutura\", manufacturer: \"Node-RED\", model: \"Flows de disponibilidade\" };\nconst base = { icon: \"mdi:signal\", unit_of_measurement: \"lqi\", state_class: \"measurement\", entity_category: \"diagnostic\",\n    availability_topic: \"nodered/status\", payload_available: \"online\", payload_not_available: \"offline\", device };\nconst root = \"nodered/infrastructure/zigbee/coverage\";\nconst out = [\n    { topic: \"homeassistant/sensor/zigbee_coverage/config\", payload: JSON.stringify({ ...base, name: \"Cobertura Zigbee\",\n        object_id: \"zigbee_coverage\", default_entity_id: \"sensor.zigbee_coverage\", unique_id: \"node_red_zigbee_coverage\",\n        state_topic: root + \"/state\", json_attributes_topic: root + \"/attributes\" }) },\n    { topic: root + \"/state\", payload: String(c.state) },\n    { topic: root + \"/attributes\", payload: JSON.stringify(c.attributes) },\n];\nfor (const name of c.devices) {\n    const id = \"zigbee_coverage_\" + name;\n    out.push({ topic: `homeassistant/sensor/${id}/config`, payload: JSON.stringify({ ...base, name: \"Cobertura \" + name,\n        object_id: id, default_entity_id: \"sensor.\" + id, unique_id: \"node_red_\" + id,\n        state_topic: `${root}/device/${name}`, value_template: \"{{ value_json.lqi }}\" }) });\n    out.push({ topic: `${root}/device/${name}`, payload: JSON.stringify({ lqi: c.attributes[name] }) });\n}\nconst test = msg._zigbee_test === true;\nconst messages = out.map((m) => ({ ...m, _zigbee_test: test, zigbee_coverage: c }));\nreturn test ? [messages, null] : [null, messages];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3080,
+        "y": 4640,
+        "wires": [
+            [
+                "zigbee_path_coverage_dry"
+            ],
+            [
+                "zigbee_path_coverage_out"
+            ]
+        ]
+    },
+    {
+        "id": "zigbee_path_coverage_dry",
+        "type": "link out",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_paths",
+        "name": "Cobertura TESTE → terminal seguro",
+        "mode": "link",
+        "links": [
+            "zigbee_dry_in"
+        ],
+        "x": 3380,
+        "y": 4620,
+        "wires": []
+    },
+    {
+        "id": "zigbee_path_coverage_out",
+        "type": "link out",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_paths",
+        "name": "Cobertura → MQTT retido (HA)",
+        "mode": "link",
+        "links": [
+            "zigbee_discovery_in"
+        ],
+        "x": 3380,
+        "y": 4660,
+        "wires": []
     }
 ]
