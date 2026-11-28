@@ -39,6 +39,17 @@ function configuration(manifestFile,policyFile) {
   const raw=readPolicy(policyFile),manifest=offsiteManifest(loadManifest(manifestFile),raw);
   return {manifest,policy:validateOffsitePolicy(raw,manifest)};
 }
+// Node 22 cpSync creates copied directories with the process umask instead of
+// the source mode; restore each directory's mode so private trees stay private.
+function copyTree(source,target){
+  fs.cpSync(source,target,{recursive:true,errorOnExist:true,force:false,preserveTimestamps:true});
+  const walk=(from,to)=>{
+    const stat=fs.lstatSync(from);if(!stat.isDirectory())return;
+    for(const name of fs.readdirSync(from))walk(path.join(from,name),path.join(to,name));
+    fs.chmodSync(to,stat.mode&0o7777);fs.utimesSync(to,stat.atime,stat.mtime);
+  };
+  walk(source,target);
+}
 const bootstrapPlans=new WeakMap();
 const canonicalBootstrap=value=>JSON.stringify(value&&typeof value==='object'&&!Array.isArray(value)
   ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,JSON.parse(canonicalBootstrap(value[key]))]))
@@ -964,7 +975,7 @@ function captureConfiguredBundle(outputDir,{
       let sourceStat;
       if(item.logical_name===mqttMetadataComponent) {
         fs.mkdirSync(path.dirname(payload),{recursive:true,mode:0o700});
-        fs.cpSync(mqttSnapshot.directory,payload,{recursive:true,errorOnExist:true,force:false,preserveTimestamps:true});
+        copyTree(mqttSnapshot.directory,payload);
         verifyBackupSnapshot(payload,{operationId:mqttSnapshot.operation_id});sourceStat=null;
       } else try {
         sourceStat = fs.lstatSync(source);
@@ -983,7 +994,7 @@ function captureConfiguredBundle(outputDir,{
         try {
           fs.mkdirSync(path.dirname(payload), { recursive: true, mode: 0o700 });
           if (sourceStat.isFile()) fs.copyFileSync(source, payload, fs.constants.COPYFILE_EXCL);
-          else fs.cpSync(source, payload, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+          else copyTree(source, payload);
         } catch (error) {
           if (["EACCES", "EPERM"].includes(error?.code) && containerSnapshotSources[item.logical_name]) {
             fs.rmSync(payload, { recursive: true, force: true });
