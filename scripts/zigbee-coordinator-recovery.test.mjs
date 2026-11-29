@@ -95,3 +95,19 @@ test('reviewed restoration image remains pinned when running application changes
  fs.writeFileSync(path.join(p,'restore-runtime.json'),JSON.stringify({schema_version:1,image_id:image,herdsman_version:'99.0.0'}));assert.throws(()=>restoreRuntimeImage(p));
  }finally{fs.rmSync(p,{recursive:true,force:true})}
 });
+
+test('docker update marker counts as maintenance only with a live PID and under 6 h',async()=>{
+ const {dockerMarkerActive}=await import('./zigbee-coordinator-recovery.mjs');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zigbee-marker-'));
+ try{
+  const file=path.join(dir,'.docker-auto-update.lock'),now=Date.now(),alive=pid=>pid===4242;
+  assert.equal(dockerMarkerActive(file,now,alive),false,'absent');
+  fs.writeFileSync(file,'');
+  assert.equal(dockerMarkerActive(file,now,alive),false,'empty file left by a probe is not maintenance');
+  fs.writeFileSync(file,'9999\n');
+  assert.equal(dockerMarkerActive(file,now,alive),false,'dead PID');
+  fs.writeFileSync(file,'4242\n');
+  assert.equal(dockerMarkerActive(file,now,alive),true,'live updater');
+  assert.equal(dockerMarkerActive(file,now+6*3600000+1000,alive),false,'stale after 6 h like the updater itself');
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});

@@ -317,9 +317,13 @@ The SLZB-MRW10U itself stays on the Release firmware channel (Release + Dev made
 Home Assistant offer test builds), with web login, a socket IP allow-list limited
 to the Raspberry Pi and a password on its fallback Wi-Fi access point. The
 firmware worker reuses the login stored by the HA SMLIGHT integration, and a
-verified install asks HA to re-read the firmware version at once. Coverage
-diagnosis and proposed improvements (leaving channel 26, an extra router, LQI in
-HA, a Zigbee2MQTT frontend login) are in the
+verified install asks HA to re-read the firmware version at once. The hourly
+network map also feeds retained `sensor.zigbee_coverage_<device>` sensors (best
+neighbor LQI) and `sensor.zigbee_coverage` (the weakest one). The network stays on
+channel 26 after a Wi-Fi survey found nothing above Wi-Fi channel 6, the
+Zigbee2MQTT frontend requires a token, and a container-update marker only counts as
+maintenance with a live PID younger than 6 hours. Power-loss protections and the
+remaining physical step (an extra router toward the porch and garden) are in the
 [Portuguese coordinator guide](SLZB_COORDINATOR.md).
 
 The external LELLKI JZ-ZB-001 converter is scoped to application 5/firmware 2.0.1.

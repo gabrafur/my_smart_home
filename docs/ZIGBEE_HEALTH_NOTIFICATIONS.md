@@ -310,6 +310,15 @@ availability:
   enabled: true
 ```
 
+### Cobertura por dispositivo
+
+O mesmo mapa horário do fluxo de caminhos publica, por descoberta MQTT retida,
+`sensor.zigbee_coverage_<dispositivo>` (melhor LQI daquele dispositivo com qualquer
+vizinho) e `sensor.zigbee_coverage` (o pior deles, com o dispositivo mais fraco e os
+sem enlace como atributos). Sem enlace no mapa o valor fica `unknown`; mapa sem
+enlace utilizável preserva o último valor; o TESTE termina no dry-run. Detalhes e
+primeira leitura em [SLZB_COORDINATOR.md](SLZB_COORDINATOR.md).
+
 ## Tuya e LocalTuya
 
 O flow `monitoramento_tuya` não contém uma lista privada de entidades. A cada

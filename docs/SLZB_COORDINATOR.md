@@ -57,27 +57,92 @@ caminhos (`zigbee_paths_v1`) e usa esses caminhos para reconfigurar os roteadore
 quando um dispositivo cai, com limite de tentativas
 (ver [ZIGBEE_HEALTH_NOTIFICATIONS.md](ZIGBEE_HEALTH_NOTIFICATIONS.md)).
 
-## Melhorias propostas (dependem de aprovação)
+## Melhorias executadas e decisões (28–29/11/2026)
 
-Estas mudanças exigem reinício do Zigbee2MQTT, migração da rede ou credencial nova,
-por isso não foram aplicadas.
+### Canal: fica no 26
 
-1. **Sair do canal 26.** Muitos dispositivos (principalmente Tuya/Telink) reduzem a
-   potência ou têm sensibilidade pior no canal 26, por limite regulatório. Proposta:
-   fazer uma varredura de energia no SLZB durante a janela de manutenção, cruzar com
-   os canais do Wi-Fi da casa e migrar para 15, 20 ou 25. O Zigbee2MQTT 2.x anuncia a
-   troca de canal à rede; roteadores acompanham, mas aparelhos a bateria podem
-   precisar ser pareados de novo.
-2. **Mais um roteador no caminho da varanda e do jardim.** Uma tomada Zigbee entre o
-   coordenador e essas lâmpadas cria um caminho melhor que o enlace direto de LQI 1.
-   Posicionar o SLZB mais alto e longe de metal e do roteador Wi-Fi também ajuda.
-3. **Cobertura visível no HA a partir das varreduras que já existem.** O fluxo de
-   caminhos já consulta as rotas toda hora; falta guardar o LQI de cada enlace e
-   publicar no HA (painel Sistema) o enlace mais fraco por dispositivo. Avisar só
-   quando um dispositivo piorar de faixa, seguindo a regra "resolvido some". Assim
-   dá para medir o efeito das propostas 1 e 2 em vez de adivinhar.
-4. **Login no painel do Zigbee2MQTT (porta 8080).** Hoje o painel web do
-   Zigbee2MQTT abre sem senha para qualquer aparelho da rede local e permite
-   parear, remover e reconfigurar dispositivos. O Zigbee2MQTT protege o painel
-   com `frontend.auth_token`. Como isso cria uma credencial nova e reinicia o
-   Zigbee2MQTT, depende de autorização explícita do proprietário.
+Antes de trocar, a varredura Wi-Fi feita pelo próprio SLZB (o ESP32 do aparelho,
+no local do coordenador, sem mexer no rádio Zigbee) encontrou 7 redes, todas nos
+canais Wi-Fi 1, 2, 5 e 6. Nada nos canais 9 a 13. O canal Zigbee 26 (2480 MHz)
+já está numa faixa limpa, então mudar para 25 ou 20 não reduziria interferência.
+O ganho possível (alguns chips limitam a potência no canal 26) é incerto, e o risco
+é concreto: aparelhos a bateria podem precisar ser pareados de novo depois de uma
+migração. Decisão: **manter o canal 26**. Se um dia aparecer Wi-Fi nos canais 11–13
+perto do coordenador, refazer a varredura antes de decidir.
+
+### Cobertura por dispositivo no Home Assistant
+
+O fluxo de caminhos do `monitoramento_zigbee` já pede o mapa de rede de hora em hora.
+Agora ele também publica, por descoberta MQTT retida:
+
+- `sensor.zigbee_coverage_<dispositivo>`: o melhor LQI daquele dispositivo (o enlace
+  mais forte com qualquer vizinho, em qualquer direção). Sem enlace no mapa (por
+  exemplo, sem energia ou dormindo) fica `unknown`, nunca zero.
+- `sensor.zigbee_coverage`: o pior desses valores, com os atributos
+  `weakest_device`, `devices_with_link`, `devices_without_link` e `scanned_at`.
+
+Um mapa sem enlace utilizável não sobrescreve o último valor. O TESTE do canvas
+termina no dry-run. Não há alerta por queda de LQI: o valor oscila naturalmente e
+uma queda real já é alertada pelo monitor de disponibilidade. Os sensores servem
+para comparar antes e depois de mudanças físicas, como a proposta abaixo.
+
+Primeira leitura (29/11, 12:19 UTC): pior ponto `refletores_jardim` (42),
+`lampada_varanda` 51, controlador IR 51, demais entre 118 e 206.
+
+### Login no painel do Zigbee2MQTT
+
+O painel web (porta 8080) exige o token configurado em `frontend.auth_token`. O
+token fica em `.local-secrets/zigbee2mqtt-frontend-token.txt` (modo 600) e na
+configuração do Zigbee2MQTT, que não é versionada. A conexão sem token é recusada
+(código 4401). A cópia da configuração anterior ficou em
+`/var/lib/zigbee-coordinator-recovery/` (somente root). A troca reiniciou o
+Zigbee2MQTT uma vez, sob a trava de manutenção diária; a rede voltou com o mesmo
+coordenador (`resumed`) e todos os dispositivos com energia online.
+
+### O que continua físico
+
+**Mais um roteador no caminho da varanda e do jardim.** Uma tomada Zigbee entre o
+coordenador e essas lâmpadas cria um caminho melhor que os enlaces atuais.
+Posicionar o SLZB mais alto e longe de metal e do roteador Wi-Fi também ajuda. Os
+sensores de cobertura mostram se a mudança funcionou.
+
+## Queda de energia
+
+O que mantém a rede sem precisar parear dispositivos de novo:
+
+- **Rádio:** o CC2674P10 guarda rede, chaves e contador de quadros na memória
+  interna do SLZB, que não se perde sem energia.
+- **Identidade fixa:** canal, PAN ID, PAN ID estendido e chave de rede estão na
+  configuração do Zigbee2MQTT. Ele não forma uma rede nova por conta própria; se a
+  memória do rádio vier vazia, restaura do `coordinator_backup.json`.
+- **Backups:** o Zigbee2MQTT regrava o backup do coordenador a cada ~15 minutos; o
+  adaptador de recuperação guarda uma cópia validada (`last-good.json`) com todos os
+  dispositivos; o banco `database.db` é gravado de forma atômica (arquivo temporário
+  e renomeação). O backup externo diário leva tudo para fora do Pi.
+- **Volta da energia:** roteadores guardam os dados da rede e reentram sozinhos;
+  dispositivos a bateria voltam a se associar a um roteador vizinho. Se o Pi subir
+  antes do SLZB, o contêiner tem `restart: always` e o adaptador de recuperação
+  reconecta com tentativas limitadas.
+- **Evidência real:** a gravação do firmware do núcleo em 28/11 reiniciou o SLZB; a
+  rede voltou confirmada, sem pareamento.
+
+Limites: um corte pode corromper o cartão SD do Pi (os backups cobrem a restauração,
+mas um nobreak para Pi, SLZB e roteador elimina esse risco) e alguns aparelhos Tuya
+voltam ao modo de pareamento depois de várias quedas seguidas em poucos segundos.
+
+## Marcadores de manutenção
+
+O adaptador de recuperação considera manutenção em andamento quando há uma trava
+diária ou de backup ocupada, um firmware em gravação, uma restauração do rádio ou o
+marcador `.docker-auto-update.lock`. Esse marcador só conta quando contém o PID de
+um processo vivo e tem menos de 6 horas, a mesma regra do próprio atualizador. Em
+28/11 um arquivo vazio criado por engano (`flock -n` cria o arquivo) deixou a
+manutenção marcada como ativa por ~12 horas e bloqueou as varreduras de rota e a
+recuperação. Para verificar travas, use `ls`, `stat` ou `/proc/locks`, nunca
+`flock` num arquivo que talvez não exista.
+
+## Para a Eva
+
+As entidades do SLZB, do Zigbee2MQTT e de cobertura ficam disponíveis para a Eva pela
+ferramenta somente leitura `ha_states_read`, cuja lista de entidades é mantida pela
+política de exposição do MCP.
