@@ -31,8 +31,8 @@ class FakeRouter:
         self.auto = {'2g': 1, '5g': 153}
         self.blacklist = set()
         self.clients = [
-            {'mac': MAC_TV, 'name': 'TV Sala', 'type': '1', 'online': '1', 'aveRssi': '-71', 'txRate': '65', 'rxRate': '72', 'duration': '600'},
-            {'mac': MAC_PHONE, 'name': 'iPhone', 'type': '3', 'online': '1', 'aveRssi': '-48', 'txRate': '702', 'rxRate': '585', 'duration': '60'},
+            {'mac': MAC_TV, 'name': 'TV Sala', 'type': '1', 'online': '1', 'aveRssi': '21', 'txRate': '65', 'rxRate': '72', 'duration': '10'},
+            {'mac': MAC_PHONE, 'name': 'iPhone', 'type': '3', 'online': '1', 'aveRssi': '51', 'txRate': '702', 'rxRate': '585', 'duration': '1'},
             {'mac': MAC_PI, 'name': 'RaspberryPi', 'type': '0', 'online': '1', 'aveRssi': '0', 'duration': '1000'},
             {'mac': MAC_RANDOM, 'name': 'Desconhecido', 'type': '0', 'online': '0', 'aveRssi': '0'},
         ]
@@ -200,11 +200,12 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(r['collection']['collection_error'], 'router_login_failed')
         self.assertEqual(r['collection']['age_seconds'], 120)
 
-    def test_rssi_only_for_online_wifi_and_new_reason(self):
+    def test_signal_only_for_online_wifi_and_new_reason(self):
         c = self.clients()
-        self.assertEqual(c['TV Sala']['rssi_dbm'], -71)
-        self.assertEqual(c['TV Sala']['rssi_basis'], 'router_average_at_collection')
-        self.assertIsNone(c['RaspberryPi']['rssi_dbm'])
+        self.assertEqual(c['TV Sala']['signal'], 21)
+        self.assertEqual(c['TV Sala']['signal_basis'], 'router_raw_average_higher_is_stronger_unit_undocumented')
+        self.assertIsNone(c['RaspberryPi']['signal'])
+        self.assertEqual(c['TV Sala']['connected_seconds'], 600)  # router reports minutes
         self.assertEqual(c['TV Sala']['status'], 'new')
         self.assertEqual(c['TV Sala']['new_reason'], 'first_time_seen')
         self.assertTrue(c['Desconhecido']['identity_uncertain'])

@@ -44,13 +44,13 @@ def render(view, data):
         by_band = {}
         for c in online:
             by_band[c.get('band') or 'unknown'] = by_band.get(c.get('band') or 'unknown', 0) + 1
-        wifi = [c for c in online if c.get('rssi_dbm') is not None]
-        weakest = min(wifi, key=lambda c: c['rssi_dbm']) if wifi else None
+        wifi = [c for c in online if c.get('signal') is not None]
+        weakest = min(wifi, key=lambda c: c['signal']) if wifi else None
         rows = sorted(online, key=lambda c: (c.get('band') or '', (c.get('name') or '').casefold()))[:40]
         return dict(base, state=len(online) if fresh else 'unavailable', by_band=by_band,
                     new_24h=sum(1 for c in clients if c.get('status') == 'new'), blocked=sum(1 for c in clients if c.get('blocked')),
-                    weakest_name=weakest and weakest.get('name'), weakest_rssi_dbm=weakest and weakest['rssi_dbm'],
-                    # Per-client RSSI stays out (it moves every collection); Eva reads it with router_read.
+                    weakest_name=weakest and weakest.get('name'), weakest_signal=weakest and weakest['signal'],
+                    # Per-client signal stays out (it moves every collection); Eva reads it with router_read.
                     clients=[{'name': c.get('name'), 'client_id': c.get('client_id'), 'band': c.get('band'), 'status': c.get('status')}
                              for c in rows],
                     known=[{'name': c.get('name'), 'client_id': c.get('client_id'), 'online': c.get('online'), 'blocked': c.get('blocked')}

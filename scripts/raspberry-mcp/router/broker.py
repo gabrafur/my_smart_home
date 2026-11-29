@@ -254,10 +254,11 @@ def parse_snapshot(blocks, auto_channels, key, now):
         clients.append({
             'mac': mac, 'id': client_id(key, mac), 'name': (row.get('name') or '')[:64] or None,
             'online': online, 'band': band, 'blocked': row.get('blocked') == '1',
-            'rssi_dbm': rssi if online and band not in ('wired', None) and rssi not in (None, 0) else None,
+            # aveRssi is the router's raw average (higher = stronger, unit undocumented; observed 21-63), not dBm.
+            'signal': rssi if online and band not in ('wired', None) and rssi not in (None, 0) else None,
             'tx_rate_mbps': to_int(row.get('txRate')) if online and band != 'wired' else None,
             'rx_rate_mbps': to_int(row.get('rxRate')) if online and band != 'wired' else None,
-            'connected_seconds': to_int(row.get('duration')) if online else None,
+            'connected_seconds': to_int(row.get('duration')) * 60 if online and to_int(row.get('duration')) is not None else None,  # minutes
             'tx_packets': to_int(row.get('txPkt')), 'rx_packets': to_int(row.get('rxPkt')),
             'identity_uncertain': random_mac(mac),
         })
@@ -385,7 +386,7 @@ def public_client(c, reg, now):
     status, reason = classify(row, now) if row else ('unknown', None)
     drops = [e[0] for e in row.get('events', []) if e[1] == 'offline']
     return {'client_id': c['id'], 'name': c['name'], 'online': c['online'], 'band': c['band'], 'blocked': c['blocked'],
-            'rssi_dbm': c['rssi_dbm'], 'rssi_basis': 'router_average_at_collection' if c['rssi_dbm'] is not None else None,
+            'signal': c['signal'], 'signal_basis': 'router_raw_average_higher_is_stronger_unit_undocumented' if c['signal'] is not None else None,
             'tx_rate_mbps': c['tx_rate_mbps'], 'rx_rate_mbps': c['rx_rate_mbps'], 'connected_seconds': c['connected_seconds'],
             'first_seen': iso(row.get('first_seen')), 'last_seen': iso(row.get('last_seen')),
             'status': status, 'new_reason': reason, 'identity_uncertain': c['identity_uncertain'],
@@ -421,14 +422,14 @@ def view(args, policy, router, store, clock):
         counts = {}
         for c in online:
             counts[c['band']] = counts.get(c['band'], 0) + 1
-        weakest = min((c for c in online if c['rssi_dbm'] is not None), key=lambda c: c['rssi_dbm'], default=None)
+        weakest = min((c for c in online if c['signal'] is not None), key=lambda c: c['signal'], default=None)
         new = [c for c in clients if reg.get(c['id']) and classify(reg[c['id']], now)[0] == 'new']
         return dict(base, state='observed', firmware=snap['firmware'], hardware=snap['hardware'], wan=snap['wan'],
                     radios=snap['radios'],
                     smart_connect=snap['smart_connect'], access_control=snap['access_control'],
                     ports=snap['ports'], clients={'online': len(online), 'known_total': len(clients), 'by_band': counts,
                                                   'new_24h': len(new), 'blocked': sum(1 for c in clients if c['blocked']),
-                                                  'weakest_wifi': None if not weakest else {'client_id': weakest['id'], 'name': weakest['name'], 'rssi_dbm': weakest['rssi_dbm']}},
+                                                  'weakest_wifi': None if not weakest else {'client_id': weakest['id'], 'name': weakest['name'], 'signal': weakest['signal']}},
                     note='Wi-Fi clients of the separate access point appear here as wired (the router only sees its cable).')
     if name == 'radios':
         return dict(base, state='observed', radios=snap['radios'], smart_connect=snap['smart_connect'])

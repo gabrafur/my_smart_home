@@ -30,8 +30,8 @@ def snapshot(observed):
             'radios': {'2g': {'channel_in_use': 1, 'channel_configured': 'auto', 'width_configured': 'auto', 'enabled': True},
                        '5g': {'channel_in_use': 153, 'channel_configured': 'auto', 'width_configured': 'auto', 'enabled': True}},
             'ports': [{'port': 'wan', 'link': True, 'speed_mbps': 1000, 'duplex': 'full'}, {'port': 'lan2', 'link': False}],
-            'clients': [{'name': 'TV', 'client_id': 'c000000000001', 'band': '2g', 'online': True, 'rssi_dbm': -70, 'status': 'known'},
-                        {'name': 'Note', 'client_id': 'c000000000002', 'band': '5g', 'online': True, 'rssi_dbm': -50, 'status': 'new'},
+            'clients': [{'name': 'TV', 'client_id': 'c000000000001', 'band': '2g', 'online': True, 'signal': 21, 'status': 'known'},
+                        {'name': 'Note', 'client_id': 'c000000000002', 'band': '5g', 'online': True, 'signal': 51, 'status': 'new'},
                         {'name': 'Old', 'client_id': 'c000000000003', 'band': None, 'online': False, 'blocked': True}],
             'recent_actions': [{'action': 'reboot', 'outcome': 'sent', 'origin': 'mcp'}], 'budgets': {}}
 
@@ -46,7 +46,7 @@ class RouterStatusTest(unittest.TestCase):
         self.assertEqual(clients['weakest_name'], 'TV')
         self.assertEqual(clients['new_24h'], 1)
         self.assertEqual(clients['blocked'], 1)
-        self.assertNotIn('rssi_dbm', clients['clients'][0])
+        self.assertNotIn('signal', clients['clients'][0])
         ports = STATUS.render('ports', data)
         self.assertEqual((ports['state'], ports['wan'], ports['lan2']), (1, '1000 Mbps full', 'sem link'))
         self.assertEqual(STATUS.render('actions', data)['state'], 'sent')

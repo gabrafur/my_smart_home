@@ -1,6 +1,7 @@
 """Root operator: install the household router broker, its MCP route and the Home Assistant bridge.
 
-Verbs (one invocation each, no automatic retry): prepare, apply, verify, rollback.
+Verbs (one invocation each, no automatic retry): prepare, apply, verify, upgrade, rollback.
+- upgrade replaces installed broker/route/units whose bytes match a PREVIOUS release (kept beside this file).
 - Sources are the repository files below, pinned by SHA-256; wheels come only from WHEELS and must match
   requirements.lock. The router URL is the host's default gateway, rendered into the installed policy and
   the units (the repository never stores it).
@@ -42,17 +43,22 @@ ROUTE_NEW_TAIL = ("// Household router tools (router_read, router_action); see r
                   "  return makeRouterRoute(makeObservationRoute(makePreviousPrivateContentRoute(...args), args[2], args[3]), undefined, args[3]);\n}\n")
 # name -> (sha256 of the repository file, installed path, rendered with the gateway)
 SOURCES = {
-    'broker.py': ('38f20c0906aebf6fcf92f998213653c09fafee338c9924227b6c8bc6355d2603', LIB / 'broker.py', False),
+    'broker.py': ('2a0cd1112a01c6e888fc4bd2899b782695f837298f8205e7bb63ee189ebaf0ba', LIB / 'broker.py', False),
     'mer.py': ('ba0f0fc5ff2071f51aceb2e4c413b3751337c1a8e7fad917a2a2b2335dad21c0', LIB / 'mer.py', False),
     'requirements.lock': ('d79ba00528d426c9285bb937d22b89c0cabb74a192fbb7a7f8432a6710eb785d', LIB / 'requirements.lock', False),
     'policy.template.json': ('520799262606112f581f2401c35f4ca18d05c933e0f2037e8c0655dcf9b1c464', LIB / 'policy.json', True),
-    'router-route.mjs': ('a5dfb163d403582d4fee587cbc968dc9318aeb419f761cf111ec87d927b403de', APP / 'router-route.mjs', False),
+    'router-route.mjs': ('e59d78b8a538b8c12eafeac9a5f90f95e336a3759138ded53aa0b200f791789d', APP / 'router-route.mjs', False),
     'raspberry-router.socket': ('e1099061315a45965a04d7fc4f63bad0bb1bdfc4f8a15f2f5b321299fd061d26', UNITS / 'raspberry-router.socket', False),
     'raspberry-router@.service': ('2c48adb8180114f0c7d04f6723c209ba60e77521e2aa527f324ea44021ae507e', UNITS / 'raspberry-router@.service', True),
     'raspberry-router-collect.service': ('92a7867f00d8a36145912d199012417233f347b8e704b1fd3ffe0bad27272def', UNITS / 'raspberry-router-collect.service', True),
     'raspberry-router-collect.timer': ('57976b83faf2e58a44a4d053aad9ae3cc2512689aa351a0a0d9511f2c0e183ad', UNITS / 'raspberry-router-collect.timer', False),
     'raspberry-router-requests.path': ('67ab0acdf61889dd8f7e4a3e2e669d3445a097080fe6f04c5fd2d2687c8cac7e', UNITS / 'raspberry-router-requests.path', False),
     'raspberry-router-requests.service': ('c62629afb4382d862a9d33fcee84482416eb339e42702e18b6d6b681aeb3f112', UNITS / 'raspberry-router-requests.service', True),
+}
+# Installed bytes of earlier releases that `upgrade` may replace (target name -> accepted SHA-256s).
+PREVIOUS = {
+    'broker.py': {'38f20c0906aebf6fcf92f998213653c09fafee338c9924227b6c8bc6355d2603'},
+    'router-route.mjs': {'a5dfb163d403582d4fee587cbc968dc9318aeb419f761cf111ec87d927b403de'},
 }
 UNIT_NAMES = ('raspberry-router.socket', 'raspberry-router-collect.timer', 'raspberry-router-requests.path')
 
@@ -212,6 +218,26 @@ def verify():
             'status_file': {'schema': status.get('schema'), 'available': status.get('available')}}
 
 
+def upgrade():
+    need(os.geteuid() == 0 and SAVED.exists() and LIB.exists(), 'nothing_applied')
+    files = sources(gateway())
+    changed = {}
+    for name, (_, target, _) in SOURCES.items():
+        current = target.read_bytes()
+        if current == files[target]:
+            continue
+        need(sha(current) in PREVIOUS.get(name, set()), 'installed_file_not_a_known_release:' + name)
+        (HERE / ('BEFORE-UPGRADE-' + name)).write_bytes(current)
+        changed[name] = [sha(current), sha(files[target])]
+    for name, (_, target, _) in SOURCES.items():
+        if name in changed:
+            write(target, files[target])
+    if any(n.endswith(('.service', '.socket', '.timer', '.path')) for n in changed):
+        run('/usr/bin/systemctl', 'daemon-reload')
+    first = run('/usr/bin/systemctl', 'start', 'raspberry-router-collect.service', timeout=120)
+    return {'state': 'upgraded' if changed else 'already_current', 'changed': changed, 'collect': first.returncode}
+
+
 def rollback():
     need(os.geteuid() == 0 and SAVED.exists(), 'nothing_to_roll_back')
     run('/usr/bin/systemctl', 'disable', '--now', *UNIT_NAMES)
@@ -228,5 +254,5 @@ def rollback():
 
 if __name__ == '__main__':
     verb = sys.argv[1]
-    need(verb in ('prepare', 'apply', 'verify', 'rollback'), 'verb')
-    print(json.dumps({'prepare': prepare, 'apply': apply, 'verify': verify, 'rollback': rollback}[verb](), sort_keys=True))
+    need(verb in ('prepare', 'apply', 'verify', 'upgrade', 'rollback'), 'verb')
+    print(json.dumps({'prepare': prepare, 'apply': apply, 'verify': verify, 'upgrade': upgrade, 'rollback': rollback}[verb](), sort_keys=True))

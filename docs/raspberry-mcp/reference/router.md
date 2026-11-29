@@ -56,11 +56,12 @@ timer 5 min ─ broker.py --collect ─ /config/.router-status/snapshot.json ─
 
 Cada resposta traz `collection.source` (`live`, `cache` ou `stale_cache`), `observed_at`,
 `age_seconds`, `available` e `collection_error`. Os valores são os que o roteador
-informou na coleta. O RSSI é a média do roteador naquele momento
-(`rssi_basis: router_average_at_collection`) e não tem horário próprio de medição.
+informou na coleta. O sinal (`signal`) é a média bruta do roteador naquele momento: maior é mais
+forte, e a unidade não é documentada (não é dBm; observado de 21 a 63). Ele não tem horário próprio
+de medição. O tempo conectado vem do roteador em minutos e é convertido para segundos.
 
 Por aparelho: nome, `client_id` (pseudônimo estável, HMAC do MAC com chave local),
-banda, online, bloqueado, RSSI (só Wi-Fi), taxas do enlace, tempo conectado, primeiro e
+banda, online, bloqueado, sinal (só Wi-Fi), taxas do enlace, tempo conectado, primeiro e
 último avistamento, quedas em 24 h e 7 dias e `status`:
 - `new`: visto pela primeira vez há menos de 24 h. O `new_reason` diz se é a primeira
   vez (`first_time_seen`) ou se é um endereço aleatório (`random_address_new_identity`,
@@ -105,7 +106,7 @@ Pacote [`roteador.yaml`](../../../homeassistant/packages/roteador.yaml):
   `sensor.roteador_wi_fi_2_4_ghz_canal`, `sensor.roteador_wi_fi_5_ghz_canal`,
   `sensor.roteador_clientes_conectados` (lista com nome, `client_id`, banda e status),
   `sensor.roteador_portas_com_link` e `sensor.roteador_ultima_acao` (com orçamentos).
-  O RSSI por aparelho fica fora dos atributos para o recorder gravar só transições. A
+  O sinal por aparelho fica fora dos atributos para o recorder gravar só transições. A
   Eva o lê com `router_read`.
 - Scripts: `script.roteador_reiniciar`, `script.roteador_reconectar_internet`,
   `script.roteador_mudar_canal` (banda, canal, largura), `script.roteador_bloquear_aparelho`
@@ -120,7 +121,10 @@ As duas pastas ficam fora do Git (`.gitignore`). O retrato é marcado indisponí
 ## Instalar, verificar, reverter
 
 Operador Root [`install.py`](../../../scripts/raspberry-mcp/router/install.py) com
-`prepare`, `apply`, `verify` e `rollback`, uma invocação por verbo:
+`prepare`, `apply`, `verify`, `upgrade` e `rollback`, uma invocação por verbo:
+
+- O `upgrade` troca broker, rota ou unidades instalados só quando os bytes atuais são de uma
+  versão anterior conhecida (`PREVIOUS`), guarda a versão antiga e não reinicia nada.
 
 - O `apply` cria o usuário de sistema, o venv em `/usr/local/lib/raspberry-router/venv`
   (só a partir das wheels locais com os hashes do `requirements.lock`), a política com o

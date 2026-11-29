@@ -65,7 +65,7 @@ command_line:
         - new_24h
         - blocked
         - weakest_name
-        - weakest_rssi_dbm
+        - weakest_signal
         - clients
         - known
   - sensor:

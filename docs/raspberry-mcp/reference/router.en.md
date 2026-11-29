@@ -47,8 +47,9 @@ The broker offers closed reads and five actions instead.
 | `actions` | recent actions and remaining budgets |
 
 Every reply carries `collection.source`, `observed_at`, `age_seconds`, `available` and
-`collection_error`. RSSI is the router's average at collection time; it has no
-measurement timestamp of its own.
+`collection_error`. `signal` is the router's raw average at collection time: higher is
+stronger, the unit is undocumented (not dBm; 21-63 observed), and it has no measurement timestamp of
+its own. Connected time comes in minutes from the router and is converted to seconds.
 
 Each client has a stable pseudonymous `client_id` and a `status`:
 - `new`: first seen less than 24 h ago. `new_reason` is `first_time_seen`, or
@@ -91,7 +92,8 @@ Node-RED calls those scripts with `origem: nodered`.
 ## Install and test
 
 Root operator `scripts/raspberry-mcp/router/install.py`
-(`prepare`/`apply`/`verify`/`rollback`, one invocation per verb):
+(`prepare`/`apply`/`verify`/`upgrade`/`rollback`, one invocation per verb):
+- `upgrade` replaces installed files only when their bytes match a known earlier release.
 - It builds the venv only from local wheels whose hashes match.
 - It renders the gateway into the policy and the units.
 - It wraps the MCP route by compare-and-swap, with no restart.
