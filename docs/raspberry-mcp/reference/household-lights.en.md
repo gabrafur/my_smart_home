@@ -126,6 +126,11 @@ Two tools, on the same broker:
   device does not report it, plus, when present, `target_temp_low`/`target_temp_high`
   (range), `current_humidity`, `hvac_action`, `fan_mode`, `swing_mode`, `preset_mode` and the
   unit: numbers and short words only, no other attribute leaves (28/11/2026, owner's request).
+  Because several integrations clear `temperature` while the device is off, each row also
+  carries `last_set_temperature` and `last_set_at` (always present, `null` when unknown): the
+  last non-empty target kept by `sensor.termostatos_ultima_temperatura_ajustada` (package
+  `homeassistant/packages/termostatos.yaml`, evaluated every minute and restored after a
+  restart; 29/11/2026). Malformed helper entries are ignored.
 - `ha_service_call` (`destructiveHint: true`) calls a service on one entity:
   `domain`, `service`, `entity_id`, and optional `data`.
 

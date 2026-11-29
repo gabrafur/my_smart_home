@@ -280,6 +280,31 @@ def climate_readings(attributes):
     return out
 
 
+# HA helper (homeassistant/packages/termostatos.yaml) that remembers each thermostat's last non-empty
+# set temperature, because several integrations clear `temperature` while the device is off.
+LAST_SET_SENSOR = 'sensor.termostatos_ultima_temperatura_ajustada'
+STAMP = re.compile(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]{8,32}$')
+
+
+def last_set_readings(rows):
+    """entity_id -> (temperature, set_at) from the helper; malformed entries are ignored, never trusted."""
+    for row in rows:
+        if row.get('entity_id') != LAST_SET_SENSOR:
+            continue
+        table = (row.get('attributes') or {}).get('temperatures')
+        if type(table) is not dict:
+            return {}
+        out = {}
+        for entity, entry in list(table.items())[:64]:
+            if type(entity) is not str or not entity.startswith('climate.') or type(entry) is not dict:
+                continue
+            value, stamp = entry.get('temperature'), entry.get('set_at')
+            if type(value) in (int, float) and type(value) is not bool:
+                out[entity] = (value, stamp if type(stamp) is str and STAMP.fullmatch(stamp) else None)
+        return out
+    return {}
+
+
 def entities_read(args, policy, ha, base):
     generic = policy['generic']
     try:
@@ -287,6 +312,7 @@ def entities_read(args, policy, ha, base):
     except Exception:
         return dict(base, state='unknown', collection_error='home_assistant_unreachable')
     needle = (args.get('search') or '').lower()
+    last_set = last_set_readings(rows)
     out = []
     for row in rows:
         entity = row.get('entity_id', '')
@@ -302,6 +328,8 @@ def entities_read(args, policy, ha, base):
                 'services': generic['domains'][domain]}
         if domain == 'climate':
             item.update(climate_readings(row.get('attributes') or {}))
+            remembered, stamp = last_set.get(entity, (None, None))
+            item.update(last_set_temperature=remembered, last_set_at=stamp)  # always present: null means unknown
         out.append(item)
     out.sort(key=lambda r: r['entity_id'])
     return dict(base, state='observed', entities=out[:100], total=len(out), truncated=len(out) > 100,

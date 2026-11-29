@@ -306,6 +306,34 @@ class HouseTests(unittest.TestCase):
         light = self.run_req({'name': 'ha_entities_read', 'arguments': {'host': 'raspberry', 'domain': 'light'}})['entities'][0]
         self.assertNotIn('current_temperature', light)
 
+    def test_entities_read_remembers_the_last_set_temperature_while_off(self):
+        self.ha.states.update({'climate.escritorio': 'off', 'climate.quarto': 'heat', 'climate.novo': 'off',
+                               'sensor.termostatos_ultima_temperatura_ajustada': '3'})
+        self.ha.attributes = {
+            'climate.escritorio': {'current_temperature': 26.5, 'temperature': None},
+            'climate.quarto': {'current_temperature': 20, 'temperature': 21},
+            'sensor.termostatos_ultima_temperatura_ajustada': {'temperatures': {
+                'climate.escritorio': {'temperature': 23, 'set_at': '2026-11-28T23:00:00+00:00'},
+                'climate.quarto': {'temperature': 21, 'set_at': 'not a time <script>'},
+                'climate.novo': {'temperature': True},
+                'light.sala': {'temperature': 5},
+            }}}
+        rows = {x['entity_id']: x for x in self.run_req({'name': 'ha_entities_read', 'arguments': {'host': 'raspberry', 'domain': 'climate'}})['entities']}
+        self.assertIsNone(rows['climate.escritorio']['temperature'])
+        self.assertEqual(rows['climate.escritorio']['last_set_temperature'], 23)
+        self.assertEqual(rows['climate.escritorio']['last_set_at'], '2026-11-28T23:00:00+00:00')
+        self.assertEqual(rows['climate.quarto']['last_set_temperature'], 21)
+        self.assertIsNone(rows['climate.quarto']['last_set_at'])
+        self.assertIsNone(rows['climate.novo']['last_set_temperature'])
+        every = self.run_req({'name': 'ha_entities_read', 'arguments': {'host': 'raspberry'}})
+        self.assertNotIn('sensor.termostatos_ultima_temperatura_ajustada', [x['entity_id'] for x in every['entities']])
+
+    def test_entities_read_without_the_helper_reports_unknown_last_set(self):
+        self.ha.states.update({'climate.escritorio': 'off'})
+        row = self.run_req({'name': 'ha_entities_read', 'arguments': {'host': 'raspberry', 'domain': 'climate'}})['entities'][0]
+        self.assertIsNone(row['last_set_temperature'])
+        self.assertIsNone(row['last_set_at'])
+
 
 if __name__ == '__main__':
     unittest.main()

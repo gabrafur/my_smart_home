@@ -119,6 +119,12 @@ porque só ele e quem mora na casa têm acesso a ela. Duas ferramentas, no mesmo
   (faixa), `current_humidity`, `hvac_action`, `fan_mode`, `swing_mode`, `preset_mode` e a
   unidade: só números e palavras curtas, nenhum outro atributo sai (28/11/2026, pedido do
   proprietário).
+  Como várias integrações apagam `temperature` quando o aparelho desliga, cada linha traz
+  também `last_set_temperature` e `last_set_at` (sempre presentes, `null` se desconhecidos):
+  o último ajuste não vazio guardado pelo sensor
+  `sensor.termostatos_ultima_temperatura_ajustada` (pacote `homeassistant/packages/termostatos.yaml`,
+  avaliado a cada minuto e restaurado após reinício; 29/11/2026). Entradas malformadas no
+  sensor são ignoradas.
 - `ha_service_call` (`destructiveHint: true`) chama um serviço em uma entidade:
   `domain`, `service`, `entity_id` e `data` opcional.
 

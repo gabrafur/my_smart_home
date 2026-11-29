@@ -1,0 +1,52 @@
+# Última temperatura ajustada de cada termostato (climate.*).
+#
+# Por quê: várias integrações (o ar do escritório e o Creta, por exemplo) apagam
+# o atributo `temperature` quando o aparelho desliga, e o proprietário pediu em
+# 29/11/2026 que a Eva saiba a temperatura ajustada mesmo assim.
+#
+# Como: um único sensor de template por gatilho cobre todos os climate.* da casa,
+# inclusive os que forem adicionados depois. A cada minuto (e no início do HA) ele
+# guarda, por entidade, a última temperatura ajustada que não esteja vazia e o
+# instante em que esse valor mudou. Os sensores por gatilho são restaurados após
+# reinício, então o último ajuste sobrevive a um restart com o aparelho desligado.
+# Limite conhecido: um ajuste feito e desligado em menos de 1 minuto pode não ser
+# visto. Termostatos removidos do HA saem do mapa na próxima avaliação.
+#
+# Lido pela Eva no broker ha-lights (ha_entities_read → last_set_temperature);
+# ver docs/raspberry-mcp/reference/household-lights.md.
+template:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/1"
+    sensor:
+      - name: Última temperatura ajustada dos termostatos
+        unique_id: termostatos_ultima_temperatura_ajustada
+        default_entity_id: sensor.termostatos_ultima_temperatura_ajustada
+        icon: mdi:thermostat
+        # Estado: quantos termostatos têm um ajuste conhecido.
+        state: >-
+          {% set prev = this.attributes.get('temperatures', {}) if this is defined else {} %}
+          {% set ns = namespace(n=0) %}
+          {% for s in states.climate %}
+            {% if s.attributes.temperature is number or (prev is mapping and s.entity_id in prev) %}
+              {% set ns.n = ns.n + 1 %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.n }}
+        attributes:
+          temperatures: >-
+            {% set prev = this.attributes.get('temperatures', {}) if this is defined else {} %}
+            {% set ns = namespace(m={}) %}
+            {% for s in states.climate %}
+              {% set t = s.attributes.temperature %}
+              {% set old = prev.get(s.entity_id) if prev is mapping else none %}
+              {% if t is number %}
+                {% set same = old is mapping and old.get('temperature') == t %}
+                {% set ns.m = dict(ns.m, **{s.entity_id: {'temperature': t, 'set_at': old.set_at if same else now().isoformat()}}) %}
+              {% elif old is mapping %}
+                {% set ns.m = dict(ns.m, **{s.entity_id: old}) %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.m }}
