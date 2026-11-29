@@ -2,9 +2,8 @@
 
 [Português (principal)](GITHUB_REPOSITORY_SETTINGS.md) · [English](GITHUB_REPOSITORY_SETTINGS.en.md)
 
-Este é um checklist operacional, não configuração como código. O estado atual
-foi lido pela API do GitHub em 2026-08-24; nenhuma opção remota foi alterada.
-Confirme novamente na interface antes de aplicar recomendações.
+A tabela registra o estado observado pela API do GitHub em 2026-08-24.
+Confira as configurações atuais no GitHub antes de aplicar recomendações.
 
 ## Estado observado e recomendado
 
@@ -19,9 +18,9 @@ Confirme novamente na interface antes de aplicar recomendações.
 | Estratégias de merge | merge commit, squash e rebase habilitados | manter **squash**; desabilitar merge commit; rebase é opcional | reduz combinações e mantém histórico coeso |
 | Delete branch on merge | desabilitado | habilitar | remove branches de contribuição já integradas |
 | Private vulnerability reporting | habilitado | manter | dá canal privado compatível com `SECURITY.md` |
-| Actions | habilitado; todas as actions permitidas; pin por SHA não exigido | permitir GitHub e actions verificadas, ou allowlist mínima; exigir pin por SHA se o plano suportar | reduz risco de supply chain |
+| Actions | habilitado; todas as actions permitidas; pin por SHA não exigido na auditoria anterior | fixar workflows por SHA completo e exigir a regra no GitHub | reduz risco de supply chain |
 | Permissão padrão do workflow | `contents: read`; workflow não aprova PR | manter | aplica menor privilégio |
-| Dependabot alerts/security updates | habilitados | manter; avaliar version updates semanais | identifica vulnerabilidades nos locks |
+| Dependabot alerts/security updates | habilitados | manter e usar a configuração semanal de dependências do CI abaixo | identifica vulnerabilidades nos locks |
 | Secret scanning/push protection | ambos habilitados | manter; avaliar padrões não-provider e validity checks se úteis | complementa os scanners locais |
 | Topics | 9 topics coerentes | manter; considerar `self-hosted`, `observability`, `disaster-recovery`, `mcp`, `home-automation` | melhora descoberta sem claims falsos |
 | Description | preenchida e coerente | manter | descreve stack e caráter event-driven |
@@ -32,6 +31,20 @@ Confirme novamente na interface antes de aplicar recomendações.
 | Projects | habilitado | desabilitar enquanto não houver uso público | reduz superfícies vazias |
 | Discussions | desabilitado | ativar com categoria Q&A quando o proprietário se comprometer a responder dúvidas de forks; até lá, manter desligado | dá aos forks onde perguntar sem abrir issue, mas canal sem resposta atrapalha mais que ajuda |
 | Issues | habilitado | manter | templates sanitizados orientam reports |
+
+## Atualizações de dependências do CI
+
+Os workflows fixam cada action externa pelo SHA completo de um commit do
+upstream. O comentário com a versão na mesma linha permite ao Dependabot
+atualizar também a referência legível. Mantenha a opção **Require actions to
+be pinned to a full-length commit SHA** em Settings → Actions → General.
+
+O [Dependabot](../.github/dependabot.yml) propõe atualizações semanais das
+actions e das dependências diretas de `validation/` (minor e patch). Revise
+o diff e o check **Canonical public validation** antes de aceitar. Examine em
+especial as notas de release quando uma action mudar de major. O Node-RED
+continua responsável pela atualização das dependências de runtime por meio de
+`atualizacoes_diarias`.
 
 ## Ruleset sugerido para `main`
 
@@ -79,8 +92,8 @@ ausentes e nunca torna o clone uma réplica da residência original.
 - [ ] Settings → General → ajustar merge e **Automatically delete head branches**.
 - [ ] Settings → Security → manter private vulnerability reporting, Dependabot
   alerts/security updates, secret scanning e push protection habilitados.
-- [ ] Settings → Actions → General → restringir actions e manter permissões de
-  workflow somente leitura.
+- [ ] Settings → Actions → General → conferir exigência de SHA completo e
+  manter permissões de workflow somente leitura.
 - [ ] About → enviar o social preview, revisar topics, descrição e homepage.
 - [ ] Desabilitar Wiki/Projects se continuarem sem uso; decidir sobre Discussions (acima).
 - [ ] Para publicar uma versão: na `main`, mova as entradas de *Não lançado*
