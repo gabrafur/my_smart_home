@@ -61,8 +61,9 @@ def write(path, body, mode):
 
 
 # Applied on the host before the nightly Eva exposure (eva-exposure/install.py) replaced the
-# state route and policy with v2; their v1 bytes no longer live in this repository.
-SUPERSEDED = {'states-route.mjs', 'policy.json'}
+# state route and policy with v2, and before refusal-upgrade.py moved the absence route to
+# v2; their v1 bytes no longer live in this repository.
+SUPERSEDED = {'states-route.mjs', 'policy.json', 'task-absence-route.mjs'}
 
 
 def selftest():

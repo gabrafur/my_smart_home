@@ -191,10 +191,10 @@ cor ou ícone calculado exclusivamente no frontend.
 
 # Threads da Eva
 
-Com qualquer IA hospedeira, a Eva cria threads só via `codex_task_create`
-(projeto "Raspberry — Eva"); fora dele, 1ª linha `[origem: eva | host: <ia>]`.
-Toda thread roda em `/mnt/data/docker` (herda regras e memória), sem
-subpastas; `docs/EVA_THREADS.md`.
+A Eva cria threads só via `codex_task_create` (projeto "Raspberry — Eva");
+fora dele, 1ª linha `[origem: eva | host: <ia>]`. Raiz `/mnt/data/docker`,
+sem subpastas; `docs/EVA_THREADS.md`. JSON final de tarefa MCP: sem URL,
+IP ou segredo (o broker o retém).
 
 ---
 
