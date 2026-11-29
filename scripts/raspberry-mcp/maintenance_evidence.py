@@ -15,7 +15,24 @@ ROOT=Path('/mnt/data/docker')
 STAGES=('offsite-backup','dietpi','home-assistant-core','containers','codex-cli')
 REASONS={'none','maintenance_busy','validation_busy','unknown_failure','remote_diverged',
  'network_unavailable','authentication_or_access','validation_node_red_layout','validation_failed',
- 'remote_operation_failed','security_scan_failed','completed','daily-offsite-backup-not-active'}
+ 'remote_operation_failed','security_scan_failed','completed','daily-offsite-backup-not-active',
+ 'metadata_coordination_unconfirmed','house_restored_metadata_disabled','backup_receipt_missing_after_failure'}
+OFFSITE_STAGES = {
+    'not_started', 'readiness', 'preflight_services', 'capture_with_services_stopped',
+    'stage_bundle_in_home_assistant', 'home_assistant_backup_generation', 'remote_verification',
+    'retention', 'rollback_continuation', 'completed',
+}
+OFFSITE_ERRORS = {
+    'unclassified_error', 'eacces', 'eperm', 'enoent', 'enospc', 'erofs', 'timeout',
+    'connection_refused', 'connection_reset', 'mqtt_metadata_backup_unconfirmed',
+    'mqtt_metadata_backup_rescued', 'offsite_backup_receipt_missing_after_failure',
+    'services_not_running_before', 'mqtt_metadata_contract', 'capture_unverified',
+    'service_outage_exceeded', 'service_readiness_timeout', 'staging_already_exists',
+    'home_assistant_backup_request_failed', 'backup_manager_not_ready', 'backup_job_missing',
+    'backup_inventory_incomplete', 'external_backup_incomplete', 'external_backup_receipt_invalid',
+    'external_upload_incomplete', 'remote_verification_timeout', 'backup_agent_changed',
+    'retention_registry_missing',
+}
 STATUS={'success','failed','deferred','running'}
 
 def timestamp(value):
@@ -73,6 +90,12 @@ def result_file(path, source, now=None):
              'finished_at':d.utc(finished) if finished else None,'started_at':d.utc(started) if started else None,
              'exit_code':int(fields['exit_code']) if re.fullmatch(r'\d{1,3}',fields.get('exit_code','')) else None,
              'operation_id':hashlib.sha256(fields['request_id'].encode()).hexdigest()[:32] if fields.get('request_id') else None}
+        if source.startswith('offsite.'):
+            for key, allowed in (('failed_stage', OFFSITE_STAGES), ('error_class', OFFSITE_ERRORS),
+                                 ('success_receipt_error', OFFSITE_ERRORS)):
+                row[key] = fields[key] if fields.get(key) in allowed else None
+            backup_at = timestamp(fields.get('backup_timestamp'))
+            row['backup_timestamp'] = d.utc(backup_at) if backup_at is not None else None
         for key in ('capture_verified','remote_verified','protected'):
             row[key]=fields.get(key)=='true' if fields.get(key) in ('true','false') else None
         row['components']=int(fields['components']) if re.fullmatch(r'\d{1,4}',fields.get('components','')) else None
@@ -234,6 +257,38 @@ def sd_kernel_errors(run=bounded_command):
         return d.evidence(source, None, error=cause(error), coverage=coverage)
 
 
+def verified_offsite_copy(receipt):
+    row = receipt['data']
+    finished, backup = timestamp(row.get('finished_at')), timestamp(row.get('backup_timestamp'))
+    return (row.get('status') == 'success' and backup is not None and finished is not None
+            and backup <= finished and bool(row.get('components'))
+            and all(row.get(key) is True for key in ('capture_verified', 'remote_verified', 'protected')))
+
+
+def offsite_last_success(update, latest):
+    receipt = result_file(update / 'offsite-backup-last-success', 'offsite.last_success')
+    if verified_offsite_copy(receipt):
+        return receipt
+    if receipt['collection_error'] == 'source_missing' and verified_offsite_copy(latest):
+        return latest
+    if receipt['collection_error'] is None:
+        receipt['collection_error'] = 'verified_copy_receipt_invalid'
+    return receipt
+
+
+def offsite_last_restore_test(update):
+    receipt = result_file(update / 'offsite-restore-test-last', 'offsite.last_restore_test')
+    row = receipt['data']
+    status = row.get('status')
+    verified = None
+    if row.get('finished_at') is not None:
+        if status == 'success' and row.get('components'):
+            verified = True
+        elif status == 'failed':
+            verified = False
+    return {'verified': verified, 'scope': 'isolated_file_restore_test', 'evidence': receipt}
+
+
 def backups(root=ROOT):
     gitdir=root/'homeassistant/.git-backup-trigger';update=root/'homeassistant/.daily-update-trigger'
     git=result_file(gitdir/'result','git_backup.result');offsite=result_file(update/'offsite-backup-result','offsite.stage_result')
@@ -241,12 +296,12 @@ def backups(root=ROOT):
     gitdata.update(evidence=git,requested=queue(gitdir/'requested','git_backup.requested'),processing=queue(gitdir/'processing','git_backup.processing'),
       locks=locks(root),last_success=git_last_success(root),validation_receipts=git_validations(root),
       next_retry={'at':None,'reason':'worker_documented_minutely_schedule_not_verified'})
-    offdata.update(evidence=offsite,previous_unknown_origin='legacy_collector_hardcoded_unknown_and_never_read_offsite_result',
+    offdata.update(evidence=offsite,
       requested=queue(update/'offsite-backup-requested','offsite.requested'),processing=queue(update/'offsite-backup-processing','offsite.processing'),
-      last_success={'observed_at':None,'reason':'no_durable_success_history_in_allowed_result_source'},
+      last_success=offsite_last_success(update, offsite),
       integrity={'verified':offsite['data'].get('capture_verified'),'scope':'producer_report_only_no_bundle_read'},
       remote_copy={'verified':offsite['data'].get('remote_verified'),'scope':'producer_report_only_no_remote_access'},
-      restoration={'verified':None,'reason':'no_restore_evidence_in_allowed_result_source'})
+      restoration=offsite_last_restore_test(update))
     return {'host':'raspberry','schema_version':'1.1.1','observed_at':d.utc(),'source':'fixed_backup_producer_files','age_seconds':0,
       'collection_error':None,'coverage':['git_and_offsite_latest_results','individual_errors_in_evidence','no_backup_execution','no_private_manifests'],
       'data':{'git':gitdata,'offsite':offdata}}

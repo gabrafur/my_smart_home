@@ -55,3 +55,31 @@ Nesta rodada, uma primeira dupla concorrente apresentou erro em `disk_space`, se
 Nenhuma dessas lacunas autoriza automaticamente novos acessos ou ações. A edição de fonte, sintaxe aprovada, aplicação administrativa e comportamento verificado continuam estados distintos.
 
 Os valores entre colchetes são a fração de segundo em microssegundos dos horários imediatamente anteriores. Todos os dígitos originais foram preservados; não são coordenadas.
+
+
+## Recibos do backup externo
+
+Em `backup_results.data.offsite`, o resultado mais recente mantém a razão do
+worker e pode incluir `failed_stage` e `error_class`. Os dois são códigos
+fechados, com campos nulos em recibos que ainda não os publicavam. A falha
+continua bloqueando o fluxo diário mesmo se ocorrer depois da prova remota.
+
+`last_success` comprova captura consistente e recibo protegido do job exato
+no agente remoto. Uma tentativa posterior sem prova nova preserva esse
+registro. Se a prova remota chegou antes de uma falha na retenção, o último
+resultado pode indicar falha enquanto `last_success` mostra a cópia nova.
+Cada evidência traz horário, fonte e limite de frescor.
+
+`restoration` relata a última execução explícita de `restore-test` em destino
+isolado. Ausência de recibo deixa a verificação desconhecida. Um teste
+estrutural bem-sucedido cobre arquivos e componentes restaurados, com escopo
+`isolated_file_restore_test`. Testar os serviços requer evidência própria.
+
+Ao tratar um aviso do backup, use o objeto e a revisão completos do evento
+para localizar o envio vinculado com `codex_task_find_incident`. Verifique o
+turno exato e seu hash com `codex_task_status`. Consulte de novo
+`backup_results` e exija evidência do produtor para a condição de aceite:
+cópia protegida recente para recuperação do backup e recibo explícito para
+restauração. O recibo terminal da tarefa registra a resposta do executor.
+Somente horário, título do aviso ou sucesso do Git não comprovam vínculo ou
+recuperação do backup externo.

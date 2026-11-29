@@ -1278,15 +1278,102 @@ export function dailyCycleReadiness({
   };
 }
 
+// Known failure texts -> fixed codes. The message itself never leaves; an
+// unknown text becomes `unclassified_error` (the stage still says where).
+const ERROR_CODES = new Map([
+  ["EACCES", "eacces"], ["EPERM", "eperm"], ["ENOENT", "enoent"],
+  ["ENOSPC", "enospc"], ["EROFS", "erofs"], ["ETIMEDOUT", "timeout"],
+  ["ECONNREFUSED", "connection_refused"], ["ECONNRESET", "connection_reset"],
+  ["MQTT_METADATA_BACKUP_UNCONFIRMED", "mqtt_metadata_backup_unconfirmed"],
+  ["MQTT_METADATA_BACKUP_RESCUED", "mqtt_metadata_backup_rescued"],
+  ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "offsite_backup_receipt_missing_after_failure"],
+]);
+const ERROR_CLASSES = [
+  [/all protected services must be running/, "services_not_running_before"],
+  [/installed MQTT observer requires/, "mqtt_metadata_contract"],
+  [/consistent off-site capture did not verify/, "capture_unverified"],
+  [/maximum service outage exceeded/, "service_outage_exceeded"],
+  [/service readiness deadline exceeded/, "service_readiness_timeout"],
+  [/off-site staging already exists/, "staging_already_exists"],
+  [/Home Assistant backup request failed/, "home_assistant_backup_request_failed"],
+  [/backup manager .*(busy|ready)|not idle/i, "backup_manager_not_ready"],
+  [/did not return a backup job/, "backup_job_missing"],
+  [/backup inventory is incomplete/, "backup_inventory_incomplete"],
+  [/reported an incomplete external backup/, "external_backup_incomplete"],
+  [/external backup receipt is invalid/, "external_backup_receipt_invalid"],
+  [/external upload did not complete/, "external_upload_incomplete"],
+  [/upload verification timed out/, "remote_verification_timeout"],
+  [/backup agent changed/, "backup_agent_changed"],
+  [/retention requires/, "retention_registry_missing"],
+  [/timed? ?out|ETIMEDOUT/i, "timeout"],
+];
+
+export function errorClass(error) {
+  const code = typeof error?.code === "string" ? error.code : "";
+  if (ERROR_CODES.has(code)) return ERROR_CODES.get(code);
+  const message = typeof error?.message === "string" ? error.message : "";
+  return ERROR_CLASSES.find(([pattern]) => pattern.test(message))?.[1] ?? "unclassified_error";
+}
+
+// Receipts contain only fixed fields and values produced by this module.
+const receiptDir = path.join(repoRoot, "homeassistant/.daily-update-trigger");
+const lastSuccessFile = path.join(receiptDir, "offsite-backup-last-success");
+const lastRestoreTestFile = path.join(receiptDir, "offsite-restore-test-last");
+
+export function writeReceipt(file, fields) {
+  const line = Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(" ");
+  const directory = fs.mkdtempSync(path.join(path.dirname(file), ".offsite-receipt-"));
+  try {
+    const temporary = path.join(directory, "receipt");
+    fs.writeFileSync(temporary, `${line}\n`, { mode: 0o660, flush: true });
+    fs.chmodSync(temporary, 0o660);
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export function runRestoreTestCommand({
+  restore,
+  write = text => process.stdout.write(text),
+  record = fields => writeReceipt(lastRestoreTestFile, fields),
+}) {
+  let result;
+  try {
+    result = restore();
+  } catch (error) {
+    const error_class = errorClass(error);
+    record({ finished_at: new Date().toISOString(), status: "failed", error_class });
+    write(`${JSON.stringify({ restored: false, error_class })}\n`);
+    return 1;
+  }
+  record({ finished_at: new Date().toISOString(), status: "success", components: result.components });
+  write(`${JSON.stringify(result, null, 2)}\n`);
+  return 0;
+}
+
 // The host stage records stdout in its durable receipt. Keep failure reasons
 // there too, without copying exception messages or claiming unobserved progress.
 export async function runDailyCycleCommand({
   cycle = runDailyCycle,
   write = (text) => process.stdout.write(text),
+  recordSuccess = null,
 } = {}) {
   let result;
+  let stage = "not_started";
+  let receiptError = null;
   try {
-    result = await cycle();
+    result = await cycle({
+      onStage: value => { stage = value; },
+      onVerified: fields => {
+        if (!recordSuccess) return;
+        try {
+          recordSuccess(fields);
+        } catch (error) {
+          receiptError = errorClass(error);
+        }
+      },
+    });
   } catch (error) {
     const reason = new Map([
       ["EACCES", "authentication_or_access"],
@@ -1295,14 +1382,14 @@ export async function runDailyCycleCommand({
       ["MQTT_METADATA_BACKUP_RESCUED", "house_restored_metadata_disabled"],
       ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "backup_receipt_missing_after_failure"],
     ]).get(error?.code) ?? "unknown_failure";
-    write(`reason=${reason}\n`);
+    write(`reason=${reason} failed_stage=${stage} error_class=${errorClass(error)}${receiptError ? ` success_receipt_error=${receiptError}` : ""}\n`);
     return 1;
   }
   const rollback = result.rollback_retention;
   const rollbackDetail = rollback
     ? ` rollback_state=${rollback.state} rollback_retired=${rollback.retired} rollback_reason=${rollback.reason ?? "none"}`
     : "";
-  write(`components=${result.components} capture_verified=${result.capture_verified} remote_verified=${result.remote_verified} protected=${result.protected} reason=${result.reason} outage_seconds=${result.outage_seconds ?? 0} backup_timestamp=${result.backup_timestamp ?? "none"} retention_eligible=${result.retention_eligible ?? 0} retention_pruned=${result.retention_pruned ?? 0} retention_mode=${result.retention_mode ?? "not_run"} mqtt_coordination=${result.mqtt_coordination ?? "unknown"}${rollbackDetail}\n`);
+  write(`components=${result.components} capture_verified=${result.capture_verified} remote_verified=${result.remote_verified} protected=${result.protected} reason=${result.reason} outage_seconds=${result.outage_seconds ?? 0} backup_timestamp=${result.backup_timestamp ?? "none"} retention_eligible=${result.retention_eligible ?? 0} retention_pruned=${result.retention_pruned ?? 0} retention_mode=${result.retention_mode ?? "not_run"} mqtt_coordination=${result.mqtt_coordination ?? "unknown"}${rollbackDetail}${receiptError ? ` success_receipt_error=${receiptError}` : ""}\n`);
   return result.ready ? 0 : 75;
 }
 
@@ -1310,9 +1397,13 @@ export async function runDailyCycle({
   manifestFile = path.join(repoRoot, "restore/private-state-manifest.yaml"),
   policyFile = defaultPolicyFile,
   now = new Date(),
+  onStage = () => {},
+  onVerified = () => {},
 } = {}) {
+  onStage("readiness");
   const readiness = dailyCycleReadiness({ manifestFile, policyFile });
   if (!readiness.ready) return readiness;
+  onStage("preflight_services");
 
   const {manifest,policy} = configuration(manifestFile,policyFile);
   const itemByName = new Map(manifest.items.map((item) => [item.logical_name, item]));
@@ -1337,6 +1428,7 @@ export async function runDailyCycle({
   const bundleDir = path.join(temporaryRoot, "bundle");
   const stagingDir = path.join(repoRoot, "homeassistant/backups", `offsite-staging-${stamp}`);
   const containerStagingDir = `/config/backups/${path.basename(stagingDir)}`;
+  onStage("capture_with_services_stopped");
   const outageStartedAt = Date.now();
   const outageDeadline = outageStartedAt + Number(policy.daily_orchestration.maximum_service_outage_seconds) * 1000;
   const {capture,captureError,restorationError} = await captureWithOrderedStops({
@@ -1375,6 +1467,7 @@ export async function runDailyCycle({
     fail("maximum service outage exceeded");
   }
 
+  onStage("stage_bundle_in_home_assistant");
   let remoteBackup;
   let token;
   let credentials;
@@ -1388,6 +1481,7 @@ export async function runDailyCycle({
     runChecked("docker", ["exec", "homeassistant", "chmod", "-R", "go-rwx", containerStagingDir]);
     token = readHomeAssistantToken();
     credentials = readHomeAssistantBackupCredentials();
+    onStage("home_assistant_backup_generation");
     const generated = await requestBackupGenerationWhenIdle({
       token,
       timeoutMs: policy.daily_orchestration.maximum_backup_manager_ready_wait_seconds * 1000,
@@ -1404,11 +1498,21 @@ export async function runDailyCycle({
     });
     const backupId = generated?.backup_job_id;
     if (typeof backupId !== "string" || !backupId) fail("Home Assistant did not return a backup job");
+    onStage("remote_verification");
     ({ backup: remoteBackup, inventory: remoteInventory } = await waitForProtectedBackup({
       token,
       backupId,
       agentId: credentials.agent_id,
     }));
+    const verifiedAt = new Date();
+    const backupTime = new Date(remoteBackup.date);
+    if (Number.isFinite(backupTime.getTime()) && backupTime <= verifiedAt) {
+      onVerified({
+        finished_at: verifiedAt.toISOString(), backup_timestamp: backupTime.toISOString(),
+        status: "success", components: capture.components, capture_verified: true,
+        remote_verified: true, protected: true,
+      });
+    }
   } finally {
     const cleanupScript = [
       "import os,shutil,sys",
@@ -1424,6 +1528,7 @@ export async function runDailyCycle({
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
   }
 
+  onStage("retention");
   const retentionCredentials = readHomeAssistantBackupCredentials();
   if (retentionCredentials.agent_id !== credentials.agent_id) {
     fail("OneDrive backup agent changed before retention");
@@ -1437,7 +1542,9 @@ export async function runDailyCycle({
     now: new Date(),
   });
 
+  onStage("rollback_continuation");
   const rollbackRetention = runRollbackCloudContinuation({root: repoRoot});
+  onStage("completed");
   return {
     ready: true,
     reason: "completed",
@@ -1472,11 +1579,13 @@ async function main() {
     return;
   }
   if (command === "restore-test" && process.argv.length === 5) {
-    process.stdout.write(`${JSON.stringify(restoreOffsiteBundle(process.argv[3], process.argv[4]), null, 2)}\n`);
+    process.exitCode = runRestoreTestCommand({
+      restore: () => restoreOffsiteBundle(process.argv[3], process.argv[4]),
+    });
     return;
   }
   if (command === "daily-cycle" && process.argv.length === 3) {
-    process.exitCode = await runDailyCycleCommand();
+    process.exitCode = await runDailyCycleCommand({ recordSuccess: fields => writeReceipt(lastSuccessFile, fields) });
     return;
   }
   if (command === "retention-dry-run" && process.argv.length === 3) {
@@ -1488,7 +1597,7 @@ async function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    console.error(`offsite-backup: ${error.message}`);
+    console.error(`offsite-backup: ${process.argv[2] === "restore-test" ? errorClass(error) : error.message}`);
     process.exit(1);
   });
 }

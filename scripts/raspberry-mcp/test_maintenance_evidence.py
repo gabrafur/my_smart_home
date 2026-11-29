@@ -81,6 +81,25 @@ make[1]: *** [Makefile:254: validate-scripts] Error 1
  def test_integrity_not_invented(self):
   row=e.backups(self.root)['data']['offsite']
   self.assertIsNone(row['integrity']['verified']);self.assertIsNone(row['restoration']['verified'])
+ def test_backup_receipts_separate_latest_failure_copy_and_restore(self):
+  update=self.root/'homeassistant/.daily-update-trigger'
+  update.mkdir(parents=True, exist_ok=True)
+  (update/'offsite-backup-result').write_text(
+   'status=failed reason=authentication_or_access failed_stage=retention error_class=eacces '
+   'request_id=opaque-private-request finished_at=2026-11-29T05:13:21Z')
+  (update/'offsite-backup-last-success').write_text(
+   'status=success finished_at=2026-11-29T05:12:00Z backup_timestamp=2026-11-29T05:10:00Z '
+   'components=13 capture_verified=true remote_verified=true protected=true')
+  (update/'offsite-restore-test-last').write_text(
+   'status=failed finished_at=2026-11-28T05:10:00Z error_class=PRIVATE_HOUSE_CODE')
+  row=e.backups(self.root)['data']['offsite']
+  self.assertEqual(row['failed_stage'],'retention')
+  self.assertEqual(row['error_class'],'eacces')
+  self.assertTrue(row['last_success']['data']['remote_verified'])
+  self.assertFalse(row['restoration']['verified'])
+  self.assertEqual(row['restoration']['scope'],'isolated_file_restore_test')
+  self.assertNotIn('opaque-private-request',json.dumps(row))
+  self.assertNotIn('PRIVATE_HOUSE_CODE',json.dumps(row))
  def test_queue_presence_and_age(self):
   path=self.root/'request';path.write_text('private-id')
   row=e.queue(path,'fixture')['data'];self.assertTrue(row['present']);self.assertNotIn('private-id',json.dumps(row))
