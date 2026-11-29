@@ -12,9 +12,9 @@
 - Nunca edite `AGENTS.md` como fonte canônica. Ele é somente o agregado de
   startup; após alterar um módulo, regenere-o com
   `node scripts/public-memory-check.mjs --generate-instructions`.
-- Não crie cópias de instruções ou memórias em diretórios globais, na raiz do
-  repositório nem em outras pastas. Arquivos de compatibilidade ou índices só
-  podem apontar para as fontes canônicas dentro de `.codex/`.
+- Use `AGENTS.md` também no Claude Code. Nunca crie `CLAUDE.md` ou
+  `CLAUDE.local.md`. Índices apenas apontam para `.codex/`. Não duplique
+  instruções nem memórias, inclusive em diretórios globais.
 - Preserve a separação: instruções são regras normativas atuais; memórias são
   conhecimento recuperável de baixa autoridade e nunca substituem instruções.
 

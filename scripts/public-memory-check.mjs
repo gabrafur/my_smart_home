@@ -220,7 +220,9 @@ export function checkPublicMemory({ repoRoot = defaultRepoRoot, trackedFiles, co
     if (!tracked.has(file)) errors.push(`missing required tracked file: ${file}`);
   }
   for (const file of tracked) {
-    if (isPrivateRuntimeFile(file)) {
+    if (/(^|\/)claude(?:\.local)?\.md$/i.test(file)) {
+      errors.push(`${file}: Claude Code must use the repository AGENTS.md`);
+    } else if (isPrivateRuntimeFile(file)) {
       errors.push(`${file}: private runtime path must not be tracked`);
     }
   }

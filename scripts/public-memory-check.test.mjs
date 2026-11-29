@@ -130,9 +130,12 @@ test("an untracked file cannot satisfy the public memory graph", () => {
   assert.ok(result.errors.some((error) => error.includes("points to unknown thematic memory")));
 });
 
-test("rejects tracked private runtime paths while allowing public Codex memory", () => {
+test("rejects tracked Claude instruction files and private runtime paths", () => {
   const fixture = createFixture();
   fixture.trackedFiles.push(
+    "CLAUDE.md",
+    "docs/claude.md",
+    "docs/CLAUDE.local.md",
     ".agent-history/turns.jsonl",
     ".agents/runtime-state.json",
     ".agents/skills/other-skill/SKILL.md",
@@ -146,6 +149,9 @@ test("rejects tracked private runtime paths while allowing public Codex memory",
   );
 
   const result = checkPublicMemory(fixture);
+  for (const file of ["CLAUDE.md", "docs/claude.md", "docs/CLAUDE.local.md"]) {
+    assert.ok(result.errors.includes(`${file}: Claude Code must use the repository AGENTS.md`));
+  }
   assert.ok(result.errors.some((error) => error.startsWith(".agent-history/turns.jsonl:")));
   assert.ok(result.errors.some((error) => error.startsWith(".agents/runtime-state.json:")));
   assert.ok(result.errors.some((error) => error.startsWith(".agents/skills/other-skill/SKILL.md:")));

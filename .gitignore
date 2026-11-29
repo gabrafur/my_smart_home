@@ -65,7 +65,8 @@ bindings/private/
 !.codex/memories/**/
 !.codex/memories/**/*.md
 .claude/
-CLAUDE.md
+[Cc][Ll][Aa][Uu][Dd][Ee].[Mm][Dd]
+[Cc][Ll][Aa][Uu][Dd][Ee].[Ll][Oo][Cc][Aa][Ll].[Mm][Dd]
 .DS_Store
 __pycache__/
 *.py[cod]
