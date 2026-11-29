@@ -12,6 +12,7 @@ placeholders.
 
 | Documento | Quando usar | Inglês |
 | --- | --- | --- |
+| [Resumos em inglês dos guias](GUIDE_SUMMARIES.en.md) | Para quem não lê português: o que cada guia só em português faz, seu contrato e como é testado | é o próprio resumo |
 | [Tour técnico de portfólio](ENGINEERING_TOUR.pt-BR.md) | Caminhos de evidência para 30 segundos, 5 minutos e 15 minutos | [English](ENGINEERING_TOUR.md) |
 | [Componentes reaproveitáveis](REUSABLE_COMPONENTS.md) | Peças que podem ser usadas em outros projetos, dependências e como extraí-las | [English](REUSABLE_COMPONENTS.en.md) |
 | [Changelog](CHANGELOG.md) | Novidades e desempenho por mês, a partir dos commits | bilíngue no mesmo arquivo |
@@ -29,7 +30,9 @@ placeholders.
 | [Auditoria de armazenamento — fase 2](operations/storage-audit-phase-2.md) | Limpeza de ferramentas de desenvolvimento, caches, PM2, Docker e análise do recorder | resumo no [índice em inglês](README.en.md) |
 | [Monitoramento de infraestrutura](ZIGBEE_HEALTH_NOTIFICATIONS.md) | Queda e recuperação de Zigbee, Tuya e Internet no Node-RED | [English](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
 | [Recuperação do coordenador Zigbee](ZIGBEE_COORDINATOR_RECOVERY.md) | Backup validado, reconexão limitada e preservação da última cópia boa | [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
+| [Coordenador SLZB](SLZB_COORDINATOR.md) | Configuração aplicada, credenciais, diagnóstico de cobertura e melhorias propostas | [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
 | [Recuperação do acesso remoto ao Codex](CODEX_REMOTE_RECOVERY.md) | Detecção de SSH/App Server, recuperação automática idempotente e separação do Tailscale | Português |
+| [Exposição de entidades para a Eva](EXPOSICAO_ENTIDADES_EVA.md) | Padrão é expor; regras de exclusão, revisão noturna em atualizacoes_diarias e falha fechada | [English](EXPOSICAO_ENTIDADES_EVA.en.md) |
 | [MCP Raspberry: administração e portabilidade](raspberry-mcp/README.md) | Autoridade delegada, catálogo, instalação, conexão com outros clientes e revogação | resumo no índice em inglês |
 | [Observação nativa MQTT](MQTT_SOURCE_OBSERVER.md) | Candidato desligado por padrão: metadados, política visual, build, autorização e recuperação | resumo no índice em inglês |
 | [Notificações globais de falha do Node-RED](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) | Erros de fluxos, indisponibilidade do runtime e teste obrigatório de entrega ao celular | Resumo em inglês abaixo |

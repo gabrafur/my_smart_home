@@ -11,6 +11,7 @@ const instructionRoot = ".codex/instructions";
 export const instructionFiles = [
   `${instructionRoot}/codex-general.md`,
   `${instructionRoot}/dashboards.md`,
+  `${instructionRoot}/eva-threads.md`,
   `${instructionRoot}/host-safety.md`,
   `${instructionRoot}/local-ai.md`,
   `${instructionRoot}/kia-uvo-codex-merge.md`,

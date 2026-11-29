@@ -1,0 +1,202 @@
+# Household router (TP-Link Archer C6) for Home Assistant and Node-RED.
+# Root-side broker: scripts/raspberry-mcp/router (doc: docs/raspberry-mcp/reference/router.md).
+# Sensors read the status file the broker writes every 5 minutes; they never talk to the router.
+# Scripts queue one action in /config/.router-requests; the host runs it with the same budgets,
+# spacing and ledger as Eva's MCP actions. Node-RED calls these scripts with origem: nodered.
+# Volatile values (age, rates) stay out of the attributes so the recorder keeps only transitions.
+command_line:
+  - sensor:
+      name: Roteador Internet
+      unique_id: roteador_internet
+      icon: mdi:web
+      command: "python3 /config/tools/router_status.py internet"
+      command_timeout: 10
+      scan_interval: 60
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - observed_at
+        - available
+        - link_type
+        - pppoe_failed_dials
+        - firmware
+  - sensor:
+      name: Roteador Wi-Fi 2,4 GHz canal
+      unique_id: roteador_wifi_2g_canal
+      icon: mdi:wifi
+      command: "python3 /config/tools/router_status.py wifi_2g"
+      command_timeout: 10
+      scan_interval: 60
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - observed_at
+        - available
+        - channel_configured
+        - width_configured
+        - power
+        - enabled
+  - sensor:
+      name: Roteador Wi-Fi 5 GHz canal
+      unique_id: roteador_wifi_5g_canal
+      icon: mdi:wifi
+      command: "python3 /config/tools/router_status.py wifi_5g"
+      command_timeout: 10
+      scan_interval: 60
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - observed_at
+        - available
+        - channel_configured
+        - width_configured
+        - power
+        - enabled
+  - sensor:
+      name: Roteador clientes conectados
+      unique_id: roteador_clientes
+      icon: mdi:devices
+      unit_of_measurement: aparelhos
+      command: "python3 /config/tools/router_status.py clients"
+      command_timeout: 10
+      scan_interval: 60
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - observed_at
+        - available
+        - by_band
+        - new_24h
+        - blocked
+        - weakest_name
+        - weakest_signal
+        - clients
+        - known
+  - sensor:
+      name: Roteador portas com link
+      unique_id: roteador_portas
+      icon: mdi:ethernet
+      command: "python3 /config/tools/router_status.py ports"
+      command_timeout: 10
+      scan_interval: 60
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - observed_at
+        - available
+        - wan
+        - lan1
+        - lan2
+        - lan3
+        - lan4
+  - sensor:
+      name: Roteador última ação
+      unique_id: roteador_ultima_acao
+      icon: mdi:router-network
+      command: "python3 /config/tools/router_status.py actions"
+      command_timeout: 10
+      scan_interval: 60
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - last_action
+        - last_origin
+        - last_at
+        - last_note
+        - budgets
+
+shell_command:
+  roteador_pedido: >-
+    python3 /config/tools/router_request.py {{ origem | default('home_assistant') }} {{ acao }}
+    {{ argumentos | default('') }}
+
+script:
+  roteador_reiniciar:
+    alias: Roteador - reiniciar
+    description: Reinicia o roteador (internet e Wi-Fi caem ~1-2 min). Limite diário e espaçamento no host.
+    icon: mdi:restart
+    mode: single
+    fields:
+      origem:
+        description: home_assistant ou nodered
+        default: home_assistant
+    sequence:
+      - action: shell_command.roteador_pedido
+        data:
+          origem: "{{ origem | default('home_assistant') }}"
+          acao: reboot
+  roteador_reconectar_internet:
+    alias: Roteador - reconectar internet
+    description: Derruba e refaz a conexão PPPoE (a internet cai alguns segundos).
+    icon: mdi:web-refresh
+    mode: single
+    fields:
+      origem:
+        default: home_assistant
+    sequence:
+      - action: shell_command.roteador_pedido
+        data:
+          origem: "{{ origem | default('home_assistant') }}"
+          acao: reconnect_wan
+  roteador_mudar_canal:
+    alias: Roteador - mudar canal Wi-Fi
+    description: Muda canal e largura de uma banda (canal 0 = automático). Os aparelhos da banda reconectam.
+    icon: mdi:wifi-cog
+    mode: single
+    fields:
+      banda:
+        required: true
+        selector:
+          select:
+            options: ["2g", "5g"]
+      canal:
+        required: true
+        selector:
+          number:
+            min: 0
+            max: 196
+            mode: box
+      largura:
+        required: true
+        default: auto
+        selector:
+          select:
+            options: ["auto", "20", "40", "80"]
+      origem:
+        default: home_assistant
+    sequence:
+      - action: shell_command.roteador_pedido
+        data:
+          origem: "{{ origem | default('home_assistant') }}"
+          acao: set_channel
+          argumentos: "{{ banda }} {{ canal | int }} {{ largura }}"
+  roteador_bloquear_aparelho:
+    alias: Roteador - bloquear aparelho
+    description: Coloca o aparelho (client_id do sensor de clientes) na lista negra do roteador.
+    icon: mdi:lan-disconnect
+    mode: single
+    fields:
+      client_id:
+        required: true
+        selector:
+          text:
+      origem:
+        default: home_assistant
+    sequence:
+      - action: shell_command.roteador_pedido
+        data:
+          origem: "{{ origem | default('home_assistant') }}"
+          acao: block_client
+          argumentos: "{{ client_id }}"
+  roteador_desbloquear_aparelho:
+    alias: Roteador - desbloquear aparelho
+    description: Remove o aparelho da lista negra do roteador.
+    icon: mdi:lan-connect
+    mode: single
+    fields:
+      client_id:
+        required: true
+        selector:
+          text:
+      origem:
+        default: home_assistant
+    sequence:
+      - action: shell_command.roteador_pedido
+        data:
+          origem: "{{ origem | default('home_assistant') }}"
+          acao: unblock_client
+          argumentos: "{{ client_id }}"

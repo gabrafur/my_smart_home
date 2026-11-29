@@ -53,14 +53,18 @@ export const NOTIFICATION_MIGRATIONS = Object.freeze([
   mobile("ext_send_recovery_mobile", "iluminacao_externa", "resident_primary", "actionable", "notification_title", "notification_message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":"Ligar"},{"action":cancel_action,"title":"Não ligar"}]}', { testMode: "_external_lighting_test = true" }),
   alexa("alarm_notify_alexa", "alarme_casa", "notify_text"),
   persistent("349bc099633fee5d", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling"', '"Raspberry Pi - resfriamento de emergencia"', rpiStartMessage),
-  persistent("a240a1bb42481943", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling_recovered"', '"Raspberry Pi - temperatura normalizada"', '"A CPU permaneceu abaixo de 70 °C por 10 minutos e esta em " & $string(trigger_temperature) & " °C. " & (restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." : "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").") & (restore_fallback ? " O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento." : "") & " Origem: " & stop_source & "."'),
+  // Resolved: the AC restoration detail goes to the phone; Home Assistant keeps nothing.
+  mobile("a240a1bb42481943", "resfriamento_raspberry_pi", "resident_primary", "simple", '"Raspberry Pi - temperatura normalizada"', '"A CPU permaneceu abaixo de 70 °C por 10 minutos e esta em " & $string(trigger_temperature) & " °C. " & (restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." : "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").") & (restore_fallback ? " O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento." : "") & " Origem: " & stop_source & "."'),
   persistent("ab4f85af1ed94f86", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling_failure"', '"Raspberry Pi - falha no resfriamento automático"', '"Operação " & failure_operation & " falhou após " & $string(attempt) & " tentativa(s): " & failure_reason & ". Temperatura observada: " & $string(trigger_temperature) & " °C. Ownership: " & $string(cooling_owner) & ". Verifique o Node-RED e " & "climate.ar_condicionado_escritorio" & "."'),
   persistent("5dd0deebdc474035", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling"'),
   persistent("36968b4881eab9d3", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling_failure"'),
   persistent("4b48bc3c0c58d87c", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling_recovered"'),
   mobile("rpi_emergency_cooling_push_primary", "resfriamento_raspberry_pi", "resident_primary", "simple", '"Raspberry Pi - resfriamento de emergencia"', rpiStartMessage),
   mobile("storage_notify", "storage_health", "resident_primary", "simple", "_notification_hub_context.payload.title", "_notification_hub_context.payload.message"),
-  persistent("storage_notify_persistent", "storage_health", "create", "queued", '_notification_hub_context.payload.notification_id', "_notification_hub_context.payload.title", "_notification_hub_context.payload.message"),
+  // Stable ID per storage condition; the recovery only dismisses it.
+  persistent("storage_notify_persistent", "storage_health", "create", "queued", '_notification_hub_context.payload.notification_id', "_notification_hub_context.payload.title", "_notification_hub_context.payload.message", {
+    operationExpression: '_notification_hub_context.payload.persistent_notification_operation = "dismiss" ? "dismiss" : "create"',
+  }),
   mobile("564fdc36031eaef8", "localizacao_pessoas", "resident_primary", "background_command", null, '"request_location_update"', null, { testMode: "_location_test = true" }),
   mobile("e0b7c0ecf1d8ee28", "localizacao_pessoas", "resident_secondary", "background_command", null, '"request_location_update"', null, { testMode: "_location_test = true" }),
   persistent("vehicle_primary_manual_refresh_blocked_notification_v1", "contexto_vehicle_primary", "create", "immediate", "_notification_hub_context.notification.id", "_notification_hub_context.notification.title", "_notification_hub_context.notification.message"),
@@ -78,9 +82,15 @@ export const NOTIFICATION_MIGRATIONS = Object.freeze([
   persistent("local_ai_rtx_alert_dismiss", "recuperacao_rtx", "dismiss", "queued", '"nodered_observabilidade_global_domain_alert_local_ai_rtx_unavailable"'),
   persistent("internet_remote_alert_dismiss", "monitoramento_internet", "dismiss", "queued", '"nodered_observabilidade_global_domain_alert_remote_access_ssh_unavailable"'),
   mobile("codex_alert_push", "alertas_codex", "resident_primary", "simple", "alert.title", "alert.message", null, { testMode: "_codex_test = true" }),
-  persistent("codex_alert_persistent", "alertas_codex", "create", "queued", '"codex_alert_" & alert.kind', "alert.title", "alert.message", { testMode: "_codex_test = true" }),
+  // One notice per condition: forecast (warning/critical) and usage (warning/critical) share an ID,
+  // and a forecast recovery only dismisses it (resolved alerts leave nothing in Home Assistant).
+  persistent("codex_alert_persistent", "alertas_codex", "create", "queued", '"codex_alert_" & (alert.kind in ["forecast_critical", "forecast_warning", "recovery"] ? "forecast" : alert.kind in ["critical", "usage_warning"] ? "usage" : alert.kind)', "alert.title", "alert.message", {
+    testMode: "_codex_test = true", operationExpression: 'alert.kind = "recovery" ? "dismiss" : "create"',
+  }),
+  persistent("codex_usage_alert_clear", "alertas_codex", "dismiss", "queued", '"codex_alert_usage"', null, null, { testMode: "_codex_test = true" }),
   mobile("git_backup_notify_primary", "backup_git", "resident_primary", "simple", "alert.title", "alert.message", null, { testMode: "_git_backup_test = true" }),
   persistent("git_backup_notify_persistent", "backup_git", "create", "queued", '"git_backup_failure"', "alert.title", "alert.message", { testMode: "_git_backup_test = true" }),
+  persistent("git_backup_failure_clear", "backup_git", "dismiss", "queued", '"git_backup_failure"', null, null, { testMode: "_git_backup_test = true" }),
   mobile("resident_notifications_notify_primary", "notificacoes_chegadas_residentes", "resident_primary", "actionable", '"Casa inteligente"', "_notification_hub_context.payload.message", '{"tag":_notification_hub_context.payload.notification_key,"push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "_location_test = true" }),
   mobile("resident_notifications_notify_secondary", "notificacoes_chegadas_residentes", "resident_secondary", "actionable", '"Casa inteligente"', "_notification_hub_context.payload.message", '{"tag":_notification_hub_context.payload.notification_key,"push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "_location_test = true" }),
   mobile("resident_notifications_test_notify_secondary", "notificacoes_chegadas_residentes", "resident_secondary", "actionable", '"TESTE — Casa inteligente"', '"TESTE — confirmação do push de chegada para o celular."', '{"tag":"resident-notification-delivery-test","push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "true", deliveryUnderTest: "true" }),
@@ -534,7 +544,7 @@ function migrateInfrastructureCaller(flows, id) {
       Number.isFinite(storedAnchorY) ? storedAnchorY : Number(current.y ?? 0),
     );
   }
-  const contractGate = sw(`${id}__contract_gate`, z, g, "Título, mensagem e ID presentes?", "$boolean(_notification_hub_shared.title) and $boolean(_notification_hub_shared.message) and $boolean(_notification_hub_shared.id)", "jsonata", [{ t: "true" }, { t: "else" }], x + 300, y, [[`${id}__mobile_prepare`, `${id}__mobile_secondary_prepare`, `${id}__alexa_prepare`, `${id}__persistent_prepare`, `${id}__dismiss_gate`], [`${id}__contract_reject`]]);
+  const contractGate = sw(`${id}__contract_gate`, z, g, "Título, mensagem e ID presentes?", "$boolean(_notification_hub_shared.title) and $boolean(_notification_hub_shared.message) and $boolean(_notification_hub_shared.id)", "jsonata", [{ t: "true" }, { t: "else" }], x + 300, y, [[`${id}__mobile_prepare`, `${id}__mobile_secondary_prepare`, `${id}__alexa_prepare`, `${id}__dismiss_gate`], [`${id}__contract_reject`]]);
   const contractReject = fn(`${id}__contract_reject`, z, g, "Descartar contrato incompleto", "notification-hub-infrastructure-reject.js", 0, x + 300, y + 160, []);
   const channelAdapter = (suffix, name, payload, notification, dx, dy, callSuffix, target, callName) => [
     change(`${id}__${suffix}`, z, g, name, [contextRule(), setRule("notification", notification), setRule("payload", payload)], x + dx, y + dy, [[`${id}__${callSuffix}`]]),
@@ -545,11 +555,13 @@ function migrateInfrastructureCaller(flows, id) {
   const mobileSecondaryNodes = channelAdapter("mobile_secondary_prepare", "Preparar celular secundário", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_secondary"],"profile":"simple","title":_notification_hub_shared.title}`, 600, -90, "mobile_secondary_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente secundário");
   const alexaNodes = channelAdapter("alexa_prepare", "Preparar anúncio Alexa", '"" & _notification_hub_shared.title & ". " & _notification_hub_shared.message', `{"source":"${sourceName}","targets":["voice_assistant_primary"],"mode":"announce"}`, 600, -30, "alexa_call", NOTIFICATION_HUBS.alexa.input, "Hub Alexa → target atual");
   const persistentNodes = channelAdapter("persistent_prepare", "Preparar alerta persistente", "_notification_hub_shared.message", `{"source":"${sourceName}","operation":"create","delivery":"queued","notification_id":_notification_hub_shared.id,"title":_notification_hub_shared.title}`, 600, 30, "persistent_call", NOTIFICATION_HUBS.persistent.input, "Hub HA → criar/atualizar");
-  const dismissGate = sw(`${id}__dismiss_gate`, z, g, "Há alerta anterior para remover?", "_notification_hub_shared.dismiss_id", "msg", [{ t: "nnull" }, { t: "else" }], x + 600, y + 100, [[`${id}__dismiss_prepare`], []]);
-  const dismissNodes = channelAdapter("dismiss_prepare", "Preparar remoção persistente", '""', `{"source":"${sourceName}","operation":"dismiss","delivery":"queued","notification_id":_notification_hub_shared.dismiss_id}`, 900, 100, "dismiss_call", NOTIFICATION_HUBS.persistent.input, "Hub HA → remover anterior");
+  // A resolved condition leaves nothing in Home Assistant: a recovery (dismiss_id)
+  // only removes the earlier alert; the recovery itself still reaches the phones.
+  const dismissGate = sw(`${id}__dismiss_gate`, z, g, "Resolução? remove o alerta; senão cria", "_notification_hub_shared.dismiss_id", "msg", [{ t: "nnull" }, { t: "else" }], x + 600, y + 100, [[`${id}__dismiss_prepare`], [`${id}__persistent_prepare`]]);
+  const dismissNodes = channelAdapter("dismiss_prepare", "Preparar remoção persistente", '""', `{"source":"${sourceName}","operation":"dismiss","delivery":"queued","notification_id":_notification_hub_shared.dismiss_id}`, 900, 100, "dismiss_call", NOTIFICATION_HUBS.persistent.input, "Hub HA → remover alerta resolvido");
   const includeSecondary = INFRASTRUCTURE_SECONDARY_CALLERS.includes(id);
   const replacements = [shared, contractGate, contractReject, ...mobileNodes, ...(includeSecondary ? mobileSecondaryNodes : []), ...persistentNodes, dismissGate, ...dismissNodes];
-  contractGate.wires[0] = [`${id}__mobile_prepare`, ...(includeSecondary ? [`${id}__mobile_secondary_prepare`] : []), `${id}__persistent_prepare`, `${id}__dismiss_gate`];
+  contractGate.wires[0] = [`${id}__mobile_prepare`, ...(includeSecondary ? [`${id}__mobile_secondary_prepare`] : []), `${id}__dismiss_gate`];
   const output = [];
   for (const node of flows) {
     if (node.id !== id) output.push(node);
@@ -668,6 +680,7 @@ function routeLongNotificationTabWires(flows, options = {}) {
         // A ligação para um link out já encerra a trilha visual local. Ela não
         // deve ganhar outro par de links, mesmo quando o grupo for reposicionado.
         if (source.type === "link in" || (target.type === "link out" && !options.includeLinkTargets)) continue;
+        if (options.skip?.(source, output, target)) continue;
         const distance = Math.hypot(target.x - source.x, target.y - source.y);
         if (distance <= 500 && target.x >= source.x - 30) continue;
         routes.push({ source, target, output, index });
@@ -726,6 +739,70 @@ function routeLongNotificationTabWires(flows, options = {}) {
 
 export function refreshNotificationWireRoutes(inputFlows) {
   return routeLongNotificationTabWires(restoreGeneratedWireRoutes(inputFlows));
+}
+
+const ROUTE_ID = /^notification_hub_wire_out_([a-f0-9]{12})$/;
+
+// Route a generator's output the way the approved flow is already routed, so
+// rerunning an unchanged generator reproduces flows.json byte for byte:
+// - every bridge pair of the approved flow whose direct edge still exists is
+//   kept as is (even if its wire got shorter after a manual move);
+// - an edge that the approved flow already drew directly stays direct;
+// - only edges that are new to the approved flow are routed, measured on the
+//   approved geometry of the nodes that already existed.
+export function routeLikeApproved(approvedFlows, desiredFlows) {
+  const approved = structuredClone(approvedFlows);
+  const approvedById = new Map(approved.map((node) => [node.id, node]));
+  const bridges = new Map();
+  for (const out of approved) {
+    const match = ROUTE_ID.exec(out.id);
+    const input = match && approvedById.get(`notification_hub_wire_in_${match[1]}`);
+    const target = input?.wires?.[0]?.[0];
+    if (out.type !== "link out" || input?.type !== "link in" || !target) continue;
+    for (const source of approved) {
+      (source.wires ?? []).forEach((targets, output) => {
+        if (targets.includes(out.id)) bridges.set(`${source.id}:${output}:${target}`, { out, input });
+      });
+    }
+  }
+  const direct = new Set();
+  for (const source of restoreGeneratedWireRoutes(structuredClone(approvedFlows))) {
+    (source.wires ?? []).forEach((targets, output) => {
+      for (const target of targets) direct.add(`${source.id}:${output}:${target}`);
+    });
+  }
+  const flows = restoreGeneratedWireRoutes(structuredClone(desiredFlows));
+  for (const node of flows) {
+    const existing = approvedById.get(node.id);
+    if (!existing) continue;
+    for (const field of ["x", "y", "w", "h"]) {
+      if (Object.hasOwn(existing, field)) node[field] = existing[field];
+    }
+  }
+  const byId = new Map(flows.map((node) => [node.id, node]));
+  for (const source of [...flows]) {
+    (source.wires ?? []).forEach((targets, output) => {
+      targets.forEach((target, index) => {
+        const bridge = bridges.get(`${source.id}:${output}:${target}`);
+        if (!bridge || byId.has(bridge.out.id) || byId.get(target)?.z !== source.z) return;
+        const out = structuredClone(bridge.out);
+        const input = structuredClone(bridge.input);
+        targets[index] = out.id;
+        flows.push(out, input);
+        byId.set(out.id, out);
+        byId.set(input.id, input);
+        for (const node of [out, input]) {
+          const owner = node.g ? byId.get(node.g) : null;
+          if (owner?.type === "group" && Array.isArray(owner.nodes) && !owner.nodes.includes(node.id)) owner.nodes.push(node.id);
+        }
+      });
+    });
+  }
+  return routeLongNotificationTabWires(flows, {
+    tabs: flows.filter((node) => node.type === "tab").map((node) => node.id),
+    includeLinkTargets: true,
+    skip: (source, output, target) => direct.has(`${source.id}:${output}:${target.id}`),
+  });
 }
 
 // Add named visual bridges without moving the approved nodes or changing the

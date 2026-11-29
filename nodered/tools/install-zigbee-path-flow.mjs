@@ -30,7 +30,13 @@ export function installZigbeePathFlow({nodes,group,fn,inject,sw,change,linkOut,l
  f('map_catalog','Validar catálogo e coordenador do mapa nativo','zigbee-path-map-catalog.js',1050,4570,[[id('map_extract')]]);
  f('map_extract','Extrair rotas ativas de ida ou retorno; rejeitar ciclos','zigbee-path-map-extract.js',1500,4570,[[id('map_parents')]]);
  f('map_parents','Adaptar vínculo pai confirmado de dispositivos finais','zigbee-path-map-parents.js',1950,4570,[[id('map_store')]]);
- f('map_store','Guardar caminhos ativos; preservar ausentes','zigbee-path-map-store.js',2400,4570,[[id('map_out')]]);
+ f('map_store','Guardar caminhos ativos; preservar ausentes','zigbee-path-map-store.js',2400,4570,[[id('map_out'),id('coverage')]]);
+ // Coverage: best LQI per device from the same hourly map, published to HA (and Eva).
+ f('coverage','Cobertura: melhor LQI por dispositivo','zigbee-path-coverage.js',2700,4640,[[id('coverage_publish')]]);
+ fn(id('coverage_publish'),g,'Cobertura → descoberta e estado HA','zigbee-path-coverage-publish.js',2,3080,4640,[[id('coverage_dry')],[id('coverage_out')]]);
+ o('coverage_dry','Cobertura TESTE → terminal seguro','zigbee_dry_in',3380,4620);
+ o('coverage_out','Cobertura → MQTT retido (HA)','zigbee_discovery_in',3380,4660);
+ get('zigbee_dry_in').links.push(id('coverage_dry'));get('zigbee_discovery_in').links.push(id('coverage_out'));
  o('map_out','Mapa correlacionado → lifecycle existente','zigbee_route_scan_response_in',2810,4570);
  get('zigbee_route_scan_response_in').links=[...get('zigbee_route_scan_response_in').links.filter(v=>v!=='zigbee_route_scan_response_out'),id('map_out')];
  // Plan before the existing configure serializer, sharing its final dry-run gate.
@@ -54,8 +60,8 @@ export function installZigbeePathFlow({nodes,group,fn,inject,sw,change,linkOut,l
  linkIn(id('next_effect_in'),get('zigbee_route_configure_test_gate').g,'Próximo salto → produção ou dry-run',id('next_effect'),'zigbee_route_configure_test_gate',3340,1510);
  o('verified_out','Último destino → aguardar dados estáveis',id('verified_in'),1600,4970);
  linkIn(id('verified_in'),get('zigbee_route_recovered').g,'Todos os saltos aceitos',id('verified_out'),'zigbee_route_recovered',3085,1735);
- get('zigbee_component_state_mutate').wires[0].push(id('offline_out'));
- linkOut(id('offline_out'),get('zigbee_component_state_mutate').g,'Offline confirmado → recuperação limitada',id('offline_in'),4060,980);
+ get('zigbee_component_diagnose').wires[0].push(id('offline_out'));
+ linkOut(id('offline_out'),get('zigbee_component_state_mutate').g,'Offline confirmado → recuperação limitada',id('offline_in'),4310,990);
  i('offline_in','Receber novo incidente offline',id('offline_out'),id('offline'),120,5140);
  f('offline','Adaptar incidente sem duplicar alerta','zigbee-path-offline.js',620,5140,[[id('offline_ok')]]);
  switcher('offline_ok','Novo offline e recuperação habilitada?',"zigbee_path_policy.offline_recovery = true and zigbee_component_action = 'open'",1190,5140,[[id('offline_recover')],[]]);

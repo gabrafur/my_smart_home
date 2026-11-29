@@ -33,12 +33,14 @@ Cada monitor separa visualmente a mesma decisão em chamadas independentes aos
 três [hubs canônicos de notificação](NODERED_NOTIFICATION_HUBS.md). Para cada
 evento ele:
 
-1. cria ou atualiza uma notificação persistente no Home Assistant;
+1. em queda ou lembrete, cria ou atualiza uma notificação persistente no Home
+   Assistant;
 2. faz duas chamadas independentes ao hub móvel, uma para
    `resident_primary` e outra para `resident_secondary`, sem fallback;
 3. anuncia o título e a mensagem na Echo Dot pelo binding lógico
    `mobile_primary/notify`, já usado pelos avisos Alexa do repositório;
-4. em uma recuperação, remove o alerta persistente da falha anterior.
+4. em uma recuperação, somente remove o alerta persistente da falha anterior:
+   resolvido não deixa aviso no Home Assistant (o retorno chega pelo celular).
 
 Nenhum entity ID da Echo é gravado no flow. O destino real continua na
 configuração privada de bindings.
@@ -162,13 +164,22 @@ Os critérios são complementados pela [política de retomada](NODERED_STARTUP_R
 - depois da carência inicial de 180 s, `offline`, broker desconectado ou
   estado ainda desconhecido por 30 segundos confirma a queda;
 - `online` contínuo por 60 segundos confirma a recuperação;
+- manutenção planejada do host (`maintenance_active` em
+  `zigbee-recovery/facts.json`, lido a cada 15 s e válido por 120 s) segura a
+  queda: firmware do coordenador, atualização de contêineres e backup externo
+  param o Zigbee2MQTT de propósito. Se a ponte voltar durante a janela, não há
+  alerta nem recuperação; se continuar offline depois da manutenção, ou por
+  mais de 30 minutos dentro dela, a queda é confirmada normalmente. Em
+  28/11/2026 a gravação do firmware do coordenador gerou um alerta falso às
+  03:02 por falta dessa regra;
 - `online` retained no startup estabelece apenas o estado inicial e não gera
   falsa recuperação;
 - um incidente aberto não duplica a queda dentro da janela e, se continuar
   aberto, atualiza o mesmo alerta e repete push/voz a cada 24 horas.
 
-Os três valores aparecem no grupo `CONFIG` do canvas: queda 30 s (limite
-1–300 s), retorno 60 s (1–600 s) e lembrete 24 h (1–168 h). Um candidato
+Os valores aparecem no grupo `CONFIG` do canvas: queda 30 s (limite
+1–300 s), retorno 60 s (1–600 s), lembrete 24 h (1–168 h) e limite da
+manutenção 1.800 s (`maintenance_hold_max_s`, 60–7.200 s). Um candidato
 inválido é rejeitado sem substituir a última política persistente válida. Os
 `switch` nomeados mostram estado bruto, incidente aberto, limites exatos,
 lembrete vencido e tipo de evento; a agenda nativa de 10 s também fica visível.
@@ -191,6 +202,19 @@ componente, o Node-RED persiste se há incidente aberto:
 - `offline` repetido: ignorado;
 - `online` contínuo por 60 s após o incidente: uma recuperação;
 - `online` no startup sem incidente: ignorado.
+
+O aviso de queda e o lembrete trazem um diagnóstico das últimas 24 h, calculado
+em “Diagnosticar energia ou sinal (24 h)”. Um módulo de tomada anuncia
+(`device_announce` em `zigbee2mqtt/bridge/event`) quando reinicia; quem só perde
+o rádio volta sem anunciar:
+
+- `sinal`: dois ou mais retornos, nenhum com reinício — tem energia, falta malha;
+- `energia`: só retornos com reinício;
+- `misto` ou `indefinido`: evidência insuficiente para separar as causas.
+
+É indício, não prova física, e não muda incidente nem recuperação. O atributo
+`unstable_components` de `binary_sensor.zigbee_network` resume
+`nome:quedas:retornos_sem_reinício`.
 
 Enquanto o componente permanecer offline, o tick periódico da aba repete o
 mesmo alerta a cada intervalo configurado. A enumeração do mapa persistente é
@@ -285,6 +309,15 @@ Requer no arquivo privado do Zigbee2MQTT:
 availability:
   enabled: true
 ```
+
+### Cobertura por dispositivo
+
+O mesmo mapa horário do fluxo de caminhos publica, por descoberta MQTT retida,
+`sensor.zigbee_coverage_<dispositivo>` (melhor LQI daquele dispositivo com qualquer
+vizinho) e `sensor.zigbee_coverage` (o pior deles, com o dispositivo mais fraco e os
+sem enlace como atributos). Sem enlace no mapa o valor fica `unknown`; mapa sem
+enlace utilizável preserva o último valor; o TESTE termina no dry-run. Detalhes e
+primeira leitura em [SLZB_COORDINATOR.md](SLZB_COORDINATOR.md).
 
 ## Tuya e LocalTuya
 
@@ -500,7 +533,8 @@ minutos para restauração manual.
 5. **Home Assistant:** observe `binary_sensor.zigbee_network` e
    `sensor.zigbee_network_state` sem falso retorno no startup.
 6. **Notificação:** nenhuma para restart curto; para restart longo, exatamente
-   uma queda e uma recuperação por iPhone, além do alerta persistente.
+   uma queda e uma recuperação por iPhone; o alerta persistente da queda é
+   removido na recuperação.
 7. **Restauração:** inicie o serviço pelo compose; se não ficar saudável em cinco
    minutos, reverta ao comando/configuração anterior e preserve o coordenador.
 8. **Aprovação:** birth/LWT e retained recompõem o estado sem falso incidente ou

@@ -3,9 +3,12 @@
 [Português (principal)](ZIGBEE_COORDINATOR_RECOVERY.md) · [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md)
 
 A aba `recuperacao_zigbee` é a fonte das decisões de recuperação. O adaptador
-nativo coleta fatos sanitizados a cada 15 segundos e executa somente pedidos
+nativo coleta fatos sanitizados a cada 30 segundos e executa somente pedidos
 fixos de backup, reconexão ou restauração do Zigbee2MQTT. Ele não controla
 dispositivos, não abre pareamento e não instala firmware.
+O intervalo acompanha a leitura de 30 segundos do canvas e mantém os fatos bem
+abaixo do limite de 90 segundos. Cada coleta lê os logs recentes do Zigbee2MQTT
+pelo Docker, por isso não roda mais vezes do que é lida.
 
 ## Política e proteção dos dados
 
@@ -131,9 +134,29 @@ uma nova biblioteca da aplicação.
 Os contadores Zigbee são preservados/avançados; não se deve copiar um backup
 antigo diretamente para uma rede ativa.
 
+Como o firmware é gravado direto pelo SDK, o Home Assistant não fica sabendo e
+só relê as versões do SMLIGHT na consulta própria de 24 horas. Quando o recibo
+traz `updated`, o nó "Instalação confirmada → HA relê o firmware" chama
+`homeassistant.update_entity` na entidade, uma única vez por pedido (estado
+persistente `coordinator_firmware_ha_refreshed`). Recibos `pending` ou `failed`
+não disparam nada, e o TESTE vai só para o dry-run.
+
+O SLZB fica configurado no canal de firmware **Release** (OTA → `fw_ch=1`), não em
+"Release + Dev". A integração do HA consulta o canal escolhido no aparelho; com
+"Release + Dev" ela oferecia builds de teste como atualização disponível.
+A atualização automática de rádio do próprio aparelho fica desligada: quem
+atualiza é a manutenção protegida acima. O painel do aparelho exige login; o
+worker usa a credencial guardada pela integração SMLIGHT do HA. Configuração
+completa, credenciais e diagnóstico de cobertura: [SLZB_COORDINATOR.md](SLZB_COORDINATOR.md).
+
 O diário privado grava a intenção antes da chamada de firmware. Resposta perdida
-não repete a instalação: o próximo ciclo apenas observa a versão. Resultado
-incerto mantém a proteção e gera alerta no monitor global. Depois da recuperação
+não repete a instalação: o próximo ciclo apenas observa a versão. O firmware
+do núcleo pode demorar mais que os 3 minutos de observação de um ciclo; o
+resultado `pending` (`install_outcome_unknown`) é então normal e o ciclo
+seguinte, um minuto depois, costuma confirmar a versão e a rede. Por isso o
+canvas só alerta um `pending` que continue sem resultado posterior por 15
+minutos (em 28/11/2026 o aviso saiu às 03:05 e a conclusão às 03:07). Resultado
+incerto persistente mantém a proteção e gera alerta no monitor global. Depois da recuperação
 confirmada, o alerta é encerrado. Falhas de integridade e limites de restauração
 exigem intervenção; nenhuma condição desconhecida autoriza nova gravação.
 

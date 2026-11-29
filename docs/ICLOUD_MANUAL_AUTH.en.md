@@ -130,9 +130,13 @@ container has no network, privileges or home configuration. Only the checker
 and `device_owner.py` are mounted read-only. The process sets its own virtual
 memory, CPU, file and time limits because this host has no cgroup memory control.
 
-An unreviewed version, changed constructor hash, different pyicloud version or
-collection failure blocks promotion. Do not remove the allowlist to accept new
-versions automatically. Dry-run returns `not_checked`, creates no container and
+A version outside the list is admitted only when every native iCloud file
+(except translations) and every pyicloud file is byte-identical to the ones
+reviewed in Core 2026.11.2 (`admission=identical_reviewed_source`). The adapter
+repeats the content check when Home Assistant starts. Any added, changed or
+missing file, changed constructor hash, different pyicloud version or collection
+failure still blocks promotion. Do not remove the allowlist or replace the
+reviewed hashes to accept new code. Dry-run returns `not_checked`, creates no container and
 does not establish compatibility. Other services do not need this iCloud check.
 
 The 2026.10.4 review matched all 15 files of the image's iCloud directory against
@@ -166,3 +170,17 @@ attempt only when no persisted attempt marker exists.
 `test_icloud_cached_transport.py` covers these boundaries and deterministic
 interleavings. Its public provider model supplements the isolated native-library
 check. A loaded-code proof establishes the version, not Apple recovery.
+
+## Recovery requested by the location refresh
+
+Both iCloud effects on the `localizacao_pessoas` canvas send
+`data.recover_session=true`. Calls for the same entry run one at a time under a
+per-entry lock, and a later call reuses the client that the first recovery
+loaded. A recovering call looks the entry up in any state and uses it only after
+it holds the lock and finds the entry loaded. Before this, Node-RED refreshed
+both residents at once, and on 27/11/2026 the second call reached the entry while
+the first one was reloading it. It answered
+`iCloud location refresh provider is unavailable` and opened a flow-failure
+notice even though the renewal had worked. An entry still unloaded after the wait
+now reports `ICLOUD_SESSION_RECOVERY_UNAVAILABLE`.
+

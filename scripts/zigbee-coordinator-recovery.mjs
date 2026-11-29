@@ -14,6 +14,14 @@ function yamlModule() {
 }
 const sha = v => crypto.createHash('sha256').update(v).digest('hex');
 
+// Container updaters write their PID into this existence marker. An empty, dead or
+// stale (6 h, the updater's own rule) marker is not maintenance: a leftover file
+// must not hold the radio recovery off indefinitely.
+export function dockerMarkerActive(file,now=Date.now(),alive=pid=>fs.existsSync('/proc/'+pid)){
+ try{const st=fs.lstatSync(file);if(!st.isFile()||now-st.mtimeMs>6*3600000)return false;
+  const pid=Number(fs.readFileSync(file,'utf8').trim());return Number.isSafeInteger(pid)&&pid>1&&alive(pid);}catch{return false}
+}
+
 export function validateNetwork(config, backup, database) {
   const a = config?.advanced;
   if (!a || !backup || backup.metadata?.format !== 'zigpy/open-coordinator-backup' || backup.metadata.version !== 1 || !Array.isArray(backup.devices)) throw Error('invalid_backup');
@@ -179,7 +187,7 @@ export function tick(root = '/mnt/data/docker', privateDir = '/var/lib/zigbee-co
   facts.maintenance_active=['.daily-maintenance.lock','.offsite-backup.lock'].some(name=>{
     const file=path.join(root,name);if(!fs.existsSync(file))return false;
     return spawnSync('/usr/bin/flock',['-n',file,'/usr/bin/true'],{timeout:1000}).status!==0;
-  })||fs.existsSync(path.join(root,'.docker-auto-update.lock'))||fs.existsSync(path.join(privateDir,'firmware-active.json'))||restoreActive(runDocker);
+  })||dockerMarkerActive(path.join(root,'.docker-auto-update.lock'))||fs.existsSync(path.join(privateDir,'firmware-active.json'))||restoreActive(runDocker);
   const previous=optional(path.join(publicDir,'facts.json'),null);
   const requestFile=path.join(publicDir,'request.json');
   const request=optional(requestFile,null);

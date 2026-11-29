@@ -13,8 +13,8 @@ assert.ok(source.includes('statusCalls.push'),'instrumentation must match actual
 const {flows,harness}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const rows=new Map(flows.map(n=>[n.id,n])),tab='monitoramento_zigbee_tab';
 const statusNodes=flows.filter(n=>n.z===tab&&n.type==='function'&&n.func.includes('node.status('));
-assert.equal(statusNodes.length,22);
-const unreachable=new Set(['zigbee_policy_store','zigbee_policy_reject','zigbee_device_map_store','zigbee_notify_effect__contract_reject']);
+assert.equal(statusNodes.length,24);
+const unreachable=new Set(['zigbee_policy_store','zigbee_policy_reject','zigbee_device_map_store','zigbee_maintenance_store','zigbee_notify_effect__contract_reject']);
 for(const n of statusNodes.filter(n=>!unreachable.has(n.id)))assert.match(n.func,/if \(msg\._zigbee_test !== true\) node\.status\(/,n.id);
 for(const id of ['zigbee_test_route_scan_response','zigbee_test_route_scan_retry_response','zigbee_test_route_failed_response','zigbee_test_route_success_response'])
  assert.ok(rows.get(id).props.some(p=>p.p==='_zigbee_test'&&p.v==='true'&&p.vt==='bool'),id+' must mark invalid replies synthetic too');
@@ -24,7 +24,7 @@ const productionBefore=JSON.stringify([...f.values].filter(([k])=>k.startsWith('
 for(const n of flows.filter(n=>n.type==='inject'&&(n.id.startsWith('zigbee_test_')||n.id.startsWith('zigbee_settle_test_'))))
  await h.run(n.id,{});
 // Every generated status terminal must also suppress invalid/out-of-order synthetic messages.
-const inline=statusNodes.filter(n=>!['zigbee_route_state_mutate','zigbee_test_reset_state','zigbee_dry_run_terminal','zigbee_policy_store','zigbee_policy_reject','zigbee_device_map_store','zigbee_notify_effect__contract_reject'].includes(n.id));
+const inline=statusNodes.filter(n=>!['zigbee_route_state_mutate','zigbee_test_reset_state','zigbee_dry_run_terminal','zigbee_policy_store','zigbee_policy_reject','zigbee_device_map_store','zigbee_maintenance_store','zigbee_notify_effect__contract_reject'].includes(n.id));
 for(const n of inline)await h.run(n.id,{_zigbee_test:true});
 assert.equal(h.statusCalls.length,0,'synthetic status must never reach global observer');
 assert.equal(h.warnCalls.length,0,'closed replay must not emit ordinary logs');

@@ -1,0 +1,9 @@
+[Unit]
+Description=Router action requests from Home Assistant / Node-RED
+
+[Path]
+DirectoryNotEmpty=/mnt/data/docker/homeassistant/.router-requests
+MakeDirectory=no
+
+[Install]
+WantedBy=paths.target

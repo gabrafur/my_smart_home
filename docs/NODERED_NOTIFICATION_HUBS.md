@@ -135,6 +135,34 @@ msg.notification = {
 }
 ```
 
+### Resolvido não fica no Home Assistant
+
+Regra do proprietário (22/11/2026): quando a condição que gerou uma notificação
+persistente se resolve, a notificação é removida do Home Assistant. A resolução
+faz `dismiss` do alerta original e **não** cria um aviso persistente de
+"recuperado"; quando o aviso de retorno for útil, ele vai somente aos celulares
+(e à Alexa, se habilitada). Nos monitores de infraestrutura (`monitoramento_vpn`,
+`monitoramento_internet`, `monitoramento_zigbee`, `monitoramento_tuya`), o
+contrato com `dismiss_id` é a resolução: o gate `Resolução? remove o alerta;
+senão cria` envia ao hub somente o `dismiss`. `test-infrastructure-monitoring-flows.mjs`
+falha se algum desses monitores voltar a criar persistente numa resolução.
+O mesmo vale para `storage_health` (ID estável por condição; recuperação só remove),
+`backup_git` (sucesso remove `git_backup_failure`) e `alertas_codex` (previsão e uso
+com um ID cada; recuperação da previsão e uso de volta a `normal` removem).
+
+Sem sinal de resolução, a regra do proprietário (23/11/2026) é expirar em 24 h: a aba
+`expiracao_notificacoes` lê as persistentes do HA a cada 30 min
+(`persistent_notification/get`) e remove pelo hub, uma a cada 2 s, as criadas há mais de
+24 h com estes IDs: erro pontual de nó e falha interna do observador global
+(`nodered_observabilidade_global_node_error_*`, `..._monitor_internal_error_*`), relé do
+portão (`portao_garagem_rele_preso`), comando remoto e atualização bloqueada do veículo
+(`vehicle_primary_remote_command_failed`, `vehicle_primary_refresh_blocked`) e avisos do
+Codex sem recuperação (`codex_alert_cache_low`, `codex_alert_credits_low`,
+`codex_alert_daily`, `codex_alert_test`). A lista é fechada em
+`nodered/tools/functions/notification-expiry-select.js`;
+`test-notification-expiry-flow.mjs` falha se algum desses IDs ganhar `dismiss` em outro
+fluxo (então ele deve sair da expiração).
+
 ## Retorno, falha e confirmação móvel
 
 O hub retorna ao link call com `msg.notification_delivery.status` igual a
@@ -197,10 +225,10 @@ identifica a chamada ao hub.
 | `iluminacao_externa` | `ext_send_recovery_mobile` | somente móvel primário, actionable | adaptador → hub móvel somente `resident_primary`; tag e actions `confirm_action`/`cancel_action` iguais |
 | `alarme_casa` | `alarm_notify_alexa` | Alexa no target atual | adaptador → hub Alexa; `notify_text` igual |
 | `resfriamento_raspberry_pi` | início: `349bc...`, `rpi_emergency_cooling_push_primary`, `rpi_emergency_cooling_alexa_primary` | HA persistente immediate + somente móvel primário + Alexa | celular primário + hub HA; anúncio Alexa desativado na configuração atual |
-| `resfriamento_raspberry_pi` | normalização `a240a...` | HA persistente immediate | hub HA `create/immediate`; snapshot/fallback e ID iguais |
+| `resfriamento_raspberry_pi` | normalização `a240a...` | HA persistente immediate | somente móvel primário (o alerta de emergência é removido por `5dd0...`); snapshot/fallback iguais |
 | `resfriamento_raspberry_pi` | falha `ab4f...` | HA persistente immediate | hub HA `create/immediate`; tentativas, razão, temperatura e ID iguais |
 | `resfriamento_raspberry_pi` | `5dd0...`, `36968...`, `4b48...` | três dismiss immediate | hub HA `dismiss/immediate`; os três IDs permanecem iguais |
-| `storage_health` | `storage_notify`, `storage_notify_secondary`, `storage_notify_persistent` | ambos os celulares + HA persistente queued | celular primário + hub HA; celular secundário desativado na configuração atual |
+| `storage_health` | `storage_notify`, `storage_notify_secondary`, `storage_notify_persistent` | ambos os celulares + HA persistente queued | celular primário + hub HA com ID estável (`raspberry_storage_alert` ou `raspberry_storage_collection`); a recuperação só faz dismiss; celular secundário desativado |
 | `localizacao_pessoas` | `564fd...` | comando `request_location_update` somente ao primário, queue first | hub móvel `background_command`, somente `resident_primary`, queue first |
 | `localizacao_pessoas` | `e0b7...` | comando `request_location_update` somente ao secundário, queue first | hub móvel `background_command`, somente `resident_secondary`, queue first |
 | `contexto_vehicle_primary` | refresh manual bloqueado | HA persistente immediate | hub HA `create/immediate`; objeto `notification` e ID iguais |
@@ -211,16 +239,16 @@ identifica a chamada ao hub.
 | `iluminacao_seguranca` | refletor indisponível | ambos os celulares | duas chamadas explícitas, uma por papel; motivo e título iguais |
 | `alarme_desarme_chegada` | confirmação de chegada | ambos os celulares, actionable | duas chamadas explícitas; tag, actions, títulos e correlação iguais |
 | `recuperacao_rtx` | endpoint recuperado | dismiss persistente queued | hub HA `dismiss/queued`; somente se o incidente global foi aberto, uma vez por recuperação, com o mesmo ID |
-| `alertas_codex` | alerta aceito | somente móvel primário + HA persistente queued | hubs móvel/HA; título, mensagem, tipo no ID, ack, retry e cooldown iguais |
-| `backup_git` | falha final | somente móvel primário + HA persistente queued | hubs móvel/HA; ID `git_backup_failure`, ack e retry iguais |
+| `alertas_codex` | alerta aceito | somente móvel primário + HA persistente queued | hubs móvel/HA; previsão e uso usam um ID por condição (`codex_alert_forecast`, `codex_alert_usage`); a recuperação da previsão e o nível de uso voltando a `normal` só fazem dismiss; ack, retry e cooldown iguais |
+| `backup_git` | falha final | somente móvel primário + HA persistente queued | hubs móvel/HA; ID `git_backup_failure`, ack e retry iguais; um backup bem-sucedido faz dismiss desse ID |
 | `notificacoes_chegadas_residentes` | `resident_secondary` se aproxima | somente móvel primário, actionable e time-sensitive | hub móvel somente `resident_primary`; tag, som, interruption level, dedupe e mensagem iguais |
 | `notificacoes_chegadas_residentes` | `resident_primary` se aproxima | somente móvel secundário, actionable e time-sensitive | hub móvel somente `resident_secondary`; tag, som, interruption level, dedupe e mensagem iguais |
 | `notificacoes_chegadas_residentes` | smoke test solicitado | somente móvel secundário | hub móvel somente `resident_secondary`, com `delivery_under_test` e conteúdo `TESTE`; nunca inclui o primário |
-| `monitoramento_vpn` | queda/retorno confirmados | ambos + Alexa + HA persistente; dismiss na recuperação | celular primário + HA persistente e dismiss opcional; secundário e Alexa desativados |
+| `monitoramento_vpn` | queda/retorno confirmados | ambos + Alexa + HA persistente; dismiss na recuperação | celular primário; HA persistente na queda e somente dismiss na recuperação; secundário e Alexa desativados |
 | `monitoramento_internet` | queda confirmada | ambos + Alexa + HA persistente | ambos os celulares + HA persistente; Alexa desativada |
-| `monitoramento_internet` | recuperação confirmada | ambos + Alexa + HA persistente + dismiss anterior | ambos os celulares + HA persistente e dismiss opcional; Alexa desativada |
-| `monitoramento_zigbee` | queda/retorno/lembrete | ambos + Alexa + HA persistente; dismiss quando informado | celular primário + HA persistente e dismiss opcional; secundário e Alexa desativados |
-| `monitoramento_tuya` | queda/retorno/lembrete | ambos + Alexa + HA persistente; dismiss quando informado | celular primário + HA persistente e dismiss opcional; secundário e Alexa desativados |
+| `monitoramento_internet` | recuperação confirmada | ambos + Alexa + HA persistente + dismiss anterior | ambos os celulares + somente dismiss do alerta de queda; Alexa desativada |
+| `monitoramento_zigbee` | queda/retorno/lembrete | ambos + Alexa + HA persistente; dismiss quando informado | celular primário; HA persistente na queda/lembrete e somente dismiss no retorno; secundário e Alexa desativados |
+| `monitoramento_tuya` | queda/retorno/lembrete | ambos + Alexa + HA persistente; dismiss quando informado | celular primário; HA persistente na queda/lembrete e somente dismiss no retorno; secundário e Alexa desativados |
 | `observabilidade_global` | incidente confirmado | somente móvel primário + HA persistente queued | hubs móvel/HA; smoke test, ack, fila e supressão de recursão preservados |
 
 ## Histórico privado de notificações — 7 dias
@@ -338,6 +366,17 @@ Os geradores que ainda montam uma representação intermediária legada aplicam
 `installNotificationHubs()` antes de gravar o arquivo. O validador bloqueia
 qualquer `public_bindings.call` com ação `notify*` fora dos hubs móvel/Alexa e
 qualquer `persistent_notification.*` fora do hub persistente.
+
+As abas de internet, Zigbee e Tuya só se regeneram pela cadeia canônica
+`npm --prefix nodered run flows:update-infrastructure`. Os instaladores de cada
+aba recusam rodar sozinhos: até 27/11/2026, rodar só o da Tuya apagava cerca de
+180 nós de produção (rotas e fios dos hubs criados por passos posteriores).
+A cadeia usa `routeLikeApproved()`: mantém cada par "Encurtar/Continuar" já
+aprovado cuja ligação direta continua existindo, não cria par para ligação que
+a produção já desenha direta e só roteia ligações novas. `reconcileGeneratedFlows()`
+também ignora diferenças apenas de ordem de chaves (regras, estilos). Com o
+gerador inalterado, o resultado é byte a byte igual ao `flows.json`, e
+`test-infrastructure-monitoring-flows.mjs` exige isso.
 
 As notificações nativas do Home Assistant não pertencem a esta migração. Em
 particular, o watchdog de indisponibilidade do próprio Node-RED deve permanecer

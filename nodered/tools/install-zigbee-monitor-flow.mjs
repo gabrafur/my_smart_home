@@ -10,6 +10,12 @@ import { installNotificationHubs } from "./install-notification-hubs.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
 const outputPath = path.resolve(process.argv[3] ?? sourcePath);
+// Running this step alone undoes visual routes and hub wiring added by the
+// later steps of the canonical chain (27/11/2026: -182 production nodes for
+// Tuya). install-infrastructure-monitoring-flows.mjs runs it with this flag.
+if (process.env.NODE_RED_INFRASTRUCTURE_CANONICAL !== "1") {
+  throw new Error("Use npm run flows:update-infrastructure: este passo isolado desfaz nós de produção.");
+}
 const functionsDir = path.join(here, "functions");
 const TAB = "monitoramento_zigbee_tab";
 const MQTT = "721c47f31046b8bc";
@@ -77,6 +83,7 @@ const policy = {
   route_recovery_max_attempts: 3,
   startup_grace_s: 180,
   route_stability_s: 300,
+  maintenance_hold_max_s: 1800,
 };
 const setAction = (action, event) => [
   { t: "set", p: "zigbee_state_action", pt: "msg", to: action, tot: "str" },
@@ -90,8 +97,8 @@ const setComponentAction = (action, event) => [
 add({ id: TAB, type: "tab", label: "monitoramento_zigbee", disabled: false,
   info: "Política visual confirma queda e retorno da rede, deduplica componentes e trata NWK_NO_ROUTE e MAC_NO_ACK com alerta, consulta de rotas e reconfiguração limitada. Produção publica MQTT/notifica; todo replay termina no dry-run compartilhado.", env: [] });
 grouped(groups.input, { id: "zigbee_policy_note", type: "comment", z: TAB, g: groups.input,
-  name: "Padrões: startup 180 s; queda 30 s; retorno 60 s; rota estável 300 s; 3 tentativas / 15 min.",
-  info: "Limites: startup 30–900 s; estabilidade de rota 60–3.600 s; queda 1–300 s, retorno 1–600 s, lembrete 1–168 h, cooldown 1–1.440 min e 1–5 tentativas. Valor inválido não substitui a última política válida.", x: 540, y: 60, wires: [] });
+  name: "Padrões: startup 180 s; queda 30 s; retorno 60 s; rota estável 300 s; 3 tentativas / 15 min; manutenção segura a queda até 30 min.",
+  info: "Limites: startup 30–900 s; estabilidade de rota 60–3.600 s; queda 1–300 s, retorno 1–600 s, lembrete 1–168 h, cooldown 1–1.440 min, 1–5 tentativas e manutenção 60–7.200 s. Valor inválido não substitui a última política válida.", x: 540, y: 60, wires: [] });
 inject("zigbee_policy_default", groups.input, "CONFIG: aplicar política visual", [{ p: "payload", v: JSON.stringify(policy), vt: "json" }], 190, 120, [["zigbee_policy_validate"]], { once: true, onceDelay: "1" });
 fn("zigbee_policy_validate", groups.input, "Validar unidades e limites", "zigbee-policy-validate.js", 1, 470, 120, [["zigbee_policy_switch"]]);
 sw("zigbee_policy_switch", groups.input, "Configuração é válida?", "policy_valid", "msg", [{ t: "true" }, { t: "else" }], 760, 120, [["zigbee_policy_store"], ["zigbee_policy_reject"]]);
@@ -108,6 +115,14 @@ sw("zigbee_network_observation_valid", groups.input, "Estado é online ou offlin
 fn("zigbee_network_observation_store", groups.input, "Guardar observação e instante", "zigbee-network-observation-store.js", 1, 930, 210, [["zigbee_network_cycle_out"]]);
 terminal("zigbee_observation_invalid", groups.input, "Ignorar payload desconhecido", { fill: "grey", shape: "ring", text: "observação inválida" }, 980, 320);
 linkOut("zigbee_network_cycle_out", groups.input, "Observação → ciclo da rede", "zigbee_network_cycle_in", 1110, 250);
+// Planned host maintenance (firmware, container updates, offsite backup)
+// stops Zigbee2MQTT on purpose; the host facts say so every 30 s. Placed in
+// the approved canvas coordinates (this group's layout is preserved).
+inject("zigbee_maintenance_tick", groups.input, "FONTE: janela de manutenção a cada 15 s", [{ p: "payload" }], 1060, 870, [["zigbee_maintenance_read"]], { repeat: "15", once: true, onceDelay: "3" });
+grouped(groups.input, { id: "zigbee_maintenance_read", type: "file in", z: TAB, g: groups.input,
+  name: "Ler fatos sanitizados do host", filename: "/data/zigbee-recovery/facts.json", filenameType: "str",
+  format: "utf8", chunk: false, sendError: false, encoding: "none", allProps: false, x: 1060, y: 930, wires: [["zigbee_maintenance_store"]] });
+fn("zigbee_maintenance_store", groups.input, "Guardar só a janela de manutenção", "zigbee-maintenance-store.js", 0, 1060, 990, []);
 inject("zigbee_tick", groups.input, "POLÍTICA: avaliar a cada 10 s", [{ p: "payload" }], 230, 420, [["zigbee_tick_network_out", "zigbee_tick_components_out"]], { repeat: "10", once: true, onceDelay: "5" });
 linkOut("zigbee_tick_network_out", groups.input, "Agenda → rede", "zigbee_network_cycle_in", 500, 400);
 linkOut("zigbee_tick_components_out", groups.input, "Agenda → lembretes", "zigbee_component_reminder_in", 500, 450);
@@ -194,8 +209,9 @@ linkOut("zigbee_component_reminder_mutate_out", groups.component, "Lembrete → 
 terminal("zigbee_component_no_reminder", groups.component, "Sem lembrete devido", { fill: "grey", shape: "ring", text: "sem lembrete" }, 2740, 1200);
 linkOut("zigbee_component_mutate_out", groups.component, "Decisão → estado do componente", "zigbee_component_mutate_in", 3440, 930);
 linkIn("zigbee_component_mutate_in", groups.component, "Receber mutação", ["zigbee_component_mutate_out", "zigbee_component_reminder_mutate_out"], "zigbee_component_state_mutate", 3560, 930);
-fn("zigbee_component_state_mutate", groups.component, "Persistir estado por componente", "zigbee-component-state-mutate.js", 1, 3790, 930, [["zigbee_component_effect_out"]]);
-linkOut("zigbee_component_effect_out", groups.component, "Evento do componente → fronteira", "zigbee_component_effect_in", 4040, 930);
+fn("zigbee_component_state_mutate", groups.component, "Persistir estado por componente", "zigbee-component-state-mutate.js", 1, 3790, 930, [["zigbee_component_diagnose"]]);
+fn("zigbee_component_diagnose", groups.component, "Diagnosticar energia ou sinal (24 h)", "zigbee-component-diagnose.js", 1, 4080, 930, [["zigbee_component_effect_out"]]);
+linkOut("zigbee_component_effect_out", groups.component, "Evento do componente → fronteira", "zigbee_component_effect_in", 4310, 930);
 
 linkIn("zigbee_route_error_in", groups.component, "Receber falha Zigbee", ["zigbee_route_error_out"], "zigbee_route_policy_load", 1250, 1430);
 fn("zigbee_route_policy_load", groups.component, "Carregar política de recuperação", "zigbee-policy-load.js", 1, 1480, 1430, [["zigbee_route_policy_available"]]);
@@ -389,6 +405,8 @@ linkIn("zigbee_route_decide_in", groups.component, "Rota ainda aberta", "zigbee_
 get("zigbee_component_availability").wires[0].push("zigbee_live_out");
 linkOut("zigbee_live_out", groups.input, "Dados MQTT → evidência de rota", "zigbee_live_in", 750, 1020);
 linkIn("zigbee_live_in", settle, "Publicações e TESTE sem retained", ["zigbee_live_out", "zigbee_settle_test_live_out"], "zigbee_route_telemetry", 110, 3760);
+get("zigbee_live_in").wires[0].push("zigbee_announce_store");
+fn("zigbee_announce_store", settle, "Guardar reinício anunciado pelo módulo", "zigbee-announce-store.js", 0, 400, 3830, []);
 fn("zigbee_route_telemetry", settle, "Guardar somente dados novos do dispositivo", "zigbee-route-telemetry.js", 0, 400, 3760, []);
 // Components now require continuous availability; saved incidents alone cannot recover.
 get("zigbee_component_valid").wires[0] = ["zigbee_component_settle_out"];
@@ -400,8 +418,8 @@ sw("zigbee_component_ready", settle, "Ponte pronta e componente estável?", read
 linkOut("zigbee_component_read_out", settle, "Componente confirmado → lifecycle", "zigbee_component_read_in", 2890, 3380);
 linkIn("zigbee_component_read_in", groups.component, "Disponibilidade confirmada", "zigbee_component_read_out", "zigbee_component_state_read", 2270, 1000);
 // Network startup grace is explicit in its existing temporal gates.
-get("zigbee_network_failure_stable").property = "zigbee_boot_age_ms >= policy.startup_grace_s * 1000 and zigbee_stable_for_ms >= policy.failure_confirmation_s * 1000";
-get("zigbee_network_failure_stable").name = "Startup concluído e queda confirmada?";
+get("zigbee_network_failure_stable").property = "zigbee_boot_age_ms >= policy.startup_grace_s * 1000 and zigbee_stable_for_ms >= policy.failure_confirmation_s * 1000 and zigbee_maintenance_hold != true";
+get("zigbee_network_failure_stable").name = "Startup concluído, fora da manutenção e queda confirmada?";
 get("zigbee_network_recovery_stable").property = "zigbee_boot_age_ms >= policy.startup_grace_s * 1000 and zigbee_stable_for_ms >= policy.recovery_confirmation_s * 1000";
 get("zigbee_network_reminder_due").property = "zigbee_boot_age_ms >= policy.startup_grace_s * 1000 and zigbee_now >= zigbee_next_reminder_ms";
 get("zigbee_component_reminder_due").property = "zigbee_component_observed_offline and zigbee_now >= zigbee_component_next_reminder_ms";

@@ -80,14 +80,6 @@ views:
             tap_action:
               action: more-info
           - type: tile
-            entity: climate.ar_condicionado_escritorio
-            name: Ar do escritório
-            grid_options:
-              columns: 12
-            features_position: inline
-            features:
-              - type: target-temperature
-          - type: tile
             entity: vacuum.lds_robot
             name: Aspirador
             grid_options:
@@ -98,6 +90,105 @@ views:
                 commands:
                   - start_pause
                   - return_home
+
+      # Duas colunas no computador: cartão principal à esquerda e grade 2x2 à direita, para a seção
+      # não ficar muito mais alta que as vizinhas. No celular o HA reduz para uma coluna.
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Ar do escritório
+            icon: mdi:air-conditioner
+            badges:
+              # Temperatura medida no ambiente, sempre à vista.
+              - type: entity
+                entity: climate.ar_condicionado_escritorio
+                show_state: true
+                show_icon: true
+                icon: mdi:thermometer
+                state_content: current_temperature
+          # Principal: toque liga ou desliga (volta ao último modo); segurar abre o diálogo nativo.
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Ar-condicionado
+            icon: mdi:air-conditioner
+            state_content:
+              - state
+              - current_temperature
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 12
+            features_position: bottom
+            features:
+              - type: climate-hvac-modes
+                style: icons
+                hvac_modes:
+                  - "off"
+                  - cool
+                  - dry
+                  - fan_only
+              - type: target-temperature
+          # Ajustes finos em grade 2x2 de meia largura.
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Ventilador
+            icon: mdi:fan
+            # A lista já mostra o valor atual; sem linha de estado repetida.
+            hide_state: true
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
+              - type: climate-fan-modes
+                style: dropdown
+                fan_modes:
+                  - auto
+                  - low
+                  - low_mid
+                  - medium
+                  - mid_high
+                  - high
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Swing
+            icon: mdi:arrow-oscillating
+            hide_state: true
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
+              - type: climate-swing-modes
+                style: dropdown
+                swing_modes:
+                  - "on"
+                  - "off"
+          - type: tile
+            entity: switch.ar_condicionado_escritorio_lighting
+            name: Luz do visor
+            icon: mdi:led-on
+            hide_state: true
+            tap_action:
+              action: toggle
+            features_position: bottom
+            features:
+              - type: toggle
+          - type: tile
+            entity: number.ar_condicionado_escritorio_sleep_timer
+            name: Timer
+            icon: mdi:timer-outline
+            # Sem timer programado o aparelho informa "unknown"; o campo abaixo basta.
+            hide_state: true
+            features_position: bottom
+            features:
+              - type: numeric-input
+                style: buttons
 
       - type: grid
         cards:
@@ -288,19 +379,96 @@ views:
             heading: Escritório
             icon: mdi:desk
             heading_style: subtitle
+            badges:
+              # Temperatura medida no ambiente, sempre à vista.
+              - type: entity
+                entity: climate.ar_condicionado_escritorio
+                show_state: true
+                show_icon: true
+                icon: mdi:thermometer
+                state_content: current_temperature
+          # Principal: toque liga ou desliga (volta ao último modo); segurar abre o diálogo nativo.
           - type: tile
             entity: climate.ar_condicionado_escritorio
             name: Ar-condicionado
+            icon: mdi:air-conditioner
+            state_content:
+              - state
+              - current_temperature
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
             grid_options:
               columns: 12
+            features_position: bottom
             features:
               - type: climate-hvac-modes
+                style: icons
                 hvac_modes:
                   - "off"
                   - cool
                   - dry
                   - fan_only
               - type: target-temperature
+          # Ajustes finos em grade 2x2 de meia largura.
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Ventilador
+            icon: mdi:fan
+            # A lista já mostra o valor atual; sem linha de estado repetida.
+            hide_state: true
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
+              - type: climate-fan-modes
+                style: dropdown
+                fan_modes:
+                  - auto
+                  - low
+                  - low_mid
+                  - medium
+                  - mid_high
+                  - high
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Swing
+            icon: mdi:arrow-oscillating
+            hide_state: true
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
+              - type: climate-swing-modes
+                style: dropdown
+                swing_modes:
+                  - "on"
+                  - "off"
+          - type: tile
+            entity: switch.ar_condicionado_escritorio_lighting
+            name: Luz do visor
+            icon: mdi:led-on
+            hide_state: true
+            tap_action:
+              action: toggle
+            features_position: bottom
+            features:
+              - type: toggle
+          - type: tile
+            entity: number.ar_condicionado_escritorio_sleep_timer
+            name: Timer
+            icon: mdi:timer-outline
+            # Sem timer programado o aparelho informa "unknown"; o campo abaixo basta.
+            hide_state: true
+            features_position: bottom
+            features:
+              - type: numeric-input
+                style: buttons
           - type: heading
             heading: Jardim
             icon: mdi:flower

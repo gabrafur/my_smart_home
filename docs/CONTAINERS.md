@@ -30,6 +30,14 @@ O frontend do Zigbee2MQTT pode não ter autenticação própria, dependendo do
 1880, 1883, 8080 e 9000 restritas à LAN/VPN confiável. AppDaemon, o WebSocket
 do Matter e o bridge permanecem em loopback.
 
+O `ai-bridge` tem limite de 2 GiB (`mem_limit`), reserva de 256 MiB e
+`oom_score_adj: 500`: sob falta de memória o kernel encerra o bridge antes do
+Home Assistant, do Node-RED ou do MQTT. Sem limite, ele chegou a 3,7 GiB num
+host de 8 GiB sem swap. O bridge lê os limites de uso do Codex por um único
+`codex app-server` persistente, reciclado a cada 6 horas com encerramento limpo.
+Iniciar um processo a cada 30 segundos relia cerca de 160 MiB de WAL do SQLite
+a cada leitura e pressionava o cartão SD.
+
 ## Imagens e versões
 
 Todas as imagens externas, inclusive a base do bridge, usam digest. Tags como
@@ -270,11 +278,25 @@ e também o Core recusado pela trava de compatibilidade (`unsupported_*`,
 qualquer mudança no compose ou nos serviços; o aviso de falha continua. Qualquer
 outra falha do Core segura os containers.
 
+Os atualizadores da Alexa Media e da Kia UVO param o Home Assistant com prazo de
+120 s (`scripts/home-assistant-planned-stop.mjs`). O padrão de 10 s do Docker
+encerrava o processo à força antes de o recorder fechar o SQLite. Depois de uma
+atualização confirmada, o aviso “Home Assistant iniciado” passa a dizer o motivo
+do reinício e quanto a parada levou. O backup externo, a troca de imagens e a
+atualização do firmware Zigbee também esperam até 120 s: o Zigbee2MQTT grava o
+backup do rádio ao parar (cerca de 24 s, mais quando há módulos sem resposta).
+
 O subfluxo Alexa Media verifica também a memória pública contra os arquivos
 candidatos e os metadados da próxima versão, antes de chamar HACS ou parar o
 Home Assistant. Uma evidência incompatível retorna `blocked` com motivo
-`public_memory_invalid`: o canvas mostra “revisar memória pública” e não pede
-backup de uma instalação que não ocorreu. O worker nunca atualiza fingerprints
+`public_memory_invalid`: o canvas mostra “bloqueada, revisar memória pública/privacidade” e não pede
+backup de uma instalação que não ocorreu. Do mesmo modo, os arquivos candidatos passam
+pela verificação de privacidade do pre-push antes da instalação: uma versão que
+traga imagem ainda não auditada (como os ícones `brand/` da 5.22.0) retorna
+`blocked` com motivo `public_privacy_review_required` e os arquivos em
+`privacy_findings` no `status.json`, em vez de ser instalada e depois quebrar o
+backup Git. Depois de conferir os bytes com a tag oficial, inclua o hash em
+`auditedUpstreamImages` de `scripts/privacy-check.mjs`. O worker nunca atualiza fingerprints
 para ocultar divergências. Notas sobre contratos duráveis devem referenciar o
 código e suas regressões, sem fixar a versão corrente em metadados que mudam a
 cada atualização. Após sucesso de instalação, o fluxo solicita o backup Git;

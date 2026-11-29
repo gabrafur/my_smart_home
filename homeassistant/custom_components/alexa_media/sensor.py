@@ -16,11 +16,12 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfTemperature, __version__ as HA_VERSION
+from homeassistant.const import PERCENTAGE, UnitOfTemperature, __version__ as HA_VERSION
 from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryNotReady, NoEntitySpecifiedError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt
@@ -32,12 +33,15 @@ from . import (
     CONF_INCLUDE_DEVICES,
     DATA_ALEXAMEDIA,
     DOMAIN as ALEXA_DOMAIN,
+    account_device_identifier,
     hide_email,
     hide_serial,
 )
+from .account_auth import subscribe_authentication
 from .alexa_entity import (
     parse_air_quality_from_coordinator,
     parse_temperature_from_coordinator,
+    parse_value_from_coordinator,
 )
 from .const import (
     ALEXA_AIR_QUALITY_DEVICE_CLASS,
@@ -45,12 +49,19 @@ from .const import (
     ALEXA_ICON_DEFAULT,
     ALEXA_UNIT_CONVERSION,
     CONF_DEBUG,
+    CONF_EXTENDED_ENTITY_DISCOVERY,
     EPOCH_MS_THRESHOLD,
     RECURRING_DAY,
     RECURRING_PATTERN,
     RECURRING_PATTERN_ISO_SET,
 )
-from .helpers import add_devices, alarm_just_dismissed, is_http2_enabled, safe_get
+from .helpers import (
+    add_devices,
+    alarm_just_dismissed,
+    config_entry_config,
+    is_http2_enabled,
+    safe_get,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -148,9 +159,15 @@ async def async_setup_platform(hass, config, add_devices_callback, discovery_inf
             account_dict, aiaqm_entities, debug=debug
         )
 
+    # Battery sensors for contact sensors discovered through Alexa.
+    battery_sensors = []
+    binary_entities = safe_get(account_dict, ["devices", "binary_sensor"], [])
+    if binary_entities and account_dict["options"].get(CONF_EXTENDED_ENTITY_DISCOVERY):
+        battery_sensors = create_battery_sensors(account_dict, binary_entities)
+
     return await add_devices(
         hide_email(account),
-        devices + temperature_sensors + air_quality_sensors,
+        devices + temperature_sensors + air_quality_sensors + battery_sensors,
         add_devices_callback,
         include_filter,
         exclude_filter,
@@ -158,10 +175,18 @@ async def async_setup_platform(hass, config, add_devices_callback, discovery_inf
 
 
 async def async_setup_entry(hass, config_entry, async_add_devices):
-    """Set up the Alexa sensor platform by config_entry."""
-    return await async_setup_platform(
-        hass, config_entry.data, async_add_devices, discovery_info=None
+    """Set up Echo sensors and the account authentication diagnostic."""
+    result = await async_setup_platform(
+        hass, config_entry_config(config_entry), async_add_devices, discovery_info=None
     )
+    if not result:
+        return False
+    account = hass.data[DATA_ALEXAMEDIA]["accounts"][config_entry.data[CONF_EMAIL]]
+    account["sensor_add_devices"] = async_add_devices
+    if not account.get("account_sensor_forwarded"):
+        async_add_devices([AlexaAccountAuthenticationSensor(account, config_entry)])
+        account["account_sensor_forwarded"] = True
+    return True
 
 
 async def async_unload_entry(hass, entry) -> bool:
@@ -320,6 +345,23 @@ async def create_air_quality_sensors(
     return devices
 
 
+def create_battery_sensors(account_dict, binary_entities):
+    """Create battery sensors for contact sensors that report a battery level."""
+    devices = []
+    coordinator = account_dict["coordinator"]
+
+    for entity in binary_entities:
+        if not entity.get("battery_level"):
+            continue
+        sensor = AlexaBatterySensor(coordinator, entity)
+        account_dict["entities"]["sensor"].setdefault(entity["id"], {})[
+            "Battery"
+        ] = sensor
+        devices.append(sensor)
+
+    return devices
+
+
 def lookup_device_info(account_dict, device_serial):
     """Get the device to use for a given Echo based on a given device serial id.
 
@@ -335,6 +377,46 @@ def lookup_device_info(account_dict, device_serial):
             for ident in mediaplayer.device_info["identifiers"]:
                 return ident
     return None
+
+
+class AlexaAccountAuthenticationSensor(SensorEntity):
+    """Show the login status on the virtual Alexa Account device."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Authentication"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:account-check"
+    _attr_should_poll = False
+
+    def __init__(self, account: dict, config_entry) -> None:
+        """Bind this diagnostic to the account, not an Echo."""
+        self._account = account
+        self._attr_unique_id = f"{config_entry.entry_id}_account_authentication"
+        self._attr_device_info = dr.DeviceInfo(
+            identifiers={account_device_identifier(config_entry)},
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """React to authentication transitions without coordinator polling."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            subscribe_authentication(self._account, self.async_write_ha_state)
+        )
+
+    @property
+    def available(self) -> bool:
+        """Keep the diagnostic visible if Amazon is unavailable."""
+        return True
+
+    @property
+    def native_value(self) -> str:
+        """Return the current login status."""
+        login = self._account.get("login_obj")
+        return (
+            "authenticated"
+            if login is not None and login.status.get("login_successful")
+            else "not authenticated"
+        )
 
 
 class TemperatureSensor(SensorEntity, CoordinatorEntity):
@@ -556,6 +638,43 @@ class AirQualitySensor(SensorEntity, CoordinatorEntity):
             value_str,
             unit_str,
         )
+        super()._handle_coordinator_update()
+
+
+class AlexaBatterySensor(SensorEntity, CoordinatorEntity):
+    """Battery level of a contact sensor discovered through Alexa."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "battery"
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+
+    def __init__(self, coordinator, details):
+        """Initialize the battery sensor."""
+        super().__init__(coordinator)
+        self.alexa_entity_id = details["id"]
+        self._name = details["name"]
+        self._attr_unique_id = f"{self.alexa_entity_id}_battery"
+        self._attr_device_info = dr.DeviceInfo(
+            identifiers={(ALEXA_DOMAIN, self.alexa_entity_id)},
+            name=self._name,
+        )
+        self._update_value()
+
+    def _update_value(self):
+        """Read the battery level from the coordinator."""
+        self._attr_native_value = parse_value_from_coordinator(
+            self.coordinator,
+            self.alexa_entity_id,
+            "Alexa.BatteryLevelSensor",
+            "batteryLevel",
+        )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator."""
+        self._update_value()
         super()._handle_coordinator_update()
 
 
@@ -895,7 +1014,7 @@ class AlexaMediaNotificationSensor(SensorEntity):
             _LOGGER.warning(
                 "There is an old format alarm on %s set for %s. "
                 " This alarm should be removed in the Alexa app and recreated. ",
-                self._client.name,
+                self._client.device_name,
                 dt.as_local(value[1][self._sensor_property]),
             )
         else:
@@ -905,7 +1024,7 @@ class AlexaMediaNotificationSensor(SensorEntity):
                 "Please confirm the timezone in the Alexa app is correct. "
                 "Debugging info: \nRaw: %s \nNaive Time: %s "
                 "\nTimezone: %s",
-                self._client.name,
+                self._client.device_name,
                 value[1],
                 naive_time,
                 self._client._timezone,  # pylint: disable=protected-access

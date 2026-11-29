@@ -20,10 +20,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Use Node.js 20
+      - name: Use Node.js 22
         uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Require the tag to be on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main

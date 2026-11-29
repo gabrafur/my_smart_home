@@ -32,8 +32,9 @@ Esse registro é intenção, não confirmação de entrega: recibos dos hubs con
 necessários para afirmar que o aviso foi aceito ou entregue.
 
 O monitor confere revisão e recibo a cada 30 segundos. Pendência além do limite
-gera alerta de domínio ao proprietário, fora da própria rota privada, com
-reset quando o recibo exato aparece. Erro real de leitura/escrita usa a rota
+gera alerta de domínio ao proprietário, fora da própria rota privada. Quando o
+recibo exato aparece, o incidente é encerrado e o aviso sai do Home Assistant
+(dismiss pelo observador global, sem novo aviso no celular). Erro real de leitura/escrita usa a rota
 interna do monitor, com dedupe e proteção contra recursão. Ausência de ack nunca
 autoriza repetir um reparo: observar a operação existente.
 
@@ -64,6 +65,16 @@ Node-RED escreve somente sua outbox. O consumidor lê cinco papéis de incidente
 somente recibos, ledger e fila privada. Diretórios e arquivos têm dono/grupo
 fixos; links e permissões abertas são recusados. O contêiner usa o volume `/data`
 existente: instalar o transporte não requer alteração da rede nem recriação.
+
+O portão de audiência do observador do host manda para a Eva qualquer incidente
+`native_*`, `resource_*` ou `observation_*`, mas só esses cinco papéis têm arquivo
+na outbox. Um papel fora da lista (por exemplo `native_docker_appdaemon`, quando o
+backup externo para o AppDaemon) termina no exportador com
+`_eva_private_result.state = not_mirrored` e status cinza, sem erro. Até 27/11/2026
+ele lançava `eva_export_contract`, e o monitor global avisava o dono no celular. O
+incidente continua em `host_observation` e no registry, cujo escalonamento de 24 h
+ainda chega ao dono. `test-eva-private-notice.mjs` confere que o exportador e o
+consumidor root têm a mesma lista.
 
 O consumidor grava intent antes do efeito. Se interrompido, aceita como já
 aplicado somente o conteúdo exato desse intent; divergência de bytes exige

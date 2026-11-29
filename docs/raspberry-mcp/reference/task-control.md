@@ -48,6 +48,26 @@ Um envio sem recibo retorna `state=not_recorded` e
 `send_state=not_sent_by_adapter`; essa afirmação se limita ao adaptador.
 Recibos incertos já registrados nunca são reenviados, inclusive após restart.
 
+Quando não existe recibo, a rota (`scripts/raspberry-mcp/task-absence/`) responde
+`state=absent` com `reason=task_not_found` ou `send_not_found`, sem erro MCP; antes
+alguns clientes mostravam isso como `INVALID_ARGUMENT`. A ausência cobre só os
+recibos retidos do adaptador, não autoriza criar tarefa nem repetir efeito, e
+recusas ou incerteza continuam como erro.
+
+Desde 29/11/2026 a mesma rota também traduz recusas de `codex_task_create` e
+`codex_task_send` que acontecem antes de qualquer intenção gravada (validação,
+`task_key` fora de `^[a-z][a-z0-9-]{2,63}$`, orçamento, espaçamento, pressão de
+memória/disco/CPU, tarefa anterior pendente de reconciliação). O cliente recebe
+`state=refused` com `reason`, `meaning`, `task_created=false` e
+`instruction_sent=false`, em vez de um `INVALID_ARGUMENT` sem causa. Outros códigos,
+conflitos e incerteza continuam como erro. Instalação: operador Root
+`scripts/raspberry-mcp/task-absence/refusal-upgrade.py` (CAS sobre a v1, `rollback`).
+
+O resultado de uma tarefa (`answer`) só é liberado quando o JSON final passa pelo
+filtro do broker. Um link `https://`, IP privado ou segredo em `summary`/`next_step`
+retém a resposta inteira (`answer_withheld=true`); por isso as instruções das
+threads da Eva (`.codex/instructions/eva-threads.md`) proíbem links nessa resposta.
+
 ## Vínculo de incidente e diagnóstico de admissão
 
 A exportação atual em `scripts/raspberry-mcp/runtime-source/task-control/`

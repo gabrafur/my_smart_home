@@ -73,6 +73,7 @@ const dry = getFunction("zigbee_dry_run_terminal");
 const defaults = {
   failure_confirmation_s: 30, recovery_confirmation_s: 60, reminder_interval_h: 24,
   route_recovery_cooldown_min: 15, route_recovery_max_attempts: 3, startup_grace_s: 180, route_stability_s: 300,
+  maintenance_hold_max_s: 1800,
 };
 const flow = context();
 let msg = validate({ payload: defaults }, flow, nodeMock, globalMock);
@@ -86,6 +87,7 @@ for (const payload of [
   { ...defaults, reminder_interval_h: 1.5 },
   { ...defaults, route_recovery_cooldown_min: 0 }, { ...defaults, route_recovery_cooldown_min: 1441 },
   { ...defaults, route_recovery_max_attempts: 0 }, { ...defaults, route_recovery_max_attempts: 6 },
+  { ...defaults, maintenance_hold_max_s: 59 }, { ...defaults, maintenance_hold_max_s: 7201 },
 ]) assert.equal(validate({ payload }, flow, nodeMock, globalMock).policy_valid, false);
 assert.equal(validate({ payload: { ...defaults, failure_confirmation_s: 1, recovery_confirmation_s: 1, reminder_interval_h: 1, route_recovery_cooldown_min: 1, route_recovery_max_attempts: 1 } }, flow, nodeMock, globalMock).policy_valid, true);
 assert.equal(validate({ payload: { ...defaults, failure_confirmation_s: 300, recovery_confirmation_s: 600, reminder_interval_h: 168, route_recovery_cooldown_min: 1440, route_recovery_max_attempts: 5 } }, flow, nodeMock, globalMock).policy_valid, true);
@@ -97,8 +99,8 @@ function observe(targetFlow, state, at = now, testMode = false) {
   assert.equal(current.zigbee_observation_valid, true);
   return storeObservation(current, targetFlow, nodeMock, globalMock);
 }
-function networkCycle(targetFlow, at = now, testMode = false) {
-  let current = load({ monitor_now: at, _zigbee_test: testMode }, targetFlow, nodeMock, globalMock);
+function networkCycle(targetFlow, at = now, testMode = false, maintenance = undefined) {
+  let current = load({ monitor_now: at, _zigbee_test: testMode, zigbee_test_maintenance: maintenance }, targetFlow, nodeMock, globalMock);
   current = readNetwork(current, targetFlow, nodeMock, globalMock);
   current.zigbee_event = "none";
   if (current.zigbee_raw_state === "online") {
@@ -113,7 +115,7 @@ function networkCycle(targetFlow, at = now, testMode = false) {
         current.zigbee_state_action = "network_reminder";
         current.zigbee_event = "network_reminder";
       } else current.zigbee_state_action = "keep_offline";
-    } else if (current.zigbee_stable_for_ms >= current.policy.failure_confirmation_s * 1000) {
+    } else if (current.zigbee_stable_for_ms >= current.policy.failure_confirmation_s * 1000 && current.zigbee_maintenance_hold !== true) {
       current.zigbee_state_action = "open_failure";
       current.zigbee_event = "network_down";
     } else current.zigbee_state_action = "mark_checking";
@@ -156,6 +158,31 @@ const restarted = context({ persistent: {
 assert.equal(networkCycle(restarted, now + 151000 + 86400000).zigbee_event, "none", "restart não duplica queda");
 observe(restarted, "online", now + 160000 + 86400000);
 assert.equal(networkCycle(restarted, now + 220000 + 86400000).zigbee_event, "network_recovery");
+
+// Planned maintenance: a stop during the host window is held, bounded, and a
+// return inside the window produces neither alert nor recovery notice.
+assert.match(byId.get("zigbee_network_failure_stable").property, /zigbee_maintenance_hold != true/);
+const planned = context({ persistent: { zigbee_monitor_policy_v2: { version: 2, ...defaults } } });
+const window = (at, active = true) => ({ active, observed_at: at });
+observe(planned, "online", now, true);
+networkCycle(planned, now, true);
+observe(planned, "offline", now + 1000, true);
+assert.equal(networkCycle(planned, now + 120000, true, window(now + 100000)).zigbee_event, "none", "manutenção segura a queda");
+assert.equal(networkCycle(planned, now + 400000, true, window(now + 390000)).zigbee_state.incident_open, false);
+observe(planned, "online", now + 410000, true);
+let plannedResult = networkCycle(planned, now + 480000, true, window(now + 470000, false));
+assert.equal(plannedResult.zigbee_event, "none", "volta dentro da manutenção não notifica");
+assert.equal(plannedResult.zigbee_state.phase, "online");
+observe(planned, "offline", now + 500000, true);
+assert.equal(networkCycle(planned, now + 600000, true, window(now + 400000)).zigbee_event, "network_down", "fato de manutenção velho não segura");
+const longPlanned = context({ persistent: { zigbee_monitor_policy_v2: { version: 2, ...defaults } } });
+observe(longPlanned, "offline", now, true);
+assert.equal(networkCycle(longPlanned, now + 1799000, true, window(now + 1790000)).zigbee_event, "none");
+assert.equal(networkCycle(longPlanned, now + 1800000, true, window(now + 1790000)).zigbee_event, "network_down", "manutenção acima de 30 min alerta");
+const afterPlanned = context({ persistent: { zigbee_monitor_policy_v2: { version: 2, ...defaults } } });
+observe(afterPlanned, "offline", now, true);
+assert.equal(networkCycle(afterPlanned, now + 200000, true, window(now + 190000)).zigbee_event, "none");
+assert.equal(networkCycle(afterPlanned, now + 230000, true, window(now + 220000, false)).zigbee_event, "network_down", "ainda offline após a manutenção alerta");
 
 const restored = context();
 restore({ payload: { last_outage: new Date(0).toISOString(), last_recovery: new Date(120000).toISOString(), last_outage_duration_s: 120 } }, restored, nodeMock, globalMock);

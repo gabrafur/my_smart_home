@@ -120,7 +120,27 @@ TV, and the rest), because only the owner and the residents have access to it.
 Two tools, on the same broker:
 
 - `ha_entities_read` lists controllable entities (filter by `domain` and
-  `search`, up to 100 rows) with state and accepted services.
+  `search`, pages of up to 200 rows with `offset`/`next_offset`, default 100) with state and
+  accepted services. Since v8 (2026-11-29) every row also carries `device_class`,
+  `last_changed`, `reported_at` and `measured_at`/`age_seconds` with `age_basis` (null when the
+  value is not valid, never the query time). On `climate.*`, `current_temperature_measured_at`
+  is always `null` because the integration gives the attribute no time of its own, and
+  `current_temperature_value_since` says since when the value has been the same, from the
+  24 h recorder history; a mode or fan change does not reset it. `ha_lights_read` has the same
+  freshness fields, and `ha_actions_read` separates `observed_state`, `available`,
+  `command_allowed_now` (with the blocking reason), `position_known` (false for the gate pulse)
+  and `effect_readback`.
+  Every `climate.*` row (all thermostats and air conditioners) always carries the measured
+  temperature (`current_temperature`) and the set one (`temperature`), `null` when the
+  device does not report it, plus, when present, `target_temp_low`/`target_temp_high`
+  (range), `current_humidity`, `hvac_action`, `fan_mode`, `swing_mode`, `preset_mode` and the
+  unit: numbers and short words only, no other attribute leaves (28/11/2026, owner's request).
+  Because several integrations clear `temperature` while the device is off, each row also
+  carries `last_set_temperature` and `last_set_at` (always present, `null` when unknown): the
+  last non-empty target kept by `sensor.termostatos_ultima_temperatura_ajustada` (package
+  `homeassistant/packages/termostatos.yaml`, updated the moment a thermostat changes, even
+  when it is turned off right after an adjustment, and every minute; restored after a
+  restart; 29/11/2026). Malformed helper entries are ignored.
 - `ha_service_call` (`destructiveHint: true`) calls a service on one entity:
   `domain`, `service`, `entity_id`, and optional `data`.
 
@@ -142,8 +162,18 @@ automations are out of scope.
 
 Limits: 120 commands per hour and 1 s between them; `lock` and
 `alarm_control_panel` have 10 per hour and 10 s. Every command is recorded
-before it is sent and is never resent. Lights, `switch`, `fan`, and `lock` are
-read back (`confirmed`/`unconfirmed`); the others return `accepted` when Home
+before it is sent and is never resent.
+
+Since v5 (2026-11-26) the state is read back (`confirmed`/`unconfirmed`) whenever
+the outcome is predictable: on/off for lights, `switch`, `fan`, `input_boolean`,
+and the TV (`media_player`: on is `on`, `idle`, `playing`, `paused`, or
+`buffering`; off is `off` or `standby`), play/pause/stop, `lock`, opening and
+closing a `cover`, `climate.turn_off`, `climate.set_hvac_mode` (against the
+requested mode), vacuum start/pause/return to base, and arming or disarming the
+alarm. The TV gets a 20 s window because it wakes over the network. The vacuum,
+covers, and alarm get 15 s, and the air conditioner 10 s. The Moni panel always
+reports `unknown`, so alarm commands come back `unconfirmed`, which is the honest
+result. Volume, source, temperature, and the rest return `accepted` when Home
 Assistant accepted the service. To undo the wide scope, remove `generic` from
 the policy (the tools answer `generic_control_not_installed`) or return to v3
 with `ha-lights-r4/deploy.py rollback`.

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { copyTreeSync } from "./copy-tree.mjs";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const defaultManifestFile = path.join(repoRoot, "restore/private-state-manifest.yaml");
@@ -508,7 +509,7 @@ export function assertSafeDestination(destination, { allowNonCanary = null, repo
 function copyPayload(source, destination, kind) {
   fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
   if (kind.includes("file")) fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
-  else fs.cpSync(source, destination, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+  else copyTreeSync(source, destination, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
 }
 
 function restoreModeTree(destinationRoot, component, checksums) {
@@ -582,7 +583,7 @@ export function applyRestore(backupDir, destination, {
       const existed = fs.existsSync(target);
       if (existed) {
         fs.mkdirSync(path.dirname(rollback), { recursive: true, mode: 0o700 });
-        fs.cpSync(target, rollback, { recursive: true, preserveTimestamps: true });
+        copyTreeSync(target, rollback, { recursive: true, preserveTimestamps: true });
         fs.rmSync(target, { recursive: true, force: true });
       }
       snapshots.push({ target, rollback, existed });
@@ -597,7 +598,7 @@ export function applyRestore(backupDir, destination, {
       fs.rmSync(snapshot.target, { recursive: true, force: true });
       if (snapshot.existed) {
         fs.mkdirSync(path.dirname(snapshot.target), { recursive: true, mode: 0o700 });
-        fs.cpSync(snapshot.rollback, snapshot.target, { recursive: true, preserveTimestamps: true });
+        copyTreeSync(snapshot.rollback, snapshot.target, { recursive: true, preserveTimestamps: true });
       }
     }
     throw new Error(`restore rolled back after failure: ${error.message}`);

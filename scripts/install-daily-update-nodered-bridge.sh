@@ -12,6 +12,7 @@ dietpi_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bin/flock -n $
 core_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bin/flock -n $repo_root/.home-assistant-core-update-request-worker.lock /usr/bin/nice -n 15 /usr/bin/ionice -c 3 $repo_root/scripts/process-update-stage-request.sh home-assistant-core >> $repo_root/.home-assistant-core-update-request.cron.log 2>&1"
 containers_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bin/flock -n $repo_root/.container-update-request-worker.lock /usr/bin/nice -n 15 /usr/bin/ionice -c 3 $repo_root/scripts/process-update-stage-request.sh containers >> $repo_root/.container-update-request.cron.log 2>&1"
 codex_cli_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bin/flock -n $repo_root/.codex-cli-update-request-worker.lock /usr/bin/nice -n 15 /usr/bin/ionice -c 3 $repo_root/scripts/process-update-stage-request.sh codex-cli >> $repo_root/.codex-cli-update-request.cron.log 2>&1"
+eva_exposure_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bin/flock -n $repo_root/.eva-exposure-request-worker.lock /usr/bin/nice -n 15 /usr/bin/ionice -c 3 $repo_root/scripts/process-update-stage-request.sh eva-exposure >> $repo_root/.eva-exposure-request.cron.log 2>&1"
 dependency_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bin/flock -n $repo_root/.repository-dependency-update-request-worker.lock /usr/bin/nice -n 15 /usr/bin/ionice -c 3 $repo_root/scripts/process-repository-dependency-update-request.sh >> $repo_root/.repository-dependency-update-request.cron.log 2>&1"
 hacs_integration_lock="$repo_root/.hacs-integration-update-worker.lock"
 # Os três consumidores compartilham a ponte privilegiada. Uma espera limitada
@@ -22,7 +23,7 @@ alexa_media_update_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bi
 kia_promotion_job="* * * * * /usr/bin/flock -w 55 $maintenance_lock /usr/bin/flock -w 55 $hacs_integration_lock /usr/bin/nice -n 15 /usr/bin/ionice -c 3 /usr/bin/node $repo_root/scripts/promote-kia-uvo-candidate.mjs >> $repo_root/.kia-uvo-promotion.cron.log 2>&1"
 
 if [ "${1:-}" = "--dry-run" ]; then
-  printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$begin" "$offsite_backup_job" "$dietpi_job" "$core_job" "$containers_job" "$codex_cli_job" "$dependency_job" "$kia_update_job" "$alexa_media_update_job" "$kia_promotion_job" "$end"
+  printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$begin" "$offsite_backup_job" "$dietpi_job" "$core_job" "$containers_job" "$codex_cli_job" "$eva_exposure_job" "$dependency_job" "$kia_update_job" "$alexa_media_update_job" "$kia_promotion_job" "$end"
   exit 0
 fi
 [ "$#" -eq 0 ] || { echo "Usage: $0 [--dry-run]" >&2; exit 64; }
@@ -50,6 +51,7 @@ awk -v begin="$begin" -v end="$end" '
   printf '%s\n' "$core_job"
   printf '%s\n' "$containers_job"
   printf '%s\n' "$codex_cli_job"
+  printf '%s\n' "$eva_exposure_job"
   printf '%s\n' "$dependency_job"
   printf '%s\n' "$kia_update_job"
   printf '%s\n' "$alexa_media_update_job"

@@ -7,7 +7,14 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runDailyCycleCommand } from "./offsite-backup.mjs";
 
-for (const code of ["EACCES", "EPERM", "OTHER", "MQTT_METADATA_BACKUP_UNCONFIRMED", "MQTT_METADATA_BACKUP_RESCUED"]) {
+for (const [code, reason] of [
+  ["EACCES", "authentication_or_access"],
+  ["EPERM", "authentication_or_access"],
+  ["OTHER", "unknown_failure"],
+  ["MQTT_METADATA_BACKUP_UNCONFIRMED", "metadata_coordination_unconfirmed"],
+  ["MQTT_METADATA_BACKUP_RESCUED", "house_restored_metadata_disabled"],
+  ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "backup_receipt_missing_after_failure"],
+]) {
   test(`daily failure ${code} reports a safe reason without false verification claims`, async () => {
     let calls = 0;
     let output = "";
@@ -20,9 +27,6 @@ for (const code of ["EACCES", "EPERM", "OTHER", "MQTT_METADATA_BACKUP_UNCONFIRME
     });
     assert.equal(calls, 1);
     assert.equal(status, 1);
-    const reason = code === "OTHER" ? "unknown_failure" : code === "MQTT_METADATA_BACKUP_UNCONFIRMED"
-      ? "metadata_coordination_unconfirmed" : code === "MQTT_METADATA_BACKUP_RESCUED"
-        ? "house_restored_metadata_disabled" : "authentication_or_access";
     assert.equal(output, `reason=${reason}\n`);
     assert.doesNotMatch(output, /private|capture_verified|remote_verified|protected|components/);
   });
@@ -51,7 +55,10 @@ test("inactive daily policy preserves deferred exit 75", async () => {
   assert.match(output, /reason=daily-offsite-backup-not-active/);
 });
 
-test("permission reason survives the real shell stage and worker without repeating the synthetic cycle", t => {
+for (const [code, reason] of [
+  ["EACCES", "authentication_or_access"],
+  ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "backup_receipt_missing_after_failure"],
+]) test(`${reason} survives the real shell stage and worker without repeating the synthetic cycle`, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "offsite-command-synthetic-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const trigger = path.join(root, "trigger");
@@ -62,7 +69,7 @@ test("permission reason survives the real shell stage and worker without repeati
 import { runDailyCycleCommand } from ${JSON.stringify(new URL("./offsite-backup.mjs", import.meta.url).href)};
 process.exitCode = await runDailyCycleCommand({ cycle: async () => {
   fs.appendFileSync(${JSON.stringify(starts)}, 'started\\n');
-  throw Object.assign(new Error('private fixture pathname must not leave error boundary'), { code: 'EACCES' });
+  throw Object.assign(new Error('private fixture pathname must not leave error boundary'), { code: ${JSON.stringify(code)} });
 } });\n`);
   fs.writeFileSync(path.join(trigger, "offsite-backup-requested"), "synthetic-operation\n");
   // The stage reports service readiness after the capture; never probe the real host here.
@@ -81,7 +88,7 @@ process.exitCode = await runDailyCycleCommand({ cycle: async () => {
   const receipt = fs.readFileSync(receiptFile, "utf8");
   assert.match(receipt, /status=failed /);
   assert.match(receipt, /exit_code=1 /);
-  assert.match(receipt, /reason=authentication_or_access/);
+  assert.ok(receipt.split(/\s+/).includes(`reason=${reason}`));
   assert.doesNotMatch(receipt + result.stdout + result.stderr, /private fixture/);
   assert(!fs.existsSync(path.join(trigger, "offsite-backup-requested")));
   assert(!fs.existsSync(path.join(trigger, "offsite-backup-processing")));

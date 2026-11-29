@@ -159,6 +159,31 @@ A contagem fica em memória (`memoryOnly`) e recomeça a cada reinício do
 Node-RED. O próximo ciclo do guardião refaz a verificação normalmente. Não há
 retry imediato.
 
+### Histórico do cartão SD
+
+As travas de 22/11/2026 (18:02 e 20:23 UTC) repetiram o padrão: CPU ociosa,
+memória livre e dezenas de processos em estado D esperando o cartão SD, que
+respondia escritas depois de segundos. Desde 23/11 cada resultado do guardião
+traz também `sd_read_ms` e `sd_write_ms` (latência média por operação no último
+intervalo), `sd_busy_percent` (tempo em que o `mmcblk0` esteve ocupado) e
+`blocked_tasks` (processos em estado D no instante da coleta). Os contadores
+vêm de `/proc/diskstats` e o ponto anterior fica no `state.json`; o primeiro
+ciclo, um reinício do host ou um intervalo acima de 15 minutos registram
+`unknown`. Como o journal fica em memória, o `result-history.log` é a fonte para
+reconstruir uma trava depois: uma linha ausente marca o minuto em que o próprio
+guardião não conseguiu rodar, e a linha seguinte mostra a latência acumulada.
+
+A aba `alerta_cartao_sd` do Node-RED lê a mesma linha a cada 30 s e avalia cada
+leitura nova uma vez. Duas leituras seguidas com `sd_write_ms` acima de 500 ou
+`blocked_tasks` acima de 5 criam o aviso persistente
+`raspberry_pi_cartao_sd_lento` no Home Assistant, pelo hub; três leituras
+normais seguidas o removem. Picos isolados, que aparecem algumas vezes por hora
+(no histórico de 23/11, 9 de 200 leituras e nunca duas seguidas), não avisam.
+Leituras `unknown` não somam nem zeram a contagem. O estado fica no contexto
+persistente (`sd_card_alert_state_v1`). Os botões `TESTE` usam estado próprio em
+memória e terminam no dry-run do hub; a regressão está em
+`nodered/tools/test-sd-card-alert-flow.mjs`.
+
 ## Testes seguros
 
 No grupo `TESTE — pedidos e resultados completos em dry-run`, execute na ordem:

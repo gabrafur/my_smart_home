@@ -20,6 +20,20 @@ class FakeHA:
             raise OSError('down')
         return self.rows.get(entity_id)
 
+    def states(self):
+        self.calls.append('*')
+        if self.fail:
+            raise OSError('down')
+        return [dict(row, entity_id=key) for key, row in self.rows.items()]
+
+    def calendar_events(self, entity_id, start, end):
+        self.calls.append(('calendar', entity_id))
+        return self.rows.get(('calendar', entity_id))
+
+    def todo_items(self, entity_id):
+        self.calls.append(('todo', entity_id))
+        return self.rows.get(('todo', entity_id))
+
 
 def req(**args):
     return {'name': 'ha_states_read', 'arguments': {'host': 'raspberry', **args}}
@@ -28,7 +42,7 @@ def req(**args):
 class BrokerTests(unittest.TestCase):
     def test_policy_has_no_actuating_or_presence_domains(self):
         for entity_id in POLICY['entities']:
-            self.assertRegex(entity_id, r'^(sensor|binary_sensor|input_boolean|update)\.')
+            self.assertRegex(entity_id, B.ENTITY.pattern)
             self.assertNotIn(entity_id.split('.')[0], ('alarm_control_panel', 'lock', 'switch', 'cover', 'person', 'device_tracker'))
 
     def test_live_value_with_measurement_time_age_and_availability(self):
@@ -49,6 +63,7 @@ class BrokerTests(unittest.TestCase):
         self.assertEqual(rows['sensor.raspberry_pi_health']['state'], 'missing')
         self.assertFalse(rows['sensor.raspberry_pi_health']['available'])
         self.assertEqual(len(rows), len(POLICY['entities']))
+        self.assertEqual(ha.calls, ['*'])
 
     def test_only_listed_short_attributes_leave(self):
         ha = FakeHA({'sensor.backup_result_git': {'state': 'confirmed', 'last_updated': ISO, 'attributes': {
@@ -83,14 +98,17 @@ class BrokerTests(unittest.TestCase):
     def test_home_assistant_down_is_unknown_not_a_value(self):
         ha = FakeHA(fail=POLICY['entities'])
         out = B.handle(req(), POLICY, ha, clock=lambda: NOW)
-        self.assertEqual((out['state'], out['collection_error']), ('unknown', 'home_assistant_unreachable'))
-        ha = FakeHA({'sensor.raspberry_pi_uptime': {'state': '2', 'attributes': {}, 'last_updated': ISO}},
-                    fail={'sensor.raspberry_pi_health'})
-        self.assertEqual(B.handle(req(), POLICY, ha, clock=lambda: NOW)['collection_error'], 'partial_observation')
+        self.assertEqual((out['state'], out['collection_error'], out['entities']), ('unknown', 'home_assistant_unreachable', []))
+        out = B.handle(req(entity_id='sensor.raspberry_pi_health'), POLICY, ha, clock=lambda: NOW)
+        self.assertEqual((out['state'], out['entities'][0]['collection_error']), ('unknown', 'home_assistant_unreachable'))
 
-    def test_client_has_no_service_call_path(self):
+    def test_client_has_no_actuating_service_path(self):
         self.assertFalse(any(hasattr(B.HomeAssistant, name) for name in ('switch', 'call_service', 'post', '_request')))
-        self.assertNotIn("method='POST'", Path(B.__file__).read_text())
+        source = Path(B.__file__).read_text()
+        # The only service path is the fixed, read-only todo/get_items with return_response.
+        self.assertEqual(sorted(set(__import__('re').findall(r"/api/services/[a-z_/]+", source))), ['/api/services/todo/get_items'])
+        with self.assertRaises(B.Refused):
+            B.HomeAssistant('t').todo_items('lock.front_door')
 
     def test_policy_validation_rejects_wider_domains(self):
         path = Path(self.id().replace('.', '_') + '.json')
@@ -104,5 +122,121 @@ class BrokerTests(unittest.TestCase):
             path.unlink(missing_ok=True)
 
 
+def v2_policy(extra=None, count=0):
+    entities = {'calendar.casa': {'label': 'Casa', 'attributes': ['start_time'], 'content': 'calendar_events'},
+                'todo.shopping_list': {'label': 'Lista de compras', 'attributes': [], 'content': 'todo_items'},
+                'weather.forecast_home': {'label': 'Previsão', 'attributes': ['temperature', 'humidity']}}
+    for n in range(count):
+        entities['sensor.bulk_%03d' % n] = {'label': 'Bulk %d' % n, 'attributes': []}
+    entities.update(extra or {})
+    return {'schema': 'ha_states_policy_v2', 'enabled': True, 'revoked': False,
+            'generated': {'by': 'test', 'exposed': len(entities)}, 'entities': entities}
+
+
+class GeneratedPolicyTests(unittest.TestCase):
+    def test_v2_policy_validates_and_refuses_presence_and_wrong_content(self):
+        path = Path(self.id().replace('.', '_') + '.json')
+        try:
+            path.write_text(json.dumps(v2_policy(count=300)))
+            self.assertEqual(len(B.load_policy(str(path))['entities']), 303)
+            for bad in ({'person.example_resident': {'label': 'x', 'attributes': []}},
+                        {'device_tracker.example_tracker': {'label': 'x', 'attributes': []}},
+                        {'sensor.x': {'label': 'x', 'attributes': [], 'content': 'todo_items'}}):
+                path.write_text(json.dumps(v2_policy(bad)))
+                with self.assertRaises(B.Refused):
+                    B.load_policy(str(path))
+        finally:
+            path.unlink(missing_ok=True)
+
+    def test_listing_filters_by_domain_and_search_and_caps_rows(self):
+        policy = v2_policy(count=200)
+        rows = {'weather.forecast_home': {'state': 'sunny', 'last_updated': ISO, 'attributes': {
+            'temperature': 25.3, 'humidity': 91, 'attribution': 'free text that never leaves'}}}
+        ha = FakeHA(rows)
+        out = B.handle(req(domain='weather'), policy, ha, clock=lambda: NOW)
+        self.assertEqual((out['total'], out['truncated']), (1, False))
+        self.assertEqual(out['entities'][0]['attributes'], {'temperature': 25.3, 'humidity': 91})
+        self.assertNotIn('free text', json.dumps(out))
+        out = B.handle(req(), policy, ha, clock=lambda: NOW)
+        self.assertEqual((out['total'], out['truncated'], len(out['entities'])), (203, True, B.MAX_ROWS))
+        self.assertEqual(out['domains'], {'calendar': 1, 'todo': 1, 'weather': 1, 'sensor': 200})
+        out = B.handle(req(search='Bulk_019'), policy, ha, clock=lambda: NOW)
+        self.assertEqual([r['entity_id'] for r in out['entities']], ['sensor.bulk_019'])
+        self.assertEqual(ha.calls, ['*', '*', '*'])
+        for bad in (req(domain='person'), req(search='<script>'), req(search='x' * 41)):
+            self.assertEqual(B.handle(bad, policy, ha, clock=lambda: NOW)['state'], 'refused')
+
+    def test_calendar_content_is_summary_and_time_only(self):
+        ha = FakeHA({'calendar.casa': {'state': 'off', 'last_updated': ISO, 'attributes': {
+            'start_time': '2026-11-30 08:00:00', 'location': 'Rua Exemplo 123', 'description': 'long'}},
+            ('calendar', 'calendar.casa'): [{'summary': 'Visita\ntécnica', 'start': {'dateTime': '2026-11-30T08:00:00-03:00'},
+                                            'end': {'dateTime': '2026-11-30T09:00:00-03:00'}, 'location': 'Rua Exemplo 123',
+                                            'description': 'Detalhes privados'}]})
+        out = B.handle(req(entity_id='calendar.casa'), v2_policy(), ha, clock=lambda: NOW)
+        row = out['entities'][0]
+        listed = row['content']['events']
+        self.assertEqual(listed, [{'summary': 'Visita técnica', 'start': '2026-11-30T08:00:00-03:00',
+                                   'end': '2026-11-30T09:00:00-03:00'}])
+        self.assertNotIn('Rua', json.dumps(out))
+        self.assertNotIn('privados', json.dumps(out))
+
+    def test_todo_items_of_the_allowed_list(self):
+        ha = FakeHA({'todo.shopping_list': {'state': '2', 'last_updated': ISO, 'attributes': {}},
+                     ('todo', 'todo.shopping_list'): {'service_response': {'todo.shopping_list': {'items': [
+                         {'summary': 'Leite', 'status': 'needs_action', 'uid': 'a'}, {'summary': 'Café', 'status': 'needs_action'}]}}}})
+        out = B.handle(req(entity_id='todo.shopping_list'), v2_policy(), ha, clock=lambda: NOW)
+        self.assertEqual([i['summary'] for i in out['entities'][0]['content']['items']], ['Leite', 'Café'])
+        self.assertNotIn('uid', json.dumps(out))
+        out = B.handle(req(entity_id='weather.forecast_home'), v2_policy(), ha, clock=lambda: NOW)
+        self.assertNotIn('content', out['entities'][0])
+
+
 if __name__ == '__main__':
     unittest.main()
+
+
+class FreshnessAndPagingTests(unittest.TestCase):
+    """Eva's acceptance cases: report time vs valid measurement, device_class meaning, one-capture paging."""
+
+    def test_unknown_report_keeps_report_time_but_has_no_measurement_age(self):
+        policy = v2_policy({'sensor.backup_result_restore': {'label': 'Restore', 'attributes': []}})
+        ha = FakeHA({'sensor.backup_result_restore': {'state': 'unknown', 'attributes': {},
+                     'last_changed': ISO, 'last_updated': ISO, 'last_reported': '2026-01-15T08:00:30+00:00'}})
+        row = B.handle(req(entity_id='sensor.backup_result_restore'), policy, ha,
+                       clock=lambda: B.stamp('2026-01-15T08:01:00+00:00'))['entities'][0]
+        self.assertFalse(row['available'])
+        self.assertEqual((row['reported_at'], row['report_age_seconds']), ('2026-01-15T08:00:30+00:00', 30))
+        self.assertEqual((row['measured_at'], row['age_seconds'], row['age_basis']), (None, None, 'no_valid_value'))
+
+    def test_repeated_report_without_change_keeps_age_low(self):
+        policy = v2_policy({'sensor.office_temp': {'label': 'T', 'attributes': []}})
+        ha = FakeHA({'sensor.office_temp': {'state': '27', 'attributes': {}, 'last_changed': '2026-01-15T06:00:00+00:00',
+                     'last_updated': '2026-01-15T06:00:00+00:00', 'last_reported': '2026-01-15T08:00:50+00:00'}})
+        row = B.handle(req(entity_id='sensor.office_temp'), policy, ha, clock=lambda: B.stamp('2026-01-15T08:01:00+00:00'))['entities'][0]
+        self.assertEqual((row['age_seconds'], row['age_basis'], row['last_changed']),
+                         (10, 'home_assistant_last_report', '2026-01-15T06:00:00+00:00'))
+
+    def test_lock_binary_sensor_meaning(self):
+        policy = v2_policy({'binary_sensor.car_locked': {'label': 'Car', 'attributes': []},
+                            'binary_sensor.front_door': {'label': 'Door', 'attributes': []}})
+        ha = FakeHA({'binary_sensor.car_locked': {'state': 'on', 'attributes': {'device_class': 'lock'}, 'last_updated': ISO},
+                     'binary_sensor.front_door': {'state': 'off', 'attributes': {'device_class': 'door'}, 'last_updated': ISO}})
+        rows = {r['entity_id']: r for r in B.handle(req(domain='binary_sensor'), policy, ha, clock=lambda: NOW)['entities']}
+        self.assertEqual((rows['binary_sensor.car_locked']['device_class'], rows['binary_sensor.car_locked']['meaning']), ('lock', 'unlocked'))
+        self.assertEqual(rows['binary_sensor.front_door']['meaning'], 'closed')
+
+    def test_paging_one_capture_and_exact_ids(self):
+        policy = v2_policy(count=244)
+        ha = FakeHA({})
+        first = B.handle(req(page_size=100), policy, ha, clock=lambda: NOW)
+        self.assertEqual((len(first['entities']), first['next_offset'], first['truncated']), (100, 100, True))
+        last = B.handle(req(offset=200, page_size=100), policy, ha, clock=lambda: NOW)
+        self.assertEqual((len(last['entities']), last['next_offset'], last['truncated']), (47, None, False))
+        self.assertEqual(first['capture_id'], last['capture_id'])
+        whole = B.handle(req(page_size=B.MAX_PAGE), policy, ha, clock=lambda: NOW)
+        self.assertEqual((len(whole['entities']), whole['truncated']), (247, False))
+        exact = B.handle(req(entity_ids=['sensor.bulk_010', 'sensor.bulk_002']), policy, ha, clock=lambda: NOW)
+        self.assertEqual([r['entity_id'] for r in exact['entities']], ['sensor.bulk_002', 'sensor.bulk_010'])
+        for bad in (req(page_size=301), req(offset=-1), req(entity_ids=['person.resident_primary']), req(entity_ids=[]),
+                    req(entity_ids=['sensor.bulk_001', 'sensor.bulk_001'])):
+            self.assertEqual(B.handle(bad, policy, ha, clock=lambda: NOW)['state'], 'refused', bad)

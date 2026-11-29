@@ -50,6 +50,14 @@ e as [fontes exportadas](../../scripts/raspberry-mcp/runtime-source/SOURCE-MAP.j
 permitem revisar a implementação. Catálogos de candidato e cópias exportadas
 não comprovam a versão carregada, a admissão ou a execução real.
 
+### Motivos de recusa nas leituras de observação
+
+`project_read`, `nodered_admin_read`, `codex_task_status`, `codex_thread_read`/`status` e
+`codex_task_find_incident` devolvem o motivo classificado quando ele é conhecido
+(`reason_class: classified`). Um código estático novo (`palavra_palavra`, até 64 caracteres)
+passa como está (`unclassified_code`). Só texto livre, como uma mensagem de exceção, um caminho
+ou um valor, continua oculto como `observation_unconfirmed` (`withheld_free_text`).
+
 ## Protocolo e descoberta
 
 O aceite de cliente independente negociou MCP `2025-06-18`, inicialização e
@@ -111,6 +119,7 @@ Os detalhes de tipos,limites e enums ficam no modelo de esquemas mencionado acim
 | `codex_task_create` | `host`, `operation_id`, `task_key`, `objective`, `acceptance` |
 | `codex_task_send` | `host`, `operation_id`, `task_id`, `text` |
 | `codex_task_status` | `host`, `operation_id`, `kind` |
+| `codex_task_find_incident` | `host`, `object_id`, `revision` |
 | `codex_task_reconcile` | `host`, `operation_id`, `result_hash` |
 | `codex_task_revoke` | `host` |
 | `codex_task_list` | `host`, `page_size`, `cursor` |

@@ -313,7 +313,10 @@
     "Último comando remoto": "Last remote command",
     "Último estacionamento e viagens": "Last parking and trips",
     "Último resultado": "Last result",
-    "Últimos 7 dias": "Last 7 days"
+    "Últimos 7 dias": "Last 7 days",
+    "Luz do visor": "Display light",
+    "Ventilador": "Fan",
+    "Timer": "Sleep timer"
   },
   "keep": [
     "Alexa Media",
@@ -344,7 +347,8 @@
     "VRAM",
     "VS Code Server",
     "Zigbee",
-    "vcgencmd get_throttled"
+    "vcgencmd get_throttled",
+    "Swing"
   ],
   "phrases": [
     [

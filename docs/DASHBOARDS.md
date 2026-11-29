@@ -72,6 +72,30 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   `device_tracker.resident_*_location`; aparelhos com nome pessoal entram por
   cartão de área, sem citar o `entity_id` no repositório.
 
+## Ar-condicionado do escritório
+
+O ar tem uma seção própria no Início e outra igual em Ambientes › Escritório, sem
+depender do diálogo padrão do Home Assistant (pedidos do proprietário em 28 e
+29/11/2026):
+
+- o título mostra a temperatura medida no ambiente;
+- **cartão principal** (largura cheia): modo e temperatura medida; **tocar liga ou
+  desliga** (`climate.toggle`, volta ao último modo) e **segurar** abre o diálogo
+  nativo; botões de modo (desligado, frio, desumidificar, ventilar) e temperatura
+  alvo com − e +;
+- **grade 2×2 de meia largura** logo abaixo: ventilador e swing como listas que
+  mostram o valor atual, luz do visor com interruptor e timer para desligar com
+  − e +. Todos têm um controle embaixo, então as linhas ficam da mesma altura, e
+  nenhum repete o valor numa linha de estado (`hide_state`), porque o próprio
+  controle já o mostra (o timer sem programação apareceria como "Unknown").
+- no **Início**, a seção ocupa duas colunas no computador (`column_span: 2`): o
+  cartão principal fica à esquerda e a grade 2×2 à direita, então a seção fica com
+  quase metade da altura e não abre vãos ao lado de "Acesso rápido" e "Luzes". No
+  celular o Home Assistant reduz a seção para uma coluna e a ordem não muda.
+
+O teste `test_office_ac_is_fully_controlled_without_the_default_dialog` impede que
+algum desses controles suma ou volte a ocupar a largura toda.
+
 ## Falar na Alexa
 
 A seção da aba Início tem o campo de texto, o botão **Falar agora** e frases

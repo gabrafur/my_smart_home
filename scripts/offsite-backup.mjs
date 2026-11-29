@@ -39,6 +39,17 @@ function configuration(manifestFile,policyFile) {
   const raw=readPolicy(policyFile),manifest=offsiteManifest(loadManifest(manifestFile),raw);
   return {manifest,policy:validateOffsitePolicy(raw,manifest)};
 }
+// Node 22 cpSync creates copied directories with the process umask instead of
+// the source mode; restore each directory's mode so private trees stay private.
+function copyTree(source,target){
+  fs.cpSync(source,target,{recursive:true,errorOnExist:true,force:false,preserveTimestamps:true});
+  const walk=(from,to)=>{
+    const stat=fs.lstatSync(from);if(!stat.isDirectory())return;
+    for(const name of fs.readdirSync(from))walk(path.join(from,name),path.join(to,name));
+    fs.chmodSync(to,stat.mode&0o7777);fs.utimesSync(to,stat.atime,stat.mtime);
+  };
+  walk(source,target);
+}
 const bootstrapPlans=new WeakMap();
 const canonicalBootstrap=value=>JSON.stringify(value&&typeof value==='object'&&!Array.isArray(value)
   ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,JSON.parse(canonicalBootstrap(value[key]))]))
@@ -295,6 +306,56 @@ export async function requestBackupGenerationWhenIdle({
     wait,
   });
   return request(token, generationRequest);
+}
+
+export async function waitForProtectedBackup({
+  token,
+  backupId,
+  agentId,
+  timeoutMs = 45 * 60 * 1000,
+  request = homeAssistantWebSocketRequest,
+  clock = () => Date.now(),
+  wait = delay,
+}) {
+  const deadline = clock() + timeoutMs;
+  let missingAfterFailure = false;
+  while (true) {
+    const queryBudget = deadline - clock();
+    if (queryBudget <= 0) break;
+    const info = await request(token, { type: "backup/info" }, Math.min(30_000, queryBudget));
+    if (Object.keys(info?.agent_errors ?? {}).length > 0) {
+      fail("Home Assistant backup inventory is incomplete");
+    }
+    const backup = info?.backups?.find((candidate) => candidate.backup_id === backupId);
+    const agent = backup?.agents?.[agentId];
+    if (backup && agent) {
+      if (backup.failed_agent_ids?.length || backup.failed_folders?.length || backup.failed_addons?.length) {
+        fail("Home Assistant reported an incomplete external backup");
+      }
+      if (agent.protected !== true || !Number.isSafeInteger(agent.size) || agent.size <= 0
+          || backup.homeassistant_included !== true || backup.database_included !== false) {
+        fail("Home Assistant external backup receipt is invalid");
+      }
+      return { backup, inventory: info.backups };
+    }
+    if (info?.state === "idle" && backup) fail("Home Assistant external upload did not complete");
+
+    // HA's last action is manager-wide and contains no backup ID. Use it only
+    // with a fresh, error-free inventory that lacks our job, then check again.
+    const action = info?.last_action_event;
+    const idleWithoutReceipt = info?.state === "idle" && Array.isArray(info.backups)
+      && info.agent_errors && typeof info.agent_errors === "object" && !Array.isArray(info.agent_errors)
+      && action?.manager_state === "create_backup" && action.state === "failed";
+    if (idleWithoutReceipt && missingAfterFailure) {
+      throw Object.assign(new Error("Home Assistant is idle without the requested backup receipt"), {
+        code: "OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE",
+      });
+    }
+    missingAfterFailure = idleWithoutReceipt;
+    const remaining = deadline - clock();
+    if (remaining > 0) await wait(Math.min(5_000, remaining));
+  }
+  fail("Home Assistant external upload verification timed out");
 }
 
 function inspectContainer(service) {
@@ -964,7 +1025,7 @@ function captureConfiguredBundle(outputDir,{
       let sourceStat;
       if(item.logical_name===mqttMetadataComponent) {
         fs.mkdirSync(path.dirname(payload),{recursive:true,mode:0o700});
-        fs.cpSync(mqttSnapshot.directory,payload,{recursive:true,errorOnExist:true,force:false,preserveTimestamps:true});
+        copyTree(mqttSnapshot.directory,payload);
         verifyBackupSnapshot(payload,{operationId:mqttSnapshot.operation_id});sourceStat=null;
       } else try {
         sourceStat = fs.lstatSync(source);
@@ -983,7 +1044,7 @@ function captureConfiguredBundle(outputDir,{
         try {
           fs.mkdirSync(path.dirname(payload), { recursive: true, mode: 0o700 });
           if (sourceStat.isFile()) fs.copyFileSync(source, payload, fs.constants.COPYFILE_EXCL);
-          else fs.cpSync(source, payload, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+          else copyTree(source, payload);
         } catch (error) {
           if (["EACCES", "EPERM"].includes(error?.code) && containerSnapshotSources[item.logical_name]) {
             fs.rmSync(payload, { recursive: true, force: true });
@@ -1227,11 +1288,13 @@ export async function runDailyCycleCommand({
   try {
     result = await cycle();
   } catch (error) {
-    const reason = ["EACCES", "EPERM"].includes(error?.code)
-      ? "authentication_or_access"
-      : error?.code === "MQTT_METADATA_BACKUP_UNCONFIRMED"
-        ? "metadata_coordination_unconfirmed" : error?.code === "MQTT_METADATA_BACKUP_RESCUED"
-          ? "house_restored_metadata_disabled" : "unknown_failure";
+    const reason = new Map([
+      ["EACCES", "authentication_or_access"],
+      ["EPERM", "authentication_or_access"],
+      ["MQTT_METADATA_BACKUP_UNCONFIRMED", "metadata_coordination_unconfirmed"],
+      ["MQTT_METADATA_BACKUP_RESCUED", "house_restored_metadata_disabled"],
+      ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "backup_receipt_missing_after_failure"],
+    ]).get(error?.code) ?? "unknown_failure";
     write(`reason=${reason}\n`);
     return 1;
   }
@@ -1279,7 +1342,9 @@ export async function runDailyCycle({
   const {capture,captureError,restorationError} = await captureWithOrderedStops({
     services: servicesToRestore,
     maintenance: metadataMaintenance,
-    stop: selected => runChecked("docker", ["compose", "stop", "--timeout", "30", ...selected], { timeout: 180_000 }),
+    // Zigbee2MQTT writes its radio backup while stopping: ~24 s, more when modules do
+    // not answer. The services stop in parallel, so the limit only delays a slow one.
+    stop: selected => runChecked("docker", ["compose", "stop", "--timeout", "120", ...selected], { timeout: 180_000 }),
     start: selected => runChecked("docker", ["compose", "start", ...selected], { timeout: 180_000 }),
     wait: selected => waitForServices(selected, outageDeadline),
     capture: async () => {
@@ -1339,30 +1404,11 @@ export async function runDailyCycle({
     });
     const backupId = generated?.backup_job_id;
     if (typeof backupId !== "string" || !backupId) fail("Home Assistant did not return a backup job");
-    const uploadDeadline = Date.now() + 45 * 60 * 1000;
-    while (Date.now() < uploadDeadline) {
-      const info = await homeAssistantWebSocketRequest(token, { type: "backup/info" });
-      if (Object.keys(info?.agent_errors ?? {}).length > 0) {
-        fail("Home Assistant backup inventory is incomplete");
-      }
-      const backup = info?.backups?.find((candidate) => candidate.backup_id === backupId);
-      const agent = backup?.agents?.[credentials.agent_id];
-      if (backup && agent) {
-        if (backup.failed_agent_ids?.length || backup.failed_folders?.length || backup.failed_addons?.length) {
-          fail("Home Assistant reported an incomplete external backup");
-        }
-        if (agent.protected !== true || !Number.isSafeInteger(agent.size) || agent.size <= 0
-            || backup.homeassistant_included !== true || backup.database_included !== false) {
-          fail("Home Assistant external backup receipt is invalid");
-        }
-        remoteBackup = backup;
-        remoteInventory = info.backups;
-        break;
-      }
-      if (info?.state === "idle" && backup) fail("Home Assistant external upload did not complete");
-      await delay(5000);
-    }
-    if (!remoteBackup) fail("Home Assistant external upload verification timed out");
+    ({ backup: remoteBackup, inventory: remoteInventory } = await waitForProtectedBackup({
+      token,
+      backupId,
+      agentId: credentials.agent_id,
+    }));
   } finally {
     const cleanupScript = [
       "import os,shutil,sys",

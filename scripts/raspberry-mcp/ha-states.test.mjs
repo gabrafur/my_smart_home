@@ -9,7 +9,7 @@ const cwd = fileURLToPath(new URL("./ha-states/", import.meta.url));
 test("read-only Home Assistant state broker passes its synthetic suite", () => {
   const result = spawnSync("python3", ["-B", "-m", "unittest", "test_broker"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Ran 10 tests/);
+  assert.match(result.stderr, /Ran 18 tests/);
 });
 
 test("read-only state route refuses unregistered entities", () => {

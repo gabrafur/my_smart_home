@@ -8,6 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPublicMemory } from "./public-memory-check.mjs";
+import { scanEntries } from "./privacy-check.mjs";
+import { copyTreeSync } from "./copy-tree.mjs";
+import { STOP_ARGS, announcePlannedRestart } from "./home-assistant-planned-stop.mjs";
 import { readRepositoryRecord, snapshotRepository, restoreRepository } from "./integration-repository.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -109,6 +112,13 @@ function command(commandName, args, options = {}) {
   });
 }
 
+// Seconds Home Assistant took to stop.
+function stopHomeAssistant() {
+  const startedAt = Date.now();
+  command("docker", [...STOP_ARGS]);
+  return (Date.now() - startedAt) / 1000;
+}
+
 function sha256(filePath) {
   return createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
 }
@@ -196,7 +206,7 @@ async function downloadRepository(metadata, ref, workspace) {
 }
 
 function copyComponent(source, destination) {
-  fs.cpSync(source, destination, {
+  copyTreeSync(source, destination, {
     recursive: true,
     filter: (candidate) =>
       !candidate.includes(`${path.sep}__pycache__`) && !candidate.endsWith(".pyc"),
@@ -295,6 +305,26 @@ export function checkCandidateMemory(mergedRoot, metadata, root = repoRoot) {
     contentsOverrides.set(file, fs.existsSync(candidate) ? fs.readFileSync(candidate, "utf8") : "");
   }
   return checkPublicMemory({ repoRoot: root, trackedFiles, contentsOverrides });
+}
+
+// The pre-push privacy check gates every Git backup. A release that adds a file it
+// rejects (23/11: upstream brand icons, image-location) was applied at runtime and
+// then broke the nightly backup. Scan the candidate tree with the same rules first,
+// so such a release stays blocked until its new files are reviewed.
+export function checkCandidatePrivacy(mergedRoot, prefix = "homeassistant/custom_components/alexa_media/") {
+  const entries = [];
+  const walk = (directory) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "__pycache__") walk(absolute);
+      } else if (entry.isFile()) {
+        entries.push({ file: prefix + path.relative(mergedRoot, absolute).split(path.sep).join("/"), buffer: fs.readFileSync(absolute) });
+      }
+    }
+  };
+  walk(mergedRoot);
+  return scanEntries(entries).map(({ rule, file }) => ({ rule, file }));
 }
 
 function candidateMetadata(prepared) {
@@ -565,6 +595,12 @@ async function apply(target) {
       writeJson(statusPath, status);
       return status;
     }
+    const privacy = checkCandidatePrivacy(prepared.mergedRoot);
+    if (privacy.length) {
+      const status = statusFor(prepared, "blocked", { reason: "public_privacy_review_required", privacy_findings: privacy });
+      writeJson(statusPath, status);
+      return status;
+    }
     assertComponentClean(prepared.metadata);
     const token = readHaToken();
     const statesBefore = await haRequest("GET", "/api/states", token);
@@ -607,7 +643,7 @@ async function apply(target) {
         });
         await waitForInstallation(token, prepared.metadata, prepared.targetRef.version);
       }
-      command("docker", ["compose", "stop", "homeassistant"]);
+      const stopSeconds = stopHomeAssistant();
       makeComponentWritable(targetDir);
       fs.rmSync(targetDir, { recursive: true, force: true });
       copyComponent(prepared.mergedRoot, targetDir);
@@ -626,6 +662,9 @@ async function apply(target) {
         base_tag_object: prepared.targetRef.tag_object,
         license_sha256: prepared.targetLicenseHash,
       }, 0o644);
+      await announcePlannedRestart((servicePath, body) => haRequest("POST", servicePath, token, body), {
+        reason: `atualização da Alexa Media ${prepared.targetRef.version}`, stopSeconds,
+      });
       const status = statusFor(prepared, "success", { runtime, applied_at: new Date().toISOString() });
       writeJson(statusPath, status);
       return status;
@@ -633,7 +672,7 @@ async function apply(target) {
       let rollbackRuntime = null;
       let rollbackError = null;
       try {
-        command("docker", ["compose", "stop", "homeassistant"]);
+        stopHomeAssistant();
         makeComponentWritable(targetDir);
         fs.rmSync(targetDir, { recursive: true, force: true });
         copyComponent(path.join(backupDir, "alexa_media"), targetDir);

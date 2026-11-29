@@ -4,7 +4,7 @@
 
 ## Background
 
-Home Assistant's `samsungtv` integration used to send a Wake-on-LAN magic packet whenever something called `media_player.turn_on` for a Samsung TV with a known MAC address. Home Assistant deprecated this implicit behavior in 2026.2 and removed it in the 2026.8 release series (repair issue `implicit_wake_on_lan`).
+Home Assistant's `samsungtv` integration used to send a Wake-on-LAN magic packet whenever something called `media_player.turn_on` for a Samsung TV with a known MAC address. Home Assistant deprecated this implicit behavior in 2026.2 and removed it in the 2026.10 release series (repair issue `implicit_wake_on_lan`).
 
 For the living room TV (`media_player.samsung_qn90ba_50_qn50qn90bagxzd`), dashboards, Alexa, Google Home, and automations that call `media_player.turn_on` now need an explicit automation to wake the TV.
 

@@ -1,0 +1,126 @@
+# Threads da Eva e do proprietário
+
+A Eva é a assistente do proprietário que opera o Raspberry pelo MCP. Ela é
+hospedada hoje no ChatGPT, mas a IA hospedeira pode mudar (Claude, Grok ou
+outra). Este documento define onde ficam as threads que ela cria, como elas
+mantêm acesso à memória do projeto e quanto tempo cada thread é guardada.
+
+## Onde cada thread fica
+
+O Codex tem dois projetos com a mesma raiz, `/mnt/data/docker`:
+
+| Projeto | Conteúdo |
+| --- | --- |
+| Raspberry — Eva | Threads criadas pela Eva |
+| Raspberry — Geral | Threads do proprietário |
+
+Como a raiz é a mesma, a pasta não diz de quem é a thread. Quem decide é o
+projeto gravado na criação. A separação é feita pela **origem registrada**:
+
+1. **Classificação do proprietário** (arquivo privado): vale sobre tudo.
+2. **Registro do broker**: a thread foi criada por `codex_task_create`, que já
+   vincula o projeto Eva e só aceita esse projeto.
+3. **Marca de origem**: a primeira linha da primeira mensagem é
+   `[origem: eva | host: <ia> | motivo: <curto>]`.
+
+Sem nenhuma dessas provas, a thread é do proprietário. Indícios mais fracos
+(cliente remoto do ChatGPT, clientes `raspberry_*`, "Eva" no título) só põem a
+thread numa lista de revisão; nada é movido por suposição.
+
+## Regra para a Eva, em qualquer IA hospedeira
+
+- Criar threads somente por `codex_task_create` do MCP do Raspberry. Não abrir
+  tarefas pelo Codex nativo do app que a hospeda.
+- Se um outro caminho for inevitável, abrir a primeira mensagem com a marca de
+  origem acima.
+- O texto pronto para colar nas instruções da IA hospedeira está em
+  [prompts/eva-threads.md](raspberry-mcp/prompts/eva-threads.md).
+
+## Memória: por que não há subpasta
+
+Toda thread, da Eva ou do proprietário, roda em `/mnt/data/docker`. Assim ela
+herda `AGENTS.md`, `CLAUDE.md`, a memória versionada em `.codex/memories/` e o
+backlog privado, exatamente como as threads do proprietário. Uma subpasta
+própria para a Eva foi avaliada e descartada: a memória automática do Claude
+Code é guardada por diretório de trabalho, então a Eva perderia essa memória, e
+a política aprovada do broker fixa o diretório `/mnt/data/docker`.
+
+## Organizador
+
+`scripts/eva-threads.py` lê o estado do Codex e o registro do broker em modo
+somente leitura e age pelo app-server do Codex:
+
+| Comando | Efeito |
+| --- | --- |
+| `report` | Classificação, threads fora do lugar e plano de retenção |
+| `review` | Threads que precisam da classificação do proprietário |
+| `classify <id> eva\|user` | Grava a classificação do proprietário |
+| `reconcile --apply` | Move para o projeto Eva só threads com prova de origem |
+| `retention --apply` | Arquiva e apaga conforme a política (sem `--apply`, só simula) |
+| `approve-deletions` | Aprova apagar as threads do proprietário hoje propostas |
+| `maintain` | Tudo acima em sequência, mais os avisos à Eva (cron diário 05:47) |
+
+O Codex não expõe método público para trocar o projeto de uma thread. O
+`reconcile --apply` grava o projeto no banco de estado do Codex com
+comparação do valor anterior, depois de salvar um backup do valor antigo. Os
+arquivos de conversa não saem do lugar.
+
+Arquivar e apagar passam pelo app-server (`thread/archive`, `thread/delete`),
+que remove o arquivo da conversa e o histórico junto. Uma thread ativa no
+momento é pulada. No máximo 40 ações por execução; o resto fica para o dia
+seguinte. Depois de apagar, `PRAGMA incremental_vacuum` devolve o espaço dos
+bancos do Codex, que usam auto-vacuum incremental (sem `VACUUM` completo nem
+bloqueio longo do app-server).
+
+O estado privado fica em `.local-secrets/eva-threads/` (modo 700):
+classificação do proprietário, aprovações de exclusão, backups das mudanças,
+último relatório e plano, lixeira e um registro de cada thread da Eva, mantido
+mesmo depois que a thread some.
+
+Instalação do cron: `scripts/install-eva-threads-cron.sh`.
+
+## Política de retenção
+
+Os prazos estão em `scripts/eva-threads.policy.json` (`retention_mode: apply`).
+
+| Tipo | Arquivar | Apagar |
+| --- | --- | --- |
+| Eva | Nunca | 90 dias sem atividade, depois de destilar |
+| Subagentes | Não | 30 dias sem atividade, com o pai também inativo há 30 dias |
+| Proprietário | 30 dias sem atividade | Só com aprovação; aos 180 dias vira proposta |
+
+- **Eva nunca é arquivada.** Teste em 29/11/2026: o app-server recusa retomar
+  uma thread arquivada ("unarchive it first"), e o broker selado continua as
+  tarefas da Eva retomando a thread. Arquivar não libera disco (só move o
+  arquivo); quem libera é apagar. A política recusa um prazo de arquivamento
+  para a Eva.
+- **Destilar** antes de apagar: o registro privado guarda título, projeto,
+  datas, o início do pedido e a última resposta do agente. Fatos duráveis vão
+  para a memória versionada quando a tarefa termina (`scripts/memory-candidate.mjs`),
+  como em qualquer thread. Uma conversa apagada não leva junto o que a Eva aprendeu.
+- **Lixeira**: o arquivo da conversa fica 14 dias em
+  `.local-secrets/eva-threads/trash/` antes de ser descartado.
+- **Proteções**: threads fixadas, citadas no backlog privado, ainda sem
+  classificação ou ativas no momento nunca são tocadas.
+- **Pressão de disco**: com menos de 15% livre, os prazos de arquivar
+  (proprietário) e de apagar subagentes caem pela metade.
+- **Propostas ao proprietário**: quando houver threads suas propostas para
+  apagar, a Eva recebe um aviso privado para perguntar a você. Se aprovar,
+  `approve-deletions`; o aviso some quando não houver mais propostas.
+
+## Aviso à Eva
+
+O `maintain` publica a regra de threads na fila privada de avisos do MCP
+(`eva_private_thread_rules`), que chega à Eva em qualquer IA hospedeira, e a
+retira depois de 7 dias. O texto pede que ela guarde a regra na memória
+permanente. Para a regra valer também nas instruções fixas da IA hospedeira,
+use o texto de [prompts/eva-threads.md](raspberry-mcp/prompts/eva-threads.md).
+
+## Claude Code
+
+A Eva não cria sessões do Claude Code: mesmo hospedada no Claude, ela usa o
+mesmo MCP e o mesmo broker do Codex. O relatório traz só um inventário das
+sessões do Claude. O Claude Code apaga transcrições antigas sozinho
+(`cleanupPeriodDays`, padrão de 30 dias). Para seguir a regra de nunca apagar
+automaticamente as conversas do proprietário, as configurações do usuário no
+host definem `cleanupPeriodDays: 3650`.

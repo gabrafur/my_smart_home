@@ -131,3 +131,25 @@ test("reports a broken Mermaid block with its document and line", (t) => {
   const result = checkDocumentation(input);
   assert.ok(result.errors.some((error) => /^docs\/GUIDE\.md:\d+: Mermaid flowchart has 1 subgraph/.test(error)));
 });
+
+test("the English landing page links only to documents with an English version", (t) => {
+  const input = fixture(t);
+  const manifestPath = path.join(input.repoRoot, "docs/i18n-manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  manifest.documents.push(
+    { path: "docs/ONLY_PT.md", area: "getting-started", strategy: "summary pair", language: "pt-BR", summary: "docs/SUMMARIES.en.md" },
+    { path: "docs/SUMMARIES.en.md", area: "getting-started", strategy: "summary pair", language: "en", summary: "docs/ONLY_PT.md" },
+  );
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+  fs.writeFileSync(path.join(input.repoRoot, "docs/ONLY_PT.md"), "# Só português\n\n[Resumo](SUMMARIES.en.md)\n");
+  fs.writeFileSync(path.join(input.repoRoot, "docs/SUMMARIES.en.md"), "# Summaries\n\n## Only PT\n\n[Full guide](ONLY_PT.md)\n");
+  input.trackedFiles.push("docs/ONLY_PT.md", "docs/SUMMARIES.en.md");
+  fs.appendFileSync(path.join(input.repoRoot, "README.md"), "\n[Guide](docs/ONLY_PT.md)\n");
+  let result = checkDocumentation(input);
+  assert.ok(result.errors.some((error) => error.startsWith("README.md:") && error.includes("without an English version: docs/ONLY_PT.md")));
+
+  const readme = fs.readFileSync(path.join(input.repoRoot, "README.md"), "utf8");
+  fs.writeFileSync(path.join(input.repoRoot, "README.md"), readme.replace("docs/ONLY_PT.md", "docs/SUMMARIES.en.md#only-pt"));
+  result = checkDocumentation(input);
+  assert.deepEqual(result.errors, []);
+});

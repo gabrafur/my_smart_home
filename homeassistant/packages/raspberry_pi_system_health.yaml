@@ -853,10 +853,14 @@ automation:
           - binary_sensor.raspberry_pi_load_critical
           - binary_sensor.raspberry_pi_memory_warning
           - binary_sensor.raspberry_pi_memory_critical
-          - binary_sensor.raspberry_pi_swap_warning
           - binary_sensor.raspberry_pi_swap_critical
           - binary_sensor.raspberry_pi_hardware_warning
           - binary_sensor.raspberry_pi_hardware_critical
+        to: "on"
+      # A template reload can restore an already active swap warning from unavailable.
+      - trigger: state
+        entity_id: binary_sensor.raspberry_pi_swap_warning
+        from: "off"
         to: "on"
     conditions:
       - condition: template
@@ -929,13 +933,13 @@ automation:
             Valor atual: {{ current_value }}.
             Severidade: normal.
             Horario: {{ now().strftime('%Y-%m-%d %H:%M:%S') }}.
+      # A resolved condition leaves nothing in Home Assistant: remove the alert
+      # (and any recovery notice left by older versions); the phones still get it.
       - action: persistent_notification.dismiss
         data:
           notification_id: "raspberry_pi_health_{{ trigger.entity_id | replace('.', '_') }}"
-      - action: persistent_notification.create
+      - action: persistent_notification.dismiss
         data:
-          title: "Raspberry Pi - recuperado"
-          message: "{{ message }}"
           notification_id: "raspberry_pi_health_recovered_{{ trigger.entity_id | replace('.', '_') }}"
       - action: public_bindings.call
         continue_on_error: true

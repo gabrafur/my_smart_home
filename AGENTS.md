@@ -29,8 +29,8 @@ constraints, technical context, and optionality.
 
 ## Chat Title Policy
 
-Only when asked, suggest a specific 3–8-word title in the user's language
-describing the task. Avoid generic titles; never rename the conversation.
+Only when asked, suggest a specific (not generic) 3–8-word title in the user's
+language; never rename the conversation.
 
 ## Model Routing Policy
 
@@ -40,42 +40,39 @@ Use the cheapest option with a high probability of completing the task correctly
 
 Use for clear, small or localized changes, mechanical or easily validated
 transformations, extraction, simple documentation, boilerplate and tests.
-Prefer `low`; use `medium` for ordinary bounded work and `high` only with
-concrete justification.
+Prefer `low`; `medium` for ordinary bounded work; `high` only with concrete
+justification.
 
 ### GPT-5.6 Terra (`gpt-5.6-terra`)
 
 Use for substantial or multi-file engineering, debugging, implementation plus
 tests, refactoring, repository/Git/CI work, infrastructure, integrations,
-moderate architecture and PR analysis. Prefer `medium`; use `high` for
-multi-step debugging or architecture and `xhigh` only when unusually difficult.
+moderate architecture and PR analysis. Prefer `medium`; `high` for multi-step
+debugging or architecture; `xhigh` only if unusually difficult.
 
 ### GPT-5.6 Sol (`gpt-5.6-sol`)
 
 Use for materially difficult or ambiguous work, unresolved complex debugging,
 broad analysis, high-risk migrations, security-sensitive reasoning, complex
-architecture, multi-system RCA or demonstrated Terra limitations. Prefer
-`medium` for substantial but clear work, `high` for complex work, `xhigh` for
-very difficult work and `max` only exceptionally.
+architecture, multi-system RCA or demonstrated Terra limitations. Effort:
+`medium` if clear, `high` complex, `xhigh` very difficult, `max` exceptional.
 
 Do not select a stronger model merely because a task involves code, a long
 prompt, a large repository or many files.
 
 Do not create, repair, install, restart, or reconfigure Ollama infrastructure as part of model routing.
 
-The pinned `local-ai-rtx` `recover-endpoint.mjs` is the only exception. If
-machine-private configuration enables it, an MCP invocation may send
-Wake-on-LAN and perform at most two idempotent attempts to start the existing
-WSL/Ollama service and reconcile the exact configured `11435` portproxy. It
-must preserve strict SSH host verification and the existing firewall scope;
-it never installs software, binds a wildcard listener, reboots the host or
-runs for passive dashboard health polling. After two failures, use the normal
-OpenAI fallback. Do not reproduce these recovery mutations manually as part of
-ordinary model routing.
+Only exception: the pinned `local-ai-rtx` `recover-endpoint.mjs`, when
+machine-private configuration enables it, may send Wake-on-LAN and make at most
+two idempotent attempts to start the existing WSL/Ollama service and reconcile
+the configured `11435` portproxy, keeping strict SSH host verification and the
+firewall scope. Never install, bind a wildcard listener, reboot or run it for
+passive health polling; after two failures use the OpenAI fallback, never
+manual repeats.
 
 ## Confirmation and Continuation Policy
 
-Do not impose an initial confirmation gate. Treat `continue` as ordinary user input unless confirmation is independently needed for a risky action.
+No initial confirmation gate; `continue` is ordinary input unless a risky action independently needs confirmation.
 
 ## Conclusao
 
@@ -189,6 +186,15 @@ Em todo dashboard ou card novo ou materialmente alterado:
 Se um valor exibido exigir interpretação operacional, publique também a
 classificação e a razão canônicas. Não esconda essa interpretação em texto,
 cor ou ícone calculado exclusivamente no frontend.
+
+---
+
+# Threads da Eva
+
+A Eva cria threads só via `codex_task_create` (projeto "Raspberry — Eva");
+fora dele, 1ª linha `[origem: eva | host: <ia>]`. Raiz `/mnt/data/docker`,
+sem subpastas; `docs/EVA_THREADS.md`. JSON final de tarefa MCP: sem URL,
+IP ou segredo (o broker o retém).
 
 ---
 

@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 import { installCoordinatorFirmwareFlow } from "./install-coordinator-firmware-flow.mjs";
+import { installVpnKeyExpiryFlow } from "./install-vpn-key-expiry-flow.mjs";
+import { installEvaExposureFlow } from "./install-eva-exposure-flow.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
@@ -369,7 +371,7 @@ const failed = ["failed", "rollback", "conflict"].includes(status);
 node.status({
     fill: failed ? "red" : ["success", "current"].includes(status) ? "green" : "yellow",
     shape: failed ? "ring" : "dot",
-    text: target + ": " + (status === "blocked" ? "revisar memória pública" : status)
+    text: target + ": " + (status === "blocked" ? "bloqueada, revisar memória pública/privacidade" : status)
 });
 msg.payload = result;
 if (TEST_MODE) return [msg, null];
@@ -2448,6 +2450,8 @@ for (const node of nodes) {
 }
 
 installCoordinatorFirmwareFlow(nodes, flows);
+installVpnKeyExpiryFlow(nodes, flows);
+installEvaExposureFlow(nodes);
 
 const replacements = new Map(nodes.map((node) => [node.id, node]));
 // Preserve approved named routes when they still lead to the generated target.

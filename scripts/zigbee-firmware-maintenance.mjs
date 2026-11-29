@@ -37,6 +37,12 @@ from pysmlight import Api2
 q=json.load(sys.stdin)
 async def main():
  async with Api2(q['host']) as api:
+  # Web login uses the credential stored by the HA SMLIGHT integration for this
+  # host, so the password lives in one place and never crosses stdin.
+  if await api.check_auth_needed():
+   entries=[e for e in json.load(open('/config/.storage/core.config_entries'))['data']['entries'] if e.get('domain')=='smlight' and e.get('data',{}).get('host')==q['host']]
+   if len(entries)!=1 or not entries[0]['data'].get('username') or not entries[0]['data'].get('password'):raise ValueError('vendor_auth_unavailable')
+   await api.authenticate(entries[0]['data']['username'],entries[0]['data']['password'])
   info=await api.get_info()
   def radio_index(role):
    indices=[i for i,r in enumerate(info.radios or []) if (r.zb_type==0 if role=='zigbee_update' else r.zb_type in [5,6,7])]
@@ -203,7 +209,7 @@ export async function processFirmwareQueue(){
     const bundle={version:1,saved_at:Date.now(),identity:validated.identity,devices:validated.devices,preserved_membership_count:validated.preserved_membership_count,configuration:read(path.join(dataDir,'configuration.yaml')),database:raw,backup:JSON.stringify(validated.backup,null,2)+'\n'};bundle.digest=hash(JSON.stringify(bundle));
     atomic(path.join(PRIVATE,'pre-firmware-'+request.id+'.json'),bundle);atomic(path.join(PRIVATE,'last-good.json'),bundle);job.backup_digest=bundle.digest;persist();
    },
-   stop:async()=>{docker(['stop','-t','20','zigbee2mqtt'],35000)},install:async()=>vendor(identity,'install',request),
+   stop:async()=>{docker(['stop','-t','120','zigbee2mqtt'],150000)},install:async()=>vendor(identity,'install',request),
    restore:async()=>{
     const bundle=JSON.parse(read(path.join(PRIVATE,'pre-firmware-'+request.id+'.json'))),{digest,...body}=bundle;
     if(digest!==job.backup_digest||hash(JSON.stringify(body))!==digest)throw Error('backup_integrity_failed');

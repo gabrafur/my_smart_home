@@ -80,7 +80,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     HOST_UPDATE_STAGE_SCRIPT: updater,
   };
 
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure"]) {
     const requested = spawnSync(requestStageScript, [stage], { encoding: "utf8", env });
     assert.equal(requested.status, 0, requested.stderr);
     assert.match(requested.stdout, new RegExp(`stage=${stage} status=accepted`));
@@ -95,7 +95,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     assert.match(read.stdout, /stage_exit=0/);
   }
   assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), [
-    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli",
+    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure",
   ]);
   assert.equal(spawnSync(requestStageScript, ["invalid"], { encoding: "utf8", env }).status, 64);
   fs.rmSync(fixture, { recursive: true, force: true });
@@ -405,6 +405,9 @@ test("each host stage invokes only its own updater", () => {
   const dockerUpdater = path.join(fixture, "docker-auto-update.mjs");
   const codexUpdater = path.join(fixture, "update-codex-cli.sh");
   const offsiteBackup = path.join(fixture, "offsite-backup.mjs");
+  const evaHelper = path.join(fixture, "eva-exposure-helper");
+  fs.writeFileSync(evaHelper, `#!/bin/sh\nprintf 'eva-exposure %s\\n' "$*" >> "${calls}"\necho 'exposed=3 added=1 removed=0 excluded=2 changed=true rules=0123456789ab excluded_by_reason=presence:2'\n`);
+  fs.chmodSync(evaHelper, 0o755);
   fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
   fs.writeFileSync(helper, `#!/bin/sh\nprintf 'dietpi\\n' >> "${calls}"\n`);
   fs.writeFileSync(node, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${calls}"\n`);
@@ -420,9 +423,10 @@ test("each host stage invokes only its own updater", () => {
     DOCKER_UPDATE_SCRIPT: dockerUpdater,
     CODEX_CLI_UPDATE_SCRIPT: codexUpdater,
     OFFSITE_BACKUP_SCRIPT: offsiteBackup,
+    EVA_EXPOSURE_HELPER: evaHelper,
     DAILY_UPDATE_READINESS_SCRIPT: path.join(fixture, "readiness-report.mjs"),
   };
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure"]) {
     const result = spawnSync(runScript, [stage], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr);
   }
@@ -436,7 +440,38 @@ test("each host stage invokes only its own updater", () => {
     `${dockerUpdater} containers`,
     path.join(fixture, "readiness-report.mjs"),
     "codex-cli",
+    "eva-exposure",
   ]);
+  fs.rmSync(fixture, { recursive: true, force: true });
+});
+
+test("Eva exposure stage reports counts and static codes and fails closed", () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "eva-exposure-stage-test-"));
+  const sudo = path.join(fixture, "sudo");
+  const helper = path.join(fixture, "helper");
+  const detail = path.join(fixture, "detail");
+  fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
+  fs.writeFileSync(helper, "#!/bin/sh\n" +
+    "if [ \"${1:-}\" = --dry-run ]; then echo 'exposed=240 added=0 removed=0 excluded=510 changed=false rules=0123456789ab excluded_by_reason=presence:150'; exit 0; fi\n" +
+    "if [ -n \"$FIXTURE_DOWN\" ]; then echo 'exposed=unknown changed=false reason=home_assistant_unreachable'; exit 69; fi\n" +
+    "echo 'exposed=240 added=3 removed=1 excluded=510 changed=true rules=0123456789ab excluded_by_reason=presence:150 sensor.private_name'\n");
+  for (const file of [sudo, helper]) fs.chmodSync(file, 0o755);
+  const run = (args, extra = {}) => spawnSync(runScript, args, {
+    encoding: "utf8",
+    env: { ...process.env, DAILY_UPDATE_SUDO_BIN: sudo, EVA_EXPOSURE_HELPER: helper, DAILY_UPDATE_DETAIL_FILE: detail, ...extra },
+  });
+  assert.equal(run(["eva-exposure"]).status, 0);
+  const production = fs.readFileSync(detail, "utf8").trim();
+  assert.match(production, /^stage=eva-exposure stage_exit=0 exposed=240 added=3 removed=1 excluded=510 changed=true /);
+  assert.match(production, / mode=production$/);
+  // Entity ids never reach the line Node-RED reads (dots are stripped).
+  assert.doesNotMatch(production, /sensor\.private/);
+  assert.equal(run(["eva-exposure", "--dry-run"]).status, 0);
+  assert.match(fs.readFileSync(detail, "utf8"), /changed=false .* mode=dry-run/);
+  assert.equal(run(["eva-exposure"], { FIXTURE_DOWN: "1" }).status, 69);
+  assert.match(fs.readFileSync(detail, "utf8"), /stage_exit=69 exposed=unknown changed=false reason=home_assistant_unreachable/);
+  assert.equal(run(["eva-exposure"], { EVA_EXPOSURE_HELPER: path.join(fixture, "missing") }).status, 127);
+  assert.match(fs.readFileSync(detail, "utf8"), /reason=helper_unavailable/);
   fs.rmSync(fixture, { recursive: true, force: true });
 });
 
@@ -722,13 +757,14 @@ test("the cron installer migrates direct update schedules to Node-RED bridges", 
   assert.match(installed, /process-update-stage-request\.sh home-assistant-core/);
   assert.match(installed, /process-update-stage-request\.sh containers/);
   assert.match(installed, /process-update-stage-request\.sh codex-cli/);
+  assert.match(installed, /process-update-stage-request\.sh eva-exposure/);
   assert.match(installed, /process-repository-dependency-update-request\.sh/);
   assert.match(installed, /process-kia-uvo-update-request\.sh/);
   assert.match(installed, /process-alexa-media-update-request\.sh/);
   assert.match(installed, /promote-kia-uvo-candidate\.mjs/);
   const maintenanceWorkers = installed.split("\n").filter((line) =>
     line.includes(".daily-maintenance.lock"));
-  assert.equal(maintenanceWorkers.length, 9);
+  assert.equal(maintenanceWorkers.length, 10);
   const hacsWorkers = installed.split("\n").filter((line) =>
     line.includes(".hacs-integration-update-worker.lock"));
   assert.equal(hacsWorkers.length, 3);

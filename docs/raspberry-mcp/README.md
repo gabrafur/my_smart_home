@@ -12,6 +12,7 @@ renova concessões nem certifica a execução de um cliente recém-conectado.
 | Entender fronteiras, dependências e portabilidade real | [Arquitetura e autoridade](architecture.md) |
 | Instalar a base ou conectar outro cliente, sem expor credenciais | [Instalação e conexão](installation.md) |
 | Conectar o Claude (app/web) por URL pública com OAuth | [Conector remoto do Claude](remote-connector.md) e [prompt de instalação](prompts/instalar-conector-remoto.md) |
+| Separar as threads da Eva das do proprietário e reter threads | [Threads da Eva](../EVA_THREADS.md) e [instrução para a IA hospedeira](prompts/eva-threads.md) |
 | Descobrir ferramentas e validar argumentos | [Ferramentas e esquemas](tools.md) |
 | Detectar, diagnosticar, corrigir, reverter e verificar | [Operação e recuperação](operations.md) |
 | Entender mudanças de caminhos e preservação das evidências | [Migração documental](migration.md) |
@@ -28,6 +29,12 @@ e [continuidade](reference/continuity.md). As [etapas de manutenção](maintenan
 e [propostas](maintenance/proposals.md) registram escopos históricos; propostas
 não habilitam ferramentas.
 
+O [roteador da casa](reference/router.md) tem broker próprio: `router_read` lê internet,
+rádios (canal configurado × em uso), portas e aparelhos (com sinal, novo × conhecido,
+quedas) e `router_action` reinicia, reconecta a internet, muda canal ou bloqueia um
+aparelho em duas fases (prepara, o proprietário confirma, aplica), com limites diários
+compartilhados com o Home Assistant e o Node-RED.
+
 A [comunicação com threads existentes](reference/workspace-communication.md)
 é uma admissão separada nas ferramentas atuais, sem criar threads substitutas
 ou mudar o perfil da destinatária. Sua validade e disponibilidade são informadas
@@ -43,10 +50,11 @@ serviços, com confirmação no conector, limites por domínio e sem reenvio
 automático. Scripts que desligam ou reiniciam o Raspberry, administração do
 Home Assistant e o relé bruto do portão são negados no código.
 
-O [estado do Home Assistant](reference/home-assistant-states.md) de um conjunto fixo de
-entidades de status (saúde do Raspberry, rede, Zigbee, cópias, atualizações, baterias) é
-lido ao vivo por `ha_states_read`, somente leitura, com valor, horário da medição, idade e
-disponibilidade; alarme, fechaduras, portão e localização ficam fora.
+O [estado do Home Assistant](reference/home-assistant-states.md) de toda entidade exposta
+à Eva é lido ao vivo por `ha_states_read`, somente leitura, com valor, horário da medição,
+idade e disponibilidade. A lista é revista toda noite com padrão expor
+([exposição de entidades para a Eva](../EXPOSICAO_ENTIDADES_EVA.md)); presença, conteúdo
+pessoal, identificadores, alarme, fechaduras e portão ficam fora.
 
 A [proposta de administração geral do Node-RED](reference/nodered-administration.md)
 separa o grafo, a revisão de efeitos e a admissão de deploy. O código candidato

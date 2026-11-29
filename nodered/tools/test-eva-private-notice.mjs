@@ -21,12 +21,17 @@ test('escalation survives turn/restart, deduplicates and resets on recovery',()=
  invoke(registryBody,{...event,payload:{...event.payload,persistent_notification_operation:'dismiss'}},resumed);
  assert.equal(invoke(registryBody,tick,resumed)[1],null);
 });
-test('transport failure notifies owner once and resets after exact ack',()=>{
+test('transport failure notifies owner once and is dismissed after exact ack',()=>{
  const source=fs.readFileSync(new URL('functions/eva-private-notice-failure.js',import.meta.url),'utf8');
  const db={},msg={_global_observer_test:true,_eva_transport_ok:false};
  const first=invoke(source,structuredClone(msg),db);assert.equal(first.payload.mobile_notification,true);assert.equal(first.payload.notification_audience,undefined);
  assert.equal(invoke(source,structuredClone(msg),db),null);
- assert.equal(invoke(source,{...msg,_eva_transport_ok:true},db),null);
+ const recovered=invoke(source,{...msg,_eva_transport_ok:true},db);
+ assert.equal(recovered.payload.persistent_notification_operation,'dismiss');
+ assert.equal(recovered.payload.persistent_incident_kind,'domain_alert');
+ assert.equal(recovered.payload.incident_key,'eva_private_transport_unconfirmed');
+ assert.equal(recovered.payload.mobile_notification,false);
+ assert.equal(invoke(source,{...msg,_eva_transport_ok:true},db),null,'healthy receipts never repeat the dismiss');
  assert.ok(invoke(source,structuredClone(msg),db));
 });
 
@@ -59,4 +64,22 @@ test('private delivery resumes exact pending identity and cleans only after matc
  assert.equal(resumed.eva_private_delivery_test_v1.phase,'cleanup_pending');
  invoke(deliveryBody,{_eva_private_test_ack:{operation:'dismiss',previous_revision:'a'.repeat(64),revision:'c'.repeat(64)}},resumed);
  assert.equal(resumed.eva_private_delivery_test_v1.phase,'complete');assert.equal(Object.keys(resumed).length,2);
+});
+
+const exportBody=fs.readFileSync(new URL('functions/eva-private-notice-export.js',import.meta.url),'utf8');
+test('exporter mirrors exactly the roles the root spool accepts',()=>{
+ const listed=src=>[...src.matchAll(/'([a-z][a-z0-9_-]+)'/g)].map(m=>m[1]);
+ const exporter=listed(exportBody.match(/const roles = new Set\(\[[^\]]*\]/)[0]);
+ const spool=listed(fs.readFileSync(new URL('../../scripts/raspberry-mcp/eva-notice-transport/consume.py',import.meta.url),'utf8').match(/^ROLES = \([^)]*\)/m)[0]);
+ assert.deepEqual(exporter,spool);
+});
+test('a host incident outside the private mirror is skipped without an error or file access',()=>{
+ for(const operation of ['create','dismiss']){
+  const statuses=[];
+  const fsTrap=new Proxy({},{get(){throw Error('file access');}});
+  const out=vm.runInNewContext('(function(){'+exportBody+'})()',{msg:{payload:{incident_key:'native_docker_appdaemon',notification_audience:'eva_private',persistent_notification_operation:operation}},fs:fsTrap,crypto:fsTrap,node:{status:s=>statuses.push(s)},Buffer});
+  assert.deepEqual(JSON.parse(JSON.stringify(out._eva_private_result)),{dispatched:false,state:'not_mirrored'});
+  assert.equal(statuses.length,1);
+ }
+ assert.throws(()=>vm.runInNewContext('(function(){'+exportBody+'})()',{msg:{payload:{incident_key:'native_docker_appdaemon',notification_audience:'other',persistent_notification_operation:'create'}},node:{status(){}}}),/eva_export_contract/);
 });

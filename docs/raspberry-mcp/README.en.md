@@ -44,6 +44,12 @@ and uncertain-delivery blocking remain in force. A bounded sanitized reply must
 be proven later than delivery; exact acknowledgement, turn completion and
 household recovery remain separate evidence.
 
+The [household router](reference/router.en.md) has its own broker: `router_read` reads the
+WAN link, radios (channel configured vs in use), ports and clients (signal, new vs known,
+drops); `router_action` reboots, reconnects the WAN, changes a channel or blocks a client
+in two phases (prepare, owner confirms, apply), with daily budgets shared with Home
+Assistant and Node-RED.
+
 The [household lights and actions tools](reference/household-lights.en.md)
 start with `ha_lights_read`/`ha_light_set` for the lights registered in a Root
 policy, confirmed by readback. `ha_actions_read`/`ha_action_run` add a few
@@ -56,9 +62,10 @@ are denied in code; removing `generic` from the policy restores the narrower
 scope.
 
 The [Home Assistant state tool](reference/home-assistant-states.md)
-(`ha_states_read`) reads, live and read-only, a fixed Root-policy list of status
-entities with value, measurement time, age and availability; alarm, locks, gate
-and location are not reachable.
+(`ha_states_read`) reads, live and read-only, every entity exposed to Eva with value,
+measurement time, age and availability. The list is reviewed nightly with expose as the
+default ([entity exposure for Eva](../EXPOSICAO_ENTIDADES_EVA.en.md)); presence, personal
+content, identifiers, alarm, locks and gate are not reachable.
 
 The [Codex peer re-enrollment](reference/codex-peer-reenrollment.md)
 service lets task control survive Codex CLI updates: every five minutes it updates
@@ -131,6 +138,14 @@ with an incompatible permission profile remains blocked for sending. The
 installer preserves the current lease and authorized IDs; deployment and real
 MCP client validation are still required. Native titles, private history and
 unvalidated opening links are withheld.
+
+[Eva's threads](../EVA_THREADS.md) keeps the threads Eva creates in the
+"Raspberry — Eva" Codex project, separated by recorded origin (broker registry,
+provenance marker or the owner's classification), never by working folder, so
+they keep the project memory. The same rule applies to any AI hosting Eva
+([host prompt](prompts/eva-threads.md)). Eva threads are never archived, because
+the app-server cannot resume an archived thread; they are deleted after 90 idle
+days, once distilled into a private ledger.
 
 The Portuguese documents describe diagnostics, sanitized evidence, capability coverage and maintenance boundaries. Listed tools do not establish deployment or permission to modify household services.
 

@@ -112,7 +112,28 @@ O proprietário pediu que a Eva controle tudo que a casa tem (dispositivos, TV e
 porque só ele e quem mora na casa têm acesso a ela. Duas ferramentas, no mesmo broker:
 
 - `ha_entities_read` lista as entidades controláveis (filtro por `domain` e por `search`,
-  até 100 linhas) com estado e os serviços aceitos.
+  páginas de até 200 linhas com `offset`/`next_offset`, padrão 100) com estado e os serviços
+  aceitos. Desde a v8 (29/11/2026) cada linha traz também `device_class`, `last_changed`,
+  `reported_at` e `measured_at`/`age_seconds` com `age_basis` (nulos quando o valor não é
+  válido, nunca a hora da consulta). Nos `climate.*`, `current_temperature_measured_at` é
+  sempre `null`, porque a integração não dá horário ao atributo. `current_temperature_value_since`
+  diz desde quando o valor é o mesmo, pelo histórico do recorder de 24 h; trocar o modo ou o
+  ventilador não o zera. `ha_lights_read` ganhou os mesmos campos de frescor, e `ha_actions_read`
+  separa `observed_state`, `available`, `command_allowed_now` (com o motivo do bloqueio),
+  `position_known` (falso no pulso do portão) e `effect_readback`.
+  Para cada `climate.*` (todos os termostatos e ar-condicionados) a linha traz sempre a
+  temperatura medida (`current_temperature`) e a ajustada (`temperature`), com `null`
+  quando o aparelho não informa, e ainda, se houver, `target_temp_low`/`target_temp_high`
+  (faixa), `current_humidity`, `hvac_action`, `fan_mode`, `swing_mode`, `preset_mode` e a
+  unidade: só números e palavras curtas, nenhum outro atributo sai (28/11/2026, pedido do
+  proprietário).
+  Como várias integrações apagam `temperature` quando o aparelho desliga, cada linha traz
+  também `last_set_temperature` e `last_set_at` (sempre presentes, `null` se desconhecidos):
+  o último ajuste não vazio guardado pelo sensor
+  `sensor.termostatos_ultima_temperatura_ajustada` (pacote `homeassistant/packages/termostatos.yaml`,
+  atualizado no instante em que um termostato muda, inclusive ao desligar logo depois de
+  um ajuste, e a cada minuto; restaurado após reinício; 29/11/2026). Entradas malformadas
+  no sensor são ignoradas.
 - `ha_service_call` (`destructiveHint: true`) chama um serviço em uma entidade:
   `domain`, `service`, `entity_id` e `data` opcional.
 
@@ -131,8 +152,17 @@ somente por `ha_action_run` (`portao_garagem`), com limite próprio. Administra�
 `homeassistant.*`, `shell_command` e automações não estão no alcance.
 
 Limites: 120 comandos por hora e 1 s entre eles; `lock` e `alarm_control_panel` têm 10
-por hora e 10 s. Cada comando é gravado antes do envio e nunca é reenviado. Luzes,
-`switch`, `fan` e `lock` são lidos de volta (`confirmed`/`unconfirmed`); os demais
-retornam `accepted` quando o Home Assistant aceitou o serviço. Para desfazer o alcance
+por hora e 10 s. Cada comando é gravado antes do envio e nunca é reenviado.
+
+Desde a v5 (26/11/2026), o estado é lido de volta (`confirmed`/`unconfirmed`) sempre que o
+resultado é previsível: ligar e desligar de luzes, `switch`, `fan`, `input_boolean` e TV
+(`media_player`: ligada é `on`, `idle`, `playing`, `paused` ou `buffering`; desligada é `off`
+ou `standby`), play/pause/stop, `lock`, abrir e fechar `cover`, `climate.turn_off`,
+`climate.set_hvac_mode` (contra o modo pedido), início, pausa e volta à base do aspirador e
+armar ou desarmar o alarme. A TV tem 20 s de janela, porque acorda pela rede. Aspirador,
+cortina e alarme têm 15 s, e o ar-condicionado 10 s. O painel da Moni sempre informa
+`unknown`, então os comandos de alarme voltam `unconfirmed`, que é o resultado honesto.
+Volume, fonte, temperatura e o resto retornam `accepted` quando o Home Assistant aceitou o
+serviço. Para desfazer o alcance
 amplo, remova `generic` da política (as ferramentas respondem `generic_control_not_installed`)
 ou volte à v3 com `ha-lights-r4/deploy.py rollback`.

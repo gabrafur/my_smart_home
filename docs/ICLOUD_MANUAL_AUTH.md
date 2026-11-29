@@ -139,9 +139,13 @@ somente o verificador e `device_owner.py` são montados para leitura. O processo
 também fixa limites próprios de memória virtual, CPU, arquivos e duração, pois
 este host não oferece controle de memória por cgroup.
 
-Uma versão não revisada, hash de construtor divergente, versão diferente de
-pyicloud ou falha de coleta bloqueia a promoção. Não remover a allowlist para
-aceitar automaticamente uma versão nova. O modo dry-run informa `not_checked`
+Uma versão fora da lista só é admitida quando todos os arquivos nativos do iCloud
+(menos traduções) e do pyicloud são idênticos, byte a byte, aos revisados no Core
+2026.11.2 (`admission=identical_reviewed_source`). O mesmo teste de conteúdo é
+repetido no adaptador ao iniciar o Home Assistant. Qualquer arquivo novo, alterado
+ou ausente, hash de construtor divergente, versão diferente de pyicloud ou falha
+de coleta continua bloqueando a promoção. Não remover a allowlist nem trocar os
+hashes revisados para aceitar código novo. O modo dry-run informa `not_checked`
 e não inicia container nem comprova compatibilidade. Outros serviços não
 precisam desse verificador específico do iCloud.
 
@@ -222,6 +226,10 @@ imagem anterior e a licença upstream não mudou. O preflight isolado, sem rede,
 configuração residencial ou autenticação Apple, retornou `compatible` com o
 mesmo hash de construtor. A próxima versão continua bloqueada até nova revisão.
 
+Em 24/11 o Core 2026.11.3 parou na mesma trava com código idêntico: só as
+traduções `ja`, `nl`, `sk` e `sv` mudaram. Desde então a igualdade de conteúdo
+admite esse caso sem edição manual; código diferente exige nova revisão.
+
 ## Rejeição de sessão durante polling
 
 O caminho nativo `_ask_to_authenticate` trata rejeições do serviço de
@@ -241,8 +249,15 @@ Os dois efeitos iCloud do canvas `localizacao_pessoas` enviam
 fixada pelo binding privado; a chamada não recebe senha, token ou código.
 O Home Assistant só usa essa autorização após rejeição tipada de sessão ou
 quando o cliente da conta não existe. Falhas de transporte e erros desconhecidos
-não viram permissão de login. Chamadas concorrentes compartilham um lock por
-entrada e reutilizam o cliente que a primeira recuperação carregou.
+não viram permissão de login. As chamadas da mesma entrada rodam uma de cada
+vez sob um lock por entrada, e a seguinte reutiliza o cliente que a primeira
+recuperação carregou. A chamada com recuperação procura a entrada em qualquer
+estado e só a usa depois de obter o lock e encontrá-la carregada. Antes, o Node-RED
+pedia o refresh dos dois moradores ao mesmo tempo, e em 27/11/2026 a segunda
+chamada chegou enquanto a primeira recarregava a entrada. Ela respondeu
+`iCloud location refresh provider is unavailable` e abriu um aviso de falha
+de fluxo, embora a renovação tivesse funcionado. Se a entrada continuar
+descarregada depois da espera, o código é `ICLOUD_SESSION_RECOVERY_UNAVAILABLE`.
 
 A recuperação renova o token salvo por `accountLogin`, preservando cookies e
 confiança. Se o token expirou de fato, continua valendo o orçamento separado

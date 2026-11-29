@@ -26,8 +26,13 @@ are listed by month; 2026-06 and 2026-07 predate the commit convention.
 ### Novidades / Added
 
 - **demo**: run a synthetic Home Assistant, MQTT and Node-RED stack
+- **docs**: explain what the project adds to Home Assistant, with
+  requirements and effort, and summarize every Portuguese-only guide in
+  English (`docs/GUIDE_SUMMARIES.en.md`)
+- **docs-check**: block links from the English landing page to guides
+  without an English version
 
-Correções / Fixes: 1.
+Correções / Fixes: 3.
 
 ## v2026.11.0 — 2026-11-22
 

@@ -22,10 +22,10 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Use Node.js 20
+      - name: Use Node.js 22
         uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: |
             nodered/package-lock.json

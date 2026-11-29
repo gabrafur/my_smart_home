@@ -153,7 +153,7 @@ test("synthetic bundle verifies, plans and restores in declared order", (t) => {
 test("sealed target facts plan and apply without Git or a local Compose file", (t) => {
   const { root, manifestFile, bundleDir, targetFacts } = realFormatFixture(t);
   const isolatedRoot = path.join(root, "public-package");
-  for (const relative of ["scripts/restore.mjs", "restore/schema.json", "restore/bundle.schema.json", "modules/features.json"]) {
+  for (const relative of ["scripts/restore.mjs", "scripts/copy-tree.mjs", "restore/schema.json", "restore/bundle.schema.json", "modules/features.json"]) {
     const target = path.join(isolatedRoot, relative);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(repoRoot, relative), target);

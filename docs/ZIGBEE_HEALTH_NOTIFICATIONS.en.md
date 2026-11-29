@@ -25,8 +25,9 @@ fans out visibly to the independent
 [canonical notification hubs](NODERED_NOTIFICATION_HUBS.md): mobile through
 two independent calls with one explicit logical recipient each, Alexa with its logical target, and Home
 Assistant persistent notification. No private phone or Echo entity ID is
-stored in the business flow. Recovery also dismisses the prior failure alert
-through the persistent hub. Home Assistant calls use the connector's
+stored in the business flow. Recovery only dismisses the prior failure alert
+through the persistent hub: a resolved condition leaves nothing in Home
+Assistant, and the recovery notice reaches the phones only. Home Assistant calls use the connector's
 `all` queue during short HA restarts. That connector queue does not retain a
 mobile push merely because the WAN is down.
 
@@ -84,7 +85,11 @@ last valid ping, last outage, last recovery, and outage duration as attributes.
 
 Bridge health comes directly from `zigbee2mqtt/bridge/state` plus MQTT broker
 connection status. After a 180-second runtime startup grace: 30 seconds offline
-confirms failure and 60 seconds continuously online confirms recovery. A
+confirms failure and 60 seconds continuously online confirms recovery.
+Planned host maintenance (`maintenance_active` in `zigbee-recovery/facts.json`,
+read every 15 s, trusted for 120 s) holds a new outage for up to 30 minutes
+(`maintenance_hold_max_s`): a bridge that returns inside the window produces no
+alert and no recovery notice. A
 retained online value at startup establishes a baseline without a recovery
 alert. States are exposed through `binary_sensor.zigbee_network` and
 `sensor.zigbee_network_state`.
@@ -96,6 +101,15 @@ Retained `zigbee2mqtt/.../availability` messages cover components, including
 friendly names containing `/`. An offline value confirmed for 30 seconds opens one persisted incident;
 duplicates are ignored. Recovery requires 60 seconds continuously online.
 The bridge must also be stable, and retained online at startup stays silent.
+
+Outage alerts and reminders carry a 24-hour diagnosis. A mains module announces
+itself (`device_announce` on `zigbee2mqtt/bridge/event`) when it reboots; one that
+only lost radio contact returns without announcing. `sinal` means two or more
+returns and no reboot (powered, weak mesh); `energia` means only rebooted returns;
+`misto` and `indefinido` mean the evidence cannot separate the causes. It is a
+hint, not physical proof, and changes no incident or recovery. The
+`unstable_components` attribute of `binary_sensor.zigbee_network` lists
+`name:outages:returns_without_reboot`.
 
 A periodic tick repeats the same component alert every 24 hours while it stays
 offline, even when no new MQTT availability message arrives. Recovery cancels
@@ -283,7 +297,7 @@ WAN, router, and mobile-delivery validation.
 
 The `recuperacao_zigbee` canvas evaluates host observations every 30 seconds. It confirms general failures before requesting a bounded Zigbee2MQTT reconnection or restoring a completely missing device database. Individual unavailable devices do not restart the entire network. Recovery has a minimum 15-minute cooldown and a maximum of two attempts per day. Maintenance, unknown observations and interrupted operations block new effects.
 
-A native host adapter publishes sanitized facts every 15 seconds. Healthy observations with recent real telemetry can request a native backup. Network identity, keys, channel, completed interviews and database membership must match. Empty or smaller databases cannot replace the last good snapshot. Private snapshots retain hashes and up to 32 versions; the canvas also provides a validated manual backup button. A stale channel mask is normalized only when the backup operating channel already matches configuration.
+A native host adapter publishes sanitized facts every 30 seconds. Healthy observations with recent real telemetry can request a native backup. Network identity, keys, channel, completed interviews and database membership must match. Empty or smaller databases cannot replace the last good snapshot. Private snapshots retain hashes and up to 32 versions; the canvas also provides a validated manual backup button. A stale channel mask is normalized only when the backup operating channel already matches configuration.
 
 Disable the coordinator internal firmware updater and keep a known failed version skipped. Firmware installation must use coordinated backups and service stops. Physical failures and devices that have left the network may require manual pairing; a recovery request does not prove functional restoration. See the [Portuguese operations guide](ZIGBEE_COORDINATOR_RECOVERY.md) for installation, validation and safe replay steps.
 
@@ -298,6 +312,19 @@ Zigbee2MQTT, installs the selected release, restores radio NV and verifies actua
 communication. Uncertain installation responses are reconciled without resending.
 Restoration support is checked before flashing. Failure alerts resolve after
 confirmed recovery; physical damage and storage loss remain outside this guarantee.
+
+The SLZB-MRW10U itself stays on the Release firmware channel (Release + Dev made
+Home Assistant offer test builds), with web login, a socket IP allow-list limited
+to the Raspberry Pi and a password on its fallback Wi-Fi access point. The
+firmware worker reuses the login stored by the HA SMLIGHT integration, and a
+verified install asks HA to re-read the firmware version at once. The hourly
+network map also feeds retained `sensor.zigbee_coverage_<device>` sensors (best
+neighbor LQI) and `sensor.zigbee_coverage` (the weakest one). The network stays on
+channel 26 after a Wi-Fi survey found nothing above Wi-Fi channel 6, the
+Zigbee2MQTT frontend requires a token, and a container-update marker only counts as
+maintenance with a live PID younger than 6 hours. Power-loss protections and the
+remaining physical step (an extra router toward the porch and garden) are in the
+[Portuguese coordinator guide](SLZB_COORDINATOR.md).
 
 The external LELLKI JZ-ZB-001 converter is scoped to application 5/firmware 2.0.1.
 It exposes the actual startup value as read-only because this firmware rejects

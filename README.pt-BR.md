@@ -3,6 +3,7 @@
 [English (padrão)](README.md) · [Português](README.pt-BR.md)
 
 [![Validação pública](https://github.com/gabrafur/my_smart_home/actions/workflows/public-validation.yml/badge.svg)](https://github.com/gabrafur/my_smart_home/actions/workflows/public-validation.yml)
+[![Última release](https://img.shields.io/github/v/release/gabrafur/my_smart_home?sort=semver)](https://github.com/gabrafur/my_smart_home/releases/latest)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-platform-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Node--RED](https://img.shields.io/badge/Node--RED-event--driven-8F0000?logo=nodered&logoColor=white)](https://nodered.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
@@ -16,6 +17,7 @@ assistida por agentes — sem misturar código público com estado da residênci
 
 ![Como a plataforma se encaixa: entradas, core, saídas, estado privado, recuperação e fronteira de IA](docs/assets/smart-home-overview.svg)
 
+[O que acrescenta ao Home Assistant](#o-que-isto-acrescenta-ao-home-assistant) ·
 [O que faz](#o-que-faz) · [Como funciona](#como-funciona) ·
 [Teste em 5 minutos](#teste-em-5-minutos) ·
 [Faça um fork para a sua casa](#faça-um-fork-para-a-sua-casa) ·
@@ -35,6 +37,25 @@ a casa. IDs físicos, registries, coordenadas, credenciais, mapas e históricos
 permanecem privados. O código usa papéis lógicos (`resident_primary`,
 `garage_gate`, `security_panel`, …) e fixtures sintéticas; um clone novo
 reproduz plataforma, testes e demo, mas nunca a instalação original.
+
+## O que isto acrescenta ao Home Assistant
+
+O Home Assistant já integra os dispositivos, guarda o histórico e roda
+automações. Boa parte do que segue é possível numa instalação comum com
+disciplina; aqui é o padrão e é garantido por ferramentas e CI.
+
+| Tema | Instalação típica do Home Assistant | Este projeto | Evidência |
+| --- | --- | --- | --- |
+| Onde ficam as decisões | espalhadas entre automações, scripts, templates e cards | um dono por domínio: produtores informam fatos, uma aba do Node-RED decide, painéis só exibem | [quem decide o quê](#quem-decide-o-quê) |
+| Testar uma automação | acionar o dispositivo real ou confiar no check do YAML | toda aba tem um `test_mode` sintético que passa pelos mesmos gates e termina num terminal dry-run; o CI rejeita aba sem estratégia de teste declarada | [política de testes manuais](nodered/tools/manual-test-policy.json), [estratégia](docs/ESTRATEGIA_DE_TESTES.md) |
+| Falhas silenciosas | automação com erro fica quieta, a menos que alguém leia o log | um observador global captura erros e conexões perdidas de todas as abas, deduplica e avisa no celular; o Home Assistant vigia o próprio Node-RED | [falhas globais](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) |
+| Estado stale ou desconhecido | o último valor conhecido costuma ser tratado como verdade | produtores classificam o frescor; `unknown` ou dado velho nunca autoriza efeito (chegada, alarme, retomada após falta de energia) | [retomada após falta de energia](docs/NODERED_STARTUP_RECOVERY.md), [desarme na chegada](docs/ALARME_DESARME_CHEGADA_NODERED.md) |
+| Identidade dos dispositivos | entity IDs fixos em cada automação | papéis lógicos resolvidos por bindings privados; papel ausente falha fechado, o que torna o fork portável | [schema de bindings](bindings/public-bindings.schema.json), [modelo de privacidade](docs/PRIVACY_MODEL.md) |
+| Atualizações | entidades de update e HACS atualizam no lugar | uma cadeia noturna faz backup antes e atualiza cada superfície num subfluxo próprio; integrações vendorizadas são auditadas contra o upstream; falha segura as etapas seguintes | [updates e rollback](docs/CONTAINERS.md#atualização-e-rollback) |
+| Backup e restore | snapshot completo restaurado inteiro | manifesto do estado privado, plano e verificação somente leitura, aplicação aprovada por humano com rollback | [contrato de restore](docs/RESTORE_CONTRACT.md) |
+| Configuração como código | muitas vezes editada na UI, Git opcional | tudo versionado; um comando valida configuração, flows, layout, docs e privacidade localmente e no CI | [Makefile](Makefile), [CI](.github/workflows/public-validation.yml) |
+| Compartilhar a instalação | publicar a configuração arrisca expor a casa | fronteira público/privado com scanners que nunca ecoam o achado | [fronteira](docs/PUBLIC_PRIVATE_BOUNDARY.md) |
+| Assistentes de IA | Assist ou agente LLM sobre entidades expostas | servidor MCP cuja autoridade vem de uma política do root: ações em allowlist, limite de taxa, confirmação por leitura de volta, sem ferramenta de shell | [MCP](docs/raspberry-mcp/README.md) |
 
 ## O que faz
 
@@ -118,7 +139,7 @@ e um clone novo não ativa essa cadeia.
 
 ## Teste em 5 minutos
 
-Pré-requisitos: Linux, Git, Node.js 20, Python 3, GNU Make, Docker Engine e o
+Pré-requisitos: Linux, Git, Node.js 22 ou mais recente, Python 3, GNU Make, Docker Engine e o
 plugin Compose. Nada aqui aciona dispositivos reais.
 
 ```bash
@@ -160,6 +181,24 @@ não aciona dispositivo real. Detalhes:
 
 O repositório foi pensado para fork: a lógica é escrita contra papéis lógicos,
 e tudo que identifica uma casa fica em arquivos ignorados pelo Git.
+
+### Requisitos e esforço
+
+- **Host:** uma máquina Linux 64 bits com Docker Engine e o plugin Compose. A
+  instalação de referência é um Raspberry Pi 5 com Debian 13 rodando o Home
+  Assistant Core em contêiner com rede do host. Não há Home Assistant OS nem
+  Supervisor: add-ons são substituídos por contêineres e perfis de módulo; quem
+  vem do Home Assistant OS precisa migrar para esse layout.
+- **Memória:** os limites do Compose no núcleo são 3 GiB para o Home Assistant,
+  1,5 GiB para o Node-RED e 256 MiB para o Mosquitto. Estimativa: 4 GB de RAM
+  bastam para o núcleo e 8 GB deixam folga com Zigbee, AppDaemon e os serviços
+  de agentes.
+- **Conhecimento:** Docker Compose, YAML do Home Assistant, Node-RED e Git. Os
+  flows são gerados a partir de fontes versionadas, então mudanças passam pelo
+  repositório, não só pelo editor do Node-RED.
+- **Esforço (estimativa):** cinco minutos para a demo; de uma tarde a um fim de
+  semana para rodar o núcleo com seus dispositivos mapeados em papéis lógicos;
+  os módulos opcionais entram um de cada vez depois.
 
 1. **Faça o fork, clone e proteja seus commits.**
 

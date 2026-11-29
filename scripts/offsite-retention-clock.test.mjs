@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { applyComposeRetention, planComposeRetention, runDailyCycleCommand, COMPOSE_RETENTION_SERIES } from "./offsite-backup.mjs";
+import { applyComposeRetention, planComposeRetention, runDailyCycleCommand, waitForProtectedBackup, COMPOSE_RETENTION_SERIES } from "./offsite-backup.mjs";
 import { captureWithOrderedStops } from "./mqtt-maintenance-backup.mjs";
 
 const source = fs.readFileSync(new URL("./offsite-backup.mjs", import.meta.url), "utf8");
@@ -107,6 +107,10 @@ function cycleHarness(options = {}) {
       return { state: "idle", backups: [created, ...(options.extraBackups ?? [])], agent_errors: {} };
     },
     delay: async ms => { tick += ms; },
+    // The receipt wait is its own exported helper; run the real one on the same fake clock and inventory.
+    waitForProtectedBackup: args => waitForProtectedBackup({ ...args, clock: () => tick,
+      request: (token, message) => context.homeAssistantWebSocketRequest(token, message),
+      wait: ms => context.delay(ms) }),
     COMPOSE_BACKUP_NAME_PREFIX: "Daily off-site Compose v1 ",
     runRollbackCloudContinuation: ({root}) => {
       assert.equal(root,"/synthetic-only");

@@ -1,0 +1,133 @@
+# Exposição de entidades para a Eva
+
+[Português (principal)](EXPOSICAO_ENTIDADES_EVA.md) · [English](EXPOSICAO_ENTIDADES_EVA.en.md)
+
+A Eva lê o estado da casa pela ferramenta MCP `ha_states_read` e aciona dispositivos por
+`ha_entities_read`/`ha_service_call` ([luzes e ações da casa](raspberry-mcp/reference/household-lights.md)).
+Este guia define **o que ela pode ler** e como essa lista se mantém atualizada sozinha.
+
+## Regra padrão: expor
+
+Toda entidade de um domínio legível é exposta, **exceto** as que uma regra mantém fora. Uma
+entidade nova no Home Assistant (dispositivo, integração ou sensor) entra na lista da Eva na
+próxima revisão noturna, sem mudança no repositório.
+
+As regras executáveis estão em
+[`scripts/raspberry-mcp/eva-exposure/rules.json`](../scripts/raspberry-mcp/eva-exposure/rules.json).
+Esse arquivo é a parte deste documento que a revisão noturna executa. Um teste
+(`test_reconcile.py`) falha se um motivo, domínio ou lista permitida existir em um e faltar
+neste guia ou na versão em inglês.
+
+### Domínios legíveis
+
+`sensor`, `binary_sensor`, `input_boolean`, `update`, `weather`, `sun`, `input_number`,
+`input_select`, `input_datetime`, `calendar`, `todo` e `event`.
+
+Os domínios acionáveis (luz, switch, ar, TV, cortina, aspirador, fechadura, alarme...) já
+aparecem com estado em `ha_entities_read`. Por isso, na revisão de leitura ficam com o motivo
+`controlled_by_ha_entities_read`.
+
+### Conteúdo com texto
+
+Agenda e listas trazem texto livre. Só duas são expostas, e a revisão não acrescenta outras:
+
+- `calendar.casa`: com `entity_id`, a Eva recebe os eventos dos próximos 14 dias, só com título,
+  início e fim. Local e descrição nunca saem.
+- `todo.shopping_list`: com `entity_id`, a Eva recebe os itens em aberto (título, status e
+  prazo).
+
+### O que fica fora e por quê
+
+| Motivo | O que cobre |
+| --- | --- |
+| `presence` | `person`, `device_tracker`, `zone`; sensores de celulares, relógios e fones (`iphone`, `ipad`, `airpods`, `apple_watch`, `watch_`, `_phone`, `pixel`, `galaxy`, `mobile_app`); localização, distância e direção (`_location`, `_geocoded`, `_distance`, `_latitude`, `_longitude`, `_direction_of_travel`, `_zone`); qualquer sensor do mesmo aparelho de um `device_tracker`, exceto o veículo (`vehicle_primary`) |
+| `personal_content` | Calendários e listas fora das duas acima |
+| `trip_content` | Resumos de viagem do carro (`_trip_info`), que podem trazer lugares |
+| `physical_identifier` | Chassi, número de série e MAC (`vehicle_identification_number`, `_serial_number`, `_mac_address`) |
+| `network_identifier` | Endereço IP (`_ip_address`) |
+| `raw_internal` | Métricas brutas e códigos IR aprendidos (`_metrics_raw`, `_raw`, `_ir_code`) |
+| `telemetry_noise` | Telemetria interna do Codex e da RTX (`codex_`, `rtx_`); a conta do Codex tem ferramenta própria |
+| `duplicate_alias` | Entidade com nome antigo do carro quando existe a mesma com o papel `vehicle_primary` |
+| `stale_unavailable` | Indisponível há mais de 7 dias (integração morta) |
+| `controlled_by_ha_entities_read` | Domínios acionáveis, lidos pela ferramenta de controle |
+| `administration` | Automações (`automation`) |
+| `side_effect` | `notify` e `tts`: chamar é agir |
+| `assistant_internal` | `conversation`, `ai_task`, `stt`, `wake_word` |
+| `free_text` | `text` e `input_text` |
+| `raw_device_protocol` | `infrared` |
+| `image_privacy` | `camera` e `image` |
+| `domain_not_readable` | Qualquer outro domínio, até ganhar uma regra |
+| `invalid_entity_id` | Id fora do padrão aceito pelo broker |
+
+Além das regras, o broker tem um piso no código: só os domínios legíveis acima passam. Uma
+política com pessoa, rastreador, fechadura ou alarme é recusada inteira.
+
+### Semente curada
+
+[`scripts/raspberry-mcp/ha-states/policy.json`](../scripts/raspberry-mcp/ha-states/policy.json)
+continua valendo como semente: as entidades dela mantêm o rótulo e os atributos curados
+(resultados de backup, rede Zigbee, cobertura Zigbee, versões de firmware...). As demais usam o
+`friendly_name` como rótulo e os atributos permitidos do domínio (por exemplo temperatura e
+umidade do tempo, versões das atualizações).
+
+## Roteador: presença por decisão do proprietário
+
+A regra `presence` acima continua valendo para as entidades do Home Assistant. A ferramenta
+própria do roteador (`router_read`, [referência](raspberry-mcp/reference/router.md)) é uma
+exceção autorizada pelo proprietário em 29/11/2026: a lista de clientes mostra todos os
+aparelhos com nome, inclusive celulares, relógios e tablets. Com isso a Eva sabe quem está
+conectado em casa e desde quando.
+
+MAC e IP continuam fora (`client_id` é um pseudônimo). Os sensores `sensor.roteador_*` do
+Home Assistant entram na revisão noturna como qualquer sensor.
+
+## Revisão noturna
+
+```
+atualizacoes_diarias (Node-RED, 06:50)
+  -> /opt/request-host-update-stage.sh eva-exposure
+  -> cron do host: process-update-stage-request.sh eva-exposure (lock de manutenção)
+  -> run-daily-host-update.sh eva-exposure
+  -> sudo -n /usr/local/sbin/smart-home-eva-exposure-reconcile   (sem argumentos)
+  -> /usr/local/lib/raspberry-eva-exposure/reconcile.py + rules.json + pinned.json
+  -> /usr/local/lib/raspberry-ha-states/policy.json   (só se mudou)
+```
+
+- Lê todos os estados do Home Assistant uma vez, aplica as regras e valida a política gerada
+  com o próprio broker antes de gravar.
+- **Falha fechada**: Home Assistant fora do ar, menos de 100 estados, política inválida ou
+  remoção em massa (mais de 40 entidades e mais de 30% da lista) mantêm a política anterior
+  e a etapa falha com um motivo estático.
+- O Node-RED recebe uma linha com contagens e motivos
+  (`exposed=… added=… removed=… excluded=… changed=… excluded_by_reason=…`). Os ids
+  adicionados e removidos ficam só em `/var/lib/raspberry-eva-exposure/last-run.json`
+  (root, 0600), com a política anterior em `previous-policy.json`.
+- Falha gera o alerta da aba (observador global). Sucesso só atualiza o status do nó.
+- O broker relê a política a cada pedido e a rota MCP não tem lista fixa. Por isso nada é
+  reiniciado.
+
+### Testar e operar
+
+- **TESTE E1/E2/E3** (grupo de testes do subfluxo): pedido, resultado com 3 novas expostas e
+  Home Assistant fora do ar seguem até o dry-run compartilhado, sem chamar o host.
+- **Revisar exposição agora**: roda a etapa real fora do horário.
+- No host, sem gravar nada: `sudo -n /usr/local/sbin/smart-home-eva-exposure-reconcile --dry-run`.
+- Regressões: `scripts/raspberry-mcp/eva-exposure/test_reconcile.py`,
+  `scripts/raspberry-mcp/ha-states/test_broker.py`, `states-route.test.mjs`,
+  `scripts/daily-update-request.test.mjs` e `nodered/tools/test-eva-exposure-flow.mjs`.
+
+### Mudar uma regra
+
+Edite `rules.json` e este guia (nas duas línguas) e rode os testes. Depois reinstale pelo
+operador root `scripts/raspberry-mcp/eva-exposure/install.py`: as regras instaladas são cópias
+root, e a revisão noturna nunca lê o repositório. Para tirar algo da Eva com urgência, a
+política aceita `enabled: false`; a próxima revisão preserva esse valor.
+
+### Instalar e reverter
+
+Operador root `scripts/raspberry-mcp/eva-exposure/install.py` (`selftest`, `prepare`,
+`apply`, `verify`, `rollback`), uma invocação por verbo, com hashes fixados e
+compare-and-swap nos bytes v1 do broker e da rota. `rollback` restaura broker, rota e política
+v1 e remove helper, regra do sudo e arquivos novos. A ponte do cron é reinstalada com
+`scripts/install-daily-update-nodered-bridge.sh`. Ferramentas e parâmetros novos só aparecem
+no ChatGPT depois de atualizar as ferramentas do conector.

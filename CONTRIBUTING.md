@@ -30,9 +30,10 @@ are welcome when they preserve that boundary.
 
 ## Ambiente e validação / Environment and validation
 
-Requisitos: Git, Node.js 20, GNU Make, Docker Engine com Compose e Python 3.
-Requirements: Git, Node.js 20, GNU Make, Docker Engine with Compose, and
-Python 3.
+Requisitos: Git, Node.js 22 ou mais recente (o Node.js 20 saiu de suporte em
+abril de 2026), GNU Make, Docker Engine com Compose e Python 3.
+Requirements: Git, Node.js 22 or newer (Node.js 20 reached end of life in
+April 2026), GNU Make, Docker Engine with Compose, and Python 3.
 
 ```bash
 git clone https://github.com/SEU_USUARIO/my_smart_home.git
@@ -44,10 +45,13 @@ make demo-test
 ```
 
 `make install-git-hooks` ativa as proteções locais de mensagem de commit e
-validação obrigatória antes de push. `make bootstrap` cria somente templates
+validação obrigatória antes de push (e avisa se o SSH do remoto não tiver
+keepalive: o pre-push demora e, sem ele, o push cai com SIGPIPE). `make bootstrap` cria somente templates
 privados ausentes; revise o plano antes de usá-lo numa instalação. `make demo`
 é sintético, em memória e sem I/O real. `make install-git-hooks` enables the
-local commit-message and required pre-push validation protections. `make
+local commit-message and required pre-push validation protections (and warns
+when the remote's SSH has no keepalive: pre-push is slow and, without it, the
+push drops with SIGPIPE). `make
 bootstrap` creates missing private templates only; review its plan before using
 it for an installation. `make demo` is synthetic, in-memory, and performs no
 real I/O.

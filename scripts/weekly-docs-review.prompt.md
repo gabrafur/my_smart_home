@@ -148,9 +148,14 @@ regras sempre que encontrar o problema, mesmo que ele seja anterior à semana:
    caminho e não têm mais referências fora da tabela de migração podem ser
    removidos, atualizando a tabela e o manifesto.
 6. **Resumos em inglês.** Quando um guia que existe só em português mudar de
-   forma relevante, atualize o resumo em inglês correspondente
-   (`docs/README.en.md`, seção de resumos, ou o `README.en.md` da pasta, como
-   `docs/raspberry-mcp/README.en.md`).
+   forma relevante, atualize sua seção em `docs/GUIDE_SUMMARIES.en.md` (ou o
+   `README.en.md` da pasta, como `docs/raspberry-mcp/README.en.md`). Um guia
+   novo só em português ganha seção nesse arquivo e entrada `summary pair`
+   apontando para ele no manifesto. O `README.md` da raiz é a página em inglês
+   do GitHub: ele só pode linkar documentos com versão ou resumo em inglês, e
+   `scripts/docs-check.mjs` bloqueia o contrário; use a âncora da seção do
+   resumo. Se a seção "What this adds to Home Assistant" ou os requisitos do
+   README ficarem desatualizados por uma mudança, ajuste os dois idiomas.
 7. **Comandos e mensagens.** Comandos, alvos `make`, scripts npm e caminhos
    citados precisam existir. Se um erro de ferramenta não diz como resolver,
    registre a pendência de implementação; não altere a ferramenta.
