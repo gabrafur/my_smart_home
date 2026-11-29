@@ -16,6 +16,7 @@ function createFixture() {
 \`.agents/skills/desktop-browser-maintenance/SKILL.md\`
 `,
     ".codex/instructions/dashboards.md": "# Dashboards\n",
+    ".codex/instructions/eva-threads.md": "# Threads da Eva\n",
     ".codex/instructions/host-safety.md": "# Host\n\nNunca use `make -j`.\n",
     ".codex/instructions/local-ai.md": `# Local AI
 
@@ -86,7 +87,7 @@ test("accepts a coherent public memory graph", () => {
   const result = checkPublicMemory(fixture);
   assert.deepEqual(result.errors, []);
   assert.equal(result.stats.thematicMemories, 2);
-  assert.equal(result.stats.instructionFiles, 8);
+  assert.equal(result.stats.instructionFiles, 9);
 });
 
 test("reports an orphaned thematic memory", () => {

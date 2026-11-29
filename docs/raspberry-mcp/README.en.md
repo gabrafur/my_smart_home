@@ -133,6 +133,12 @@ installer preserves the current lease and authorized IDs; deployment and real
 MCP client validation are still required. Native titles, private history and
 unvalidated opening links are withheld.
 
+[Eva's threads](../EVA_THREADS.md) keeps the threads Eva creates in the
+"Raspberry — Eva" Codex project, separated by recorded origin (broker registry,
+provenance marker or the owner's classification), never by working folder, so
+they keep the project memory. The same rule applies to any AI hosting Eva
+([host prompt](prompts/eva-threads.md)); retention is report-only for now.
+
 The Portuguese documents describe diagnostics, sanitized evidence, capability coverage and maintenance boundaries. Listed tools do not establish deployment or permission to modify household services.
 
 - [Evidence stage 2](maintenance/evidence-stage2.md)

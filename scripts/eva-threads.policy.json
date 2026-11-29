@@ -1,0 +1,31 @@
+{
+  "schema": "eva-threads-policy-v1",
+  "eva_project": "Raspberry — Eva",
+  "general_project": "Raspberry — Geral",
+  "provenance_marker": "^\\s*\\[origem:\\s*eva\\b",
+  "review_originators": [
+    "codex_chatgpt_ios_remote",
+    "raspberry_proactive_tasks",
+    "raspberry_codex_account_status"
+  ],
+  "retention_mode": "report",
+  "retention": {
+    "eva": {
+      "archive_after_inactive_days": 14,
+      "delete_after_archived_days": 90,
+      "requires_distillation": true
+    },
+    "subagent": {
+      "archive_after_inactive_days": 14,
+      "delete_after_archived_days": 30
+    },
+    "user": {
+      "archive_after_inactive_days": 30,
+      "propose_delete_after_archived_days": 180
+    }
+  },
+  "disk_pressure": {
+    "free_percent_below": 15,
+    "archive_factor": 0.5
+  }
+}
