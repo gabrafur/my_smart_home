@@ -36,11 +36,18 @@ function success(id, data) {
     structuredContent: data}};
 }
 
+// A static reason code (snake_case) is safe to pass on even when it is not classified above; free text
+// (an exception message, a path, a value) is never echoed and stays observation_unconfirmed.
+const REASON_CODE = /^(?=.{3,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+
 function diagnostic(name, reason) {
-  const state = states.get(reason) ?? 'unknown';
-  const safeReason = state === 'unknown' ? 'observation_unconfirmed' : reason;
-  return {state, reason: safeReason, collection_error: safeReason, source: `mcp.${name}`,
-    automatic_retry: false};
+  const known = states.get(reason);
+  const state = known ?? 'unknown';
+  const code = typeof reason === 'string' && REASON_CODE.test(reason);
+  const safeReason = known ? reason : code ? reason : 'observation_unconfirmed';
+  return {state, reason: safeReason, collection_error: safeReason,
+    reason_class: known ? 'classified' : code ? 'unclassified_code' : 'withheld_free_text',
+    source: `mcp.${name}`, automatic_retry: false};
 }
 
 function validRequest(request) {

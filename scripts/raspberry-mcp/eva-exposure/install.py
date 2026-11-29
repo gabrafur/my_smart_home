@@ -24,12 +24,12 @@ POLICY_V1 = 'b0dfa83338ca355118c0e6e48076ecf57b76681fe22ef668287b52ce4a2a7f67'
 # name -> (target, repository source, installed sha256 or None when new, new sha256, mode)
 FILES = {
     'states-route.mjs': (APP / 'states-route.mjs', 'ha-states/states-route.mjs',
-                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'e8370724ee61f110a9eef74f763b96f3cc60519e82db2656112a94f437c39c38', 0o644),
+                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'eeb98e84306ffeb35fa1655f72f61c73d36888bcee2ec76867b0aa4b2a84138d', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
-                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '8883ec20b132f60a6279b1353fe4c5b3e783fa86694c4a43d710bcce76a90bd6', 0o644),
+                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '6bffb2895580fc4d723376b4e7c54150370400c02a4cabd2bdabc89086f86cab', 0o644),
     'reconcile.py': (LIB / 'reconcile.py', 'eva-exposure/reconcile.py', None, '4be9f6cae8457b2c61af8b1bff39c55586a023a00f9354006b6cb62d40a46d05', 0o644),
     'rules.json': (LIB / 'rules.json', 'eva-exposure/rules.json', None, '93b0a933d44e1277d9100fed2821ba0a8ddbfdcbfed4d90bc8bfdd09070b060e', 0o644),
-    'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, '0131e903b71dc79f4a51953cd97a7eb8171d9da1b683b6cc0d9f5bf6db9ad83a', 0o644),
+    'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, 'f08bc962dacd093376c452fb15b23aba29bcb063459a62620e03fbf3b68b3e25', 0o644),
     'smart-home-eva-exposure-reconcile': (HELPER, 'eva-exposure/smart-home-eva-exposure-reconcile', None, '55b7dc80e4038be13a69dd59dc7457de28fcd5b683b145cfd9cd628a1bae1364', 0o755),
 }
 

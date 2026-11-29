@@ -18,6 +18,28 @@ dias de idade significa "nenhum incidente desde então", e não um dado velho.
 A prova de que os fluxos estão rodando agora é `nodered_admin_read` com
 `view=runtime` e `collection_error` nulo.
 
+## v3: frescor honesto, significado e páginas (29/11/2026)
+
+Pedido da Eva: separar a hora da consulta, a do último reporte e a da medição válida.
+
+- `reported_at`/`report_age_seconds`: quando o Home Assistant recebeu a entidade pela última
+  vez (`last_reported`, ou `last_updated`), mesmo que o valor seja `unknown`.
+- `measured_at`/`age_seconds` só existem quando o valor é válido. Com `unknown`,
+  `unavailable` ou entidade ausente, ficam `null` e `age_basis` vale `no_valid_value`.
+  A hora da consulta (`observed_at`) nunca substitui a medição.
+- `age_basis: home_assistant_last_report` indica que a idade vem do último reporte (sensores
+  que reportam sem mudar o valor continuam com idade baixa). `last_changed` mostra desde
+  quando o valor é o mesmo.
+- `device_class` em toda linha e, em `binary_sensor`, `meaning` com o que `on`/`off`
+  significa no Home Assistant. Exemplos: `lock` `on` = `unlocked`; `door`/`window` `on` = `open`;
+  `connectivity` `on` = `connected`.
+- Páginas: `page_size` (padrão 150, até 300; uma página de 300 cobre todo o conjunto
+  exposto numa captura só), `offset`/`next_offset` e `capture_id` (muda se o conjunto ou o
+  filtro mudar entre páginas). `entity_ids` lê até 50 entidades exatas.
+- A semente curada passou a expor o diagnóstico do coordenador de atualização do Creta
+  (`sensor.vehicle_primary_refresh_coordinator`): saúde, etapa e classe da falha, último
+  pedido e sucesso, próxima tentativa e idade do cache e dos dados.
+
 ## v2: lista revista toda noite (29/11/2026)
 
 Desde a v2, a política não é mais uma lista fixa de 23 entidades: a etapa `eva-exposure` da

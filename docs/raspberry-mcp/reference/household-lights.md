@@ -112,7 +112,15 @@ O proprietário pediu que a Eva controle tudo que a casa tem (dispositivos, TV e
 porque só ele e quem mora na casa têm acesso a ela. Duas ferramentas, no mesmo broker:
 
 - `ha_entities_read` lista as entidades controláveis (filtro por `domain` e por `search`,
-  até 100 linhas) com estado e os serviços aceitos.
+  páginas de até 200 linhas com `offset`/`next_offset`, padrão 100) com estado e os serviços
+  aceitos. Desde a v8 (29/11/2026) cada linha traz também `device_class`, `last_changed`,
+  `reported_at` e `measured_at`/`age_seconds` com `age_basis` (nulos quando o valor não é
+  válido, nunca a hora da consulta). Nos `climate.*`, `current_temperature_measured_at` é
+  sempre `null`, porque a integração não dá horário ao atributo. `current_temperature_value_since`
+  diz desde quando o valor é o mesmo, pelo histórico do recorder de 24 h; trocar o modo ou o
+  ventilador não o zera. `ha_lights_read` ganhou os mesmos campos de frescor, e `ha_actions_read`
+  separa `observed_state`, `available`, `command_allowed_now` (com o motivo do bloqueio),
+  `position_known` (falso no pulso do portão) e `effect_readback`.
   Para cada `climate.*` (todos os termostatos e ar-condicionados) a linha traz sempre a
   temperatura medida (`current_temperature`) e a ajustada (`temperature`), com `null`
   quando o aparelho não informa, e ainda, se houver, `target_temp_low`/`target_temp_high`

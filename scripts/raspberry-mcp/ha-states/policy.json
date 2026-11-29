@@ -171,6 +171,23 @@
     "devices_without_link",
     "scanned_at"
    ]
+  },
+  "sensor.vehicle_primary_refresh_coordinator": {
+   "label": "Creta: coordenador de atualização",
+   "attributes": [
+    "refresh_health",
+    "refresh_health_reason",
+    "reason",
+    "failure_stage",
+    "failure_endpoint",
+    "last_failure_class",
+    "last_request_at",
+    "last_success_at",
+    "next_retry_at",
+    "cache_age_seconds",
+    "data_age_seconds",
+    "data_freshness"
+   ]
   }
  }
 }

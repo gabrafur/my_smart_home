@@ -120,7 +120,16 @@ TV, and the rest), because only the owner and the residents have access to it.
 Two tools, on the same broker:
 
 - `ha_entities_read` lists controllable entities (filter by `domain` and
-  `search`, up to 100 rows) with state and accepted services.
+  `search`, pages of up to 200 rows with `offset`/`next_offset`, default 100) with state and
+  accepted services. Since v8 (2026-11-29) every row also carries `device_class`,
+  `last_changed`, `reported_at` and `measured_at`/`age_seconds` with `age_basis` (null when the
+  value is not valid, never the query time). On `climate.*`, `current_temperature_measured_at`
+  is always `null` because the integration gives the attribute no time of its own, and
+  `current_temperature_value_since` says since when the value has been the same, from the
+  24 h recorder history; a mode or fan change does not reset it. `ha_lights_read` has the same
+  freshness fields, and `ha_actions_read` separates `observed_state`, `available`,
+  `command_allowed_now` (with the blocking reason), `position_known` (false for the gate pulse)
+  and `effect_readback`.
   Every `climate.*` row (all thermostats and air conditioners) always carries the measured
   temperature (`current_temperature`) and the set one (`temperature`), `null` when the
   device does not report it, plus, when present, `target_temp_low`/`target_temp_high`

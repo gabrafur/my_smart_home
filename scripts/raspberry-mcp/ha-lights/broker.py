@@ -7,6 +7,7 @@ is recorded before it is sent, rate limited, never retried, and followed by a
 readback of the real Home Assistant state. A lost response is reported as
 ``uncertain`` with whatever state the readback observed.
 """
+import datetime
 import fcntl
 import json
 import os
@@ -14,6 +15,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 POLICY = '/usr/local/lib/raspberry-ha-lights/policy.json'
@@ -142,7 +144,8 @@ class HomeAssistant:
             if error.code == 404:
                 return {'state': 'missing', 'last_changed': None}
             raise
-        return {'state': row.get('state'), 'last_changed': row.get('last_changed')}
+        return {'state': row.get('state'), 'last_changed': row.get('last_changed'), 'last_updated': row.get('last_updated'),
+                'last_reported': row.get('last_reported')}
 
     def switch(self, entity_id, on):
         domain = entity_id.split('.', 1)[0]
@@ -154,6 +157,12 @@ class HomeAssistant:
 
     def all_states(self):
         return self._request('GET', '/api/states')
+
+    def history(self, entity_id, start_iso, end_iso):
+        """Recorder rows of one entity with attributes (read-only GET), oldest first."""
+        query = urllib.parse.urlencode({'filter_entity_id': entity_id, 'end_time': end_iso, 'significant_changes_only': '0'})
+        rows = self._request('GET', '/api/history/period/%s?%s' % (urllib.parse.quote(start_iso), query))
+        return rows[0] if type(rows) is list and rows and type(rows[0]) is list else []
 
 
 class Ledger:
@@ -187,16 +196,53 @@ class Ledger:
         os.replace(temporary, self.path)
 
 
-def describe(policy, key, ha):
+UNAVAILABLE = ('unavailable', 'unknown', 'missing', None)
+DEVICE_CLASS = re.compile(r'[a-z_]{1,32}')
+HISTORY_HOURS = 24
+PAGE_DEFAULT, PAGE_MAX = 100, 200
+
+
+def stamp(value):
+    if type(value) is not str:
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return parsed.timestamp() if parsed.tzinfo else None
+
+
+def iso(ts):
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).isoformat(timespec='seconds')
+
+
+def freshness(raw, now):
+    """Report time vs valid measurement (same contract as ha_states_read): an unknown/unavailable report keeps its
+    report time but has no measurement age; the query time is never used as a substitute."""
+    state = raw.get('state')
+    reported = raw.get('last_reported') or raw.get('last_updated')
+    reported = reported if stamp(reported) is not None else None
+    changed = raw.get('last_changed') if stamp(raw.get('last_changed')) is not None else None
+    available = state not in UNAVAILABLE
+    age = None if reported is None else max(0, round(now - stamp(reported)))
+    return {'last_changed': changed, 'reported_at': reported, 'report_age_seconds': age,
+            'measured_at': reported if available else None, 'age_seconds': age if available else None,
+            'age_basis': ('home_assistant_last_report' if reported else 'unknown') if available else 'no_valid_value',
+            'available': available}
+
+
+def describe(policy, key, ha, now=None):
     row = policy['targets'][key]
     try:
         observed = ha.state(row['entity_id'])
         error = None
     except Exception:
         observed, error = {'state': 'unknown', 'last_changed': None}, 'home_assistant_unreachable'
-    return {'target': key, 'label': row['label'], 'entity_id': row['entity_id'], 'state': observed['state'],
-            'last_changed': observed['last_changed'], 'available': observed['state'] in ('on', 'off'),
-            'collection_error': error}
+    out = {'target': key, 'label': row['label'], 'entity_id': row['entity_id'], 'state': observed['state'],
+           'collection_error': error}
+    out.update(freshness(observed, time.time() if now is None else now))
+    out['available'] = observed['state'] in ('on', 'off') and not error
+    return out
 
 
 def check_data(data):
@@ -211,7 +257,10 @@ def check_generic(name, args, policy):
     generic = policy.get('generic')
     need(generic is not None, 'generic_control_not_installed')
     if name == 'ha_entities_read':
-        need(set(args) <= {'host', 'domain', 'search'}, 'parameters_refused')
+        need(set(args) <= {'host', 'domain', 'search', 'offset', 'page_size'}, 'parameters_refused')
+        need(args.get('offset') is None or (type(args['offset']) is int and 0 <= args['offset'] <= 1000), 'parameters_refused')
+        need(args.get('page_size') is None or (type(args['page_size']) is int and 1 <= args['page_size'] <= PAGE_MAX),
+             'parameters_refused')
         need(args.get('domain') is None or args['domain'] in generic['domains'], 'domain_not_registered')
         need(args.get('search') is None or (type(args['search']) is str and 0 < len(args['search']) <= 64), 'parameters_refused')
         return
@@ -245,7 +294,19 @@ def check_args(name, args, policy):
         need(args['state'] in ('on', 'off'), 'state_refused')
 
 
-def describe_action(policy, key, ha):
+def action_budget(policy, kind, ledger_rows, now):
+    """Whether one more command of this kind fits the hourly limit and spacing right now (no lock, read only)."""
+    limit = ACTION_KINDS[kind]
+    recent = [r for r in ledger_rows if r.get('scope') == 'action' and r.get('kind') == kind and now - r.get('at', 0) < 3600]
+    if len(recent) >= limit['per_hour']:
+        return False, 'hourly_command_limit'
+    if recent and now - max(r['at'] for r in recent) < limit['spacing']:
+        return False, 'minimum_spacing'
+    return True, None
+
+
+def describe_action(policy, key, ha, ledger_rows=(), now=None):
+    now = time.time() if now is None else now
     row = policy['actions'][key]
     try:
         observed = ha.state(row['entity_id'])
@@ -256,9 +317,20 @@ def describe_action(policy, key, ha):
     usable = observed['state'] in ('on', 'off') if kind == 'power' else observed['state'] not in ('unavailable', 'missing')
     if error:
         usable = False
-    return {'target': key, 'label': row['label'], 'kind': kind, 'verbs': list(ACTION_KINDS[kind]['verbs']),
-            'state': observed['state'] if kind == 'power' else ('ready' if usable else observed['state']),
-            'last_changed': observed['last_changed'], 'available': usable, 'collection_error': error}
+    fits, why = action_budget(policy, kind, ledger_rows, now)
+    enabled = policy['enabled'] and not policy['revoked']
+    out = {'target': key, 'label': row['label'], 'kind': kind, 'verbs': list(ACTION_KINDS[kind]['verbs']),
+           # `state` keeps the v7 meaning (ready for pulse/poweroff); the fields below separate the questions.
+           'state': observed['state'] if kind == 'power' else ('ready' if usable else observed['state']),
+           'observed_state': observed['state'], 'collection_error': error}
+    out.update(freshness(observed, now))
+    out.update(available=usable, command_allowed_now=bool(usable and enabled and fits),
+               command_blocked_reason=None if usable and enabled and fits else
+               ('control_disabled' if not enabled else 'device_unavailable' if not usable else why),
+               position_known=kind == 'power',
+               effect_readback={'power': 'on_off_state', 'pulse': 'none_pulse_without_position_sensor',
+                                'poweroff': 'not_read_back'}[kind])
+    return out
 
 
 # current_temperature is measured; temperature (or the low/high pair) is what the owner set.
@@ -305,6 +377,30 @@ def last_set_readings(rows):
     return {}
 
 
+def temperature_since(ha, entity_id, value, now):
+    """When the current_temperature VALUE last changed, from the recorder (a mode or fan change does not reset it).
+    The integration gives no time of its own for the attribute, so this is a lower bound, never a measurement time."""
+    if value is None:
+        return None, 'no_value'
+    try:
+        rows = ha.history(entity_id, iso(now - HISTORY_HOURS * 3600), iso(now))
+    except Exception:
+        return None, 'history_unavailable'
+    since = None
+    for raw in rows:
+        current = (raw.get('attributes') or {}).get('current_temperature') if type(raw) is dict else None
+        if current != value:
+            since = None
+        elif since is None:
+            since = raw.get('last_updated') or raw.get('last_changed')
+    if since is None:
+        return None, 'history_without_this_value'
+    first = rows[0] if rows and type(rows[0]) is dict else {}
+    if since == (first.get('last_updated') or first.get('last_changed')):
+        return since, 'unchanged_for_whole_history_window_%dh' % HISTORY_HOURS
+    return since, 'recorder_value_change'
+
+
 def entities_read(args, policy, ha, base):
     generic = policy['generic']
     try:
@@ -324,15 +420,29 @@ def entities_read(args, policy, ha, base):
             continue
         if needle and needle not in entity.lower() and needle not in str(name).lower():
             continue
+        attributes = row.get('attributes') or {}
+        device_class = attributes.get('device_class')
         item = {'entity_id': entity, 'name': str(name)[:64], 'state': str(row.get('state'))[:32],
+                'device_class': device_class if type(device_class) is str and DEVICE_CLASS.fullmatch(device_class) else None,
                 'services': generic['domains'][domain]}
+        item.update(freshness(row, base['observed_at']))
         if domain == 'climate':
-            item.update(climate_readings(row.get('attributes') or {}))
-            remembered, stamp = last_set.get(entity, (None, None))
-            item.update(last_set_temperature=remembered, last_set_at=stamp)  # always present: null means unknown
+            item.update(climate_readings(attributes))
+            remembered, set_at = last_set.get(entity, (None, None))
+            item.update(last_set_temperature=remembered, last_set_at=set_at)  # always present: null means unknown
         out.append(item)
     out.sort(key=lambda r: r['entity_id'])
-    return dict(base, state='observed', entities=out[:100], total=len(out), truncated=len(out) > 100,
+    offset, size = args.get('offset') or 0, args.get('page_size') or PAGE_DEFAULT
+    page = out[offset:offset + size]
+    for item in page:
+        if item['entity_id'].startswith('climate.'):
+            since, basis = temperature_since(ha, item['entity_id'], item.get('current_temperature'), base['observed_at'])
+            # The attribute has no measurement time of its own: never the entity report or the query time.
+            item.update(current_temperature_measured_at=None, current_temperature_age_basis='integration_reports_no_attribute_time',
+                        current_temperature_value_since=since, current_temperature_value_since_basis=basis)
+    end = offset + size
+    return dict(base, state='observed', entities=page, total=len(out), truncated=end < len(out), offset=offset,
+                page_size=size, next_offset=end if end < len(out) else None,
                 control_enabled=policy['enabled'] and not policy['revoked'], collection_error=None)
 
 
@@ -474,14 +584,19 @@ def handle(request, policy, ha, ledger, clock=time.time, sleep=time.sleep):
         return service_call(args, policy, ha, ledger, clock, sleep, base)
     if request['name'] == 'ha_actions_read':
         keys = [args['target']] if args.get('target') else sorted(policy.get('actions', {}))
-        rows = [describe_action(policy, key, ha) for key in keys]
+        try:
+            with ledger as book:
+                ledger_rows = list(book.rows)
+        except Exception:
+            ledger_rows = []
+        rows = [describe_action(policy, key, ha, ledger_rows, now) for key in keys]
         return dict(base, state='observed', actions=rows, control_enabled=policy['enabled'] and not policy['revoked'],
                     collection_error=None if all(r['collection_error'] is None for r in rows) else 'partial_observation')
     if request['name'] == 'ha_action_run':
         return run_action(request, policy, ha, ledger, clock, sleep, base)
     if request['name'] == 'ha_lights_read':
         keys = [args['target']] if args.get('target') else sorted(policy['targets'])
-        rows = [describe(policy, key, ha) for key in keys]
+        rows = [describe(policy, key, ha, now) for key in keys]
         return dict(base, state='observed', lights=rows, control_enabled=policy['enabled'] and not policy['revoked'],
                     collection_error=None if all(r['collection_error'] is None for r in rows) else 'partial_observation')
     key, wanted = args['target'], args['state']

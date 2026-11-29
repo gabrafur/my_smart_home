@@ -28,7 +28,13 @@ test('returns separate sanitized refusals for reads and preserves write errors',
     const route = makeObservationRoute(async () => refusal(reason));
     const data = (await route(request(name))).result.structuredContent;
     assert.equal(data.state, state);
-    assert.equal(data.reason, state === 'unknown' ? 'observation_unconfirmed' : reason);
+    assert.equal(data.reason, reason);  // an unclassified static code is passed on, marked as such
+    assert.equal(data.reason_class, state === 'unknown' ? 'unclassified_code' : 'classified');
+  }
+  for (const text of ['Error: ENOENT /mnt/data/docker/x', 'boom', 'Read failed at offset 24000 of secret.yaml']) {
+    const data = (await makeObservationRoute(async () => refusal(text))(request('project_read'))).result.structuredContent;
+    assert.equal(data.reason, 'observation_unconfirmed');
+    assert.equal(data.reason_class, 'withheld_free_text');
   }
   const writeError = refusal('metadata_closed_response_required');
   const route = makeObservationRoute(async () => writeError);

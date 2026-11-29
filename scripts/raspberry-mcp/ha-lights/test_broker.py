@@ -335,5 +335,102 @@ class HouseTests(unittest.TestCase):
         self.assertIsNone(row['last_set_at'])
 
 
+T0 = 1_800_000_000.0
+
+
+def at(seconds_before):
+    return b.iso(T0 - seconds_before)
+
+
+class TimedHA(HouseHA):
+    """Home Assistant rows with real timestamps and a recorder history for climate entities."""
+
+    def __init__(self, rows, history=None):
+        super().__init__({e: r['state'] for e, r in rows.items()})
+        self.rows, self.hist = rows, history or {}
+
+    def all_states(self):
+        return [dict(r, entity_id=e, attributes=dict({'friendly_name': e}, **r.get('attributes', {}))) for e, r in self.rows.items()]
+
+    def state(self, entity):
+        r = self.rows.get(entity, {'state': 'missing'})
+        return {k: r.get(k) for k in ('state', 'last_changed', 'last_updated', 'last_reported')}
+
+    def history(self, entity, start, end):
+        return self.hist.get(entity, [])
+
+
+class FreshnessV8Tests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = b.Ledger(self.dir.name)
+        self.clock = Clock(T0)
+
+    def read(self, ha, **args):
+        return b.handle({'name': 'ha_entities_read', 'arguments': dict(host='raspberry', **args)}, POLICY, ha, self.ledger,
+                        self.clock, self.clock.sleep)
+
+    def test_mode_change_does_not_reset_the_temperature_age(self):
+        def row(ago, mode, temp):
+            return {'state': mode, 'last_updated': at(ago), 'attributes': {'current_temperature': temp, 'hvac_mode': mode}}
+        history = {'climate.escritorio': [row(7200, 'cool', 26), row(3600, 'cool', 27), row(600, 'dry', 27), row(60, 'cool', 27)]}
+        ha = TimedHA({'climate.escritorio': {'state': 'cool', 'last_changed': at(60), 'last_updated': at(60), 'last_reported': at(30),
+                                            'attributes': {'current_temperature': 27, 'temperature': 22}}}, history)
+        row0 = self.read(ha, domain='climate')['entities'][0]
+        self.assertIsNone(row0['current_temperature_measured_at'])
+        self.assertEqual(row0['current_temperature_age_basis'], 'integration_reports_no_attribute_time')
+        self.assertEqual(row0['current_temperature_value_since'], at(3600))  # not the 60 s mode change
+        self.assertEqual(row0['current_temperature_value_since_basis'], 'recorder_value_change')
+        self.assertEqual((row0['reported_at'], row0['age_seconds']), (at(30), 30))
+
+    def test_value_older_than_history_window_and_missing_history(self):
+        flat = [{'state': 'cool', 'last_updated': at(80000), 'attributes': {'current_temperature': 25}}]
+        ha = TimedHA({'climate.escritorio': {'state': 'cool', 'last_updated': at(10), 'attributes': {'current_temperature': 25}}},
+                     {'climate.escritorio': flat})
+        row0 = self.read(ha, domain='climate')['entities'][0]
+        self.assertTrue(row0['current_temperature_value_since_basis'].startswith('unchanged_for_whole_history_window'))
+        ha.hist = {}
+        row0 = self.read(ha, domain='climate')['entities'][0]
+        self.assertEqual((row0['current_temperature_value_since'], row0['current_temperature_value_since_basis']),
+                         (None, 'history_without_this_value'))
+
+    def test_unavailable_entity_has_report_time_but_no_measurement_age(self):
+        ha = TimedHA({'light.sala': {'state': 'unavailable', 'last_updated': at(120), 'last_reported': at(100)},
+                      'light.cozinha': {'state': 'on', 'last_changed': at(5000), 'last_reported': at(20)}})
+        rows = {r['entity_id']: r for r in self.read(ha, domain='light')['entities']}
+        self.assertEqual((rows['light.sala']['reported_at'], rows['light.sala']['measured_at'], rows['light.sala']['age_seconds']),
+                         (at(100), None, None))
+        self.assertEqual(rows['light.sala']['age_basis'], 'no_valid_value')
+        self.assertEqual((rows['light.cozinha']['age_seconds'], rows['light.cozinha']['last_changed']), (20, at(5000)))
+
+    def test_entities_paging(self):
+        ha = TimedHA({'light.l%03d' % n: {'state': 'off', 'last_reported': at(1)} for n in range(130)})
+        first = self.read(ha)
+        self.assertEqual((len(first['entities']), first['next_offset'], first['truncated']), (100, 100, True))
+        rest = self.read(ha, offset=100)
+        self.assertEqual((len(rest['entities']), rest['next_offset']), (30, None))
+        self.assertEqual(self.read(ha, page_size=200)['truncated'], False)
+        self.assertEqual(self.read(ha, page_size=201)['state'], 'refused')
+
+    def test_actions_separate_state_availability_permission_and_position(self):
+        ha = TimedHA({'button.acionar_portao_da_garagem': {'state': '2026-01-01T00:00:00+00:00', 'last_reported': at(50)},
+                      'switch.ar_condicionado_escritorio_power': {'state': 'on', 'last_reported': at(5)},
+                      'script.pc_desligar': {'state': 'unavailable', 'last_reported': at(9)}})
+        out = b.handle({'name': 'ha_actions_read', 'arguments': {'host': 'raspberry'}}, POLICY, ha, self.ledger, self.clock, self.clock.sleep)
+        rows = {r['kind']: r for r in out['actions']}
+        gate, ac, pc = rows['pulse'], rows['power'], rows['poweroff']
+        self.assertEqual((gate['state'], gate['position_known'], gate['command_allowed_now']), ('ready', False, True))
+        self.assertEqual(gate['effect_readback'], 'none_pulse_without_position_sensor')
+        self.assertEqual((ac['observed_state'], ac['position_known'], ac['effect_readback']), ('on', True, 'on_off_state'))
+        self.assertEqual((pc['available'], pc['command_allowed_now'], pc['command_blocked_reason']), (False, False, 'device_unavailable'))
+        with self.ledger as book:
+            book.rows.append({'at': T0 - 5, 'scope': 'action', 'kind': 'pulse', 'outcome': 'confirmed'})
+            book.save(T0)
+        out = b.handle({'name': 'ha_actions_read', 'arguments': {'host': 'raspberry'}}, POLICY, ha, self.ledger, self.clock, self.clock.sleep)
+        gate = {r['kind']: r for r in out['actions']}['pulse']
+        self.assertEqual((gate['command_allowed_now'], gate['command_blocked_reason']), (False, 'minimum_spacing'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -45,4 +45,10 @@ assert.equal(d.result.isError,true);
 
 await route({jsonrpc:'2.0',id:6,method:'tools/call',params:{name:'ha_light_set',arguments:{}}});
 assert.equal(priorCalls.at(-1).params.name,'ha_light_set');
-console.log('states route: 7 groups passed');
+await route({jsonrpc:'2.0',id:7,method:'tools/call',params:{name:'ha_states_read',arguments:{host:'raspberry',entity_ids:['sensor.raspberry_pi_load_5m'],offset:0,page_size:300}}});
+assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',entity_ids:['sensor.raspberry_pi_load_5m'],offset:0,page_size:300}});
+for(const a of [{host:'raspberry',page_size:301},{host:'raspberry',entity_ids:[]},{host:'raspberry',entity_ids:['person.resident_primary']},{host:'raspberry',entity_ids:['sensor.a','sensor.a']},{host:'raspberry',offset:-1}]){
+ const r=await route({jsonrpc:'2.0',id:8,method:'tools/call',params:{name:'ha_states_read',arguments:a}});
+ assert.equal(r.error.message,'registered_entity_parameters_refused',JSON.stringify(a));
+}
+console.log('states route: 8 groups passed');

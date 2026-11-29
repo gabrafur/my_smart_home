@@ -14,6 +14,7 @@ trimmed and without location or description. Everything else keeps the v1 rule:
 only listed attributes, only short machine values.
 """
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -28,7 +29,24 @@ HA_URL = 'http://127.0.0.1:8123'
 MAX_REQUEST = 4096
 MAX_POLICY_BYTES = 1048576
 MAX_ENTITIES = 1000
-MAX_ROWS = 150
+MAX_ROWS = 150          # default page size
+MAX_PAGE = 300          # one page can cover the whole exposed set (one capture)
+MAX_IDS = 50
+# Binary sensor device classes: what `on` means (Home Assistant semantics). `off` is the opposite.
+ON_MEANING = {'battery': 'low', 'battery_charging': 'charging', 'carbon_monoxide': 'detected', 'cold': 'cold',
+              'connectivity': 'connected', 'door': 'open', 'garage_door': 'open', 'gas': 'detected', 'heat': 'hot',
+              'light': 'light_detected', 'lock': 'unlocked', 'moisture': 'wet', 'motion': 'detected', 'moving': 'moving',
+              'occupancy': 'detected', 'opening': 'open', 'plug': 'plugged_in', 'power': 'power_detected',
+              'presence': 'home', 'problem': 'problem', 'running': 'running', 'safety': 'unsafe', 'smoke': 'detected',
+              'sound': 'detected', 'tamper': 'tampering', 'update': 'update_available', 'vibration': 'detected',
+              'window': 'open'}
+OFF_MEANING = {'battery': 'normal', 'battery_charging': 'not_charging', 'carbon_monoxide': 'clear', 'cold': 'normal',
+               'connectivity': 'disconnected', 'door': 'closed', 'garage_door': 'closed', 'gas': 'clear', 'heat': 'normal',
+               'light': 'no_light', 'lock': 'locked', 'moisture': 'dry', 'motion': 'clear', 'moving': 'stopped',
+               'occupancy': 'clear', 'opening': 'closed', 'plug': 'unplugged', 'power': 'no_power', 'presence': 'away',
+               'problem': 'ok', 'running': 'not_running', 'safety': 'safe', 'smoke': 'clear', 'sound': 'clear',
+               'tamper': 'clear', 'update': 'up_to_date', 'vibration': 'clear', 'window': 'closed'}
+DEVICE_CLASS = re.compile(r'[a-z_]{1,32}')
 TOOL = 'ha_states_read'
 # Readable domains. Presence (person, device_tracker, zone), actuators and free-text
 # inputs are absent on purpose; this regex is the code-side floor under any policy.
@@ -163,9 +181,10 @@ def stamp(value):
 
 
 def row_from(entity_id, rule, raw, now):
-    row = {'entity_id': entity_id, 'label': rule['label'], 'state': None, 'unit': None, 'attributes': {},
-           'last_changed': None, 'last_updated': None, 'last_reported': None, 'measured_at': None,
-           'age_seconds': None, 'available': False, 'collection_error': None}
+    row = {'entity_id': entity_id, 'label': rule['label'], 'state': None, 'unit': None, 'device_class': None,
+           'meaning': None, 'attributes': {}, 'last_changed': None, 'last_updated': None, 'last_reported': None,
+           'reported_at': None, 'report_age_seconds': None, 'measured_at': None, 'age_seconds': None,
+           'age_basis': None, 'available': False, 'collection_error': None}
     if raw is None:
         row['state'] = 'missing'
         return row
@@ -176,12 +195,23 @@ def row_from(entity_id, rule, raw, now):
     state = scalar(raw.get('state'))
     for key in ('last_changed', 'last_updated', 'last_reported'):
         row[key] = raw[key] if stamp(raw.get(key)) is not None else None
-    # last_reported moves on every report even when the value is unchanged: it is the measurement time.
-    measured = row['last_reported'] or row['last_updated']
-    measured_ts = stamp(measured)
-    row.update(state=state, unit=scalar(attributes.get('unit_of_measurement')), measured_at=measured,
-               age_seconds=None if measured_ts is None else max(0, round(now - measured_ts)),
-               available=state not in UNAVAILABLE and state is not None,
+    # last_reported moves on every report even when the value is unchanged: it is when Home Assistant last
+    # received this entity. It only counts as a measurement time while the value is valid; an `unknown` or
+    # `unavailable` report keeps its report time but has no measurement age (no observed_at fallback either).
+    reported = row['last_reported'] or row['last_updated']
+    reported_ts = stamp(reported)
+    available = state not in UNAVAILABLE and state is not None
+    device_class = attributes.get('device_class')
+    device_class = device_class if type(device_class) is str and DEVICE_CLASS.fullmatch(device_class) else None
+    meaning = None
+    if entity_id.startswith('binary_sensor.') and device_class and available:
+        meaning = (ON_MEANING if state == 'on' else OFF_MEANING if state == 'off' else {}).get(device_class)
+    row.update(state=state, unit=scalar(attributes.get('unit_of_measurement')), device_class=device_class, meaning=meaning,
+               reported_at=reported, report_age_seconds=None if reported_ts is None else max(0, round(now - reported_ts)),
+               measured_at=reported if available else None,
+               age_seconds=None if reported_ts is None or not available else max(0, round(now - reported_ts)),
+               age_basis=('home_assistant_last_report' if reported_ts is not None else 'unknown') if available else 'no_valid_value',
+               available=available,
                attributes={name: scalar(attributes.get(name)) for name in rule['attributes']})
     return row
 
@@ -238,7 +268,14 @@ def handle(request, policy, ha, clock=time.time):
         need(type(request) is dict and set(request) == {'name', 'arguments'}, 'request_refused')
         need(request['name'] == TOOL, 'parameters_refused')
         args = request['arguments']
-        need(type(args) is dict and args.get('host') == 'raspberry' and set(args) <= {'host', 'entity_id', 'domain', 'search'},
+        need(type(args) is dict and args.get('host') == 'raspberry'
+             and set(args) <= {'host', 'entity_id', 'entity_ids', 'domain', 'search', 'offset', 'page_size'}, 'parameters_refused')
+        ids = args.get('entity_ids')
+        need(ids is None or (type(ids) is list and 0 < len(ids) <= MAX_IDS and all(type(i) is str for i in ids)
+                             and len(set(ids)) == len(ids)), 'parameters_refused')
+        need(ids is None or all(i in policy['entities'] for i in ids), 'entity_not_registered')
+        need(args.get('offset') is None or (type(args['offset']) is int and 0 <= args['offset'] <= MAX_ENTITIES), 'parameters_refused')
+        need(args.get('page_size') is None or (type(args['page_size']) is int and 1 <= args['page_size'] <= MAX_PAGE),
              'parameters_refused')
         need(args.get('entity_id') is None or args['entity_id'] in policy['entities'], 'entity_not_registered')
         need(args.get('domain') is None or args['domain'] in READ_DOMAINS, 'parameters_refused')
@@ -258,7 +295,10 @@ def handle(request, policy, ha, clock=time.time):
         return dict(base, state='unknown' if failed else 'observed', entities=[row], total=1, truncated=False,
                     collection_error=row['collection_error'])
     search = (args.get('search') or '').casefold().strip()
-    keys = sorted(k for k, rule in entities.items() if matches(k, rule, args.get('domain'), search))
+    if args.get('entity_ids'):
+        keys = sorted(args['entity_ids'])
+    else:
+        keys = sorted(k for k, rule in entities.items() if matches(k, rule, args.get('domain'), search))
     domains = {}
     for key in entities:
         domains[key.split('.')[0]] = domains.get(key.split('.')[0], 0) + 1
@@ -269,8 +309,13 @@ def handle(request, policy, ha, clock=time.time):
         return dict(base, state='unknown', entities=[], total=len(keys), truncated=False, domains=domains,
                     collection_error='home_assistant_unreachable')
     live = {s.get('entity_id'): s for s in listing if type(s) is dict}
-    rows = [row_from(key, entities[key], live.get(key), now) for key in keys[:MAX_ROWS]]
-    return dict(base, state='observed', entities=rows, total=len(keys), truncated=len(keys) > MAX_ROWS,
+    offset, size = args.get('offset') or 0, args.get('page_size') or MAX_ROWS
+    rows = [row_from(key, entities[key], live.get(key), now) for key in keys[offset:offset + size]]
+    end = offset + size
+    # Each page is its own live read; capture_id changes when the exposed set or the filter result changes.
+    capture = hashlib.sha256(('\n'.join(keys) + '|' + json.dumps(policy.get('generated'), sort_keys=True)).encode()).hexdigest()[:16]
+    return dict(base, state='observed', entities=rows, total=len(keys), truncated=end < len(keys), offset=offset,
+                page_size=size, next_offset=end if end < len(keys) else None, capture_id=capture,
                 domains=domains, collection_error=None)
 
 

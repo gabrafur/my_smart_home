@@ -193,3 +193,50 @@ class GeneratedPolicyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FreshnessAndPagingTests(unittest.TestCase):
+    """Eva's acceptance cases: report time vs valid measurement, device_class meaning, one-capture paging."""
+
+    def test_unknown_report_keeps_report_time_but_has_no_measurement_age(self):
+        policy = v2_policy({'sensor.backup_result_restore': {'label': 'Restore', 'attributes': []}})
+        ha = FakeHA({'sensor.backup_result_restore': {'state': 'unknown', 'attributes': {},
+                     'last_changed': ISO, 'last_updated': ISO, 'last_reported': '2026-01-15T08:00:30+00:00'}})
+        row = B.handle(req(entity_id='sensor.backup_result_restore'), policy, ha,
+                       clock=lambda: B.stamp('2026-01-15T08:01:00+00:00'))['entities'][0]
+        self.assertFalse(row['available'])
+        self.assertEqual((row['reported_at'], row['report_age_seconds']), ('2026-01-15T08:00:30+00:00', 30))
+        self.assertEqual((row['measured_at'], row['age_seconds'], row['age_basis']), (None, None, 'no_valid_value'))
+
+    def test_repeated_report_without_change_keeps_age_low(self):
+        policy = v2_policy({'sensor.office_temp': {'label': 'T', 'attributes': []}})
+        ha = FakeHA({'sensor.office_temp': {'state': '27', 'attributes': {}, 'last_changed': '2026-01-15T06:00:00+00:00',
+                     'last_updated': '2026-01-15T06:00:00+00:00', 'last_reported': '2026-01-15T08:00:50+00:00'}})
+        row = B.handle(req(entity_id='sensor.office_temp'), policy, ha, clock=lambda: B.stamp('2026-01-15T08:01:00+00:00'))['entities'][0]
+        self.assertEqual((row['age_seconds'], row['age_basis'], row['last_changed']),
+                         (10, 'home_assistant_last_report', '2026-01-15T06:00:00+00:00'))
+
+    def test_lock_binary_sensor_meaning(self):
+        policy = v2_policy({'binary_sensor.car_locked': {'label': 'Car', 'attributes': []},
+                            'binary_sensor.front_door': {'label': 'Door', 'attributes': []}})
+        ha = FakeHA({'binary_sensor.car_locked': {'state': 'on', 'attributes': {'device_class': 'lock'}, 'last_updated': ISO},
+                     'binary_sensor.front_door': {'state': 'off', 'attributes': {'device_class': 'door'}, 'last_updated': ISO}})
+        rows = {r['entity_id']: r for r in B.handle(req(domain='binary_sensor'), policy, ha, clock=lambda: NOW)['entities']}
+        self.assertEqual((rows['binary_sensor.car_locked']['device_class'], rows['binary_sensor.car_locked']['meaning']), ('lock', 'unlocked'))
+        self.assertEqual(rows['binary_sensor.front_door']['meaning'], 'closed')
+
+    def test_paging_one_capture_and_exact_ids(self):
+        policy = v2_policy(count=244)
+        ha = FakeHA({})
+        first = B.handle(req(page_size=100), policy, ha, clock=lambda: NOW)
+        self.assertEqual((len(first['entities']), first['next_offset'], first['truncated']), (100, 100, True))
+        last = B.handle(req(offset=200, page_size=100), policy, ha, clock=lambda: NOW)
+        self.assertEqual((len(last['entities']), last['next_offset'], last['truncated']), (47, None, False))
+        self.assertEqual(first['capture_id'], last['capture_id'])
+        whole = B.handle(req(page_size=B.MAX_PAGE), policy, ha, clock=lambda: NOW)
+        self.assertEqual((len(whole['entities']), whole['truncated']), (247, False))
+        exact = B.handle(req(entity_ids=['sensor.bulk_010', 'sensor.bulk_002']), policy, ha, clock=lambda: NOW)
+        self.assertEqual([r['entity_id'] for r in exact['entities']], ['sensor.bulk_002', 'sensor.bulk_010'])
+        for bad in (req(page_size=301), req(offset=-1), req(entity_ids=['person.resident_primary']), req(entity_ids=[]),
+                    req(entity_ids=['sensor.bulk_001', 'sensor.bulk_001'])):
+            self.assertEqual(B.handle(bad, policy, ha, clock=lambda: NOW)['state'], 'refused', bad)
