@@ -48,6 +48,10 @@ OFF_MEANING = {'battery': 'normal', 'battery_charging': 'not_charging', 'carbon_
                'tamper': 'clear', 'update': 'up_to_date', 'vibration': 'clear', 'window': 'closed'}
 DEVICE_CLASS = re.compile(r'[a-z_]{1,32}')
 TOOL = 'ha_states_read'
+HISTORY_TOOL = 'ha_history_read'
+HISTORY_DOMAINS = ('sensor', 'binary_sensor', 'input_boolean', 'input_number')
+MAX_HISTORY_RECORDS = 30000
+HISTORY_PAGE = 50
 # Readable domains. Presence (person, device_tracker, zone), actuators and free-text
 # inputs are absent on purpose; this regex is the code-side floor under any policy.
 READ_DOMAINS = ('sensor', 'binary_sensor', 'input_boolean', 'update', 'weather', 'sun', 'input_number',
@@ -135,6 +139,12 @@ class HomeAssistant:
 
     def states(self):
         return self._fetch('/api/states', limit=16777217)
+
+    def history(self, entity_id, start, end):
+        query = urllib.parse.urlencode({'filter_entity_id': entity_id, 'end_time': end,
+                                       'minimal_response': '1', 'no_attributes': '1'})
+        return self._fetch('/api/history/period/%s?%s' % (urllib.parse.quote(start, safe=''), query),
+                           limit=2097153)
 
     def calendar_events(self, entity_id, start, end):
         query = urllib.parse.urlencode({'start': start, 'end': end})
@@ -259,6 +269,104 @@ def matches(entity_id, rule, domain, search):
     return all(word in haystack for word in search.split())
 
 
+def utc(epoch):
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat()
+
+
+def history_value(raw):
+    if type(raw) is not str:
+        return 'unknown', None
+    if raw in ('on', 'off'):
+        return 'observed', raw
+    if raw == 'unavailable':
+        return 'unavailable', None
+    if raw == 'unknown':
+        return 'unknown', None
+    if len(raw) <= 32 and re.fullmatch(r'[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?', raw):
+        value = float(raw)
+        if abs(value) < 1e15:
+            return 'observed', value
+    return 'withheld', None
+
+
+def history_view(args, policy, ha, now):
+    base = {'source': 'home_assistant.recorder', 'observed_at': utc(now), 'automatic_retry': False,
+            'coverage': ['retained_state_transitions', 'attributes_and_free_text_withheld', 'durations_within_observed_window']}
+    try:
+        need(type(args) is dict and args.get('host') == 'raspberry'
+             and set(args) <= {'host', 'entity_id', 'days', 'window_end', 'offset', 'page_size', 'expected_digest'},
+             'parameters_refused')
+        entity = args.get('entity_id')
+        need(type(entity) is str and entity in policy['entities'], 'entity_not_registered')
+        need(entity.split('.')[0] in HISTORY_DOMAINS, 'history_domain_refused')
+        need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
+        days, offset, size = args.get('days', 7), args.get('offset', 0), args.get('page_size', HISTORY_PAGE)
+        need(type(days) is int and 1 <= days <= 7 and type(offset) is int and 0 <= offset <= MAX_HISTORY_RECORDS
+             and type(size) is int and 1 <= size <= 100, 'parameters_refused')
+        end = stamp(args['window_end']) if 'window_end' in args else now
+        need(end is not None and now - 900 <= end <= now, 'invalid_window_end')
+        digest_arg = args.get('expected_digest')
+        need(digest_arg is None or (type(digest_arg) is str and re.fullmatch(r'[0-9a-f]{64}', digest_arg)), 'parameters_refused')
+        need(not offset or ('window_end' in args and digest_arg), 'page_anchor_required')
+    except Refused as error:
+        return dict(base, state='refused', reason=str(error), collection_error=None)
+    start = end - days * 86400
+    start_iso, end_iso = utc(start), utc(end)
+    base.update(entity_id=entity, window_start=start_iso, window_end=end_iso)
+    try:
+        data = ha.history(entity, start_iso, end_iso)
+        if type(data) is not list or len(data) > 1 or (data and type(data[0]) is not list):
+            raise ValueError('invalid_history_response')
+        records = data[0] if data else []
+        if len(records) > MAX_HISTORY_RECORDS:
+            return dict(base, state='unavailable', collection_error='history_record_limit', transitions=[])
+    except Exception:
+        return dict(base, state='unavailable', collection_error='recorder_unavailable', transitions=[])
+
+    rows = []
+    partial = False
+    durations = {'observed': 0, 'unavailable': 0, 'unknown': 0, 'withheld': 0}
+    previous_at = None
+    for record in records:
+        if type(record) is not dict or record.get('entity_id', entity) != entity:
+            partial = True
+            continue
+        at = stamp(record.get('last_changed'))
+        if at is None or at > end or (previous_at is not None and at < previous_at):
+            partial = True
+            continue
+        if at < start and previous_at is not None:
+            partial = True
+            continue
+        clipped = max(start, at)
+        previous_at = at
+        state, value = history_value(record.get('state'))
+        # Withheld records may be different source values, even if their projections match.
+        if rows and state != 'withheld' and (rows[-1]['state'], rows[-1]['value']) == (state, value):
+            continue
+        rows.append({'at': utc(clipped), 'source_timestamp': utc(at) if at > start else None,
+                     'time_basis': 'recorded_transition' if at > start else 'window_boundary',
+                     'state': state, 'value': value})
+    missing_duration = (stamp(rows[0]['at']) - start) if rows else end - start
+    offline_transitions = 0
+    for index, row in enumerate(rows):
+        next_at = stamp(rows[index + 1]['at']) if index + 1 < len(rows) else end
+        durations[row['state']] += next_at - stamp(row['at'])
+        if row['state'] == 'unavailable' and index and rows[index - 1]['state'] == 'observed':
+            offline_transitions += 1
+    digest = hashlib.sha256(json.dumps([entity, start_iso, end_iso, rows], sort_keys=True).encode()).hexdigest()
+    if digest_arg is not None and digest_arg != digest:
+        return dict(base, state='refused', reason='history_window_changed_restart_pagination', collection_error=None)
+    next_offset = offset + size if offset + size < len(rows) else None
+    state = 'partial' if partial or (rows and missing_duration > 0) else 'observed' if rows else 'empty'
+    return dict(base, state=state,
+                collection_error='history_rows_incomplete' if partial else None,
+                transitions=rows[offset:offset + size], total=len(rows), offset=offset, next_offset=next_offset, digest=digest,
+                latest=rows[-1] if rows else None, no_coverage_seconds=round(missing_duration, 3),
+                unavailable_transitions=None if partial else offline_transitions,
+                duration_seconds={key: None if partial else round(value, 3) for key, value in durations.items()})
+
+
 def handle(request, policy, ha, clock=time.time):
     now = clock()
     base = {'source': 'fixed_home_assistant_state_broker', 'observed_at': now, 'automatic_retry': False,
@@ -266,8 +374,10 @@ def handle(request, policy, ha, clock=time.time):
                          'not_device_functional_proof']}
     try:
         need(type(request) is dict and set(request) == {'name', 'arguments'}, 'request_refused')
-        need(request['name'] == TOOL, 'parameters_refused')
         args = request['arguments']
+        if request['name'] == HISTORY_TOOL:
+            return history_view(args, policy, ha, now)
+        need(request['name'] == TOOL, 'parameters_refused')
         need(type(args) is dict and args.get('host') == 'raspberry'
              and set(args) <= {'host', 'entity_id', 'entity_ids', 'domain', 'search', 'offset', 'page_size'}, 'parameters_refused')
         ids = args.get('entity_ids')

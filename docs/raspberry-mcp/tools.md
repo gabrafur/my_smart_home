@@ -138,3 +138,29 @@ retorna até oito detalhes e declara truncamento. A associação e o aceite HTTP
 não comprovam execução do assistente. Consulte a
 [semântica dos recibos](reference/notifications.md#recibo-do-evento-lote-e-transporte)
 antes de atribuir entrega, perda ou recuperação.
+
+
+### Histórico e diagnóstico de dispositivos e fluxos
+
+- `ha_history_read` consulta até sete dias das transições retidas pelo
+  Recorder para um sensor ou helper numérico/binário já exposto à Eva.
+  Os valores são numéricos ou `on`/`off`. A resposta explicita transições
+  desconhecidas, indisponibilidade, duração e lacunas de cobertura. Uma
+  amostra inicial no limite da janela indica o valor àquela altura.
+- `zigbee_devices_read` lista os dispositivos registrados ou consulta um
+  nome exato. Expõe, quando presentes, tipo, alimentação, disponibilidade
+  registrada pelo monitor, horário do último pacote persistido e último
+  caminho e horário do mapa. O LQI é o valor em cache e tem horário de
+  medição desconhecido. O monitor preserva quedas de até 24 horas. Área
+  e contagem de sete dias ficam desconhecidas sem produtor que as comprove.
+  `view=logs` exige um dispositivo e projeta apenas horários e códigos
+  dos logs rotativos recentes.
+- `nodered_flow_errors_read` lista abas do inventário e permite filtrar pelo
+  ID ou pelo rótulo. A observação do erro usa o índice sanitizado do
+  observador global, limitado aos registros recentes que ainda estão nele.
+  Ausência de registro deixa o estado do erro desconhecido.
+
+Para continuar uma paginação, reenvie `window_end`, `next_offset` como
+`offset`, o `digest` como `expected_digest` e os filtros originais. Se a
+fonte mudou, comece pela primeira página. As ferramentas não disparam
+nova varredura Zigbee nem acionam dispositivos.

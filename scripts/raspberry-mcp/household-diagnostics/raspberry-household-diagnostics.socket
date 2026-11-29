@@ -1,0 +1,14 @@
+[Unit]
+Description=Read-only household diagnostics broker
+
+[Socket]
+ListenStream=/run/raspberry-mcp/household-diagnostics.sock
+SocketUser=root
+SocketGroup=raspberry-mcp
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

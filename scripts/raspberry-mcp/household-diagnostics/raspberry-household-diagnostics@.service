@@ -1,0 +1,32 @@
+[Unit]
+Description=One household diagnostics read
+
+[Service]
+Type=exec
+DynamicUser=yes
+# Match the Zigbee2MQTT container timezone for its local log timestamps.
+Environment=ZIGBEE_LOG_TZ=America/Sao_Paulo
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-household-diagnostics/broker.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+InaccessiblePaths=/run/docker.sock /var/run/docker.sock /mnt/data/docker/.local-secrets /mnt/data/docker/homeassistant
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallFilter=@system-service
+MemoryMax=96M
+TasksMax=8
+RuntimeMaxSec=10

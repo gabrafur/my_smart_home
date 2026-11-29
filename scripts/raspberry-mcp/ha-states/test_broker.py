@@ -26,6 +26,12 @@ class FakeHA:
             raise OSError('down')
         return [dict(row, entity_id=key) for key, row in self.rows.items()]
 
+    def history(self, entity_id, start, end):
+        self.calls.append(('history', entity_id, start, end))
+        if entity_id in self.fail:
+            raise OSError('private endpoint')
+        return self.rows.get(('history', entity_id), [])
+
     def calendar_events(self, entity_id, start, end):
         self.calls.append(('calendar', entity_id))
         return self.rows.get(('calendar', entity_id))
@@ -191,8 +197,7 @@ class GeneratedPolicyTests(unittest.TestCase):
         self.assertNotIn('content', out['entities'][0])
 
 
-if __name__ == '__main__':
-    unittest.main()
+
 
 
 class FreshnessAndPagingTests(unittest.TestCase):
@@ -240,3 +245,51 @@ class FreshnessAndPagingTests(unittest.TestCase):
         for bad in (req(page_size=301), req(offset=-1), req(entity_ids=['person.resident_primary']), req(entity_ids=[]),
                     req(entity_ids=['sensor.bulk_001', 'sensor.bulk_001'])):
             self.assertEqual(B.handle(bad, policy, ha, clock=lambda: NOW)['state'], 'refused', bad)
+
+
+class HistoryTests(unittest.TestCase):
+    entity = 'sensor.raspberry_pi_load_5m'
+
+    def read(self, ha, **args):
+        request = {'name': 'ha_history_read',
+                   'arguments': {'host': 'raspberry', 'entity_id': self.entity, **args}}
+        return B.handle(request, POLICY, ha, lambda: NOW)
+
+    def test_history_privacy_duration_and_pagination(self):
+        start = NOW - 7 * 86400
+        rows = [
+            {'state': '1.5', 'last_changed': B.utc(start)},
+            {'state': 'unavailable', 'last_changed': B.utc(NOW - 60)},
+            {'state': 'sensitive household value', 'last_changed': B.utc(NOW - 30)},
+        ]
+        ha = FakeHA({('history', self.entity): [rows]})
+        first = self.read(ha, page_size=2)
+        self.assertEqual(first['unavailable_transitions'], 1)
+        self.assertEqual(first['duration_seconds']['unavailable'], 30)
+        self.assertEqual(first['transitions'][0]['source_timestamp'], None)
+        self.assertEqual(first['transitions'][0]['time_basis'], 'window_boundary')
+        self.assertEqual(first['next_offset'], 2)
+        next_args = {'offset': first['next_offset'], 'window_end': first['window_end'],
+                     'expected_digest': first['digest']}
+        second = self.read(ha, **next_args)
+        self.assertEqual(second['transitions'][0]['state'], 'withheld')
+        self.assertNotIn('sensitive', json.dumps(second))
+        rows.pop()
+        self.assertEqual(self.read(ha, **next_args)['reason'], 'history_window_changed_restart_pagination')
+
+    def test_history_empty_partial_unavailable_and_refusal(self):
+        self.assertEqual(self.read(FakeHA())['state'], 'empty')
+        broken = self.read(FakeHA(fail=[self.entity]))
+        self.assertEqual(broken['collection_error'], 'recorder_unavailable')
+        incomplete = self.read(FakeHA({('history', self.entity): [[{}, {'state': 'unknown',
+                           'last_changed': B.utc(NOW - 3600)}]]}))
+        self.assertEqual(incomplete['state'], 'partial')
+        self.assertIsNone(incomplete['duration_seconds']['unknown'])
+        ha = FakeHA()
+        self.assertEqual(self.read(ha, entity_id='sensor.unregistered')['reason'], 'entity_not_registered')
+        self.assertEqual(self.read(ha, offset=1)['reason'], 'page_anchor_required')
+        self.assertEqual(ha.calls, [])
+
+
+if __name__ == '__main__':
+    unittest.main()
