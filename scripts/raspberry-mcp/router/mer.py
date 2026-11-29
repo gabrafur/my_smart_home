@@ -13,9 +13,6 @@ import ssl
 import urllib.parse
 import warnings
 
-import requests
-from requests.adapters import HTTPAdapter
-
 warnings.filterwarnings('ignore', module='urllib3')
 
 READ, WRITE, INSTR, REBOOT = 2, 1, 0, 6
@@ -27,15 +24,21 @@ class RouterError(Exception):
     """Static reason codes only; never carries router text or credentials."""
 
 
-class _LegacyTLS(HTTPAdapter):
-    def init_poolmanager(self, *args, **kwargs):
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.options |= getattr(ssl, 'OP_LEGACY_SERVER_CONNECT', 0)
-        ctx.set_ciphers('DEFAULT:@SECLEVEL=0')  # the router signs its handshake with SHA-1
-        ctx.check_hostname = False  # self-signed LAN certificate; the URL is fixed by the Root policy
-        ctx.verify_mode = ssl.CERT_NONE
-        kwargs['ssl_context'] = ctx
-        return super().init_poolmanager(*args, **kwargs)
+def legacy_tls_adapter():
+    """requests adapter for the router's TLS; requests is imported only for a real session."""
+    from requests.adapters import HTTPAdapter
+
+    class LegacyTLS(HTTPAdapter):
+        def init_poolmanager(self, *args, **kwargs):
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.options |= getattr(ssl, 'OP_LEGACY_SERVER_CONNECT', 0)
+            ctx.set_ciphers('DEFAULT:@SECLEVEL=0')  # the router signs its handshake with SHA-1
+            ctx.check_hostname = False  # self-signed LAN certificate; the URL is fixed by the Root policy
+            ctx.verify_mode = ssl.CERT_NONE
+            kwargs['ssl_context'] = ctx
+            return super().init_poolmanager(*args, **kwargs)
+
+    return LegacyTLS()
 
 
 def parse_blocks(text):
@@ -88,7 +91,7 @@ class Session:
         self.client = client_factory(self.url, password, username, None, False, timeout)
         session = getattr(self.client, '_session', None)
         if session is not None:
-            session.mount(self.url + '/', _LegacyTLS())
+            session.mount(self.url + '/', legacy_tls_adapter())
             session.verify = False
             session.headers['Referer'] = self.url + '/'
         self.logged = False
@@ -143,7 +146,3 @@ class Session:
         except Exception:
             raise RouterError('reboot_send_uncertain') from None
         self.logged = False  # the router drops the session while it restarts
-
-
-def requests_available():
-    return requests is not None
