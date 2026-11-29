@@ -137,7 +137,9 @@ unvalidated opening links are withheld.
 "Raspberry — Eva" Codex project, separated by recorded origin (broker registry,
 provenance marker or the owner's classification), never by working folder, so
 they keep the project memory. The same rule applies to any AI hosting Eva
-([host prompt](prompts/eva-threads.md)); retention is report-only for now.
+([host prompt](prompts/eva-threads.md)). Eva threads are never archived, because
+the app-server cannot resume an archived thread; they are deleted after 90 idle
+days, once distilled into a private ledger.
 
 The Portuguese documents describe diagnostics, sanitized evidence, capability coverage and maintenance boundaries. Listed tools do not establish deployment or permission to modify household services.
 

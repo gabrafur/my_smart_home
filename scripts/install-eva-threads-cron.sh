@@ -1,6 +1,6 @@
 #!/bin/sh
-# Daily: move proven Eva threads into the Eva Codex project, then write the
-# report-only retention plan (see docs/EVA_THREADS.md). Idempotent; --remove
+# Daily: move proven Eva threads into the Eva Codex project, apply thread
+# retention and write the report (see docs/EVA_THREADS.md). Idempotent; --remove
 # uninstalls.
 set -eu
 
@@ -8,8 +8,8 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(dirname "$script_dir")
 begin="# BEGIN Smart home Eva thread organization"
 end="# END Smart home Eva thread organization"
-run="/usr/bin/nice -n 15 /usr/bin/ionice -c 3 /usr/bin/python3 -I $repo_root/scripts/eva-threads.py"
-job="47 5 * * * /usr/bin/flock -n $repo_root/.eva-threads.lock /bin/sh -c '$run reconcile --apply && $run report' >> $repo_root/.eva-threads.cron.log 2>&1"
+
+job="47 5 * * * /usr/bin/flock -n $repo_root/.eva-threads.lock /usr/bin/nice -n 15 /usr/bin/ionice -c 3 /usr/bin/python3 -I $repo_root/scripts/eva-threads.py maintain >> $repo_root/.eva-threads.cron.log 2>&1"
 
 case "${1:-}" in
   --dry-run) printf '%s\n%s\n%s\n' "$begin" "$job" "$end"; exit 0 ;;

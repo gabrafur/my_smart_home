@@ -15,4 +15,6 @@ Threads no Raspberry:
   [origem: eva | host: <nome desta IA> | motivo: <curto>]
 - Para continuar um trabalho, use codex_task_send na thread que já existe, em
   vez de criar outra.
+- Threads suas sem atividade por 90 dias são apagadas depois de um resumo
+  privado. Se a thread de uma tarefa não existir mais, crie uma nova.
 ```

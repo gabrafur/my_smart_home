@@ -1,5 +1,5 @@
 {
-  "schema": "eva-threads-policy-v1",
+  "schema": "eva-threads-policy-v2",
   "eva_project": "Raspberry — Eva",
   "general_project": "Raspberry — Geral",
   "provenance_marker": "^\\s*\\[origem:\\s*eva\\b",
@@ -8,24 +8,29 @@
     "raspberry_proactive_tasks",
     "raspberry_codex_account_status"
   ],
-  "retention_mode": "report",
+  "retention_mode": "apply",
   "retention": {
     "eva": {
-      "archive_after_inactive_days": 14,
-      "delete_after_archived_days": 90,
-      "requires_distillation": true
+      "delete_after_inactive_days": 90
     },
     "subagent": {
-      "archive_after_inactive_days": 14,
-      "delete_after_archived_days": 30
+      "delete_after_inactive_days": 30,
+      "parent_inactive_days": 30
     },
     "user": {
       "archive_after_inactive_days": 30,
-      "propose_delete_after_archived_days": 180
+      "propose_delete_after_inactive_days": 180
     }
+  },
+  "limits": {
+    "max_actions_per_run": 40
+  },
+  "trash_days": 14,
+  "notices": {
+    "rules_days": 7
   },
   "disk_pressure": {
     "free_percent_below": 15,
-    "archive_factor": 0.5
+    "factor": 0.5
   }
 }
