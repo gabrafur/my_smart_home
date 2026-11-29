@@ -1,0 +1,18 @@
+{
+ "schema": "router_policy_v1",
+ "enabled": true,
+ "revoked": false,
+ "router_url": "https://@ROUTER_GATEWAY@",
+ "protected_names": ["RaspberryPi", "APChurrasqueira", "SLZB-MRW10U"],
+ "limits": {
+  "reboot": {"per_24h": 2, "spacing_seconds": 3600},
+  "reconnect_wan": {"per_24h": 4, "spacing_seconds": 600},
+  "set_channel": {"per_24h": 6, "spacing_seconds": 300},
+  "block_client": {"per_24h": 20, "spacing_seconds": 10},
+  "unblock_client": {"per_24h": 20, "spacing_seconds": 10}
+ },
+ "home_assistant": {
+  "status_dir": "/mnt/data/docker/homeassistant/.router-status",
+  "requests_dir": "/mnt/data/docker/homeassistant/.router-requests"
+ }
+}

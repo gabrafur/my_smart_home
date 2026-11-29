@@ -1,0 +1,36 @@
+[Unit]
+Description=Refresh the household router snapshot and the Home Assistant status file
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/raspberry-router/venv/bin/python -I -B /usr/local/lib/raspberry-router/broker.py --collect
+ReadWritePaths=/mnt/data/docker/homeassistant/.router-status
+InaccessiblePaths=/run/docker.sock /var/run/docker.sock
+User=raspberry-router
+Group=raspberry-router
+StateDirectory=raspberry-router
+StateDirectoryMode=0700
+LoadCredential=router-user:/mnt/data/docker/.local-secrets/router-admin-user.txt
+LoadCredential=router-password:/mnt/data/docker/.local-secrets/router-admin-password.txt
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=@ROUTER_GATEWAY@
+ReadOnlyPaths=/usr/local/lib/raspberry-router
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+SystemCallFilter=@system-service
+MemoryMax=128M
+TasksMax=16
+TimeoutStartSec=90

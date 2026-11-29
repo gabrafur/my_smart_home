@@ -1,0 +1,83 @@
+"""Router status reader and request writer for Home Assistant (no router access here)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).parents[1]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'tools' / (name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+STATUS = load('router_status')
+REQUEST = load('router_request')
+
+
+def snapshot(observed):
+    return {'schema': 'router_status_v1', 'observed_at': observed.isoformat(), 'available': True, 'firmware': '1.14.30',
+            'wan': {'connected': True, 'link_type': 'pppoe', 'uptime_seconds': 100, 'pppoe_failed_dials': 0},
+            'radios': {'2g': {'channel_in_use': 1, 'channel_configured': 'auto', 'width_configured': 'auto', 'enabled': True},
+                       '5g': {'channel_in_use': 153, 'channel_configured': 'auto', 'width_configured': 'auto', 'enabled': True}},
+            'ports': [{'port': 'wan', 'link': True, 'speed_mbps': 1000, 'duplex': 'full'}, {'port': 'lan2', 'link': False}],
+            'clients': [{'name': 'TV', 'client_id': 'c000000000001', 'band': '2g', 'online': True, 'rssi_dbm': -70, 'status': 'known'},
+                        {'name': 'Note', 'client_id': 'c000000000002', 'band': '5g', 'online': True, 'rssi_dbm': -50, 'status': 'new'},
+                        {'name': 'Old', 'client_id': 'c000000000003', 'band': None, 'online': False, 'blocked': True}],
+            'recent_actions': [{'action': 'reboot', 'outcome': 'sent', 'origin': 'mcp'}], 'budgets': {}}
+
+
+class RouterStatusTest(unittest.TestCase):
+    def test_views(self):
+        data = snapshot(datetime.now(timezone.utc))
+        self.assertEqual(STATUS.render('internet', data)['state'], 'conectada')
+        self.assertEqual(STATUS.render('wifi_5g', data)['state'], 153)
+        clients = STATUS.render('clients', data)
+        self.assertEqual(clients['state'], 2)
+        self.assertEqual(clients['weakest_name'], 'TV')
+        self.assertEqual(clients['new_24h'], 1)
+        self.assertEqual(clients['blocked'], 1)
+        self.assertNotIn('rssi_dbm', clients['clients'][0])
+        ports = STATUS.render('ports', data)
+        self.assertEqual((ports['state'], ports['wan'], ports['lan2']), (1, '1000 Mbps full', 'sem link'))
+        self.assertEqual(STATUS.render('actions', data)['state'], 'sent')
+
+    def test_old_or_missing_file_is_unavailable(self):
+        old = snapshot(datetime.now(timezone.utc) - timedelta(hours=1))
+        self.assertEqual(STATUS.render('internet', old)['state'], 'unavailable')
+        self.assertFalse(STATUS.render('clients', old)['available'])
+        self.assertEqual(STATUS.render('internet', {})['state'], 'unavailable')
+
+
+class RouterRequestTest(unittest.TestCase):
+    def test_valid_and_refused_arguments(self):
+        self.assertEqual(REQUEST.parse(['x', 'nodered', 'set_channel', '5g', '149', '80'])[2], {'band': '5g', 'channel': 149, 'width': '80'})
+        for argv in (['x', 'mcp', 'reboot'], ['x', 'home_assistant', 'reboot', 'now'], ['x', 'home_assistant', 'set_channel', '2g', '6', '80'],
+                     ['x', 'home_assistant', 'block_client', 'AA-BB-CC-DD-EE-FF'], ['x', 'home_assistant', 'factory_reset']):
+            with self.assertRaises(ValueError):
+                REQUEST.parse(argv)
+
+    def test_writes_one_request_file_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / '.router-requests'
+            folder.mkdir()
+            with mock.patch.object(REQUEST, 'REQUESTS', folder), mock.patch('builtins.print'):
+                self.assertEqual(REQUEST.main(['x', 'home_assistant', 'block_client', 'c0123456789ab']), 0)
+            files = list(folder.iterdir())
+            self.assertEqual(len(files), 1)
+            self.assertEqual(json.loads(files[0].read_text()), {'action': 'block_client', 'params': {'client_id': 'c0123456789ab'},
+                                                                'origin': 'home_assistant'})
+            self.assertEqual([p.name for p in Path(tmp).iterdir() if p.name.endswith('.tmp')], [])
+
+
+if __name__ == '__main__':
+    unittest.main()

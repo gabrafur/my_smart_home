@@ -70,6 +70,17 @@ continua valendo como semente: as entidades dela mantêm o rótulo e os atributo
 `friendly_name` como rótulo e os atributos permitidos do domínio (por exemplo temperatura e
 umidade do tempo, versões das atualizações).
 
+## Roteador: presença por decisão do proprietário
+
+A regra `presence` acima continua valendo para as entidades do Home Assistant. A ferramenta
+própria do roteador (`router_read`, [referência](raspberry-mcp/reference/router.md)) é uma
+exceção autorizada pelo proprietário em 29/11/2026: a lista de clientes mostra todos os
+aparelhos com nome, inclusive celulares, relógios e tablets. Com isso a Eva sabe quem está
+conectado em casa e desde quando.
+
+MAC e IP continuam fora (`client_id` é um pseudônimo). Os sensores `sensor.roteador_*` do
+Home Assistant entram na revisão noturna como qualquer sensor.
+
 ## Revisão noturna
 
 ```

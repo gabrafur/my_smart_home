@@ -44,6 +44,12 @@ and uncertain-delivery blocking remain in force. A bounded sanitized reply must
 be proven later than delivery; exact acknowledgement, turn completion and
 household recovery remain separate evidence.
 
+The [household router](reference/router.en.md) has its own broker: `router_read` reads the
+WAN link, radios (channel configured vs in use), ports and clients (signal, new vs known,
+drops); `router_action` reboots, reconnects the WAN, changes a channel or blocks a client
+in two phases (prepare, owner confirms, apply), with daily budgets shared with Home
+Assistant and Node-RED.
+
 The [household lights and actions tools](reference/household-lights.en.md)
 start with `ha_lights_read`/`ha_light_set` for the lights registered in a Root
 policy, confirmed by readback. `ha_actions_read`/`ha_action_run` add a few

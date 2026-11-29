@@ -70,6 +70,16 @@ network and coverage, firmware versions...). The others use `friendly_name` as t
 the attributes allowed for their domain (for example weather temperature and humidity, update
 versions).
 
+## Router: presence by the owner's decision
+
+The `presence` rule above still applies to Home Assistant entities. The router's own tool
+(`router_read`, [reference](raspberry-mcp/reference/router.en.md)) is an exception the
+owner authorized on 2026-11-29: the client list shows every device by name, including
+phones, watches and tablets. Eva can therefore tell who is connected at home and since when.
+
+MAC and IP stay out (`client_id` is a pseudonym). The Home Assistant `sensor.roteador_*`
+entities go through the nightly review like any other sensor.
+
 ## Nightly review
 
 ```

@@ -29,6 +29,12 @@ e [continuidade](reference/continuity.md). As [etapas de manutenção](maintenan
 e [propostas](maintenance/proposals.md) registram escopos históricos; propostas
 não habilitam ferramentas.
 
+O [roteador da casa](reference/router.md) tem broker próprio: `router_read` lê internet,
+rádios (canal configurado × em uso), portas e aparelhos (com sinal, novo × conhecido,
+quedas) e `router_action` reinicia, reconecta a internet, muda canal ou bloqueia um
+aparelho em duas fases (prepara, o proprietário confirma, aplica), com limites diários
+compartilhados com o Home Assistant e o Node-RED.
+
 A [comunicação com threads existentes](reference/workspace-communication.md)
 é uma admissão separada nas ferramentas atuais, sem criar threads substitutas
 ou mudar o perfil da destinatária. Sua validade e disponibilidade são informadas
