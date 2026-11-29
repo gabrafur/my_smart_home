@@ -853,10 +853,14 @@ automation:
           - binary_sensor.raspberry_pi_load_critical
           - binary_sensor.raspberry_pi_memory_warning
           - binary_sensor.raspberry_pi_memory_critical
-          - binary_sensor.raspberry_pi_swap_warning
           - binary_sensor.raspberry_pi_swap_critical
           - binary_sensor.raspberry_pi_hardware_warning
           - binary_sensor.raspberry_pi_hardware_critical
+        to: "on"
+      # A template reload can restore an already active swap warning from unavailable.
+      - trigger: state
+        entity_id: binary_sensor.raspberry_pi_swap_warning
+        from: "off"
         to: "on"
     conditions:
       - condition: template

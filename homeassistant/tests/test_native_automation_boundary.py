@@ -59,6 +59,24 @@ class NativeAutomationBoundaryTests(unittest.TestCase):
         self.assertIn("action: notify_3", package)
         self.assertNotIn("mobile_secondary", package)
 
+    def test_swap_warning_requires_a_confirmed_off_to_on_transition(self):
+        package = (
+            ROOT / "homeassistant" / "packages" / "raspberry_pi_system_health.yaml"
+        ).read_text(encoding="utf-8")
+        problem_automation = package.split(
+            "  - id: raspberry_pi_health_problem_notification\n", 1
+        )[1].split("\n  - id: ", 1)[0]
+        triggers = problem_automation.split("    triggers:\n", 1)[1].split(
+            "    conditions:\n", 1
+        )[0]
+        warning = "binary_sensor.raspberry_pi_swap_warning"
+        self.assertEqual(triggers.count(warning), 1)
+        self.assertIn(
+            f'      - trigger: state\n        entity_id: {warning}\n'
+            '        from: "off"\n        to: "on"\n',
+            triggers,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
