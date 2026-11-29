@@ -56,9 +56,10 @@ are denied in code; removing `generic` from the policy restores the narrower
 scope.
 
 The [Home Assistant state tool](reference/home-assistant-states.md)
-(`ha_states_read`) reads, live and read-only, a fixed Root-policy list of status
-entities with value, measurement time, age and availability; alarm, locks, gate
-and location are not reachable.
+(`ha_states_read`) reads, live and read-only, every entity exposed to Eva with value,
+measurement time, age and availability. The list is reviewed nightly with expose as the
+default ([entity exposure for Eva](../EXPOSICAO_ENTIDADES_EVA.en.md)); presence, personal
+content, identifiers, alarm, locks and gate are not reachable.
 
 The [Codex peer re-enrollment](reference/codex-peer-reenrollment.md)
 service lets task control survive Codex CLI updates: every five minutes it updates

@@ -1,0 +1,164 @@
+{
+ "schema": "eva_exposure_rules_v1",
+ "doc": "docs/EXPOSICAO_ENTIDADES_EVA.md",
+ "default": "expose",
+ "read_domains": [
+  "sensor",
+  "binary_sensor",
+  "input_boolean",
+  "update",
+  "weather",
+  "sun",
+  "input_number",
+  "input_select",
+  "input_datetime",
+  "calendar",
+  "todo",
+  "event"
+ ],
+ "controlled_domains": [
+  "light",
+  "switch",
+  "fan",
+  "climate",
+  "media_player",
+  "cover",
+  "vacuum",
+  "remote",
+  "button",
+  "scene",
+  "script",
+  "input_boolean",
+  "input_button",
+  "number",
+  "select",
+  "lock",
+  "alarm_control_panel"
+ ],
+ "excluded_domains": {
+  "person": "presence",
+  "device_tracker": "presence",
+  "zone": "presence",
+  "automation": "administration",
+  "notify": "side_effect",
+  "tts": "side_effect",
+  "conversation": "assistant_internal",
+  "ai_task": "assistant_internal",
+  "stt": "assistant_internal",
+  "wake_word": "assistant_internal",
+  "infrared": "raw_device_protocol",
+  "text": "free_text",
+  "input_text": "free_text",
+  "camera": "image_privacy",
+  "image": "image_privacy"
+ },
+ "content_allow": {
+  "calendar.casa": "calendar_events",
+  "todo.shopping_list": "todo_items"
+ },
+ "deny_patterns": [
+  {
+   "pattern": "(iphone|ipad|airpods|apple_watch|watch_|_phone|pixel|galaxy|mobile_app)",
+   "reason": "presence"
+  },
+  {
+   "pattern": "(_location|_geocoded|_distance|_latitude|_longitude|_direction_of_travel|_zone$)",
+   "reason": "presence"
+  },
+  {
+   "pattern": "_trip_info$",
+   "reason": "trip_content"
+  },
+  {
+   "pattern": "(vehicle_identification_number|_serial_number|_mac_address)",
+   "reason": "physical_identifier"
+  },
+  {
+   "pattern": "_ip_address$",
+   "reason": "network_identifier"
+  },
+  {
+   "pattern": "(_metrics_raw|_raw$|_ir_code$)",
+   "reason": "raw_internal"
+  },
+  {
+   "pattern": "^(codex_|rtx_)",
+   "reason": "telemetry_noise"
+  }
+ ],
+ "tracker_siblings": {
+  "reason": "presence",
+  "exception_prefixes": [
+   "vehicle_primary"
+  ]
+ },
+ "aliases": [
+  {
+   "from": "garagem_creta_",
+   "to": "garagem_vehicle_primary_",
+   "reason": "duplicate_alias"
+  },
+  {
+   "from": "creta_",
+   "to": "vehicle_primary_",
+   "reason": "duplicate_alias"
+  }
+ ],
+ "stale_unavailable_days": 7,
+ "attributes_by_domain": {
+  "update": [
+   "installed_version",
+   "latest_version",
+   "in_progress"
+  ],
+  "weather": [
+   "temperature",
+   "apparent_temperature",
+   "humidity",
+   "dew_point",
+   "pressure",
+   "wind_speed",
+   "wind_bearing",
+   "cloud_coverage",
+   "uv_index",
+   "temperature_unit",
+   "wind_speed_unit",
+   "pressure_unit"
+  ],
+  "sun": [
+   "next_rising",
+   "next_setting",
+   "next_dawn",
+   "next_dusk",
+   "elevation",
+   "rising"
+  ],
+  "input_number": [
+   "min",
+   "max",
+   "step"
+  ],
+  "input_select": [
+   "options"
+  ],
+  "input_datetime": [
+   "has_date",
+   "has_time"
+  ],
+  "calendar": [
+   "start_time",
+   "end_time",
+   "all_day"
+  ],
+  "event": [
+   "event_type",
+   "event_types"
+  ]
+ },
+ "limits": {
+  "max_entities": 1000,
+  "max_removed": 40,
+  "max_removed_ratio": 0.3,
+  "minimum_states": 100
+ }
+}

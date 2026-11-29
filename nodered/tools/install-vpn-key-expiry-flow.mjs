@@ -17,7 +17,9 @@ export function installVpnKeyExpiryFlow(nodes, previous) {
   const tab = "daily_host_updates_tab";
   const prefix = VPN_KEY_PREFIX;
   const y = Math.max(
-    ...previous.filter((n) => n.z === tab && n.type === "group" && !n.id.startsWith(prefix)).map((n) => n.y + n.h),
+    // Routines appended below this one (Eva exposure) must not push it down.
+    ...previous.filter((n) => n.z === tab && n.type === "group" && !n.id.startsWith(prefix) &&
+      !n.id.startsWith("daily_update_eva_exposure_")).map((n) => n.y + n.h),
     9000,
   ) + 100;
   const group = prefix + "group";

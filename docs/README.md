@@ -32,6 +32,7 @@ placeholders.
 | [Recuperação do coordenador Zigbee](ZIGBEE_COORDINATOR_RECOVERY.md) | Backup validado, reconexão limitada e preservação da última cópia boa | [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
 | [Coordenador SLZB](SLZB_COORDINATOR.md) | Configuração aplicada, credenciais, diagnóstico de cobertura e melhorias propostas | [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
 | [Recuperação do acesso remoto ao Codex](CODEX_REMOTE_RECOVERY.md) | Detecção de SSH/App Server, recuperação automática idempotente e separação do Tailscale | Português |
+| [Exposição de entidades para a Eva](EXPOSICAO_ENTIDADES_EVA.md) | Padrão é expor; regras de exclusão, revisão noturna em atualizacoes_diarias e falha fechada | [English](EXPOSICAO_ENTIDADES_EVA.en.md) |
 | [MCP Raspberry: administração e portabilidade](raspberry-mcp/README.md) | Autoridade delegada, catálogo, instalação, conexão com outros clientes e revogação | resumo no índice em inglês |
 | [Observação nativa MQTT](MQTT_SOURCE_OBSERVER.md) | Candidato desligado por padrão: metadados, política visual, build, autorização e recuperação | resumo no índice em inglês |
 | [Notificações globais de falha do Node-RED](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) | Erros de fluxos, indisponibilidade do runtime e teste obrigatório de entrega ao celular | Resumo em inglês abaixo |

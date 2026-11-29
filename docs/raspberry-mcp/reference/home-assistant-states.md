@@ -18,7 +18,28 @@ dias de idade significa "nenhum incidente desde então", e não um dado velho.
 A prova de que os fluxos estão rodando agora é `nodered_admin_read` com
 `view=runtime` e `collection_error` nulo.
 
-## O que pode ser lido
+## v2: lista revista toda noite (29/11/2026)
+
+Desde a v2, a política não é mais uma lista fixa de 23 entidades: a etapa `eva-exposure` da
+atualização noturna a regenera com padrão expor, e as regras ficam em
+[exposição de entidades para a Eva](../../EXPOSICAO_ENTIDADES_EVA.md). Mudanças na v2:
+
+- Domínios legíveis: `sensor`, `binary_sensor`, `input_boolean`, `update`, `weather`, `sun`,
+  `input_number`, `input_select`, `input_datetime`, `calendar`, `todo` e `event`. Pessoa,
+  rastreador, zona, fechadura, alarme e câmera continuam recusados no código.
+- A rota não tem lista fixa (`entity_id` segue o padrão de domínio). Sem `entity_id`, a
+  listagem lê todos os estados numa chamada, aceita os filtros `domain` e `search` e traz
+  até 150 linhas, com `total`, `truncated` e a contagem por domínio.
+- Com `entity_id`, `calendar.casa` traz os eventos dos próximos 14 dias (título, início e fim;
+  sem local nem descrição) e `todo.shopping_list` os itens em aberto. A lista vem do único POST
+  do broker, o `todo/get_items` somente leitura.
+- Valores curtos aceitam letras acentuadas e listas pequenas (por exemplo as opções de um
+  `input_select`).
+
+O texto abaixo descreve a v1 e continua valendo para formato das linhas, atributos e
+credencial.
+
+## O que pode ser lido (v1)
 
 A política do root (`/usr/local/lib/raspberry-ha-states/policy.json`, fonte em
 `scripts/raspberry-mcp/ha-states/policy.json`) lista as entidades da aba

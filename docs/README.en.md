@@ -29,6 +29,7 @@ physical identifiers must appear only as placeholders.
 | [Storage audit — phase 2](operations/storage-audit-phase-2.md) | Developer tools, cache, PM2, Docker cleanup, and recorder analysis | Portuguese detailed record |
 | [Infrastructure monitoring](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) | Zigbee, Tuya, and Internet failure/recovery in Node-RED | [Português](ZIGBEE_HEALTH_NOTIFICATIONS.md) |
 | [Codex remote access recovery](CODEX_REMOTE_RECOVERY.md) | Portuguese runbook for SSH/App Server detection, idempotent automatic recovery, and Tailscale separation | Portuguese source |
+| [Entity exposure for Eva](EXPOSICAO_ENTIDADES_EVA.en.md) | Expose by default; exclusion rules, nightly review in atualizacoes_diarias, and fail-closed policy writes | [Português](EXPOSICAO_ENTIDADES_EVA.md) |
 | [Raspberry MCP administration and portability](raspberry-mcp/README.md) | Delegated server administration, schemas, installation, client connections and revocation; current acceptance and deployment limits are explicit | Portuguese runbook |
 | [Native MQTT metadata observation](MQTT_SOURCE_OBSERVER.md) | Opt-in source candidate: fixed seven-class metadata, visual policy, verified SDK build and data-only recovery; installation and permanent access remain separately approved | Portuguese runbook |
 | [Global Node-RED failure notifications](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md) | Flow errors, runtime unavailability, and the optional mobile delivery test | [Português](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) |

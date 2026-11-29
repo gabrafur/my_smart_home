@@ -27623,7 +27623,9 @@
             "daily_update_coordinator_dry_out",
             "daily_update_coordinator_alert_dry_out",
             "daily_update_coordinator_refresh_dry_out",
-            "daily_update_vpn_key_dry_out"
+            "daily_update_vpn_key_dry_out",
+            "daily_update_eva_exposure_request_test_out",
+            "daily_update_eva_exposure_result_test_out"
         ],
         "name": "Receber efeito TESTE",
         "type": "link in",
@@ -107136,5 +107138,643 @@
         "x": 3380,
         "y": 4660,
         "wires": []
+    },
+    {
+        "id": "daily_update_eva_exposure_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "Eva: expor entidades novas do Home Assistant (revisão noturna)",
+        "style": {
+            "label": true,
+            "stroke": "#7c3aed",
+            "fill": "#ede9fe",
+            "fill-opacity": "0.2"
+        },
+        "nodes": [
+            "daily_update_eva_exposure_architecture",
+            "daily_update_eva_exposure_daily",
+            "daily_update_eva_exposure_manual",
+            "daily_update_eva_exposure_test_request_in",
+            "daily_update_eva_exposure_prepare",
+            "daily_update_eva_exposure_route_test",
+            "daily_update_eva_exposure_request_test_out",
+            "daily_update_eva_exposure_request_host",
+            "daily_update_eva_exposure_request_ack",
+            "daily_update_eva_exposure_request_error",
+            "daily_update_eva_exposure_request_complete",
+            "daily_update_eva_exposure_result_startup",
+            "daily_update_eva_exposure_result_poll",
+            "daily_update_eva_exposure_read_result",
+            "daily_update_eva_exposure_test_result_in",
+            "daily_update_eva_exposure_read_complete",
+            "daily_update_eva_exposure_read_error",
+            "daily_update_eva_exposure_parse_result",
+            "daily_update_eva_exposure_result_test_out"
+        ],
+        "x": 64,
+        "y": 11082,
+        "w": 1560,
+        "h": 520
+    },
+    {
+        "id": "daily_update_eva_exposure_tests_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "TESTES da exposição para a Eva — mesmo caminho até dry-run",
+        "style": {
+            "label": true,
+            "stroke": "#0891b2"
+        },
+        "nodes": [
+            "daily_update_eva_exposure_test_request",
+            "daily_update_eva_exposure_test_request_out",
+            "daily_update_eva_exposure_test_success",
+            "daily_update_eva_exposure_test_success_out",
+            "daily_update_eva_exposure_test_failure",
+            "daily_update_eva_exposure_test_failure_out",
+            "daily_update_eva_exposure_test_reset",
+            "daily_update_eva_exposure_test_reset_apply"
+        ],
+        "x": 64,
+        "y": 11662,
+        "w": 1560,
+        "h": 160
+    },
+    {
+        "id": "daily_update_eva_exposure_architecture",
+        "type": "comment",
+        "name": "Padrão é expor: toda entidade legível nova entra, exceto presença, conteúdo pessoal, identificadores e ruído",
+        "info": "Às 06:50 o host roda o helper root smart-home-eva-exposure-reconcile (sudo restrito, sem argumentos). Ele lê todos os estados do Home Assistant, aplica scripts/raspberry-mcp/eva-exposure/rules.json e regrava a política do ha_states_read somente se mudou. Falha fechada: HA fora do ar, lista curta, política inválida ou remoção em massa mantêm a política anterior. O Node-RED recebe só contagens e códigos estáticos; os ids ficam no relatório root-only do host. Regras e motivos: docs/EXPOSICAO_ENTIDADES_EVA.md.",
+        "x": 824,
+        "y": 11122,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_daily",
+        "type": "inject",
+        "name": "Todo dia às 06:50",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"source\":\"schedule\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "50 06 * * *",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 244,
+        "y": 11182,
+        "wires": [
+            [
+                "daily_update_eva_exposure_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_manual",
+        "type": "inject",
+        "name": "Revisar exposição agora",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"source\":\"manual\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 254,
+        "y": 11242,
+        "wires": [
+            [
+                "daily_update_eva_exposure_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_request_in",
+        "type": "link in",
+        "name": "Receber pedido TESTE",
+        "links": [
+            "daily_update_eva_exposure_test_request_out"
+        ],
+        "x": 204,
+        "y": 11302,
+        "wires": [
+            [
+                "daily_update_eva_exposure_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_prepare",
+        "type": "function",
+        "name": "Preparar revisão da exposição",
+        "func": "// Pedido da etapa noturna de exposição para a Eva. Só monta o pedido; quem decide o\n// que fica exposto é o helper root no host, com as regras versionadas.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nmsg._daily_update_test = TEST_MODE;\nmsg.payload = {\n    version: 1,\n    event: \"host_update_stage_requested\",\n    stage: \"eva-exposure\",\n    source: TEST_MODE ? \"manual_test\" : (msg.payload?.source ?? \"schedule\"),\n    test_mode: TEST_MODE,\n    requested_at: new Date().toISOString()\n};\nnode.status({ fill: TEST_MODE ? \"blue\" : \"green\", shape: \"dot\", text: TEST_MODE ? \"TESTE preparado\" : \"revisão solicitada\" });\nreturn msg;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 534,
+        "y": 11242,
+        "wires": [
+            [
+                "daily_update_eva_exposure_route_test"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_route_test",
+        "type": "switch",
+        "name": "Exposição: produção ou TESTE?",
+        "property": "_daily_update_test",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 814,
+        "y": 11242,
+        "wires": [
+            [
+                "daily_update_eva_exposure_request_test_out"
+            ],
+            [
+                "daily_update_eva_exposure_request_host"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_request_test_out",
+        "type": "link out",
+        "name": "Pedido TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "daily_update_dry_run_in"
+        ],
+        "x": 1064,
+        "y": 11182,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_request_host",
+        "type": "exec",
+        "command": "/opt/request-host-update-stage.sh eva-exposure",
+        "addpay": "",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "30",
+        "winHide": false,
+        "oldrc": false,
+        "name": "Solicitar revisão ao host",
+        "x": 1074,
+        "y": 11262,
+        "wires": [
+            [
+                "daily_update_eva_exposure_request_ack"
+            ],
+            [
+                "daily_update_eva_exposure_request_error"
+            ],
+            [
+                "daily_update_eva_exposure_request_complete"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_request_ack",
+        "type": "function",
+        "name": "Registrar solicitação",
+        "func": "// Resposta da ponte ao pedido: aceito ou coalescido com um pedido já pendente.\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 400);\nconst status = text.match(/\\bstatus=(accepted|coalesced)\\b/)?.[1];\nif (!status) {\n    node.error(\"daily_update_request_unrecognized stage=eva-exposure\", msg);\n    node.status({ fill: \"red\", shape: \"ring\", text: \"resposta inválida\" });\n    return null;\n}\nnode.status({ fill: status === \"accepted\" ? \"green\" : \"yellow\", shape: \"dot\", text: status === \"accepted\" ? \"solicitação aceita\" : \"solicitação coalescida\" });\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 11202,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_request_error",
+        "type": "function",
+        "name": "Falha segura da ponte",
+        "func": "// A ponte do host não respondeu: falha real, vai ao observador global pelo catch do tab.\nconst detail = String(msg.payload ?? \"indisponível\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"ponte indisponível\" });\nnode.error(\"daily_update_bridge_unavailable stage=eva-exposure detail=\" + detail, msg);\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 11262,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_request_complete",
+        "type": "function",
+        "name": "Código da ponte",
+        "func": "// Código de saída do exec da ponte; falha fora do TESTE vai ao observador global.\nconst result = msg.payload;\nconst rawCode = result && typeof result === \"object\" ? result.code : result;\nconst code = typeof rawCode === \"number\" && Number.isInteger(rawCode) ? rawCode : null;\nconst signal = [\"SIGTERM\", \"SIGKILL\", \"SIGINT\"].includes(result?.signal) ? result.signal : \"none\";\nconst reason = code !== null ? \"exit_status\" : signal !== \"none\" ? \"interrupted\" :\n    [\"ETIMEDOUT\", \"ENOENT\", \"EACCES\", \"EAGAIN\", \"ENOMEM\"].includes(rawCode) ? rawCode : \"unknown_result\";\nif (code !== 0 || signal !== \"none\") {\n    node.status({ fill: \"red\", shape: \"ring\", text: \"ponte \" + reason + \" código \" + String(code) });\n    if (msg._daily_update_test !== true) node.error(\"daily_update_bridge_exit_failed stage=eva-exposure code=\" + String(code) + \" reason=\" + reason + \" signal=\" + signal, { _msgid: msg._msgid });\n}\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 11322,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_result_startup",
+        "type": "inject",
+        "name": "Exposição: ler ao subir",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "45",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 254,
+        "y": 11402,
+        "wires": [
+            [
+                "daily_update_eva_exposure_read_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_result_poll",
+        "type": "inject",
+        "name": "Exposição: resultado a cada 1 min",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "60",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "0.1",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 274,
+        "y": 11462,
+        "wires": [
+            [
+                "daily_update_eva_exposure_read_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_read_result",
+        "type": "exec",
+        "command": "/opt/read-host-update-stage-result.sh eva-exposure",
+        "addpay": "",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "15",
+        "winHide": false,
+        "oldrc": false,
+        "name": "Ler resultado da exposição",
+        "x": 584,
+        "y": 11432,
+        "wires": [
+            [
+                "daily_update_eva_exposure_parse_result"
+            ],
+            [
+                "daily_update_eva_exposure_read_error"
+            ],
+            [
+                "daily_update_eva_exposure_read_complete"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_result_in",
+        "type": "link in",
+        "name": "Receber resultado TESTE",
+        "links": [
+            "daily_update_eva_exposure_test_success_out",
+            "daily_update_eva_exposure_test_failure_out"
+        ],
+        "x": 764,
+        "y": 11362,
+        "wires": [
+            [
+                "daily_update_eva_exposure_parse_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_read_complete",
+        "type": "function",
+        "name": "Código da leitura",
+        "func": "// Código de saída do exec da ponte; falha fora do TESTE vai ao observador global.\nconst result = msg.payload;\nconst rawCode = result && typeof result === \"object\" ? result.code : result;\nconst code = typeof rawCode === \"number\" && Number.isInteger(rawCode) ? rawCode : null;\nconst signal = [\"SIGTERM\", \"SIGKILL\", \"SIGINT\"].includes(result?.signal) ? result.signal : \"none\";\nconst reason = code !== null ? \"exit_status\" : signal !== \"none\" ? \"interrupted\" :\n    [\"ETIMEDOUT\", \"ENOENT\", \"EACCES\", \"EAGAIN\", \"ENOMEM\"].includes(rawCode) ? rawCode : \"unknown_result\";\nif (code !== 0 || signal !== \"none\") {\n    node.status({ fill: \"red\", shape: \"ring\", text: \"ponte \" + reason + \" código \" + String(code) });\n    if (msg._daily_update_test !== true) node.error(\"daily_update_bridge_exit_failed stage=eva-exposure code=\" + String(code) + \" reason=\" + reason + \" signal=\" + signal, { _msgid: msg._msgid });\n}\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 944,
+        "y": 11542,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_read_error",
+        "type": "function",
+        "name": "Falha ao ler resultado",
+        "func": "// A ponte do host não respondeu: falha real, vai ao observador global pelo catch do tab.\nconst detail = String(msg.payload ?? \"indisponível\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"ponte indisponível\" });\nnode.error(\"daily_update_bridge_unavailable stage=eva-exposure detail=\" + detail, msg);\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 944,
+        "y": 11487,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_parse_result",
+        "type": "function",
+        "name": "Normalizar resultado da exposição",
+        "func": "// Normaliza o resultado da etapa eva-exposure. A linha do host traz só contagens e\n// códigos estáticos; ids de entidades ficam no relatório root-only do host.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 900);\nif (!text) return null;\nconst status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];\nconst stage = text.match(/\\bstage=([a-z-]+)\\b/)?.[1] ?? null;\nif (!status || stage !== \"eva-exposure\") {\n    if (!TEST_MODE) node.error(\"host_update_stage_result_unrecognized expected=eva-exposure\", msg);\n    return null;\n}\nconst number = (key) => {\n    const value = text.match(new RegExp(\"\\\\b\" + key + \"=(\\\\d+)\\\\b\"))?.[1];\n    return value === undefined ? null : Number(value);\n};\nconst requestId = text.match(/\\brequest_id=([^ ]+)/)?.[1] ?? \"unknown\";\nconst reason = text.match(/\\breason=([a-z][a-z0-9_]{0,63})(?= |$)/)?.[1] ?? null;\nconst result = {\n    version: 1, stage, request_id: requestId, status,\n    stage_exit: number(\"stage_exit\"),\n    exposed: number(\"exposed\"), added: number(\"added\"), removed: number(\"removed\"), excluded: number(\"excluded\"),\n    changed: text.match(/\\bchanged=(true|false)\\b/)?.[1] === \"true\",\n    reason,\n    test_mode: TEST_MODE,\n    observed_at: Date.now()\n};\nresult.signature = [stage, requestId, status].join(\":\");\nconst key = TEST_MODE ? \"host_update_eva-exposure_last_result_v1__test\" : \"host_update_eva-exposure_last_result_v1\";\nconst previous = TEST_MODE ? flow.get(key) : flow.get(key, \"persistent\");\nif (!TEST_MODE && previous?.signature === result.signature) return null;\nif (TEST_MODE) flow.set(key, result);\nelse flow.set(key, result, \"persistent\");\nconst failed = [\"failed\", \"unavailable\"].includes(status);\nnode.status({\n    fill: failed ? \"red\" : status === \"success\" ? \"green\" : \"yellow\",\n    shape: failed ? \"ring\" : \"dot\",\n    text: status === \"success\"\n        ? result.exposed + \" expostas\" + (result.changed ? \" (+\" + result.added + \"/-\" + result.removed + \")\" : \", sem mudança\")\n        : status + (reason ? \" (\" + reason + \")\" : \"\")\n});\nmsg.payload = result;\nif (TEST_MODE) return msg;\nif (failed) {\n    msg.observer_alert = {\n        title: \"Atualização noturna: exposição para a Eva falhou\",\n        message: \"A revisão noturna das entidades que a Eva pode ler não terminou. Motivo informado: \" + (reason ?? \"não informado\") +\n            \". A lista que a Eva já lê continua a mesma. O que fazer: abra a aba atualizacoes_diarias do Node-RED e confira o resultado.\"\n    };\n    node.error(\"host_update_stage_failed stage=eva-exposure request_id=\" + requestId + \" stage_exit=\" + String(result.stage_exit) +\n        \" reason=\" + String(reason ?? \"none\"), msg);\n}\nreturn null;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 924,
+        "y": 11422,
+        "wires": [
+            [
+                "daily_update_eva_exposure_result_test_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_result_test_out",
+        "type": "link out",
+        "name": "Resultado TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "daily_update_dry_run_in"
+        ],
+        "x": 1224,
+        "y": 11422,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_request",
+        "type": "inject",
+        "name": "TESTE E1: solicitar revisão",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"test_mode\":true}",
+                "vt": "json"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 264,
+        "y": 11722,
+        "wires": [
+            [
+                "daily_update_eva_exposure_test_request_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_request_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_test_request_in"
+        ],
+        "x": 304,
+        "y": 11782,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_success",
+        "type": "inject",
+        "name": "TESTE E2: 3 novas expostas",
+        "props": [
+            {
+                "p": "payload",
+                "vt": "str",
+                "v": "host-update stage=eva-exposure status=success request_id=test-eva-exposure stage=eva-exposure stage_exit=0 exposed=240 added=3 removed=0 excluded=510 changed=true rules=0123456789ab excluded_by_reason=presence:150 mode=production"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 584,
+        "y": 11722,
+        "wires": [
+            [
+                "daily_update_eva_exposure_test_success_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_success_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_test_result_in"
+        ],
+        "x": 624,
+        "y": 11782,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_failure",
+        "type": "inject",
+        "name": "TESTE E3: HA fora do ar",
+        "props": [
+            {
+                "p": "payload",
+                "vt": "str",
+                "v": "host-update stage=eva-exposure status=failed request_id=test-eva-exposure-failed exit_code=69 stage=eva-exposure stage_exit=69 exposed=unknown changed=false reason=home_assistant_unreachable mode=production"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 914,
+        "y": 11722,
+        "wires": [
+            [
+                "daily_update_eva_exposure_test_failure_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_failure_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_test_result_in"
+        ],
+        "x": 954,
+        "y": 11782,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_reset",
+        "type": "inject",
+        "name": "RESET: somente estado de TESTE",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1244,
+        "y": 11722,
+        "wires": [
+            [
+                "daily_update_eva_exposure_test_reset_apply"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_test_reset_apply",
+        "type": "function",
+        "name": "Limpar estado de TESTE",
+        "func": "flow.set('host_update_eva-exposure_last_result_v1__test', undefined);node.status({fill:'grey',shape:'ring',text:'TESTE limpo'});return null;",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1484,
+        "y": 11722,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_tests_group"
     }
 ]

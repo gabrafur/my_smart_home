@@ -1,11 +1,17 @@
-"""Fixed read-only Home Assistant state broker for the Raspberry MCP.
+"""Read-only Home Assistant state broker for the Raspberry MCP (v2).
 
 One request per socket connection (systemd Accept=yes). Only the entities named in
-the Root-owned policy can be read; no entity, domain, service, URL, attribute or
-credential comes from the caller, and no Home Assistant service is ever called.
-Each row carries the value, when Home Assistant last measured it, whether it is
-available and how old it is. Free-text attributes never leave: only the attribute
-names the policy lists for that entity, and only short scalar values.
+the Root-owned policy can be read. Since v2 the policy is regenerated every night by
+the Eva exposure stage (see docs/EXPOSICAO_ENTIDADES_EVA.md), so it can hold hundreds
+of entities; the caller narrows a listing with `domain` and `search`.
+
+No entity outside the policy, no service, URL, attribute or credential comes from the
+caller. The broker reads states with GET. The single POST it can make is the fixed,
+read-only `todo/get_items` (with return_response) for a todo list the policy marks
+with `content: todo_items`; calendar events use GET /api/calendars. Free text only
+leaves as the summary of a calendar event or todo item of a policy-allowed list,
+trimmed and without location or description. Everything else keeps the v1 rule:
+only listed attributes, only short machine values.
 """
 import datetime
 import json
@@ -14,17 +20,31 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 POLICY = '/usr/local/lib/raspberry-ha-states/policy.json'
 HA_URL = 'http://127.0.0.1:8123'
 MAX_REQUEST = 4096
+MAX_POLICY_BYTES = 1048576
+MAX_ENTITIES = 1000
+MAX_ROWS = 150
 TOOL = 'ha_states_read'
-ENTITY = re.compile(r'(sensor|binary_sensor|input_boolean|update)\.[a-z0-9_]{1,80}')
+# Readable domains. Presence (person, device_tracker, zone), actuators and free-text
+# inputs are absent on purpose; this regex is the code-side floor under any policy.
+READ_DOMAINS = ('sensor', 'binary_sensor', 'input_boolean', 'update', 'weather', 'sun', 'input_number',
+                'input_select', 'input_datetime', 'calendar', 'todo', 'event')
+ENTITY = re.compile(r'(%s)\.[a-z0-9_]{1,80}' % '|'.join(READ_DOMAINS))
 ATTRIBUTE = re.compile(r'[a-z_]{1,40}')
-# Short machine values only (versions, reasons, ISO timestamps, units); anything else is withheld.
-SAFE_TEXT = re.compile(r'[A-Za-z0-9 ._:+%/°µ-]{0,64}')
+SEARCH = re.compile(r'[A-Za-z0-9_ À-ÿ]{1,40}')
+CONTENT = {'calendar': 'calendar_events', 'todo': 'todo_items'}
+# Short machine values only (versions, reasons, ISO timestamps, units, short words); anything else is withheld.
+SAFE_TEXT = re.compile(r'[\w ._:+%/°µ,()-]{0,64}')
+CONTROL = re.compile(r'[\x00-\x1f\x7f]+')
 UNAVAILABLE = ('unavailable', 'unknown', 'missing')
+CALENDAR_DAYS = 14
+MAX_EVENTS = 30
+MAX_ITEMS = 100
 
 
 class Refused(Exception):
@@ -38,18 +58,26 @@ def need(ok, reason):
 
 def load_policy(path=POLICY):
     with open(path, 'rb') as handle:
-        policy = json.loads(handle.read(65537))
-    need(type(policy) is dict and policy.get('schema') == 'ha_states_policy_v1', 'policy_schema')
-    need(set(policy) == {'schema', 'enabled', 'revoked', 'entities'}, 'policy_shape')
+        raw = handle.read(MAX_POLICY_BYTES + 1)
+    need(len(raw) <= MAX_POLICY_BYTES, 'policy_size')
+    policy = json.loads(raw)
+    need(type(policy) is dict and policy.get('schema') in ('ha_states_policy_v1', 'ha_states_policy_v2'), 'policy_schema')
+    keys = {'schema', 'enabled', 'revoked', 'entities'}
+    if policy['schema'] == 'ha_states_policy_v2':
+        keys = keys | {'generated'}
+        need(type(policy.get('generated')) is dict and len(policy['generated']) <= 16
+             and all(type(v) in (str, int, bool) or v is None for v in policy['generated'].values()), 'policy_generated')
+    need(set(policy) == keys, 'policy_shape')
     need(type(policy['enabled']) is bool and type(policy['revoked']) is bool, 'policy_flags')
     entities = policy['entities']
-    need(type(entities) is dict and 0 < len(entities) <= 64, 'policy_entities')
+    need(type(entities) is dict and 0 < len(entities) <= MAX_ENTITIES, 'policy_entities')
     for entity_id, row in entities.items():
         need(ENTITY.fullmatch(entity_id), 'policy_entity')
-        need(type(row) is dict and set(row) == {'label', 'attributes'}, 'policy_entity_shape')
+        need(type(row) is dict and set(row) in ({'label', 'attributes'}, {'label', 'attributes', 'content'}), 'policy_entity_shape')
         need(type(row['label']) is str and 0 < len(row['label']) <= 64, 'policy_label')
-        need(type(row['attributes']) is list and len(row['attributes']) <= 8
+        need(type(row['attributes']) is list and len(row['attributes']) <= 12
              and all(type(a) is str and ATTRIBUTE.fullmatch(a) for a in row['attributes']), 'policy_attributes')
+        need('content' not in row or row['content'] == CONTENT.get(entity_id.split('.')[0]), 'policy_content')
     return policy
 
 
@@ -63,21 +91,40 @@ def read_token():
 
 
 class HomeAssistant:
-    """GET /api/states/<entity> only; this class has no way to call a service."""
+    """GET states and calendar events; the one POST is the fixed read-only todo/get_items."""
+
+    TODO_ITEMS = '/api/services/todo/get_items?return_response'
 
     def __init__(self, token, base=HA_URL, timeout=6):
         self.token, self.base, self.timeout = token, base, timeout
 
-    def state(self, entity_id):
-        request = urllib.request.Request(self.base + '/api/states/' + entity_id, method='GET',
-                                         headers={'Authorization': 'Bearer ' + self.token})
+    def _fetch(self, path, body=None, limit=262145):
+        headers = {'Authorization': 'Bearer ' + self.token}
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
+        request = urllib.request.Request(self.base + path, method='GET' if body is None else 'POST', headers=headers,
+                                         data=None if body is None else json.dumps(body).encode())
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.loads(response.read(262145))
+                return json.loads(response.read(limit))
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return None
             raise
+
+    def state(self, entity_id):
+        return self._fetch('/api/states/' + entity_id)
+
+    def states(self):
+        return self._fetch('/api/states', limit=16777217)
+
+    def calendar_events(self, entity_id, start, end):
+        query = urllib.parse.urlencode({'start': start, 'end': end})
+        return self._fetch('/api/calendars/%s?%s' % (entity_id, query))
+
+    def todo_items(self, entity_id):
+        need(entity_id.startswith('todo.'), 'content_refused')
+        return self._fetch(self.TODO_ITEMS, {'entity_id': entity_id, 'status': ['needs_action']})
 
 
 def scalar(value):
@@ -87,7 +134,22 @@ def scalar(value):
         return value if value == value and abs(value) < 1e15 else None
     if type(value) is str and SAFE_TEXT.fullmatch(value):
         return value
+    if type(value) is list and len(value) <= 30 and all(type(v) is not list for v in value):
+        return [scalar(v) for v in value]
     return '[withheld]'
+
+
+def text(value, limit=120):
+    """Summary text of an allowed calendar or todo list: no control characters, trimmed."""
+    if type(value) is not str:
+        return None
+    return ' '.join(CONTROL.sub(' ', value).split())[:limit] or None
+
+
+def when(value):
+    if type(value) is dict:
+        value = value.get('dateTime') or value.get('date')
+    return value if type(value) is str and SAFE_TEXT.fullmatch(value) else None
 
 
 def stamp(value):
@@ -100,15 +162,10 @@ def stamp(value):
     return parsed.timestamp() if parsed.tzinfo else None
 
 
-def describe(entity_id, rule, ha, now):
+def row_from(entity_id, rule, raw, now):
     row = {'entity_id': entity_id, 'label': rule['label'], 'state': None, 'unit': None, 'attributes': {},
            'last_changed': None, 'last_updated': None, 'last_reported': None, 'measured_at': None,
            'age_seconds': None, 'available': False, 'collection_error': None}
-    try:
-        raw = ha.state(entity_id)
-    except Exception:
-        row['collection_error'] = 'home_assistant_unreachable'
-        return row
     if raw is None:
         row['state'] = 'missing'
         return row
@@ -129,27 +186,92 @@ def describe(entity_id, rule, ha, now):
     return row
 
 
+def describe(entity_id, rule, ha, now):
+    try:
+        raw = ha.state(entity_id)
+    except Exception:
+        row = row_from(entity_id, rule, {}, now)
+        row.update(state=None, collection_error='home_assistant_unreachable')
+        return row
+    return row_from(entity_id, rule, raw, now)
+
+
+def content(entity_id, rule, ha, now):
+    """Upcoming calendar events or open todo items of a policy-allowed list."""
+    kind = rule.get('content')
+    if not kind:
+        return None
+    try:
+        if kind == 'calendar_events':
+            start = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+            raw = ha.calendar_events(entity_id, start.isoformat(), (start + datetime.timedelta(days=CALENDAR_DAYS)).isoformat())
+            events = raw if type(raw) is list else []
+            return {'kind': kind, 'days': CALENDAR_DAYS, 'truncated': len(events) > MAX_EVENTS,
+                    'events': [{'summary': text(e.get('summary')), 'start': when(e.get('start')), 'end': when(e.get('end'))}
+                               for e in events[:MAX_EVENTS] if type(e) is dict]}
+        raw = ha.todo_items(entity_id)
+        body = (raw or {}).get('service_response', raw) if type(raw) is dict else {}
+        items = ((body or {}).get(entity_id) or {}).get('items') if type(body) is dict else None
+        items = items if type(items) is list else []
+        return {'kind': kind, 'truncated': len(items) > MAX_ITEMS,
+                'items': [{'summary': text(i.get('summary')), 'status': scalar(i.get('status')), 'due': when(i.get('due'))}
+                          for i in items[:MAX_ITEMS] if type(i) is dict]}
+    except Exception:
+        return {'kind': kind, 'collection_error': 'content_unavailable'}
+
+
+def matches(entity_id, rule, domain, search):
+    if domain and entity_id.split('.')[0] != domain:
+        return False
+    if not search:
+        return True
+    haystack = (entity_id + ' ' + rule['label']).casefold()
+    return all(word in haystack for word in search.split())
+
+
 def handle(request, policy, ha, clock=time.time):
     now = clock()
     base = {'source': 'fixed_home_assistant_state_broker', 'observed_at': now, 'automatic_retry': False,
-            'coverage': ['live_home_assistant_rest_state', 'registered_entities_only', 'read_only_no_service_calls',
+            'coverage': ['live_home_assistant_rest_state', 'registered_entities_only', 'read_only_no_actuation',
                          'not_device_functional_proof']}
     try:
         need(type(request) is dict and set(request) == {'name', 'arguments'}, 'request_refused')
         need(request['name'] == TOOL, 'parameters_refused')
         args = request['arguments']
-        need(type(args) is dict and args.get('host') == 'raspberry' and set(args) <= {'host', 'entity_id'},
+        need(type(args) is dict and args.get('host') == 'raspberry' and set(args) <= {'host', 'entity_id', 'domain', 'search'},
              'parameters_refused')
         need(args.get('entity_id') is None or args['entity_id'] in policy['entities'], 'entity_not_registered')
+        need(args.get('domain') is None or args['domain'] in READ_DOMAINS, 'parameters_refused')
+        need(args.get('search') is None or (type(args['search']) is str and SEARCH.fullmatch(args['search'])),
+             'parameters_refused')
         need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
     except Refused as error:
         return dict(base, state='refused', reason=str(error), collection_error=None)
-    keys = [args['entity_id']] if args.get('entity_id') else sorted(policy['entities'])
-    rows = [describe(key, policy['entities'][key], ha, now) for key in keys]
-    failed = sum(1 for r in rows if r['collection_error'])
-    return dict(base, state='observed' if failed < len(rows) else 'unknown', entities=rows,
-                collection_error=None if not failed else ('partial_observation' if failed < len(rows)
-                                                          else 'home_assistant_unreachable'))
+    entities = policy['entities']
+    if args.get('entity_id'):
+        entity_id = args['entity_id']
+        row = describe(entity_id, entities[entity_id], ha, now)
+        extra = content(entity_id, entities[entity_id], ha, now)
+        if extra is not None:
+            row['content'] = extra
+        failed = bool(row['collection_error'])
+        return dict(base, state='unknown' if failed else 'observed', entities=[row], total=1, truncated=False,
+                    collection_error=row['collection_error'])
+    search = (args.get('search') or '').casefold().strip()
+    keys = sorted(k for k, rule in entities.items() if matches(k, rule, args.get('domain'), search))
+    domains = {}
+    for key in entities:
+        domains[key.split('.')[0]] = domains.get(key.split('.')[0], 0) + 1
+    try:
+        listing = ha.states()
+        need(type(listing) is list, 'home_assistant_response_invalid')
+    except Exception:
+        return dict(base, state='unknown', entities=[], total=len(keys), truncated=False, domains=domains,
+                    collection_error='home_assistant_unreachable')
+    live = {s.get('entity_id'): s for s in listing if type(s) is dict}
+    rows = [row_from(key, entities[key], live.get(key), now) for key in keys[:MAX_ROWS]]
+    return dict(base, state='observed', entities=rows, total=len(keys), truncated=len(keys) > MAX_ROWS,
+                domains=domains, collection_error=None)
 
 
 def main():

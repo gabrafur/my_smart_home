@@ -8,6 +8,7 @@ codex_cli_update_script="${CODEX_CLI_UPDATE_SCRIPT:-$script_dir/update-codex-cli
 offsite_backup_script="${OFFSITE_BACKUP_SCRIPT:-$script_dir/offsite-backup.mjs}"
 sudo_bin="${DAILY_UPDATE_SUDO_BIN:-/usr/bin/sudo}"
 dietpi_helper="${DIETPI_UPDATE_HELPER:-/usr/local/sbin/smart-home-dietpi-daily-upgrade}"
+eva_exposure_helper="${EVA_EXPOSURE_HELPER:-/usr/local/sbin/smart-home-eva-exposure-reconcile}"
 dietpi_status_file="${DIETPI_UPDATE_STATUS_FILE:-/run/smart-home-dietpi-daily-upgrade.result}"
 detail_file="${DAILY_UPDATE_DETAIL_FILE:-}"
 docker_bin="${DAILY_UPDATE_DOCKER_BIN:-/usr/bin/docker}"
@@ -20,12 +21,12 @@ stage="all"
 for argument in "$@"; do
   case "$argument" in
     --dry-run) dry_run=true ;;
-    offsite-backup|dietpi|home-assistant-core|containers|codex-cli)
+    offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure)
       [ "$stage" = "all" ] || { echo "Only one update stage may be selected" >&2; exit 64; }
       stage=$argument
       ;;
     all) ;;
-    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|all] [--dry-run]" >&2; exit 64 ;;
+    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|all] [--dry-run]" >&2; exit 64 ;;
   esac
 done
 
@@ -204,6 +205,27 @@ if [ "$stage" = "codex-cli" ]; then
   codex_cli_detail=$(printf '%s\n' "$codex_cli_detail" | sed -n '1p' | tr -cd 'A-Za-z0-9_.:=@ -')
   write_detail "stage=codex-cli stage_exit=$codex_cli_status $codex_cli_detail mode=production"
   exit "$codex_cli_status"
+fi
+
+# Nightly Eva exposure (docs/EXPOSICAO_ENTIDADES_EVA.md): the Root helper rereads every Home
+# Assistant entity, applies the versioned rules and rewrites the ha_states_read policy only when
+# it changed. The detail carries counts and static reason codes, never entity ids.
+if [ "$stage" = "eva-exposure" ]; then
+  mode=production
+  set -- -n "$eva_exposure_helper"
+  if [ "$dry_run" = true ]; then
+    mode=dry-run
+    set -- -n "$eva_exposure_helper" --dry-run
+  fi
+  echo "daily-host-update stage=eva-exposure started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  set +e
+  exposure_detail=$("$sudo_bin" "$@" 2>/dev/null)
+  exposure_status=$?
+  set -e
+  exposure_detail=$(printf '%s\n' "$exposure_detail" | sed -n '1p' | tr -cd 'a-z0-9_=:, -')
+  case "$exposure_detail" in exposed=*) ;; *) exposure_detail="exposed=unknown changed=false reason=helper_unavailable" ;; esac
+  write_detail "stage=eva-exposure stage_exit=$exposure_status $exposure_detail mode=$mode"
+  exit "$exposure_status"
 fi
 
 # Compatibility entrypoint for operators and rollback: preserve the former

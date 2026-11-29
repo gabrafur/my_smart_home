@@ -60,10 +60,16 @@ def write(path, body, mode):
     os.chown(tmp, 0, 0); os.chmod(tmp, mode); os.replace(tmp, path)
 
 
+# Applied on the host before the nightly Eva exposure (eva-exposure/install.py) replaced the
+# state route and policy with v2; their v1 bytes no longer live in this repository.
+SUPERSEDED = {'states-route.mjs', 'policy.json'}
+
+
 def selftest():
     for name in FILES:
-        source(name)
-    return {'state': 'sources_match', 'files': sorted(FILES)}
+        if name not in SUPERSEDED:
+            source(name)
+    return {'state': 'sources_match', 'files': sorted(set(FILES) - SUPERSEDED), 'superseded': sorted(SUPERSEDED)}
 
 
 def prepare():

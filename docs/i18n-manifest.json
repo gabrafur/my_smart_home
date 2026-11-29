@@ -81,6 +81,7 @@
     { "id": "root-readme", "area": "overview", "strategy": "full pair", "pt": "README.pt-BR.md", "en": "README.md" },
     { "id": "changelog", "area": "overview", "strategy": "full pair", "format": "bilingual-single-file", "path": "docs/CHANGELOG.md", "languages": ["pt-BR", "en"] },
     { "id": "alarm-house", "area": "features", "strategy": "full pair", "pt": "docs/ALARME_CASA_NODERED.md", "en": "docs/ALARME_CASA_NODERED.en.md" },
+    { "id": "eva-entity-exposure", "area": "features", "strategy": "full pair", "pt": "docs/EXPOSICAO_ENTIDADES_EVA.md", "en": "docs/EXPOSICAO_ENTIDADES_EVA.en.md" },
     { "id": "garage-gate-pulse", "area": "features", "strategy": "full pair", "pt": "docs/PORTAO_GARAGEM_BOTAO_PULSO.md", "en": "docs/PORTAO_GARAGEM_BOTAO_PULSO.en.md" },
     { "id": "global-failure-observer", "area": "operations", "strategy": "full pair", "pt": "docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md", "en": "docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md" },
     { "id": "mcp-household-tools", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/household-lights.md", "en": "docs/raspberry-mcp/reference/household-lights.en.md" },

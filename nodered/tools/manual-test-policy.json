@@ -117,14 +117,19 @@
         "daily_update_coordinator_test_no_window",
         "daily_update_coordinator_test_busy",
         "daily_update_coordinator_test_failure",
-        "daily_update_coordinator_test_reset"
+        "daily_update_coordinator_test_reset",
+        "daily_update_eva_exposure_tests_group",
+        "daily_update_eva_exposure_test_request",
+        "daily_update_eva_exposure_test_success",
+        "daily_update_eva_exposure_test_failure",
+        "daily_update_eva_exposure_test_reset"
       ],
       "automated_test": "test-daily-host-update-flow.mjs",
       "dry_run_terminal_ids": [
         "daily_update_dry_run_terminal",
         "global_observer_dry_run_terminal"
       ],
-      "reason": "DietPi, Core, containers, Codex CLI e dependências do repositório percorrem pontes serializadas próprias; os inventários sintéticos cobrem Bluelink, Alexa Media auditada, demais HACS, firmware, Core, classes desconhecidas, override elegível e dependência transitiva bloqueada. Todos os caminhos TESTE chegam ao gate dry-run; sudo, apt, Docker, npm install, restart, Codex, commit, push, update.install e reboot permanecem bloqueados."
+      "reason": "DietPi, Core, containers, Codex CLI e dependências do repositório percorrem pontes serializadas próprias; os inventários sintéticos cobrem Bluelink, Alexa Media auditada, demais HACS, firmware, Core, classes desconhecidas, override elegível e dependência transitiva bloqueada. A revisão noturna da exposição para a Eva tem pedido, sucesso e falha sintéticos (test-eva-exposure-flow.mjs). Todos os caminhos TESTE chegam ao gate dry-run; sudo, apt, Docker, npm install, restart, Codex, commit, push, update.install e reboot permanecem bloqueados."
     },
     "weekly_docs_review_tab": {
       "strategy": "manual_full_dry_run",

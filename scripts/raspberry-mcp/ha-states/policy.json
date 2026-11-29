@@ -107,7 +107,7 @@
    ]
   },
   "update.slzb_mrw10u_zigbee_firmware": {
-   "label": "Firmware do coordenador Zigbee",
+   "label": "Firmware do rádio Z-Wave do SLZB (sem uso)",
    "attributes": [
     "installed_version",
     "latest_version"
@@ -124,6 +124,53 @@
   "sensor.lds_robot_battery": {
    "label": "Bateria do aspirador",
    "attributes": []
+  },
+  "update.slzb_mrw10u_zigbee_firmware_2": {
+   "label": "Firmware do coordenador Zigbee",
+   "attributes": [
+    "installed_version",
+    "latest_version"
+   ]
+  },
+  "update.slzb_mrw10u_core_firmware": {
+   "label": "Firmware do núcleo do SLZB",
+   "attributes": [
+    "installed_version",
+    "latest_version"
+   ]
+  },
+  "sensor.slzb_mrw10u_firmware_channel": {
+   "label": "Canal de firmware do SLZB",
+   "attributes": []
+  },
+  "sensor.slzb_mrw10u_core_chip_temp": {
+   "label": "Temperatura do núcleo do SLZB",
+   "attributes": []
+  },
+  "sensor.slzb_mrw10u_zigbee_chip_temp_2": {
+   "label": "Temperatura do rádio Zigbee do SLZB",
+   "attributes": []
+  },
+  "binary_sensor.slzb_mrw10u_ethernet": {
+   "label": "SLZB ligado por cabo de rede",
+   "attributes": []
+  },
+  "binary_sensor.zigbee2mqtt_bridge_connection_state": {
+   "label": "Zigbee2MQTT conectado ao MQTT",
+   "attributes": []
+  },
+  "sensor.zigbee2mqtt_bridge_version": {
+   "label": "Versão do Zigbee2MQTT",
+   "attributes": []
+  },
+  "sensor.zigbee_coverage": {
+   "label": "Cobertura Zigbee: pior LQI da rede",
+   "attributes": [
+    "weakest_device",
+    "devices_with_link",
+    "devices_without_link",
+    "scanned_at"
+   ]
   }
  }
 }

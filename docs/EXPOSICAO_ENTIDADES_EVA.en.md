@@ -1,0 +1,122 @@
+# Entity exposure for Eva
+
+[Português (principal)](EXPOSICAO_ENTIDADES_EVA.md) · [English](EXPOSICAO_ENTIDADES_EVA.en.md)
+
+Eva (the owner's AI assistant) reads the house through the MCP tool `ha_states_read` and
+controls devices through `ha_entities_read`/`ha_service_call`
+([household lights and actions](raspberry-mcp/reference/household-lights.en.md)). This guide
+defines **what she can read** and how that list keeps itself current.
+
+## Default rule: expose
+
+Every entity of a readable domain is exposed **unless** a rule keeps it out. A new Home
+Assistant entity (device, integration or sensor) joins Eva's list at the next nightly review,
+with no repository change.
+
+The executable rules live in
+[`scripts/raspberry-mcp/eva-exposure/rules.json`](../scripts/raspberry-mcp/eva-exposure/rules.json).
+That file is the part of this document the nightly review executes. A test
+(`test_reconcile.py`) fails when a reason, domain or allowed list exists in one and is missing
+from this guide or the Portuguese one.
+
+### Readable domains
+
+`sensor`, `binary_sensor`, `input_boolean`, `update`, `weather`, `sun`, `input_number`,
+`input_select`, `input_datetime`, `calendar`, `todo` and `event`.
+
+Actuating domains (light, switch, air conditioner, TV, cover, vacuum, lock, alarm...) already
+show their state in `ha_entities_read`, so the read review marks them
+`controlled_by_ha_entities_read`.
+
+### Text content
+
+Calendars and lists carry free text. Only two are exposed, and the review never adds others:
+
+- `calendar.casa`: with `entity_id`, Eva gets the next 14 days of events with title, start and
+  end only. Location and description never leave.
+- `todo.shopping_list`: with `entity_id`, Eva gets the open items (title, status and due date).
+
+### What stays out and why
+
+| Reason | What it covers |
+| --- | --- |
+| `presence` | `person`, `device_tracker`, `zone`; phone, watch and earbud sensors (`iphone`, `ipad`, `airpods`, `apple_watch`, `watch_`, `_phone`, `pixel`, `galaxy`, `mobile_app`); location, distance and heading (`_location`, `_geocoded`, `_distance`, `_latitude`, `_longitude`, `_direction_of_travel`, `_zone`); any sensor of the same device as a `device_tracker`, except the vehicle (`vehicle_primary`) |
+| `personal_content` | Calendars and lists other than the two above |
+| `trip_content` | Car trip summaries (`_trip_info`), which may name places |
+| `physical_identifier` | VIN, serial number and MAC (`vehicle_identification_number`, `_serial_number`, `_mac_address`) |
+| `network_identifier` | IP address (`_ip_address`) |
+| `raw_internal` | Raw metrics and learned IR codes (`_metrics_raw`, `_raw`, `_ir_code`) |
+| `telemetry_noise` | Internal Codex and RTX telemetry (`codex_`, `rtx_`); the Codex account has its own tool |
+| `duplicate_alias` | Entity under the car's old name when the same one exists with the `vehicle_primary` role |
+| `stale_unavailable` | Unavailable for more than 7 days (dead integration) |
+| `controlled_by_ha_entities_read` | Actuating domains, read through the control tool |
+| `administration` | Automations (`automation`) |
+| `side_effect` | `notify` and `tts`: calling them is acting |
+| `assistant_internal` | `conversation`, `ai_task`, `stt`, `wake_word` |
+| `free_text` | `text` and `input_text` |
+| `raw_device_protocol` | `infrared` |
+| `image_privacy` | `camera` and `image` |
+| `domain_not_readable` | Any other domain, until it gets a rule |
+| `invalid_entity_id` | Id outside the pattern the broker accepts |
+
+Beyond the rules, the broker has a floor in code: only the readable domains above pass. A
+policy naming a person, tracker, lock or alarm is refused as a whole.
+
+### Curated seed
+
+[`scripts/raspberry-mcp/ha-states/policy.json`](../scripts/raspberry-mcp/ha-states/policy.json)
+remains the seed: its entities keep their curated label and attributes (backup results, Zigbee
+network and coverage, firmware versions...). The others use `friendly_name` as the label and
+the attributes allowed for their domain (for example weather temperature and humidity, update
+versions).
+
+## Nightly review
+
+```
+atualizacoes_diarias (Node-RED, 06:50)
+  -> /opt/request-host-update-stage.sh eva-exposure
+  -> host cron: process-update-stage-request.sh eva-exposure (maintenance lock)
+  -> run-daily-host-update.sh eva-exposure
+  -> sudo -n /usr/local/sbin/smart-home-eva-exposure-reconcile   (no arguments)
+  -> /usr/local/lib/raspberry-eva-exposure/reconcile.py + rules.json + pinned.json
+  -> /usr/local/lib/raspberry-ha-states/policy.json   (only when changed)
+```
+
+- Reads every Home Assistant state once, applies the rules and validates the generated policy
+  with the broker itself before writing.
+- **Fails closed**: Home Assistant down, fewer than 100 states, an invalid policy or a mass
+  removal (more than 40 entities and more than 30% of the list) keep the previous policy and
+  the stage fails with a static reason.
+- Node-RED receives one line of counts and reasons
+  (`exposed=… added=… removed=… excluded=… changed=… excluded_by_reason=…`). Added and
+  removed ids stay in `/var/lib/raspberry-eva-exposure/last-run.json` (root, 0600), with the
+  previous policy in `previous-policy.json`.
+- A failure raises the tab alert (global observer). A success only updates the node status.
+- The broker rereads the policy on every request and the MCP route has no fixed list, so
+  nothing is restarted.
+
+### Test and operate
+
+- **TESTE E1/E2/E3** (the subflow's test group): request, a result with 3 newly exposed
+  entities and Home Assistant down all reach the shared dry-run without calling the host.
+- **Revisar exposição agora**: runs the real stage outside the schedule.
+- On the host, writing nothing: `sudo -n /usr/local/sbin/smart-home-eva-exposure-reconcile --dry-run`.
+- Regressions: `scripts/raspberry-mcp/eva-exposure/test_reconcile.py`,
+  `scripts/raspberry-mcp/ha-states/test_broker.py`, `states-route.test.mjs`,
+  `scripts/daily-update-request.test.mjs` and `nodered/tools/test-eva-exposure-flow.mjs`.
+
+### Change a rule
+
+Edit `rules.json` and this guide (both languages) and run the tests. Then reinstall through
+the root operator `scripts/raspberry-mcp/eva-exposure/install.py`: the installed rules are
+root copies, and the nightly review never reads the repository. To withdraw reading urgently,
+the policy accepts `enabled: false`; the next review keeps that value.
+
+### Install and roll back
+
+Root operator `scripts/raspberry-mcp/eva-exposure/install.py` (`selftest`, `prepare`,
+`apply`, `verify`, `rollback`), one invocation per verb, with pinned hashes and
+compare-and-swap on the v1 broker and route bytes. `rollback` restores the v1 broker, route
+and policy and removes the helper, sudo rule and new files. The cron bridge is reinstalled
+with `scripts/install-daily-update-nodered-bridge.sh`. New tools and parameters only show up
+in ChatGPT after refreshing the connector's tools.

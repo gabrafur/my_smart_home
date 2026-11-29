@@ -43,10 +43,11 @@ serviços, com confirmação no conector, limites por domínio e sem reenvio
 automático. Scripts que desligam ou reiniciam o Raspberry, administração do
 Home Assistant e o relé bruto do portão são negados no código.
 
-O [estado do Home Assistant](reference/home-assistant-states.md) de um conjunto fixo de
-entidades de status (saúde do Raspberry, rede, Zigbee, cópias, atualizações, baterias) é
-lido ao vivo por `ha_states_read`, somente leitura, com valor, horário da medição, idade e
-disponibilidade; alarme, fechaduras, portão e localização ficam fora.
+O [estado do Home Assistant](reference/home-assistant-states.md) de toda entidade exposta
+à Eva é lido ao vivo por `ha_states_read`, somente leitura, com valor, horário da medição,
+idade e disponibilidade. A lista é revista toda noite com padrão expor
+([exposição de entidades para a Eva](../EXPOSICAO_ENTIDADES_EVA.md)); presença, conteúdo
+pessoal, identificadores, alarme, fechaduras e portão ficam fora.
 
 A [proposta de administração geral do Node-RED](reference/nodered-administration.md)
 separa o grafo, a revisão de efeitos e a admissão de deploy. O código candidato

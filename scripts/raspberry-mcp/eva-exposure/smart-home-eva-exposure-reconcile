@@ -1,0 +1,9 @@
+#!/bin/sh
+# Root-owned entry for the nightly Eva exposure stage (sudo, no other arguments).
+# Installed at /usr/local/sbin; see docs/EXPOSICAO_ENTIDADES_EVA.md.
+set -eu
+case "${1:-}" in
+  '') exec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-eva-exposure/reconcile.py ;;
+  --dry-run) exec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-eva-exposure/reconcile.py --dry-run ;;
+  *) echo "exposed=unknown changed=false reason=usage" ; exit 64 ;;
+esac
