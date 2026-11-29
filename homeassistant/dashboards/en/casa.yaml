@@ -116,8 +116,19 @@ views:
                   - dry
                   - fan_only
               - type: target-temperature
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Fan
+            icon: mdi:fan
+            state_content: fan_mode
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
               - type: climate-fan-modes
-                style: icons
+                style: dropdown
                 fan_modes:
                   - auto
                   - low
@@ -125,8 +136,19 @@ views:
                   - medium
                   - mid_high
                   - high
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Swing
+            icon: mdi:arrow-oscillating
+            state_content: swing_mode
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
               - type: climate-swing-modes
-                style: icons
+                style: dropdown
                 swing_modes:
                   - "on"
                   - "off"
@@ -136,11 +158,14 @@ views:
             icon: mdi:led-on
             tap_action:
               action: toggle
+            features_position: bottom
+            features:
+              - type: toggle
           - type: tile
             entity: number.ar_condicionado_escritorio_sleep_timer
             name: Sleep timer
             icon: mdi:timer-outline
-            features_position: inline
+            features_position: bottom
             features:
               - type: numeric-input
                 style: buttons
@@ -357,8 +382,19 @@ views:
                   - dry
                   - fan_only
               - type: target-temperature
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Fan
+            icon: mdi:fan
+            state_content: fan_mode
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
               - type: climate-fan-modes
-                style: icons
+                style: dropdown
                 fan_modes:
                   - auto
                   - low
@@ -366,8 +402,19 @@ views:
                   - medium
                   - mid_high
                   - high
+          - type: tile
+            entity: climate.ar_condicionado_escritorio
+            name: Swing
+            icon: mdi:arrow-oscillating
+            state_content: swing_mode
+            tap_action:
+              action: none
+            hold_action:
+              action: more-info
+            features_position: bottom
+            features:
               - type: climate-swing-modes
-                style: icons
+                style: dropdown
                 swing_modes:
                   - "on"
                   - "off"
@@ -377,11 +424,14 @@ views:
             icon: mdi:led-on
             tap_action:
               action: toggle
+            features_position: bottom
+            features:
+              - type: toggle
           - type: tile
             entity: number.ar_condicionado_escritorio_sleep_timer
             name: Sleep timer
             icon: mdi:timer-outline
-            features_position: inline
+            features_position: bottom
             features:
               - type: numeric-input
                 style: buttons

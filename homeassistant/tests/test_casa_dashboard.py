@@ -92,22 +92,32 @@ class CasaDashboardTest(unittest.TestCase):
             self.assertIn("navigation_path: /creta-viagens", block)
 
     def test_office_ac_is_fully_controlled_without_the_default_dialog(self) -> None:
-        # Owner asked (28/11/2026) for mode, power, target, fan and swing on the card itself,
-        # on Início and in the room, with the measured temperature always visible.
+        # Owner asked (28-29/11/2026) for power, mode, target, fan and swing on the dashboard itself,
+        # on Início and in the room: one main card plus a 2x2 grid of half-width cards.
         casa = CASA.read_text(encoding="utf-8")
         # Whole cards: split only at card-level items (10 spaces), keeping their features.
         cards = re.split(r"(?m)^(?=          - type: )", casa)
-        tiles = [b for b in cards if b.startswith("          - type: tile\n")
-                 and "entity: climate.ar_condicionado_escritorio\n" in b]
-        self.assertEqual(len(tiles), 2)
-        for block in tiles:
-            with self.subTest(block=block[:80]):
+        climate = [b for b in cards if b.startswith("          - type: tile\n")
+                   and "entity: climate.ar_condicionado_escritorio\n" in b]
+        main = [b for b in climate if "name: Ar-condicionado\n" in b]
+        self.assertEqual(len(main), 2)
+        for block in main:
+            with self.subTest(card="main"):
                 self.assertIn("action: toggle", block)
                 self.assertIn("- current_temperature", block)
-                for feature in ("climate-hvac-modes", "target-temperature", "climate-fan-modes", "climate-swing-modes"):
-                    self.assertIn(f"- type: {feature}\n", block)
+                self.assertIn("columns: 12", block)
                 self.assertIn('- "off"', block)
-                self.assertNotIn("features_position: inline", block)
+                for feature in ("climate-hvac-modes", "target-temperature"):
+                    self.assertIn(f"- type: {feature}\n", block)
+        for name, feature in (("Ventilador", "climate-fan-modes"), ("Swing", "climate-swing-modes")):
+            blocks = [b for b in climate if f"name: {name}\n" in b]
+            with self.subTest(card=name):
+                self.assertEqual(len(blocks), 2)
+                for block in blocks:
+                    self.assertIn(f"- type: {feature}\n", block)
+                    self.assertIn("style: dropdown", block)
+                    self.assertNotIn("action: toggle", block)
+                    self.assertNotIn("columns: 12", block)
         self.assertEqual(casa.count("state_content: current_temperature"), 2)
 
     def test_gate_relay_is_never_shown_on_a_dashboard(self) -> None:

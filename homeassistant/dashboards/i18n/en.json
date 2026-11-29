@@ -315,7 +315,8 @@
     "Último resultado": "Last result",
     "Últimos 7 dias": "Last 7 days",
     "Luz do visor": "Display light",
-    "Timer para desligar": "Sleep timer"
+    "Ventilador": "Fan",
+    "Timer": "Sleep timer"
   },
   "keep": [
     "Alexa Media",
@@ -346,7 +347,8 @@
     "VRAM",
     "VS Code Server",
     "Zigbee",
-    "vcgencmd get_throttled"
+    "vcgencmd get_throttled",
+    "Swing"
   ],
   "phrases": [
     [
