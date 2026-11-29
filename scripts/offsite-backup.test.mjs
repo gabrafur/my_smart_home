@@ -18,6 +18,7 @@ import {
   defaultPolicyFile,
   planComposeRetention,
   requestBackupGenerationWhenIdle,
+  waitForProtectedBackup,
   restoreOffsiteBundle,
   verifyOffsiteBundle,
   validateOffsitePolicy,
@@ -83,6 +84,62 @@ function syntheticClock() {
     wait: async (milliseconds) => { now += milliseconds; },
   };
 }
+
+const failedBackupManagerInfo = {
+  ...backupManagerInfo("idle"),
+  last_action_event: { manager_state: "create_backup", state: "failed", reason: "upload_failed" },
+};
+
+const protectedBackupReceipt = {
+  backup_id: "synthetic-job",
+  homeassistant_included: true,
+  database_included: false,
+  agents: { "onedrive.synthetic": { protected: true, size: 1024 } },
+};
+
+test("backup receipt polling stops after two clean idle inventories following a failure signal", async () => {
+  const time = syntheticClock();
+  const calls = [];
+  const request = async (_token, message) => {
+    calls.push(message.type);
+    return { ...failedBackupManagerInfo, backups: [{ ...protectedBackupReceipt, backup_id: "older-job" }] };
+  };
+  await assert.rejects(() => waitForProtectedBackup({ backupId: "synthetic-job",
+    agentId: "onedrive.synthetic", request, ...time }), { code: "OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE" });
+  assert.deepEqual(calls, ["backup/info", "backup/info"]);
+  assert.equal(time.clock(), 5000);
+});
+
+test("backup receipt polling accepts the exact protected job despite a manager-wide failure signal", async () => {
+  const infoWithReceipt = { ...failedBackupManagerInfo, backups: [protectedBackupReceipt] };
+  const observations = [failedBackupManagerInfo, infoWithReceipt];
+  const result = await waitForProtectedBackup({ backupId: "synthetic-job", agentId: "onedrive.synthetic",
+    request: async () => observations.shift(), ...syntheticClock() });
+  assert.deepEqual(result, { backup: protectedBackupReceipt, inventory: infoWithReceipt.backups });
+  assert.equal(observations.length, 0);
+});
+
+test("backup receipt polling keeps waiting through activity and uses a bounded timeout without failure evidence", async () => {
+  const time = syntheticClock();
+  const budgets = [];
+  const observations = [failedBackupManagerInfo, backupManagerInfo("create_backup"), failedBackupManagerInfo, backupManagerInfo("idle")];
+  await assert.rejects(() => waitForProtectedBackup({ backupId: "synthetic-job", agentId: "onedrive.synthetic",
+    timeoutMs: 16_000, request: async (_token, _message, budget) => {
+      budgets.push(budget);
+      return observations.shift();
+    }, ...time }), /upload verification timed out/);
+  assert.deepEqual(budgets, [16_000, 11_000, 6_000, 1000]);
+  assert.equal(time.clock(), 16_000);
+});
+
+test("backup receipt polling refuses inventory errors and unprotected exact receipts", async () => {
+  const requestReceipt = async (info) => waitForProtectedBackup({ backupId: "synthetic-job",
+    agentId: "onedrive.synthetic", request: async () => info, ...syntheticClock() });
+  await assert.rejects(() => requestReceipt({ ...failedBackupManagerInfo,
+    agent_errors: { "onedrive.synthetic": "temporary failure" } }), /inventory is incomplete/);
+  await assert.rejects(() => requestReceipt({ ...failedBackupManagerInfo, backups: [{ ...protectedBackupReceipt,
+    agents: { "onedrive.synthetic": { protected: false, size: 1024 } } }] }), /receipt is invalid/);
+});
 
 test("backup generation waits for blocked startup and sends exactly one generate request", async () => {
   const calls = [];
