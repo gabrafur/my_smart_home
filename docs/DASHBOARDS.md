@@ -85,7 +85,13 @@ depender do diálogo padrão do Home Assistant (pedidos do proprietário em 28 e
   alvo com − e +;
 - **grade 2×2 de meia largura** logo abaixo: ventilador e swing como listas que
   mostram o valor atual, luz do visor com interruptor e timer para desligar com
-  − e +. Todos têm um controle embaixo, então as linhas ficam da mesma altura.
+  − e +. Todos têm um controle embaixo, então as linhas ficam da mesma altura, e
+  nenhum repete o valor numa linha de estado (`hide_state`), porque o próprio
+  controle já o mostra (o timer sem programação apareceria como "Unknown").
+- no **Início**, a seção ocupa duas colunas no computador (`column_span: 2`): o
+  cartão principal fica à esquerda e a grade 2×2 à direita, então a seção fica com
+  quase metade da altura e não abre vãos ao lado de "Acesso rápido" e "Luzes". No
+  celular o Home Assistant reduz a seção para uma coluna e a ordem não muda.
 
 O teste `test_office_ac_is_fully_controlled_without_the_default_dialog` impede que
 algum desses controles suma ou volte a ocupar a largura toda.

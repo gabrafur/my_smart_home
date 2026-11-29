@@ -91,7 +91,10 @@ views:
                   - start_pause
                   - return_home
 
+      # Duas colunas no computador: cartão principal à esquerda e grade 2x2 à direita, para a seção
+      # não ficar muito mais alta que as vizinhas. No celular o HA reduz para uma coluna.
       - type: grid
+        column_span: 2
         cards:
           - type: heading
             heading: Ar do escritório
@@ -133,7 +136,8 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Ventilador
             icon: mdi:fan
-            state_content: fan_mode
+            # A lista já mostra o valor atual; sem linha de estado repetida.
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -153,7 +157,7 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Swing
             icon: mdi:arrow-oscillating
-            state_content: swing_mode
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -169,6 +173,7 @@ views:
             entity: switch.ar_condicionado_escritorio_lighting
             name: Luz do visor
             icon: mdi:led-on
+            hide_state: true
             tap_action:
               action: toggle
             features_position: bottom
@@ -178,6 +183,8 @@ views:
             entity: number.ar_condicionado_escritorio_sleep_timer
             name: Timer
             icon: mdi:timer-outline
+            # Sem timer programado o aparelho informa "unknown"; o campo abaixo basta.
+            hide_state: true
             features_position: bottom
             features:
               - type: numeric-input
@@ -409,7 +416,8 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Ventilador
             icon: mdi:fan
-            state_content: fan_mode
+            # A lista já mostra o valor atual; sem linha de estado repetida.
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -429,7 +437,7 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Swing
             icon: mdi:arrow-oscillating
-            state_content: swing_mode
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -445,6 +453,7 @@ views:
             entity: switch.ar_condicionado_escritorio_lighting
             name: Luz do visor
             icon: mdi:led-on
+            hide_state: true
             tap_action:
               action: toggle
             features_position: bottom
@@ -454,6 +463,8 @@ views:
             entity: number.ar_condicionado_escritorio_sleep_timer
             name: Timer
             icon: mdi:timer-outline
+            # Sem timer programado o aparelho informa "unknown"; o campo abaixo basta.
+            hide_state: true
             features_position: bottom
             features:
               - type: numeric-input

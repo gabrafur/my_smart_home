@@ -116,9 +116,14 @@ class CasaDashboardTest(unittest.TestCase):
                 for block in blocks:
                     self.assertIn(f"- type: {feature}\n", block)
                     self.assertIn("style: dropdown", block)
+                    self.assertIn("hide_state: true", block)  # the dropdown already shows the value
                     self.assertNotIn("action: toggle", block)
                     self.assertNotIn("columns: 12", block)
         self.assertEqual(casa.count("state_content: current_temperature"), 2)
+        # On a computer the Início section spans two columns so it is not much taller than its
+        # neighbours (owner, 29/11/2026); phones collapse it to one column.
+        inicio = casa.split("  - title: Ambientes", 1)[0]
+        self.assertIn("        column_span: 2\n        cards:\n          - type: heading\n            heading: Ar do escritório", inicio)
 
     def test_gate_relay_is_never_shown_on_a_dashboard(self) -> None:
         # Only the Node-RED gate flow pulses the relay; no user may toggle it.

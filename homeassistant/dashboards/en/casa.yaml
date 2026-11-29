@@ -82,6 +82,7 @@ views:
                   - start_pause
                   - return_home
       - type: grid
+        column_span: 2
         cards:
           - type: heading
             heading: Office AC
@@ -120,7 +121,7 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Fan
             icon: mdi:fan
-            state_content: fan_mode
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -140,7 +141,7 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Swing
             icon: mdi:arrow-oscillating
-            state_content: swing_mode
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -156,6 +157,7 @@ views:
             entity: switch.ar_condicionado_escritorio_lighting
             name: Display light
             icon: mdi:led-on
+            hide_state: true
             tap_action:
               action: toggle
             features_position: bottom
@@ -165,6 +167,7 @@ views:
             entity: number.ar_condicionado_escritorio_sleep_timer
             name: Sleep timer
             icon: mdi:timer-outline
+            hide_state: true
             features_position: bottom
             features:
               - type: numeric-input
@@ -386,7 +389,7 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Fan
             icon: mdi:fan
-            state_content: fan_mode
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -406,7 +409,7 @@ views:
             entity: climate.ar_condicionado_escritorio
             name: Swing
             icon: mdi:arrow-oscillating
-            state_content: swing_mode
+            hide_state: true
             tap_action:
               action: none
             hold_action:
@@ -422,6 +425,7 @@ views:
             entity: switch.ar_condicionado_escritorio_lighting
             name: Display light
             icon: mdi:led-on
+            hide_state: true
             tap_action:
               action: toggle
             features_position: bottom
@@ -431,6 +435,7 @@ views:
             entity: number.ar_condicionado_escritorio_sleep_timer
             name: Sleep timer
             icon: mdi:timer-outline
+            hide_state: true
             features_position: bottom
             features:
               - type: numeric-input

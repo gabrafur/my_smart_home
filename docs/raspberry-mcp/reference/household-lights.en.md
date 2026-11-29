@@ -129,7 +129,8 @@ Two tools, on the same broker:
   Because several integrations clear `temperature` while the device is off, each row also
   carries `last_set_temperature` and `last_set_at` (always present, `null` when unknown): the
   last non-empty target kept by `sensor.termostatos_ultima_temperatura_ajustada` (package
-  `homeassistant/packages/termostatos.yaml`, evaluated every minute and restored after a
+  `homeassistant/packages/termostatos.yaml`, updated the moment a thermostat changes, even
+  when it is turned off right after an adjustment, and every minute; restored after a
   restart; 29/11/2026). Malformed helper entries are ignored.
 - `ha_service_call` (`destructiveHint: true`) calls a service on one entity:
   `domain`, `service`, `entity_id`, and optional `data`.
