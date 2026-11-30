@@ -119,8 +119,9 @@ export function makeStatesRoute(prior,invoke=invokeStates,audit=()=>{},invokeDia
     value=await invoke({name,arguments:args});
     if(!plain(value))throw Error();
    }catch{value={state:'unknown',source:'fixed_home_assistant_state_broker',collection_error:'states_route_unavailable',automatic_retry:false};}
-   const isError=['refused','unknown','unavailable'].includes(value.state);
-   try{audit({tool:name,id:q.id,success:!isError,state:typeof value.state==='string'?value.state.slice(0,32):'unknown'});}catch{}
+   const unavailable=['refused','unknown','unavailable'].includes(value.state);
+   const isError=!history&&unavailable;
+   try{audit({tool:name,id:q.id,success:!unavailable,state:typeof value.state==='string'?value.state.slice(0,32):'unknown'});}catch{}
    return{jsonrpc:'2.0',id:q.id,result:{content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value,isError}};
   }
   const response=await prior(q,...rest);

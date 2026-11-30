@@ -69,3 +69,11 @@ assert.equal((await diagnostic('zigbee_devices_read',{host:'raspberry',device:'s
  .result.structuredContent.received,'zigbee_devices_read');
 assert.equal((await diagnostic('zigbee_devices_read',{host:'raspberry',view:'logs'})).error.code,-32602);
 assert.equal((await diagnostic('nodered_flow_errors_read',{host:'raspberry',view:'logs'})).error.code,-32602);
+
+const historyUnavailable = makeStatesRoute(prior, async()=>({
+ state:'unavailable',collection_error:'recorder_unavailable',
+}));
+const unavailableResult = await historyUnavailable({jsonrpc:'2.0',id:11,method:'tools/call',
+ params:{name:'ha_history_read',arguments:history}});
+assert.equal(unavailableResult.result.isError,false);
+assert.equal(unavailableResult.result.structuredContent.collection_error,'recorder_unavailable');
