@@ -5,29 +5,30 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { runDailyCycleCommand } from "./offsite-backup.mjs";
+import { runDailyCycleCommand, runRestoreTestCommand, writeReceipt } from "./offsite-backup.mjs";
 
-for (const [code, reason] of [
-  ["EACCES", "authentication_or_access"],
-  ["EPERM", "authentication_or_access"],
-  ["OTHER", "unknown_failure"],
-  ["MQTT_METADATA_BACKUP_UNCONFIRMED", "metadata_coordination_unconfirmed"],
-  ["MQTT_METADATA_BACKUP_RESCUED", "house_restored_metadata_disabled"],
-  ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "backup_receipt_missing_after_failure"],
+for (const [code, reason, errorClass] of [
+  ["EACCES", "authentication_or_access", "eacces"],
+  ["EPERM", "authentication_or_access", "eperm"],
+  ["OTHER", "unknown_failure", "unclassified_error"],
+  ["MQTT_METADATA_BACKUP_UNCONFIRMED", "metadata_coordination_unconfirmed", "mqtt_metadata_backup_unconfirmed"],
+  ["MQTT_METADATA_BACKUP_RESCUED", "house_restored_metadata_disabled", "mqtt_metadata_backup_rescued"],
+  ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "backup_receipt_missing_after_failure", "offsite_backup_receipt_missing_after_failure"],
 ]) {
   test(`daily failure ${code} reports a safe reason without false verification claims`, async () => {
     let calls = 0;
     let output = "";
     const status = await runDailyCycleCommand({
-      cycle: async () => {
+      cycle: async ({ onStage }) => {
         calls++;
+        onStage("remote_verification");
         throw Object.assign(new Error("private fixture pathname must not leave error boundary"), { code });
       },
       write: text => { output += text; },
     });
     assert.equal(calls, 1);
     assert.equal(status, 1);
-    assert.equal(output, `reason=${reason}\n`);
+    assert.equal(output, `reason=${reason} failed_stage=remote_verification error_class=${errorClass}\n`);
     assert.doesNotMatch(output, /private|capture_verified|remote_verified|protected|components/);
   });
 }
@@ -89,10 +90,50 @@ process.exitCode = await runDailyCycleCommand({ cycle: async () => {
   assert.match(receipt, /status=failed /);
   assert.match(receipt, /exit_code=1 /);
   assert.ok(receipt.split(/\s+/).includes(`reason=${reason}`));
+  assert.match(receipt, /failed_stage=not_started error_class=[a-z_]+/);
   assert.doesNotMatch(receipt + result.stdout + result.stderr, /private fixture/);
   assert(!fs.existsSync(path.join(trigger, "offsite-backup-requested")));
   assert(!fs.existsSync(path.join(trigger, "offsite-backup-processing")));
   assert.equal(spawnSync("/bin/sh", [worker, "offsite-backup"], options).status, 0);
   assert.equal(fs.readFileSync(starts, "utf8"), "started\n");
   assert.equal(fs.readFileSync(receiptFile, "utf8"), receipt);
+});
+
+
+test("daily failure preserves the atomic receipt from the last verified copy", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "offsite-receipt-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "last-success");
+  const recordSuccess = fields => writeReceipt(file, fields);
+  const proof = {
+    finished_at: "2026-01-01T18:00:00Z", backup_timestamp: "2026-01-01T17:00:00Z",
+    status: "success", components: 13, protected: true, remote_verified: true, capture_verified: true,
+  };
+  const options = { write: () => {}, recordSuccess };
+  assert.equal(await runDailyCycleCommand({ ...options, cycle: async ({ onVerified }) => {
+    onVerified(proof);
+    throw new Error("retention requires a registered copy");
+  } }), 1);
+  const previous = fs.readFileSync(file, "utf8");
+  assert.match(previous, /capture_verified=true/);
+  assert.equal(await runDailyCycleCommand({ ...options, cycle: async () => {
+    throw Object.assign(new Error("private target"), { code: "PRIVATE_HOUSE_CODE" });
+  } }), 1);
+  assert.equal(fs.readFileSync(file, "utf8"), previous);
+  assert.deepEqual(fs.readdirSync(root), ["last-success"]);
+});
+
+test("restore command records an isolated pass and a later sanitized failure", () => {
+  let output = "";
+  const records = [];
+  const options = { write: text => { output += text; }, record: fields => records.push(fields) };
+  assert.equal(runRestoreTestCommand({ ...options, restore: () => ({ restored: true, components: 13 }) }), 0);
+  assert.equal(records[0].status, "success");
+  assert.equal(records[0].components, 13);
+  assert.equal(runRestoreTestCommand({ ...options, restore: () => {
+    throw Object.assign(new Error("private path"), { code: "EACCES" });
+  } }), 1);
+  assert.equal(records[1].status, "failed");
+  assert.equal(records[1].error_class, "eacces");
+  assert.doesNotMatch(output, /private/);
 });

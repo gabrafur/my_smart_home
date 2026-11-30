@@ -23,6 +23,10 @@ are welcome when they preserve that boundary.
   [Faça um fork para a sua casa](README.pt-BR.md#faça-um-fork-para-a-sua-casa).
   To adapt the project to your own home without contributing back, follow
   [Fork it for your home](README.md#fork-it-for-your-home).
+- Comece pela [discussão bilíngue de primeira contribuição](https://github.com/gabrafur/my_smart_home/discussions/22)
+  e pela [lista de tarefas para iniciantes](https://github.com/gabrafur/my_smart_home/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+  Start with the [bilingual first-contribution discussion](https://github.com/gabrafur/my_smart_home/discussions/22)
+  and the [good first issues](https://github.com/gabrafur/my_smart_home/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 - Nunca envie credenciais, IPs privados, coordenadas, MACs, nomes de moradores,
   identificadores físicos, logs ou estado real de dispositivos. / Never submit
   credentials, private addresses, coordinates, MACs, resident names, physical

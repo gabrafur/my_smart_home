@@ -141,6 +141,20 @@ function cycleHarness(options = {}) {
   return { run, events, retentionCalls: () => retentionCalls, time: () => tick };
 }
 
+test("cycle reports the current stage and confirms the copy before retention", async () => {
+  const h = cycleHarness({ applyRetention: async () => { throw new Error("synthetic retention fault"); } });
+  const stages = [];
+  const receipts = [];
+  await assert.rejects(h.run({
+    onStage: stage => stages.push(stage),
+    onVerified: receipt => receipts.push(receipt),
+  }), /synthetic retention fault/);
+  assert.equal(stages[0], "readiness");
+  assert.equal(stages.at(-1), "retention");
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].remote_verified, true);
+});
+
 test("cycle uses post-verification time for retention and preserves capture start time", async () => {
   const h = cycleHarness(); const result = await h.run();
   assert.equal(result.remote_verified, true); assert.equal(result.outage_seconds, 90);

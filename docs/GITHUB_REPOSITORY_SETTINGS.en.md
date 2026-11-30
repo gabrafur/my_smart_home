@@ -2,9 +2,8 @@
 
 [Português](GITHUB_REPOSITORY_SETTINGS.md) · [English](GITHUB_REPOSITORY_SETTINGS.en.md)
 
-This is an operational checklist, not settings as code. The current state was
-read through the GitHub API on 2026-08-24; no remote option was changed. Recheck
-it in the UI before applying recommendations.
+The table records the settings observed through the GitHub API on 2026-08-24.
+Recheck the current settings in GitHub before applying recommendations.
 
 ## Observed and recommended state
 
@@ -19,9 +18,9 @@ it in the UI before applying recommendations.
 | Merge strategies | merge commit, squash, and rebase on | keep **squash**; turn merge commits off; rebase optional | reduces combinations and keeps history focused |
 | Delete branch on merge | off | enable | removes merged contribution branches |
 | Private vulnerability reporting | enabled | keep | provides the private channel named by `SECURITY.md` |
-| Actions | on; all actions allowed; SHA pinning not required | allow GitHub/verified actions or a minimal allowlist; require SHA pinning if supported | reduces supply-chain exposure |
+| Actions | on; all actions allowed; SHA pinning was optional at the previous audit | pin workflows by full SHA and enforce it on GitHub | reduces supply-chain exposure |
 | Default workflow permission | read; workflows cannot approve PRs | keep | least privilege |
-| Dependabot alerts/security updates | enabled | keep; consider weekly version updates | finds vulnerabilities in lockfiles |
+| Dependabot alerts/security updates | enabled | keep and use the weekly CI dependency configuration below | finds vulnerabilities in lockfiles |
 | Secret scanning/push protection | both enabled | keep; consider non-provider patterns/validity checks if useful | complements local scanners |
 | Topics | 9 relevant topics | keep; consider `self-hosted`, `observability`, `disaster-recovery`, `mcp`, `home-automation` | improves discovery without fabricated claims |
 | Description | present and accurate | keep | accurately identifies the stack and event-driven design |
@@ -32,6 +31,19 @@ it in the UI before applying recommendations.
 | Projects | on | turn off while unused publicly | removes an empty surface |
 | Discussions | off | turn on with a Q&A category once the owner commits to answering fork questions; until then keep off | gives forks a place to ask without opening issues, but an unattended channel hurts more than it helps |
 | Issues | on | keep | sanitized forms guide reports |
+
+## CI dependency updates
+
+Workflows pin each external action to the full SHA of an upstream commit.
+The version comment on the same line lets Dependabot update the readable
+reference as well. Keep **Require actions to be pinned to a full-length
+commit SHA** enabled under Settings → Actions → General.
+
+[Dependabot](../.github/dependabot.yml) proposes weekly updates for actions
+and direct dependencies in `validation/` (minor and patch). Review the diff
+and the **Canonical public validation** check before accepting. Pay particular
+attention to release notes when an action changes major version. Node-RED
+continues to own runtime dependency updates through `atualizacoes_diarias`.
 
 ## Suggested `main` ruleset
 
@@ -79,8 +91,8 @@ templates only and cannot reproduce the original household.
 - [ ] Settings → General → adjust merge methods and automatic branch deletion.
 - [ ] Settings → Security → keep private vulnerability reporting, Dependabot
   alerts/security updates, secret scanning, and push protection enabled.
-- [ ] Settings → Actions → General → restrict actions and keep workflow default
-  permissions read-only.
+- [ ] Settings → Actions → General → verify the full-SHA requirement and
+  keep workflow permissions read-only.
 - [ ] About → upload the social preview; review topics, description, homepage.
 - [ ] Turn Wiki/Projects off if they remain unused; decide on Discussions (above).
 - [ ] To publish a version: on `main`, move the *Unreleased* entries of the
