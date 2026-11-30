@@ -7,12 +7,12 @@
         "type": "tab"
     },
     {
-        "disabled": false,
-        "env": [],
         "id": "weekly_docs_review_tab",
-        "info": "Node-RED é a fonte única do agendamento e do acionamento manual. O worker isolado conserva Git, Codex, validação e credenciais fora deste container.",
+        "type": "tab",
         "label": "revisao_documental_semanal",
-        "type": "tab"
+        "disabled": false,
+        "info": "Node-RED é a fonte única do agendamento e do acionamento manual. O worker isolado conserva Git, Codex, validação e credenciais fora deste container.",
+        "env": []
     },
     {
         "disabled": false,
@@ -284,9 +284,14 @@
         "z": "recorder_retention_tab"
     },
     {
-        "h": 412,
         "id": "weekly_docs_review_production_group",
+        "type": "group",
+        "z": "weekly_docs_review_tab",
         "name": "1. Agendamento, painel e ponte para o worker isolado",
+        "style": {
+            "label": true,
+            "color": "#4d9a6a"
+        },
         "nodes": [
             "weekly_docs_review_architecture",
             "weekly_docs_review_schedule",
@@ -318,26 +323,26 @@
             "weekly_docs_review_dry_run_out",
             "weekly_docs_review_error_dry_run_out",
             "weekly_docs_review_test_failure_in",
-            "startup_worker_return_in",
             "startup_worker_test_out",
+            "startup_worker_return_in",
             "notification_hub_wire_out_45608f6df4c2",
             "notification_hub_wire_out_708418f17a7d",
             "notification_hub_wire_in_a97d75a70b33"
         ],
-        "style": {
-            "color": "#4d9a6a",
-            "label": true
-        },
-        "type": "group",
-        "w": 2652,
         "x": 64,
         "y": 19,
-        "z": "weekly_docs_review_tab"
+        "w": 2652,
+        "h": 412
     },
     {
-        "h": 392,
         "id": "weekly_docs_review_test_group",
+        "type": "group",
+        "z": "weekly_docs_review_tab",
         "name": "2. Testes manuais completos sem Codex, Git ou push",
+        "style": {
+            "label": true,
+            "color": "#7d6ba8"
+        },
         "nodes": [
             "weekly_docs_review_test_instructions",
             "weekly_docs_review_test_reset",
@@ -349,23 +354,18 @@
             "weekly_docs_review_test_failure_out",
             "weekly_docs_review_test_worker_unavailable",
             "weekly_docs_review_test_worker_recovered",
-            "weekly_docs_review_test_worker_status_out",
-            "weekly_docs_review_dry_run_in",
-            "weekly_docs_review_dry_run_terminal",
             "weekly_docs_review_test_run_failed",
             "weekly_docs_review_test_run_failed_out",
             "weekly_docs_review_test_run_recovered",
-            "weekly_docs_review_test_run_recovered_out"
+            "weekly_docs_review_test_run_recovered_out",
+            "weekly_docs_review_test_worker_status_out",
+            "weekly_docs_review_dry_run_in",
+            "weekly_docs_review_dry_run_terminal"
         ],
-        "style": {
-            "color": "#7d6ba8",
-            "label": true
-        },
-        "type": "group",
-        "w": 1502,
         "x": 84,
         "y": 439,
-        "z": "weekly_docs_review_tab"
+        "w": 1502,
+        "h": 392
     },
     {
         "h": 212,
@@ -8757,25 +8757,22 @@
         "z": "recorder_retention_tab"
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_architecture",
-        "info": "O container Node-RED recebe apenas o diretório de gatilho e um helper allowlisted. Checkout, autenticação Codex, chave SSH e socket Docker não são expostos.",
-        "name": "Segunda 05:30 America/Sao_Paulo (08:30 UTC); Node-RED agenda, worker valida/commita/pusha; dashboard preserva status sanitizado",
         "type": "comment",
-        "wires": [],
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Segunda 05:30 America/Sao_Paulo (08:30 UTC); Node-RED agenda, worker valida/commita/pusha; dashboard preserva status sanitizado",
+        "info": "O container Node-RED recebe apenas o diretório de gatilho e um helper allowlisted. Checkout, autenticação Codex, chave SSH e socket Docker não são expostos.",
         "x": 780,
         "y": 80,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "crontab": "30 05 * * 1",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_schedule",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Segunda 05:30 (08:30 UTC)",
-        "once": false,
-        "onceDelay": "0.1",
-        "payload": "",
-        "payloadType": "date",
         "props": [
             {
                 "p": "payload"
@@ -8787,141 +8784,150 @@
             }
         ],
         "repeat": "",
+        "crontab": "30 05 * * 1",
+        "once": false,
+        "onceDelay": "0.1",
         "topic": "",
-        "type": "inject",
+        "payload": "",
+        "payloadType": "date",
+        "x": 240,
+        "y": 160,
         "wires": [
             [
                 "notification_hub_wire_out_45608f6df4c2"
             ]
-        ],
-        "x": 240,
-        "y": 160,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_schedule_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Agendamento → normalização",
+        "mode": "link",
         "links": [
             "weekly_docs_review_schedule_in"
         ],
-        "mode": "link",
-        "name": "Agendamento → normalização",
-        "type": "link out",
-        "wires": [],
         "x": 435,
         "y": 140,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_schedule_in",
+        "type": "link in",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Receber agendamento",
         "links": [
             "weekly_docs_review_schedule_out"
         ],
-        "name": "Receber agendamento",
-        "type": "link in",
+        "x": 535,
+        "y": 120,
         "wires": [
             [
                 "weekly_docs_review_source_switch"
             ]
-        ],
-        "x": 535,
-        "y": 120,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
+        "id": "weekly_docs_review_manual",
+        "type": "server-state-changed",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Rodar pelo painel HA",
+        "server": "4126427d5e161a03",
+        "version": 6,
+        "outputs": 1,
+        "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
                 "input_button.weekly_documentation_review_run"
             ],
-            "regex": [],
-            "substring": []
+            "substring": [],
+            "regex": []
         },
-        "exposeAsEntityConfig": "",
+        "outputInitially": false,
+        "stateType": "str",
+        "ifState": "",
+        "ifStateType": "str",
+        "ifStateOperator": "is",
+        "outputOnlyOnStateChange": true,
         "for": "0",
         "forType": "num",
         "forUnits": "minutes",
-        "g": "weekly_docs_review_production_group",
-        "id": "weekly_docs_review_manual",
-        "ifState": "",
-        "ifStateOperator": "is",
-        "ifStateType": "str",
-        "ignoreCurrentStateUnavailable": true,
-        "ignoreCurrentStateUnknown": true,
         "ignorePrevStateNull": true,
-        "ignorePrevStateUnavailable": false,
         "ignorePrevStateUnknown": false,
-        "name": "Rodar pelo painel HA",
-        "outputInitially": false,
-        "outputOnlyOnStateChange": true,
+        "ignorePrevStateUnavailable": false,
+        "ignoreCurrentStateUnknown": true,
+        "ignoreCurrentStateUnavailable": true,
         "outputProperties": [],
-        "outputs": 1,
-        "server": "4126427d5e161a03",
-        "stateType": "str",
-        "type": "server-state-changed",
-        "version": 6,
+        "x": 230,
+        "y": 230,
         "wires": [
             [
                 "weekly_docs_review_mark_manual"
             ]
-        ],
-        "x": 230,
-        "y": 230,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "action": "",
-        "from": "",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_mark_manual",
+        "type": "change",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Origem: solicitação manual",
-        "property": "",
-        "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_weekly_docs_source",
                 "pt": "msg",
-                "t": "set",
                 "to": "manual",
                 "tot": "str"
             }
         ],
+        "action": "",
+        "property": "",
+        "from": "",
         "to": "",
-        "type": "change",
+        "reg": false,
+        "x": 490,
+        "y": 230,
         "wires": [
             [
                 "weekly_docs_review_source_switch"
             ]
-        ],
-        "x": 490,
-        "y": 230,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
+        "id": "weekly_docs_review_status_watch",
+        "type": "server-state-changed",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Acompanhar status do worker",
+        "server": "4126427d5e161a03",
+        "version": 6,
+        "outputs": 1,
+        "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
                 "sensor.revisao_semanal_da_documentacao"
             ],
-            "regex": [],
-            "substring": []
+            "substring": [],
+            "regex": []
         },
-        "exposeAsEntityConfig": "",
+        "outputInitially": true,
+        "stateType": "str",
+        "ifState": "",
+        "ifStateType": "str",
+        "ifStateOperator": "is",
+        "outputOnlyOnStateChange": false,
         "for": "0",
         "forType": "num",
         "forUnits": "minutes",
-        "g": "weekly_docs_review_production_group",
-        "id": "weekly_docs_review_status_watch",
-        "ifState": "",
-        "ifStateOperator": "is",
-        "ifStateType": "str",
-        "ignoreCurrentStateUnavailable": false,
-        "ignoreCurrentStateUnknown": false,
         "ignorePrevStateNull": false,
-        "ignorePrevStateUnavailable": false,
         "ignorePrevStateUnknown": false,
-        "name": "Acompanhar status do worker",
-        "outputInitially": true,
-        "outputOnlyOnStateChange": false,
+        "ignorePrevStateUnavailable": false,
+        "ignoreCurrentStateUnknown": false,
+        "ignoreCurrentStateUnavailable": false,
         "outputProperties": [
             {
                 "property": "payload",
@@ -8936,103 +8942,100 @@
                 "valueType": "entity"
             }
         ],
-        "outputs": 1,
-        "server": "4126427d5e161a03",
-        "stateType": "str",
-        "type": "server-state-changed",
-        "version": 6,
+        "x": 250,
+        "y": 320,
         "wires": [
             [
                 "notification_hub_wire_out_708418f17a7d"
             ]
-        ],
-        "x": 250,
-        "y": 320,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "const rawState = String(msg.payload ?? \"unknown\");\nconst state = rawState === \"unavailable\" ? \"indisponível\" : rawState;\nconst testMode = msg._weekly_docs_test === true;\nconst store = testMode ? undefined : \"persistent\";\nconst colors = { aguardando: \"green\", executando: \"blue\", sucesso: \"green\", falha: \"red\", ignorado: \"yellow\", parado: \"grey\", indisponível: \"red\" };\nnode.status({ fill: colors[state] ?? \"grey\", shape: state === \"falha\" || state === \"indisponível\" ? \"ring\" : \"dot\", text: \"worker: \" + state });\nconst key = testMode ? \"weekly_docs_review_worker_incident_v2__test\" : \"weekly_docs_review_worker_incident_v2\";\nconst legacyMigrationKey = \"weekly_docs_review_notification_migration_v2\";\nconst incidentKey = \"weekly_docs_review_worker\";\nconst previous = flow.get(key, store);\nconst output = [];\nconst envelope = (payload, title, message) => ({\n    _global_observer_test: testMode,\n    payload: { test_mode: testMode, incident_key: incidentKey, ...payload },\n    alert: { title, message }\n});\nif ([\"falha\", \"indisponível\", \"parado\"].includes(state)) {\n    if (previous?.active !== true) {\n        flow.set(key, { version: 2, active: true, state, observed_at: Date.now() }, store);\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"create\",\n                mobile_notification: true,\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental indisponível\" : \"Revisão documental indisponível\",\n            \"O worker da revisão documental semanal está \" + state + \". O alerta será removido automaticamente quando o serviço voltar.\"\n        ));\n    }\n} else if ([\"aguardando\", \"executando\", \"sucesso\", \"ignorado\"].includes(state)) {\n    if (previous?.active === true) {\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                resolution: \"recovered\",\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental recuperada\" : \"Revisão documental recuperada\",\n            \"O worker da revisão documental semanal voltou ao estado \" + state + \".\"\n        ));\n    }\n    flow.set(key, undefined, store);\n\n    if (!testMode && flow.get(legacyMigrationKey, \"persistent\") !== true) {\n        flow.set(legacyMigrationKey, true, \"persistent\");\n        output.push({\n            payload: {\n                test_mode: false,\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"node_error\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                incident_key: \"weekly_docs_review_tab_weekly_docs_review_track_status\",\n                resolution: \"legacy_notification_migrated\"\n            },\n            alert: {\n                title: \"Revisão documental recuperada\",\n                message: \"O alerta legado do worker foi encerrado.\"\n            }\n        });\n    }\n}\n// A failed run is recorded only in last_result: the worker returns to \"waiting\" at once,\n// so the state above never shows it. One alert per failed run (keyed by last_started),\n// dismissed by the next successful run. Skipped runs neither alert nor dismiss.\nconst attributes = msg.data?.attributes ?? {};\nconst runKey = testMode ? \"weekly_docs_review_run_incident_v1__test\" : \"weekly_docs_review_run_incident_v1\";\nconst run = flow.get(runKey, store);\nconst lastResult = String(attributes.last_result ?? \"\");\nconst lastStarted = String(attributes.last_started ?? \"\");\n// While a run is starting or running, last_started is new but last_result still belongs to\n// the previous run: only a result finished at or after last_started is this run's outcome.\nconst lastFinished = String(attributes.last_finished ?? \"\");\nconst finishedThisRun = lastStarted !== \"\" && lastFinished !== \"\" && Date.parse(lastFinished) >= Date.parse(lastStarted);\nconst rawReason = String(attributes.last_reason ?? \"\");\nconst reason = /^[a-z][a-z0-9_]{0,47}$/.test(rawReason) ? rawReason : \"motivo_nao_informado\";\nconst reasonText = {\n    codex_auth_stale: \"login do Codex vencido no agendador\",\n    provider_usage_limit: \"créditos do Codex esgotados\",\n    agent_incomplete: \"o agente terminou sem recibo de conclusão\",\n    timeout: \"tempo máximo excedido\",\n    process_failed: \"o agente falhou\",\n    process_start_failed: \"o agente não iniciou\",\n    unapproved_paths: \"o agente alterou arquivos fora da documentação\",\n    validation_failed: \"a validação recusou a alteração\"\n}[reason] ?? reason;\nif (finishedThisRun && lastResult === \"failed\" && run?.alerted_started !== lastStarted) {\n    flow.set(runKey, { version: 1, active: true, alerted_started: lastStarted, reason }, store);\n    output.push(envelope(\n        {\n            observer_kind: \"weekly_docs_review_run_failed\",\n            incident_key: \"weekly_docs_review_run\",\n            persistent_notification_operation: \"create\",\n            mobile_notification: true,\n            run_reason: reason\n        },\n        testMode ? \"TESTE — Revisão documental falhou\" : \"Revisão documental falhou\",\n        \"A revisão documental semanal falhou: \" + reasonText + \" (\" + reason + \"). O aviso sai quando uma revisão terminar com sucesso.\"\n    ));\n} else if (finishedThisRun && [\"success\", \"no_changes\"].includes(lastResult) && run?.active === true) {\n    flow.set(runKey, { version: 1, active: false, alerted_started: run.alerted_started }, store);\n    output.push(envelope(\n        {\n            observer_kind: \"weekly_docs_review_run_recovery\",\n            incident_key: \"weekly_docs_review_run\",\n            persistent_incident_kind: \"weekly_docs_review_run_failed\",\n            persistent_notification_operation: \"dismiss\",\n            mobile_notification: false,\n            resolution: \"recovered\"\n        },\n        testMode ? \"TESTE — Revisão documental recuperada\" : \"Revisão documental recuperada\",\n        \"Uma revisão documental terminou com sucesso.\"\n    ));\n}\nreturn output.length ? [output] : null;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_track_status",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Exibir lifecycle do worker",
-        "noerr": 0,
+        "func": "const rawState = String(msg.payload ?? \"unknown\");\nconst state = rawState === \"unavailable\" ? \"indisponível\" : rawState;\nconst testMode = msg._weekly_docs_test === true;\nconst store = testMode ? undefined : \"persistent\";\nconst colors = { aguardando: \"green\", executando: \"blue\", sucesso: \"green\", falha: \"red\", ignorado: \"yellow\", parado: \"grey\", indisponível: \"red\" };\nnode.status({ fill: colors[state] ?? \"grey\", shape: state === \"falha\" || state === \"indisponível\" ? \"ring\" : \"dot\", text: \"worker: \" + state });\nconst key = testMode ? \"weekly_docs_review_worker_incident_v2__test\" : \"weekly_docs_review_worker_incident_v2\";\nconst legacyMigrationKey = \"weekly_docs_review_notification_migration_v2\";\nconst incidentKey = \"weekly_docs_review_worker\";\nconst previous = flow.get(key, store);\nconst output = [];\nconst envelope = (payload, title, message) => ({\n    _global_observer_test: testMode,\n    payload: { test_mode: testMode, incident_key: incidentKey, ...payload },\n    alert: { title, message }\n});\nif ([\"falha\", \"indisponível\", \"parado\"].includes(state)) {\n    if (previous?.active !== true) {\n        flow.set(key, { version: 2, active: true, state, observed_at: Date.now() }, store);\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"create\",\n                mobile_notification: true,\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental indisponível\" : \"Revisão documental indisponível\",\n            \"O worker da revisão documental semanal está \" + state + \". O alerta será removido automaticamente quando o serviço voltar.\"\n        ));\n    }\n} else if ([\"aguardando\", \"executando\", \"sucesso\", \"ignorado\"].includes(state)) {\n    if (previous?.active === true) {\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                resolution: \"recovered\",\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental recuperada\" : \"Revisão documental recuperada\",\n            \"O worker da revisão documental semanal voltou ao estado \" + state + \".\"\n        ));\n    }\n    flow.set(key, undefined, store);\n\n    if (!testMode && flow.get(legacyMigrationKey, \"persistent\") !== true) {\n        flow.set(legacyMigrationKey, true, \"persistent\");\n        output.push({\n            payload: {\n                test_mode: false,\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"node_error\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                incident_key: \"weekly_docs_review_tab_weekly_docs_review_track_status\",\n                resolution: \"legacy_notification_migrated\"\n            },\n            alert: {\n                title: \"Revisão documental recuperada\",\n                message: \"O alerta legado do worker foi encerrado.\"\n            }\n        });\n    }\n}\n// A failed run is recorded only in last_result: the worker returns to \"waiting\" at once,\n// so the state above never shows it. One alert per failed run (keyed by last_started),\n// dismissed by the next successful run. Skipped runs neither alert nor dismiss.\nconst attributes = msg.data?.attributes ?? {};\nconst runKey = testMode ? \"weekly_docs_review_run_incident_v1__test\" : \"weekly_docs_review_run_incident_v1\";\nconst run = flow.get(runKey, store);\nconst lastResult = String(attributes.last_result ?? \"\");\nconst lastStarted = String(attributes.last_started ?? \"\");\n// While a run is starting or running, last_started is new but last_result still belongs to\n// the previous run: only a result finished at or after last_started is this run's outcome.\nconst lastFinished = String(attributes.last_finished ?? \"\");\nconst finishedThisRun = lastStarted !== \"\" && lastFinished !== \"\" && Date.parse(lastFinished) >= Date.parse(lastStarted);\nconst rawReason = String(attributes.last_reason ?? \"\");\nconst reason = /^[a-z][a-z0-9_]{0,47}$/.test(rawReason) ? rawReason : \"motivo_nao_informado\";\nconst reasonText = {\n    codex_auth_stale: \"login do Codex vencido no agendador\",\n    provider_usage_limit: \"créditos do Codex esgotados\",\n    agent_incomplete: \"o agente terminou sem recibo de conclusão\",\n    timeout: \"tempo máximo excedido\",\n    process_failed: \"o agente falhou\",\n    process_start_failed: \"o agente não iniciou\",\n    unapproved_paths: \"o agente alterou arquivos fora da documentação\",\n    validation_failed: \"a validação recusou a alteração\"\n}[reason] ?? reason;\nif (finishedThisRun && lastResult === \"failed\" && run?.alerted_started !== lastStarted) {\n    flow.set(runKey, { version: 1, active: true, alerted_started: lastStarted, reason }, store);\n    output.push(envelope(\n        {\n            observer_kind: \"weekly_docs_review_run_failed\",\n            incident_key: \"weekly_docs_review_run\",\n            persistent_notification_operation: \"create\",\n            mobile_notification: true,\n            run_reason: reason\n        },\n        testMode ? \"TESTE — Revisão documental falhou\" : \"Revisão documental falhou\",\n        \"A revisão documental semanal falhou: \" + reasonText + \" (\" + reason + \"). O aviso sai quando uma revisão terminar com sucesso.\"\n    ));\n} else if (finishedThisRun && [\"success\", \"no_changes\"].includes(lastResult) && run?.active === true) {\n    flow.set(runKey, { version: 1, active: false, alerted_started: run.alerted_started }, store);\n    output.push(envelope(\n        {\n            observer_kind: \"weekly_docs_review_run_recovery\",\n            incident_key: \"weekly_docs_review_run\",\n            persistent_incident_kind: \"weekly_docs_review_run_failed\",\n            persistent_notification_operation: \"dismiss\",\n            mobile_notification: false,\n            resolution: \"recovered\"\n        },\n        testMode ? \"TESTE — Revisão documental recuperada\" : \"Revisão documental recuperada\",\n        \"Uma revisão documental terminou com sucesso.\"\n    ));\n}\nreturn output.length ? [output] : null;",
         "outputs": 1,
         "timeout": 0,
-        "type": "function",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 650,
+        "y": 320,
         "wires": [
             [
                 "weekly_docs_review_alert_out"
             ]
-        ],
-        "x": 650,
-        "y": 320,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_alert_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Lifecycle do worker → observador global",
+        "mode": "link",
         "links": [
             "global_observer_alert_to_dispatch_in"
         ],
-        "mode": "link",
-        "name": "Lifecycle do worker → observador global",
-        "type": "link out",
-        "wires": [],
         "x": 825,
         "y": 320,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_test_worker_status_in",
+        "type": "link in",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Receber lifecycle TESTE",
         "links": [
             "weekly_docs_review_test_worker_status_out",
             "weekly_docs_review_test_run_failed_out",
             "weekly_docs_review_test_run_recovered_out"
         ],
-        "name": "Receber lifecycle TESTE",
-        "type": "link in",
+        "x": 435,
+        "y": 360,
         "wires": [
             [
                 "startup_worker_test_out"
             ]
-        ],
-        "x": 435,
-        "y": 360,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_test_request_in",
+        "type": "link in",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Receber solicitação TESTE",
         "links": [
             "weekly_docs_review_test_request_out"
         ],
-        "name": "Receber solicitação TESTE",
-        "type": "link in",
+        "x": 535,
+        "y": 160,
         "wires": [
             [
                 "weekly_docs_review_source_switch"
             ]
-        ],
-        "x": 535,
-        "y": 160,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
+        "id": "weekly_docs_review_request",
+        "type": "exec",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "command": "/opt/request-weekly-docs-review.sh",
         "addpay": "payload",
         "append": "",
-        "command": "/opt/request-weekly-docs-review.sh",
-        "g": "weekly_docs_review_production_group",
-        "id": "weekly_docs_review_request",
-        "name": "Solicitar worker isolado",
-        "oldrc": false,
-        "timer": "15",
-        "type": "exec",
         "useSpawn": "false",
+        "timer": "15",
         "winHide": false,
+        "oldrc": false,
+        "name": "Solicitar worker isolado",
+        "x": 1580,
+        "y": 160,
         "wires": [
             [
                 "weekly_docs_review_result"
@@ -9043,48 +9046,45 @@
             [
                 "weekly_docs_review_complete_switch"
             ]
-        ],
-        "x": 1580,
-        "y": 160,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "const text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 300);\nconst source = text.match(/source=(manual|scheduled)/)?.[1] ?? \"unknown\";\nconst pending = /already pending/.test(text);\nconst accepted = /Documentation review (?:requested|already pending)/.test(text);\nmsg.weekly_docs_outcome = accepted ? (pending ? \"coalesced\" : \"requested\") : \"invalid\";\nmsg.weekly_docs_result = {\n    version: 1,\n    status: msg.weekly_docs_outcome,\n    source,\n    requested_at: Date.now()\n};\nreturn msg;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_result",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Normalizar resposta textual do helper",
-        "noerr": 0,
+        "func": "const text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 300);\nconst source = text.match(/source=(manual|scheduled)/)?.[1] ?? \"unknown\";\nconst pending = /already pending/.test(text);\nconst accepted = /Documentation review (?:requested|already pending)/.test(text);\nmsg.weekly_docs_outcome = accepted ? (pending ? \"coalesced\" : \"requested\") : \"invalid\";\nmsg.weekly_docs_result = {\n    version: 1,\n    status: msg.weekly_docs_outcome,\n    source,\n    requested_at: Date.now()\n};\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
-        "type": "function",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1890,
+        "y": 100,
         "wires": [
             [
                 "weekly_docs_review_result_switch"
             ]
-        ],
-        "x": 1890,
-        "y": 100,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "const detail = String(msg.payload ?? msg.error?.message ?? \"erro desconhecido\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"solicitação falhou\" });\nnode.error(\"weekly_docs_review_request_failed detail=\" + detail, msg);\nreturn null;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_error",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Registrar falha real",
-        "noerr": 0,
+        "func": "const detail = String(msg.payload ?? msg.error?.message ?? \"erro desconhecido\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"solicitação falhou\" });\nnode.error(\"weekly_docs_review_request_failed detail=\" + detail, msg);\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 2190,
         "y": 280,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
         "finalize": "",
@@ -9104,113 +9104,110 @@
         "z": "weekly_docs_review_tab"
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_dry_run_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "TESTE → terminal dry-run",
+        "mode": "link",
         "links": [
             "weekly_docs_review_dry_run_in"
         ],
-        "mode": "link",
-        "name": "TESTE → terminal dry-run",
-        "type": "link out",
-        "wires": [],
         "x": 1535,
         "y": 230,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_error_dry_run_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Falha TESTE → terminal dry-run",
+        "mode": "link",
         "links": [
             "weekly_docs_review_dry_run_in"
         ],
-        "mode": "link",
-        "name": "Falha TESTE → terminal dry-run",
-        "type": "link out",
-        "wires": [],
         "x": 2465,
         "y": 230,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_test_failure_in",
+        "type": "link in",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
+        "name": "Receber falha TESTE",
         "links": [
             "weekly_docs_review_test_failure_out"
         ],
-        "name": "Receber falha TESTE",
-        "type": "link in",
+        "x": 1795,
+        "y": 180,
         "wires": [
             [
                 "weekly_docs_review_error_switch"
             ]
-        ],
-        "x": 1795,
-        "y": 180,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_instructions",
-        "info": "Os cenários usam a mesma normalização e lifecycle da produção. O helper externo e a entrega central permanecem bloqueados e registram simulated=true/dispatched=false.",
-        "name": "TESTE: 1) reset 2) solicitação/falha, lifecycle indisponível→recuperado ou revisão falhou→concluída 3) confira os terminais dry-run",
         "type": "comment",
-        "wires": [],
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "TESTE: 1) reset 2) solicitação/falha, lifecycle indisponível→recuperado ou revisão falhou→concluída 3) confira os terminais dry-run",
+        "info": "Os cenários usam a mesma normalização e lifecycle da produção. O helper externo e a entrega central permanecem bloqueados e registram simulated=true/dispatched=false.",
         "x": 780,
         "y": 480,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "crontab": "",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_reset",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "TESTE 1: reset",
-        "once": false,
-        "onceDelay": 0.1,
-        "payload": "",
-        "payloadType": "date",
         "props": [
             {
                 "p": "payload"
             }
         ],
         "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
         "topic": "",
-        "type": "inject",
+        "payload": "",
+        "payloadType": "date",
+        "x": 220,
+        "y": 540,
         "wires": [
             [
                 "weekly_docs_review_test_reset_state"
             ]
-        ],
-        "x": 220,
-        "y": 540,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "flow.set(\"weekly_docs_review_last_dry_run_v1\", {\n    version: 1,\n    reset: true,\n    simulated: true,\n    dispatched: false,\n    completed_at: Date.now()\n});\nflow.set(\"weekly_docs_review_worker_incident_v2__test\", undefined);\nflow.set(\"weekly_docs_review_run_incident_v1__test\", undefined);\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"estado de teste resetado\" });\nreturn null;",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_reset_state",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "Resetar teste",
-        "noerr": 0,
+        "func": "flow.set(\"weekly_docs_review_last_dry_run_v1\", {\n    version: 1,\n    reset: true,\n    simulated: true,\n    dispatched: false,\n    completed_at: Date.now()\n});\nflow.set(\"weekly_docs_review_worker_incident_v2__test\", undefined);\nflow.set(\"weekly_docs_review_run_incident_v1__test\", undefined);\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"estado de teste resetado\" });\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 480,
         "y": 540,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "crontab": "",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_scheduled",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "TESTE 2A: agendada",
-        "once": false,
-        "onceDelay": 0.1,
-        "payload": "",
-        "payloadType": "date",
         "props": [
             {
                 "p": "_weekly_docs_source",
@@ -9224,26 +9221,26 @@
             }
         ],
         "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
         "topic": "",
-        "type": "inject",
+        "payload": "",
+        "payloadType": "date",
+        "x": 230,
+        "y": 600,
         "wires": [
             [
                 "weekly_docs_review_test_request_out"
             ]
-        ],
-        "x": 230,
-        "y": 600,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "crontab": "",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_manual",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "TESTE 2B: manual",
-        "once": false,
-        "onceDelay": 0.1,
-        "payload": "",
-        "payloadType": "date",
         "props": [
             {
                 "p": "_weekly_docs_source",
@@ -9257,40 +9254,40 @@
             }
         ],
         "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
         "topic": "",
-        "type": "inject",
+        "payload": "",
+        "payloadType": "date",
+        "x": 220,
+        "y": 650,
         "wires": [
             [
                 "weekly_docs_review_test_request_out"
             ]
-        ],
-        "x": 220,
-        "y": 650,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_request_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "Solicitação TESTE → normalização",
+        "mode": "link",
         "links": [
             "weekly_docs_review_test_request_in"
         ],
-        "mode": "link",
-        "name": "Solicitação TESTE → normalização",
-        "type": "link out",
-        "wires": [],
         "x": 505,
         "y": 625,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "crontab": "",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_failure",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "TESTE 2C: falha da ponte",
-        "once": false,
-        "onceDelay": 0.1,
-        "payload": "",
-        "payloadType": "date",
         "props": [
             {
                 "p": "payload",
@@ -9309,40 +9306,40 @@
             }
         ],
         "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
         "topic": "",
-        "type": "inject",
+        "payload": "",
+        "payloadType": "date",
+        "x": 780,
+        "y": 620,
         "wires": [
             [
                 "weekly_docs_review_test_failure_out"
             ]
-        ],
-        "x": 780,
-        "y": 620,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_failure_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "Falha TESTE → handler",
+        "mode": "link",
         "links": [
             "weekly_docs_review_test_failure_in"
         ],
-        "mode": "link",
-        "name": "Falha TESTE → handler",
-        "type": "link out",
-        "wires": [],
         "x": 1025,
         "y": 620,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "crontab": "",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_worker_unavailable",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "TESTE 3A: worker indisponível",
-        "once": false,
-        "onceDelay": 0.1,
-        "payload": "",
-        "payloadType": "date",
         "props": [
             {
                 "p": "payload",
@@ -9356,26 +9353,26 @@
             }
         ],
         "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
         "topic": "",
-        "type": "inject",
+        "payload": "",
+        "payloadType": "date",
+        "x": 780,
+        "y": 730,
         "wires": [
             [
                 "weekly_docs_review_test_worker_status_out"
             ]
-        ],
-        "x": 780,
-        "y": 730,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "crontab": "",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_worker_recovered",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "TESTE 3B: worker recuperado",
-        "once": false,
-        "onceDelay": 0.1,
-        "payload": "",
-        "payloadType": "date",
         "props": [
             {
                 "p": "payload",
@@ -9389,16 +9386,19 @@
             }
         ],
         "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
         "topic": "",
-        "type": "inject",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1080,
+        "y": 730,
         "wires": [
             [
                 "weekly_docs_review_test_worker_status_out"
             ]
-        ],
-        "x": 1080,
-        "y": 730,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
         "id": "weekly_docs_review_test_run_failed",
@@ -9505,63 +9505,62 @@
         "wires": []
     },
     {
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_worker_status_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "Lifecycle TESTE → produção",
+        "mode": "link",
         "links": [
             "weekly_docs_review_test_worker_status_in"
         ],
-        "mode": "link",
-        "name": "Lifecycle TESTE → produção",
-        "type": "link out",
-        "wires": [],
         "x": 1250,
         "y": 730,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_dry_run_in",
+        "type": "link in",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "Receber terminal TESTE",
         "links": [
             "weekly_docs_review_dry_run_out",
             "weekly_docs_review_error_dry_run_out"
         ],
-        "name": "Receber terminal TESTE",
-        "type": "link in",
+        "x": 1175,
+        "y": 560,
         "wires": [
             [
                 "weekly_docs_review_dry_run_terminal"
             ]
-        ],
-        "x": 1175,
-        "y": 560,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "const result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    external_call_sent: false,\n    worker_started: false,\n    source: msg._weekly_docs_source ?? msg.payload?.source ?? \"unknown\",\n    status: msg.payload?.status ?? \"request_simulated\",\n    completed_at: Date.now()\n};\nflow.set(\"weekly_docs_review_last_dry_run_v1\", result);\nnode.status({ fill: result.status === \"failed\" ? \"yellow\" : \"green\", shape: \"dot\", text: \"TESTE: \" + result.status + \"; worker bloqueado\" });\nreturn null;",
-        "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_dry_run_terminal",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
         "name": "TESTE FINAL: worker bloqueado",
-        "noerr": 0,
+        "func": "const result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    external_call_sent: false,\n    worker_started: false,\n    source: msg._weekly_docs_source ?? msg.payload?.source ?? \"unknown\",\n    status: msg.payload?.status ?? \"request_simulated\",\n    completed_at: Date.now()\n};\nflow.set(\"weekly_docs_review_last_dry_run_v1\", result);\nnode.status({ fill: result.status === \"failed\" ? \"yellow\" : \"green\", shape: \"dot\", text: \"TESTE: \" + result.status + \"; worker bloqueado\" });\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 1420,
         "y": 560,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "checkall": "true",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_source_switch",
+        "type": "switch",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Origem é manual ou agendada?",
-        "outputs": 3,
         "property": "_weekly_docs_source",
         "propertyType": "msg",
-        "repair": false,
         "rules": [
             {
                 "t": "eq",
@@ -9577,7 +9576,11 @@
                 "t": "else"
             }
         ],
-        "type": "switch",
+        "checkall": "true",
+        "repair": false,
+        "outputs": 3,
+        "x": 760,
+        "y": 180,
         "wires": [
             [
                 "weekly_docs_review_set_payload"
@@ -9588,65 +9591,61 @@
             [
                 "weekly_docs_review_invalid_source"
             ]
-        ],
-        "x": 760,
-        "y": 180,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "action": "",
-        "from": "",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_set_payload",
+        "type": "change",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Contrato do helper: payload = origem",
-        "property": "",
-        "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_weekly_docs_source",
                 "tot": "msg"
             }
         ],
+        "action": "",
+        "property": "",
+        "from": "",
         "to": "",
-        "type": "change",
+        "reg": false,
+        "x": 1050,
+        "y": 160,
         "wires": [
             [
                 "weekly_docs_review_test_mode_switch"
             ]
-        ],
-        "x": 1050,
-        "y": 160,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "node.status({ fill: \"red\", shape: \"ring\", text: \"origem inválida\" });\nnode.error(\"weekly_docs_review_invalid_source\", msg);\nreturn null;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_invalid_source",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Rejeitar origem inválida",
-        "noerr": 0,
+        "func": "node.status({ fill: \"red\", shape: \"ring\", text: \"origem inválida\" });\nnode.error(\"weekly_docs_review_invalid_source\", msg);\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 1040,
         "y": 230,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "checkall": "true",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_test_mode_switch",
+        "type": "switch",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Solicitação é TESTE?",
-        "outputs": 2,
         "property": "_weekly_docs_test",
         "propertyType": "msg",
-        "repair": false,
         "rules": [
             {
                 "t": "true"
@@ -9655,7 +9654,11 @@
                 "t": "else"
             }
         ],
-        "type": "switch",
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1320,
+        "y": 160,
         "wires": [
             [
                 "weekly_docs_review_dry_run_out"
@@ -9663,20 +9666,16 @@
             [
                 "weekly_docs_review_request"
             ]
-        ],
-        "x": 1320,
-        "y": 160,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "checkall": "true",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_result_switch",
+        "type": "switch",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Helper aceitou, agrupou ou rejeitou?",
-        "outputs": 3,
         "property": "weekly_docs_outcome",
         "propertyType": "msg",
-        "repair": false,
         "rules": [
             {
                 "t": "eq",
@@ -9692,7 +9691,11 @@
                 "t": "else"
             }
         ],
-        "type": "switch",
+        "checkall": "true",
+        "repair": false,
+        "outputs": 3,
+        "x": 2250,
+        "y": 100,
         "wires": [
             [
                 "weekly_docs_review_result_state"
@@ -9703,54 +9706,50 @@
             [
                 "weekly_docs_review_invalid_result"
             ]
-        ],
-        "x": 2250,
-        "y": 100,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "const result = msg.weekly_docs_result;\nflow.set(\"weekly_docs_review_last_request_v1\", result, \"persistent\");\nnode.status({ fill: result.status === \"coalesced\" ? \"yellow\" : \"green\", shape: result.status === \"coalesced\" ? \"ring\" : \"dot\", text: result.status === \"coalesced\" ? \"solicitação agrupada\" : \"worker solicitado\" });\nnode.log(\"weekly_docs_review_request status=\" + result.status + \" source=\" + result.source);\nreturn null;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_result_state",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Persistir solicitação aceita",
-        "noerr": 0,
+        "func": "const result = msg.weekly_docs_result;\nflow.set(\"weekly_docs_review_last_request_v1\", result, \"persistent\");\nnode.status({ fill: result.status === \"coalesced\" ? \"yellow\" : \"green\", shape: result.status === \"coalesced\" ? \"ring\" : \"dot\", text: result.status === \"coalesced\" ? \"solicitação agrupada\" : \"worker solicitado\" });\nnode.log(\"weekly_docs_review_request status=\" + result.status + \" source=\" + result.source);\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 2560,
         "y": 60,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "finalize": "",
-        "func": "node.status({ fill: \"red\", shape: \"ring\", text: \"resposta não reconhecida\" });\nnode.error(\"weekly_docs_review_result_unrecognized\", msg);\nreturn null;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_invalid_result",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Rejeitar resposta desconhecida",
-        "noerr": 0,
+        "func": "node.status({ fill: \"red\", shape: \"ring\", text: \"resposta não reconhecida\" });\nnode.error(\"weekly_docs_review_result_unrecognized\", msg);\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 2560,
         "y": 120,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "checkall": "true",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_error_switch",
+        "type": "switch",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Falha pertence a TESTE?",
-        "outputs": 2,
         "property": "_weekly_docs_test",
         "propertyType": "msg",
-        "repair": false,
         "rules": [
             {
                 "t": "true"
@@ -9759,7 +9758,11 @@
                 "t": "else"
             }
         ],
-        "type": "switch",
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1930,
+        "y": 240,
         "wires": [
             [
                 "weekly_docs_review_error_test"
@@ -9767,48 +9770,44 @@
             [
                 "weekly_docs_review_error"
             ]
-        ],
-        "x": 1930,
-        "y": 240,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "action": "",
-        "from": "",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_error_test",
+        "type": "change",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Marcar falha sintética",
-        "property": "",
-        "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"status\":\"failed\",\"detail\":\"synthetic bridge unavailable\",\"source\":\"synthetic\"}",
                 "tot": "json"
             }
         ],
+        "action": "",
+        "property": "",
+        "from": "",
         "to": "",
-        "type": "change",
+        "reg": false,
+        "x": 2190,
+        "y": 230,
         "wires": [
             [
                 "weekly_docs_review_error_dry_run_out"
             ]
-        ],
-        "x": 2190,
-        "y": 230,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "checkall": "true",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_complete_switch",
+        "type": "switch",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Código da ponte é zero?",
-        "outputs": 2,
         "property": "$number($exists(payload.code) ? payload.code : payload)",
         "propertyType": "jsonata",
-        "repair": false,
         "rules": [
             {
                 "t": "eq",
@@ -9819,7 +9818,11 @@
                 "t": "else"
             }
         ],
-        "type": "switch",
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1930,
+        "y": 350,
         "wires": [
             [
                 "weekly_docs_review_complete_ok"
@@ -9827,44 +9830,41 @@
             [
                 "weekly_docs_review_complete_failed"
             ]
-        ],
-        "x": 1930,
-        "y": 350,
-        "z": "weekly_docs_review_tab"
+        ]
     },
     {
-        "finalize": "",
-        "func": "node.status({ fill: \"green\", shape: \"dot\", text: \"ponte finalizada\" });\nreturn null;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_complete_ok",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Ponte finalizada",
-        "noerr": 0,
+        "func": "node.status({ fill: \"green\", shape: \"dot\", text: \"ponte finalizada\" });\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 2190,
         "y": 330,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
-        "finalize": "",
-        "func": "node.status({ fill: \"red\", shape: \"ring\", text: \"ponte código \" + String(msg.payload?.code ?? msg.payload ?? -1) });\nif (msg._weekly_docs_test !== true) node.error(\"weekly_docs_review_bridge_exit_failed\", { _msgid: msg._msgid });\nreturn null;",
-        "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_complete_failed",
-        "initialize": "",
-        "libs": [],
+        "type": "function",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_production_group",
         "name": "Ponte terminou com falha",
-        "noerr": 0,
+        "func": "node.status({ fill: \"red\", shape: \"ring\", text: \"ponte código \" + String(msg.payload?.code ?? msg.payload ?? -1) });\nif (msg._weekly_docs_test !== true) node.error(\"weekly_docs_review_bridge_exit_failed\", { _msgid: msg._msgid });\nreturn null;",
         "outputs": 0,
         "timeout": 0,
-        "type": "function",
-        "wires": [],
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 2190,
         "y": 390,
-        "z": "weekly_docs_review_tab"
+        "wires": []
     },
     {
         "g": "global_observer_coverage__weekly_docs_review_tab__group",

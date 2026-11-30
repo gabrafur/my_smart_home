@@ -34,6 +34,21 @@ try {
   assert.equal(generated.status, 0, generated.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), original);
 } finally { fs.rmSync(scheduleFixture, { recursive: true, force: true }); }
+// The documented pipeline (tab generator, global observer, left margin) must regenerate
+// the committed flows.json byte for byte. On 30/11/2026 the generator used coordinates
+// that differed from the approved geometry, the wire router found no free spot for the
+// startup-gate route and the tab could only be edited node by node.
+const regenerationFixture = fs.mkdtempSync(path.join(os.tmpdir(), "weekly-regenerate-"));
+try {
+  const file = path.join(regenerationFixture, "flows.json");
+  const committed = fs.readFileSync(path.join(repoRoot, "nodered", "flows.json"), "utf8");
+  fs.writeFileSync(file, committed);
+  for (const tool of ["install-weekly-docs-review-flow.mjs", "install-global-flow-observer.mjs", "apply-left-margin.mjs"]) {
+    const step = spawnSync(process.execPath, [path.join(here, tool), file, file], { encoding: "utf8" });
+    assert.equal(step.status, 0, `${tool}: ${step.stderr}`);
+  }
+  assert.equal(fs.readFileSync(file, "utf8"), committed, "regenerating the tab must reproduce flows.json");
+} finally { fs.rmSync(regenerationFixture, { recursive: true, force: true }); }
 assert.deepEqual(node("weekly_docs_review_schedule").wires, [["startup_caller_weekly_docs_review_schedule"]]);
 assert.deepEqual(node("weekly_docs_review_schedule_out").links, ["weekly_docs_review_schedule_in"]);
 assert.deepEqual(node("weekly_docs_review_schedule_in").links, ["weekly_docs_review_schedule_out"]);
