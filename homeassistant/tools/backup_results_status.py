@@ -43,33 +43,62 @@ def timestamp(value: str | None) -> datetime | None:
     return parsed.astimezone(timezone.utc) if parsed.tzinfo else None
 
 
+def read_result(path: Path) -> dict[str, str]:
+    with path.open(encoding="utf-8") as file:
+        return parse(file.read(8192))
+
+
+def last_offsite_copy(path: Path, now: datetime) -> datetime | None:
+    try:
+        receipt = read_result(path.with_name("offsite-backup-last-success"))
+    except (OSError, UnicodeError):
+        return None
+    copied = timestamp(receipt.get("backup_timestamp"))
+    verified = timestamp(receipt.get("finished_at"))
+    if (receipt.get("status") == "success" and copied and verified and copied <= verified <= now
+            and all(receipt.get(key) == "true" for key in ("capture_verified", "remote_verified", "protected"))):
+        return verified
+    return None
+
+
 def result(kind: str, now: datetime) -> dict[str, object]:
     checked = now.isoformat()
-    if kind == "restore":
-        # No producer records a tested restore yet; absence is unknown, not failure.
-        return {"state": "unknown", "reason": "no_restore_evidence", "last_attempt_at": None,
-                "last_confirmed_at": None, "age_seconds": None, "freshness": "unknown", "checked_at": checked}
+    source = (SOURCES["offsite"].with_name("offsite-restore-test-last")
+              if kind == "restore" else SOURCES[kind])
+    last_confirmed = last_offsite_copy(source, now) if kind == "offsite" else None
+
+    def unknown(reason: str) -> dict[str, object]:
+        return {"state": "unknown", "reason": reason, "last_attempt_at": None,
+                "last_confirmed_at": last_confirmed.isoformat() if last_confirmed else None,
+                "age_seconds": None, "freshness": "unknown", "checked_at": checked}
+
     try:
-        fields = parse(SOURCES[kind].read_text(encoding="utf-8")[:8192])
-    except OSError:
-        return {"state": "unknown", "reason": "result_unreadable", "last_attempt_at": None,
-                "last_confirmed_at": None, "age_seconds": None, "freshness": "unknown", "checked_at": checked}
+        fields = read_result(source)
+    except FileNotFoundError:
+        return unknown("no_restore_evidence" if kind == "restore" else "result_unreadable")
+    except (OSError, UnicodeError):
+        return unknown("result_unreadable")
     status = fields.get("status", "")
     finished = timestamp(fields.get("finished_at"))
     if status not in STATUSES or finished is None or finished > now:
-        return {"state": "unknown", "reason": "result_invalid", "last_attempt_at": None,
-                "last_confirmed_at": None, "age_seconds": None, "freshness": "unknown", "checked_at": checked}
+        return unknown("result_invalid")
     age = int((now - finished).total_seconds())
-    confirmed = finished if status == "success" and (kind != "offsite" or fields.get("remote_verified") == "true") else None
+    verified = (kind != "offsite" or fields.get("remote_verified") == "true")
+    if kind == "restore":
+        count = fields.get("components", "")
+        verified = count.isascii() and count.isdecimal() and len(count) <= 4 and int(count) > 0
+    confirmed = finished if status == "success" and verified else None
+    last_confirmed = max(at for at in (confirmed, last_confirmed) if at) if confirmed or last_confirmed else None
     reason = fields.get("reason", "none")
+    if kind == "restore" and status == "failed":
+        reason = "isolated_restore_test_failed"
     if not reason.replace("_", "").isalnum():
         reason = "unclassified"
     return {
         "state": "confirmed" if confirmed else status if status != "success" else "unconfirmed",
         "reason": reason,
         "last_attempt_at": finished.isoformat(),
-        # Only the latest producer result is readable; an older success is not inferred.
-        "last_confirmed_at": confirmed.isoformat() if confirmed else None,
+        "last_confirmed_at": last_confirmed.isoformat() if last_confirmed else None,
         "age_seconds": age,
         "freshness": "fresh" if age <= FRESH_SECONDS else "stale",
         "checked_at": checked,

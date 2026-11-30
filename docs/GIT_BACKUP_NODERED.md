@@ -110,15 +110,14 @@ produtor somente leitura é `homeassistant/tools/backup_results_status.py`
 (sensores `sensor.backup_result_git`, `sensor.backup_result_offsite` e
 `sensor.backup_result_restore`, pacote `homeassistant/packages/backup_results.yaml`).
 
-- Lê apenas o último resultado de cada produtor (`.git-backup-trigger/result`
-  e `.daily-update-trigger/offsite-backup-result`); não executa nem solicita
-  backup e não expõe identificadores de requisição.
+- Lê os resultados dos produtores e os recibos duráveis da última cópia
+  externa verificada e do último teste de restauração. Uma falha posterior
+  preserva o horário da cópia já confirmada.
 - `confirmed` exige `status=success`; na cópia externa exige também
   `remote_verified=true`. Sucesso sem essa prova aparece como `unconfirmed`.
 - O frescor (`fresh` até 26 horas, senão `stale`) é classificado pelo produtor;
   o painel só formata.
-- Nenhum produtor registra ainda uma restauração testada, então esse resultado
-  fica `unknown` (`no_restore_evidence`). Sucesso de backup nunca é apresentado
-  como restauração comprovada.
+- O resultado de restauração usa o recibo de um `restore-test` em destino
+  isolado. Sem recibo, fica `unknown` (`no_restore_evidence`).
 - Idade e instante da leitura ficam fora dos atributos para o recorder gravar
   só transições.

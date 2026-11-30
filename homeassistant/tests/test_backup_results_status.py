@@ -60,6 +60,26 @@ class BackupResultsStatusTest(unittest.TestCase):
         row = MODULE.result("restore", NOW)
         self.assertEqual((row["state"], row["reason"], row["freshness"]), ("unknown", "no_restore_evidence", "unknown"))
 
+    def test_offsite_failure_keeps_the_previous_verified_copy(self) -> None:
+        self.offsite.write_text("status=failed reason=authentication_or_access finished_at=2026-11-20T05:00:00Z")
+        self.offsite.with_name("offsite-backup-last-success").write_text(
+            "status=success finished_at=2026-11-19T05:00:00Z backup_timestamp=2026-11-19T04:58:00Z "
+            "capture_verified=true remote_verified=true protected=true"
+        )
+        row = MODULE.result("offsite", NOW)
+        self.assertEqual(row["state"], "failed")
+        self.assertEqual(row["last_confirmed_at"], "2026-11-19T05:00:00+00:00")
+
+    def test_restore_uses_only_the_last_explicit_test(self) -> None:
+        receipt = self.offsite.with_name("offsite-restore-test-last")
+        receipt.write_text("status=success components=13 finished_at=2026-11-20T05:00:00Z")
+        self.assertEqual(MODULE.result("restore", NOW)["state"], "confirmed")
+        receipt.write_text("status=failed error_class=eacces finished_at=2026-11-20T06:00:00Z")
+        row = MODULE.result("restore", NOW)
+        self.assertEqual(row["state"], "failed")
+        self.assertEqual(row["reason"], "isolated_restore_test_failed")
+        self.assertIsNone(row["last_confirmed_at"])
+
     def test_missing_invalid_or_future_results_are_unknown(self) -> None:
         self.assertEqual(MODULE.result("git", NOW)["reason"], "result_unreadable")
         self.git.write_text("status=success\nfinished_at=not-a-date\n")
