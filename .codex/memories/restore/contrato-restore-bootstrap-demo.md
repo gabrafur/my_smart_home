@@ -108,4 +108,6 @@ A política fixa duas imagens e 2 GiB comprimidos por 24 horas, com gates de RAM
 
 O worker emite um único backup/generate. A consulta backup/info expõe o último evento global do Backup Manager sem ID do job. Duas leituras consecutivas, sem erro de agente, com o gerenciador idle, falha recente de geração e ausência do ID solicitado encerram a espera com backup_receipt_missing_after_failure. Um recibo válido do ID exato e do agente protegido tem precedência. O motivo não identifica a etapa interna da falha. Para distinguir falha de arquivamento e de envio, correlacione o horário do recibo com o log do Home Assistant. Sem recibo verificado, retenção e atualizações permanecem bloqueadas.
 
+A última tentativa e a última cópia protegida têm recibos separados. Uma falha de retenção após a prova remota mantém a cópia confirmada e bloqueia a continuação diária. O recibo de teste de restauração cobre arquivos em destino isolado. A recuperação funcional exige prova própria.
+
 <!-- /memory-record -->
