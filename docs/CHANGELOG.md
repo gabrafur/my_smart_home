@@ -23,16 +23,42 @@ are listed by month; 2026-06 and 2026-07 predate the commit convention.
 
 ## Não lançado / Unreleased
 
+## v2026.11.1 — 2026-11-30
+
 ### Novidades / Added
 
+- **mcp**: add recorder and household diagnostics reads
+- **mcp**: give Eva honest data age, meanings and full pages
+- **ha**: keep a thermostat's set temperature when it turns off at once
+- **mcp**: give Eva, Home Assistant and Node-RED the household router
+- **ha**: remember each thermostat's last set temperature for Eva
+- **eva**: apply thread retention through the Codex app-server
+- **ha**: split the office AC section into a main card and a 2x2 grid
+- **eva**: keep Eva threads in her Codex project, retention as report
+- **mcp**: expose every useful entity to eva with nightly review
+- **ha**: full office AC controls and thermostat temperatures for Eva
+- **zigbee**: publish per-device coverage from the hourly network map
+- **zigbee**: log in to the SLZB panel and document its configuration
+- **docs-check**: keep English landing links on English documents
+- **nodered**: warn before Tailscale keys expire
+- **mcp**: confirm TV and household commands by state read-back
+- alert phones on refused alarm commands and slow Zigbee stops
+- explain Zigbee, restart, Kia and iCloud failures for recovery
+- **nodered**: alert when the SD card stalls in two readings
+- **nodered**: expire unresolved persistent notifications after 24 h
 - **demo**: run a synthetic Home Assistant, MQTT and Node-RED stack
 - **docs**: explain what the project adds to Home Assistant, with
   requirements and effort, and summarize every Portuguese-only guide in
   English (`docs/GUIDE_SUMMARIES.en.md`)
-- **docs-check**: block links from the English landing page to guides
-  without an English version
 
-Correções / Fixes: 3.
+### Desempenho / Performance
+
+- **host**: cut SD card writes and polling, log storage stalls
+- **ai-bridge**: reuse one Codex app-server and cap bridge memory
+
+Correções / Fixes: 33.
+
+[Histórico completo / Full commit history](https://github.com/gabrafur/my_smart_home/compare/v2026.11.0...v2026.11.1)
 
 ## v2026.11.0 — 2026-11-22
 
