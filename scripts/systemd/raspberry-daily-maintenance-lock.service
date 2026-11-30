@@ -1,0 +1,14 @@
+[Unit]
+Description=Protect the existing daily maintenance lock from hardlinks
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=cron.service raspberry-nodered-admin.socket raspberry-admin-executor.socket
+RequiresMountsFor=/mnt/data/docker
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/raspberry-shared-locks/protect-daily-maintenance-lock.py
+TimeoutStartSec=15
+
+[Install]
+WantedBy=multi-user.target

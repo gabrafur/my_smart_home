@@ -285,3 +285,12 @@ O dono decidiu (29/11/2026) que toda entidade útil do Home Assistant fica legí
 Entidade nova elegível depende da próxima revisão da política, que o broker relê por pedido. Ferramenta ou parâmetro novo depende do catálogo: um frontend MCP persistente anterior ao deploy pode manter o esquema antigo mesmo quando o broker já devolve campos novos. Compare tools/list de uma conexão nova com o catálogo da Eva. Se o túnel mantiver o frontend antigo, renove somente raspberry-mcp-tunnel.service com autorização do proprietário e sem operação em curso, depois use Refresh tools no plugin instalado. Confirme com uma leitura real da Eva e, para paginação de ha_states_read, confira o mesmo capture_id nas duas páginas.
 
 <!-- /memory-record -->
+
+<!-- memory-record {"id":"mcp-diagnostico-passivo-e-trava-diaria","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-11-30","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"5abfb9102f5ec76c1d3f20e9c0fef97406064b4913f1a8abd39fcefd7c461db1"},{"file":"scripts/raspberry-mcp/component-passive-diagnosis/derive.py","sha256":"0f80ec43311727eb81fa0306e7b51faac1d07416c2eb1bc9b94707e8ee1c46cd"},{"file":"scripts/systemd/protect-daily-maintenance-lock.py","sha256":"849aa1fae9130b35c432371d854f7ae33a98b52607ffc83ca42a207d4f7fcaa9"},{"file":"scripts/systemd/raspberry-daily-maintenance-lock.service","sha256":"f72002c3cd7b11f05d8526def248ec7dac748a166acb2356e4e6627ec38e43e0"}]} -->
+## Diagnóstico passivo do componente e identidade da trava diária
+
+A leitura de diagnóstico da Observação do host continua autenticada quando os pins da política do componente ou do perfil nativo divergem. Ela informa o bloqueio de efeito e conserva os gates de preparação, verificação e aplicação. O perfil amplo de tarefas não substitui o perfil restrito exigido pelo componente.
+
+A trava diária usa um bind mount do arquivo já selado. O helper abre o inode por descritor, confere o pin e preserva o flock existente. O caminho montado rejeita hardlinks para nomes irmãos. Confirme a unidade, o mountpoint e as leituras do Node-RED antes de concluir manutenção da trava.
+
+<!-- /memory-record -->

@@ -72,6 +72,26 @@ Outro chatbot pode consumir o mesmo MCP, mas a rota de tarefas implementada
 continua dependente do daemon/adaptador Codex. Nenhum segundo executor é
 certificado por esta exportação.
 
+## Diagnóstico com escopo selado e proteção da trava diária
+
+Uma divergência nos pins de dependência ou no escopo nativo de tarefas pode
+bloquear o provedor permanente de Observação do host. O derivador
+`scripts/raspberry-mcp/component-passive-diagnosis/derive.py` atualiza o provedor
+e seu pin em `owner-policy.json` como um par. O peer MCP, a inscrição e o recibo
+de ativação continuam obrigatórios. Nesse estado, a leitura exata de diagnóstico
+informa `effect_admission: blocked` e o motivo. As demais rotas continuam
+sujeitas ao carregador nativo. A mudança preserva o perfil restrito que o
+componente exige, mesmo quando o perfil amplo da Eva está disponível.
+
+A unidade `raspberry-daily-maintenance-lock.service` protege a trava diária por
+um bind mount do arquivo sobre si mesmo. Instale o helper versionado em
+`/usr/local/lib/raspberry-shared-locks/protect-daily-maintenance-lock.py` e
+habilite a unidade antes dos consumidores. O helper confere o pin da política
+Node-RED e mantém o inode e a contenção existentes. Em Linux com
+`open_tree` e `move_mount`, o bind impede hardlinks para nomes irmãos pelo
+caminho operacional. Se a identidade divergir, a unidade falha fechada.
+Confira o mountpoint e as leituras administrativas após a instalação.
+
 ## Instalar em outro cliente de IA
 
 ### Cliente com suporte a stdio no Raspberry
