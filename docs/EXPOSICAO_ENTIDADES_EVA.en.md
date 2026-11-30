@@ -128,5 +128,28 @@ Root operator `scripts/raspberry-mcp/eva-exposure/install.py` (`selftest`, `prep
 `apply`, `verify`, `rollback`), one invocation per verb, with pinned hashes and
 compare-and-swap on the v1 broker and route bytes. `rollback` restores the v1 broker, route
 and policy and removes the helper, sudo rule and new files. The cron bridge is reinstalled
-with `scripts/install-daily-update-nodered-bridge.sh`. New tools and parameters only show up
-in ChatGPT after refreshing the connector's tools.
+with `scripts/install-daily-update-nodered-bridge.sh`.
+
+## Refresh the catalogue after changing a tool
+
+The nightly review changes which entities the policy allows. A newly eligible
+entity becomes available on the next request. Tool and parameter definitions load
+when the MCP frontend connection opens. A persistent connection established
+before deployment can keep advertising the old schema while the updated broker
+already returns new fields. Refreshing the plugin's tools, reloading the browser,
+or using **Reboot** in Eva can leave that tunnel connection in use.
+
+1. Compare the catalogue from a fresh MCP connection (`tools/list`) with the
+   tools Eva offers. Check when the tunnel and its frontend connection started
+   relative to the deployment.
+2. If the old connection persists, restart only `raspberry-mcp-tunnel.service`
+   with explicit owner approval and while no MCP operation is in progress.
+   Confirm that the frontend accepted a new connection with the expected catalogue.
+3. Use **Refresh tools** in the installed plugin's settings. Ask Eva to make a
+   real, read-only call to the capability that was missing. To verify
+   `ha_states_read` pagination, request the second page using the returned cursor
+   and confirm that both pages have the same `capture_id`.
+
+If the new call reaches the broker and reports unavailable data, investigate the
+source's failure code. Seeing the tool in the catalogue confirms the schema is
+available. The live read confirms access and reports coverage.

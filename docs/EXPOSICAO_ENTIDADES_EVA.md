@@ -129,5 +129,28 @@ Operador root `scripts/raspberry-mcp/eva-exposure/install.py` (`selftest`, `prep
 `apply`, `verify`, `rollback`), uma invocação por verbo, com hashes fixados e
 compare-and-swap nos bytes v1 do broker e da rota. `rollback` restaura broker, rota e política
 v1 e remove helper, regra do sudo e arquivos novos. A ponte do cron é reinstalada com
-`scripts/install-daily-update-nodered-bridge.sh`. Ferramentas e parâmetros novos só aparecem
-no ChatGPT depois de atualizar as ferramentas do conector.
+`scripts/install-daily-update-nodered-bridge.sh`.
+
+## Renovar o catálogo após mudar uma ferramenta
+
+A revisão noturna muda quais entidades a política admite. A adição de uma entidade
+elegível passa a valer no pedido seguinte. Já as definições das ferramentas e dos
+parâmetros são carregadas na abertura da conexão do frontend MCP. Uma conexão
+persistente anterior ao deploy pode continuar anunciando o esquema antigo enquanto
+o broker atualizado já devolve novos campos. Atualizar a lista no plugin, recarregar
+o navegador ou usar **Reboot** na Eva pode deixar essa conexão do túnel em uso.
+
+1. Compare o catálogo de uma conexão MCP nova (`tools/list`) com o que a Eva
+   oferece. Confira o horário de início do túnel e de sua conexão com o frontend
+   em relação ao deploy.
+2. Se a conexão antiga persistir, com autorização explícita do proprietário e
+   sem operação MCP em andamento, reinicie somente `raspberry-mcp-tunnel.service`.
+   Confirme que o frontend aceitou uma conexão nova com o catálogo esperado.
+3. Use **Refresh tools** nas configurações do plugin instalado. Peça à Eva uma
+   chamada real e somente leitura da capacidade que faltava. Para validar a
+   paginação de `ha_states_read`, peça a segunda página com o cursor retornado e
+   confirme que as duas páginas têm o mesmo `capture_id`.
+
+Se a nova chamada chegar ao broker e retornar indisponibilidade, investigue o
+código de falha da fonte. A presença da ferramenta no catálogo comprova o
+esquema disponível; a leitura real confirma o acesso e a cobertura informada.
