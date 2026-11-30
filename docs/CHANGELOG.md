@@ -23,6 +23,13 @@ are listed by month; 2026-06 and 2026-07 predate the commit convention.
 
 ## Não lançado / Unreleased
 
+### Novidades / Added
+
+- **mcp**: tie an incident's event, task, outcome and check together
+- **mcp**: enrich passive incident and receipt evidence
+
+Correções / Fixes: 4.
+
 ## v2026.11.1 — 2026-11-30
 
 ### Novidades / Added
