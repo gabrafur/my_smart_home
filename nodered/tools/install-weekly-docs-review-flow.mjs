@@ -210,6 +210,10 @@ const runKey = testMode ? "weekly_docs_review_run_incident_v1__test" : "weekly_d
 const run = flow.get(runKey, store);
 const lastResult = String(attributes.last_result ?? "");
 const lastStarted = String(attributes.last_started ?? "");
+// While a run is starting or running, last_started is new but last_result still belongs to
+// the previous run: only a result finished at or after last_started is this run's outcome.
+const lastFinished = String(attributes.last_finished ?? "");
+const finishedThisRun = lastStarted !== "" && lastFinished !== "" && Date.parse(lastFinished) >= Date.parse(lastStarted);
 const rawReason = String(attributes.last_reason ?? "");
 const reason = /^[a-z][a-z0-9_]{0,47}$/.test(rawReason) ? rawReason : "motivo_nao_informado";
 const reasonText = {
@@ -222,7 +226,7 @@ const reasonText = {
     unapproved_paths: "o agente alterou arquivos fora da documentação",
     validation_failed: "a validação recusou a alteração"
 }[reason] ?? reason;
-if (lastResult === "failed" && lastStarted && run?.alerted_started !== lastStarted) {
+if (finishedThisRun && lastResult === "failed" && run?.alerted_started !== lastStarted) {
     flow.set(runKey, { version: 1, active: true, alerted_started: lastStarted, reason }, store);
     output.push(envelope(
         {
@@ -235,7 +239,7 @@ if (lastResult === "failed" && lastStarted && run?.alerted_started !== lastStart
         testMode ? "TESTE — Revisão documental falhou" : "Revisão documental falhou",
         "A revisão documental semanal falhou: " + reasonText + " (" + reason + "). O aviso sai quando uma revisão terminar com sucesso."
     ));
-} else if (lastResult === "success" && run?.active === true) {
+} else if (finishedThisRun && ["success", "no_changes"].includes(lastResult) && run?.active === true) {
     flow.set(runKey, { version: 1, active: false, alerted_started: run.alerted_started }, store);
     output.push(envelope(
         {
@@ -881,7 +885,7 @@ const nodes = [
     name: "TESTE 3C: revisão falhou",
     props: [
       { p: "payload", v: "aguardando", vt: "str" },
-      { p: "data", v: '{"attributes":{"last_result":"failed","last_started":"TESTE-1","last_reason":"codex_auth_stale"}}', vt: "json" },
+      { p: "data", v: '{"attributes":{"last_result":"failed","last_started":"2026-01-05T08:30:00.000Z","last_finished":"2026-01-05T08:35:00.000Z","last_reason":"codex_auth_stale"}}', vt: "json" },
       { p: "_weekly_docs_test", v: "true", vt: "bool" },
     ],
     repeat: "",
@@ -915,7 +919,7 @@ const nodes = [
     name: "TESTE 3D: revisão concluída",
     props: [
       { p: "payload", v: "aguardando", vt: "str" },
-      { p: "data", v: '{"attributes":{"last_result":"success","last_started":"TESTE-1","last_reason":""}}', vt: "json" },
+      { p: "data", v: '{"attributes":{"last_result":"success","last_started":"2026-01-05T08:30:00.000Z","last_finished":"2026-01-05T08:35:00.000Z","last_reason":""}}', vt: "json" },
       { p: "_weekly_docs_test", v: "true", vt: "bool" },
     ],
     repeat: "",
