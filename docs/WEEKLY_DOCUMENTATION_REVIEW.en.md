@@ -47,6 +47,14 @@ an update, the entity changes to `indisponível`.
 | `parado` | the worker received a shutdown signal |
 | `indisponível` | Home Assistant could not read the status file |
 
+A failed run returns to `aguardando` at once and leaves the failure only in
+`last_result`. The `revisao_documental_semanal` tab therefore also reads the
+attributes: every run with `last_result: failed` raises one alert (once per
+`last_started`) with the normalized reason, such as `codex_auth_stale` or
+`agent_incomplete`, and the next successful review dismisses it. Skipped runs
+neither alert nor dismiss. The TESTE 3C/3D injects simulate the failure and the
+recovery up to the dry-run terminal.
+
 Attributes include the next run, previous start and finish, result, normalized
 reason, final commit, and counters. The shared
 `.local-state/docs-review/status.json` file contains only this metadata, is
@@ -164,9 +172,11 @@ Before enabling it:
    `auth.json`. The scheduler copies the volume's current `auth.json` before
    every run, because `ai-bridge` keeps refreshing the login and an old copy
    fails with `refresh_token_reused`; that failure is reported as
-   `codex_auth_stale`;
+   `codex_auth_stale`. The scheduler never refreshes that login (a refresh
+   would rotate the refresh token and log `ai-bridge` out);
    the agent runs in Codex's `workspace-write` sandbox (bubblewrap), which
-   only writes to the worktree and `/tmp`. The container uses the seccomp
+   only writes to the worktree and `/tmp`, with `approval_policy="never"`: a
+   command the sandbox refuses fails instead of being escalated. The container uses the seccomp
    profile `ia-bridge/seccomp/docs-review-scheduler.json` (Docker's builtin
    profile refuses the user namespace and the Pi kernel has no Landlock), runs
    the scheduler with no capabilities and hides `.local-secrets`, `.ssh`,

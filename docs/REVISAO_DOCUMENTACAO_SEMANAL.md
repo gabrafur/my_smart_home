@@ -58,6 +58,14 @@ Solicitações repetidas são agrupadas, sem iniciar um segundo processo.
 | `parado` | o worker recebeu sinal de encerramento |
 | `indisponível` | o Home Assistant não conseguiu ler o status |
 
+Uma revisão que falha volta logo a `aguardando` e deixa a falha só em
+`last_result`. Por isso o tab `revisao_documental_semanal` lê também os
+atributos: cada execução com `last_result: failed` gera um aviso (uma vez por
+`last_started`) com o motivo padronizado, como `codex_auth_stale` ou
+`agent_incomplete`, e a próxima revisão com sucesso o remove. Execuções
+ignoradas não avisam nem encerram o aviso. Os injects TESTE 3C/3D simulam a
+falha e a recuperação até o terminal dry-run.
+
 Os atributos incluem próxima execução, início e fim anteriores, resultado,
 motivo padronizado, commit final e contadores. O arquivo compartilhado
 `.local-state/docs-review/status.json` contém somente esses metadados, é
@@ -175,9 +183,11 @@ Antes de ativar:
    `codex-bridge-auth` contenha `auth.json`. O agendador copia o `auth.json`
    atual do volume antes de cada execução, porque o `ai-bridge` renova o login
    e uma cópia antiga falha com `refresh_token_reused`; essa falha aparece como
-   `codex_auth_stale`;
+   `codex_auth_stale`. O agendador nunca renova esse login (renovar trocaria o
+   refresh token e derrubaria o do `ai-bridge`);
    o agente roda no sandbox `workspace-write` do Codex (bubblewrap), que só
-   escreve no worktree e em `/tmp`. O contêiner usa o perfil seccomp
+   escreve no worktree e em `/tmp`, com `approval_policy="never"`: um comando
+   recusado pelo sandbox falha em vez de ser escalado. O contêiner usa o perfil seccomp
    `ia-bridge/seccomp/docs-review-scheduler.json` (o perfil padrão do Docker
    recusa o user namespace e o kernel do Pi não tem Landlock), roda o
    agendador sem nenhuma capability e esconde `.local-secrets`, `.ssh`, `.env`,

@@ -44,9 +44,13 @@ migrações, alterações de runtime ou correções executáveis diretamente em
    test -z "$(git branch --show-current)"
    test "$(git rev-parse HEAD)" = "$WEEKLY_DOCS_REVIEW_BASELINE"
    git status --short
-   git fetch origin "$WEEKLY_DOCS_REVIEW_BRANCH"
-   test "$(git rev-parse FETCH_HEAD)" = "$WEEKLY_DOCS_REVIEW_BASELINE"
+   test "$(git rev-parse "origin/$WEEKLY_DOCS_REVIEW_BRANCH")" = "$WEEKLY_DOCS_REVIEW_BASELINE"
    ```
+
+   Não rode `git fetch` nem `npm ci`: o agente roda no sandbox sem rede, com o
+   `.git` somente leitura. O scheduler já buscou o remoto antes de criar o
+   worktree, confere de novo antes de publicar e copia as dependências de
+   `validation/`.
 
 4. O worktree do agente deve permanecer em `detached HEAD`, a árvore deve estar
    limpa e `HEAD` deve coincidir com o baseline validado pelo scheduler. Não

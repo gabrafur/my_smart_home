@@ -69,6 +69,10 @@ const ownedIds = new Set([
   "weekly_docs_review_test_failure_out",
   "weekly_docs_review_test_worker_unavailable",
   "weekly_docs_review_test_worker_recovered",
+  "weekly_docs_review_test_run_failed",
+  "weekly_docs_review_test_run_failed_out",
+  "weekly_docs_review_test_run_recovered",
+  "weekly_docs_review_test_run_recovered_out",
   "weekly_docs_review_test_worker_status_out",
   "weekly_docs_review_test_failure_in",
   "weekly_docs_review_dry_run_in",
@@ -198,6 +202,54 @@ if (["falha", "indisponível", "parado"].includes(state)) {
         });
     }
 }
+// A failed run is recorded only in last_result: the worker returns to "waiting" at once,
+// so the state above never shows it. One alert per failed run (keyed by last_started),
+// dismissed by the next successful run. Skipped runs neither alert nor dismiss.
+const attributes = msg.data?.attributes ?? {};
+const runKey = testMode ? "weekly_docs_review_run_incident_v1__test" : "weekly_docs_review_run_incident_v1";
+const run = flow.get(runKey, store);
+const lastResult = String(attributes.last_result ?? "");
+const lastStarted = String(attributes.last_started ?? "");
+const rawReason = String(attributes.last_reason ?? "");
+const reason = /^[a-z][a-z0-9_]{0,47}$/.test(rawReason) ? rawReason : "motivo_nao_informado";
+const reasonText = {
+    codex_auth_stale: "login do Codex vencido no agendador",
+    provider_usage_limit: "créditos do Codex esgotados",
+    agent_incomplete: "o agente terminou sem recibo de conclusão",
+    timeout: "tempo máximo excedido",
+    process_failed: "o agente falhou",
+    process_start_failed: "o agente não iniciou",
+    unapproved_paths: "o agente alterou arquivos fora da documentação",
+    validation_failed: "a validação recusou a alteração"
+}[reason] ?? reason;
+if (lastResult === "failed" && lastStarted && run?.alerted_started !== lastStarted) {
+    flow.set(runKey, { version: 1, active: true, alerted_started: lastStarted, reason }, store);
+    output.push(envelope(
+        {
+            observer_kind: "weekly_docs_review_run_failed",
+            incident_key: "weekly_docs_review_run",
+            persistent_notification_operation: "create",
+            mobile_notification: true,
+            run_reason: reason
+        },
+        testMode ? "TESTE — Revisão documental falhou" : "Revisão documental falhou",
+        "A revisão documental semanal falhou: " + reasonText + " (" + reason + "). O aviso sai quando uma revisão terminar com sucesso."
+    ));
+} else if (lastResult === "success" && run?.active === true) {
+    flow.set(runKey, { version: 1, active: false, alerted_started: run.alerted_started }, store);
+    output.push(envelope(
+        {
+            observer_kind: "weekly_docs_review_run_recovery",
+            incident_key: "weekly_docs_review_run",
+            persistent_incident_kind: "weekly_docs_review_run_failed",
+            persistent_notification_operation: "dismiss",
+            mobile_notification: false,
+            resolution: "recovered"
+        },
+        testMode ? "TESTE — Revisão documental recuperada" : "Revisão documental recuperada",
+        "Uma revisão documental terminou com sucesso."
+    ));
+}
 return output.length ? [output] : null;`;
 
 const resetTest = `flow.set("weekly_docs_review_last_dry_run_v1", {
@@ -208,6 +260,7 @@ const resetTest = `flow.set("weekly_docs_review_last_dry_run_v1", {
     completed_at: Date.now()
 });
 flow.set("weekly_docs_review_worker_incident_v2__test", undefined);
+flow.set("weekly_docs_review_run_incident_v1__test", undefined);
 node.status({ fill: "grey", shape: "ring", text: "estado de teste resetado" });
 return null;`;
 
@@ -268,6 +321,10 @@ const testNodes = [
   "weekly_docs_review_test_failure_out",
   "weekly_docs_review_test_worker_unavailable",
   "weekly_docs_review_test_worker_recovered",
+  "weekly_docs_review_test_run_failed",
+  "weekly_docs_review_test_run_failed_out",
+  "weekly_docs_review_test_run_recovered",
+  "weekly_docs_review_test_run_recovered_out",
   "weekly_docs_review_test_worker_status_out",
   "weekly_docs_review_dry_run_in",
   "weekly_docs_review_dry_run_terminal",
@@ -423,7 +480,7 @@ const nodes = [
     ifState: "",
     ifStateType: "str",
     ifStateOperator: "is",
-    outputOnlyOnStateChange: true,
+    outputOnlyOnStateChange: false,
     for: "0",
     forType: "num",
     forUnits: "minutes",
@@ -432,7 +489,10 @@ const nodes = [
     ignorePrevStateUnavailable: false,
     ignoreCurrentStateUnknown: false,
     ignoreCurrentStateUnavailable: false,
-    outputProperties: [{ property: "payload", propertyType: "msg", value: "", valueType: "entityState" }],
+    outputProperties: [
+      { property: "payload", propertyType: "msg", value: "", valueType: "entityState" },
+      { property: "data", propertyType: "msg", value: "", valueType: "entity" },
+    ],
     x: 250,
     y: 320,
     wires: [["weekly_docs_review_track_status"]],
@@ -456,7 +516,11 @@ const nodes = [
     z: TAB,
     g: PRODUCTION_GROUP,
     name: "Receber lifecycle TESTE",
-    links: ["weekly_docs_review_test_worker_status_out"],
+    links: [
+      "weekly_docs_review_test_worker_status_out",
+      "weekly_docs_review_test_run_failed_out",
+      "weekly_docs_review_test_run_recovered_out",
+    ],
     x: 435,
     y: 360,
     wires: [["weekly_docs_review_track_status"]],
@@ -654,7 +718,7 @@ const nodes = [
     type: "comment",
     z: TAB,
     g: TEST_GROUP,
-    name: "TESTE: 1) reset 2) solicitação/falha ou lifecycle indisponível→recuperado 3) confira os terminais dry-run",
+    name: "TESTE: 1) reset 2) solicitação/falha, lifecycle indisponível→recuperado ou revisão falhou→concluída 3) confira os terminais dry-run",
     info: "Os cenários usam a mesma normalização e lifecycle da produção. O helper externo e a entrega central permanecem bloqueados e registram simulated=true/dispatched=false.",
     x: 780,
     y: 480,
@@ -808,6 +872,74 @@ const nodes = [
     x: 1080,
     y: 730,
     wires: [["weekly_docs_review_test_worker_status_out"]],
+  },
+  {
+    id: "weekly_docs_review_test_run_failed",
+    type: "inject",
+    z: TAB,
+    g: TEST_GROUP,
+    name: "TESTE 3C: revisão falhou",
+    props: [
+      { p: "payload", v: "aguardando", vt: "str" },
+      { p: "data", v: '{"attributes":{"last_result":"failed","last_started":"TESTE-1","last_reason":"codex_auth_stale"}}', vt: "json" },
+      { p: "_weekly_docs_test", v: "true", vt: "bool" },
+    ],
+    repeat: "",
+    crontab: "",
+    once: false,
+    onceDelay: 0.1,
+    topic: "",
+    payload: "",
+    payloadType: "date",
+    x: 780,
+    y: 790,
+    wires: [["weekly_docs_review_test_run_failed_out"]],
+  },
+  {
+    id: "weekly_docs_review_test_run_failed_out",
+    type: "link out",
+    z: TAB,
+    g: TEST_GROUP,
+    name: "TESTE 3C → lifecycle",
+    mode: "link",
+    links: ["weekly_docs_review_test_worker_status_in"],
+    x: 960,
+    y: 790,
+    wires: [],
+  },
+  {
+    id: "weekly_docs_review_test_run_recovered",
+    type: "inject",
+    z: TAB,
+    g: TEST_GROUP,
+    name: "TESTE 3D: revisão concluída",
+    props: [
+      { p: "payload", v: "aguardando", vt: "str" },
+      { p: "data", v: '{"attributes":{"last_result":"success","last_started":"TESTE-1","last_reason":""}}', vt: "json" },
+      { p: "_weekly_docs_test", v: "true", vt: "bool" },
+    ],
+    repeat: "",
+    crontab: "",
+    once: false,
+    onceDelay: 0.1,
+    topic: "",
+    payload: "",
+    payloadType: "date",
+    x: 1180,
+    y: 790,
+    wires: [["weekly_docs_review_test_run_recovered_out"]],
+  },
+  {
+    id: "weekly_docs_review_test_run_recovered_out",
+    type: "link out",
+    z: TAB,
+    g: TEST_GROUP,
+    name: "TESTE 3D → lifecycle",
+    mode: "link",
+    links: ["weekly_docs_review_test_worker_status_in"],
+    x: 1360,
+    y: 790,
+    wires: [],
   },
   {
     id: "weekly_docs_review_test_worker_status_out",

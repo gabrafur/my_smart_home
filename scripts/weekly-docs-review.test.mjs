@@ -106,6 +106,7 @@ function fixture(t, { branch = "main" } = {}) {
     "  agent_crash) echo 'synthetic agent crash' >&2; exit 1 ;;",
     "  auth_stale) echo 'ERROR: Failed to refresh token: refresh_token_reused' >&2; exit 1 ;;",
     "  deps_present) [ -f validation/node_modules/yaml/index.js ] || exit 1 ;;",
+    "  refresh_blocked) case \"${CODEX_REFRESH_TOKEN_URL_OVERRIDE:-}\" in http://127.0.0.1:9/*) ;; *) exit 1 ;; esac ;;",
     "  auth_current) [ \"$(cat \"$CODEX_HOME/auth.json\")\" = fresh-login ] || exit 1 ;;",
     "  blocker) printf '%s\\n' '{\"status\":\"implementation_change_required\"}' > \"$WEEKLY_DOCS_REVIEW_RECEIPT\"; exit 0 ;;",
     "  unsafe_receipt) printf '%s\\n' '{\"status\":\"arbitrary runtime text\"}' > \"$WEEKLY_DOCS_REVIEW_RECEIPT\"; exit 0 ;;",
@@ -158,13 +159,16 @@ function fixture(t, { branch = "main" } = {}) {
   };
 }
 
-test("uses automatic approval without a conflicting sandbox option", (t) => {
+test("keeps the agent in the workspace-write sandbox without escalation", (t) => {
   const item = fixture(t);
   const result = item.run("no_changes");
   assert.equal(result.status, 0, result.stderr);
   const args = fs.readFileSync(item.argsPath, "utf8").trim().split("\n");
-  assert.equal(args.filter((arg) => arg === "--approve-for-me").length, 1);
-  assert.equal(args.includes("--sandbox"), false);
+  assert.equal(args[args.indexOf("--sandbox") + 1], "workspace-write");
+  assert.ok(args.includes('approval_policy="never"'));
+  for (const unsafe of ["--approve-for-me", "--dangerously-bypass-approvals-and-sandbox", "danger-full-access"]) {
+    assert.equal(args.includes(unsafe), false, unsafe);
+  }
 });
 
 test("allows a documentation-only diff, validates it and hands one commit to the host backup", (t) => {
@@ -446,4 +450,9 @@ test("the sandboxed agent finds the checkout's validation dependencies in its wo
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(result.stdout + result.stderr, /validation dependencies: copied/);
   assert.equal(item.remoteCount(), 2, "copied dependencies are ignored and never committed");
+});
+
+test("the scheduler never lets Codex refresh the shared login", (t) => {
+  const result = fixture(t).run("refresh_blocked");
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 });

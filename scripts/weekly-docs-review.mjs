@@ -268,7 +268,10 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
     "codex", "exec", "--ephemeral",
     "--model", "gpt-5.6-terra",
     "--config", 'model_reasoning_effort="medium"',
-    "--approve-for-me",
+    // Commands stay inside the workspace-write sandbox (worktree and /tmp, no network);
+    // a command the sandbox refuses fails instead of being escalated.
+    "--sandbox", "workspace-write",
+    "--config", 'approval_policy="never"',
     "-C", worktree, "-",
   ];
   return new Promise((resolve) => {
@@ -286,6 +289,10 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
         WEEKLY_DOCS_REVIEW_BASELINE: baseline,
         WEEKLY_DOCS_REVIEW_BRANCH: expectedBranch,
         WEEKLY_DOCS_REVIEW_RECEIPT: reviewReceiptName,
+        // Never refresh the shared login from here: a refresh rotates the refresh token and would
+        // log the ai-bridge out (refresh_token_reused). A stale copy fails as codex_auth_stale.
+        CODEX_REFRESH_TOKEN_URL_OVERRIDE: "http://127.0.0.1:9/weekly-docs-review-refresh-disabled",
+        CODEX_REVOKE_TOKEN_URL_OVERRIDE: "http://127.0.0.1:9/weekly-docs-review-revoke-disabled",
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -329,7 +336,7 @@ export function classifyAgentOutput(text = "") {
   if (/hit your usage limit|usage limit reached|purchase more credits|insufficient[_ ]quota|rate_limit_exceeded/i.test(text)) {
     return "provider_usage_limit";
   }
-  if (/refresh_token_reused|refresh token was already used|authentication token is expired|401 Unauthorized/i.test(text)) {
+  if (/refresh_token_reused|refresh token was already used|authentication token is expired|401 Unauthorized|Failed to refresh token/i.test(text)) {
     return "codex_auth_stale";
   }
   return "process_failed";

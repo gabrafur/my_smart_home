@@ -335,7 +335,7 @@
         "z": "weekly_docs_review_tab"
     },
     {
-        "h": 332,
+        "h": 392,
         "id": "weekly_docs_review_test_group",
         "name": "2. Testes manuais completos sem Codex, Git ou push",
         "nodes": [
@@ -351,7 +351,11 @@
             "weekly_docs_review_test_worker_recovered",
             "weekly_docs_review_test_worker_status_out",
             "weekly_docs_review_dry_run_in",
-            "weekly_docs_review_dry_run_terminal"
+            "weekly_docs_review_dry_run_terminal",
+            "weekly_docs_review_test_run_failed",
+            "weekly_docs_review_test_run_failed_out",
+            "weekly_docs_review_test_run_recovered",
+            "weekly_docs_review_test_run_recovered_out"
         ],
         "style": {
             "color": "#7d6ba8",
@@ -8917,13 +8921,19 @@
         "ignorePrevStateUnknown": false,
         "name": "Acompanhar status do worker",
         "outputInitially": true,
-        "outputOnlyOnStateChange": true,
+        "outputOnlyOnStateChange": false,
         "outputProperties": [
             {
                 "property": "payload",
                 "propertyType": "msg",
                 "value": "",
                 "valueType": "entityState"
+            },
+            {
+                "property": "data",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "entity"
             }
         ],
         "outputs": 1,
@@ -8942,7 +8952,7 @@
     },
     {
         "finalize": "",
-        "func": "const rawState = String(msg.payload ?? \"unknown\");\nconst state = rawState === \"unavailable\" ? \"indisponível\" : rawState;\nconst testMode = msg._weekly_docs_test === true;\nconst store = testMode ? undefined : \"persistent\";\nconst colors = { aguardando: \"green\", executando: \"blue\", sucesso: \"green\", falha: \"red\", ignorado: \"yellow\", parado: \"grey\", indisponível: \"red\" };\nnode.status({ fill: colors[state] ?? \"grey\", shape: state === \"falha\" || state === \"indisponível\" ? \"ring\" : \"dot\", text: \"worker: \" + state });\nconst key = testMode ? \"weekly_docs_review_worker_incident_v2__test\" : \"weekly_docs_review_worker_incident_v2\";\nconst legacyMigrationKey = \"weekly_docs_review_notification_migration_v2\";\nconst incidentKey = \"weekly_docs_review_worker\";\nconst previous = flow.get(key, store);\nconst output = [];\nconst envelope = (payload, title, message) => ({\n    _global_observer_test: testMode,\n    payload: { test_mode: testMode, incident_key: incidentKey, ...payload },\n    alert: { title, message }\n});\nif ([\"falha\", \"indisponível\", \"parado\"].includes(state)) {\n    if (previous?.active !== true) {\n        flow.set(key, { version: 2, active: true, state, observed_at: Date.now() }, store);\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"create\",\n                mobile_notification: true,\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental indisponível\" : \"Revisão documental indisponível\",\n            \"O worker da revisão documental semanal está \" + state + \". O alerta será removido automaticamente quando o serviço voltar.\"\n        ));\n    }\n} else if ([\"aguardando\", \"executando\", \"sucesso\", \"ignorado\"].includes(state)) {\n    if (previous?.active === true) {\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                resolution: \"recovered\",\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental recuperada\" : \"Revisão documental recuperada\",\n            \"O worker da revisão documental semanal voltou ao estado \" + state + \".\"\n        ));\n    }\n    flow.set(key, undefined, store);\n\n    if (!testMode && flow.get(legacyMigrationKey, \"persistent\") !== true) {\n        flow.set(legacyMigrationKey, true, \"persistent\");\n        output.push({\n            payload: {\n                test_mode: false,\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"node_error\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                incident_key: \"weekly_docs_review_tab_weekly_docs_review_track_status\",\n                resolution: \"legacy_notification_migrated\"\n            },\n            alert: {\n                title: \"Revisão documental recuperada\",\n                message: \"O alerta legado do worker foi encerrado.\"\n            }\n        });\n    }\n}\nreturn output.length ? [output] : null;",
+        "func": "const rawState = String(msg.payload ?? \"unknown\");\nconst state = rawState === \"unavailable\" ? \"indisponível\" : rawState;\nconst testMode = msg._weekly_docs_test === true;\nconst store = testMode ? undefined : \"persistent\";\nconst colors = { aguardando: \"green\", executando: \"blue\", sucesso: \"green\", falha: \"red\", ignorado: \"yellow\", parado: \"grey\", indisponível: \"red\" };\nnode.status({ fill: colors[state] ?? \"grey\", shape: state === \"falha\" || state === \"indisponível\" ? \"ring\" : \"dot\", text: \"worker: \" + state });\nconst key = testMode ? \"weekly_docs_review_worker_incident_v2__test\" : \"weekly_docs_review_worker_incident_v2\";\nconst legacyMigrationKey = \"weekly_docs_review_notification_migration_v2\";\nconst incidentKey = \"weekly_docs_review_worker\";\nconst previous = flow.get(key, store);\nconst output = [];\nconst envelope = (payload, title, message) => ({\n    _global_observer_test: testMode,\n    payload: { test_mode: testMode, incident_key: incidentKey, ...payload },\n    alert: { title, message }\n});\nif ([\"falha\", \"indisponível\", \"parado\"].includes(state)) {\n    if (previous?.active !== true) {\n        flow.set(key, { version: 2, active: true, state, observed_at: Date.now() }, store);\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"create\",\n                mobile_notification: true,\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental indisponível\" : \"Revisão documental indisponível\",\n            \"O worker da revisão documental semanal está \" + state + \". O alerta será removido automaticamente quando o serviço voltar.\"\n        ));\n    }\n} else if ([\"aguardando\", \"executando\", \"sucesso\", \"ignorado\"].includes(state)) {\n    if (previous?.active === true) {\n        output.push(envelope(\n            {\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"weekly_docs_worker_unavailable\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                resolution: \"recovered\",\n                worker_state: state\n            },\n            testMode ? \"TESTE — Revisão documental recuperada\" : \"Revisão documental recuperada\",\n            \"O worker da revisão documental semanal voltou ao estado \" + state + \".\"\n        ));\n    }\n    flow.set(key, undefined, store);\n\n    if (!testMode && flow.get(legacyMigrationKey, \"persistent\") !== true) {\n        flow.set(legacyMigrationKey, true, \"persistent\");\n        output.push({\n            payload: {\n                test_mode: false,\n                observer_kind: \"weekly_docs_worker_recovery\",\n                persistent_incident_kind: \"node_error\",\n                persistent_notification_operation: \"dismiss\",\n                mobile_notification: false,\n                incident_key: \"weekly_docs_review_tab_weekly_docs_review_track_status\",\n                resolution: \"legacy_notification_migrated\"\n            },\n            alert: {\n                title: \"Revisão documental recuperada\",\n                message: \"O alerta legado do worker foi encerrado.\"\n            }\n        });\n    }\n}\n// A failed run is recorded only in last_result: the worker returns to \"waiting\" at once,\n// so the state above never shows it. One alert per failed run (keyed by last_started),\n// dismissed by the next successful run. Skipped runs neither alert nor dismiss.\nconst attributes = msg.data?.attributes ?? {};\nconst runKey = testMode ? \"weekly_docs_review_run_incident_v1__test\" : \"weekly_docs_review_run_incident_v1\";\nconst run = flow.get(runKey, store);\nconst lastResult = String(attributes.last_result ?? \"\");\nconst lastStarted = String(attributes.last_started ?? \"\");\nconst rawReason = String(attributes.last_reason ?? \"\");\nconst reason = /^[a-z][a-z0-9_]{0,47}$/.test(rawReason) ? rawReason : \"motivo_nao_informado\";\nconst reasonText = {\n    codex_auth_stale: \"login do Codex vencido no agendador\",\n    provider_usage_limit: \"créditos do Codex esgotados\",\n    agent_incomplete: \"o agente terminou sem recibo de conclusão\",\n    timeout: \"tempo máximo excedido\",\n    process_failed: \"o agente falhou\",\n    process_start_failed: \"o agente não iniciou\",\n    unapproved_paths: \"o agente alterou arquivos fora da documentação\",\n    validation_failed: \"a validação recusou a alteração\"\n}[reason] ?? reason;\nif (lastResult === \"failed\" && lastStarted && run?.alerted_started !== lastStarted) {\n    flow.set(runKey, { version: 1, active: true, alerted_started: lastStarted, reason }, store);\n    output.push(envelope(\n        {\n            observer_kind: \"weekly_docs_review_run_failed\",\n            incident_key: \"weekly_docs_review_run\",\n            persistent_notification_operation: \"create\",\n            mobile_notification: true,\n            run_reason: reason\n        },\n        testMode ? \"TESTE — Revisão documental falhou\" : \"Revisão documental falhou\",\n        \"A revisão documental semanal falhou: \" + reasonText + \" (\" + reason + \"). O aviso sai quando uma revisão terminar com sucesso.\"\n    ));\n} else if (lastResult === \"success\" && run?.active === true) {\n    flow.set(runKey, { version: 1, active: false, alerted_started: run.alerted_started }, store);\n    output.push(envelope(\n        {\n            observer_kind: \"weekly_docs_review_run_recovery\",\n            incident_key: \"weekly_docs_review_run\",\n            persistent_incident_kind: \"weekly_docs_review_run_failed\",\n            persistent_notification_operation: \"dismiss\",\n            mobile_notification: false,\n            resolution: \"recovered\"\n        },\n        testMode ? \"TESTE — Revisão documental recuperada\" : \"Revisão documental recuperada\",\n        \"Uma revisão documental terminou com sucesso.\"\n    ));\n}\nreturn output.length ? [output] : null;",
         "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_track_status",
         "initialize": "",
@@ -8979,7 +8989,9 @@
         "g": "weekly_docs_review_production_group",
         "id": "weekly_docs_review_test_worker_status_in",
         "links": [
-            "weekly_docs_review_test_worker_status_out"
+            "weekly_docs_review_test_worker_status_out",
+            "weekly_docs_review_test_run_failed_out",
+            "weekly_docs_review_test_run_recovered_out"
         ],
         "name": "Receber lifecycle TESTE",
         "type": "link in",
@@ -9140,7 +9152,7 @@
         "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_instructions",
         "info": "Os cenários usam a mesma normalização e lifecycle da produção. O helper externo e a entrega central permanecem bloqueados e registram simulated=true/dispatched=false.",
-        "name": "TESTE: 1) reset 2) solicitação/falha ou lifecycle indisponível→recuperado 3) confira os terminais dry-run",
+        "name": "TESTE: 1) reset 2) solicitação/falha, lifecycle indisponível→recuperado ou revisão falhou→concluída 3) confira os terminais dry-run",
         "type": "comment",
         "wires": [],
         "x": 780,
@@ -9175,7 +9187,7 @@
     },
     {
         "finalize": "",
-        "func": "flow.set(\"weekly_docs_review_last_dry_run_v1\", {\n    version: 1,\n    reset: true,\n    simulated: true,\n    dispatched: false,\n    completed_at: Date.now()\n});\nflow.set(\"weekly_docs_review_worker_incident_v2__test\", undefined);\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"estado de teste resetado\" });\nreturn null;",
+        "func": "flow.set(\"weekly_docs_review_last_dry_run_v1\", {\n    version: 1,\n    reset: true,\n    simulated: true,\n    dispatched: false,\n    completed_at: Date.now()\n});\nflow.set(\"weekly_docs_review_worker_incident_v2__test\", undefined);\nflow.set(\"weekly_docs_review_run_incident_v1__test\", undefined);\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"estado de teste resetado\" });\nreturn null;",
         "g": "weekly_docs_review_test_group",
         "id": "weekly_docs_review_test_reset_state",
         "initialize": "",
@@ -9387,6 +9399,110 @@
         "x": 1080,
         "y": 730,
         "z": "weekly_docs_review_tab"
+    },
+    {
+        "id": "weekly_docs_review_test_run_failed",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "TESTE 3C: revisão falhou",
+        "props": [
+            {
+                "p": "payload",
+                "v": "aguardando",
+                "vt": "str"
+            },
+            {
+                "p": "data",
+                "v": "{\"attributes\":{\"last_result\":\"failed\",\"last_started\":\"TESTE-1\",\"last_reason\":\"codex_auth_stale\"}}",
+                "vt": "json"
+            },
+            {
+                "p": "_weekly_docs_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 780,
+        "y": 790,
+        "wires": [
+            [
+                "weekly_docs_review_test_run_failed_out"
+            ]
+        ]
+    },
+    {
+        "id": "weekly_docs_review_test_run_failed_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "TESTE 3C → lifecycle",
+        "mode": "link",
+        "links": [
+            "weekly_docs_review_test_worker_status_in"
+        ],
+        "x": 960,
+        "y": 790,
+        "wires": []
+    },
+    {
+        "id": "weekly_docs_review_test_run_recovered",
+        "type": "inject",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "TESTE 3D: revisão concluída",
+        "props": [
+            {
+                "p": "payload",
+                "v": "aguardando",
+                "vt": "str"
+            },
+            {
+                "p": "data",
+                "v": "{\"attributes\":{\"last_result\":\"success\",\"last_started\":\"TESTE-1\",\"last_reason\":\"\"}}",
+                "vt": "json"
+            },
+            {
+                "p": "_weekly_docs_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1180,
+        "y": 790,
+        "wires": [
+            [
+                "weekly_docs_review_test_run_recovered_out"
+            ]
+        ]
+    },
+    {
+        "id": "weekly_docs_review_test_run_recovered_out",
+        "type": "link out",
+        "z": "weekly_docs_review_tab",
+        "g": "weekly_docs_review_test_group",
+        "name": "TESTE 3D → lifecycle",
+        "mode": "link",
+        "links": [
+            "weekly_docs_review_test_worker_status_in"
+        ],
+        "x": 1360,
+        "y": 790,
+        "wires": []
     },
     {
         "g": "weekly_docs_review_test_group",

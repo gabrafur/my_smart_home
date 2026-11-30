@@ -57,7 +57,11 @@ assert.ok(node("global_observer_alert_to_dispatch_in").links.includes("weekly_do
 assert.deepEqual(node("weekly_docs_review_test_worker_unavailable").wires, [["weekly_docs_review_test_worker_status_out"]]);
 assert.deepEqual(node("weekly_docs_review_test_worker_recovered").wires, [["weekly_docs_review_test_worker_status_out"]]);
 assert.deepEqual(node("weekly_docs_review_test_worker_status_out").links, ["weekly_docs_review_test_worker_status_in"]);
-assert.deepEqual(node("weekly_docs_review_test_worker_status_in").links, ["weekly_docs_review_test_worker_status_out"]);
+assert.deepEqual(node("weekly_docs_review_test_worker_status_in").links, [
+  "weekly_docs_review_test_worker_status_out",
+  "weekly_docs_review_test_run_failed_out",
+  "weekly_docs_review_test_run_recovered_out",
+]);
 assert.deepEqual(node("weekly_docs_review_test_worker_status_in").wires, [["startup_worker_test_out"]]);
 assert.deepEqual(node("weekly_docs_review_dry_run_out").links, ["weekly_docs_review_dry_run_in"]);
 assert.deepEqual(node("weekly_docs_review_dry_run_in").links, ["weekly_docs_review_dry_run_out", "weekly_docs_review_error_dry_run_out"]);
@@ -126,6 +130,44 @@ assert.equal(testFailure[0][0].payload.test_mode, true);
 const testRecovery = trackStatus({ payload: "aguardando", _weekly_docs_test: true }, runtimeNode, flow);
 assert.equal(testRecovery[0][0].payload.persistent_notification_operation, "dismiss");
 assert.equal(errors.length, errorCount, "indisponibilidade esperada não deve chamar node.error");
+
+// A failed run is visible only in last_result (the worker returns to "aguardando" at once).
+assert.equal(node("weekly_docs_review_status_watch").outputOnlyOnStateChange, false);
+assert.ok(node("weekly_docs_review_status_watch").outputProperties.some((item) => item.property === "data" && item.valueType === "entity"));
+assert.deepEqual(node("weekly_docs_review_test_run_failed").wires, [["weekly_docs_review_test_run_failed_out"]]);
+assert.deepEqual(node("weekly_docs_review_test_run_recovered").wires, [["weekly_docs_review_test_run_recovered_out"]]);
+for (const id of ["weekly_docs_review_test_run_failed_out", "weekly_docs_review_test_run_recovered_out"]) {
+  assert.deepEqual(node(id).links, ["weekly_docs_review_test_worker_status_in"]);
+}
+assert.match(node("weekly_docs_review_test_reset_state").func, /weekly_docs_review_run_incident_v1__test/);
+const runStatus = (lastResult, lastStarted, lastReason, test = false) => trackStatus({
+  payload: "aguardando",
+  data: { attributes: { last_result: lastResult, last_started: lastStarted, last_reason: lastReason } },
+  ...(test ? { _weekly_docs_test: true } : {}),
+}, runtimeNode, flow);
+const runAlerts = (result) => (result?.[0] ?? []).filter((item) => String(item.payload.observer_kind).startsWith("weekly_docs_review_run_"));
+const runFailed = runAlerts(runStatus("failed", "2026-11-30T08:30:08.491Z", "codex_auth_stale"));
+assert.equal(runFailed.length, 1);
+assert.equal(runFailed[0].payload.observer_kind, "weekly_docs_review_run_failed");
+assert.equal(runFailed[0].payload.incident_key, "weekly_docs_review_run");
+assert.equal(runFailed[0].payload.persistent_notification_operation, "create");
+assert.equal(runFailed[0].payload.mobile_notification, true);
+assert.match(runFailed[0].alert.message, /login do Codex vencido no agendador \(codex_auth_stale\)/);
+assert.equal(runAlerts(runStatus("failed", "2026-11-30T08:30:08.491Z", "codex_auth_stale")).length, 0, "one alert per failed run");
+assert.equal(runAlerts(runStatus("skipped", "2026-11-30T09:00:00.000Z", "provider_usage_limit")).length, 0, "a skipped run neither alerts nor recovers");
+const nextFailure = runAlerts(runStatus("failed", "2026-11-30T10:00:00.000Z", "Error: /workspace/x failed"));
+assert.equal(nextFailure[0].payload.run_reason, "motivo_nao_informado", "free text is never forwarded");
+const runRecovered = runAlerts(runStatus("success", "2026-11-30T11:00:00.000Z", ""));
+assert.equal(runRecovered[0].payload.observer_kind, "weekly_docs_review_run_recovery");
+assert.equal(runRecovered[0].payload.persistent_incident_kind, "weekly_docs_review_run_failed");
+assert.equal(runRecovered[0].payload.persistent_notification_operation, "dismiss");
+assert.equal(runRecovered[0].payload.mobile_notification, false);
+assert.equal(runAlerts(runStatus("success", "2026-11-30T12:00:00.000Z", "")).length, 0);
+const testRun = runAlerts(runStatus("failed", "TESTE-1", "codex_auth_stale", true));
+assert.equal(testRun[0]._global_observer_test, true);
+assert.equal(testRun[0].payload.test_mode, true);
+assert.equal(memory.get("weekly_docs_review_run_incident_v1").active, false, "test mode never touches production state");
+assert.equal(errors.length, errorCount, "falha de revisão é domínio, não node.error");
 
 const dryRun = new Function("msg", "node", "flow", node("weekly_docs_review_dry_run_terminal").func);
 const simulatedFailure = {
