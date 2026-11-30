@@ -27,6 +27,29 @@ Sem nenhuma dessas provas, a thread é do proprietário. Indícios mais fracos
 (cliente remoto do ChatGPT, clientes `raspberry_*`, "Eva" no título) só põem a
 thread numa lista de revisão; nada é movido por suposição.
 
+### Como o Codex Desktop agrupa threads remotas
+
+O Desktop mantém a lista local de projetos remotos (`remote-projects`) e as
+atribuições explícitas (`thread-project-assignments`). Uma thread sem atribuição
+aparece no projeto cujo `remotePath` corresponde à pasta registrada pelo
+app-server.
+
+Com os dois projetos apontando para `/mnt/data/docker`, uma thread nova sem
+atribuição aparecia em ambos. Para separar a listagem no Desktop, mantenha
+**Raspberry — Eva** em `/mnt/data/docker` e configure **Raspberry — Geral**
+com `/mnt/data/docker/.`. O Desktop distingue os dois caminhos na listagem.
+O app-server registra a pasta canônica `/mnt/data/docker` para ambos, e
+uma thread iniciada de dentro do Geral no Desktop recebe atribuição explícita.
+
+Após reabrir o Desktop, confira se as atribuições antigas persistem, se uma
+thread criada pela Eva aparece em **Raspberry — Eva** após o primeiro turno e
+se uma criada pelo Desktop dentro de **Raspberry — Geral** aparece no Geral.
+Preserve o backup local do estado do app antes de ajustar os projetos.
+
+Uma thread aberta pelo celular sem atribuição explícita aparece em
+**Raspberry — Eva** por correspondência de pasta. Mova-a para
+**Raspberry — Geral** no Desktop para gravar a atribuição.
+
 ## Regra para a Eva, em qualquer IA hospedeira
 
 - Criar threads somente por `codex_task_create` do MCP do Raspberry. Não abrir
