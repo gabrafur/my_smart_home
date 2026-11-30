@@ -21,5 +21,6 @@ Os arquivos selados `expanded-server.mjs` e `operations.py` não mudam: a camada
 anterior até reconectar.
 
 Instalação pelo operador Root `audit-resilience/install.py` (`selftest`, `prepare`, `apply`,
-`verify`, `rollback`). `verify` lê todas as páginas de `sistema.yaml` por uma conexão nova e
-confere as linhas de auditoria no journal em `/run`.
+`verify`, `rollback`). O `apply` reinicia só o journald desse namespace (`--relinquish-var` não
+aceita namespace); o journald guarda os logs abertos durante o reinício. `verify` lê todas as
+páginas de `sistema.yaml` por uma conexão nova e confere as linhas de auditoria no arquivo de `/run`.

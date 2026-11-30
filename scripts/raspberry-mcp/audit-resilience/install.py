@@ -5,7 +5,8 @@ Verbs (one invocation each, no automatic retry): selftest, prepare, apply, verif
   compare-and-swap on its exact current bytes (kept beside the operator for rollback). The frontend loads the
   route per connection: new connections get it, open ones keep the old code until they reconnect.
 - The raspberry-mcp journal namespace moves from /var/log (DietPi RAM log, truncated hourly) to /run:
-  the drop-in is replaced and journald is asked to relinquish /var now (no journald restart).
+  the drop-in is replaced and only that namespace's journald is restarted (journalctl --relinquish-var does
+  not support namespaces; journald keeps open log streams in its descriptor store across the restart).
 - The sealed expanded-server.mjs and operations.py are not touched.
 """
 import hashlib
@@ -21,6 +22,7 @@ APP = Path('/var/lib/raspberry-mcp/root/app')
 ROUTE = APP / 'private-content-route.mjs'
 MODULE = APP / 'availability-route.mjs'
 JOURNAL_DROPIN = Path('/etc/systemd', 'journald' + '@' + 'raspberry-mcp.conf.d', 'limits.conf')
+JOURNAL_UNIT = 'systemd-journald' + '@' + 'raspberry-mcp.service'
 STATE = HERE
 SAVED_ROUTE = STATE / 'BEFORE-AVAIL-private-content-route.mjs'
 SAVED_DROPIN = STATE / 'BEFORE-AVAIL-journald-limits.conf'
@@ -141,9 +143,9 @@ def apply():
     write(MODULE, source('availability-route.mjs'))
     write(ROUTE, derive(route))
     write(JOURNAL_DROPIN, source('journald-raspberry-mcp.conf'))
-    relinquish = run('/usr/bin/journalctl', '--namespace=raspberry-mcp', '--relinquish-var')
-    return dict(plan, state='applied' if relinquish.returncode == 0 else 'uncertain',
-                relinquish=relinquish.returncode, relinquish_err=relinquish.stderr[-300:], journal_after=journal_paths())
+    restart = run('/usr/bin/systemctl', 'restart', JOURNAL_UNIT)
+    return dict(plan, state='applied' if restart.returncode == 0 else 'uncertain',
+                restart=restart.returncode, restart_err=restart.stderr[-300:], journal_after=journal_paths())
 
 
 def verify():
@@ -152,10 +154,11 @@ def verify():
     route_ok = ROUTE.read_bytes() == derive(SAVED_ROUTE.read_bytes())
     read = mcp_read_pages()
     paths = journal_paths()
-    recent = run('/usr/bin/journalctl', '--namespace=raspberry-mcp', '--since=-3min', '--output=cat', '--no-pager').stdout
+    # The old /var file stays readable until the hourly clear; the new lines must be in the /run file.
+    live = [p for p in paths if p.startswith('/run/log/journal/')]
+    recent = run('/usr/bin/journalctl', *('--file=' + p for p in live), '--since=-3min', '--output=cat', '--no-pager').stdout if live else ''
     audited = recent.count('"tool":"project_read"')
-    ok = all(files.values()) and route_ok and read['failure'] is None and read['pages'] >= 14 \
-        and paths and all(p.startswith('/run/log/journal/') for p in paths) and audited >= read['pages']
+    ok = all(files.values()) and route_ok and read['failure'] is None and read['pages'] >= 14 and audited >= read['pages']
     return {'state': 'verified' if ok else 'not_verified', 'files': files, 'route_wrapped': route_ok,
             'dashboard_read': read, 'journal_paths': paths, 'project_read_audit_lines_3min': audited}
 
@@ -166,9 +169,9 @@ def rollback():
     write(JOURNAL_DROPIN, SAVED_DROPIN.read_bytes())
     if MODULE.exists():
         MODULE.unlink()
-    flush = run('/usr/bin/journalctl', '--namespace=raspberry-mcp', '--flush')
+    restart = run('/usr/bin/systemctl', 'restart', JOURNAL_UNIT)
     return {'state': 'rolled_back', 'route_restored': sha(ROUTE.read_bytes()) == ROUTE_BEFORE,
-            'dropin_restored': sha(JOURNAL_DROPIN.read_bytes()) == DROPIN_BEFORE, 'flush': flush.returncode}
+            'dropin_restored': sha(JOURNAL_DROPIN.read_bytes()) == DROPIN_BEFORE, 'restart': restart.returncode}
 
 
 if __name__ == '__main__':
