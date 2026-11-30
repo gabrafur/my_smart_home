@@ -52,10 +52,12 @@ o lote para tentar obter um recibo.
 
 A consulta seleciona primeiro a chave do último despacho do principal
 autenticado, com desempate por horário e identificador, e só depois associa
-corpo e transporte. Preserva os mesmos filtros, validação de membros e limites
-de tempo/instruções, sem alterar tabelas ou índices. Os testes isolados em
-`test_latest_query_cost.py` comparam o resultado com a consulta anterior e
-medem quantos corpos são lidos em uma base fictícia.
+corpo e transporte. O índice de `delivery_members` por assinatura, lote e
+evento evita varrer outros lotes da mesma assinatura. A consulta preserva os
+filtros, a validação de membros e os limites de tempo e instruções. Em um banco
+no limite de páginas, a leitura ainda funciona com o orçamento original.
+`test_latest_query_cost.py` compara os resultados e verifica o plano de
+consulta com histórico sintético.
 
 O trabalhador importa o módulo ao iniciar. Uma troca de arquivo não comprova
 que o processo carregado usa a correção. A aplicação exige encerramento

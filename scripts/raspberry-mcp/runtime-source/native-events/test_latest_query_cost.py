@@ -67,6 +67,20 @@ class CostCases(unittest.TestCase):
         selected = self.db.execute(self.new, ('fixture_owner',)).fetchone()
         self.assertEqual(selected['subscription'], 'fixture_sub'); self.assertEqual(selected['event'], 'f' * 64)
 
+    def test_batch_membership_seek_skips_other_batches_in_the_same_subscription(self):
+        self.db.executemany('INSERT INTO delivery_members VALUES(?,?,?)',
+                            (('fixture_sub', format(i, '064x'), 'earlier_batch')
+                             for i in range(1, 4500)))
+        args = ('fixture_sub', self.dispatch['event_id'])
+        sql = 'SELECT event FROM delivery_members WHERE subscription=? AND batch=? ORDER BY event LIMIT 257'
+        plan = [row[-1] for row in self.db.execute('EXPLAIN QUERY PLAN ' + sql, args)]
+        self.assertTrue(any('COVERING INDEX delivery_members_by_batch' in row for row in plan))
+        indexed = self.case.reg.latest_delivery_receipt(self.case.now)
+        self.assertEqual(indexed['state'], 'observed')
+        self.assertTrue(indexed['batch_membership_verified'])
+        self.db.execute('DROP INDEX delivery_members_by_batch')
+        self.assertEqual(indexed, self.case.reg.latest_delivery_receipt(self.case.now))
+
     def test_query_plan_materializes_key_before_private_batch_join(self):
         rows = [r[-1] for r in self.db.execute('EXPLAIN QUERY PLAN ' + self.new, ('fixture_owner',))]
         self.assertTrue(any('CO-ROUTINE d' in row or 'MATERIALIZE d' in row for row in rows))

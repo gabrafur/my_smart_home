@@ -100,6 +100,14 @@ class Registry:
         ''')
         self.principal, self.approved, self.sender, self.clock = principal, approved, sender, clock
         self.monotonic = monotonic
+        try:
+            self.db.execute('CREATE INDEX IF NOT EXISTS delivery_members_by_batch '
+                            'ON delivery_members(subscription,batch,event)')
+        except sqlite3.OperationalError as error:
+            # Existing registries at the page ceiling must remain readable.
+            # The receipt still enforces its time and instruction budgets.
+            if error.sqlite_errorcode != sqlite3.SQLITE_FULL:
+                raise
         self.transport_observation_error = None
         try:
             self.db.execute('CREATE TABLE IF NOT EXISTS transport_observations('
@@ -675,8 +683,8 @@ class Registry:
                  ((terminal and data.get('topic') == 'task_terminal' and data.get('source') == 'registered_task_status') or
                   (kind == VERSION and data.get('topic') == 'ha_notification' and data.get('source') == 'ha_persistent_notification')) and
                  type(count) is int and 1 <= count <= 256)
-            # Existing (subscription,event) PK supplies the subscription prefix.
-            # The progress handler bounds the unindexed batch residual filter.
+            # The covering index selects this exact batch without scanning
+            # other batches in the subscription. The budget still applies.
             ids = [r[0] for r in self.db.execute('SELECT event FROM delivery_members '
                 'WHERE subscription=? AND batch=? ORDER BY event LIMIT 257',
                 (row['subscription'], row['event'])).fetchall()]
