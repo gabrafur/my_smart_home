@@ -63,8 +63,9 @@ agent to:
 - remove stale guidance, fill clone/build/restore gaps, and never add secrets
   or physical household data;
 - use official sources when versions or procedures may have changed;
-- validate Compose with both the real and example environments,
-  documentation, the security scanner, Node-RED flows, and the bridge;
+- run `make validate-docs-review`: documentation, JSON, YAML, the security
+  scanner, privacy, and public memories; when there is a documentation diff,
+  the scheduler also stages it and runs `make validate-staged`;
 - inspect the final and staged diffs before the canonical
   `docs: weekly public-repository review` commit;
 - avoid stack restarts, endpoint calls, notifications, and physical-device

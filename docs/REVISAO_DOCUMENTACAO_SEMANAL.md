@@ -73,8 +73,9 @@ O prompt versionado em `scripts/weekly-docs-review.prompt.md` exige:
 - remover instruções obsoletas, preencher lacunas de clone/build/restore e
   nunca inserir segredos ou dados físicos da residência;
 - consultar fontes oficiais quando versões ou procedimentos puderem ter mudado;
-- validar Compose com e sem o arquivo de exemplo, documentação, scanner de
-  segurança, fluxos Node-RED e bridge;
+- executar `make validate-docs-review`: documentação, JSON, YAML, scanner de
+  segurança, privacidade e memórias públicas; se houver diff documental, o
+  scheduler também faz o stage e executa `make validate-staged`;
 - revisar o diff final e o conteúdo staged antes do commit canônico
   `docs: weekly public-repository review`;
 - não reiniciar a stack residencial, não chamar endpoints, não enviar
