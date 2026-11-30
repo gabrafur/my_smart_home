@@ -2,6 +2,7 @@ name: local-ai-audit-export
 
 on:
   push:
+    branches: [main]
     paths:
       - .github/workflows/local-ai-audit-export.yml
 
