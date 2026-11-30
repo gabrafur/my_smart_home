@@ -106,6 +106,7 @@ function fixture(t, { branch = "main" } = {}) {
     "  agent_crash) echo 'synthetic agent crash' >&2; exit 1 ;;",
     "  auth_stale) echo 'ERROR: Failed to refresh token: refresh_token_reused' >&2; exit 1 ;;",
     "  deps_present) [ -f validation/node_modules/yaml/index.js ] || exit 1 ;;",
+    "  memory_root) [ -d .codex/memories/.git ] && [ -d .codex/memories/.codex ] && [ -d .codex/memories/.agents ] || exit 1; printf '%s\\n' 'x' > .codex/memories/topic/note.md ;;",
     "  refresh_blocked) case \"${CODEX_REFRESH_TOKEN_URL_OVERRIDE:-}\" in http://127.0.0.1:9/*) ;; *) exit 1 ;; esac ;;",
     "  auth_current) [ \"$(cat \"$CODEX_HOME/auth.json\")\" = fresh-login ] || exit 1 ;;",
     "  blocker) printf '%s\\n' '{\"status\":\"implementation_change_required\"}' > \"$WEEKLY_DOCS_REVIEW_RECEIPT\"; exit 0 ;;",
@@ -455,4 +456,18 @@ test("the sandboxed agent finds the checkout's validation dependencies in its wo
 test("the scheduler never lets Codex refresh the shared login", (t) => {
   const result = fixture(t).run("refresh_blocked");
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+});
+
+test("the agent may revalidate public memory, and only inside .codex/memories", (t) => {
+  const item = fixture(t);
+  write(path.join(item.repo, ".codex", "memories", "topic", "note.md"), "y\n");
+  git(item.repo, ["add", "."]);
+  git(item.repo, ["commit", "-qm", "synthetic memory"]);
+  git(item.repo, ["push", "-q", "origin", "main"]);
+  const result = item.run("memory_root");
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const args = fs.readFileSync(item.argsPath, "utf8").trim().split("\n");
+  const root = args.find((arg) => arg.startsWith("sandbox_workspace_write.writable_roots="));
+  assert.match(root, /\/worktree\/\.codex\/memories"\]$/);
+  assert.equal(args.filter((arg) => arg.startsWith("sandbox_workspace_write.")).length, 1);
 });

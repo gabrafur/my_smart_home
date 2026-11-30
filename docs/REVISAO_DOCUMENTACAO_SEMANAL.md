@@ -187,7 +187,9 @@ Antes de ativar:
    refresh token e derrubaria o do `ai-bridge`);
    o agente roda no sandbox `workspace-write` do Codex (bubblewrap), que só
    escreve no worktree e em `/tmp`, com `approval_policy="never"`: um comando
-   recusado pelo sandbox falha em vez de ser escalado. O contêiner usa o perfil seccomp
+   recusado pelo sandbox falha em vez de ser escalado. Dentro de `.codex/`, só
+   `.codex/memories` fica gravável, para revalidar a evidência da memória
+   pública quando um guia muda. O contêiner usa o perfil seccomp
    `ia-bridge/seccomp/docs-review-scheduler.json` (o perfil padrão do Docker
    recusa o user namespace e o kernel do Pi não tem Landlock), roda o
    agendador sem nenhuma capability e esconde `.local-secrets`, `.ssh`, `.env`,

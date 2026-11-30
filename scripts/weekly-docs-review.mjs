@@ -247,6 +247,30 @@ export function provideValidationDependencies(worktree, root = repoRoot) {
   return "copied";
 }
 
+// The Codex sandbox keeps .git, .codex and .agents read-only inside writable roots, but the
+// review may need to revalidate public memory evidence in .codex/memories. That directory is
+// added as its own writable root; bubblewrap mounts read-only guards at .git/.codex/.agents in
+// every writable root and cannot create them under the read-only .codex, so the scheduler
+// creates them first (empty directories are invisible to Git) and removes them afterwards.
+const memoryGuards = [".git", ".codex", ".agents"];
+export function prepareMemoryRoot(worktree) {
+  const memories = path.join(worktree, ".codex", "memories");
+  if (!fs.existsSync(memories) || !fs.statSync(memories).isDirectory()) return null;
+  for (const name of memoryGuards) fs.mkdirSync(path.join(memories, name), { recursive: true });
+  return memories;
+}
+
+export function removeMemoryGuards(memories) {
+  if (!memories) return;
+  for (const name of memoryGuards) {
+    try {
+      fs.rmdirSync(path.join(memories, name));
+    } catch {
+      // Left by the sandbox or not empty: the review diff check still applies.
+    }
+  }
+}
+
 export function syncCodexAuth(source = codexAuthSource, codexHome = process.env.CODEX_HOME || "") {
   if (!codexHome || !fs.existsSync(source)) return "skipped";
   const current = fs.readFileSync(source);
@@ -263,6 +287,7 @@ export function syncCodexAuth(source = codexAuthSource, codexHome = process.env.
 }
 
 function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
+  const memoryRoot = prepareMemoryRoot(worktree);
   const args = [
     "-n", lockPath,
     "codex", "exec", "--ephemeral",
@@ -272,6 +297,7 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
     // a command the sandbox refuses fails instead of being escalated.
     "--sandbox", "workspace-write",
     "--config", 'approval_policy="never"',
+    ...(memoryRoot ? ["--config", `sandbox_workspace_write.writable_roots=[${JSON.stringify(memoryRoot)}]`] : []),
     "-C", worktree, "-",
   ];
   return new Promise((resolve) => {
@@ -318,11 +344,13 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
       settled = true;
       clearTimeout(timeout);
       activeChild = undefined;
+      removeMemoryGuards(memoryRoot);
       resolve({ ok: false, reason: "process_start_failed", error });
     });
     child.once("close", (code, signal) => {
       if (settled) return;
       settled = true;
+      removeMemoryGuards(memoryRoot);
       clearTimeout(timeout);
       activeChild = undefined;
       resolve({ ok: code === 0, reason: timedOut ? "timeout" : classifyAgentOutput(outputTail), code, signal });

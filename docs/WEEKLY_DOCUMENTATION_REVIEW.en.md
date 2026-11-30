@@ -176,7 +176,9 @@ Before enabling it:
    would rotate the refresh token and log `ai-bridge` out);
    the agent runs in Codex's `workspace-write` sandbox (bubblewrap), which
    only writes to the worktree and `/tmp`, with `approval_policy="never"`: a
-   command the sandbox refuses fails instead of being escalated. The container uses the seccomp
+   command the sandbox refuses fails instead of being escalated. Inside
+   `.codex/`, only `.codex/memories` is writable, so public memory evidence can
+   be revalidated when a guide changes. The container uses the seccomp
    profile `ia-bridge/seccomp/docs-review-scheduler.json` (Docker's builtin
    profile refuses the user namespace and the Pi kernel has no Landlock), runs
    the scheduler with no capabilities and hides `.local-secrets`, `.ssh`,
