@@ -65,9 +65,9 @@ A revisão documental usa uma janela separada da manutenção residencial; horá
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"github-actions-e-dependabot-ci","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-11-29","evidence":[{"file":".github/dependabot.yml","sha256":"806f25b8fdc24d6d73daed173dca2b3350d5017103308f8aa557b11ef73783db"},{"file":"docs/GITHUB_REPOSITORY_SETTINGS.md","sha256":"58d6a87edcff6440623ae40bfef1982932da623bf2372aed8bfc8f9e3b6f8caf"}]} -->
+<!-- memory-record {"id":"github-actions-e-dependabot-ci","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-11-29","evidence":[{"file":".github/dependabot.yml","sha256":"806f25b8fdc24d6d73daed173dca2b3350d5017103308f8aa557b11ef73783db"},{"file":"docs/GITHUB_REPOSITORY_SETTINGS.md","sha256":"6fa39a5b27658c3ba02f3c13bf6c4d166fd8f35271682eaba3aec5b67b7a3a21"},{"file":"scripts/github-audit-export.test.mjs","sha256":"5d8709076fe520b045c77aae4c200fdffe7cb8fc85ff2f7e2e9b26e29bcb559d"}]} -->
 ## Atualizações de dependências do CI
 
-Os workflows fixam actions externas pelo SHA completo do upstream com a versão em comentário na mesma linha. O Dependabot propõe PRs semanais para as actions e dependências diretas de validation/ em versões minor e patch. Revise os PRs com Canonical public validation. A rotina npm do Node-RED continua no tab atualizacoes_diarias.
+Os workflows fixam actions externas pelo SHA completo do upstream com a versão em comentário na mesma linha. O Dependabot propõe PRs semanais para as actions e dependências diretas de validation/ em versões minor e patch. Revise os PRs com Canonical public validation. A exportação de auditoria que grava o identificador na main reage apenas a pushes nessa branch, preservando a revisão de PRs em branches de atualização. A rotina npm do Node-RED continua no tab atualizacoes_diarias.
 
 <!-- /memory-record -->

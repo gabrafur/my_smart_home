@@ -42,8 +42,9 @@ be pinned to a full-length commit SHA** em Settings → Actions → General.
 O [Dependabot](../.github/dependabot.yml) propõe atualizações semanais das
 actions e das dependências diretas de `validation/` (minor e patch). Revise
 o diff e o check **Canonical public validation** antes de aceitar. Examine em
-especial as notas de release quando uma action mudar de major. O Node-RED
-continua responsável pela atualização das dependências de runtime por meio de
+especial as notas de release quando uma action mudar de major. A exportação
+que grava o identificador de auditoria na `main` executa somente em pushes
+nessa branch. O Node-RED continua responsável pela atualização das dependências de runtime por meio de
 `atualizacoes_diarias`.
 
 ## Ruleset sugerido para `main`

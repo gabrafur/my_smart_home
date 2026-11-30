@@ -42,8 +42,9 @@ commit SHA** enabled under Settings → Actions → General.
 [Dependabot](../.github/dependabot.yml) proposes weekly updates for actions
 and direct dependencies in `validation/` (minor and patch). Review the diff
 and the **Canonical public validation** check before accepting. Pay particular
-attention to release notes when an action changes major version. Node-RED
-continues to own runtime dependency updates through `atualizacoes_diarias`.
+attention to release notes when an action changes major version. The audit
+export that writes its run identifier to `main` runs only on pushes to that
+branch. Node-RED continues to own runtime dependency updates through `atualizacoes_diarias`.
 
 ## Suggested `main` ruleset
 
