@@ -67,9 +67,9 @@ summary in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md):
 
 ## Feature guides
 
-Brazilian Portuguese is the system's primary operating language. The alarm and
-garage gate guides below have full English versions; the others are in
-Portuguese, with English summaries in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md)
+Brazilian Portuguese is the system's primary operating language. The house alarm, garage
+gate pulse button, and TV Wake-on-LAN guides below have full English versions.
+The other guides are in Portuguese, with English summaries in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md)
 and short notes further down:
 
 - [External lighting in Node-RED](ILUMINACAO_EXTERNA_NODERED.md)
@@ -83,7 +83,7 @@ and short notes further down:
 - [Garage gate: local relay](PORTAO_GARAGEM_RELE_LOCAL.md)
 - [Garage gate: pulse button](PORTAO_GARAGEM_BOTAO_PULSO.en.md)
 - [Power control](CONTROLE_ENERGIA_HOME_ASSISTANT.md)
-- [TV Wake-on-LAN](WAKE_ON_LAN_TV_SALA.md)
+- [TV Wake-on-LAN](WAKE_ON_LAN_TV_SALA.en.md)
 
 ### Feature summaries
 

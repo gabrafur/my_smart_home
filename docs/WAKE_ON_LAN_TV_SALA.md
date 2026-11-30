@@ -1,12 +1,14 @@
 # Wake-On-LAN explícito — TV Sala (Samsung QN90BA)
 
+[Português (principal)](WAKE_ON_LAN_TV_SALA.md) · [English](WAKE_ON_LAN_TV_SALA.en.md)
+
 ## Contexto
 
 A integração `samsungtv` do Home Assistant enviava magic packets de
 Wake-On-LAN automaticamente ("implicit Wake-On-LAN") sempre que
 `media_player.turn_on` era chamado para uma Samsung TV cujo endereço MAC
 era conhecido. Esse comportamento implícito foi descontinuado a partir da
-versão 2026.2 e removido na linha 2026.8 (repair issue
+versão 2026.2 e removido na linha 2026.10 (repair issue
 `implicit_wake_on_lan` no core do Home Assistant).
 
 Sem uma automação explícita, a TV Sala (`media_player.samsung_qn90ba_50_qn50qn90bagxzd`)
