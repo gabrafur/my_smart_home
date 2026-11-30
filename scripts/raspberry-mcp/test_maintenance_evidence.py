@@ -88,7 +88,7 @@ make[1]: *** [Makefile:254: validate-scripts] Error 1
    'status=failed reason=authentication_or_access failed_stage=retention error_class=eacces '
    'request_id=opaque-private-request finished_at=2026-11-29T05:13:21Z')
   (update/'offsite-backup-last-success').write_text(
-   'status=success finished_at=2026-11-29T05:12:00Z backup_timestamp=2026-11-29T05:10:00Z '
+   'status=success finished_at=2026-11-29T05:12:00Z backup_timestamp=2026-11-29T02:10:00.125-03:00 '
    'components=13 capture_verified=true remote_verified=true protected=true')
   (update/'offsite-restore-test-last').write_text(
    'status=failed finished_at=2026-11-28T05:10:00Z error_class=PRIVATE_HOUSE_CODE')
@@ -96,10 +96,23 @@ make[1]: *** [Makefile:254: validate-scripts] Error 1
   self.assertEqual(row['failed_stage'],'retention')
   self.assertEqual(row['error_class'],'eacces')
   self.assertTrue(row['last_success']['data']['remote_verified'])
+  self.assertIsNone(row['last_success']['collection_error'])
+  expected = dt.datetime(2026, 11, 29, 5, 10, 0, 125000, tzinfo=dt.timezone.utc)
+  self.assertEqual(row['last_success']['data']['backup_timestamp'], expected.isoformat())
   self.assertFalse(row['restoration']['verified'])
   self.assertEqual(row['restoration']['scope'],'isolated_file_restore_test')
   self.assertNotIn('opaque-private-request',json.dumps(row))
   self.assertNotIn('PRIVATE_HOUSE_CODE',json.dumps(row))
+ def test_offsite_receipt_rejects_unzoned_or_invalid_offsets(self):
+  path = self.root / 'receipt'
+  for malformed in ('2026-10-19T10:59:00', '2026-10-19T10:59:00-03:60'):
+   with self.subTest(backup_timestamp=malformed):
+    path.write_text('status=success finished_at=2026-10-19T14:00:00Z '
+                    f'backup_timestamp={malformed} '
+                    'components=13 capture_verified=true remote_verified=true protected=true')
+    receipt = e.result_file(path, 'offsite.last_success', self.now)
+    self.assertIsNone(receipt['data']['backup_timestamp'])
+    self.assertFalse(e.verified_offsite_copy(receipt))
  def test_queue_presence_and_age(self):
   path=self.root/'request';path.write_text('private-id')
   row=e.queue(path,'fixture')['data'];self.assertTrue(row['present']);self.assertNotIn('private-id',json.dumps(row))

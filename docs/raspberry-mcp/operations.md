@@ -76,6 +76,11 @@ dependente falhava fechada, com `shared_lock_identity_changed` na
 administração Node-RED e `native_observation_unconfirmed` na fase
 `shared_locks` do diagnóstico de liberações preparadas.
 
+A administração Node-RED e o binding do leitor também exigem que o arquivo da
+trava tenha um único link. Para coordenar uma publicação, use o caminho
+canônico da trava. Um hard link criado em outro checkout provoca recusa mesmo
+com dispositivo, inode, dono, grupo e modo válidos.
+
 A trava agora é um arquivo persistente em `/var/lib/raspberry-shared-locks`,
 vinculado sobre o mesmo caminho por `raspberry-validation-lock.service` antes
 do cron. O caminho não muda para nenhum consumidor e a identidade permanece a

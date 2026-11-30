@@ -69,6 +69,8 @@ no agente remoto. Uma tentativa posterior sem prova nova preserva esse
 registro. Se a prova remota chegou antes de uma falha na retenção, o último
 resultado pode indicar falha enquanto `last_success` mostra a cópia nova.
 Cada evidência traz horário, fonte e limite de frescor.
+O agente externo pode informar o horário da cópia com um deslocamento de fuso.
+O broker converte esse horário para UTC antes de compará-lo com o fim do job.
 
 `restoration` relata a última execução explícita de `restore-test` em destino
 isolado. Ausência de recibo deixa a verificação desconhecida. Um teste

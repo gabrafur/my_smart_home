@@ -35,8 +35,11 @@ OFFSITE_ERRORS = {
 }
 STATUS={'success','failed','deferred','running'}
 
-def timestamp(value):
-    if not isinstance(value,str) or not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|\+00:00)',value):return None
+def timestamp(value, *, allow_offset=False):
+    offset = r'(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)' if allow_offset else r'(?:Z|\+00:00)'
+    if not isinstance(value, str) or not re.fullmatch(
+            r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?' + offset, value):
+        return None
     try:return dt.datetime.fromisoformat(value.replace('Z','+00:00')).timestamp()
     except ValueError:return None
 
@@ -94,7 +97,7 @@ def result_file(path, source, now=None):
             for key, allowed in (('failed_stage', OFFSITE_STAGES), ('error_class', OFFSITE_ERRORS),
                                  ('success_receipt_error', OFFSITE_ERRORS)):
                 row[key] = fields[key] if fields.get(key) in allowed else None
-            backup_at = timestamp(fields.get('backup_timestamp'))
+            backup_at = timestamp(fields.get('backup_timestamp'), allow_offset=True)
             row['backup_timestamp'] = d.utc(backup_at) if backup_at is not None else None
         for key in ('capture_verified','remote_verified','protected'):
             row[key]=fields.get(key)=='true' if fields.get(key) in ('true','false') else None
