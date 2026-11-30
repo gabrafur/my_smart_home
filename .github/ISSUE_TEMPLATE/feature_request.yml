@@ -1,33 +1,35 @@
 name: Feature request / Proposta de melhoria
-description: Propose a bounded, privacy-preserving improvement.
-title: "[Feature]: "
+description: Suggest a concrete improvement / Sugira uma melhoria concreta.
+title: "[Feature] "
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Open-ended ideas are welcome in [Discussions](https://github.com/gabrafur/my_smart_home/discussions/categories/ideas).
+
+        Ideias que ainda estão tomando forma são bem-vindas no [fórum](https://github.com/gabrafur/my_smart_home/discussions/categories/ideas).
   - type: textarea
     id: need
     attributes:
-      label: Need / Necessidade
-      description: Describe the generic problem, not a private household routine.
+      label: What would this help you do? / O que isso ajudaria você a fazer?
+      description: Explain the use case with a generic example. / Explique o caso de uso com um exemplo genérico.
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Proposal / Proposta
-      description: Include public/private boundaries and optional dependencies.
-    validations:
-      required: true
+      label: Possible approach (optional) / Abordagem possível (opcional)
+      description: Share an idea, alternative, or workaround if you have one. / Se tiver, descreva uma ideia, alternativa ou solução provisória.
   - type: textarea
     id: evidence
     attributes:
-      label: Acceptance evidence / Evidência de aceite
-      description: Tests, documentation, or synthetic scenario that would prove completion.
+      label: Expected result (optional) / Resultado esperado (opcional)
+      description: What would you be able to do or observe when this is ready? / O que você conseguiria fazer ou observar quando estiver pronto?
   - type: checkboxes
     id: boundaries
     attributes:
       label: Boundaries / Limites
       options:
-        - label: The proposal uses logical roles and sanitized examples only.
-          required: true
-        - label: External effects and human approval requirements are identified.
+        - label: I used sanitized examples and left out household data. / Usei exemplos sanitizados e retirei os dados da residência.
           required: true

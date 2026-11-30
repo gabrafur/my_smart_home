@@ -1,43 +1,45 @@
 name: Bug report / Relato de bug
-description: Report a reproducible problem using synthetic or sanitized data.
-title: "[Bug]: "
+description: Report something that stopped working / Relate algo que não funciona.
+title: "[Bug] "
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Do not include secrets, private addresses, coordinates, device IDs, resident data, or real logs.
+      value: |
+        Use a demo or a test setup and share only sanitized examples. For vulnerabilities, [send a private report](https://github.com/gabrafur/my_smart_home/security/advisories/new).
+
+        Use a demo ou um ambiente de teste e compartilhe apenas exemplos sanitizados. Para vulnerabilidades, [envie um relato privado](https://github.com/gabrafur/my_smart_home/security/advisories/new).
   - type: textarea
     id: problem
     attributes:
       label: Problem / Problema
-      description: What happened and what did you expect?
+      description: What happened, and what did you expect? / O que aconteceu e o que você esperava?
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
-      label: Synthetic reproduction / Reprodução sintética
-      description: Minimal steps and sanitized fixtures only.
+      label: Steps to reproduce / Passos para reproduzir
+      description: List the smallest reproducible steps with test data. / Liste os passos mínimos com dados de teste.
     validations:
       required: true
   - type: input
     id: revision
     attributes:
-      label: Revision / Revisão
-      placeholder: Commit SHA or release
+      label: Version and environment / Versão e ambiente
+      description: Share the project revision and, if relevant, the affected component and its version. / Informe a revisão do projeto e, se relevante, o componente afetado e sua versão.
+      placeholder: Commit or release / Commit ou release
     validations:
       required: true
   - type: textarea
     id: validation
     attributes:
-      label: Validation / Validação
-      description: Relevant command results without private output.
+      label: Evidence (optional) / Evidências (opcional)
+      description: Add a failing check or a sanitized error message if available. / Se possível, inclua um teste que falhou ou uma mensagem de erro sanitizada.
   - type: checkboxes
     id: privacy
     attributes:
       label: Privacy confirmation / Confirmação de privacidade
       options:
-        - label: I removed credentials, household data, private runtime, and real logs.
-          required: true
-        - label: This is not a security vulnerability.
+        - label: I removed credentials, identifiers, and household data. / Removi credenciais, identificadores e dados da residência.
           required: true

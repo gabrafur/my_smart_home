@@ -1,0 +1,38 @@
+name: Documentation and translations / Documentação e traduções
+description: Report a confusing step, broken link, or missing translation / Relate um passo confuso, um link quebrado ou uma tradução faltando.
+title: "[Docs] "
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a small fix you can make yourself, a pull request is welcome. See the [first contribution guide](https://github.com/gabrafur/my_smart_home/discussions/22).
+
+        Se você puder fazer uma correção pequena, pode abrir um PR. Veja o [guia da primeira contribuição](https://github.com/gabrafur/my_smart_home/discussions/22).
+  - type: input
+    id: location
+    attributes:
+      label: Page and section / Página e seção
+      description: Paste a link or file path, with the section and language if known. / Cole o link ou caminho, com a seção e o idioma se souber.
+      placeholder: docs/README.en.md
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What needs attention? / O que precisa ser revisto?
+      description: Describe what is unclear, missing, or out of date. / Descreva o que está confuso, faltando ou desatualizado.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested edit (optional) / Sugestão de edição (opcional)
+      description: Share draft wording or an example with synthetic data, if you have one. / Se tiver, inclua um texto sugerido ou um exemplo com dados sintéticos.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy confirmation / Confirmação de privacidade
+      options:
+        - label: I left out credentials and household data. / Retirei credenciais e dados da residência.
+          required: true

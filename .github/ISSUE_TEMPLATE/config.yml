@@ -2,4 +2,13 @@ blank_issues_enabled: false
 contact_links:
   - name: Security report / Relato de segurança
     url: https://github.com/gabrafur/my_smart_home/security/advisories/new
-    about: Never disclose vulnerabilities or household data in a public issue.
+    about: Report a vulnerability privately / Relate uma vulnerabilidade em privado.
+  - name: Questions and setup help / Dúvidas e ajuda com a instalação
+    url: https://github.com/gabrafur/my_smart_home/discussions/categories/q-a
+    about: Ask a question in Discussions / Faça uma pergunta no fórum.
+  - name: Ideas and feedback / Ideias e sugestões
+    url: https://github.com/gabrafur/my_smart_home/discussions/categories/ideas
+    about: Share an idea or feedback / Compartilhe uma ideia ou sua experiência.
+  - name: First contribution / Primeira contribuição
+    url: https://github.com/gabrafur/my_smart_home/discussions/22
+    about: Find a starter task and see how to open a PR / Escolha uma tarefa e saiba como abrir um PR.
