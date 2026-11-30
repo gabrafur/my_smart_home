@@ -57,6 +57,7 @@ chown -R "$repo_uid:$repo_gid" "$runtime_home/.codex"
 
 run_as_repo_user() {
   setpriv --reuid "$repo_uid" --regid "$repo_gid" --clear-groups \
+    --bounding-set=-all --inh-caps=-all --no-new-privs \
     env HOME="$runtime_home" \
       CODEX_HOME="$runtime_home/.codex" \
       GIT_SSH_COMMAND="ssh -i $runtime_home/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$runtime_home/.ssh/known_hosts" \
@@ -65,6 +66,7 @@ run_as_repo_user() {
 
 run_as_repo_user git config --global --add safe.directory /workspace
 exec setpriv --reuid "$repo_uid" --regid "$repo_gid" --clear-groups \
+    --bounding-set=-all --inh-caps=-all --no-new-privs \
   env HOME="$runtime_home" \
     CODEX_HOME="$runtime_home/.codex" \
     GIT_SSH_COMMAND="ssh -i $runtime_home/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$runtime_home/.ssh/known_hosts" \

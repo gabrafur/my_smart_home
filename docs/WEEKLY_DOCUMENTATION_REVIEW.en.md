@@ -164,6 +164,13 @@ Before enabling it:
    every run, because `ai-bridge` keeps refreshing the login and an old copy
    fails with `refresh_token_reused`; that failure is reported as
    `codex_auth_stale`;
+   the agent runs in Codex's `workspace-write` sandbox (bubblewrap), which
+   only writes to the worktree and `/tmp`. The container uses the seccomp
+   profile `ia-bridge/seccomp/docs-review-scheduler.json` (Docker's builtin
+   profile refuses the user namespace and the Pi kernel has no Landlock), runs
+   the scheduler with no capabilities and hides `.local-secrets`, `.ssh`,
+   `.env`, `homeassistant/secrets.yaml`, `homeassistant/.storage` and
+   `nodered/flows_cred.json`;
 2. create a dedicated SSH key with push access to the repository remote;
 3. register the public key with the Git provider and keep the private key out
    of Git;

@@ -310,8 +310,26 @@ services:
     oom_score_adj: 500
     user: "0:0"
     working_dir: /workspace
+    # The Codex agent sandbox (bubblewrap) needs an unprivileged user namespace,
+    # which Docker's builtin seccomp profile refuses; the Pi kernel has no
+    # Landlock fallback. This profile allows everything except the dangerous
+    # syscalls the builtin one also blocks (modules, bpf, keyctl, kexec, ptrace,
+    # setns, ...), so the agent's writes stay inside its worktree and /tmp.
+    # The entrypoint drops every capability before running the scheduler.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./ia-bridge/seccomp/docs-review-scheduler.json
+    # Local secrets are not needed by a documentation review: hide them.
+    tmpfs:
+      - /workspace/.local-secrets:size=4k,mode=0700
+      - /workspace/.ssh:size=4k,mode=0700
+      - /workspace/.agent-history:size=4k,mode=0700
+      - /workspace/homeassistant/.storage:size=4k,mode=0700
     volumes:
       - .:/workspace
+      - /dev/null:/workspace/.env:ro
+      - /dev/null:/workspace/homeassistant/secrets.yaml:ro
+      - /dev/null:/workspace/nodered/flows_cred.json:ro
       - ./.local-state/docs-review:/run/docs-review
       - ./.local-state/docs-review-trigger:/run/docs-review-trigger
       - codex-bridge-auth:/scheduler-auth/codex:ro

@@ -175,6 +175,13 @@ Antes de ativar:
    atual do volume antes de cada execução, porque o `ai-bridge` renova o login
    e uma cópia antiga falha com `refresh_token_reused`; essa falha aparece como
    `codex_auth_stale`;
+   o agente roda no sandbox `workspace-write` do Codex (bubblewrap), que só
+   escreve no worktree e em `/tmp`. O contêiner usa o perfil seccomp
+   `ia-bridge/seccomp/docs-review-scheduler.json` (o perfil padrão do Docker
+   recusa o user namespace e o kernel do Pi não tem Landlock), roda o
+   agendador sem nenhuma capability e esconde `.local-secrets`, `.ssh`, `.env`,
+   `homeassistant/secrets.yaml`, `homeassistant/.storage` e
+   `nodered/flows_cred.json`;
 2. crie uma chave SSH exclusiva com acesso de push ao repositório remoto;
 3. registre a chave pública no provedor Git e mantenha a privada fora do Git;
 4. tenha um arquivo `known_hosts` para o host Git;
