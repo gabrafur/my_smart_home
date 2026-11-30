@@ -129,6 +129,11 @@ class Engine:
         method=request['method'];params=request['params']
         if method=='events/subscribe':return self.registry.subscribe(params)
         if method=='events/unsubscribe':return self.registry.unsubscribe(params)
+        if method=='delivery_receipt':
+            if (type(params) is not dict or set(params) != {'batch_id'} or type(params['batch_id']) is not str
+                    or not re.fullmatch('[a-f0-9]{64}',params['batch_id'])):
+                raise Refused('invalid_params')
+            return self.registry.latest_delivery_receipt(self.clock(), params['batch_id'])
         if method=='status' and params=={}:
             status=self.registry.status();health=self.terminal_health_current();policy=read_client_policy(self.clock)
             scope=status['subscription_scope']

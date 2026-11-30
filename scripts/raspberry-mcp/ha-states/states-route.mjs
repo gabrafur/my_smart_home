@@ -3,6 +3,7 @@
 // the route only checks the shape of the arguments; the broker refuses any entity the
 // policy does not name. Entities, credentials and services stay Root-side.
 import net from 'node:net';
+import {makeInfrastructureRoute} from './infrastructure-observation.mjs';
 const SOCKET='/run/raspberry-mcp/ha-states.sock';
 const DIAGNOSTICS_SOCKET='/run/raspberry-mcp/household-diagnostics.sock';
 const ZIGBEE='zigbee_devices_read';
@@ -39,7 +40,7 @@ export const statesDescriptors=[
    offset:{anyOf:[{type:'integer',minimum:0,maximum:1000},{type:'null'}]},
    page_size:{anyOf:[{type:'integer',minimum:1,maximum:300},{type:'null'}]}},required:['host']},
   annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},
- {name:HISTORY_NAME,description:'Read up to seven days of retained Recorder state changes for one exposed sensor or numeric/binary helper. Includes observed durations, unavailable transitions, explicit missing coverage and timestamps. Values are numeric or on/off only. Reuse the returned window_end and digest with next_offset to page; changed history invalidates the page.',
+ {name:HISTORY_NAME,description:'Read up to seven days of retained Recorder state changes for one exposed sensor or numeric/binary helper. Includes covered and uncovered intervals, observed durations, unavailable transitions and limitations of the Recorder period API. Values are numeric or on/off only. Reuse the returned window_end and digest with next_offset to page; changed history invalidates the page.',
   inputSchema:{type:'object',additionalProperties:false,properties:{host:{type:'string',enum:['raspberry']},
    entity_id:{type:'string',pattern:HISTORY_ENTITY.source},days:{type:'integer',minimum:1,maximum:7},
    window_end:{type:'string',pattern:UTC.source},offset:{type:'integer',minimum:0,maximum:30000},
@@ -92,7 +93,7 @@ export function invokeStates(request,socket=SOCKET){return new Promise((resolve,
  c.on('end',()=>{try{if(out.at(-1)!==10)throw Error();finish(null,JSON.parse(out.toString('utf8')))}catch{finish(Error('states_response_unconfirmed'))}});
 });}
 export function makeStatesRoute(prior,invoke=invokeStates,audit=()=>{},invokeDiagnostics=q=>invokeStates(q,DIAGNOSTICS_SOCKET)){
- return async(q,...rest)=>{
+ const readState=async(q,...rest)=>{
   const name=q?.params?.name;
   if(q?.method==='tools/call'&&DIAGNOSTICS_NAMES.includes(name)){
    const a=q.params.arguments;
@@ -129,4 +130,12 @@ export function makeStatesRoute(prior,invoke=invokeStates,audit=()=>{},invokeDia
    for(const d of statesDescriptors)if(!response.result.tools.some(t=>t.name===d.name))response.result.tools.push(structuredClone(d));
   return response;
  };
+ return makeInfrastructureRoute(readState,audit,{
+  diagnose:(view,args)=>invokeDiagnostics({name:'infrastructure_observation',arguments:{host:'raspberry',view,...args}}),
+  eventReceipt:async batch_id=>{
+   const reply=await invokeStates({method:'delivery_receipt',params:{batch_id}},'/run/raspberry-mcp-events/events.sock');
+   if(reply.ok!==true||!plain(reply.result))throw Error('invalid_event_receipt');
+   return reply.result;
+  },
+ });
 }

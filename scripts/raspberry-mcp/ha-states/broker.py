@@ -289,6 +289,29 @@ def history_value(raw):
     return 'withheld', None
 
 
+def history_coverage(start, end, oldest, incomplete=False, error=None):
+    """Recorder intervals express retained state continuity, not sampling uptime."""
+    boundary = max(start, oldest) if oldest is not None else end
+    missing = []
+    if error:
+        missing.append({'start': utc(start), 'end': utc(end), 'reason': error})
+    elif boundary > start:
+        missing.append({'start': utc(start), 'end': utc(boundary), 'reason':
+                        'no_retained_transition_or_initial_state' if oldest is None else 'no_initial_state_returned'})
+    return {
+        'interval_basis': 'state_carried_forward_from_retained_transition_or_initial_state',
+        'covered_intervals': ([{'start': utc(boundary), 'end': utc(end)}]
+                              if not error and not incomplete and oldest is not None else []),
+        'uncovered_intervals': missing,
+        'coverage_complete': not error and not incomplete and oldest is not None and boundary == start,
+        'oldest_returned_transition_at': utc(oldest) if oldest is not None and oldest > start else None,
+        'oldest_retained_record_at': None,
+        'oldest_retained_record_reason': 'recorder_period_api_does_not_expose_retention_boundary',
+        'retention_cause': None,
+        'unlocalized_coverage_reason': 'history_rows_incomplete' if incomplete else None,
+    }
+
+
 def history_view(args, policy, ha, now):
     base = {'source': 'home_assistant.recorder', 'observed_at': utc(now), 'automatic_retry': False,
             'coverage': ['retained_state_transitions', 'attributes_and_free_text_withheld', 'durations_within_observed_window']}
@@ -319,9 +342,11 @@ def history_view(args, policy, ha, now):
             raise ValueError('invalid_history_response')
         records = data[0] if data else []
         if len(records) > MAX_HISTORY_RECORDS:
-            return dict(base, state='unavailable', collection_error='history_record_limit', transitions=[])
+            return dict(base, state='unavailable', collection_error='history_record_limit', transitions=[],
+                        interval_coverage=history_coverage(start, end, None, error='history_record_limit'))
     except Exception:
-        return dict(base, state='unavailable', collection_error='recorder_unavailable', transitions=[])
+        return dict(base, state='unavailable', collection_error='recorder_unavailable', transitions=[],
+                    interval_coverage=history_coverage(start, end, None, error='recorder_unavailable'))
 
     rows = []
     partial = False
@@ -361,6 +386,7 @@ def history_view(args, policy, ha, now):
     state = 'partial' if partial or (rows and missing_duration > 0) else 'observed' if rows else 'empty'
     return dict(base, state=state,
                 collection_error='history_rows_incomplete' if partial else None,
+                interval_coverage=history_coverage(start, end, stamp(rows[0]['at']) if rows else None, incomplete=partial),
                 transitions=rows[offset:offset + size], total=len(rows), offset=offset, next_offset=next_offset, digest=digest,
                 latest=rows[-1] if rows else None, no_coverage_seconds=round(missing_duration, 3),
                 unavailable_transitions=None if partial else offline_transitions,

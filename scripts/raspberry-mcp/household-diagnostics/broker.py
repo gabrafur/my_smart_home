@@ -34,6 +34,13 @@ ERROR_CODES = frozenset((
 TABS = 'nodered/flows.json'
 INDEX = 'nodered/.notification-diagnostics.json'
 ZIGBEE_CONTEXT = 'nodered/context/monitoramento_zigbee_tab/flow.json'
+RECORDER_CONTEXT = 'nodered/context/recorder_retention_tab/flow.json'
+HOST_REPORT = 'nodered/.host-health-observer/report.json'
+HOST_ROLES = {'homeassistant', 'nodered', 'zigbee2mqtt', 'mosquitto', 'host_observation', 'events', 'procmon', 'docker'}
+HOST_ACTIONS = {'start', 'die', 'restart', 'destroy', 'started', 'stopped', 'failed',
+                'health_status: healthy', 'health_status: unhealthy', 'health_status: starting'}
+HOST_METRICS = ('cpu_busy_percent', 'memory_available_bytes', 'memory_total_bytes', 'temperature_celsius',
+                'disk_used_percent', 'inodes_used_percent', 'oom_kill_count')
 
 
 def stamp(value):
@@ -226,6 +233,20 @@ def zigbee(root, args, end):
     paths = (context or {}).get('zigbee_paths_v1') or {}
     incidents = (context or {}).get('zigbee_component_incidents_v1') or {}
     outages = (context or {}).get('zigbee_component_outages_v1') or {}
+    routes = (context or {}).get('zigbee_route_incidents_v1') or {}
+    if type(routes) is not dict or len(routes) > 256:
+        routes = {}
+    route_rows = {}
+    for entry in routes.values():
+        if type(entry) is not dict or not isinstance(entry.get('ieee'), str):
+            continue
+        failure = entry.get('last_failure_at')
+        at = epoch_ms(failure, end) or stamp(failure)
+        code = entry.get('last_error')
+        if at is not None and at <= end and isinstance(code, str) and code in LOG_CODES:
+            key = entry['ieee'].lower()
+            if key not in route_rows or route_rows[key][0] < at:
+                route_rows[key] = at, LOG_CODES[code]
     rows = []
     for address, label in sorted(names.items(), key=lambda item: item[1]):
         if name and label != name or args.get('search', '').casefold() not in label.casefold():
@@ -235,7 +256,9 @@ def zigbee(root, args, end):
         availability = incidents.get(label, {})
         last_seen = epoch_ms(original.get('lastSeen'), end)
         map_time = epoch_ms(via.get('observed_at'), end)
-        signal = (state or {}).get(address, {}).get('linkquality')
+        cached = (state or {}).get(address, {})
+        signal = cached.get('linkquality')
+        battery = cached.get('battery')
         kind = original.get('type')
         power = original.get('powerSource')
         offline = availability.get('offline')
@@ -243,6 +266,8 @@ def zigbee(root, args, end):
         recorded_outages = outages.get(label)
         recent_outages = [record for record in recorded_outages if isinstance(record, dict)
                           and end - 86400 <= (stamp(record.get('start')) or 0) <= end] if type(recorded_outages) is list else None
+        route_failure = route_rows.get(address.lower())
+        outage_started = stamp(availability.get('outage_started_at'))
         rows.append({'device': label, 'type': kind if kind in ('Router', 'EndDevice') else None,
                      'power': power if power in ('Battery', 'Mains (single phase)', 'Mains (3 phase)', 'DC Source') else None,
                      'last_seen_at': utc(last_seen) if last_seen is not None else None,
@@ -250,16 +275,183 @@ def zigbee(root, args, end):
                      'availability_observed_at': utc(reported) if reported and reported <= end else None,
                      'linkquality': signal if type(signal) is int and 0 <= signal <= 255 else None,
                      'linkquality_measured_at': None,
+                     'linkquality_time_reason': 'retained_state_has_no_measurement_timestamp',
+                     'cached_battery_percent': battery if type(battery) in (int, float) and 0 <= battery <= 100 else None,
+                     'cached_battery_measured_at': None,
                      'retained_outages_24h': len(recent_outages) if recent_outages is not None else None,
+                     'current_outage_started_at': utc(outage_started) if offline is True and outage_started and outage_started <= end else None,
                      'outages_7d': None,
                      'area': None,
                      'route': [names[hop] for hop in via.get('path', []) if hop in names],
                      'map_observed_at': utc(map_time) if map_time is not None else None,
-                     'map_age_seconds': round(end - map_time, 1) if map_time is not None else None})
+                     'map_age_seconds': round(end - map_time, 1) if map_time is not None else None,
+                     'route_failure_observation': {'at': utc(route_failure[0]), 'code': route_failure[1]}
+                                                 if route_failure else None,
+                     'outage_cause': None,
+                     'outage_cause_reason': 'retained_evidence_does_not_distinguish_power_battery_or_route'})
     return {'state': 'partial' if state is None or context is None else 'observed' if rows else 'empty',
             'collection_error': 'zigbee_sources_incomplete' if state is None or context is None else None,
             'coverage': ['zigbee_registry', 'cached_linkquality_measurement_time_unknown', 'retained_nodered_route', 'outages_retained_24h_only', 'area_not_reported', 'no_new_scan'],
             **page(rows, args, end)}
+
+
+def host_report(root, end):
+    path = root / HOST_REPORT
+    parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        parent_stat = os.fstat(parent)
+        if (parent_stat.st_uid, parent_stat.st_gid, stat.S_IMODE(parent_stat.st_mode)) != (0, 0, 0o755):
+            raise ValueError('invalid_host_report_directory')
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, 'rb') as report_file:
+            entry = os.fstat(fd)
+            if (not stat.S_ISREG(entry.st_mode) or (entry.st_uid, entry.st_gid) != (0, 0) or entry.st_nlink != 1
+                    or stat.S_IMODE(entry.st_mode) != 0o644 or entry.st_size > 65536):
+                raise ValueError('invalid_host_report_metadata')
+            raw = report_file.read(65537)
+            after = os.fstat(fd)
+            if len(raw) > 65536 or (entry.st_size, entry.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                raise ValueError('host_report_changed')
+            report = json.loads(raw)
+    finally:
+        os.close(parent)
+    observed = stamp(report.get('observed_at'))
+    if report.get('source') != 'fixed_readonly_host_observer' or observed is None or observed > end + 2:
+        raise ValueError('invalid_host_report')
+    timing = report.get('timing_v1', {})
+    resources = report.get('resources', {})
+    sampled = stamp(resources.get('observed_at'))
+    values = resources.get('data', {})
+    supplemental = report.get('additional_read_evidence_v1', {})
+    return {'state': 'observed' if end - observed <= 60 else 'partial', 'producer_observed_at': utc(observed),
+            'clock_stable': timing.get('clock_stable') if type(timing.get('clock_stable')) is bool else None,
+            'clock_change_count': count(timing.get('clock_change_count')),
+            'evicted_event_records': count(report.get('evicted_event_records')),
+            'streams': {key: status.get('state') if status.get('state') in ('connected', 'unknown') else 'unknown'
+                        for key, status in report.get('sources', {}).items() if key in ('docker', 'systemd') and type(status) is dict},
+            'samples': [{'at': utc(sampled), 'metrics': {key: value for key, value in values.items() if key in HOST_METRICS
+                         and type(value) in (int, float) and 0 <= value <= 10**18}}]
+                       if sampled is not None and sampled <= observed + 1 else [],
+            'items': [event for row in report.get('events', [])[:64] if (event := host_event(row, observed)) is not None],
+            'recorder': recorder_metadata(supplemental.get('recorder'), observed),
+            'backup_lineage': backup_metadata(supplemental.get('backup_lineage'), observed),
+            'scheduled_jobs': schedule_metadata(supplemental.get('scheduled_jobs'), observed),
+            'swap_samples': [{'at': row['at'], 'used_bytes': count(row.get('used_bytes'))}
+                             for row in supplemental.get('swap_samples', [])[:48]
+                             if type(row) is dict and past_stamp(row.get('at'), observed)],
+            'coverage': ['bounded_volatile_event_ring', 'latest_resource_sample_only', 'no_initial_inventory']}
+
+
+def past_stamp(value, observed):
+    parsed = stamp(value)
+    return utc(parsed) if parsed is not None and 0 < parsed <= observed + 1 else None
+
+
+def recorder_metadata(source, observed):
+    if type(source) is not dict:
+        return {'state': 'unknown', 'collection_error': 'recorder_observation_missing', 'items': []}
+    state = source.get('state')
+    error = source.get('collection_error')
+    return {'state': state if state in ('unknown', 'partial', 'observed') else 'unknown',
+            'observed_at': past_stamp(source.get('observed_at'), observed),
+            'window_start': past_stamp(source.get('window_start'), observed),
+            'window_end': past_stamp(source.get('window_end'), observed),
+            'oldest_host_load_record_at': past_stamp(source.get('oldest_host_load_record_at'), observed),
+            'items': [value for row in source.get('items', [])[:32] if (value := past_stamp(row, observed))],
+            'collection_error': None if error is None else 'indexed_recorder_read_unavailable'}
+
+
+def backup_metadata(source, observed):
+    if type(source) is not dict:
+        return {'state': 'unknown', 'collection_error': 'backup_observation_missing'}
+    state = source.get('state')
+    comparable = state in ('same_bundle', 'different_bundle')
+    return {'state': state if comparable else 'unknown',
+            'collection_error': None if comparable else 'comparable_verified_receipts_unavailable',
+            **{key: past_stamp(source.get(key), observed) for key in
+               ('capture_at', 'remote_created_at', 'remote_verified_at', 'restored_capture_at', 'restore_finished_at')},
+            'exact_remote_download_restoration_proven': False}
+
+
+SCHEDULES = ('raspberry-mcp-collect.timer', 'raspberry-nodered-admin-drift.timer',
+             'raspberry-nodered-admin-repin.timer', 'raspberry-router-collect.timer')
+
+
+def schedule_metadata(value, observed):
+    if type(value) is not dict:
+        return {'state': 'unknown', 'collection_error': 'schedule_evidence_missing', 'items': []}
+    result = []
+    for row in value.get('items', [])[:len(SCHEDULES)]:
+        if type(row) is dict and row.get('timer') in SCHEDULES:
+            following = stamp(row.get('next_trigger_at'))
+            result.append({'timer': row['timer'],
+                           'last_trigger_at': past_stamp(row.get('last_trigger_at'), observed),
+                           'next_trigger_at': utc(following) if following is not None else None})
+    return {'state': 'observed' if len(result) == len(SCHEDULES) else 'partial' if result else 'unknown',
+            'collection_error': None if result else 'fixed_timer_inventory_unavailable', 'items': result,
+            'coverage': ['fixed_systemd_timers_only', 'last_trigger_is_not_success']}
+
+
+def count(value):
+    return value if type(value) is int and 0 <= value <= 10**12 else None
+
+
+def host_event(row, observed):
+    if type(row) is not dict or row.get('source') not in ('docker', 'systemd') or row.get('service') not in HOST_ROLES:
+        return None
+    occurred = stamp(row.get('occurred_at'))
+    collected = stamp(row.get('observed_at'))
+    if occurred is None or collected is None or collected > observed + 1 or row.get('action') not in HOST_ACTIONS:
+        return None
+    return {'at': utc(occurred), 'collected_at': utc(collected), 'source': row['source'], 'role': row['service'],
+            'action': row['action'], 'clock_ordered': row.get('source_clock_ordered') is True and occurred <= collected}
+
+
+def infrastructure(root, args, end):
+    view = args['view']
+    if view == 'host':
+        return host_report(root, end)
+    if view == 'expected_flows':
+        flows = safe_source(root, TABS, 8 * 1024 * 1024, list)
+        if not flows or any(type(node) is not dict for node in flows):
+            return {'state': 'unknown', 'collection_error': 'expected_flows_unavailable'}
+        raw = json.dumps(flows, sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        return {'state': 'observed', 'sha256': hashlib.sha256(raw.encode()).hexdigest(),
+                'total_nodes': len(flows), 'coverage': ['saved_flows_only', 'not_loaded_runtime']}
+    if view == 'recorder_cycle':
+        data = safe_source(root, RECORDER_CONTEXT, 65536)
+        active = (data or {}).get('recorder_retention_active_cycle_v1')
+        cycle_id = active.get('id') if type(active) is dict else None
+        if type(cycle_id) is not str or not re.fullmatch(r'[0-9]{13}', cycle_id) or int(cycle_id) / 1000 > end:
+            return {'state': 'unknown', 'collection_error': 'recorder_cycle_receipt_unavailable'}
+        phase = active.get('phase')
+        acknowledged = phase in ('repack_skipped', 'repack_queued')
+        return {'state': 'observed' if acknowledged else 'partial',
+                'cycle_started_at': utc(int(cycle_id) / 1000),
+                'phase': phase if phase in ('purging', 'repack_skipped', 'repack_queued') else 'unknown',
+                'queue_readback_ready': True if acknowledged else None,
+                'repack_execution_proven': False,
+                'coverage': ['last_persistent_production_cycle_only', 'terminal_policy_decision_not_service_completion']}
+    context = safe_source(root, ZIGBEE_CONTEXT, 1048576)
+    outages = (context or {}).get('zigbee_component_outages_v1')
+    if type(outages) is not dict:
+        return {'state': 'unknown', 'collection_error': 'zigbee_outage_history_unavailable', 'items': []}
+    start = stamp(args['window_start'])
+    counts = {}
+    omitted = 0
+    for records in outages.values():
+        if type(records) is not list:
+            omitted += 1
+            continue
+        for item in records:
+            at = stamp(item.get('start')) if type(item) is dict else None
+            if at is None:
+                omitted += 1
+            elif start <= at <= end:
+                counts[at] = counts.get(at, 0) + 1
+    return {'state': 'partial', 'items': [{'at': utc(at), 'count': counts[at]} for at in sorted(counts)[-64:]],
+            'omitted_or_invalid_rows': omitted, 'omitted_timestamp_groups': max(0, len(counts) - 64),
+            'coverage': ['retained_outage_starts_only', 'retention_and_upstream_loss_not_measured', 'no_device_names']}
 
 
 def handle(request, root=ROOT, now=None):
@@ -267,6 +459,24 @@ def handle(request, root=ROOT, now=None):
     if type(request) is not dict or set(request) != {'name', 'arguments'}:
         return {'state': 'refused', 'reason': 'invalid_parameters'}
     name, args = request['name'], request['arguments']
+    if name == 'infrastructure_observation':
+        if type(args) is not dict or args.get('host') != 'raspberry':
+            return {'state': 'refused', 'reason': 'invalid_parameters'}
+        view = args.get('view')
+        if view == 'zigbee_outages':
+            start, end = stamp(args.get('window_start')), stamp(args.get('window_end'))
+            valid = (set(args) == {'host', 'view', 'window_start', 'window_end'} and start is not None and end is not None
+                     and now - 86400 <= end <= now + 2 and 0 < end - start <= 14400)
+        else:
+            end = now
+            valid = view in ('expected_flows', 'recorder_cycle', 'host') and set(args) == {'host', 'view'}
+        if not valid:
+            return {'state': 'refused', 'reason': 'invalid_parameters'}
+        try:
+            return {'source': 'fixed_household_diagnostic_sources', 'observed_at': utc(now),
+                    **infrastructure(root, args, end)}
+        except (ValueError, OSError, UnicodeError, OverflowError, AttributeError, TypeError):
+            return {'state': 'unknown', 'collection_error': 'diagnostic_source_invalid', 'observed_at': utc(now)}
     allowed = {'host', 'offset', 'page_size', 'window_end', 'expected_digest', 'search'}
     if name == 'zigbee_devices_read':
         allowed |= {'view', 'device'}

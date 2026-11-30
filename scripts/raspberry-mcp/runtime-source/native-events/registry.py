@@ -610,7 +610,7 @@ class Registry:
                     'complete_timing_records': None,
                     'records_without_completion_observation': None, 'latest': None}
 
-    def latest_delivery_receipt(self, now):
+    def latest_delivery_receipt(self, now, batch_id=None):
         """Read-only exact lineage, same principal, one batch and eight details.
 
         This connection belongs to Registry; no other progress handler is used.
@@ -626,7 +626,7 @@ class Registry:
                'members_truncated': False, 'maximum_members': 8, 'members': [],
                'transport': None, 'assistant_execution': 'unknown',
                'coverage': ['same_authenticated_principal_only',
-                   'latest_dispatch_only_not_delivery_history',
+                   'latest_dispatch_only_not_delivery_history' if batch_id is None else 'exact_batch_only',
                    'exact_durable_member_and_batch_identity_not_time_proximity',
                    'eight_member_details_maximum_explicit_truncation',
                    'event_time_is_retained_registry_time_not_universal_source_clock',
@@ -646,7 +646,7 @@ class Registry:
             if not value:
                 raise ValueError('delivery_receipt_invalid')
         try:
-            need(finite(now))
+            need(finite(now) and (batch_id is None or sha(batch_id)))
             out.update(observed_at=iso(now), age_seconds=0)
             self.db.set_progress_handler(stop, 1000)
             self.db.execute('SAVEPOINT latest_delivery_receipt_observation')
@@ -654,17 +654,26 @@ class Registry:
             # Select the latest authorized dispatch key BEFORE joining batch
             # payloads. The old join fetched historical bodies while sorting.
             # Preserve the same owner filter, deterministic tie-break and budget.
-            row = self.db.execute('SELECT d.subscription,d.event,d.state,d.at,b.body,'
-                't.event IS NOT NULL AS recorded,t.completed_at,t.sender_duration_ms,'
-                't.outcome,t.collection_error FROM ('
-                'SELECT d.subscription,d.event,d.state,d.at FROM dispatch d '
-                'JOIN subscriptions s ON s.id=d.subscription WHERE s.owner=? '
-                'ORDER BY d.at DESC,d.event DESC LIMIT 1) d '
-                'LEFT JOIN delivery_batches b ON b.subscription=d.subscription AND b.id=d.event '
-                'LEFT JOIN transport_observations t ON t.subscription=d.subscription AND t.event=d.event',
-                (self.principal,)).fetchone()
+            if batch_id is None:
+                row = self.db.execute('SELECT d.subscription,d.event,d.state,d.at,b.body,'
+                    't.event IS NOT NULL AS recorded,t.completed_at,t.sender_duration_ms,'
+                    't.outcome,t.collection_error FROM ('
+                    'SELECT d.subscription,d.event,d.state,d.at FROM dispatch d '
+                    'JOIN subscriptions s ON s.id=d.subscription WHERE s.owner=? '
+                    'ORDER BY d.at DESC,d.event DESC LIMIT 1) d '
+                    'LEFT JOIN delivery_batches b ON b.subscription=d.subscription AND b.id=d.event '
+                    'LEFT JOIN transport_observations t ON t.subscription=d.subscription AND t.event=d.event',
+                    (self.principal,)).fetchone()
+            else:
+                row = self.db.execute('SELECT d.subscription,d.event,d.state,d.at,b.body,'
+                    't.event IS NOT NULL AS recorded,t.completed_at,t.sender_duration_ms,'
+                    't.outcome,t.collection_error FROM delivery_batches b '
+                    'JOIN dispatch d ON d.subscription=b.subscription AND d.event=b.id '
+                    'JOIN subscriptions s ON s.id=d.subscription '
+                    'LEFT JOIN transport_observations t ON t.subscription=d.subscription AND t.event=d.event '
+                    'WHERE b.id=? AND s.owner=?', (batch_id, self.principal)).fetchone()
             if row is None:
-                out.update(state='empty')
+                out.update(state='empty', collection_error=None if batch_id is None else 'batch_not_retained_for_principal')
                 return out
             need(sha(row['event']) and isinstance(row['subscription'], str) and
                  finite(row['at']) and row['at'] <= now+1 and

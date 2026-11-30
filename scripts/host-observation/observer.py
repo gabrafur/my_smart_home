@@ -9,6 +9,7 @@ from pathlib import Path
 import resource
 import re
 import socket
+import sqlite3
 import stat
 import subprocess
 import threading
@@ -18,6 +19,13 @@ import urllib.parse
 DESTINATION = Path('/mnt/data/docker/nodered/.host-health-observer')
 RESOURCE_PERIOD_SECONDS = 20
 REPORT_PERIOD_SECONDS = 10
+RECORDER_PERIOD_SECONDS = 120
+RECORDER_WINDOW_SECONDS = 24 * 3600
+RECORDER_DB = Path('/mnt/data/docker/homeassistant/home-assistant_v2.db')
+BACKUP_RECEIPTS = Path('/mnt/data/docker/.local-state/offsite-backup-evidence')
+SCHEDULES = ('raspberry-mcp-collect.timer', 'raspberry-nodered-admin-drift.timer',
+             'raspberry-nodered-admin-repin.timer', 'raspberry-router-collect.timer')
+LOAD_ENTITY = 'sensor.raspberry_pi_load_1m'
 SERVICES = frozenset(('homeassistant', 'nodered', 'mosquitto', 'portainer',
     'appdaemon', 'matter_server', 'zigbee2mqtt', 'ai-bridge',
     'docs-review-scheduler', 'kia-uvo-codex-merge'))
@@ -165,6 +173,126 @@ def resource_sample(previous=None):
         if min(delta) >= 0 and sum(delta) > 0:
             data['cpu_busy_percent'] = round(100 * (1 - (delta[3] + delta[4]) / sum(delta)), 3)
     return {'observed_at': iso(), 'data': data, 'collection_errors': errors}, ticks
+
+
+def read_swap():
+    try:
+        fields = {key: int(value.split()[0]) for line in Path('/proc/meminfo').read_text().splitlines()
+                  for key, _, value in [line.partition(':')] if key in ('SwapTotal', 'SwapFree')}
+        if 0 <= fields['SwapFree'] <= fields['SwapTotal']:
+            return 1024 * (fields['SwapTotal'] - fields['SwapFree'])
+    except (OSError, KeyError, ValueError):
+        pass
+    return None
+
+
+def recorder_projection(now, path=RECORDER_DB):
+    """Publish lifecycle times and one approved host metric's oldest retained timestamp."""
+    start = now - RECORDER_WINDOW_SECONDS
+    out = {'observed_at': iso(now), 'window_start': iso(start), 'window_end': iso(now),
+           'state': 'unknown', 'items': [], 'oldest_host_load_record_at': None, 'collection_error': None}
+    connection = None
+    try:
+        connection = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=.1)
+        connection.execute('PRAGMA query_only=ON')
+        deadline = time.monotonic() + .15
+        connection.set_progress_handler(lambda: time.monotonic() >= deadline, 200)
+        bounds = [datetime.datetime.fromtimestamp(value, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f')
+                  for value in (start, now)]
+        rows = connection.execute(
+            'SELECT start FROM recorder_runs INDEXED BY ix_recorder_runs_start_end '
+            'WHERE start BETWEEN ? AND ? ORDER BY start DESC LIMIT 33', bounds).fetchall()
+        for row, in reversed(rows[:32]):
+            stamp = datetime.datetime.fromisoformat(row).replace(tzinfo=datetime.timezone.utc)
+            if start <= stamp.timestamp() <= now:
+                out['items'].append(iso(stamp.timestamp()))
+        out['state'] = 'observed' if len(out['items']) == len(rows) else 'partial'
+        oldest = connection.execute(
+            'SELECT last_updated_ts FROM states INDEXED BY ix_states_metadata_id_last_updated_ts '
+            'WHERE metadata_id=(SELECT metadata_id FROM states_meta WHERE entity_id=?) '
+            'AND last_updated_ts IS NOT NULL ORDER BY last_updated_ts LIMIT 1', (LOAD_ENTITY,)).fetchone()
+        if oldest and type(oldest[0]) in (int, float) and 0 < oldest[0] <= now:
+            out['oldest_host_load_record_at'] = iso(oldest[0])
+    except (ValueError, TypeError, OverflowError, sqlite3.Error):
+        out['state'] = 'partial' if out['items'] else 'unknown'
+        out['collection_error'] = 'indexed_recorder_read_unavailable'
+    finally:
+        if connection is not None:
+            connection.close()
+    return out
+
+
+def backup_receipt(path, now):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as file:
+            entry = os.fstat(fd)
+            if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 or entry.st_size > 8192:
+                return {}
+            raw = file.read(8193)
+            if len(raw) > 8192:
+                return {}
+    except OSError:
+        return {}
+    fields = dict(re.findall(rb'\b([a-z][a-z0-9_]*)=([^\s]+)', raw))
+    if fields.get(b'status') != b'success' or not re.fullmatch(rb'[1-9][0-9]{0,3}', fields.get(b'components', b'')):
+        return {}
+    result = {}
+    for key in ('finished_at', 'backup_timestamp', 'bundle_capture_at'):
+        try:
+            parsed = datetime.datetime.fromisoformat(fields.get(key.encode(), b'').decode().replace('Z', '+00:00'))
+            if parsed.tzinfo and 0 < parsed.timestamp() <= now:
+                result[key] = iso(parsed.timestamp())
+        except (ValueError, UnicodeError, OverflowError):
+            continue
+    if not result.get('finished_at'):
+        return {}
+    digest = fields.get(b'bundle_sha256', b'')
+    if result.get('bundle_capture_at', '~') <= result['finished_at'] and re.fullmatch(rb'[a-f0-9]{64}', digest):
+        result['bundle_sha256'] = digest.decode()
+    result['protected_copy'] = (
+        result.get('backup_timestamp', '~') <= result['finished_at']
+        and all(fields.get(key) == b'true' for key in (b'capture_verified', b'remote_verified', b'protected')))
+    return result
+
+
+def backup_projection(now, directory=BACKUP_RECEIPTS):
+    copy = backup_receipt(directory/'offsite-backup-last-success', now)
+    restore = backup_receipt(directory/'offsite-restore-test-last', now)
+    comparable = copy.get('protected_copy') and copy.get('bundle_sha256') and restore.get('bundle_sha256')
+    return {
+        'state': ('same_bundle' if copy['bundle_sha256'] == restore['bundle_sha256'] else 'different_bundle')
+                 if comparable else 'unknown',
+        'collection_error': None if comparable else 'comparable_verified_receipts_unavailable',
+        'capture_at': copy.get('bundle_capture_at') if copy.get('protected_copy') else None,
+        'remote_created_at': copy.get('backup_timestamp') if copy.get('protected_copy') else None,
+        'remote_verified_at': copy.get('finished_at') if copy.get('protected_copy') else None,
+        'restored_capture_at': restore.get('bundle_capture_at'), 'restore_finished_at': restore.get('finished_at'),
+        'exact_remote_download_restoration_proven': False,
+    }
+
+
+def scheduled_jobs(run=subprocess.run):
+    result = run(['/usr/bin/systemctl', 'list-timers', '--all', '--no-legend', '--no-pager', '--plain', *SCHEDULES],
+                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2, check=True, encoding='utf8',
+                 env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C', 'TZ': 'UTC'})
+    if len(result.stdout) > 8192:
+        raise ValueError('schedule_output_limit')
+    items = []
+    for line in result.stdout.strip().splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[-2] not in SCHEDULES:
+            continue
+        schedule = re.findall(r'[A-Z][a-z]{2} \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC', line)
+        times = [datetime.datetime.strptime(value, '%a %Y-%m-%d %H:%M:%S UTC').replace(tzinfo=datetime.timezone.utc).isoformat()
+                 for value in schedule]
+        if line.lstrip().startswith('-'):
+            times.insert(0, None)
+        next_at, last_at = (times + [None, None])[:2]
+        items.append({'timer': fields[-2], 'next_trigger_at': next_at, 'last_trigger_at': last_at})
+    return {'state': 'observed' if len(items) == len(SCHEDULES) else 'partial', 'items': items,
+            'coverage': ['fixed_systemd_timers_only', 'last_trigger_is_not_success',
+                         'systemd_projects_monotonic_and_calendar_timers_to_wall_time']}
 
 
 class DockerConnection(http.client.HTTPConnection):
@@ -319,14 +447,27 @@ def main():
     boot = hashlib.sha256(Path('/proc/sys/kernel/random/boot_id').read_bytes()).hexdigest()
     state, previous, metrics, total_bytes = State(), None, None, 0
     instance = hashlib.sha256(os.urandom(32)).hexdigest()
+    recorder, backups, timers = None, None, None
+    last_recorder_read = -RECORDER_PERIOD_SECONDS
+    swap_samples = collections.deque(maxlen=48)
     for function in (docker_watch, journal_watch):
         threading.Thread(target=function, args=(state,), daemon=True).start()
     last_sample, last_write, generation = 0, 0, -1
     sample_sequence = 0
     while True:
         _, monotonic, _ = state.clock()
+        if monotonic - last_recorder_read >= RECORDER_PERIOD_SECONDS:
+            recorder_now = time.time()
+            recorder = recorder_projection(recorder_now)
+            backups = backup_projection(recorder_now)
+            try:
+                timers = scheduled_jobs()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                timers = {'state': 'unknown', 'collection_error': 'fixed_timer_inventory_unavailable', 'items': []}
+            last_recorder_read = monotonic
         if monotonic - last_sample >= RESOURCE_PERIOD_SECONDS:
             metrics, previous = resource_sample(previous)
+            swap_samples.append({'at': metrics['observed_at'], 'used_bytes': read_swap()})
             sample_sequence += 1
             metrics['sample_sequence'] = sample_sequence
             metrics['sampled_monotonic_seconds'] = time.monotonic()
@@ -339,6 +480,8 @@ def main():
                     'sequence': state.sequence, 'evicted_event_records': state.dropped,
                     'sources': dict(state.sources), 'events': list(state.events),
                     'resources': metrics, 'bytes_written_before_report': total_bytes,
+                    'additional_read_evidence_v1': {'recorder': recorder, 'backup_lineage': backups,
+                                                    'swap_samples': list(swap_samples), 'scheduled_jobs': timers},
                     'timing_v1': {'version': 1, 'report_monotonic_seconds': time.monotonic(),
                         'resource_sample_sequence': sample_sequence,
                         'resource_sampled_monotonic_seconds': metrics['sampled_monotonic_seconds'],

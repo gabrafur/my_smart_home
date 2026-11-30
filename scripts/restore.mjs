@@ -607,9 +607,15 @@ export function applyRestore(backupDir, destination, {
     operation: "restore-apply",
     applied: true,
     restored,
+    bundle_capture_at: verification.metadata.created_at_utc,
+    bundle_sha256: bundleFingerprint(verification),
     rollback_snapshot_prepared: true,
     values_printed: false,
   };
+}
+
+export function bundleFingerprint({metadata, checksums}) {
+  return crypto.createHash("sha256").update(JSON.stringify([metadata, checksums])).digest("hex");
 }
 
 export function createSyntheticBundle(bundleDir, manifest, payloads, {

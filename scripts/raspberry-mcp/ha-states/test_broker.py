@@ -264,6 +264,7 @@ class HistoryTests(unittest.TestCase):
         ]
         ha = FakeHA({('history', self.entity): [rows]})
         first = self.read(ha, page_size=2)
+        self.assertTrue(first['interval_coverage']['coverage_complete'])
         self.assertEqual(first['unavailable_transitions'], 1)
         self.assertEqual(first['duration_seconds']['unavailable'], 30)
         self.assertEqual(first['transitions'][0]['source_timestamp'], None)
@@ -272,13 +273,17 @@ class HistoryTests(unittest.TestCase):
         next_args = {'offset': first['next_offset'], 'window_end': first['window_end'],
                      'expected_digest': first['digest']}
         second = self.read(ha, **next_args)
+        self.assertEqual(second['interval_coverage'], first['interval_coverage'])
         self.assertEqual(second['transitions'][0]['state'], 'withheld')
         self.assertNotIn('sensitive', json.dumps(second))
         rows.pop()
         self.assertEqual(self.read(ha, **next_args)['reason'], 'history_window_changed_restart_pagination')
 
     def test_history_empty_partial_unavailable_and_refusal(self):
-        self.assertEqual(self.read(FakeHA())['state'], 'empty')
+        empty = self.read(FakeHA())
+        self.assertEqual(empty['state'], 'empty')
+        self.assertEqual(empty['interval_coverage']['uncovered_intervals'][0]['reason'],
+                         'no_retained_transition_or_initial_state')
         broken = self.read(FakeHA(fail=[self.entity]))
         self.assertEqual(broken['collection_error'], 'recorder_unavailable')
         incomplete = self.read(FakeHA({('history', self.entity): [[{}, {'state': 'unknown',
@@ -289,6 +294,15 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.read(ha, entity_id='sensor.unregistered')['reason'], 'entity_not_registered')
         self.assertEqual(self.read(ha, offset=1)['reason'], 'page_anchor_required')
         self.assertEqual(ha.calls, [])
+
+    def test_history_prefix_proves_only_first_returned_transition(self):
+        first = B.utc(NOW - 3600)
+        result = self.read(FakeHA({('history', self.entity): [[{'state': '1', 'last_changed': first}]]}))
+        intervals = result['interval_coverage']
+        self.assertEqual(intervals['covered_intervals'], [{'start': first, 'end': B.utc(NOW)}])
+        self.assertEqual(intervals['uncovered_intervals'][0]['end'], first)
+        self.assertIsNone(intervals['oldest_retained_record_at'])
+        self.assertIsNone(intervals['retention_cause'])
 
 
 if __name__ == '__main__':

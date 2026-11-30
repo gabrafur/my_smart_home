@@ -197,10 +197,10 @@
     },
     "native-events/registry.py": {
       "source": "/usr/local/lib/raspberry-mcp-events/registry.py",
-      "source_sha256": "a38379351ab555a101a7948be48ac0683a13d0a277de235fc5b7f761571cab68",
-      "export_sha256": "a38379351ab555a101a7948be48ac0683a13d0a277de235fc5b7f761571cab68",
+      "source_sha256": "69d88705896475d38dcf7eb16af6d350e35a7d3d9b9b937b20fa09c4fc4d0895",
+      "export_sha256": "69d88705896475d38dcf7eb16af6d350e35a7d3d9b9b937b20fa09c4fc4d0895",
       "normalizations": [],
-      "source_observed_at": "2026-11-30T01:57:51Z",
+      "source_observed_at": "2026-11-30T11:08:13Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_loaded_worker_or_runtime_health_proof"
@@ -208,10 +208,12 @@
     },
     "native-events/worker.py": {
       "source": "/usr/local/lib/raspberry-mcp-events/worker.py",
-      "source_sha256": "3a278c66b69c0d5e39131ddc069933bd5d3649ca2494b0be7cd91ed58d322c44",
-      "export_sha256": "3a278c66b69c0d5e39131ddc069933bd5d3649ca2494b0be7cd91ed58d322c44",
-      "normalizations": [],
-      "source_observed_at": "2026-11-02T02:22:27Z",
+      "source_sha256": "a6e5e44d3bb78fcccd01af844c15670274abbb6a62c701d400364344e8a19623",
+      "export_sha256": "d40af9431026a33a9732d1560684c9b1b1352fb732027e3aa2672194f698856b",
+      "normalizations": [
+        "exact_receipt_route_exported_on_public_worker_baseline_without_unrelated_live_overlays"
+      ],
+      "source_observed_at": "2026-11-30T11:08:13Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_loaded_worker_or_runtime_health_proof"

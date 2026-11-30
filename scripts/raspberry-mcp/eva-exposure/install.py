@@ -29,11 +29,15 @@ POLICY_V1 = 'b0dfa83338ca355118c0e6e48076ecf57b76681fe22ef668287b52ce4a2a7f67'
 # name -> (target, repository source, installed sha256 or None when new, new sha256, mode)
 FILES = {
     'states-route.mjs': (APP / 'states-route.mjs', 'ha-states/states-route.mjs',
-                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', '4235a8987f0ee12d6ba705fb918245424210cd7c190e3546b1dfd6820749fe42', 0o644),
+                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'b224cfb981acc31573fd6b87a591f4448e60dee333f0f7d04fcc0ecdd0caf870', 0o644),
+    'infrastructure-observation.mjs': (APP / 'infrastructure-observation.mjs',
+        'ha-states/infrastructure-observation.mjs', None, 'cb7e4432fb0c6658ddfd2639859ca1c4bfb61539e5c4ef93114ef7cf51479c21', 0o644),
+    'recorder-dry-run.mjs': (APP / 'recorder-dry-run.mjs',
+        'ha-states/recorder-dry-run.mjs', None, '24b2386a8700dff1b9930bb921efd9ae4d585ae5b763ecd029654a56ad7f5ffc', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
-                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '1db3421abeb7d7ce1a3d2e028c0757ba26ff082ee70a3c2d75def2b170e643e8', 0o644),
+                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '1558738e8cc7b22a69f5f0a592c0464d5081452fde01acc5ab7464c7c71965f1', 0o644),
     'diagnostics-broker.py': (DIAGNOSTICS / 'broker.py',
-        'household-diagnostics/broker.py', None, 'e008d586f1bfeab2782bbc6ed408c6fb26b30fb3dbbab51ded7536b81c2b9ea5', 0o644),
+        'household-diagnostics/broker.py', None, '73560e44b8e8e288d6480065dd2d47b3e9e4dc1f1da29dd02ee50fb16bd01716', 0o644),
     'raspberry-household-diagnostics.socket': (UNITS / DIAGNOSTICS_UNIT,
         'household-diagnostics/raspberry-household-diagnostics.socket', None, '46a66ce1794f47917d8300028b7007dc8e405839b7ad340dd5a160d0df43faa3', 0o644),
     'raspberry-household-diagnostics@.service': (UNITS / 'raspberry-household-diagnostics@.service',

@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { recorderRepackFunctionSource } from "../../scripts/raspberry-mcp/ha-states/recorder-dry-run.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const flowsPath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
@@ -240,44 +241,7 @@ if (msg.test_mode === true) {
 msg.payload = { keep_days: action.keep_days, ...(action.entity_id ? { entity_id: action.entity_id } : {}), ...(action.entity_globs ? { entity_globs: action.entity_globs } : {}) };
 return [msg, null];`;
 
-const repackEvaluate = `const TEST = msg.test_mode === true;
-const retention = msg.recorderRetention ?? {};
-const targets = Array.isArray(retention.targetKeys) ? retention.targetKeys : [];
-if (!targets.length) return [null, null, null];
-const pending = msg.data?.attributes?.pending_targets;
-const state = String(msg.payload ?? "unavailable");
-const complete = state === "ready" && Array.isArray(pending) && !targets.some((target) => pending.includes(target));
-const reclaimableBytes = Number(msg.data?.attributes?.reclaimable_bytes);
-const reclaimablePercent = Number(msg.data?.attributes?.reclaimable_percent);
-const minBytes = Number(retention.repackMinBytes);
-const minPercent = Number(retention.repackMinPercent);
-const metricsValid = Number.isFinite(reclaimableBytes) && reclaimableBytes >= 0
-    && Number.isFinite(reclaimablePercent) && reclaimablePercent >= 0
-    && Number.isFinite(minBytes) && minBytes > 0
-    && Number.isFinite(minPercent) && minPercent > 0;
-const worthwhile = metricsValid && reclaimableBytes >= minBytes && reclaimablePercent >= minPercent;
-if (TEST) {
-    return [null, null, { ...msg, payload: { simulated: true, dispatched: false, action: "recorder.purge", repack: worthwhile, ready: complete, metrics_valid: metricsValid } }];
-}
-if (!complete || !metricsValid) {
-    node.status({ fill: "blue", shape: "ring", text: complete ? "aguardando métricas do Recorder" : "aguardando fila de purge" });
-    return [null, msg, null];
-}
-const active = flow.get("recorder_retention_active_cycle_v1", "persistent");
-if (!active || active.id !== retention.cycleId || ["repack_queued", "repack_skipped"].includes(active.phase)) return [null, null, null];
-if (!worthwhile) {
-    flow.set("recorder_retention_active_cycle_v1", { ...active, phase: "repack_skipped", reclaimableBytes, reclaimablePercent }, "persistent");
-    node.status({ fill: "green", shape: "ring", text: "repack dispensado: pouco espaço livre" });
-    return [null, null, null];
-}
-flow.set("recorder_retention_active_cycle_v1", { ...active, phase: "repack_queued" }, "persistent");
-node.status({ fill: "green", shape: "dot", text: "fila concluída; repack solicitado" });
-const keepDays = Number(retention.compactRetentionDays);
-if (!Number.isInteger(keepDays)) {
-    node.error("recorder_retention: retenção compacta ausente no ciclo", msg);
-    return [null, null, null];
-}
-return [{ ...msg, payload: { keep_days: keepDays, repack: true, apply_filter: false } }, null, null];`;
+const repackEvaluate = recorderRepackFunctionSource();
 
 const testReset = `flow.set("recorder_retention_compact_history_v1__test", {}, undefined);
 flow.set("recorder_retention_started_at_v1__test", 0, undefined);

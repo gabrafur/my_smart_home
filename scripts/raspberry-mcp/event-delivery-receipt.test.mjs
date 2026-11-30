@@ -42,5 +42,5 @@ test('native latest delivery receipt stays exact, bounded and read-only',async()
  const folder=fileURLToPath(new URL('./runtime-source/native-events/',import.meta.url));
  const result=spawnSync('python3',['-I','-S','-B','-m','unittest','discover','-s',folder,'-p','test_latest_delivery_receipt.py'],
   {encoding:'utf8',timeout:15000,maxBuffer:65536});
- assert.equal(result.status,0,result.stderr);assert.match(result.stderr,/Ran 8 tests/);
+ assert.equal(result.status,0,result.stderr);assert.match(result.stderr,/Ran 9 tests/);
 });

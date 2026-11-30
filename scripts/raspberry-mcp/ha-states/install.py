@@ -25,6 +25,8 @@ V4_TAIL = ("// Read-only Home Assistant state tool (ha_states_read); see states-
            "export function makePrivateContentRoute(...args){return makeStatesRoute(makeAccountRoute(makeLightsRoute("
            "makePrivateContentRouteBase(...args),undefined,args[3]),undefined,args[3]),undefined,args[3]);}\n")
 NEW = {LIB / 'broker.py': 'broker.py', LIB / 'policy.json': 'policy.json', APP / 'states-route.mjs': 'states-route.mjs',
+       APP / 'infrastructure-observation.mjs': 'infrastructure-observation.mjs',
+       APP / 'recorder-dry-run.mjs': 'recorder-dry-run.mjs',
        UNITS / 'raspberry-ha-states.socket': 'raspberry-ha-states.socket',
        UNITS / 'raspberry-ha-states@.service': 'raspberry-ha-states@.service'}
 

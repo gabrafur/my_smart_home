@@ -10,7 +10,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { probeService } from "./container-readiness.mjs";
-import { applyRestore, loadManifest, validateManifest, verifyBundle } from "./restore.mjs";
+import { applyRestore, bundleFingerprint, loadManifest, validateManifest, verifyBundle } from "./restore.mjs";
 import { loadBackupMaintenance, captureWithOrderedStops } from "./mqtt-maintenance-backup.mjs";
 import { verifyBackupSnapshot } from "./mqtt-backup-snapshot.mjs";
 import {beginCapture,completeCapture,readCapture,readBootstrapInput} from './offsite-bootstrap-state.mjs';
@@ -1067,12 +1067,13 @@ function captureConfiguredBundle(outputDir,{
         });
       }
     }
-    writePrivateJson(path.join(target, "checksums.json"), {
+    const checksums = {
       schema_version: 1,
       algorithm: "sha256",
       files: checksumEntries,
-    });
-    writePrivateJson(path.join(target, "bundle.json"), {
+    };
+    writePrivateJson(path.join(target, "checksums.json"), checksums);
+    const metadata = {
       schema_version: 1,
       repository_commit: repositoryCommit,
       repository_branch_or_release: repositoryBranch || "detached",
@@ -1087,7 +1088,8 @@ function captureConfiguredBundle(outputDir,{
       verification_status: "verified",
       encryption_method: "external-required",
       ...(bootstrap?{bootstrap}:{}),
-    });
+    };
+    writePrivateJson(path.join(target, "bundle.json"), metadata);
     const verification = verifyCompletion?verifyCompletion(target):verifyConfiguredBundle(target, {manifest,policy});
     return {
       operation: "offsite-backup-capture",
@@ -1095,6 +1097,8 @@ function captureConfiguredBundle(outputDir,{
       requires_encrypted_outer_transport: true,
       services_confirmed_stopped: requiredStops,
       components: verification.components,
+      bundle_capture_at: metadata.created_at_utc,
+      bundle_sha256: bundleFingerprint({metadata, checksums}),
       files: verification.files,
       bytes: verification.bytes,
       values_printed: false,
@@ -1127,6 +1131,8 @@ function restoreConfiguredBundle(backupDir,destination,{repositoryRoot=repoRoot}
     operation: "offsite-backup-restore-test",
     restored: result.applied,
     components: result.restored.length,
+    bundle_capture_at: result.bundle_capture_at,
+    bundle_sha256: result.bundle_sha256,
     values_printed: false,
     production_untouched: true,
     functional_services_tested: false,
@@ -1319,24 +1325,40 @@ export function errorClass(error) {
 const receiptDir = path.join(repoRoot, "homeassistant/.daily-update-trigger");
 const lastSuccessFile = path.join(receiptDir, "offsite-backup-last-success");
 const lastRestoreTestFile = path.join(receiptDir, "offsite-restore-test-last");
+const observationDir = path.join(repoRoot, ".local-state/offsite-backup-evidence");
 
-export function writeReceipt(file, fields) {
+export function writeReceipt(file, fields, mode = 0o660) {
   const line = Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(" ");
   const directory = fs.mkdtempSync(path.join(path.dirname(file), ".offsite-receipt-"));
   try {
     const temporary = path.join(directory, "receipt");
-    fs.writeFileSync(temporary, `${line}\n`, { mode: 0o660, flush: true });
-    fs.chmodSync(temporary, 0o660);
+    fs.writeFileSync(temporary, `${line}\n`, { mode, flush: true });
+    fs.chmodSync(temporary, mode);
     fs.renameSync(temporary, file);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }
 
+function recordWithObservation(file, fields) {
+  writeReceipt(file, fields);
+  if (fields.status !== "success") return;
+  const projected = {};
+  for (const key of ["status", "finished_at", "components", "capture_verified", "remote_verified", "protected",
+    "backup_timestamp", "bundle_capture_at", "bundle_sha256"]) {
+    if (fields[key] !== undefined) projected[key] = fields[key];
+  }
+  try {
+    writeReceipt(path.join(observationDir, path.basename(file)), projected, 0o644);
+  } catch {
+    process.stderr.write("offsite_backup_observation_receipt_unavailable\n");
+  }
+}
+
 export function runRestoreTestCommand({
   restore,
   write = text => process.stdout.write(text),
-  record = fields => writeReceipt(lastRestoreTestFile, fields),
+  record = fields => recordWithObservation(lastRestoreTestFile, fields),
 }) {
   let result;
   try {
@@ -1347,7 +1369,10 @@ export function runRestoreTestCommand({
     write(`${JSON.stringify({ restored: false, error_class })}\n`);
     return 1;
   }
-  record({ finished_at: new Date().toISOString(), status: "success", components: result.components });
+  const identity = typeof result.bundle_sha256 === "string" && /^[a-f0-9]{64}$/.test(result.bundle_sha256)
+    && typeof result.bundle_capture_at === "string" && Number.isFinite(Date.parse(result.bundle_capture_at))
+    ? {bundle_sha256: result.bundle_sha256, bundle_capture_at: result.bundle_capture_at} : {};
+  record({ finished_at: new Date().toISOString(), status: "success", components: result.components, ...identity });
   write(`${JSON.stringify(result, null, 2)}\n`);
   return 0;
 }
@@ -1509,6 +1534,7 @@ export async function runDailyCycle({
     if (Number.isFinite(backupTime.getTime()) && backupTime <= verifiedAt) {
       onVerified({
         finished_at: verifiedAt.toISOString(), backup_timestamp: backupTime.toISOString(),
+        bundle_capture_at: capture.bundle_capture_at, bundle_sha256: capture.bundle_sha256,
         status: "success", components: capture.components, capture_verified: true,
         remote_verified: true, protected: true,
       });
@@ -1585,7 +1611,7 @@ async function main() {
     return;
   }
   if (command === "daily-cycle" && process.argv.length === 3) {
-    process.exitCode = await runDailyCycleCommand({ recordSuccess: fields => writeReceipt(lastSuccessFile, fields) });
+    process.exitCode = await runDailyCycleCommand({ recordSuccess: fields => recordWithObservation(lastSuccessFile, fields) });
     return;
   }
   if (command === "retention-dry-run" && process.argv.length === 3) {

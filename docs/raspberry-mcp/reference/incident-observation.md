@@ -1,0 +1,81 @@
+# Observação de incidentes no Raspberry
+
+O catálogo efetivo vem de `tools/list` de uma conexão nova. Confira a publicação
+no conector usado para a chamada. A tabela histórica de manutenção e o estado
+de admissão de operações têm finalidades próprias. Uma ferramenta listada pode
+devolver dados parciais, recusa ou ausência de fonte.
+
+## Linha do tempo
+
+`incident_timeline_read` recebe `host: raspberry`, `window_end` em UTC e
+`window_minutes` de 15, 60 ou 240. O fim da janela deve estar nas últimas 24
+horas. A resposta ordena os horários informados pelas fontes, com cobertura por
+origem:
+
+| Fonte | Evidência | Limite |
+| --- | --- | --- |
+| Home Assistant Recorder | Inícios retidos no índice de ciclos | Um início do Recorder tem sua própria hora e não atribui causa |
+| Node-RED | Primeira página de grupos classificados do log na janela | Grupos restantes, amostra e linhas sem classificação declarados |
+| Zigbee | Horários e contagens de quedas retidas | Sem nomes de dispositivos, duração de observação completa ou diagnóstico de RF |
+| Host | Eventos Docker e systemd no anel, amostra recente de recursos | Evicções, estado dos streams e estabilidade de relógio declarados |
+| Backups | Última cópia protegida verificada e último teste isolado | Cada etapa tem seu horário, com vínculo por impressão digital quando disponível |
+
+A cronologia não estima causa a partir da proximidade. Os logs de um
+contêiner recriado podem perder eventos anteriores. O anel do observador é
+volátil. O Recorder fornece os próprios horários, inclusive quando uma
+transição mais antiga já saiu do anel. `log_summary` assume `offset: 0` na
+primeira página e mantém as âncoras de paginação nas demais.
+
+`ha_history_read.interval_coverage` explicita o início e o fim consultados,
+o trecho anterior ao primeiro estado retornado e eventuais linhas inválidas.
+Os intervalos refletem a continuidade de estado inferida do registro. As
+durações de estado observado, indisponível, desconhecido e oculto continuam
+separadas. Para a métrica de carga do Raspberry, a resposta pode incluir o
+registro mais antigo confirmado pelo índice do Recorder, com carimbo da
+verificação. A API de período não fornece a data mais antiga retida para as
+demais entidades. Uma lacuna sem recibo de remoção não recebe causa presumida.
+
+## Leituras de infraestrutura
+
+| `infrastructure_read.view` | Evidência |
+| --- | --- |
+| `host` | Horário do produtor, métricas observadas, relógio e cobertura do anel |
+| `scheduled_jobs` | Último disparo e próximo horário dos timers systemd revisados. O último disparo não comprova sucesso |
+| `nodered_comparison` | SHA-256 canônico carregado e salvo. A resposta indica `not_comparable` se o runtime não responder ou a fonte salva mudar durante a leitura |
+| `recorder_cycle` | Último ciclo do fluxo com marcador persistente e resultado da checagem da fila. Um repack enfileirado ainda precisa de confirmação própria |
+| `nodered_simulation` | Cenários sintéticos `queue_ready`, `queue_pending`, `metrics_missing` e `below_threshold`. O resultado passa pelo gate real do Recorder com contexto isolado e `dispatched: false` |
+| `storage_trends` | Até 48 amostras recentes de swap e o histórico limitado de latência do SD produzido pelo guardião existente |
+| `backup_lineage` | Hora da captura, verificação remota e restauração isolada. O vínculo exige impressão digital nos dois recibos |
+| `eap650` | Código `no_authorized_passive_omada_source` enquanto não houver fonte específica e autorizada do ponto de acesso |
+
+A comparação do Node-RED usa o arquivo salvo no volume canônico. A simulação
+cobre somente o gate de repack da retenção. Usa entradas sintéticas fixas, não
+abre conexões nem escreve estado de runtime. As ferramentas Zigbee continuam
+passivas. O valor de sinal armazenado não ganha data a partir do horário de outro
+evento. Bateria em cache, incidentes de rota e quedas informam observações
+independentes. Nenhum deles identifica por si só a causa de um dispositivo offline.
+
+`events_delivery_receipt_read` recebe a referência opaca `batch_id` obtida em
+`events_status` para a mesma identidade autenticada. A busca indexada
+confirma os membros retidos e o resultado do transporte. Um webhook aceito
+deixa o processamento e o resultado do assistente desconhecidos até haver
+recibos independentes correlacionáveis. A exibição em Recentes exige leitura
+da interface Desktop e não é inferida de registros de tarefa ou do vínculo
+ao projeto.
+
+## Implantação e verificação
+
+O observador existente faz a consulta indexada do Recorder com conexão somente
+leitura. Em caso de índice ausente, deadline ou fonte inacessível, a observação
+permanece desconhecida. A consulta e o inventário fixo de timers rodam em
+cadência limitada. O backup mantém o recibo privado e publica somente campos
+aprovados de verificação em `.local-state/offsite-backup-evidence`, com o
+diretório de propriedade do produtor. Recibos antigos sem impressão digital
+podem estabelecer horários, mas não identificam a cópia restaurada.
+
+Instale a rota e os módulos de leitura junto da cadeia MCP existente, sem
+copiar os manifestos, permissões ou credenciais do Raspberry. Mudanças em
+dependências seladas exigem atualização dos pins correspondentes, preservando
+a identidade, o escopo e os recibos. Após a publicação dos arquivos, confira
+a leitura do socket e, separadamente, atualize o catálogo no cliente Eva e
+confirme a execução pelo recibo do servidor.

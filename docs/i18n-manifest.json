@@ -58,6 +58,7 @@
     {"path": "docs/raspberry-mcp/reference/nodered-reader-binding.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/reference/continuity.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/reference/events-and-host-observation.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
+    {"path": "docs/raspberry-mcp/reference/incident-observation.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/reference/events-protocol.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/reference/git-and-workers.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/reference/notifications.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},

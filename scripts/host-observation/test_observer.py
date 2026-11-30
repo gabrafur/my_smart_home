@@ -1,6 +1,10 @@
+from contextlib import closing
 import importlib.util
 import json
 from pathlib import Path
+import sqlite3
+import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +14,56 @@ spec.loader.exec_module(o)
 
 
 class ObserverTests(unittest.TestCase):
+    def test_scheduled_jobs_reports_clock_times_and_ignores_unregistered_units(self):
+        feed = ('Mon 2026-11-30 07:12:34 UTC 2min Mon 2026-11-30 07:07:34 UTC 2min ago '
+                'raspberry-router-collect.timer raspberry-router-collect.service\n'
+                'Sun 2026-11-29 16:20:02 UTC 2h - - private.timer private.service\n'
+                '- - Mon 2026-11-30 07:06:00 UTC 3min ago raspberry-mcp-collect.timer raspberry-mcp-collect.service')
+        result = o.scheduled_jobs(run=lambda *args, **kwargs: SimpleNamespace(stdout=feed))
+        self.assertEqual(result['state'], 'partial')
+        self.assertEqual(result['items'][0]['next_trigger_at'], '2026-11-30T07:12:34+00:00')
+        self.assertIsNone(result['items'][1]['next_trigger_at'])
+        self.assertEqual(result['items'][1]['last_trigger_at'], '2026-11-30T07:06:00+00:00')
+        self.assertNotIn('private', json.dumps(result))
+
+    def test_recorder_index_projects_two_starts_and_only_public_host_load_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'recorder.sqlite3'
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript("""
+                    CREATE TABLE recorder_runs(start TEXT, end TEXT);
+                    CREATE INDEX ix_recorder_runs_start_end ON recorder_runs(start, end);
+                    INSERT INTO recorder_runs VALUES ('2026-01-01 04:00:01.123', NULL);
+                    INSERT INTO recorder_runs VALUES ('2026-01-01 06:00:02.456', NULL);
+                    CREATE TABLE states_meta(metadata_id INTEGER, entity_id TEXT);
+                    INSERT INTO states_meta VALUES (1, 'sensor.raspberry_pi_load_1m'), (2, 'private_entity');
+                    CREATE TABLE states(metadata_id INTEGER, last_updated_ts REAL, value TEXT);
+                    CREATE INDEX ix_states_metadata_id_last_updated_ts ON states (metadata_id, last_updated_ts);
+                    INSERT INTO states VALUES (1, 1000, 'private_value'), (2, 500, 'different_private_value');
+                """)
+                db.commit()
+            result = o.recorder_projection(1767250800, path)
+            self.assertEqual(result['state'], 'observed')
+            self.assertEqual(len(result['items']), 2)
+            self.assertEqual(result['oldest_host_load_record_at'], o.iso(1000))
+            self.assertNotIn('private', json.dumps(result))
+
+    def test_backup_correlation_requires_matching_verified_fingerprint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            remote = root/'offsite-backup-last-success'
+            restore = root/'offsite-restore-test-last'
+            common = 'status=success components=13 finished_at=2026-11-30T06:30:00Z bundle_capture_at=2026-11-30T04:02:00Z '
+            remote.write_text(common + 'backup_timestamp=2026-11-30T05:00:00Z capture_verified=true remote_verified=true protected=true bundle_sha256='+'a'*64)
+            restore.write_text(common)
+            self.assertEqual(o.backup_projection(1796022000, root)['state'], 'unknown')
+            restore.write_text(common+'bundle_sha256='+'a'*64)
+            result = o.backup_projection(1796022000, root)
+            self.assertEqual(result['state'], 'same_bundle')
+            self.assertFalse(result['exact_remote_download_restoration_proven'])
+            restore.write_text(common+'bundle_sha256='+'b'*64)
+            self.assertEqual(o.backup_projection(1796022000, root)['state'], 'different_bundle')
+
     def docker(self, **changes):
         row = {'Type': 'container', 'Action': 'health_status: unhealthy',
             'timeNano': int(1000 * 1e9), 'Actor': {'ID': 'opaque', 'Attributes': {

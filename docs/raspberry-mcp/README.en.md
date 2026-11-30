@@ -149,6 +149,8 @@ days, once distilled into a private ledger.
 
 The Portuguese documents describe diagnostics, sanitized evidence, capability coverage and maintenance boundaries. Listed tools do not establish deployment or permission to modify household services.
 
+- [Incident observation](reference/incident-observation.md) describes bounded timelines, Recorder coverage, passive infrastructure reads and exact delivery receipts.
+
 - [Evidence stage 2](maintenance/evidence-stage2.md)
 - [Maintenance matrix](maintenance/matrix.md)
 - [Maintenance stage 1](maintenance/stage1.md)

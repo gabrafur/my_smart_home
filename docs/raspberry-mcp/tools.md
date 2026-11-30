@@ -58,6 +58,12 @@ não comprovam a versão carregada, a admissão ou a execução real.
 passa como está (`unclassified_code`). Só texto livre, como uma mensagem de exceção, um caminho
 ou um valor, continua oculto como `observation_unconfirmed` (`withheld_free_text`).
 
+## Observação de incidentes
+
+A [referência de observação](reference/incident-observation.md) descreve a linha
+do tempo, a cobertura de histórico, o diagnóstico de infraestrutura e o recibo
+por lote de Events. Cada leitura informa a fonte e as evidências disponíveis.
+
 ## Protocolo e descoberta
 
 O aceite de cliente independente negociou MCP `2025-06-18`, inicialização e
