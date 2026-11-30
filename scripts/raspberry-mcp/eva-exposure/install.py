@@ -6,7 +6,8 @@ that lets only the invoking user run that helper with no argument or --dry-run. 
 installed policy is not rewritten here: the first `eva-exposure` stage does that. Every
 previous byte is kept beside this file for rollback, which also restores the v1 policy
 (the v1 broker cannot read a generated v2 policy). No service is restarted: the broker
-runs per connection and the frontend loads the route per connection. No automatic retry.
+runs per connection and the frontend loads the route per connection. The read-only
+diagnostics socket is provisioned with the route. No automatic retry.
 """
 import hashlib, json, os, pwd, re, socket, subprocess, sys
 from pathlib import Path
@@ -15,6 +16,10 @@ HERE = Path(__file__).resolve().parent
 APP = Path('/var/lib/raspberry-mcp/root/app')
 STATES = Path('/usr/local/lib/raspberry-ha-states')
 LIB = Path('/usr/local/lib/raspberry-eva-exposure')
+DIAGNOSTICS = Path('/usr/local/lib/raspberry-household-diagnostics')
+UNITS = Path('/etc/systemd/system')
+DIAGNOSTICS_UNIT = 'raspberry-household-diagnostics.socket'
+DIAGNOSTICS_SOCK = '/run/raspberry-mcp/household-diagnostics.sock'
 HELPER = Path('/usr/local/sbin/smart-home-eva-exposure-reconcile')
 SUDOERS = Path('/etc/sudoers.d/smart-home-eva-exposure')
 STATE_DIR = Path('/var/lib/raspberry-eva-exposure')
@@ -24,9 +29,15 @@ POLICY_V1 = 'b0dfa83338ca355118c0e6e48076ecf57b76681fe22ef668287b52ce4a2a7f67'
 # name -> (target, repository source, installed sha256 or None when new, new sha256, mode)
 FILES = {
     'states-route.mjs': (APP / 'states-route.mjs', 'ha-states/states-route.mjs',
-                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'eeb98e84306ffeb35fa1655f72f61c73d36888bcee2ec76867b0aa4b2a84138d', 0o644),
+                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', '4235a8987f0ee12d6ba705fb918245424210cd7c190e3546b1dfd6820749fe42', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
-                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '6bffb2895580fc4d723376b4e7c54150370400c02a4cabd2bdabc89086f86cab', 0o644),
+                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '1db3421abeb7d7ce1a3d2e028c0757ba26ff082ee70a3c2d75def2b170e643e8', 0o644),
+    'diagnostics-broker.py': (DIAGNOSTICS / 'broker.py',
+        'household-diagnostics/broker.py', None, 'e008d586f1bfeab2782bbc6ed408c6fb26b30fb3dbbab51ded7536b81c2b9ea5', 0o644),
+    'raspberry-household-diagnostics.socket': (UNITS / DIAGNOSTICS_UNIT,
+        'household-diagnostics/raspberry-household-diagnostics.socket', None, '46a66ce1794f47917d8300028b7007dc8e405839b7ad340dd5a160d0df43faa3', 0o644),
+    'raspberry-household-diagnostics@.service': (UNITS / 'raspberry-household-diagnostics@.service',
+        'household-diagnostics/raspberry-household-diagnostics@.service', None, 'd09ea7cce9c27a6c1d3292ad0bfd765704a7134050551b5816a00e7ae8016b9e', 0o644),
     'reconcile.py': (LIB / 'reconcile.py', 'eva-exposure/reconcile.py', None, '4be9f6cae8457b2c61af8b1bff39c55586a023a00f9354006b6cb62d40a46d05', 0o644),
     'rules.json': (LIB / 'rules.json', 'eva-exposure/rules.json', None, '93b0a933d44e1277d9100fed2821ba0a8ddbfdcbfed4d90bc8bfdd09070b060e', 0o644),
     'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, 'f08bc962dacd093376c452fb15b23aba29bcb063459a62620e03fbf3b68b3e25', 0o644),
@@ -75,15 +86,19 @@ def visudo(path):
     return subprocess.run(['/usr/sbin/visudo', '-cf', str(path)], capture_output=True, text=True, timeout=30).returncode == 0
 
 
-def broker_read(arguments):
-    s = socket.socket(socket.AF_UNIX); s.settimeout(25); s.connect(SOCK)
-    s.sendall(json.dumps({'name': 'ha_states_read', 'arguments': dict(host='raspberry', **arguments)}).encode() + b'\n')
-    s.shutdown(socket.SHUT_WR); out = b''
-    while True:
-        chunk = s.recv(65536)
-        if not chunk: break
-        out += chunk
-    return json.loads(out)
+def systemctl(*arguments):
+    return subprocess.run(['/usr/bin/systemctl', *arguments], capture_output=True, text=True, timeout=30)
+
+
+def broker_read(arguments, *, name='ha_states_read', path=SOCK):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(25)
+        client.connect(path)
+        client.sendall(json.dumps({'name': name, 'arguments': dict(host='raspberry', **arguments)}).encode() + b'\n')
+        client.shutdown(socket.SHUT_WR)
+        with client.makefile('rb') as stream:
+            raw = stream.readline(1048577)
+    return json.loads(raw)
 
 
 def selftest():
@@ -99,7 +114,8 @@ def prepare():
         source(name)
         need((not path.exists()) if before is None else sha(path.read_bytes()) == before, 'installed_bytes_' + re.sub(r'[^a-z]', '_', name))
     need(sha(POLICY.read_bytes()) == POLICY_V1, 'installed_policy_not_v1')
-    need(not SUDOERS.exists() and not LIB.exists(), 'targets_already_present_inspect')
+    need(not any(os.path.lexists(path) for path in (SUDOERS, LIB, DIAGNOSTICS, DIAGNOSTICS_SOCK)),
+         'targets_already_present_inspect')
     return {'state': 'prepared', 'sudo_user': user, 'files': {n: v[3] for n, v in FILES.items()}}
 
 
@@ -111,15 +127,28 @@ def apply():
     for name, (path, _, before, _, _) in FILES.items():
         if before is not None:
             (saved / name).write_bytes(path.read_bytes())
-    LIB.mkdir(mode=0o755); os.chown(LIB, 0, 0)
-    # Broker first (it reads v1 and v2 policies), then the route that admits the new arguments.
-    for name in ('broker.py', 'reconcile.py', 'rules.json', 'pinned.json', 'smart-home-eva-exposure-reconcile', 'states-route.mjs'):
-        path, *_ , mode = FILES[name]
-        write(path, source(name), mode)
     candidate = SUDOERS.with_name('.smart-home-eva-exposure.candidate')
-    candidate.write_bytes(sudoers_body(plan['sudo_user'])); os.chmod(candidate, 0o440)
-    need(visudo(candidate), 'sudoers_invalid')
-    os.replace(candidate, SUDOERS)
+    try:
+        for directory in (LIB, DIAGNOSTICS):
+            directory.mkdir(mode=0o755)
+            directory.chmod(0o755)
+        # Load the broker and its dependencies before publishing the tool route.
+        for name, (path, _, _, _, mode) in FILES.items():
+            if name != 'states-route.mjs':
+                write(path, source(name), mode)
+        candidate.write_bytes(sudoers_body(plan['sudo_user']))
+        candidate.chmod(0o440)
+        need(visudo(candidate), 'sudoers_invalid')
+        os.replace(candidate, SUDOERS)
+        need(systemctl('daemon-reload').returncode == 0, 'diagnostics_daemon_reload_failed')
+        need(systemctl('enable', '--now', DIAGNOSTICS_UNIT).returncode == 0, 'diagnostics_socket_start_failed')
+        route, _, _, _, mode = FILES['states-route.mjs']
+        write(route, source('states-route.mjs'), mode)
+    except BaseException:
+        rollback()
+        raise
+    finally:
+        candidate.unlink(missing_ok=True)
     return dict(plan, state='applied', sudoers_valid=visudo(SUDOERS))
 
 
@@ -130,11 +159,14 @@ def verify():
     dry = subprocess.run([str(HELPER), '--dry-run'], capture_output=True, text=True, timeout=90)
     one = broker_read({'entity_id': 'sensor.raspberry_pi_load_5m'})
     listing = broker_read({'domain': 'sensor', 'search': 'raspberry'})
+    active = systemctl('is-active', '--quiet', DIAGNOSTICS_UNIT).returncode == 0
+    diagnostics = broker_read({'page_size': 1}, name='nodered_flow_errors_read', path=DIAGNOSTICS_SOCK) if active else {}
     ok = all(files.values()) and sudoers and dry.returncode == 0 and one.get('state') == 'observed' \
-        and listing.get('state') == 'observed'
+        and listing.get('state') == 'observed' and diagnostics.get('state') in ('observed', 'partial', 'empty')
     return {'state': 'verified' if ok else 'not_verified', 'files': files, 'sudoers': sudoers,
             'dry_run_exit': dry.returncode, 'dry_run': dry.stdout.strip()[:400],
-            'broker_single': one.get('state'), 'broker_listing': listing.get('state'), 'listing_total': listing.get('total')}
+            'broker_single': one.get('state'), 'broker_listing': listing.get('state'), 'listing_total': listing.get('total'),
+            'diagnostics_socket_active': active, 'diagnostics_broker': diagnostics.get('state')}
 
 
 def rollback():
@@ -145,11 +177,16 @@ def rollback():
     for name in ('states-route.mjs', 'broker.py'):
         write(FILES[name][0], (saved / name).read_bytes(), 0o644)
     SUDOERS.unlink(missing_ok=True)
-    HELPER.unlink(missing_ok=True)
-    for name in ('reconcile.py', 'rules.json', 'pinned.json'):
-        FILES[name][0].unlink(missing_ok=True)
-    if LIB.exists() and not any(LIB.iterdir()):
-        LIB.rmdir()
+    if (UNITS / DIAGNOSTICS_UNIT).is_file():
+        systemctl('disable', '--now', DIAGNOSTICS_UNIT)
+        need(systemctl('is-active', '--quiet', DIAGNOSTICS_UNIT).returncode != 0, 'diagnostics_socket_stop_failed')
+    for path, _, before, _, _ in FILES.values():
+        if before is None:
+            path.unlink(missing_ok=True)
+    for directory in (LIB, DIAGNOSTICS):
+        if directory.exists() and not any(directory.iterdir()):
+            directory.rmdir()
+    need(systemctl('daemon-reload').returncode == 0, 'diagnostics_daemon_reload_failed')
     return {'state': 'rolled_back_to_v1', 'policy_v1': sha(POLICY.read_bytes()) == POLICY_V1,
             'state_dir_kept': STATE_DIR.exists()}
 
