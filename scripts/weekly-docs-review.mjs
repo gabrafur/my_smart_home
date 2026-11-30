@@ -226,6 +226,27 @@ function killProcessGroup(child) {
   }
 }
 
+// The agent runs in Codex's workspace-write sandbox (no network, writes only in the
+// worktree), so it cannot run `npm ci` for validation/. Copy the checkout's installed
+// validation dependencies into the fresh worktree when both lockfiles match.
+export function provideValidationDependencies(worktree, root = repoRoot) {
+  const source = path.join(root, "validation", "node_modules");
+  const target = path.join(worktree, "validation", "node_modules");
+  const lock = (base) => {
+    try {
+      return fs.readFileSync(path.join(base, "validation", "package-lock.json"));
+    } catch {
+      return null;
+    }
+  };
+  const ours = lock(root);
+  if (!fs.existsSync(source) || fs.existsSync(target) || !ours || !ours.equals(lock(worktree) || Buffer.alloc(0))) {
+    return "skipped";
+  }
+  fs.cpSync(source, target, { recursive: true, dereference: true });
+  return "copied";
+}
+
 export function syncCodexAuth(source = codexAuthSource, codexHome = process.env.CODEX_HOME || "") {
   if (!codexHome || !fs.existsSync(source)) return "skipped";
   const current = fs.readFileSync(source);
@@ -408,6 +429,11 @@ async function runLockedReview() {
   try {
     gitOutput(["worktree", "add", "--detach", worktree, initial.baseline]);
     worktreeCreated = true;
+    try {
+      log(`validation dependencies: ${provideValidationDependencies(worktree)}`);
+    } catch (error) {
+      log(`validation dependencies copy failed: ${error.code || "unknown"}`);
+    }
     try {
       log(`codex login copy: ${syncCodexAuth()}`);
     } catch (error) {

@@ -105,6 +105,7 @@ function fixture(t, { branch = "main" } = {}) {
     "  usage_limit) echo \"ERROR: You've hit your usage limit. Visit the provider usage page to purchase more credits.\" >&2; exit 1 ;;",
     "  agent_crash) echo 'synthetic agent crash' >&2; exit 1 ;;",
     "  auth_stale) echo 'ERROR: Failed to refresh token: refresh_token_reused' >&2; exit 1 ;;",
+    "  deps_present) [ -f validation/node_modules/yaml/index.js ] || exit 1 ;;",
     "  auth_current) [ \"$(cat \"$CODEX_HOME/auth.json\")\" = fresh-login ] || exit 1 ;;",
     "  blocker) printf '%s\\n' '{\"status\":\"implementation_change_required\"}' > \"$WEEKLY_DOCS_REVIEW_RECEIPT\"; exit 0 ;;",
     "  unsafe_receipt) printf '%s\\n' '{\"status\":\"arbitrary runtime text\"}' > \"$WEEKLY_DOCS_REVIEW_RECEIPT\"; exit 0 ;;",
@@ -431,4 +432,18 @@ test("each run copies the bridge's current Codex login and names a stale login",
   assert.equal(fs.statSync(path.join(home, "auth.json")).mode & 0o777, 0o600);
   const stale = fixture(t).run("auth_stale");
   assert.match(`${stale.stdout}\n${stale.stderr}`, /weekly review failed \(codex_auth_stale\)/);
+});
+
+test("the sandboxed agent finds the checkout's validation dependencies in its worktree", (t) => {
+  const item = fixture(t);
+  write(path.join(item.repo, "validation", "package-lock.json"), "{}\n");
+  write(path.join(item.repo, ".gitignore"), fs.readFileSync(path.join(item.repo, ".gitignore"), "utf8") + "node_modules/\n");
+  git(item.repo, ["add", "."]);
+  git(item.repo, ["commit", "-qm", "synthetic lockfile"]);
+  git(item.repo, ["push", "-q", "origin", "main"]);
+  write(path.join(item.repo, "validation", "node_modules", "yaml", "index.js"), "module.exports = {};\n");
+  const result = item.run("deps_present");
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout + result.stderr, /validation dependencies: copied/);
+  assert.equal(item.remoteCount(), 2, "copied dependencies are ignored and never committed");
 });

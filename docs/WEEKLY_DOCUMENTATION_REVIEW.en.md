@@ -170,7 +170,9 @@ Before enabling it:
    profile refuses the user namespace and the Pi kernel has no Landlock), runs
    the scheduler with no capabilities and hides `.local-secrets`, `.ssh`,
    `.env`, `homeassistant/secrets.yaml`, `homeassistant/.storage` and
-   `nodered/flows_cred.json`;
+   `nodered/flows_cred.json`. Because the sandbox has no network, the
+   scheduler copies `validation/node_modules` from the checkout into the
+   worktree (matching lockfiles);
 2. create a dedicated SSH key with push access to the repository remote;
 3. register the public key with the Git provider and keep the private key out
    of Git;

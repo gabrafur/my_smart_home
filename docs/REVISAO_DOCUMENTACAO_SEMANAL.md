@@ -181,7 +181,8 @@ Antes de ativar:
    recusa o user namespace e o kernel do Pi não tem Landlock), roda o
    agendador sem nenhuma capability e esconde `.local-secrets`, `.ssh`, `.env`,
    `homeassistant/secrets.yaml`, `homeassistant/.storage` e
-   `nodered/flows_cred.json`;
+   `nodered/flows_cred.json`. Como o sandbox não tem rede, o agendador copia
+   `validation/node_modules` do checkout para o worktree (lockfiles iguais);
 2. crie uma chave SSH exclusiva com acesso de push ao repositório remoto;
 3. registre a chave pública no provedor Git e mantenha a privada fora do Git;
 4. tenha um arquivo `known_hosts` para o host Git;
