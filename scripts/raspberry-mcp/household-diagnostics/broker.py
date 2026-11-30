@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ROOT = Path('/mnt/data/docker')
 DEVICE_NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z')
+HARDWARE_ALIAS = re.compile(r'(?:0x)?[a-f0-9]{16}|(?:[a-f0-9]{2}-){5,7}[a-f0-9]{2}', re.I)
 FLOW_ID = re.compile(r'[a-z0-9_]{1,96}\Z')
 LOG_START = re.compile(r'^\[?(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.\d+)?\]?\s+(?:error|warning|warn|info):\s+(?:z2m|zh):', re.I)
 LOG_CODES = {
@@ -162,7 +163,7 @@ def device_inventory(root):
             address = match[2]
         if line.startswith('    friendly_name:'):
             match = re.fullmatch(r"""    friendly_name: (['"]?)([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})\1[ \t]*""", line)
-            if address and match:
+            if address and match and not HARDWARE_ALIAS.fullmatch(match[2]):
                 registered[address] = match[2]
     raw, _ = fixed_read(root / 'zigbee2mqtt/database.db', 1024 * 1024)
     database = [json.loads(line) for line in raw.splitlines() if line.strip()]

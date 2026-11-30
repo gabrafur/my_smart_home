@@ -50,6 +50,13 @@ class DiagnosticsTest(unittest.TestCase):
         (self.root / b.ZIGBEE_CONTEXT).unlink()
         self.assertEqual(self.request('zigbee_devices_read')['state'], 'partial')
 
+    def test_hardware_address_used_as_name_stays_private(self):
+        self.registered()
+        self.write('zigbee2mqtt/configuration.yaml', f"devices:\n  '{ADDRESS}':\n    friendly_name: {ADDRESS}\n")
+        row = self.request('zigbee_devices_read')
+        self.assertEqual(row['state'], 'empty')
+        self.assertNotIn(ADDRESS, json.dumps(row))
+
     def test_device_logs_filter_exact_name_and_withhold_payload(self):
         self.registered()
         date = b.utc(NOW - 10 - 3 * 3600).replace('T', ' ')[:19]
