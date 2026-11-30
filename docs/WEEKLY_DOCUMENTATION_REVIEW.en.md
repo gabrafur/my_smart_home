@@ -160,7 +160,10 @@ read-only credential.
 Before enabling it:
 
 1. authenticate Codex in `ai-bridge` so `codex-bridge-auth` contains
-   `auth.json`;
+   `auth.json`. The scheduler copies the volume's current `auth.json` before
+   every run, because `ai-bridge` keeps refreshing the login and an old copy
+   fails with `refresh_token_reused`; that failure is reported as
+   `codex_auth_stale`;
 2. create a dedicated SSH key with push access to the repository remote;
 3. register the public key with the Git provider and keep the private key out
    of Git;

@@ -171,7 +171,10 @@ credencial Git de escrita em credencial de leitura.
 Antes de ativar:
 
 1. autentique o Codex no `ai-bridge`, de modo que o volume
-   `codex-bridge-auth` contenha `auth.json`;
+   `codex-bridge-auth` contenha `auth.json`. O agendador copia o `auth.json`
+   atual do volume antes de cada execução, porque o `ai-bridge` renova o login
+   e uma cópia antiga falha com `refresh_token_reused`; essa falha aparece como
+   `codex_auth_stale`;
 2. crie uma chave SSH exclusiva com acesso de push ao repositório remoto;
 3. registre a chave pública no provedor Git e mantenha a privada fora do Git;
 4. tenha um arquivo `known_hosts` para o host Git;

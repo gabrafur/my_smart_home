@@ -104,6 +104,8 @@ function fixture(t, { branch = "main" } = {}) {
     "  no_receipt) exit 0 ;;",
     "  usage_limit) echo \"ERROR: You've hit your usage limit. Visit the provider usage page to purchase more credits.\" >&2; exit 1 ;;",
     "  agent_crash) echo 'synthetic agent crash' >&2; exit 1 ;;",
+    "  auth_stale) echo 'ERROR: Failed to refresh token: refresh_token_reused' >&2; exit 1 ;;",
+    "  auth_current) [ \"$(cat \"$CODEX_HOME/auth.json\")\" = fresh-login ] || exit 1 ;;",
     "  blocker) printf '%s\\n' '{\"status\":\"implementation_change_required\"}' > \"$WEEKLY_DOCS_REVIEW_RECEIPT\"; exit 0 ;;",
     "  unsafe_receipt) printf '%s\\n' '{\"status\":\"arbitrary runtime text\"}' > \"$WEEKLY_DOCS_REVIEW_RECEIPT\"; exit 0 ;;",
     "esac",
@@ -124,7 +126,7 @@ function fixture(t, { branch = "main" } = {}) {
     "",
   ].join("\n"), 0o755);
 
-  function run(scenario) {
+  function run(scenario, extraEnv = {}) {
     const argsPath = path.join(temporaryRoot, "codex-args.txt");
     return command(repo, process.execPath, ["scripts/weekly-docs-review.mjs", "--run-now"], {
       PATH: `${bin}:${process.env.PATH}`,
@@ -134,6 +136,8 @@ function fixture(t, { branch = "main" } = {}) {
       SCHEDULER_CONTROL: control,
       SCHEDULER_REMOTE: remote,
       WEEKLY_DOCS_REVIEW_STATUS_PATH: path.join(temporaryRoot, "status.json"),
+      WEEKLY_DOCS_REVIEW_AUTH_SOURCE: path.join(temporaryRoot, "no-auth-source.json"),
+      ...extraEnv,
     });
   }
 
@@ -413,4 +417,18 @@ test("a provider usage limit is a skipped review, not a local failure", (t) => {
   assert.equal(item.remoteCount(), 1);
   const crash = fixture(t).run("agent_crash");
   assert.match(`${crash.stdout}\n${crash.stderr}`, /weekly review failed \(process_failed\)/);
+});
+
+test("each run copies the bridge's current Codex login and names a stale login", (t) => {
+  const item = fixture(t);
+  const source = path.join(item.temporaryRoot, "bridge-auth.json");
+  const home = path.join(item.temporaryRoot, "codex-home");
+  write(source, "fresh-login", 0o600);
+  write(path.join(home, "auth.json"), "week-old-login", 0o600);
+  const result = item.run("auth_current", { WEEKLY_DOCS_REVIEW_AUTH_SOURCE: source, CODEX_HOME: home });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout + result.stderr, /codex login copy: refreshed/);
+  assert.equal(fs.statSync(path.join(home, "auth.json")).mode & 0o777, 0o600);
+  const stale = fixture(t).run("auth_stale");
+  assert.match(`${stale.stdout}\n${stale.stderr}`, /weekly review failed \(codex_auth_stale\)/);
 });

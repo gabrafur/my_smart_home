@@ -22,6 +22,10 @@ const statusPath = process.env.WEEKLY_DOCS_REVIEW_STATUS_PATH || "";
 const triggerPath = process.env.WEEKLY_DOCS_REVIEW_TRIGGER_PATH || "";
 const publicationTriggerDir = process.env.WEEKLY_DOCS_REVIEW_PUBLICATION_TRIGGER_DIR ||
   path.join(repoRoot, "homeassistant", ".git-backup-trigger");
+// The container entrypoint copies the ai-bridge Codex login once, at container start. The bridge keeps
+// refreshing that login and each refresh rotates the refresh token, so a copy kept for a week fails with
+// refresh_token_reused. The scheduler copies the bridge's current auth.json right before every run.
+const codexAuthSource = process.env.WEEKLY_DOCS_REVIEW_AUTH_SOURCE || "/scheduler-auth/codex/auth.json";
 const maxRuntimeMs = integerEnv("WEEKLY_DOCS_REVIEW_TIMEOUT_MS", 3 * 60 * 60 * 1000, 60_000, 24 * 60 * 60 * 1000);
 const schedule = {
   day: integerEnv("WEEKLY_DOCS_REVIEW_DAY_UTC", 1, 0, 6),
@@ -222,6 +226,21 @@ function killProcessGroup(child) {
   }
 }
 
+export function syncCodexAuth(source = codexAuthSource, codexHome = process.env.CODEX_HOME || "") {
+  if (!codexHome || !fs.existsSync(source)) return "skipped";
+  const current = fs.readFileSync(source);
+  const target = path.join(codexHome, "auth.json");
+  try {
+    if (fs.readFileSync(target).equals(current)) return "current";
+  } catch {
+    // No previous copy: write it below.
+  }
+  const temporary = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, current, { mode: 0o600 });
+  fs.renameSync(temporary, target);
+  return "refreshed";
+}
+
 function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
   const args = [
     "-n", lockPath,
@@ -288,6 +307,9 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
 export function classifyAgentOutput(text = "") {
   if (/hit your usage limit|usage limit reached|purchase more credits|insufficient[_ ]quota|rate_limit_exceeded/i.test(text)) {
     return "provider_usage_limit";
+  }
+  if (/refresh_token_reused|refresh token was already used|authentication token is expired|401 Unauthorized/i.test(text)) {
+    return "codex_auth_stale";
   }
   return "process_failed";
 }
@@ -386,6 +408,11 @@ async function runLockedReview() {
   try {
     gitOutput(["worktree", "add", "--detach", worktree, initial.baseline]);
     worktreeCreated = true;
+    try {
+      log(`codex login copy: ${syncCodexAuth()}`);
+    } catch (error) {
+      log(`codex login copy failed: ${error.code || "unknown"}`);
+    }
     const agent = await runAgent(prompt, worktree, initial);
     if (!agent.ok && agent.reason === "provider_usage_limit") {
       log("weekly review skipped: the AI provider usage limit is exhausted");
