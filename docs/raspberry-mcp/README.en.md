@@ -44,6 +44,11 @@ and uncertain-delivery blocking remain in force. A bounded sanitized reply must
 be proven later than delivery; exact acknowledgement, turn completion and
 household recovery remain separate evidence.
 
+The [incident chain](reference/incident-chain.md) (`incident_chain_read`) ties, under one
+ID, the Home Assistant notification, the task sent for it, how it finished (cause, change,
+evidence and pending when the answer uses those labels) and whether the notification went
+away afterwards.
+
 The [household router](reference/router.en.md) has its own broker: `router_read` reads the
 WAN link, radios (channel configured vs in use), ports and clients (signal, new vs known,
 drops); `router_action` reboots, reconnects the WAN, changes a channel or blocks a client

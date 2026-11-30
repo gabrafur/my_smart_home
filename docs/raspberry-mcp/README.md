@@ -29,6 +29,10 @@ e [continuidade](reference/continuity.md). As [etapas de manutenção](maintenan
 e [propostas](maintenance/proposals.md) registram escopos históricos; propostas
 não habilitam ferramentas.
 
+A [cadeia de incidente](reference/incident-chain.md) (`incident_chain_read`) liga, pelo mesmo
+ID, o aviso do Home Assistant, a tarefa enviada, como ela terminou (com causa, mudança,
+evidência e pendência quando a resposta usa esses rótulos) e se o aviso sumiu depois.
+
 O [roteador da casa](reference/router.md) tem broker próprio: `router_read` lê internet,
 rádios (canal configurado × em uso), portas e aparelhos (com sinal, novo × conhecido,
 quedas) e `router_action` reinicia, reconecta a internet, muda canal ou bloqueia um

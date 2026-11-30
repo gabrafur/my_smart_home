@@ -1,0 +1,34 @@
+[Unit]
+Description=One read-only incident chain request
+
+[Service]
+Type=exec
+DynamicUser=yes
+# Read the two owner-only stores without owning them: read/search permission bypass only, nothing else.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-incident-chain/broker.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+ReadOnlyPaths=/usr/local/lib/raspberry-incident-chain /var/lib/raspberry-mcp-events /var/lib/raspberry-mcp-operations/task-control
+InaccessiblePaths=/run/docker.sock /var/run/docker.sock /mnt/data/docker
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+SystemCallFilter=@system-service
+MemoryMax=96M
+TasksMax=8
+RuntimeMaxSec=20
