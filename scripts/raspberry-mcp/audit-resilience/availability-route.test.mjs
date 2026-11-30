@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {auditSink, installAuditSink, makeAvailabilityRoute, probeOperations, resilientWriteSync} from './availability-route.mjs';
+
+const eagain = () => Object.assign(Error('EAGAIN: resource temporarily unavailable, write'), {code: 'EAGAIN'});
+const started = JSON.stringify({time: 't', tool: 'project_read', outcome: 'started'}) + '\n';
+const ended = JSON.stringify({time: 't', tool: 'project_read', outcome: 'ok'}) + '\n';
+
+// A full socket is retried and partial writes are completed, byte for byte.
+{
+  const out = [];
+  let calls = 0;
+  const write = resilientWriteSync((fd, buf, off, len) => {
+    calls++;
+    if (calls === 1) throw eagain();
+    const n = Math.min(len, 7);
+    out.push(buf.subarray(off, off + n));
+    return n;
+  }, {sleep: () => {}});
+  assert.equal(write(2, started), Buffer.byteLength(started));
+  assert.equal(Buffer.concat(out).toString(), started);
+}
+// A gate line that never gets through refuses with a static code; other lines are dropped, never thrown.
+{
+  let t = 0;
+  const write = resilientWriteSync(() => { throw eagain(); }, {sleep: () => { t += 25; }, now: () => t});
+  assert.throws(() => write(2, started), {message: 'audit_sink_unavailable'});
+  const before = auditSink.dropped;
+  assert.equal(write(2, ended), 0);
+  assert.equal(auditSink.dropped, before + 1);
+  assert.ok(t >= 1000);
+}
+// Other descriptors and call shapes pass through untouched.
+{
+  const seen = [];
+  const write = resilientWriteSync((...a) => { seen.push(a); return 1; });
+  write(1, 'x');
+  write(2, Buffer.from('y'));
+  assert.deepEqual(seen.map(a => a[0]), [1, 2]);
+}
+// Installing twice wraps once.
+{
+  const target = {writeSync: () => 0};
+  assert.equal(installAuditSink(target), true);
+  assert.equal(installAuditSink(target), false);
+}
+
+// Route: a plain refusal and an observation diagnostic are narrowed; everything else is untouched.
+const reply = result => async q => ({jsonrpc: '2.0', id: q.id, result});
+const call = {jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'project_read', arguments: {}}};
+{
+  const r = await makeAvailabilityRoute(reply({isError: true, content: [{type: 'text', text: 'operation_unavailable'}]}),
+    async () => 'operation_broker_refused')(call);
+  assert.deepEqual(r.result, {isError: true, content: [{type: 'text', text: 'operation_broker_refused'}]});
+}
+{
+  const diag = {state: 'unknown', reason: 'operation_unavailable', collection_error: 'operation_unavailable',
+    reason_class: 'unclassified_code', source: 'mcp.project_read', automatic_retry: false};
+  const r = await makeAvailabilityRoute(reply({content: [{type: 'text', text: JSON.stringify(diag)}], structuredContent: diag}),
+    async () => 'operation_broker_unreachable')(call);
+  assert.equal(r.result.structuredContent.reason, 'operation_broker_unreachable');
+  assert.equal(r.result.structuredContent.state, 'unavailable');
+  assert.equal(r.result.structuredContent.automatic_retry, false);
+  assert.deepEqual(JSON.parse(r.result.content[0].text), r.result.structuredContent);
+  const audit = {...diag, reason: 'audit_sink_unavailable', collection_error: 'audit_sink_unavailable'};
+  let probed = false;
+  const a = await makeAvailabilityRoute(reply({structuredContent: audit, content: []}), async () => { probed = true; })(call);
+  assert.equal(a.result.structuredContent.state, 'unavailable');
+  assert.equal(a.result.structuredContent.reason_class, 'classified');
+  assert.equal(probed, false);
+}
+{
+  const ok = {content: [{type: 'text', text: '{}'}], structuredContent: {text: 'x', reason: 'operation_unavailable'}};
+  const r = await makeAvailabilityRoute(reply(ok), async () => assert.fail('no probe'))(call);
+  assert.equal(r.result, ok);
+  const list = await makeAvailabilityRoute(async () => ({result: {tools: []}}))({method: 'tools/list'});
+  assert.deepEqual(list, {result: {tools: []}});
+}
+// Probe: a listening socket is "refused" (reachable), a missing one "unreachable".
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avail-'));
+  const sock = path.join(dir, 's.sock');
+  const server = net.createServer(c => c.end()).listen(sock);
+  await new Promise(r => server.once('listening', r));
+  assert.equal(await probeOperations(sock), 'operation_broker_refused');
+  server.close();
+  assert.equal(await probeOperations(path.join(dir, 'missing.sock')), 'operation_broker_unreachable');
+  fs.rmSync(dir, {recursive: true, force: true});
+}
+console.log('availability route: all groups passed');

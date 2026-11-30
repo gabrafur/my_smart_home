@@ -1,0 +1,25 @@
+# Auditoria do MCP e motivo de `operation_unavailable`
+
+Em 29/11 a Eva leu seis páginas de um painel (`project_read`) e a sétima voltou como
+`observation_unconfirmed`. A sétima chamada não chegou ao broker de arquivos: falhou no
+frontend, onde o único código possível era `operation_unavailable`. A prova direta se perdeu
+porque o journal do namespace `raspberry-mcp` ficava em `/var/log`, que no DietPi é um disco
+em RAM truncado a cada hora.
+
+## O que mudou
+
+| Parte | Comportamento |
+| --- | --- |
+| Journal `raspberry-mcp` | `Storage=volatile` em `/run/log/journal` (até 48 MiB, 7 dias); sai da limpeza horária, ainda some no reboot |
+| Linha de auditoria | O stderr do frontend é um socket não bloqueante para o journald. A gravação espera até 1 s quando o socket está cheio e completa escritas parciais |
+| Auditoria indisponível | A linha `started` que não grava recusa a chamada com `audit_sink_unavailable` (nenhuma chamada roda sem auditoria); as demais linhas são descartadas e contadas, sem derrubar a conexão |
+| `operation_unavailable` restante | Uma tentativa de conexão ao socket de operações separa `operation_broker_unreachable` (sem conexão agora) de `operation_broker_refused` (alcançável: broker ocupado com outra chamada ou recusa sem código). A chamada não é repetida |
+
+Os arquivos selados `expanded-server.mjs` e `operations.py` não mudam: a camada nova fica em
+`scripts/raspberry-mcp/audit-resilience/availability-route.mjs` e entra no frontend pelo
+`private-content-route.mjs`. Conexões novas a usam; uma conexão já aberta mantém o código
+anterior até reconectar.
+
+Instalação pelo operador Root `audit-resilience/install.py` (`selftest`, `prepare`, `apply`,
+`verify`, `rollback`). `verify` lê todas as páginas de `sistema.yaml` por uma conexão nova e
+confere as linhas de auditoria no journal em `/run`.

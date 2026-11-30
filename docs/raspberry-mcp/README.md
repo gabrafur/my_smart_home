@@ -33,6 +33,10 @@ A [cadeia de incidente](reference/incident-chain.md) (`incident_chain_read`) lig
 ID, o aviso do Home Assistant, a tarefa enviada, como ela terminou (com causa, mudança,
 evidência e pendência quando a resposta usa esses rótulos) e se o aviso sumiu depois.
 
+A [auditoria do MCP](reference/audit-resilience.md) fica em `/run` (fora da limpeza horária do
+DietPi), e um `operation_unavailable` agora sai como `audit_sink_unavailable`,
+`operation_broker_unreachable` ou `operation_broker_refused`.
+
 O [roteador da casa](reference/router.md) tem broker próprio: `router_read` lê internet,
 rádios (canal configurado × em uso), portas e aparelhos (com sinal, novo × conhecido,
 quedas) e `router_action` reinicia, reconecta a internet, muda canal ou bloqueia um

@@ -1,0 +1,94 @@
+// Frontend resilience for the MCP audit sink and the operations broker. private-content-route.mjs loads this
+// module in every MCP connection; the sealed expanded-server.mjs and operations.py stay byte-identical.
+//
+// 1. The audit line written before each brokered call goes to journald through a non-blocking socket (fd 2).
+//    When that socket was full, fs.writeSync threw EAGAIN, the call was refused before the broker ran and the
+//    only reason left was operation_unavailable. Writes to fd 2 now wait up to one second and finish partial
+//    writes. A gate line (outcome "started") that still fails throws audit_sink_unavailable, so no call runs
+//    without its audit line; any other line is dropped and counted rather than throwing from a finally block,
+//    which would end the whole connection.
+// 2. A remaining operation_unavailable is narrowed by one connect probe to the operations socket:
+//    operation_broker_unreachable (no connection now) or operation_broker_refused (reachable now, so the broker
+//    was busy with another call or refused without a code). The call itself is never retried.
+import fs from 'node:fs';
+import net from 'node:net';
+import {syncBuiltinESMExports} from 'node:module';
+
+export const OPERATIONS_SOCKET = '/run/raspberry-mcp/operations.sock';
+export const auditSink = {retried: 0, dropped: 0, refused: 0};
+const WAIT_MS = 1000, STEP_MS = 25;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+const installed = Symbol.for('raspberry-mcp.resilient-audit-sink');
+
+export function resilientWriteSync(original, {sleep = ms => Atomics.wait(pause, 0, 0, ms), now = Date.now} = {}) {
+  return function writeSync(fd, data, ...rest) {
+    if (fd !== 2 || typeof data !== 'string' || rest.length) return original.call(this, fd, data, ...rest);
+    const bytes = Buffer.from(data, 'utf8');
+    const deadline = now() + WAIT_MS;
+    let done = 0;
+    while (done < bytes.length) {
+      try {
+        done += original.call(this, fd, bytes, done, bytes.length - done);
+      } catch (error) {
+        if (error?.code === 'EAGAIN' && now() < deadline) {
+          auditSink.retried++;
+          sleep(STEP_MS);
+          continue;
+        }
+        if (data.includes('"outcome":"started"')) {
+          auditSink.refused++;
+          throw Error('audit_sink_unavailable');
+        }
+        auditSink.dropped++;
+        return done;
+      }
+    }
+    return done;
+  };
+}
+
+export function installAuditSink(target = fs) {
+  if (target.writeSync[installed]) return false;
+  const wrapped = resilientWriteSync(target.writeSync);
+  wrapped[installed] = true;
+  target.writeSync = wrapped;
+  if (target === fs) syncBuiltinESMExports();
+  return true;
+}
+
+export function probeOperations(path = OPERATIONS_SOCKET, timeoutMs = 2000) {
+  return new Promise(resolve => {
+    let settled = false;
+    const c = net.createConnection({path});
+    const finish = code => { if (settled) return; settled = true; clearTimeout(timer); c.destroy(); resolve(code); };
+    const timer = setTimeout(() => finish('operation_broker_unreachable'), timeoutMs);
+    c.once('connect', () => { c.end(); finish('operation_broker_refused'); });
+    c.once('error', () => finish('operation_broker_unreachable'));
+  });
+}
+
+const plain = x => x !== null && typeof x === 'object' && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
+const NARROWED = new Set(['operation_broker_unreachable', 'operation_broker_refused', 'audit_sink_unavailable']);
+
+export function makeAvailabilityRoute(prior, probe = probeOperations) {
+  return async (q, ...rest) => {
+    const response = await prior(q, ...rest);
+    const result = response?.result;
+    if (q?.method !== 'tools/call' || !plain(result)) return response;
+    const entry = result.content?.[0];
+    const value = result.structuredContent;
+    // Plain refusal text (tools outside the observation route).
+    if (result.isError === true && result.content?.length === 1 && entry?.type === 'text' && entry.text === 'operation_unavailable') {
+      return {...response, result: {...result, content: [{type: 'text', text: await probe()}]}};
+    }
+    // Diagnostic built by observation-route.mjs (project_read, codex_task_status, ...).
+    if (plain(value) && typeof value.source === 'string' && value.source.startsWith('mcp.')
+        && ['operation_unavailable', 'audit_sink_unavailable'].includes(value.reason)) {
+      const code = value.reason === 'operation_unavailable' ? await probe() : value.reason;
+      if (!NARROWED.has(code)) return response;
+      const next = {...value, state: 'unavailable', reason: code, collection_error: code, reason_class: 'classified'};
+      return {...response, result: {...result, content: [{type: 'text', text: JSON.stringify(next)}], structuredContent: next}};
+    }
+    return response;
+  };
+}

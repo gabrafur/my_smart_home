@@ -49,6 +49,10 @@ ID, the Home Assistant notification, the task sent for it, how it finished (caus
 evidence and pending when the answer uses those labels) and whether the notification went
 away afterwards.
 
+The [MCP audit journal](reference/audit-resilience.md) now lives in `/run` (outside the hourly
+DietPi log clear), and an `operation_unavailable` is now reported as `audit_sink_unavailable`,
+`operation_broker_unreachable` or `operation_broker_refused`.
+
 The [household router](reference/router.en.md) has its own broker: `router_read` reads the
 WAN link, radios (channel configured vs in use), ports and clients (signal, new vs known,
 drops); `router_action` reboots, reconnects the WAN, changes a channel or blocks a client
