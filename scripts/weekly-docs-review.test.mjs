@@ -7,6 +7,7 @@ import test from "node:test";
 import { once } from "node:events";
 
 const schedulerSource = fs.readFileSync(new URL("./weekly-docs-review.mjs", import.meta.url), "utf8");
+const codexModelsSource = fs.readFileSync(new URL("./codex-models.mjs", import.meta.url), "utf8");
 
 function command(cwd, executable, args, env = {}) {
   return spawnSync(executable, args, {
@@ -42,6 +43,7 @@ function fixture(t, { branch = "main" } = {}) {
   write(path.join(repo, "docs", "base.md"), "# Base\n");
   write(path.join(repo, "scripts", "runtime.js"), "export const safe = true;\n");
   write(path.join(repo, "scripts", "weekly-docs-review.mjs"), schedulerSource);
+  write(path.join(repo, "scripts", "codex-models.mjs"), codexModelsSource);
   write(path.join(repo, "scripts", "weekly-docs-review.prompt.md"), "Português do Brasil\n");
   write(path.join(repo, "Makefile"), "validate-docs-review:\n\t@true\nvalidate-staged:\n\t@true\n");
   write(path.join(repo, ".gitignore"), ".daily-maintenance.lock\nhomeassistant/.git-backup-trigger/\n");

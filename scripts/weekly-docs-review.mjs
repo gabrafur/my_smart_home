@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { newestModel } from "./codex-models.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const promptPath = path.join(repoRoot, "scripts", "weekly-docs-review.prompt.md");
@@ -291,7 +292,8 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
   const args = [
     "-n", lockPath,
     "codex", "exec", "--ephemeral",
-    "--model", "gpt-5.6-terra",
+    // Newest Terra from the nightly codex-models catalog; the reviewed pin if it is unavailable.
+    "--model", newestModel("terra", "gpt-5.6-terra"),
     "--config", 'model_reasoning_effort="medium"',
     // Commands stay inside the workspace-write sandbox (worktree and /tmp, no network);
     // a command the sandbox refuses fails instead of being escalated.

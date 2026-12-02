@@ -25815,7 +25815,9 @@
             "daily_update_coordinator_refresh_dry_out",
             "daily_update_vpn_key_dry_out",
             "daily_update_eva_exposure_request_test_out",
-            "daily_update_eva_exposure_result_test_out"
+            "daily_update_eva_exposure_result_test_out",
+            "daily_update_codex_models_request_test_out",
+            "daily_update_codex_models_result_test_out"
         ],
         "name": "Receber efeito TESTE",
         "type": "link in",
@@ -107914,5 +107916,643 @@
                 "storage_notification_failure"
             ]
         ]
+    },
+    {
+        "id": "daily_update_codex_models_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "Codex: modelo mais novo de cada categoria (consulta noturna)",
+        "style": {
+            "label": true,
+            "stroke": "#0f766e",
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.2"
+        },
+        "nodes": [
+            "daily_update_codex_models_architecture",
+            "daily_update_codex_models_daily",
+            "daily_update_codex_models_manual",
+            "daily_update_codex_models_test_request_in",
+            "daily_update_codex_models_prepare",
+            "daily_update_codex_models_route_test",
+            "daily_update_codex_models_request_test_out",
+            "daily_update_codex_models_request_host",
+            "daily_update_codex_models_request_ack",
+            "daily_update_codex_models_request_error",
+            "daily_update_codex_models_request_complete",
+            "daily_update_codex_models_result_startup",
+            "daily_update_codex_models_result_poll",
+            "daily_update_codex_models_read_result",
+            "daily_update_codex_models_test_result_in",
+            "daily_update_codex_models_read_complete",
+            "daily_update_codex_models_read_error",
+            "daily_update_codex_models_parse_result",
+            "daily_update_codex_models_result_test_out"
+        ],
+        "x": 64,
+        "y": 11922,
+        "w": 1560,
+        "h": 520
+    },
+    {
+        "id": "daily_update_codex_models_tests_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "TESTES dos modelos Codex — mesmo caminho até dry-run",
+        "style": {
+            "label": true,
+            "stroke": "#0891b2"
+        },
+        "nodes": [
+            "daily_update_codex_models_test_request",
+            "daily_update_codex_models_test_request_out",
+            "daily_update_codex_models_test_success",
+            "daily_update_codex_models_test_success_out",
+            "daily_update_codex_models_test_failure",
+            "daily_update_codex_models_test_failure_out",
+            "daily_update_codex_models_test_reset",
+            "daily_update_codex_models_test_reset_apply"
+        ],
+        "x": 64,
+        "y": 12502,
+        "w": 1560,
+        "h": 160
+    },
+    {
+        "id": "daily_update_codex_models_architecture",
+        "type": "comment",
+        "name": "Sempre o modelo mais novo da mesma categoria; a manutenção só avança dentro do Sol",
+        "info": "Às 06:55 o host roda scripts/codex-models.mjs refresh. Ele lê o catálogo oficial pelo Codex CLI instalado, considera só modelos listados e liberados na API com nome gpt-<versão>-<categoria>, escolhe o mais novo de luna, terra, sol e astra e grava .local-state/codex-models/current.json. O modelo padrão interativo só avança dentro da própria categoria. O helper root smart-home-codex-model-reconcile (sudo restrito, sem argumentos) move o perfil selado da manutenção para o Sol mais novo, nunca para outra categoria nem para versão anterior, e espera quando o coordenador ou uma retomada estiver em andamento. Catálogo ausente ou sem uma categoria obrigatória falha fechado e mantém os modelos em uso. Os workers de revisão semanal e merge Kia leem o Terra mais novo do catálogo. Detalhes: docs/CODEX_MODELOS.md.",
+        "x": 824,
+        "y": 11962,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_daily",
+        "type": "inject",
+        "name": "Todo dia às 06:55",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"source\":\"schedule\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "55 06 * * *",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 244,
+        "y": 12022,
+        "wires": [
+            [
+                "daily_update_codex_models_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_manual",
+        "type": "inject",
+        "name": "Consultar modelos agora",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"source\":\"manual\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 254,
+        "y": 12082,
+        "wires": [
+            [
+                "daily_update_codex_models_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_request_in",
+        "type": "link in",
+        "name": "Receber pedido TESTE",
+        "links": [
+            "daily_update_codex_models_test_request_out"
+        ],
+        "x": 204,
+        "y": 12142,
+        "wires": [
+            [
+                "daily_update_codex_models_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_prepare",
+        "type": "function",
+        "name": "Preparar consulta dos modelos",
+        "func": "// Pedido da etapa noturna dos modelos Codex. Só monta o pedido; o modelo mais novo de cada\n// categoria vem do catálogo oficial no host, e o helper root só avança a manutenção dentro do Sol.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nmsg._daily_update_test = TEST_MODE;\nmsg.payload = {\n    version: 1,\n    event: \"host_update_stage_requested\",\n    stage: \"codex-models\",\n    source: TEST_MODE ? \"manual_test\" : (msg.payload?.source ?? \"schedule\"),\n    test_mode: TEST_MODE,\n    requested_at: new Date().toISOString()\n};\nnode.status({ fill: TEST_MODE ? \"blue\" : \"green\", shape: \"dot\", text: TEST_MODE ? \"TESTE preparado\" : \"consulta solicitada\" });\nreturn msg;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 534,
+        "y": 12082,
+        "wires": [
+            [
+                "daily_update_codex_models_route_test"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_route_test",
+        "type": "switch",
+        "name": "Modelos: produção ou TESTE?",
+        "property": "_daily_update_test",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 814,
+        "y": 12082,
+        "wires": [
+            [
+                "daily_update_codex_models_request_test_out"
+            ],
+            [
+                "daily_update_codex_models_request_host"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_request_test_out",
+        "type": "link out",
+        "name": "Pedido TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "daily_update_dry_run_in"
+        ],
+        "x": 1064,
+        "y": 12022,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_request_host",
+        "type": "exec",
+        "command": "/opt/request-host-update-stage.sh codex-models",
+        "addpay": "",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "30",
+        "winHide": false,
+        "oldrc": false,
+        "name": "Solicitar consulta ao host",
+        "x": 1074,
+        "y": 12102,
+        "wires": [
+            [
+                "daily_update_codex_models_request_ack"
+            ],
+            [
+                "daily_update_codex_models_request_error"
+            ],
+            [
+                "daily_update_codex_models_request_complete"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_request_ack",
+        "type": "function",
+        "name": "Registrar solicitação",
+        "func": "// Resposta da ponte ao pedido: aceito ou coalescido com um pedido já pendente.\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 400);\nconst status = text.match(/\\bstatus=(accepted|coalesced)\\b/)?.[1];\nif (!status) {\n    node.error(\"daily_update_request_unrecognized stage=codex-models\", msg);\n    node.status({ fill: \"red\", shape: \"ring\", text: \"resposta inválida\" });\n    return null;\n}\nnode.status({ fill: status === \"accepted\" ? \"green\" : \"yellow\", shape: \"dot\", text: status === \"accepted\" ? \"solicitação aceita\" : \"solicitação coalescida\" });\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 12042,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_request_error",
+        "type": "function",
+        "name": "Falha segura da ponte",
+        "func": "// A ponte do host não respondeu: falha real, vai ao observador global pelo catch do tab.\nconst detail = String(msg.payload ?? \"indisponível\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"ponte indisponível\" });\nnode.error(\"daily_update_bridge_unavailable stage=codex-models detail=\" + detail, msg);\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 12102,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_request_complete",
+        "type": "function",
+        "name": "Código da ponte",
+        "func": "// Código de saída do exec da ponte; falha fora do TESTE vai ao observador global.\nconst result = msg.payload;\nconst rawCode = result && typeof result === \"object\" ? result.code : result;\nconst code = typeof rawCode === \"number\" && Number.isInteger(rawCode) ? rawCode : null;\nconst signal = [\"SIGTERM\", \"SIGKILL\", \"SIGINT\"].includes(result?.signal) ? result.signal : \"none\";\nconst reason = code !== null ? \"exit_status\" : signal !== \"none\" ? \"interrupted\" :\n    [\"ETIMEDOUT\", \"ENOENT\", \"EACCES\", \"EAGAIN\", \"ENOMEM\"].includes(rawCode) ? rawCode : \"unknown_result\";\nif (code !== 0 || signal !== \"none\") {\n    node.status({ fill: \"red\", shape: \"ring\", text: \"ponte \" + reason + \" código \" + String(code) });\n    if (msg._daily_update_test !== true) node.error(\"daily_update_bridge_exit_failed stage=codex-models code=\" + String(code) + \" reason=\" + reason + \" signal=\" + signal, { _msgid: msg._msgid });\n}\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 12162,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_result_startup",
+        "type": "inject",
+        "name": "Modelos: ler ao subir",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "45",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 254,
+        "y": 12242,
+        "wires": [
+            [
+                "daily_update_codex_models_read_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_result_poll",
+        "type": "inject",
+        "name": "Modelos: resultado a cada 1 min",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "60",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "0.1",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 274,
+        "y": 12302,
+        "wires": [
+            [
+                "daily_update_codex_models_read_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_read_result",
+        "type": "exec",
+        "command": "/opt/read-host-update-stage-result.sh codex-models",
+        "addpay": "",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "15",
+        "winHide": false,
+        "oldrc": false,
+        "name": "Ler resultado dos modelos",
+        "x": 584,
+        "y": 12272,
+        "wires": [
+            [
+                "daily_update_codex_models_parse_result"
+            ],
+            [
+                "daily_update_codex_models_read_error"
+            ],
+            [
+                "daily_update_codex_models_read_complete"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_result_in",
+        "type": "link in",
+        "name": "Receber resultado TESTE",
+        "links": [
+            "daily_update_codex_models_test_success_out",
+            "daily_update_codex_models_test_failure_out"
+        ],
+        "x": 764,
+        "y": 12202,
+        "wires": [
+            [
+                "daily_update_codex_models_parse_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_read_complete",
+        "type": "function",
+        "name": "Código da leitura",
+        "func": "// Código de saída do exec da ponte; falha fora do TESTE vai ao observador global.\nconst result = msg.payload;\nconst rawCode = result && typeof result === \"object\" ? result.code : result;\nconst code = typeof rawCode === \"number\" && Number.isInteger(rawCode) ? rawCode : null;\nconst signal = [\"SIGTERM\", \"SIGKILL\", \"SIGINT\"].includes(result?.signal) ? result.signal : \"none\";\nconst reason = code !== null ? \"exit_status\" : signal !== \"none\" ? \"interrupted\" :\n    [\"ETIMEDOUT\", \"ENOENT\", \"EACCES\", \"EAGAIN\", \"ENOMEM\"].includes(rawCode) ? rawCode : \"unknown_result\";\nif (code !== 0 || signal !== \"none\") {\n    node.status({ fill: \"red\", shape: \"ring\", text: \"ponte \" + reason + \" código \" + String(code) });\n    if (msg._daily_update_test !== true) node.error(\"daily_update_bridge_exit_failed stage=codex-models code=\" + String(code) + \" reason=\" + reason + \" signal=\" + signal, { _msgid: msg._msgid });\n}\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 944,
+        "y": 12382,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_read_error",
+        "type": "function",
+        "name": "Falha ao ler resultado",
+        "func": "// A ponte do host não respondeu: falha real, vai ao observador global pelo catch do tab.\nconst detail = String(msg.payload ?? \"indisponível\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"ponte indisponível\" });\nnode.error(\"daily_update_bridge_unavailable stage=codex-models detail=\" + detail, msg);\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 944,
+        "y": 12327,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_parse_result",
+        "type": "function",
+        "name": "Normalizar resultado dos modelos",
+        "func": "// Normaliza o resultado da etapa codex-models. A linha do host traz só nomes de modelos\n// do catálogo oficial e códigos estáticos; nenhuma credencial ou caminho privado.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 900);\nif (!text) return null;\nconst status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];\nconst stage = text.match(/\\bstage=([a-z-]+)\\b/)?.[1] ?? null;\nif (!status || stage !== \"codex-models\") {\n    if (!TEST_MODE) node.error(\"host_update_stage_result_unrecognized expected=codex-models\", msg);\n    return null;\n}\nconst slug = (key) => text.match(new RegExp(\"\\\\b\" + key + \"=(gpt-[0-9]{1,3}(?:\\\\.[0-9]{1,3})?-[a-z]{2,16})(?= |$)\"))?.[1] ?? null;\nconst code = (key) => text.match(new RegExp(\"\\\\b\" + key + \"=([a-z][a-z0-9_]{0,63})(?= |$)\"))?.[1] ?? null;\nconst exit = text.match(/\\bstage_exit=(\\d+)\\b/)?.[1];\nconst requestId = text.match(/\\brequest_id=([^ ]+)/)?.[1] ?? \"unknown\";\nconst result = {\n    version: 1, stage, request_id: requestId, status,\n    stage_exit: exit === undefined ? null : Number(exit),\n    newest: { luna: slug(\"luna\"), terra: slug(\"terra\"), sol: slug(\"sol\"), astra: slug(\"astra\") },\n    config: code(\"config\"),\n    maintenance: code(\"maintenance\"),\n    maintenance_model: slug(\"maintenance_model\"),\n    reason: code(\"reason\"),\n    test_mode: TEST_MODE,\n    observed_at: Date.now()\n};\nresult.signature = [stage, requestId, status].join(\":\");\nconst key = TEST_MODE ? \"host_update_codex-models_last_result_v1__test\" : \"host_update_codex-models_last_result_v1\";\nconst previous = TEST_MODE ? flow.get(key) : flow.get(key, \"persistent\");\nif (!TEST_MODE && previous?.signature === result.signature) return null;\nif (TEST_MODE) flow.set(key, result);\nelse flow.set(key, result, \"persistent\");\nconst failed = [\"failed\", \"unavailable\"].includes(status);\n// Manutenção ocupada é estado esperado: a etapa termina e a próxima noite tenta de novo.\nconst waiting = status === \"success\" && result.maintenance === \"refused\";\nconst maintenanceText = { updated: \"manutenção → \" + (result.maintenance_model ?? \"?\"), current: \"manutenção atual\", refused: \"manutenção adiada (\" + (result.reason ?? \"?\") + \")\" };\nnode.status({\n    fill: failed ? \"red\" : waiting ? \"yellow\" : status === \"success\" ? \"green\" : \"yellow\",\n    shape: failed ? \"ring\" : \"dot\",\n    text: status === \"success\"\n        ? \"Sol \" + (result.newest.sol ?? \"?\") + \" · \" + (maintenanceText[result.maintenance] ?? \"manutenção ?\")\n        : status + (result.reason ? \" (\" + result.reason + \")\" : \"\")\n});\nmsg.payload = result;\nif (TEST_MODE) return msg;\nif (failed) {\n    msg.observer_alert = {\n        title: \"Atualização noturna: modelos do Codex falharam\",\n        message: \"A consulta noturna do modelo mais novo de cada categoria do Codex não terminou. Motivo informado: \" + (result.reason ?? \"não informado\") +\n            \". Os modelos em uso continuam os mesmos. O que fazer: abra a aba atualizacoes_diarias do Node-RED e confira o resultado.\"\n    };\n    node.error(\"host_update_stage_failed stage=codex-models request_id=\" + requestId + \" stage_exit=\" + String(result.stage_exit) +\n        \" reason=\" + String(result.reason ?? \"none\"), msg);\n}\nreturn null;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 924,
+        "y": 12262,
+        "wires": [
+            [
+                "daily_update_codex_models_result_test_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_result_test_out",
+        "type": "link out",
+        "name": "Resultado TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "daily_update_dry_run_in"
+        ],
+        "x": 1224,
+        "y": 12262,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_request",
+        "type": "inject",
+        "name": "TESTE M1: solicitar consulta",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"test_mode\":true}",
+                "vt": "json"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 264,
+        "y": 12562,
+        "wires": [
+            [
+                "daily_update_codex_models_test_request_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_request_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_codex_models_test_request_in"
+        ],
+        "x": 304,
+        "y": 12622,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_success",
+        "type": "inject",
+        "name": "TESTE M2: manutenção avança no Sol",
+        "props": [
+            {
+                "p": "payload",
+                "vt": "str",
+                "v": "host-update stage=codex-models status=success request_id=test-codex-models stage=codex-models stage_exit=0 astra=gpt-6.2-astra luna=gpt-6-luna sol=gpt-6.2-sol terra=gpt-6.1-terra config=config_current maintenance=updated maintenance_model=gpt-6.2-sol reason=none mode=production"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 584,
+        "y": 12562,
+        "wires": [
+            [
+                "daily_update_codex_models_test_success_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_success_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_codex_models_test_result_in"
+        ],
+        "x": 624,
+        "y": 12622,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_failure",
+        "type": "inject",
+        "name": "TESTE M3: catálogo indisponível",
+        "props": [
+            {
+                "p": "payload",
+                "vt": "str",
+                "v": "host-update stage=codex-models status=failed request_id=test-codex-models-failed exit_code=69 stage=codex-models stage_exit=69 reason=catalog_unavailable mode=production"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 914,
+        "y": 12562,
+        "wires": [
+            [
+                "daily_update_codex_models_test_failure_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_failure_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_codex_models_test_result_in"
+        ],
+        "x": 954,
+        "y": 12622,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_reset",
+        "type": "inject",
+        "name": "RESET: somente estado de TESTE",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1244,
+        "y": 12562,
+        "wires": [
+            [
+                "daily_update_codex_models_test_reset_apply"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_codex_models_test_reset_apply",
+        "type": "function",
+        "name": "Limpar estado de TESTE",
+        "func": "flow.set('host_update_codex-models_last_result_v1__test', undefined);node.status({fill:'grey',shape:'ring',text:'TESTE limpo'});return null;",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1484,
+        "y": 12562,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_codex_models_tests_group"
     }
 ]

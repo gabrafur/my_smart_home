@@ -27,5 +27,16 @@ class EnrollmentTests(unittest.TestCase):
   self.assertEqual(c.resume_enrollment(p),e)
   e['profile']['approvalPolicy']='never'
   with self.assertRaisesRegex(ValueError,'profile_scope'):c.resume_enrollment(p)
+ def test_enrolled_model_is_data_but_only_sol_category(self):
+  import copy,repair_control as c
+  from repair_store import THREAD,TASK
+  from test_standing import policy
+  base=policy();e={'schema':'fixed_repair_profile_enrollment_v1','enabled':True,'thread_id':THREAD,'task':TASK,'owner_scope_sha256':'a'*64,'owner_addendum_sha256':'b'*64,'metadata_evidence_sha256':'c'*64,'profile':{'threadId':THREAD,'cwd':'/mnt/data/docker','model':'gpt-6.1-sol','modelProvider':'openai','approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':'danger-full-access','reasoningEffort':'high'},'legacy_administrative_grant':False,'interface_confirmations_required':True,'normalizes_project_cwd':True}
+  for good in ('gpt-6.2-sol','gpt-7-sol','gpt-10.1-sol'):
+   p=copy.deepcopy(base);p['resume_enrollment']=copy.deepcopy(e);p['resume_enrollment']['profile']['model']=good
+   self.assertEqual(c.resume_enrollment(p)['profile']['model'],good)
+  for bad in ('gpt-6.2-terra','gpt-6.2-luna','gpt-6.2-sol-mini','gpt-6.2-sol\n','other',None,7):
+   p=copy.deepcopy(base);p['resume_enrollment']=copy.deepcopy(e);p['resume_enrollment']['profile']['model']=bad
+   with self.assertRaisesRegex(ValueError,'profile_scope'):c.resume_enrollment(p)
 
 if __name__=='__main__':unittest.main()

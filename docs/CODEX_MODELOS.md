@@ -1,0 +1,74 @@
+# Modelos do Codex: sempre o mais novo da categoria
+
+[Português (principal)](CODEX_MODELOS.md) · [English](CODEX_MODELOS.en.md)
+
+Os modelos do Codex são escolhidos por **categoria** (Luna, Terra, Sol, Astra), não por
+versão fixa. A regra é usar sempre o modelo mais novo da categoria escolhida. Uma etapa
+noturna em `atualizacoes_diarias` mantém isso atualizado sem intervenção.
+
+## Etapa noturna `codex-models`
+
+Às 06:55 o canvas pede a etapa ao host pela ponte de atualizações. O host roda
+`scripts/codex-models.mjs refresh`, que:
+
+1. lê o catálogo oficial pelo Codex CLI instalado (`codex debug models`);
+2. considera só modelos listados (`visibility: list`) e liberados na API, com nome
+   `gpt-<versão>[.<sub>]-<categoria>`;
+3. escolhe o mais novo de cada categoria e grava
+   `.local-state/codex-models/current.json` (local, fora do Git);
+4. avança o `model` padrão de `~/.codex/config.toml` somente dentro da mesma categoria e
+   somente para versão mais nova;
+5. chama, por `sudo -n` sem argumentos, o helper root
+   `/usr/local/sbin/smart-home-codex-model-reconcile` (fonte em
+   `scripts/codex-model-reconcile-root.py`).
+
+Catálogo indisponível, inválido ou sem Luna, Terra ou Sol falha fechado. Nesse caso nada é
+gravado e os modelos em uso continuam os mesmos. O canvas recebe só nomes de modelos e
+códigos estáticos, como
+`sol=gpt-6.2-sol config=config_current maintenance=updated reason=none`. Falha real vai ao
+observador global.
+
+## Manutenção com acesso total (perfil selado)
+
+O perfil de retomada da manutenção fica em
+`/usr/local/lib/raspberry-repair-control/policy.json`. Ele é preso por hash na política de
+componentes e no `ExecStart` de `raspberry-component-guard@.service`. O código selado
+(`repair_control.py`, `repair_rpc.cjs`) aceita o modelo como dado. Só um nome da categoria
+**Sol** é admitido, e a retomada continua exigindo leitura exata do modelo aplicado.
+
+O helper root é o único escritor automático desse campo. Ele:
+
+- aceita `current.json` só como arquivo regular do usuário do repositório, sem escrita de
+  grupo/outros e com tamanho limitado;
+- exige categoria Sol com raciocínio `high` e nunca faz downgrade (mesma versão:
+  `maintenance=current`);
+- espera, sem gravar nada, enquanto houver retomada não verificada ou o coordenador de
+  tarefas estiver ocupado. A etapa termina com `maintenance=refused` e a próxima noite tenta
+  de novo;
+- recusa uma cadeia de hashes que já não confere (`custody_chain_drift`);
+- regrava, em ordem e de forma atômica, a política de reparo, o pin da política de
+  componentes e o literal da unit. Relê cada passo, restaura todos os bytes originais em
+  qualquer falha e roda `systemctl daemon-reload`.
+
+Em 2026-12-02 a manutenção passou de `gpt-6.1-sol` para `gpt-6.2-sol` por esse caminho
+automático, após o release root `codex-model-r1`.
+
+## Consumidores
+
+- Workers de revisão semanal de documentação e de merge Kia UVO usam
+  `newestModel("terra", <pin revisado>)`. Sem catálogo válido, usam o pin.
+- Roteamento de modelos para agentes: `.codex/instructions/codex-general.md`, por categoria.
+- `node scripts/codex-models.mjs newest <categoria>` imprime o modelo atual da categoria.
+
+## Teste e validação
+
+No canvas: RESET → TESTE M1 (pedido) → M2 (manutenção avança) → M3 (catálogo
+indisponível). Todos chegam ao dry-run sem chamar a ponte.
+
+```sh
+node --test scripts/codex-models.test.mjs
+python3 -m unittest scripts/test_codex_model_reconcile_root.py
+node --test --test-concurrency=1 scripts/daily-update-request.test.mjs
+node nodered/tools/test-codex-models-flow.mjs
+node scripts/codex-models.mjs refresh --dry-run
+```

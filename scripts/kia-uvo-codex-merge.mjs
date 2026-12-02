@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { newestModel } from "./codex-models.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const promptPath = path.join(repoRoot, "scripts", "kia-uvo-codex-merge.prompt.md");
@@ -113,7 +114,7 @@ function officialCommit(target) {
 }
 function killChild(child) { try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } }
 function runAgent(prompt, worktree) {
-  const args = ["-n", lockPath, "codex", "exec", "--ephemeral", "--model", "gpt-5.6-terra", "--config", 'model_reasoning_effort="high"', "--approve-for-me", "-C", worktree, "-"];
+  const args = ["-n", lockPath, "codex", "exec", "--ephemeral", "--model", newestModel("terra", "gpt-5.6-terra"), "--config", 'model_reasoning_effort="high"', "--approve-for-me", "-C", worktree, "-"];
   return new Promise((resolve) => {
     try {
       refreshCodexAuth();

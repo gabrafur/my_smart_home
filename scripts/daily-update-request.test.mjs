@@ -80,7 +80,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     HOST_UPDATE_STAGE_SCRIPT: updater,
   };
 
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models"]) {
     const requested = spawnSync(requestStageScript, [stage], { encoding: "utf8", env });
     assert.equal(requested.status, 0, requested.stderr);
     assert.match(requested.stdout, new RegExp(`stage=${stage} status=accepted`));
@@ -95,7 +95,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     assert.match(read.stdout, /stage_exit=0/);
   }
   assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), [
-    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure",
+    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models",
   ]);
   assert.equal(spawnSync(requestStageScript, ["invalid"], { encoding: "utf8", env }).status, 64);
   fs.rmSync(fixture, { recursive: true, force: true });
@@ -406,6 +406,8 @@ test("each host stage invokes only its own updater", () => {
   const codexUpdater = path.join(fixture, "update-codex-cli.sh");
   const offsiteBackup = path.join(fixture, "offsite-backup.mjs");
   const evaHelper = path.join(fixture, "eva-exposure-helper");
+  const codexModels = path.join(fixture, "codex-models.mjs");
+  fs.writeFileSync(codexModels, "fixture\n");
   fs.writeFileSync(evaHelper, `#!/bin/sh\nprintf 'eva-exposure %s\\n' "$*" >> "${calls}"\necho 'exposed=3 added=1 removed=0 excluded=2 changed=true rules=0123456789ab excluded_by_reason=presence:2'\n`);
   fs.chmodSync(evaHelper, 0o755);
   fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
@@ -424,9 +426,10 @@ test("each host stage invokes only its own updater", () => {
     CODEX_CLI_UPDATE_SCRIPT: codexUpdater,
     OFFSITE_BACKUP_SCRIPT: offsiteBackup,
     EVA_EXPOSURE_HELPER: evaHelper,
+    CODEX_MODELS_SCRIPT: codexModels,
     DAILY_UPDATE_READINESS_SCRIPT: path.join(fixture, "readiness-report.mjs"),
   };
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models"]) {
     const result = spawnSync(runScript, [stage], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr);
   }
@@ -440,7 +443,8 @@ test("each host stage invokes only its own updater", () => {
     `${dockerUpdater} containers`,
     path.join(fixture, "readiness-report.mjs"),
     "codex-cli",
-    "eva-exposure",
+    "eva-exposure ",
+    `${codexModels} refresh`,
   ]);
   fs.rmSync(fixture, { recursive: true, force: true });
 });
@@ -472,6 +476,34 @@ test("Eva exposure stage reports counts and static codes and fails closed", () =
   assert.match(fs.readFileSync(detail, "utf8"), /stage_exit=69 exposed=unknown changed=false reason=home_assistant_unreachable/);
   assert.equal(run(["eva-exposure"], { EVA_EXPOSURE_HELPER: path.join(fixture, "missing") }).status, 127);
   assert.match(fs.readFileSync(detail, "utf8"), /reason=helper_unavailable/);
+  fs.rmSync(fixture, { recursive: true, force: true });
+});
+
+test("Codex models stage reports slugs and static codes and keeps the exit status", () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "codex-models-stage-test-"));
+  const node = path.join(fixture, "node");
+  const detail = path.join(fixture, "detail");
+  fs.writeFileSync(node, "#!/bin/sh\n" +
+    "if [ \"${3:-}\" = --dry-run ]; then echo 'stage_exit=0 luna=gpt-6-luna sol=gpt-6.2-sol terra=gpt-6.1-terra config=dry_run maintenance=dry_run reason=dry_run'; exit 0; fi\n" +
+    "if [ -n \"$FIXTURE_FAIL\" ]; then echo 'stage_exit=70 luna=gpt-6-luna sol=gpt-6.2-sol terra=gpt-6.1-terra config=config_current maintenance=failed maintenance_model=unknown reason=custody_chain_drift'; exit 70; fi\n" +
+    "echo 'stage_exit=0 luna=gpt-6-luna sol=gpt-6.2-sol terra=gpt-6.1-terra config=config_current maintenance=updated maintenance_model=gpt-6.2-sol reason=none /home/private'\n");
+  fs.chmodSync(node, 0o755);
+  const run = (args, extra = {}) => spawnSync(runScript, args, {
+    encoding: "utf8",
+    env: { ...process.env, DAILY_UPDATE_NODE_BIN: node, CODEX_MODELS_SCRIPT: path.join(fixture, "codex-models.mjs"), DAILY_UPDATE_DETAIL_FILE: detail, ...extra },
+  });
+  assert.equal(run(["codex-models"]).status, 0);
+  const production = fs.readFileSync(detail, "utf8").trim();
+  assert.match(production, /^stage=codex-models stage_exit=0 luna=gpt-6-luna sol=gpt-6\.2-sol terra=gpt-6\.1-terra config=config_current maintenance=updated maintenance_model=gpt-6\.2-sol reason=none /);
+  assert.match(production, / mode=production$/);
+  assert.doesNotMatch(production, /\//);
+  assert.equal(run(["codex-models", "--dry-run"]).status, 0);
+  assert.match(fs.readFileSync(detail, "utf8"), /maintenance=dry_run .* mode=dry-run/);
+  assert.equal(run(["codex-models"], { FIXTURE_FAIL: "1" }).status, 70);
+  assert.match(fs.readFileSync(detail, "utf8"), /stage_exit=70 .*reason=custody_chain_drift mode=production/);
+  fs.writeFileSync(node, "#!/bin/sh\nexit 127\n");
+  assert.equal(run(["codex-models"]).status, 127);
+  assert.match(fs.readFileSync(detail, "utf8"), /stage=codex-models stage_exit=127 reason=script_unavailable/);
   fs.rmSync(fixture, { recursive: true, force: true });
 });
 
@@ -758,13 +790,14 @@ test("the cron installer migrates direct update schedules to Node-RED bridges", 
   assert.match(installed, /process-update-stage-request\.sh containers/);
   assert.match(installed, /process-update-stage-request\.sh codex-cli/);
   assert.match(installed, /process-update-stage-request\.sh eva-exposure/);
+  assert.match(installed, /process-update-stage-request\.sh codex-models/);
   assert.match(installed, /process-repository-dependency-update-request\.sh/);
   assert.match(installed, /process-kia-uvo-update-request\.sh/);
   assert.match(installed, /process-alexa-media-update-request\.sh/);
   assert.match(installed, /promote-kia-uvo-candidate\.mjs/);
   const maintenanceWorkers = installed.split("\n").filter((line) =>
     line.includes(".daily-maintenance.lock"));
-  assert.equal(maintenanceWorkers.length, 10);
+  assert.equal(maintenanceWorkers.length, 11);
   const hacsWorkers = installed.split("\n").filter((line) =>
     line.includes(".hacs-integration-update-worker.lock"));
   assert.equal(hacsWorkers.length, 3);

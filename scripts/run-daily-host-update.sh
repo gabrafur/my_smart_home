@@ -9,6 +9,7 @@ offsite_backup_script="${OFFSITE_BACKUP_SCRIPT:-$script_dir/offsite-backup.mjs}"
 sudo_bin="${DAILY_UPDATE_SUDO_BIN:-/usr/bin/sudo}"
 dietpi_helper="${DIETPI_UPDATE_HELPER:-/usr/local/sbin/smart-home-dietpi-daily-upgrade}"
 eva_exposure_helper="${EVA_EXPOSURE_HELPER:-/usr/local/sbin/smart-home-eva-exposure-reconcile}"
+codex_models_script="${CODEX_MODELS_SCRIPT:-$script_dir/codex-models.mjs}"
 dietpi_status_file="${DIETPI_UPDATE_STATUS_FILE:-/run/smart-home-dietpi-daily-upgrade.result}"
 detail_file="${DAILY_UPDATE_DETAIL_FILE:-}"
 docker_bin="${DAILY_UPDATE_DOCKER_BIN:-/usr/bin/docker}"
@@ -21,12 +22,12 @@ stage="all"
 for argument in "$@"; do
   case "$argument" in
     --dry-run) dry_run=true ;;
-    offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure)
+    offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models)
       [ "$stage" = "all" ] || { echo "Only one update stage may be selected" >&2; exit 64; }
       stage=$argument
       ;;
     all) ;;
-    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|all] [--dry-run]" >&2; exit 64 ;;
+    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|all] [--dry-run]" >&2; exit 64 ;;
   esac
 done
 
@@ -226,6 +227,28 @@ if [ "$stage" = "eva-exposure" ]; then
   case "$exposure_detail" in exposed=*) ;; *) exposure_detail="exposed=unknown changed=false reason=helper_unavailable" ;; esac
   write_detail "stage=eva-exposure stage_exit=$exposure_status $exposure_detail mode=$mode"
   exit "$exposure_status"
+fi
+
+# Nightly Codex models (docs/CODEX_MODELOS.md): reads the official catalog through the installed
+# Codex CLI, keeps the newest model of each category, moves the interactive default forward
+# inside its category and asks the fixed Root helper to move the sealed maintenance profile to
+# the newest Sol. The detail carries model slugs and static reason codes only.
+if [ "$stage" = "codex-models" ]; then
+  mode=production
+  set -- "$codex_models_script" refresh
+  if [ "$dry_run" = true ]; then
+    mode=dry-run
+    set -- "$codex_models_script" refresh --dry-run
+  fi
+  echo "daily-host-update stage=codex-models started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  set +e
+  models_detail=$("$node_bin" "$@" 2>/dev/null)
+  models_status=$?
+  set -e
+  models_detail=$(printf '%s\n' "$models_detail" | sed -n '1p' | tr -cd 'a-z0-9_=.: -')
+  case "$models_detail" in stage_exit=*) ;; *) models_detail="stage_exit=$models_status reason=script_unavailable" ;; esac
+  write_detail "stage=codex-models $models_detail mode=$mode"
+  exit "$models_status"
 fi
 
 # Compatibility entrypoint for operators and rollback: preserve the former

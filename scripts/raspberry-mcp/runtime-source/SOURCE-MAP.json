@@ -64,12 +64,12 @@
     },
     "repair-control/repair_control.py": {
       "source": "/usr/local/lib/raspberry-repair-control/repair_control.py",
-      "source_sha256": "e506cae469c7dcc69d6ade8f458cd94e21227bd321d20fcda6b0ae4ca43fe0a5",
-      "export_sha256": "bc133837cd46078b5b627ea77173b874f0fcc9b5300bb4128c622a09de23b9fc",
+      "source_sha256": "c3baa7d6c2e20aa99e37fe10ed30b73cf3f8d00446f74de8fca2093e4d05ee04",
+      "export_sha256": "47b96495d00658874f85600d4447eb5b3b95a4e42ccc3d3d6f6f5e1e4a6ed2c4",
       "normalizations": [
         "host_operator_home_replaced_with_binding_marker"
       ],
-      "source_observed_at": "2026-11-16T00:43:22Z",
+      "source_observed_at": "2026-12-02T15:40:20Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
@@ -90,13 +90,13 @@
     },
     "repair-control/repair_rpc.cjs": {
       "source": "/usr/local/lib/raspberry-repair-control/repair_rpc.cjs",
-      "source_sha256": "9954c94287ff8fe15add1a98434cd511e1b85dc7ae97c4b0f4bdab81a418a643",
-      "export_sha256": "0f5329a15a4527f7758ce917ddab5b012c4968ac5dc123331047d1f4b2fea0b6",
+      "source_sha256": "487ad003beb97c3f8faea8ad87957f75f270cb80624dd04ebc197ca0f285fa19",
+      "export_sha256": "ff06503e2ba92dc13f16bd0f2b004ecde72c5b6f487afbab84e6beba13b79153",
       "normalizations": [
         "thread_identifiers_replaced_with_binding_markers",
         "host_operator_home_replaced_with_binding_marker"
       ],
-      "source_observed_at": "2026-11-16T00:22:04Z",
+      "source_observed_at": "2026-12-02T15:40:20Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"

@@ -28,7 +28,7 @@ function quota(account,usage){
 function metadata(t,id){requireOk(t?.id===id&&STATES.has(t.status?.type),'thread_metadata_unconfirmed');return {thread_id:id,status:t.status.type,ephemeral:t.ephemeral===true,cwd_is_project:t.cwd==='/mnt/data/docker',cwd:'/home/<HOST_OPERATOR>'===t.cwd?'/home/<HOST_OPERATOR>':t.cwd==='/mnt/data/docker'?'/mnt/data/docker':'other',can_accept_direct_input:t.canAcceptDirectInput===true,model_provider:t.modelProvider==='openai'?'openai':'unconfirmed',approval_needed:t.status.type==='active'&&t.status.activeFlags?.includes('waitingOnApproval')===true,user_input_needed:t.status.type==='active'&&t.status.activeFlags?.includes('waitingOnUserInput')===true};}
 function enrolledProfile(p){
  requireOk(p&&typeof p==='object'&&Object.keys(p).sort().join(',')==='approvalPolicy,approvalsReviewer,cwd,model,modelProvider,reasoningEffort,sandbox,threadId','repair_resume_profile_shape');
- requireOk(p.threadId===THREADS[0]&&p.cwd==='/mnt/data/docker'&&p.model==='gpt-6.1-sol'&&p.modelProvider==='openai'&&p.approvalPolicy==='on-request'&&p.approvalsReviewer==='user'&&p.sandbox==='danger-full-access'&&p.reasoningEffort==='high','repair_resume_profile_scope');
+ requireOk(p.threadId===THREADS[0]&&p.cwd==='/mnt/data/docker'&&typeof p.model==='string'&&/^gpt-[1-9][0-9]{0,2}(?:\.[0-9]{1,3})?-sol$/.test(p.model)&&p.modelProvider==='openai'&&p.approvalPolicy==='on-request'&&p.approvalsReviewer==='user'&&p.sandbox==='danger-full-access'&&p.reasoningEffort==='high','repair_resume_profile_scope');
  return p;
 }
 function checkProfile(r,p){

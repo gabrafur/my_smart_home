@@ -3,8 +3,8 @@ set -eu
 
 stage="${1:-}"
 case "$stage" in
-  offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure) ;;
-  *) echo "Usage: $0 offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure" >&2; exit 64 ;;
+  offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models) ;;
+  *) echo "Usage: $0 offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models" >&2; exit 64 ;;
 esac
 
 trigger_dir="${DAILY_UPDATE_TRIGGER_DIR:-/run/daily-update-trigger}"

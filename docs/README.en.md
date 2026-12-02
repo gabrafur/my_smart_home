@@ -30,6 +30,7 @@ physical identifiers must appear only as placeholders.
 | [Infrastructure monitoring](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) | Zigbee, Tuya, and Internet failure/recovery in Node-RED | [Português](ZIGBEE_HEALTH_NOTIFICATIONS.md) |
 | [Codex remote access recovery](CODEX_REMOTE_RECOVERY.md) | Portuguese runbook for SSH/App Server detection, idempotent automatic recovery, and Tailscale separation | Portuguese source |
 | [Entity exposure for Eva](EXPOSICAO_ENTIDADES_EVA.en.md) | Expose by default; exclusion rules, nightly review in atualizacoes_diarias, and fail-closed policy writes | [Português](EXPOSICAO_ENTIDADES_EVA.md) |
+| [Codex models](CODEX_MODELOS.en.md) | Always the newest of the category; nightly stage in atualizacoes_diarias and the sealed maintenance profile | [Português](CODEX_MODELOS.md) |
 | [Raspberry MCP administration and portability](raspberry-mcp/README.md) | Delegated server administration, schemas, installation, client connections and revocation; current acceptance and deployment limits are explicit | Portuguese runbook |
 | [Native MQTT metadata observation](MQTT_SOURCE_OBSERVER.md) | Opt-in source candidate: fixed seven-class metadata, visual policy, verified SDK build and data-only recovery; installation and permanent access remain separately approved | Portuguese runbook |
 | [Global Node-RED failure notifications](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md) | Flow errors, runtime unavailability, and the optional mobile delivery test | [Português](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) |

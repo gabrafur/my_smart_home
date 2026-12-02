@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import sqlite3
@@ -94,6 +95,9 @@ def selected_admission(policy, tasks, old, *, observation=False):
     return task_policy, peer
 
 
+SOL_MODEL = re.compile(r'gpt-[1-9][0-9]{0,2}(?:\.[0-9]{1,3})?-sol')
+
+
 def resume_enrollment(policy):
     entry=policy.get('resume_enrollment')
     if entry is None:return None
@@ -103,7 +107,11 @@ def resume_enrollment(policy):
     for key in ('owner_scope_sha256','owner_addendum_sha256','metadata_evidence_sha256'):
         need(type(entry[key])is str and len(entry[key])==64 and all(c in '0123456789abcdef'for c in entry[key])and entry[key]!='0'*64,'repair_resume_evidence_required')
     need(entry['owner_scope_sha256']==policy['standing_repair']['owner_confirmation_sha256'],'repair_resume_owner_scope_changed')
-    expected={'threadId':THREAD,'cwd':'/mnt/data/docker','model':'gpt-6.1-sol','modelProvider':'openai','approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':'danger-full-access','reasoningEffort':'high'}
+    # The model is enrolled data, not code: only a Sol-category slug is admissible here and the
+    # Root model reconcile helper is its only writer; resume still requires an exact readback.
+    model=entry['profile'].get('model') if type(entry['profile']) is dict else None
+    need(type(model) is str and SOL_MODEL.fullmatch(model) is not None,'repair_resume_profile_scope')
+    expected={'threadId':THREAD,'cwd':'/mnt/data/docker','model':model,'modelProvider':'openai','approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':'danger-full-access','reasoningEffort':'high'}
     need(entry['profile']==expected,'repair_resume_profile_scope')
     return entry
 

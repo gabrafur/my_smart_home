@@ -34,23 +34,25 @@ language; never rename the conversation.
 
 ## Model Routing Policy
 
+Newest model per category: `docs/CODEX_MODELOS.md`.
+
 Use the cheapest option with a high probability of completing the task correctly, considering deterministic tools, local scripts and local AI/Ollama before model escalation.
 
-### GPT-5.6 Luna (`gpt-5.6-luna`)
+### Luna
 
 Use for clear, small or localized changes, mechanical or easily validated
 transformations, extraction, simple documentation, boilerplate and tests.
 Prefer `low`; `medium` for ordinary bounded work; `high` only with concrete
 justification.
 
-### GPT-5.6 Terra (`gpt-5.6-terra`)
+### Terra
 
 Use for substantial or multi-file engineering, debugging, implementation plus
 tests, refactoring, repository/Git/CI work, infrastructure, integrations,
 moderate architecture and PR analysis. Prefer `medium`; `high` for multi-step
 debugging or architecture; `xhigh` only if unusually difficult.
 
-### GPT-5.6 Sol (`gpt-5.6-sol`)
+### Sol
 
 Use for materially difficult or ambiguous work, unresolved complex debugging,
 broad analysis, high-risk migrations, security-sensitive reasoning, complex
