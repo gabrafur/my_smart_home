@@ -2,11 +2,13 @@
 # O anel intermediario (700 m) solicita uma observacao perto do raio do aviso.
 # O anel externo (1500 m) oferece um gatilho nos trajetos longos; o interno
 # (300 m) oferece outro nos trajetos que permanecem dentro do anel externo.
+# O anel do portao (160 m, centrado no acesso) pede uma observacao logo antes
+# do limite de 180 m do refletor, que o GPS por pedidos costuma pular.
 # Sao zonas ativas para monitoramento de entrada/saida, sem efeito residencial
 # direto. A entrega e a precisao da observacao continuam dependentes do iOS.
 #
-# O anel interno fica dentro do near_home padrao de 350 m e fora do home de
-# 100 m. Seus raios nao sao parametros de decisao: localizacao_pessoas no
+# Os aneis interno e do portao ficam dentro do near_home padrao de 350 m e fora
+# do home de 100 m. Seus raios nao sao parametros de decisao: localizacao_pessoas no
 # Node-RED continua classificando coordenadas frescas, direcao e ciclo externo.
 # Um nome bruto de zona, sozinho, nunca comprova aproximacao ou chegada.
 # As fontes podem publicar qualquer um destes nomes; consumidores usam somente
@@ -30,4 +32,10 @@ zone:
     longitude: !secret home_longitude
     radius: 300
     icon: mdi:map-marker-radius
+    passive: false
+  - name: location_update_gate_ring
+    latitude: !secret gate_latitude
+    longitude: !secret gate_longitude
+    radius: 160
+    icon: mdi:gate
     passive: false

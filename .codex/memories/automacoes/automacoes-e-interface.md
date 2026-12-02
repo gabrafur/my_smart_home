@@ -24,8 +24,9 @@ contrato de segurança. Antes de mudar esse comportamento, consulte
   exigindo `location_observed_at` fresco.
 - Os raios de decisão ficam somente no grupo visual de política do tab
   `localizacao_pessoas`: `home` 100 m e `near_home` 350 m. As zonas HA
-  `location_update_ring` (1.500 m), `location_update_notification_ring` (700 m)
-  e `location_update_inner_ring` (300 m) são
+  `location_update_ring` (1.500 m), `location_update_notification_ring` (700 m),
+  `location_update_inner_ring` (300 m) e `location_update_gate_ring` (160 m,
+  centrada no portão, dentro do limite de 180 m do refletor) são
   geofences de transporte para leituras do iOS; não autorizam efeitos. O antigo controle inativo de
   refresh rápido em 2.000 m foi removido. Consulte os caminhos canônicos de
   recovery e sondas antes de mudar a frequência dos pedidos explícitos.

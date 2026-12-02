@@ -243,7 +243,7 @@ const primaryId = "device_tracker.mobile_primary_source_1";
 const fallbackId = "device_tracker.mobile_primary_source_2";
 
 // Paired snapshots must emit the resident who moved, not just their wakeup source.
-for (const rawZone of ["not_home", "location_update_inner_ring"])
+for (const rawZone of ["not_home", "location_update_inner_ring", "location_update_gate_ring"])
 for (const wakeup of ["resident_primary", "resident_secondary", "refresh"]) {
   for (const arriving of ["resident_primary", "resident_secondary", "both"]) {
     const state = memory();

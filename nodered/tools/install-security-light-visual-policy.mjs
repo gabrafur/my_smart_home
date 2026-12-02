@@ -181,7 +181,7 @@ const specs = [
   ["deadline_slack_minutes", "Folga deadline — 1 min [0..10]", 1],
   ["unavailable_dedupe_seconds", "Dedupe indisponível — 10 s [1..120]", 10],
   ["cooldown_max_minutes", "Cooldown máximo — 30 min [5..120]", 30],
-  ["approach_radius_m", "Acender na aproximação — 350 m [30..350]", 350],
+  ["approach_radius_m", "Acender na aproximação — 180 m [30..350]", 180],
   ["local_return_progress_m", "Progresso ida/volta — 50 m [30..250]", 50]
 ];
 for (let index = 0; index < specs.length; index += 1) {

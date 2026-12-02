@@ -110,13 +110,27 @@ class LocationDashboardTest(unittest.TestCase):
         zones = PRESENCE_ZONES.read_text(encoding="utf-8")
         blocks = zones.split("  - name: ")[1:]
         by_name = {block.splitlines()[0]: block for block in blocks}
-        self.assertEqual(set(by_name), {"location_update_ring", "location_update_inner_ring", "location_update_notification_ring"})
-        for name, radius in [("location_update_ring", 1500), ("location_update_inner_ring", 300), ("location_update_notification_ring", 700)]:
+        self.assertEqual(set(by_name), {"location_update_ring", "location_update_inner_ring",
+                                        "location_update_notification_ring", "location_update_gate_ring"})
+        for name, radius, center in [("location_update_ring", 1500, "home"),
+                                     ("location_update_inner_ring", 300, "home"),
+                                     ("location_update_notification_ring", 700, "home"),
+                                     ("location_update_gate_ring", 160, "gate")]:
             block = by_name[name]
             self.assertIn(f"    radius: {radius}\n", block)
             self.assertIn("    passive: false", block)
-            self.assertIn("latitude: !secret home_latitude", block)
-            self.assertIn("longitude: !secret home_longitude", block)
+            self.assertIn(f"latitude: !secret {center}_latitude", block)
+            self.assertIn(f"longitude: !secret {center}_longitude", block)
+
+    def test_gate_wake_ring_stays_inside_the_security_light_radius(self):
+        zones = PRESENCE_ZONES.read_text(encoding="utf-8")
+        gate_block = zones.split("  - name: location_update_gate_ring")[1]
+        ring_radius = int(gate_block.split("radius: ")[1].splitlines()[0])
+        generator = (HOMEASSISTANT.parent / "nodered/tools/install-security-light-visual-policy.mjs").read_text(encoding="utf-8")
+        light_radius = int(generator.split('["approach_radius_m", "Acender na aproximação — ')[1].split(" m")[0])
+        # The ring requests a fix just inside the light threshold measured from the gate.
+        self.assertLess(ring_radius, light_radius)
+        self.assertGreaterEqual(light_radius - ring_radius, 15)
 
 
 if __name__ == "__main__":

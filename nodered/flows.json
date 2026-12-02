@@ -45117,7 +45117,7 @@
     },
     {
         "finalize": "",
-        "func": "const DEFAULTS = {\n    local_return_progress_m: 50,\n    approach_radius_m: 350,\n    physical_fresh_seconds: 120,\n    recovery_request_throttle_seconds: 30,\n    off_grace_seconds: 90,\n    backstop_minutes: 15,\n    post_off_cooldown_minutes: 5,\n    lifecycle_retention_hours: 24,\n    deadline_slack_minutes: 1,\n    unavailable_dedupe_seconds: 10,\n    cooldown_max_minutes: 30\n};\nconst LIMITS = {\n    local_return_progress_m: [30, 250],\n    approach_radius_m: [30, 350],\n    physical_fresh_seconds: [30, 600],\n    recovery_request_throttle_seconds: [5, 300],\n    off_grace_seconds: [10, 300],\n    backstop_minutes: [2, 60],\n    post_off_cooldown_minutes: [1, 30],\n    lifecycle_retention_hours: [1, 168],\n    deadline_slack_minutes: [0, 10],\n    unavailable_dedupe_seconds: [1, 120],\n    cooldown_max_minutes: [5, 120]\n};\nconst topic = String(msg.topic ?? \"\");\nconst value = Number(msg.payload);\nconst bounds = LIMITS[topic];\nif (!bounds || !Number.isFinite(value) || value < bounds[0] || value > bounds[1]) {\n    msg.security_light_policy_rejection = {\n        parameter: topic || null,\n        rejected_value: msg.payload,\n        limits: bounds ?? null,\n        preserved: true\n    };\n    return [null, msg];\n}\nconst previous = global.get(\"security_light_policy_v1\", \"persistent\");\nmsg.security_light_policy_candidate = {\n    ...DEFAULTS,\n    ...(previous?.version === 1 && previous?.complete === true ? previous : {}),\n    [topic]: value,\n    version: 1,\n    owner: \"node_red\",\n    complete: true,\n    updated_at: Date.now()\n};\nreturn [msg, null];",
+        "func": "const DEFAULTS = {\n    local_return_progress_m: 50,\n    approach_radius_m: 180,\n    physical_fresh_seconds: 120,\n    recovery_request_throttle_seconds: 30,\n    off_grace_seconds: 90,\n    backstop_minutes: 15,\n    post_off_cooldown_minutes: 5,\n    lifecycle_retention_hours: 24,\n    deadline_slack_minutes: 1,\n    unavailable_dedupe_seconds: 10,\n    cooldown_max_minutes: 30\n};\nconst LIMITS = {\n    local_return_progress_m: [30, 250],\n    approach_radius_m: [30, 350],\n    physical_fresh_seconds: [30, 600],\n    recovery_request_throttle_seconds: [5, 300],\n    off_grace_seconds: [10, 300],\n    backstop_minutes: [2, 60],\n    post_off_cooldown_minutes: [1, 30],\n    lifecycle_retention_hours: [1, 168],\n    deadline_slack_minutes: [0, 10],\n    unavailable_dedupe_seconds: [1, 120],\n    cooldown_max_minutes: [5, 120]\n};\nconst topic = String(msg.topic ?? \"\");\nconst value = Number(msg.payload);\nconst bounds = LIMITS[topic];\nif (!bounds || !Number.isFinite(value) || value < bounds[0] || value > bounds[1]) {\n    msg.security_light_policy_rejection = {\n        parameter: topic || null,\n        rejected_value: msg.payload,\n        limits: bounds ?? null,\n        preserved: true\n    };\n    return [null, msg];\n}\nconst previous = global.get(\"security_light_policy_v1\", \"persistent\");\nmsg.security_light_policy_candidate = {\n    ...DEFAULTS,\n    ...(previous?.version === 1 && previous?.complete === true ? previous : {}),\n    [topic]: value,\n    version: 1,\n    owner: \"node_red\",\n    complete: true,\n    updated_at: Date.now()\n};\nreturn [msg, null];",
         "g": "security_visual_policy_group_v1",
         "id": "security_visual_policy_validate",
         "initialize": "",
@@ -68022,10 +68022,10 @@
         "crontab": "",
         "g": "security_visual_policy_group_v1",
         "id": "security_visual_policy_approach_radius_m",
-        "name": "Acender na aproximação — 350 m [30..350]",
+        "name": "Acender na aproximação — 180 m [30..350]",
         "once": true,
         "onceDelay": "0.8",
-        "payload": "350",
+        "payload": "180",
         "payloadType": "num",
         "props": [
             {

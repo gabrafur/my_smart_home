@@ -2808,7 +2808,49 @@ scenario("89 controles GPS atravessam o terminal dry-run sem mutar produção", 
     }
   } finally { SECURITY_LIGHT_POLICY.approach_radius_m = priorRadius; }
 });
-assert.equal(passed.length, 89);
+scenario("90 raio publicado de 180 m ignora passagem pelo bairro e acende na chegada", () => {
+  const inject = flows.find((node) => node.id === "security_visual_policy_approach_radius_m");
+  const radius = Number(inject?.payload);
+  assert.equal(radius, 180, "o inject canônico publica o raio de aproximação do refletor");
+  const priorRadius = SECURITY_LIGHT_POLICY.approach_radius_m;
+  SECURITY_LIGHT_POLICY.approach_radius_m = radius;
+  const replayAt = (flow, resident, distance) => {
+    resident.gate_distance_m = distance;
+    resident.updated_at = Date.now();
+    return run("light_merge_context", { payload: { kind: "people_context",
+      updated_at: Date.now() + 1, context: { ...flow.get("people_context_v1"), updated_at: Date.now() + 1 } } },
+      flow, geoEnv)[2];
+  };
+  try {
+    // Passagem: a leitura do anel de 300 m (205 m do acesso) e o afastamento não acendem.
+    const passing = readyLightFlow();
+    const passer = passing.get("people_context_v1").resident_primary;
+    passer.gate_distance_m = 205;
+    assert.equal(run("light_prepare_arrival", arrival(), passing, geoEnv)[0], null);
+    assert(passing.get("security_light_pending_arrival_v1"), "a intenção fica pendente fora do raio");
+    const away = replayAt(passing, passer, 470);
+    if (away) assert.equal(run("light_prepare_arrival", away, passing, geoEnv)[0], null,
+      "o afastamento reavalia a intenção sem liberar o acendimento");
+    assert.equal(passing.get("security_light_lifecycle_v1").active_by_arrival, false);
+
+    // Chegada: a leitura do anel do portão (dentro de 180 m) libera a mesma intenção.
+    const arriving = readyLightFlow();
+    const resident = arriving.get("people_context_v1").resident_primary;
+    resident.gate_distance_m = 260;
+    assert.equal(run("light_prepare_arrival", arrival(), arriving, geoEnv)[0], null);
+    const replay = replayAt(arriving, resident, 165);
+    assert(replay, "a leitura dentro do raio reavalia a intenção pendente");
+    const gated = run("light_check_vehicle_primary_in_use",
+      run("light_prepare_arrival", replay, arriving, geoEnv)[0], arriving, geoEnv);
+    assert(gated);
+    resident.gate_distance_m = radius + 1;
+    assert.equal(run("light_mark_active", gated, arriving, geoEnv), null,
+      "a fronteira final rejeita posição atual fora do raio");
+    resident.gate_distance_m = radius;
+    assert(run("light_mark_active", gated, arriving, geoEnv));
+  } finally { SECURITY_LIGHT_POLICY.approach_radius_m = priorRadius; }
+});
+assert.equal(passed.length, 90);
 
 
 

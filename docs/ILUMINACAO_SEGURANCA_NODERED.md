@@ -192,13 +192,17 @@ depois `not_home` como fallback. O checker de bindings rejeita
 - O estado `near_home` é calculado somente pelo Node-RED quando a fonte
   selecionada cruza o raio configurado ao redor da casa ou do portão. A zona
   `zone.location_update_ring`, de 1.500 m,
-  `zone.location_update_notification_ring`, de 700 m, e
-  `zone.location_update_inner_ring`, de 300 m, oferecem gatilhos de atualização
-  ao Companion App do iOS. O anel interno cobre trajetos que permanecem dentro
-  do externo e fica dentro do `near_home` padrão de 350 m. Seus nomes e raios
-  não autorizam efeitos: o Node-RED continua exigindo coordenadas confiáveis,
-  atuais, direção de retorno e ciclo externo. `home` permanece em 100 m e o
-  refletor usa seu próprio limite ao portão, padrão de 350 m.
+  `zone.location_update_notification_ring`, de 700 m,
+  `zone.location_update_inner_ring`, de 300 m, e
+  `zone.location_update_gate_ring`, de 160 m centrada no portão, oferecem
+  gatilhos de atualização ao Companion App do iOS. O anel interno cobre
+  trajetos que permanecem dentro do externo e fica dentro do `near_home`
+  padrão de 350 m. O anel do portão pede uma leitura logo dentro do limite de
+  180 m do refletor, faixa que os pedidos de posição de 60 s costumam pular.
+  Seus nomes e raios não autorizam efeitos: o Node-RED continua exigindo
+  coordenadas confiáveis, atuais, direção de retorno e ciclo externo. `home`
+  permanece em 100 m e o refletor usa seu próprio limite ao portão, padrão de
+  180 m. O anel deve permanecer pelo menos 15 m dentro desse limite.
   Após recarregar as zonas no Home Assistant, abra o Companion App em cada
   iPhone para sincronizar os geofences. A leitura ao cruzar o anel depende do
   iOS; testes sintéticos comprovam o consumo do evento, não sua entrega física.
@@ -601,8 +605,11 @@ exclusivamente de um `delay` residente em memória.
 
 `near_home` permanece uma classificação canônica de preparação em 350 m.
 O refletor exige a distância canônica ao acesso (`gate_distance_m`) dentro de
-`approach_radius_m`: padrão 350 m, ajustável entre 30 e 350 m no grupo de
-política da iluminação. Chegada confirmada em `home` continua aceita; seu raio
+`approach_radius_m`: padrão 180 m, ajustável entre 30 e 350 m no grupo de
+política da iluminação. Com 350 m, a leitura do anel de 300 m acendia o
+refletor em passagens pelo bairro; o histórico privado de 30 dias mostrou
+essas passagens entre 205 e 322 m do acesso. O limite de 180 m as exclui e o
+anel do portão fornece a leitura da chegada real. Chegada confirmada em `home` continua aceita; seu raio
 permanece 100 m. Coordenadas pertencem somente à configuração privada.
 A intenção fora do limite permanece pendente e atravessa novamente os mesmos
 gates quando a posição muda. Ausência de distância bloqueia a aproximação;
