@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { probeService, requireReadinessCoverage } from "./container-readiness.mjs";
 import { assertCustomIntegrationCompatibility } from "./custom-integration-compatibility.mjs";
-import { restoreRuntimeImage } from "./zigbee-coordinator-recovery.mjs";
 import { createDockerRecoveryStore } from "./docker-update-recovery.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,6 +69,20 @@ function run(command, commandArgs, options = {}) {
     env: { ...process.env, ...(options.env || {}) },
     timeout: options.timeout,
   });
+}
+
+// Keep the reviewed restoration runtime independently of the new app. The updater runs
+// unprivileged: the root-only pin (restore-runtime.json) belongs to the recovery guard, so
+// this gate checks the tag the guard maintains and fails closed with a static reason.
+export const REVIEWED_RESTORE_RUNTIME_TAG = "local/zigbee-restore-runtime:reviewed";
+export function requireReviewedRestoreRuntime(inspect = () => run("docker",
+  ["image", "inspect", REVIEWED_RESTORE_RUNTIME_TAG, "--format", "{{.Id}}"], { capture: true, timeout: 10000 })) {
+  let id = "";
+  try { id = String(inspect()).trim(); } catch { id = ""; }
+  if (!/^sha256:[a-f0-9]{64}$/.test(id)) {
+    throw new Error("Zigbee reviewed restore runtime is unavailable; production update blocked reason=reviewed_restore_runtime_unavailable");
+  }
+  return id;
 }
 
 function delay(milliseconds) {
@@ -324,12 +337,7 @@ async function reconcileImages(channels, options = {}) {
       plan.desiredImages.filter(row => changedServices.includes(row.service)),
       { repoRoot, run, dryRun });
     log(`custom integration compatibility: ${compatibility.state}`);
-    if (!dryRun && changedServices.includes("zigbee2mqtt")) {
-      // Keep the reviewed restoration runtime independently of the new app.
-      const reviewed = restoreRuntimeImage("/var/lib/zigbee-coordinator-recovery");
-      const present = run("docker", ["image", "inspect", reviewed, "--format", "{{.Id}}"], {capture:true}).trim();
-      if (present !== reviewed) throw new Error("reviewed_restore_runtime_unavailable");
-    }
+    if (!dryRun && changedServices.includes("zigbee2mqtt")) requireReviewedRestoreRuntime();
     if (dryRun) validateAfterComposeEdit();
     else validateComposeCandidate(plan, {
       read: () => fs.readFileSync(composePath, "utf8"),

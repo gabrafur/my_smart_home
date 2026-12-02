@@ -129,6 +129,10 @@ O instalador fixa o ID imutável da imagem com herdsman 11.2.0 em
 local `local/zigbee-restore-runtime:reviewed`. Atualizações da aplicação não
 substituem esse runtime. Ausência da imagem bloqueia o update antes de trocar
 serviços; firmware também verifica a capacidade do helper antes de parar o rádio.
+O atualizador de containers roda sem privilégio e não lê o pin do root (diretório
+0700): ele confere a tag `local/zigbee-restore-runtime:reviewed` pelo Docker e,
+sem ela, para com `reason=reviewed_restore_runtime_unavailable`. Em 2026-12-02,
+a leitura direta do pin falhou com `EACCES` e deixou a etapa como `unclassified`.
 Uma revisão futura do helper exige teste próprio, não acompanha automaticamente
 uma nova biblioteca da aplicação.
 Os contadores Zigbee são preservados/avançados; não se deve copiar um backup

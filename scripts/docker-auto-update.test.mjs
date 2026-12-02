@@ -493,3 +493,17 @@ test("publishes only sanitized Kia UVO status fields to Node-RED", () => {
   }), "kia-uvo-update status=conflict installed_version=3.10.1 latest_version=v3.11.0 patch_state=conflict conflicts=2 checked_at=2026-08-31T13:30:04.072Z");
   assert.equal(statusLine(null), "kia-uvo-update status=unavailable");
 });
+
+test("zigbee update gate checks the reviewed restore runtime tag, never the root-only pin", async () => {
+  const { requireReviewedRestoreRuntime, REVIEWED_RESTORE_RUNTIME_TAG } = await import("./docker-auto-update.mjs");
+  const id = "sha256:" + "a".repeat(64);
+  assert.equal(REVIEWED_RESTORE_RUNTIME_TAG, "local/zigbee-restore-runtime:reviewed");
+  assert.equal(requireReviewedRestoreRuntime(() => id + "\n"), id);
+  for (const inspect of [() => { const error = new Error("EACCES"); error.code = "EACCES"; throw error; },
+    () => { throw new Error("No such image"); }, () => "", () => "sha256:short"]) {
+    assert.throws(() => requireReviewedRestoreRuntime(inspect),
+      /production update blocked reason=reviewed_restore_runtime_unavailable/);
+  }
+  const source = fs.readFileSync(new URL("./docker-auto-update.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /from "\.\/zigbee-coordinator-recovery\.mjs"|\/var\/lib\/zigbee-coordinator-recovery/);
+});
