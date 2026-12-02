@@ -63,3 +63,23 @@ test("refresh writes the catalog, upgrades config and reports the Root helper ou
   assert.deepEqual(refresh({ codexBin: codex, catalogFile, configFile: config, sudo, helper: "/x" }), { status: 69, line: "stage_exit=69 reason=catalog_unavailable" });
   fs.rmSync(dir, { recursive: true });
 });
+
+test("the Root helper keeps the original 0644 mode under a restrictive umask", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-model-mode-"));
+  const target = path.join(dir, "policy.json");
+  fs.writeFileSync(target, "{}\n");
+  fs.chmodSync(target, 0o644);
+  const helper = new URL("./codex-model-reconcile-root.py", import.meta.url).pathname;
+  const probe = "import importlib.util,os,sys;from pathlib import Path;os.umask(0o027);"
+    + "s=importlib.util.spec_from_file_location('h',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);"
+    + "m.write_atomic(Path(sys.argv[2]),b'{\"a\":1}\\n')";
+  const run = spawnSync("python3", ["-I", "-S", "-B", "-c", probe, helper, target], { encoding: "utf8" });
+  try {
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(fs.statSync(target).mode & 0o777, 0o644);
+    assert.equal(fs.readFileSync(target, "utf8"), '{"a":1}\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

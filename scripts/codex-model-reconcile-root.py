@@ -73,6 +73,9 @@ def write_atomic(path, data):
     tmp = path.with_name('.' + path.name + '.codex-model-tmp')
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, st.st_mode & 0o777)
     try:
+        # os.open applies the caller's umask (sudo: 027). The repair policy reader requires the exact
+        # original 0644, so a masked 0640 broke maintenance_capabilities and codex_repair_* (02/12/2026).
+        os.fchmod(fd, st.st_mode & 0o777)
         with os.fdopen(fd, 'wb') as handle:
             handle.write(data)
             handle.flush()

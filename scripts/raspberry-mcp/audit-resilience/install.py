@@ -36,7 +36,7 @@ WRAPPED = ("// Audit sink that waits for journald and specific codes for operati
            "export function makePrivateContentRoute(...args) {\n"
            "  return makeAvailabilityRoute(makeChainRoute(makeRouterRoute(makeObservationRoute(makePreviousPrivateContentRoute(...args), args[2], args[3]), undefined, args[3]), undefined, args[3]));\n}\n")
 FILES = {
-    'availability-route.mjs': (MODULE, 'bdb26f71ae652860eca9dcf95919333929b609ae5f99d6255c2f44181b7ae641'),
+    'availability-route.mjs': (MODULE, '1fe0565342bdc37dca646a4b813e04cbf13141a93b1f660c93e925e5c4d711b2'),
     'journald-raspberry-mcp.conf': (JOURNAL_DROPIN, '70493f5cf8f101ab7561c88185938d536f33cc2185416aa88daac9ea894d84f6'),
 }
 

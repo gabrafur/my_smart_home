@@ -10,6 +10,10 @@
 // 2. A remaining operation_unavailable is narrowed by one connect probe to the operations socket:
 //    operation_broker_unreachable (no connection now) or operation_broker_refused (reachable now, so the broker
 //    was busy with another call or refused without a code). The call itself is never retried.
+// 3. The broker takes its lock without waiting, so a call that overlaps another brokered call of the same
+//    connection (one frontend process per connection) fails at once with the same operation_unavailable.
+//    That case is reported as operation_broker_busy: wait for the other call, then call again once.
+//    Overlaps with other connections are not visible here and stay operation_broker_refused.
 import fs from 'node:fs';
 import net from 'node:net';
 import {syncBuiltinESMExports} from 'node:module';
@@ -68,23 +72,37 @@ export function probeOperations(path = OPERATIONS_SOCKET, timeoutMs = 2000) {
 }
 
 const plain = x => x !== null && typeof x === 'object' && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
-const NARROWED = new Set(['operation_broker_unreachable', 'operation_broker_refused', 'audit_sink_unavailable']);
+const NARROWED = new Set(['operation_broker_unreachable', 'operation_broker_refused', 'operation_broker_busy',
+  'audit_sink_unavailable']);
 
 export function makeAvailabilityRoute(prior, probe = probeOperations) {
+  const active = new Set();
   return async (q, ...rest) => {
-    const response = await prior(q, ...rest);
+    const call = {overlapped: false};
+    if (q?.method === 'tools/call') {
+      for (const other of active) other.overlapped = true;
+      call.overlapped = active.size > 0;
+      active.add(call);
+    }
+    let response;
+    try {
+      response = await prior(q, ...rest);
+    } finally {
+      active.delete(call);
+    }
+    const narrow = () => call.overlapped ? 'operation_broker_busy' : probe();
     const result = response?.result;
     if (q?.method !== 'tools/call' || !plain(result)) return response;
     const entry = result.content?.[0];
     const value = result.structuredContent;
     // Plain refusal text (tools outside the observation route).
     if (result.isError === true && result.content?.length === 1 && entry?.type === 'text' && entry.text === 'operation_unavailable') {
-      return {...response, result: {...result, content: [{type: 'text', text: await probe()}]}};
+      return {...response, result: {...result, content: [{type: 'text', text: await narrow()}]}};
     }
     // Diagnostic built by observation-route.mjs (project_read, codex_task_status, ...).
     if (plain(value) && typeof value.source === 'string' && value.source.startsWith('mcp.')
         && ['operation_unavailable', 'audit_sink_unavailable'].includes(value.reason)) {
-      const code = value.reason === 'operation_unavailable' ? await probe() : value.reason;
+      const code = value.reason === 'operation_unavailable' ? await narrow() : value.reason;
       if (!NARROWED.has(code)) return response;
       const next = {...value, state: 'unavailable', reason: code, collection_error: code, reason_class: 'classified'};
       return {...response, result: {...result, content: [{type: 'text', text: JSON.stringify(next)}], structuredContent: next}};

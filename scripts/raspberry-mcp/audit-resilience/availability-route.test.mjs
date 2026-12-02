@@ -79,6 +79,36 @@ const call = {jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'proje
   const list = await makeAvailabilityRoute(async () => ({result: {tools: []}}))({method: 'tools/list'});
   assert.deepEqual(list, {result: {tools: []}});
 }
+// Busy: a failure while another call of the same connection is in flight is operation_broker_busy,
+// a lone failure is still probed, and calls that only follow each other never count as overlapping.
+{
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const failing = {isError: true, content: [{type: 'text', text: 'operation_unavailable'}]};
+  let first = true;
+  const route = makeAvailabilityRoute(async q => {
+    if (first) { first = false; await gate; return {jsonrpc: '2.0', id: q.id, result: {content: [{type: 'text', text: '{}'}]}}; }
+    return {jsonrpc: '2.0', id: q.id, result: failing};
+  }, async () => 'operation_broker_refused');
+  const slow = route({...call, id: 7});
+  const busy = await route({...call, id: 8});
+  assert.deepEqual(busy.result.content, [{type: 'text', text: 'operation_broker_busy'}]);
+  release();
+  await slow;
+  const lone = await route({...call, id: 9});
+  assert.deepEqual(lone.result.content, [{type: 'text', text: 'operation_broker_refused'}]);
+  const diag = {state: 'unknown', reason: 'operation_unavailable', source: 'mcp.project_read'};
+  let hold;
+  const held = new Promise(r => { hold = r; });
+  let n = 0;
+  const r2 = makeAvailabilityRoute(async () => (n++ === 0 ? (await held, {result: {content: []}})
+    : {result: {structuredContent: diag, content: []}}), async () => 'operation_broker_refused');
+  const pending = r2(call);
+  const b = await r2(call);
+  assert.equal(b.result.structuredContent.reason, 'operation_broker_busy');
+  assert.equal(b.result.structuredContent.reason_class, 'classified');
+  hold(); await pending;
+}
 // Probe: a listening socket is "refused" (reachable), a missing one "unreachable".
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avail-'));

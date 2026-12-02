@@ -241,6 +241,21 @@ O gateway da manutenção (`cg_completed`) também aceita essa prova
 entrega da continuação do cliente (`Root_standing_unconfirmed`), mesmo com a
 instalação seguinte concluída.
 
+O worker de Events é uma das quatro fontes gerenciadas do pacote do cliente
+(`client_events_worker`, ao lado da política de continuação e das duas
+projeções). O gateway só atesta o standing quando os quatro arquivos vivos são
+iguais aos `after_sha256` do pacote selecionado e o worker está no allowlist do
+enrollment. Instalar outro worker fora desse ciclo de vida fecha o grant:
+`cg_state` falha com `grant_managed_four_sources_unconfirmed`, `cg_worker` com
+`grant_worker_source_pin`, e `events_status` mostra `Root_standing_unconfirmed`
+com `last_dispatch=blocked`. Isso parou a entrega de 30/11 11:08 a 02/12 22:59.
+A correção devolveu o worker registrado e moveu o pin da folha do cliente na
+política de componente, com a unidade `guard`, reiniciando só
+`raspberry-mcp-events`. A rota `delivery_receipt` (ferramenta
+`events_delivery_receipt_read`) ficou fora do worker instalado. Para voltar, ela
+precisa de um pacote novo registrado e da troca nativa pela Eva, com confirmação
+da interface; não copie o worker direto para `/usr/local/lib`.
+
 A causa das trocas incertas em `tunnel_start_pending` era uma corrida. O worker de
 eventos é `Type=simple`, e depois do `start` o processo fica cerca de 730 ms como
 `(python3)` com UID 0, antes do `exec`. O ciclo de vida lia a identidade do worker
