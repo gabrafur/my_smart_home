@@ -109,6 +109,21 @@ const call = {jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'proje
   assert.equal(b.result.structuredContent.reason_class, 'classified');
   hold(); await pending;
 }
+// Record tools: a lone refusal of operation_status/change_validate with a well-formed change_id names the
+// unknown-or-busy cause; a malformed id, an unreachable broker and other tools keep the generic codes.
+{
+  const failing = reply({isError: true, content: [{type: 'text', text: 'operation_unavailable'}]});
+  const status = id => ({...call, params: {name: 'operation_status', arguments: {host: 'raspberry', change_id: id}}});
+  const id = 'a'.repeat(32);
+  const refused = makeAvailabilityRoute(failing, async () => 'operation_broker_refused');
+  assert.deepEqual((await refused(status(id))).result.content, [{type: 'text', text: 'operation_id_unknown_or_broker_busy'}]);
+  const validate = {...call, params: {name: 'change_validate', arguments: {host: 'raspberry', change_id: id}}};
+  assert.deepEqual((await refused(validate)).result.content, [{type: 'text', text: 'operation_id_unknown_or_broker_busy'}]);
+  assert.deepEqual((await refused(status('xyz'))).result.content, [{type: 'text', text: 'operation_broker_refused'}]);
+  assert.deepEqual((await refused(call)).result.content, [{type: 'text', text: 'operation_broker_refused'}]);
+  const down = makeAvailabilityRoute(failing, async () => 'operation_broker_unreachable');
+  assert.deepEqual((await down(status(id))).result.content, [{type: 'text', text: 'operation_broker_unreachable'}]);
+}
 // Probe: a listening socket is "refused" (reachable), a missing one "unreachable".
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avail-'));

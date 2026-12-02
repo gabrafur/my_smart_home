@@ -14,6 +14,8 @@ em RAM truncado a cada hora.
 | Linha de auditoria | O stderr do frontend é um socket não bloqueante para o journald. A gravação espera até 1 s quando o socket está cheio e completa escritas parciais |
 | Auditoria indisponível | A linha `started` que não grava recusa a chamada com `audit_sink_unavailable` (nenhuma chamada roda sem auditoria); as demais linhas são descartadas e contadas, sem derrubar a conexão |
 | `operation_unavailable` restante | Uma tentativa de conexão ao socket de operações separa `operation_broker_unreachable` (sem conexão agora) de `operation_broker_refused` (alcançável: broker ocupado com outra chamada ou recusa sem código). A chamada não é repetida |
+| Chamada sobreposta | Falha enquanto outra chamada da mesma conexão está no broker (ele trava sem esperar) vira `operation_broker_busy`: aguarde a outra e chame uma vez. Sobreposição com outra conexão não é visível aqui |
+| `operation_status` e `change_validate` | Com `change_id` bem formado, sem sobreposição e broker alcançável, a recusa vira `operation_id_unknown_or_broker_busy`: o registro não existe, expirou (1 h) ou está ilegível, ou outra conexão segurava a trava. Confira o ID e, se estiver certo, chame uma vez. Codificar dentro do broker exigiria refixar a cadeia presa à âncora de continuidade |
 
 Os arquivos selados `expanded-server.mjs` e `operations.py` não mudam: a camada nova fica em
 `scripts/raspberry-mcp/audit-resilience/availability-route.mjs` e entra no frontend pelo

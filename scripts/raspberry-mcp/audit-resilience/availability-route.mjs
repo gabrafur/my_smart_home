@@ -14,6 +14,11 @@
 //    connection (one frontend process per connection) fails at once with the same operation_unavailable.
 //    That case is reported as operation_broker_busy: wait for the other call, then call again once.
 //    Overlaps with other connections are not visible here and stay operation_broker_refused.
+// 4. operation_status and change_validate load the record of a well-formed change_id. A missing, expired or
+//    unreadable record raises an uncoded error inside the sealed broker, which only the anchor-bound chain could
+//    code. When this connection had no overlap and the broker is reachable, the refusal of these two tools is
+//    reported as operation_id_unknown_or_broker_busy: check the change_id (prepare returns it and it expires
+//    after one hour); if it is right, another connection held the broker lock, so call once more.
 import fs from 'node:fs';
 import net from 'node:net';
 import {syncBuiltinESMExports} from 'node:module';
@@ -73,7 +78,9 @@ export function probeOperations(path = OPERATIONS_SOCKET, timeoutMs = 2000) {
 
 const plain = x => x !== null && typeof x === 'object' && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
 const NARROWED = new Set(['operation_broker_unreachable', 'operation_broker_refused', 'operation_broker_busy',
-  'audit_sink_unavailable']);
+  'operation_id_unknown_or_broker_busy', 'audit_sink_unavailable']);
+const RECORD_TOOLS = new Set(['operation_status', 'change_validate']);
+const recordCall = q => RECORD_TOOLS.has(q?.params?.name) && /^[a-f0-9]{32}$/.test(q?.params?.arguments?.change_id ?? '');
 
 export function makeAvailabilityRoute(prior, probe = probeOperations) {
   const active = new Set();
@@ -90,7 +97,11 @@ export function makeAvailabilityRoute(prior, probe = probeOperations) {
     } finally {
       active.delete(call);
     }
-    const narrow = () => call.overlapped ? 'operation_broker_busy' : probe();
+    const narrow = async () => {
+      if (call.overlapped) return 'operation_broker_busy';
+      const code = await probe();
+      return code === 'operation_broker_refused' && recordCall(q) ? 'operation_id_unknown_or_broker_busy' : code;
+    };
     const result = response?.result;
     if (q?.method !== 'tools/call' || !plain(result)) return response;
     const entry = result.content?.[0];
