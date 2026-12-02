@@ -395,6 +395,32 @@ class FreshnessV8Tests(unittest.TestCase):
         self.assertEqual((row0['current_temperature_value_since'], row0['current_temperature_value_since_basis']),
                          (None, 'history_without_this_value'))
 
+    def test_temperature_link_separates_stable_value_stale_link_and_unknown(self):
+        def row(ago, temp):
+            return {'state': 'cool', 'last_updated': at(ago), 'attributes': {'current_temperature': temp}}
+        live = {'state': 'cool', 'last_updated': at(5400), 'attributes': {'current_temperature': 27}}
+        # Writes every ~30 min with one 2 h gap; quiet for 90 min: inside the largest observed gap.
+        hist = [row(30000, 24), row(28200, 24.5), row(21000, 25), row(19200, 25.5), row(17400, 26), row(5400, 27)]
+        link = self.read(TimedHA({'climate.escritorio': live}, {'climate.escritorio': hist}), domain='climate')['entities'][0]['current_temperature_link']
+        self.assertEqual((link['classification'], link['certainty'], link['basis']),
+                         ('stable_value', 'medium', 'quiet_within_largest_observed_gap'))
+        self.assertEqual((link['quiet_seconds'], link['observed_cadence']['max_interval_seconds'], link['observed_cadence']['records_in_window']),
+                         (5400, 12000, 6))
+        recent = dict(live, last_updated=at(600))
+        link = self.read(TimedHA({'climate.escritorio': recent}, {'climate.escritorio': hist + [row(600, 27)]}), domain='climate')['entities'][0]['current_temperature_link']
+        self.assertEqual((link['classification'], link['certainty']), ('stable_value', 'high'))
+        quiet = [row(80000, 24), row(79000, 24.5), row(78000, 25)]
+        link = self.read(TimedHA({'climate.escritorio': dict(live, last_updated=at(78000))}, {'climate.escritorio': quiet}), domain='climate')['entities'][0]['current_temperature_link']
+        self.assertEqual((link['classification'], link['basis']), ('unknown', 'quiet_beyond_observed_cadence_link_unconfirmed'))
+        down = {'state': 'unavailable', 'last_updated': at(100), 'attributes': {}}
+        link = self.read(TimedHA({'climate.escritorio': down}, {'climate.escritorio': hist}), domain='climate')['entities'][0]['current_temperature_link']
+        self.assertEqual((link['classification'], link['certainty']), ('stale_link', 'high'))
+        link = self.read(TimedHA({'climate.escritorio': live}, {}), domain='climate')['entities'][0]['current_temperature_link']
+        self.assertEqual((link['classification'], link['basis']), ('unknown', 'insufficient_recorder_history'))
+        silent = {'state': 'off', 'last_updated': at(600), 'attributes': {'current_temperature': None}}
+        link = self.read(TimedHA({'climate.escritorio': silent}, {'climate.escritorio': hist + [row(600, None)]}), domain='climate')['entities'][0]['current_temperature_link']
+        self.assertEqual((link['classification'], link['basis']), ('unknown', 'device_reports_no_current_temperature'))
+
     def test_unavailable_entity_has_report_time_but_no_measurement_age(self):
         ha = TimedHA({'light.sala': {'state': 'unavailable', 'last_updated': at(120), 'last_reported': at(100)},
                       'light.cozinha': {'state': 'on', 'last_changed': at(5000), 'last_reported': at(20)}})

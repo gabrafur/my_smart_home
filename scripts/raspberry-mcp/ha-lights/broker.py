@@ -377,14 +377,58 @@ def last_set_readings(rows):
     return {}
 
 
-def temperature_since(ha, entity_id, value, now):
+def climate_history(ha, entity_id, now):
+    """Recorder rows of the last HISTORY_HOURS, or None when the recorder could not be read."""
+    try:
+        return ha.history(entity_id, iso(now - HISTORY_HOURS * 3600), iso(now))
+    except Exception:
+        return None
+
+
+RECENT_REPORT_SECONDS = 3600
+LINK_COVERAGE = ['recorder_writes_only_on_change', 'no_integration_poll_time', 'not_device_link_proof']
+
+
+def temperature_link(rows, available, now, value=0):
+    """stable_value x stale_link x unknown for current_temperature (B4, 02/12/2026).
+
+    Home Assistant writes a climate row only when something changes, so a quiet value may be a stable room or a
+    silent integration. Only an unavailable entity proves a broken link. A recent write proves the integration
+    delivered data; a quiet period is judged against the gaps this entity itself showed in the window."""
+    if not available:
+        return {'classification': 'stale_link', 'certainty': 'high', 'basis': 'home_assistant_reports_entity_unavailable',
+                'quiet_seconds': None, 'observed_cadence': None, 'coverage': LINK_COVERAGE}
+    if value is None:
+        return {'classification': 'unknown', 'certainty': 'high', 'basis': 'device_reports_no_current_temperature',
+                'quiet_seconds': None, 'observed_cadence': None, 'coverage': LINK_COVERAGE}
+    if rows is None:
+        return {'classification': 'unknown', 'certainty': 'low', 'basis': 'history_unavailable', 'quiet_seconds': None,
+                'observed_cadence': None, 'coverage': LINK_COVERAGE}
+    times = sorted(t for t in (stamp((r.get('last_updated') or r.get('last_changed'))) for r in rows if type(r) is dict)
+                   if t is not None)
+    quiet = max(0, round(now - times[-1])) if times else None
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    cadence = {'records_in_window': len(times), 'window_hours': HISTORY_HOURS,
+               'median_interval_seconds': round(sorted(gaps)[len(gaps) // 2]) if gaps else None,
+               'max_interval_seconds': round(max(gaps)) if gaps else None}
+    out = {'quiet_seconds': quiet, 'observed_cadence': cadence, 'coverage': LINK_COVERAGE}
+    if quiet is not None and quiet <= RECENT_REPORT_SECONDS:
+        return dict(out, classification='stable_value', certainty='high', basis='recorder_write_within_last_hour')
+    if len(gaps) < 2:
+        return dict(out, classification='unknown', certainty='low', basis='insufficient_recorder_history')
+    if quiet <= cadence['max_interval_seconds']:
+        return dict(out, classification='stable_value', certainty='medium', basis='quiet_within_largest_observed_gap')
+    if quiet <= 2 * cadence['max_interval_seconds']:
+        return dict(out, classification='stable_value', certainty='low', basis='quiet_up_to_twice_largest_observed_gap')
+    return dict(out, classification='unknown', certainty='low', basis='quiet_beyond_observed_cadence_link_unconfirmed')
+
+
+def temperature_since(rows, value):
     """When the current_temperature VALUE last changed, from the recorder (a mode or fan change does not reset it).
     The integration gives no time of its own for the attribute, so this is a lower bound, never a measurement time."""
     if value is None:
         return None, 'no_value'
-    try:
-        rows = ha.history(entity_id, iso(now - HISTORY_HOURS * 3600), iso(now))
-    except Exception:
+    if rows is None:
         return None, 'history_unavailable'
     since = None
     for raw in rows:
@@ -436,7 +480,9 @@ def entities_read(args, policy, ha, base):
     page = out[offset:offset + size]
     for item in page:
         if item['entity_id'].startswith('climate.'):
-            since, basis = temperature_since(ha, item['entity_id'], item.get('current_temperature'), base['observed_at'])
+            rows = climate_history(ha, item['entity_id'], base['observed_at'])
+            since, basis = temperature_since(rows, item.get('current_temperature'))
+            item['current_temperature_link'] = temperature_link(rows, item['available'], base['observed_at'], item.get('current_temperature'))
             # The attribute has no measurement time of its own: never the entity report or the query time.
             item.update(current_temperature_measured_at=None, current_temperature_age_basis='integration_reports_no_attribute_time',
                         current_temperature_value_since=since, current_temperature_value_since_basis=basis)

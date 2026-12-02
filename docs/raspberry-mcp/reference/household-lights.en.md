@@ -126,7 +126,13 @@ Two tools, on the same broker:
   value is not valid, never the query time). On `climate.*`, `current_temperature_measured_at`
   is always `null` because the integration gives the attribute no time of its own, and
   `current_temperature_value_since` says since when the value has been the same, from the
-  24 h recorder history; a mode or fan change does not reset it. `ha_lights_read` has the same
+  24 h recorder history; a mode or fan change does not reset it. Since 2026-12-02 every
+  `climate.*` row carries `current_temperature_link`, which separates `stable_value`,
+  `stale_link` and `unknown` with `certainty`, `basis`, `quiet_seconds` and the recorder
+  cadence (`observed_cadence`): only an unavailable entity proves `stale_link`; no reported
+  temperature is `unknown`; a write in the last hour is high-certainty `stable_value`; quiet
+  within the largest observed gap is medium, up to twice that gap is low, and beyond it stays
+  `unknown`, because the recorder writes only on change and never proves the device link. `ha_lights_read` has the same
   freshness fields, and `ha_actions_read` separates `observed_state`, `available`,
   `command_allowed_now` (with the blocking reason), `position_known` (false for the gate pulse)
   and `effect_readback`.

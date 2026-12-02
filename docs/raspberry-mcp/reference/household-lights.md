@@ -118,7 +118,13 @@ porque só ele e quem mora na casa têm acesso a ela. Duas ferramentas, no mesmo
   válido, nunca a hora da consulta). Nos `climate.*`, `current_temperature_measured_at` é
   sempre `null`, porque a integração não dá horário ao atributo. `current_temperature_value_since`
   diz desde quando o valor é o mesmo, pelo histórico do recorder de 24 h; trocar o modo ou o
-  ventilador não o zera. `ha_lights_read` ganhou os mesmos campos de frescor, e `ha_actions_read`
+  ventilador não o zera. Desde 02/12/2026 cada `climate.*` traz `current_temperature_link`, que
+  separa `stable_value`, `stale_link` e `unknown` com `certainty`, `basis`, `quiet_seconds` e a
+  cadência observada no recorder (`observed_cadence`): só a entidade indisponível prova
+  `stale_link`; sem temperatura informada é `unknown`; gravação na última hora é `stable_value`
+  alto; silêncio dentro do maior intervalo já visto é médio, até o dobro é baixo, e acima disso
+  fica `unknown`, porque o recorder só grava quando algo muda e não prova o enlace com o
+  aparelho. `ha_lights_read` ganhou os mesmos campos de frescor, e `ha_actions_read`
   separa `observed_state`, `available`, `command_allowed_now` (com o motivo do bloqueio),
   `position_known` (falso no pulso do portão) e `effect_readback`.
   Para cada `climate.*` (todos os termostatos e ar-condicionados) a linha traz sempre a
