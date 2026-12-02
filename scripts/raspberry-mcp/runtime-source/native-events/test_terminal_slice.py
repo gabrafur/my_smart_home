@@ -9,6 +9,10 @@ import registry
 import worker
 from unittest.mock import patch
 import delivery_summary as summary
+import base64
+
+# Synthetic webhook secret built at runtime; never a real credential.
+FIXTURE_SECRET='whsec_'+base64.b64encode(b'x'*32).decode()
 COVERAGE=['registered_sends_only','one_pending_RPC_per_sample','no_dispatch','no_task_ledger_mutation','reconciled_terminals_retained_24h_after_observer_scope_start','no_delivery_or_functional_recovery_proof']
 
 
@@ -36,7 +40,7 @@ class TerminalSlice(unittest.TestCase):
         for bad in ([], ['task_terminal','task_terminal'], ['task_terminal','foreign'], ['ha_notification']*3):
             with self.subTest(bad=bad), self.assertRaises(ValueError): registry.filters(self.args(bad))
     def test_explicit_migration_preserves_legacy_identity_and_lifetime(self):
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         delivery={'mode':'webhook','url':'https://callback.example.org/events','secret':secret}
         old,_=self.reg.identity(registry.NAME,self.args(['ha_notification']),delivery)
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -51,7 +55,7 @@ class TerminalSlice(unittest.TestCase):
         self.assertEqual(tuple(self.reg.db.execute('SELECT successor,predecessor FROM subscription_lineage').fetchone()),(result['id'],old))
 
     def test_migration_preserves_pending_and_excludes_uncertain_prior_members(self):
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         delivery={'mode':'webhook','url':'https://callback.example.org/events','secret':secret}
         old,_=self.reg.identity(registry.NAME,self.args(['ha_notification']),delivery)
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -71,7 +75,7 @@ class TerminalSlice(unittest.TestCase):
         self.assertEqual(again['id'],result['id']);self.assertEqual(self.reg.db.execute('SELECT count(*) FROM subscription_lineage').fetchone()[0],1)
 
     def test_migration_callback_failure_and_foreign_scope_are_atomic(self):
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         delivery={'mode':'webhook','url':'https://callback.example.org/events','secret':secret}
         old,_=self.reg.identity(registry.NAME,self.args(['ha_notification']),delivery)
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -97,7 +101,7 @@ class TerminalSlice(unittest.TestCase):
         self.assertEqual(worker.read_client_policy(lambda:1790000000,lambda:(_ for _ in ()).throw(OSError()))['state'],'unknown')
 
     def test_scope_health_and_client_policy_separate_continuation_from_admission(self):
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             ('fixture','fixture_principal',registry.canonical(self.args(['ha_notification','task_terminal'])),
              'https://callback.example.org/events',secret,None,0,self.now+86400,self.now,self.now-60,1))
@@ -122,7 +126,7 @@ class TerminalSlice(unittest.TestCase):
         self.assertIn('not_household_outage',' '.join(engine.terminal_source_health['coverage']))
 
     def test_unsubscribe_then_restart_and_optin_preserves_pending_and_uncertain(self):
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         delivery={'mode':'webhook','url':'https://callback.example.org/events','secret':secret}
         old,_=self.reg.identity(registry.NAME,self.args(['ha_notification']),delivery)
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -149,7 +153,7 @@ class TerminalSlice(unittest.TestCase):
         self.assertEqual(self.reg.db.execute('SELECT active FROM subscriptions WHERE id=?',(result['id'],)).fetchone()[0],1)
 
     def test_unsubscribe_first_failed_callback_and_outside_window(self):
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         delivery={'mode':'webhook','url':'https://callback.example.org/events','secret':secret}
         old,_=self.reg.identity(registry.NAME,self.args(['ha_notification']),delivery)
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -191,7 +195,7 @@ class TerminalSlice(unittest.TestCase):
         self.assertFalse(b['functional_recovery_proven']);self.assertEqual(b['assistant_execution'],'unknown')
         self.assertEqual(len(new[2]),1)
     def test_mixed_delivery_oldest_topic_separate_receipt_and_no_retry(self):
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             ('fixture','fixture_principal',registry.canonical(self.args(['ha_notification','task_terminal'])),
              'https://callback.example.org/events',secret,None,0,self.now+86400,self.now,self.now-10,1))
@@ -233,7 +237,7 @@ class TerminalSlice(unittest.TestCase):
         snapshot=observer.public_snapshot(report,int(self.now)-60)
         engine=worker.Engine(self.reg,1001,1001,clock=lambda:self.now)
         with patch.object(worker,'safe_json',return_value=snapshot):self.assertTrue(engine.ingest_terminal())
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             ('fixture','fixture_principal',registry.canonical(self.args(['task_terminal'])),
              'https://callback.example.org/events',secret,None,0,self.now+86400,self.now,self.now-10,1))
@@ -255,7 +259,7 @@ class TerminalSlice(unittest.TestCase):
         fresh=observer.collect(lambda:([pending],[]),lambda:True,Probe(),now=lambda:self.now,scope_started_at=int(self.now)-60)
         self.assertEqual(fresh['state'],'observed');engine=worker.Engine(self.reg,1001,1001,clock=lambda:self.now)
         with patch.object(worker,'safe_json',return_value=fresh):self.assertTrue(engine.ingest_terminal())
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             ('fixture','fixture_principal',registry.canonical(self.args(['task_terminal'])),
              'https://callback.example.org/events',secret,None,0,self.now+86400,self.now,self.now-60,1))
@@ -278,7 +282,7 @@ class TerminalSlice(unittest.TestCase):
                   'state':'observed','collection_error':None,'scope_started_at':int(self.now)-10,'coverage':COVERAGE,'events':[event]}
         engine=worker.Engine(self.reg,1001,1001,clock=lambda:self.now)
         with patch.object(worker,'safe_json',return_value=snapshot):self.assertTrue(engine.ingest_terminal())
-        secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+        secret=FIXTURE_SECRET
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             ('fixture','fixture_principal',registry.canonical(self.args(['task_terminal'])),
              'https://callback.example.org/events',secret,None,0,self.now+86400,self.now,self.now-10,1))
@@ -334,7 +338,7 @@ class TerminalSlice(unittest.TestCase):
     def test_legacy_uncertain_dispatch_never_replays_and_budget_remains_global(self):
         self.reg.db.execute('INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             ('fixture','fixture_principal',registry.canonical(self.args(['ha_notification'])),
-             'https://callback.example.org/events','whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=',None,0,self.now+86400,self.now,self.now-1,1))
+             'https://callback.example.org/events',FIXTURE_SECRET,None,0,self.now+86400,self.now,self.now-1,1))
         self.add('ha_notification','ha_persistent_notification','added')
         self.assertEqual(self.reg.dispatch_one()['state'],'uncertain')
         self.assertEqual(self.reg.dispatch_one()['state'],'budget_held')

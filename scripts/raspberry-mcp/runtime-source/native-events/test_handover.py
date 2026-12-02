@@ -2,12 +2,16 @@
 import hashlib,json,tempfile,unittest
 from unittest.mock import patch
 import registry
+import base64
+
+# Synthetic webhook secret built at runtime; never a real credential.
+FIXTURE_SECRET='whsec_'+base64.b64encode(b'x'*32).decode()
 
 class HandoverTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.now=1800000000.
   self.r=registry.Registry(self.tmp.name,'fixture_principal',approved=True,sender=lambda *a:None,clock=lambda:self.now);self.addCleanup(self.r.db.close)
-  self.secret='whsec_eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg='
+  self.secret=FIXTURE_SECRET
   self.url='https://callback.example.org/webhook/mcp-events/'+'a'*32
   self.args={'project':registry.PROJECT,'topics':['ha_notification']}
   self.newargs={'project':registry.PROJECT,'topics':['ha_notification','task_terminal']}
