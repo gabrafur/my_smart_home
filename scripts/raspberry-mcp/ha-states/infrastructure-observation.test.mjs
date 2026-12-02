@@ -92,3 +92,95 @@ test('receipt distinguishes webhook acceptance from assistant processing and res
   assert.equal(reply.result.structuredContent.assistant_processing, 'unknown');
   assert.equal(reply.result.structuredContent.assistant_final_result, 'unknown');
 });
+
+function statusFixture(overrides = {}) {
+  const calls = [];
+  const at = '2026-01-01T08:29:50.000Z';
+  const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(m => ['warning', 'critical']
+    .map(s => ({entity_id: `binary_sensor.raspberry_pi_${m}_${s}`, state: m === 'swap' && s === 'warning' ? 'on' : 'off', available: true})));
+  const replies = {
+    service_health: {observed_at: at, data: [{service: 'homeassistant', state: 'running', health: 'healthy'},
+      {service: 'nodered', state: 'running', health: 'healthy'}, {service: 'mosquitto', state: 'running', health: 'not_configured'}]},
+    host_diagnostics: {evidence: {temperature: {data: {celsius: 61}}, memory: {data: {MemAvailable: 2, MemTotal: 8, SwapFree: 0, SwapTotal: 2}},
+      throttling: {collection_error: 'device_unavailable_to_unprivileged_private_devices_broker', data: null}}},
+    ha_states_read: {state: 'observed', observed_at: at, entities: [...sensors,
+      {entity_id: 'sensor.raspberry_pi_throttled_hex', state: '0x0', available: true}]},
+    backup_results: {data: {
+      git: {status: 'success', reason: 'none', evidence: {source: 'git_backup.result', observed_at: '2026-01-01T04:00:10Z', state: 'unknown',
+        freshness: {policy: 'producer_cadence_v1', max_age_seconds: 93600}}},
+      offsite: {status: 'success', evidence: {source: 'offsite.stage_result', observed_at: '2025-12-30T04:02:29Z', state: 'stale'},
+        restoration: {evidence: {observed_at: '2025-12-28T02:39:24Z'}}}}},
+    events_status: {observed_at: at, subscription_lease: {state: 'active', expires_at: '2026-01-02T00:00:00Z'},
+      latest_delivery_receipt: {dispatch_state: 'webhook_accepted', intent_at: at}, dispatch_states: {uncertain: 5},
+      client_execution_policy: {standing_grant: {active: true}}},
+    zigbee_devices_read: {state: 'observed', total: 2, window_end: at, items: [{device: 'sala', availability: 'online'},
+      {device: 'quarto', availability: 'online'}]},
+    ...overrides,
+  };
+  const prior = async q => {
+    const {name, arguments: args} = q.params;
+    calls.push([name, args]);
+    const value = replies[name];
+    return value ? {result: {structuredContent: value}} : {result: {isError: true, structuredContent: {state: 'unknown'}}};
+  };
+  const route = makeInfrastructureRoute(prior, () => {}, {diagnose: async () => ({}), eventReceipt: async () => ({}), clock: () => now});
+  return {route, calls};
+}
+
+test('household status composes existing tools per component without local host thresholds', async () => {
+  const {route, calls} = statusFixture();
+  const reply = await route(request('household_status_read', {}));
+  const status = reply.result.structuredContent;
+  const by = Object.fromEntries(status.components.map(c => [c.component, c]));
+  assert.deepEqual(calls.map(([name]) => name),
+    ['service_health', 'host_diagnostics', 'ha_states_read', 'backup_results', 'events_status', 'zigbee_devices_read']);
+  assert.equal(calls[2][1].entity_ids.length, 15);
+  assert.equal(by.host.state, 'attention');
+  assert.deepEqual(by.host.reasons, ['swap_warning']);
+  assert.equal(by.host.facts.throttling_source, 'home_assistant_raspberry_pi_metrics');
+  assert.equal(by.host.facts.throttled_hex, '0x0');
+  assert.deepEqual([by.homeassistant.state, by.homeassistant.certainty], ['ok', 'high']);
+  assert.deepEqual([by.mosquitto.state, by.mosquitto.certainty], ['ok', 'medium']);
+  assert.deepEqual(by.nodered.dependencies, ['host', 'homeassistant', 'mosquitto']);
+  assert.equal(by.git_backup.state, 'ok');
+  assert.equal(by.git_backup.freshness.policy, 'producer_cadence_v1');
+  assert.deepEqual([by.offsite_backup.state, by.offsite_backup.reasons[1]], ['attention', 'older_than_producer_cadence']);
+  assert.equal(by.offsite_backup.last_restore_test_at, '2025-12-28T02:39:24Z');
+  assert.equal(by.assistant_events.state, 'ok');
+  assert.equal(by.assistant_events.assistant_execution_proven, false);
+  assert.deepEqual([by.zigbee.state, by.zigbee.devices.online], ['ok', 2]);
+  assert.equal(status.overall, 'attention');
+  assert.equal(status.cause_inferred, false);
+  assert.equal(by.host.certainty, 'high');
+});
+
+test('household status says throttling is not observable when Home Assistant has no throttled bits', async () => {
+  const observed = now / 1000 - 30;
+  const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: observed, entities: [
+    ...['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(m => ['warning', 'critical']
+      .map(s => ({entity_id: `binary_sensor.raspberry_pi_${m}_${s}`, state: 'off', available: true}))),
+    {entity_id: 'sensor.raspberry_pi_throttled_hex', state: 'not_supported', available: true}]}});
+  const host = (await route(request('household_status_read', {}))).result.structuredContent.components[0];
+  assert.deepEqual([host.state, host.certainty], ['ok', 'medium']);
+  assert.deepEqual(host.reasons, ['no_home_assistant_host_warning', 'throttling_not_observable']);
+  assert.equal(host.facts.throttling_source, 'unavailable');
+  assert.equal(host.age_seconds, 30);
+  assert.equal(host.observed_at, new Date(observed * 1000).toISOString());
+});
+
+test('household status keeps unreadable sources unknown and refuses extra arguments', async () => {
+  const {route, calls} = statusFixture({ha_states_read: undefined, service_health: undefined, zigbee_devices_read: undefined});
+  const bad = await route(request('household_status_read', {view: 'all'}));
+  assert.equal(bad.error.code, -32602);
+  assert.equal(calls.length, 0);
+  const status = (await route(request('household_status_read', {}))).result.structuredContent;
+  const by = Object.fromEntries(status.components.map(c => [c.component, c]));
+  assert.equal(by.host.state, 'unknown');
+  assert.equal(by.homeassistant.state, 'unknown');
+  assert.equal(by.zigbee.state, 'unknown');
+  assert.ok(status.summary.unknown.includes('host'));
+  const critical = statusFixture({service_health: {data: [{service: 'nodered', state: 'exited', health: 'unknown'}]}});
+  const down = (await critical.route(request('household_status_read', {}))).result.structuredContent;
+  assert.equal(down.overall, 'critical');
+  assert.deepEqual(down.components.find(c => c.component === 'nodered').reasons, ['container_exited']);
+});

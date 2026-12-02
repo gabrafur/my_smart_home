@@ -69,6 +69,29 @@ O worker do pacote cliente registrado não tem o método `delivery_receipt` e re
 que não é o lote mais recente volta como `delivery_receipt_batch_not_latest`. A busca por lotes antigos
 volta quando um pacote cliente novo trouxer o método (ver `task-control.md`).
 
+## Estado da residência por componente
+
+`household_status_read` (02/12/2026) compõe, numa só leitura, as ferramentas
+somente leitura já existentes: `service_health`, `host_diagnostics`,
+`ha_states_read`, `backup_results`, `events_status` e `zigbee_devices_read`.
+Cada componente (`host`, `homeassistant`, `nodered`, `mosquitto`,
+`git_backup`, `offsite_backup`, `assistant_events`, `zigbee`) traz `state`
+(`ok`, `attention`, `critical` ou `unknown`), `reasons`, `certainty`,
+`source`, `observed_at`/`age_seconds` e `dependencies`; `overall` é o pior
+estado e `cause_inferred` é sempre falso.
+
+A rota não cria limites próprios. O host usa os sensores
+`binary_sensor.raspberry_pi_*_warning`/`_critical` do pacote
+`raspberry_pi_system_health` do Home Assistant, inclusive subtensão e
+throttling (`hardware`), e traz `sensor.raspberry_pi_throttled_hex` quando o
+`vcgencmd` não está disponível ao broker sem privilégios. Se nenhuma das duas
+fontes tem os bits (`throttled_hex` = `not_supported`), os sensores
+`hardware` ficam fora da conta, a razão `throttling_not_observable` aparece e a
+certeza cai para média: `off` sem bits não prova ausência de throttling. Os backups usam a
+frescura por cadência do produtor de `backup_results`. Fonte ilegível fica
+`unknown`, nunca `ok`. Um serviço `running` sem healthcheck é `ok` com
+certeza média.
+
 ## Implantação e verificação
 
 O observador existente faz a consulta indexada do Recorder com conexão somente

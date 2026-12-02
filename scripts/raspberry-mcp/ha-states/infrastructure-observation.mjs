@@ -30,6 +30,148 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const rows = value => Array.isArray(value) ? value : [];
 const unavailable = reason => ({state: 'unknown', collection_error: reason});
 
+// household_status_read (B5, 02/12/2026): one read that composes the existing read-only tools into a per-component
+// view. It decides nothing new: host warnings are Home Assistant's own Raspberry Pi warning/critical sensors,
+// backup freshness comes from backup_results (producer cadence), and every component keeps its source, age,
+// dependencies and certainty. A source that cannot be read stays unknown, never ok.
+const statusTool = 'household_status_read';
+const HOST_METRICS = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'];
+const HOST_ENTITIES = [...HOST_METRICS.flatMap(m => [`binary_sensor.raspberry_pi_${m}_warning`,
+  `binary_sensor.raspberry_pi_${m}_critical`]), 'sensor.raspberry_pi_throttled_hex'];
+const SERVICE_DEPENDENCIES = {homeassistant: ['host'], nodered: ['host', 'homeassistant', 'mosquitto'], mosquitto: ['host']};
+const statusDescriptor = {name: statusTool,
+  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence, assistant event delivery and Zigbee availability. Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
+  inputSchema: {type: 'object', additionalProperties: false, required: ['host'], properties: {host}}, annotations};
+tools.push(statusDescriptor);
+
+// Brokers report observed_at as an ISO string or as epoch seconds (ha_states_read).
+const instant = at => typeof at === 'number' && Number.isFinite(at) ? at * 1000 : time(at);
+const stampOf = at => Number.isFinite(instant(at)) ? iso(instant(at)) : null;
+const age = (at, now) => Number.isFinite(instant(at)) ? Math.max(0, Math.round((now - instant(at)) / 1000)) : null;
+const component = (name, fields) => ({component: name, state: 'unknown', reasons: [], certainty: 'low',
+  source: null, observed_at: null, age_seconds: null, dependencies: [], ...fields});
+
+function serviceComponents(health, now) {
+  const listed = rows(health?.data);
+  return Object.keys(SERVICE_DEPENDENCIES).map(service => {
+    const row = listed.find(item => item?.service === service);
+    const base = {source: 'service_health', observed_at: stampOf(health?.observed_at), age_seconds: age(health?.observed_at, now),
+      dependencies: SERVICE_DEPENDENCIES[service]};
+    if (!row) return component(service, {...base, reasons: [health ? 'service_not_listed' : 'service_health_unavailable']});
+    if (row.state !== 'running') return component(service, {...base, state: 'critical', certainty: 'high', reasons: [`container_${row.state}`]});
+    if (row.health === 'healthy') return component(service, {...base, state: 'ok', certainty: 'high', reasons: ['running_healthcheck_healthy']});
+    if (row.health === 'not_configured') return component(service, {...base, state: 'ok', certainty: 'medium', reasons: ['running_without_healthcheck']});
+    return component(service, {...base, state: 'attention', certainty: 'high', reasons: [`healthcheck_${row.health}`]});
+  });
+}
+
+function hostComponent(states, diagnostics, now) {
+  const byId = Object.fromEntries(rows(states?.entities).map(row => [row?.entity_id, row]));
+  const reasons = [];
+  let unknown = 0;
+  let level = 0;
+  const throttling = diagnostics?.evidence?.throttling;
+  const hex = byId['sensor.raspberry_pi_throttled_hex'];
+  const vcgencmd = Boolean(throttling?.data) && !throttling.collection_error;
+  // The hardware sensors read throttling bits that Home Assistant takes from vcgencmd; with throttled_hex
+  // not_supported those bits are absent and an `off` hardware sensor proves nothing (B8, 02/12/2026).
+  const hexKnown = Boolean(hex?.available) && /^0x[0-9a-f]{1,8}$/i.test(hex.state ?? '');
+  const throttlingObservable = vcgencmd || hexKnown;
+  for (const metric of HOST_METRICS) {
+    if (metric === 'hardware' && !throttlingObservable) continue;
+    for (const [severity, rank] of [['critical', 2], ['warning', 1]]) {
+      const row = byId[`binary_sensor.raspberry_pi_${metric}_${severity}`];
+      if (!row?.available) unknown += 1;
+      else if (row.state === 'on') { reasons.push(`${metric}_${severity}`); level = Math.max(level, rank); }
+    }
+  }
+  const memory = diagnostics?.evidence?.memory?.data;
+  const filesystem = diagnostics?.evidence?.filesystem?.data;
+  const facts = {
+    temperature_celsius: diagnostics?.evidence?.temperature?.data?.celsius ?? null,
+    memory_available_bytes: memory?.MemAvailable ?? null, memory_total_bytes: memory?.MemTotal ?? null,
+    swap_free_bytes: memory?.SwapFree ?? null, swap_total_bytes: memory?.SwapTotal ?? null,
+    filesystem_available_bytes: filesystem?.available_bytes ?? null, filesystem_total_bytes: filesystem?.total_bytes ?? null,
+    throttled_hex: hex?.available ? hex.state : null,
+    throttling_source: vcgencmd ? 'host_diagnostics_vcgencmd' : hexKnown ? 'home_assistant_raspberry_pi_metrics' : 'unavailable',
+  };
+  const read = states && states.state === 'observed';
+  if (!read) reasons.push(`home_assistant_host_sensors_${states?.reason ?? states?.collection_error ?? 'unavailable'}`);
+  else if (unknown) reasons.push(`host_sensors_unknown_${unknown}`);
+  if (read && !throttlingObservable) reasons.push('throttling_not_observable');
+  const state = !read ? 'unknown' : level === 2 ? 'critical' : level === 1 ? 'attention' : unknown ? 'unknown' : 'ok';
+  if (state === 'ok') reasons.unshift('no_home_assistant_host_warning');
+  return component('host', {state, reasons, certainty: !read ? 'low' : unknown || !throttlingObservable ? 'medium' : 'high',
+    source: 'home_assistant_raspberry_pi_warning_sensors+host_diagnostics', observed_at: stampOf(states?.observed_at),
+    age_seconds: age(states?.observed_at, now), dependencies: [], facts,
+    rule_owner: 'home_assistant_raspberry_pi_system_health_package'});
+}
+
+function backupComponent(name, part, now) {
+  const evidence = part?.evidence;
+  if (!evidence) return component(name, {source: 'backup_results', reasons: ['backup_evidence_unavailable'], dependencies: ['host']});
+  const success = part.status === 'success';
+  const fresh = evidence.state !== 'stale' && !evidence.collection_error;
+  const restore = part.restoration?.evidence;
+  return component(name, {state: !success ? 'attention' : fresh ? 'ok' : 'attention', certainty: 'high',
+    reasons: [success ? 'last_result_success' : `last_result_${part.status ?? 'unknown'}_${part.reason ?? 'unknown'}`,
+      fresh ? 'within_producer_cadence' : 'older_than_producer_cadence'],
+    source: `backup_results.${evidence.source}`, observed_at: evidence.observed_at ?? null, age_seconds: age(evidence.observed_at, now),
+    dependencies: ['host', 'internet'],
+    freshness: evidence.freshness ?? null,
+    ...(restore ? {last_restore_test_at: restore.observed_at ?? null, last_restore_test_age_seconds: age(restore.observed_at, now)} : {})});
+}
+
+function eventsComponent(events, now) {
+  if (!events) return component('assistant_events', {source: 'events_status', reasons: ['events_status_unavailable'], dependencies: ['host', 'internet']});
+  const lease = events.subscription_lease?.state;
+  const latest = events.latest_delivery_receipt;
+  const grant = events.client_execution_policy?.standing_grant?.active;
+  const reasons = [`subscription_${lease ?? 'unknown'}`, `latest_dispatch_${latest?.dispatch_state ?? 'none'}`,
+    grant === true ? 'standing_grant_active' : 'standing_grant_inactive'];
+  const ok = lease === 'active' && grant === true && (!latest || latest.dispatch_state === 'webhook_accepted');
+  return component('assistant_events', {state: ok ? 'ok' : 'attention', certainty: 'medium', reasons,
+    source: 'events_status', observed_at: stampOf(events.observed_at), age_seconds: age(events.observed_at, now),
+    dependencies: ['host', 'homeassistant', 'internet'], subscription_expires_at: events.subscription_lease?.expires_at ?? null,
+    latest_dispatch_at: latest?.intent_at ?? null, uncertain_dispatches: events.dispatch_states?.uncertain ?? null,
+    assistant_execution_proven: false});
+}
+
+function zigbeeComponent(zigbee, now) {
+  const items = rows(zigbee?.items);
+  if (!zigbee || !['observed', 'empty', 'partial'].includes(zigbee.state)) {
+    return component('zigbee', {source: 'zigbee_devices_read', reasons: [zigbee?.collection_error ?? 'zigbee_unavailable'],
+      dependencies: ['host', 'mosquitto']});
+  }
+  const count = value => items.filter(item => item?.availability === value).length;
+  const offline = items.filter(item => item?.availability === 'offline').map(item => item.device).slice(0, 10);
+  const complete = !(zigbee.total > items.length);
+  return component('zigbee', {state: offline.length ? 'attention' : complete && !count('unknown') ? 'ok' : 'unknown',
+    certainty: complete ? 'high' : 'medium', reasons: offline.length ? ['devices_offline'] : complete ? ['no_device_offline'] : ['first_page_only'],
+    source: 'zigbee_devices_read', observed_at: zigbee.window_end ?? null, age_seconds: age(zigbee.window_end, now),
+    dependencies: ['host', 'mosquitto'], devices: {total: zigbee.total ?? items.length, read: items.length,
+      online: count('online'), offline: count('offline'), unknown: count('unknown')}, offline_devices: offline});
+}
+
+async function householdStatus(read, now) {
+  const health = await read('service_health');
+  const diagnostics = await read('host_diagnostics');
+  const states = await read('ha_states_read', {entity_ids: HOST_ENTITIES});
+  const backups = await read('backup_results');
+  const events = await read('events_status');
+  const zigbee = await read('zigbee_devices_read', {view: 'devices', page_size: 50});
+  const components = [hostComponent(states, diagnostics, now), ...serviceComponents(health, now),
+    backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now),
+    eventsComponent(events, now), zigbeeComponent(zigbee, now)];
+  const ranks = {critical: 3, attention: 2, unknown: 1, ok: 0};
+  const worst = components.reduce((a, c) => ranks[c.state] > ranks[a] ? c.state : a, 'ok');
+  return {state: 'observed', overall: worst, components,
+    summary: Object.fromEntries(Object.keys(ranks).map(key => [key, components.filter(c => c.state === key).map(c => c.component)])),
+    cause_inferred: false,
+    coverage: ['composed_from_existing_read_only_tools', 'host_rules_owned_by_home_assistant',
+      'backup_freshness_by_producer_cadence', 'unreadable_source_is_unknown', 'not_functional_end_to_end_proof']};
+}
+
 function timelineWindow(args, now) {
   const end = time(args.window_end);
   const minutes = args.window_minutes;
@@ -187,10 +329,11 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
     const now = clock();
     const incident = name === 'incident_timeline_read';
     const receipt = name === receiptTool;
+    const status = name === statusTool;
     const window = incident && object(args) ? timelineWindow(args, now) : null;
     const simulation = args?.view === 'nodered_simulation';
     if (request.jsonrpc !== '2.0' || !(Number.isSafeInteger(id) || typeof id === 'string') ||
-      !object(args) || args.host !== 'raspberry' || (incident
+      !object(args) || args.host !== 'raspberry' || (status ? Object.keys(args).length !== 1 : incident
         ? Object.keys(args).length !== 3 || !window
         : receipt ? Object.keys(args).length !== 2 || typeof args.batch_id !== 'string' || !digest.test(args.batch_id)
         : !views.includes(args.view) || (simulation
@@ -209,6 +352,7 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
     }
     let value;
     if (incident) value = await timeline(window, args.window_minutes, read, local);
+    else if (status) value = await householdStatus(read, now);
     else if (receipt) {
       try {
         value = await eventReceipt(args.batch_id);
