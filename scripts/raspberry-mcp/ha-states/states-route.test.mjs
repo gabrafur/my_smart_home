@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {makeStatesRoute, statesDescriptors, READ_DOMAINS} from './states-route.mjs';
+import {makeStatesRoute, statesDescriptors, READ_DOMAINS, readEventReceipt} from './states-route.mjs';
 
 const priorCalls=[];
 const prior=async(q)=>{priorCalls.push(q);return q.method==='tools/list'?{jsonrpc:'2.0',id:q.id,result:{tools:[{name:'x'},{name:'ha_lights_read'}]}}:{jsonrpc:'2.0',id:q.id,result:{ok:true}};};
@@ -77,3 +77,24 @@ const unavailableResult = await historyUnavailable({jsonrpc:'2.0',id:11,method:'
  params:{name:'ha_history_read',arguments:history}});
 assert.equal(unavailableResult.result.isError,false);
 assert.equal(unavailableResult.result.structuredContent.collection_error,'recorder_unavailable');
+
+// Event receipt: the registered worker refuses delivery_receipt, so the latest batch comes from its status.
+{
+  const id='a'.repeat(64),other='b'.repeat(64);
+  const latest={batch_id:id,dispatch_state:'webhook_accepted',coverage:['same_authenticated_principal_only']};
+  const calls=[];
+  const worker=(receipt,status)=>async q=>{calls.push(q.method);return q.method==='delivery_receipt'?receipt:status;};
+  const refused={ok:false,error:'event_request_refused',automatic_retry:false};
+  const status={ok:true,result:{latest_delivery_receipt:latest}};
+  const r=await readEventReceipt(id,worker(refused,status));
+  assert.equal(r.batch_id,id);
+  assert.deepEqual(r.coverage,['same_authenticated_principal_only','served_from_latest_status_receipt']);
+  assert.deepEqual(calls,['delivery_receipt','status']);
+  const old=await readEventReceipt(other,worker(refused,status));
+  assert.deepEqual(old,{state:'unknown',collection_error:'delivery_receipt_batch_not_latest',coverage:['latest_batch_only_registered_worker_has_no_receipt_route']});
+  const direct={ok:true,result:{batch_id:other,dispatch_state:'webhook_accepted'}};
+  assert.equal((await readEventReceipt(other,worker(direct,status))).batch_id,other);
+  await assert.rejects(readEventReceipt(id,worker({ok:false,error:'forbidden'},status)),/invalid_event_receipt/);
+  await assert.rejects(readEventReceipt(id,worker(refused,{ok:false,error:'x'})),/invalid_event_receipt/);
+}
+console.log('event receipt fallback ok');

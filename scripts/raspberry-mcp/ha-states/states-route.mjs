@@ -84,6 +84,7 @@ function validDiagnosticsArgs(name,a){
   &&(a.device===undefined||(typeof a.device==='string'&&DEVICE.test(a.device)))
   &&(a.view!=='logs'||typeof a.device==='string');
 }
+const EVENTS_SOCKET='/run/raspberry-mcp-events/events.sock';
 export function invokeStates(request,socket=SOCKET){return new Promise((resolve,reject)=>{
  const raw=JSON.stringify(request)+'\n';let out=Buffer.alloc(0),done=false;
  const c=net.createConnection({path:socket}),timer=setTimeout(()=>finish(Error('states_transport_deadline')),20000);
@@ -92,6 +93,20 @@ export function invokeStates(request,socket=SOCKET){return new Promise((resolve,
  c.on('data',b=>{if(out.length+b.length>1048576)return finish(Error('states_response_limit'));out=Buffer.concat([out,b]);});
  c.on('end',()=>{try{if(out.at(-1)!==10)throw Error();finish(null,JSON.parse(out.toString('utf8')))}catch{finish(Error('states_response_unconfirmed'))}});
 });}
+// The registered client package worker has no delivery_receipt method (event_request_refused); its status
+// already carries latest_delivery_receipt from the same registry query. That serves the latest batch, which is
+// the batch_id events_status hands out; an older batch is reported as such instead of a generic failure.
+export async function readEventReceipt(batch_id,invoke=invokeStates,socket=EVENTS_SOCKET){
+ const reply=await invoke({method:'delivery_receipt',params:{batch_id}},socket);
+ if(reply?.ok===true&&plain(reply.result))return reply.result;
+ if(reply?.ok!==false||reply.error!=='event_request_refused')throw Error('invalid_event_receipt');
+ const status=await invoke({method:'status',params:{}},socket);
+ const latest=status?.ok===true&&plain(status.result)?status.result.latest_delivery_receipt:null;
+ if(!plain(latest))throw Error('invalid_event_receipt');
+ if(latest.batch_id!==batch_id)return{state:'unknown',collection_error:'delivery_receipt_batch_not_latest',
+  coverage:['latest_batch_only_registered_worker_has_no_receipt_route']};
+ return{...latest,coverage:[...(Array.isArray(latest.coverage)?latest.coverage:[]),'served_from_latest_status_receipt']};
+}
 export function makeStatesRoute(prior,invoke=invokeStates,audit=()=>{},invokeDiagnostics=q=>invokeStates(q,DIAGNOSTICS_SOCKET)){
  const readState=async(q,...rest)=>{
   const name=q?.params?.name;
@@ -132,10 +147,6 @@ export function makeStatesRoute(prior,invoke=invokeStates,audit=()=>{},invokeDia
  };
  return makeInfrastructureRoute(readState,audit,{
   diagnose:(view,args)=>invokeDiagnostics({name:'infrastructure_observation',arguments:{host:'raspberry',view,...args}}),
-  eventReceipt:async batch_id=>{
-   const reply=await invokeStates({method:'delivery_receipt',params:{batch_id}},'/run/raspberry-mcp-events/events.sock');
-   if(reply.ok!==true||!plain(reply.result))throw Error('invalid_event_receipt');
-   return reply.result;
-  },
+  eventReceipt:batch_id=>readEventReceipt(batch_id),
  });
 }

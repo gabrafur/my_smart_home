@@ -29,7 +29,7 @@ POLICY_V1 = 'b0dfa83338ca355118c0e6e48076ecf57b76681fe22ef668287b52ce4a2a7f67'
 # name -> (target, repository source, installed sha256 or None when new, new sha256, mode)
 FILES = {
     'states-route.mjs': (APP / 'states-route.mjs', 'ha-states/states-route.mjs',
-                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'b224cfb981acc31573fd6b87a591f4448e60dee333f0f7d04fcc0ecdd0caf870', 0o644),
+                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', '079a27e6612c68d41e5e4d6a9e92417aacf54122bbbfcf0df1775a4d81674dca', 0o644),
     'infrastructure-observation.mjs': (APP / 'infrastructure-observation.mjs',
         'ha-states/infrastructure-observation.mjs', None, 'cb7e4432fb0c6658ddfd2639859ca1c4bfb61539e5c4ef93114ef7cf51479c21', 0o644),
     'recorder-dry-run.mjs': (APP / 'recorder-dry-run.mjs',

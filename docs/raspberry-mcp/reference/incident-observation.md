@@ -63,6 +63,12 @@ recibos independentes correlacionáveis. A exibição em Recentes exige leitura
 da interface Desktop e não é inferida de registros de tarefa ou do vínculo
 ao projeto.
 
+O worker do pacote cliente registrado não tem o método `delivery_receipt` e responde
+`event_request_refused`. Nesse caso a rota usa o `latest_delivery_receipt` do `status` do mesmo worker
+(mesma consulta do registry) e acrescenta `served_from_latest_status_receipt` à cobertura. Um `batch_id`
+que não é o lote mais recente volta como `delivery_receipt_batch_not_latest`. A busca por lotes antigos
+volta quando um pacote cliente novo trouxer o método (ver `task-control.md`).
+
 ## Implantação e verificação
 
 O observador existente faz a consulta indexada do Recorder com conexão somente

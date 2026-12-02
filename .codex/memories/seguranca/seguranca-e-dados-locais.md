@@ -295,7 +295,7 @@ A trava diária usa um bind mount do arquivo já selado. O helper abre o inode p
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"mcp-cobertura-e-linhagem-de-observacao","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-11-30","evidence":[{"file":"docs/raspberry-mcp/reference/incident-observation.md","sha256":"9942aeb1dde543d6679db30be52ff05de71f59677a82a9f4678c217ee41ce98e"},{"file":"scripts/host-observation/observer.py","sha256":"bdfb75f86970867e9701a17556ee6831c73c063955bb73e43d5fcea7f2e1bec1"},{"file":"scripts/raspberry-mcp/ha-states/infrastructure-observation.mjs","sha256":"cb7e4432fb0c6658ddfd2639859ca1c4bfb61539e5c4ef93114ef7cf51479c21"}]} -->
+<!-- memory-record {"id":"mcp-cobertura-e-linhagem-de-observacao","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-11-30","evidence":[{"file":"docs/raspberry-mcp/reference/incident-observation.md","sha256":"799f110f69a41294026b895377c36f6c9007b0ff86ac89b5af953d6288dfdca1"},{"file":"scripts/host-observation/observer.py","sha256":"bdfb75f86970867e9701a17556ee6831c73c063955bb73e43d5fcea7f2e1bec1"},{"file":"scripts/raspberry-mcp/ha-states/infrastructure-observation.mjs","sha256":"cb7e4432fb0c6658ddfd2639859ca1c4bfb61539e5c4ef93114ef7cf51479c21"}]} -->
 ## Cobertura de incidentes e linhagem de recibos do MCP
 
 Use `tools/list` da conexão usada pelo cliente para descobrir o catálogo. Na linha do tempo, preserve o relógio, a janela e a cobertura de cada fonte. Início do Recorder não atribui causa a um restart. Um período sem estado inicial não equivale a zero ou a indisponibilidade. A API de período não fornece a borda de retenção global por entidade.
