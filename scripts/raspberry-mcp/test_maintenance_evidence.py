@@ -72,6 +72,32 @@ make[1]: *** [Makefile:254: validate-scripts] Error 1
   path=self.root/'result';path.write_text('status=failed finished_at=2026-10-15T04:08:13Z exit_code=1')
   row=e.result_file(path,'fixture',self.now)
   self.assertEqual(row['state'],'stale');self.assertEqual(row['data']['status'],'failed')
+ def test_daily_result_is_current_for_one_cycle(self):
+  path=self.root/'result'
+  finished=dt.datetime.fromtimestamp(self.now-20*3600,dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+  path.write_text('status=success finished_at='+finished)
+  row=e.result_file(path,'offsite.stage_result',self.now)
+  self.assertEqual(row['state'],'unknown');self.assertEqual(row['freshness']['max_age_seconds'],26*3600)
+  old=dt.datetime.fromtimestamp(self.now-27*3600,dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+  path.write_text('status=success finished_at='+old)
+  self.assertEqual(e.result_file(path,'git_backup.result',self.now)['state'],'stale')
+ def test_unscheduled_restore_test_is_never_stale_by_time(self):
+  path=self.root/'result';path.write_text('status=success finished_at=2026-09-01T00:00:00Z')
+  row=e.result_file(path,'offsite.last_restore_test',self.now)
+  self.assertEqual(row['state'],'unknown');self.assertEqual(row['freshness']['basis'],'unscheduled_age_only')
+  self.assertGreater(row['age_seconds'],0)
+ def test_vehicle_and_nodered_templates_omit_payload(self):
+  raw=('2026-10-19T13:59:00Z WARNING (SyncWorker_1) [custom_components.kia_uvo.coordinator] MODELX_DATA_ANOMALY future_vehicle_timestamp_corrected\n'
+       '2026-10-19T13:59:01Z WARNING (SyncWorker_2) [custom_components.kia_uvo.coordinator] MODELX_REFRESH_RECHECK_EXHAUSTED no fresh semantic timestamp\n')
+  rows=e.summarize_logs('homeassistant',raw,self.now-3600,self.now)
+  self.assertEqual(rows['unclassified_lines'],0)
+  self.assertEqual({r['category'] for r in rows['events']},{'vehicle_future_timestamp_corrected','vehicle_refresh_recheck_exhausted'})
+  self.assertNotIn('MODELX',json.dumps(rows))
+  raw=('2026-10-19T13:59:00Z [warn] [function:AUDITAR] HOST_MEMORY_GUARDIAN_RECLAIMED terminated=2 candidate_mib=310\n'
+       '2026-10-19T13:59:01Z [warn] [function:Cache] contexto: snapshot people rejeitado: out_of_order; incoming_at=1; cached_at=2\n'
+       '2026-10-19T13:59:02Z [warn] [function:Validar] iluminacao_seguranca: chegada pendente cancelada (arrival_recovery_expired)\n')
+  rows=e.summarize_logs('nodered',raw,self.now-3600,self.now)
+  self.assertEqual(rows['unclassified_lines'],0);self.assertNotIn('310',json.dumps(rows));self.assertNotIn('arrival_recovery',json.dumps(rows))
  def test_missing_is_not_failure(self):
   row=e.result_file(self.root/'missing','fixture')
   self.assertEqual(row['data']['status'],'unknown');self.assertEqual(row['collection_error'],'source_missing')

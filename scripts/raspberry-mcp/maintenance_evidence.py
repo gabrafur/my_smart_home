@@ -81,6 +81,21 @@ def fixed_tail(path,limit=131072):
         return text.split('\n',1)[-1] if start else text
     finally:os.close(fd)
 
+# Freshness by producer cadence (B3, 02/12/2026). The generic window marked a daily result stale an hour after it
+# finished. A scheduled producer stays current for one cycle plus a tolerance; a producer without a schedule (the
+# manual restore test) reports its age but is never stale by time. Unknown sources keep the old one hour window.
+DAILY_SECONDS = 26 * 3600  # 04:00 daily cycle plus two hours of tolerance
+FRESHNESS = {'git_backup.result': DAILY_SECONDS, 'git_backup.bounded_log': DAILY_SECONDS,
+             'offsite.stage_result': DAILY_SECONDS, 'offsite.last_success': DAILY_SECONDS,
+             'offsite.last_restore_test': None}
+
+def freshness(source):
+    limit = FRESHNESS.get(source, 3600)
+    return (float('inf') if limit is None else limit,
+            {'policy': 'producer_cadence_v1', 'max_age_seconds': limit,
+             'basis': 'unscheduled_age_only' if limit is None else 'daily_cycle_plus_tolerance' if limit == DAILY_SECONDS
+             else 'generic_window'})
+
 def result_file(path, source, now=None):
     now=time.time() if now is None else now
     try:
@@ -102,9 +117,12 @@ def result_file(path, source, now=None):
         for key in ('capture_verified','remote_verified','protected'):
             row[key]=fields.get(key)=='true' if fields.get(key) in ('true','false') else None
         row['components']=int(fields['components']) if re.fullmatch(r'\d{1,4}',fields.get('components','')) else None
-        return d.evidence(source,row, 'failed' if status=='failed' else 'unknown',
+        ttl,policy=freshness(source)
+        value=d.evidence(source,row, 'failed' if status=='failed' else 'unknown',
                           error=None if observed else 'producer_timestamp_missing',observed=observed or now,now=now,
-                          coverage=['latest_producer_result_only','success_not_proof_of_restoration'],ttl=3600)
+                          coverage=['latest_producer_result_only','success_not_proof_of_restoration'],ttl=ttl)
+        value['freshness']=policy
+        return value
     except (OSError,ValueError,UnicodeError) as error:
         return d.evidence(source,{'status':'unknown','reason':cause(error)},error=cause(error),now=now,
                           coverage=['latest_producer_result_unavailable'])
@@ -157,7 +175,10 @@ def git_last_success(root=ROOT):
         matches=re.findall(r'^\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d))\] backup finished: (no changes|pushed [a-f0-9]{7,40})$',text,re.M)
         if matches:
             when=dt.datetime.fromisoformat(matches[-1][0].replace('Z','+00:00')).timestamp()
-            return d.evidence('git_backup.bounded_log',{'finished_at':d.utc(when),'kind':'no_changes' if matches[-1][1]=='no changes' else 'pushed'},observed=when,coverage=['last_success_in_bounded_log','not_restore_evidence'],ttl=86400)
+            ttl,policy=freshness('git_backup.bounded_log')
+            value=d.evidence('git_backup.bounded_log',{'finished_at':d.utc(when),'kind':'no_changes' if matches[-1][1]=='no changes' else 'pushed'},observed=when,coverage=['last_success_in_bounded_log','not_restore_evidence'],ttl=ttl)
+            value['freshness']=policy
+            return value
         return d.evidence('git_backup.bounded_log',None,coverage=['no_success_in_last_128KiB','older_history_not_searched'])
     except (OSError,ValueError) as error:return d.evidence('git_backup.bounded_log',None,error=cause(error),coverage=['bounded_log_unavailable'])
 
@@ -326,6 +347,13 @@ PATTERNS=[
  ('invalid_enum',r'Found invalid .*value', 'Found invalid enum value [valor e entidade omitidos]'),
  ('unclean_recorder',r'system could not validate.*shutdown|Ended unfinished session', 'Recorder: unclean shutdown or unfinished session'),
  ('custom_integration_warning',r'found a custom integration.*not been tested', 'Custom integration has not been tested by Home Assistant'),
+ # B7 (02/12/2026): recurring kia_uvo and Node-RED messages. The vehicle model prefix and every value are omitted.
+ ('vehicle_future_timestamp_corrected',r'\b[A-Z0-9]{1,24}_DATA_ANOMALY future_vehicle_timestamp_corrected\b', 'Veículo: timestamp futuro do provedor corrigido pela integração'),
+ ('vehicle_refresh_recheck_exhausted',r'\b[A-Z0-9]{1,24}_REFRESH_RECHECK_EXHAUSTED\b', 'Veículo: atualização sem timestamp novo após as rechecagens'),
+ ('nodered_memory_guardian_reclaimed',r'\bHOST_MEMORY_GUARDIAN_RECLAIMED\b', 'Guardião de memória do host recuperou memória [valores omitidos]'),
+ ('nodered_out_of_order_discarded',r'rejeitado: out_of_order|fora de ordem ou futura; descartada', 'Leitura ou snapshot fora de ordem descartado pelo cache monotônico'),
+ ('nodered_legacy_deadline_removed',r'deadline legado de refresh removido', 'Iluminação: deadline legado de refresh removido do lifecycle persistido'),
+ ('nodered_arrival_pending_cancelled',r'chegada pendente cancelada', 'Iluminação: chegada pendente cancelada [motivo omitido]'),
 ]
 COMPONENTS={'homeassistant.components.ipp.coordinator','homeassistant.components.websocket_api.http.connection',
  'homeassistant.components.recorder.util','homeassistant.loader','homeassistant.setup','homeassistant.components.sensor',
