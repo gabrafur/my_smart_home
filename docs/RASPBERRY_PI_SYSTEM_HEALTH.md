@@ -163,6 +163,36 @@ pendentes e encerra o incidente. Uso alto/crítico só é classificado com métr
 válidas e recentes. Os ajustes aceitam intervalo de retry de 10–600 s, 1–5 novas
 tentativas e idade máxima de 60–1.800 s, preservando a última política válida.
 
+### Serviço rodando versus última execução
+
+Serviço de pé e execução bem-sucedida são fatos separados no painel Sistema.
+`binary_sensor.nodered_runtime` vem do tópico retido `nodered/status`
+(birth/close/LWT), definido em `homeassistant/packages/nodered_flow_health.yaml`,
+e diz somente se o runtime do Node-RED está ativo.
+
+O nó `Montar contrato da execução` publica o resultado de cada tentativa em
+`sensor.raspberry_pi_storage_health_run`: `succeeded`, `retrying` ou `failed`.
+O estado vai em `smart_home/raspberry/storage/run_state` **sem retain**. Os
+atributos `last_attempt_at`, `last_success_at`, `consecutive_failures` e
+`stale_after_min` são retidos. O discovery define `expire_after` a partir de
+`run_stale_after_min`, com padrão de 35 min (duas coletas de 15 min mais
+margem), aceitando 20–240 min e nunca menos que duas amostragens.
+
+Se o fluxo parar de produzir, o próprio Home Assistant marca a entidade como
+`unavailable`, mesmo com o Node-RED rodando. Nenhum threshold de idade fica no
+dashboard. A aba Saúde mostra `Storage Health sem resultado recente ou com
+falha` quando o estado é `failed` ou `unavailable`. Logo após reiniciar o HA,
+o estado fica `unknown` até a próxima coleta e não aciona esse aviso.
+`Última verificação bem-sucedida` continua sendo o timestamp retido da última
+leitura válida. Um erro antigo no índice de diagnósticos do Node-RED deve ser
+lido junto desse resultado atual, e não como falha vigente.
+
+Leituras feitas logo depois de um reinício conjunto de HA e Node-RED podem
+falhar com `Entity could not be found in cache` enquanto o HA ainda carrega as
+entidades. O fluxo trata isso como falha de leitura e repete em 60 s, e a
+carência de partida do observador global evita push. O erro continua no índice
+sanitizado por até 24 h, por isso o resultado da execução fica separado.
+
 Cada condição tem uma única notificação persistente no HA, com ID estável
 (`raspberry_storage_alert` para capacidade/tendência e `raspberry_storage_collection`
 para falha de leitura): uma nova ocorrência substitui o texto, com o horário, e a

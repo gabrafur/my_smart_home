@@ -138,7 +138,10 @@ disk, network, uptime, firmware throttling, and storage-health metrics to Home A
 Server tab with explicit severity levels. A Node-RED tab drives emergency
 cooling. The guide documents the reference host (Raspberry Pi 5, Debian 13,
 Home Assistant Core in Docker with host networking, no Supervisor) and the
-known limits of each metric.
+known limits of each metric. Storage Health shows "service running"
+(`binary_sensor.nodered_runtime`, from the Node-RED LWT) apart from the latest
+run outcome (`sensor.raspberry_pi_storage_health_run`), which Home Assistant
+marks unavailable through `expire_after` when the flow stops producing.
 Full guide: [RASPBERRY_PI_SYSTEM_HEALTH.md](RASPBERRY_PI_SYSTEM_HEALTH.md).
 
 ### Codex usage alerts

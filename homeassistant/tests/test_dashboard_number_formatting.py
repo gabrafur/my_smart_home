@@ -211,6 +211,27 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         self.assertIn("preserva 2 GB de cache recente", dashboard)
         self.assertIn("entity_id: input_button.storage_health_manual_run", dashboard)
 
+    def test_storage_health_separates_service_from_latest_run(self):
+        # A running Node-RED must never stand in for a recent successful run:
+        # the service fact and the expiring run outcome are distinct entities.
+        package = (ROOT / "homeassistant" / "packages" / "nodered_flow_health.yaml").read_text(encoding="utf-8")
+        self.assertIn("default_entity_id: binary_sensor.nodered_runtime", package)
+        self.assertIn("state_topic: nodered/status", package)
+        for name, labels in (
+            ("sistema.yaml", ("name: Serviço Node-RED", "name: Resultado da última execução", "name: Última tentativa")),
+            ("en/sistema.yaml", ("name: Node-RED service", "name: Latest run result", "name: Latest attempt")),
+        ):
+            dashboard = (DASHBOARDS / name).read_text(encoding="utf-8")
+            self.assertNotIn("name: Status Node-RED", dashboard)
+            for label in labels:
+                self.assertIn(label, dashboard)
+            self.assertIn("entity: binary_sensor.nodered_runtime", dashboard)
+            self.assertIn("attribute: last_attempt_at", dashboard)
+            # Staleness comes from HA expire_after on the canonical run entity,
+            # never from a dashboard-side age threshold.
+            self.assertNotIn("health_last_run') | as_datetime", dashboard)
+            self.assertRegex(dashboard, r"entity: sensor\.raspberry_pi_storage_health_run\n\s+state:\n\s+- failed\n\s+- unavailable")
+
     def test_storage_health_last_run_is_visible_in_storage_section(self):
         dashboard = (DASHBOARDS / "sistema.yaml").read_text(encoding="utf-8")
 
@@ -218,7 +239,7 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         next_heading = dashboard.index("heading:", heading + 1)
         section = dashboard[heading:next_heading]
         self.assertIn("entity: sensor.raspberry_pi_storage_health_last_run", section)
-        self.assertIn("name: Última verificação do Storage Health", section)
+        self.assertIn("name: Última verificação bem-sucedida", section)
         self.assertIn("entity: sensor.raspberry_pi_storage_history_coverage", section)
         self.assertIn("name: Histórico disponível para tendências", section)
         self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_backup_archives", section)

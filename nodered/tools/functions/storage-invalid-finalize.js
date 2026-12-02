@@ -10,7 +10,8 @@ if (s.error_due) {
     s.state.collectionIncidentOpen = true;
 }
 if (s.testMode) flow.set(s.stateKey, s.state); else flow.set(s.stateKey, s.state, "persistent");
-const mqtt = [{ topic: "smart_home/raspberry/storage/collection_status", payload: s.state.collectionStatus, retain: true }];
+const mqtt = [{ topic: "smart_home/raspberry/storage/collection_status", payload: s.state.collectionStatus, retain: true },
+    ...(s.run_mqtt ?? [])];
 const event = { ...msg, payload: { event: "collection_failure", reason: s.collection_reason,
     attempt: s.state.collectionFailureCount, retryScheduled: s.retry_due, at: new Date(s.now).toISOString() } };
 return [s.testMode ? [] : mqtt, s.testMode ? null : alert, event, s.retry_due ? msg : null];

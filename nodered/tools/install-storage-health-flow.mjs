@@ -158,6 +158,12 @@ const definitions = [
         payload: { name: "Raspberry Storage Growth Cause", unique_id: "raspberry_storage_growth_cause", object_id: "raspberry_storage_growth_cause", state_topic: "smart_home/raspberry/storage/growth_cause", icon: "mdi:magnify-scan", device }
     },
     {
+        // Result of the latest run, apart from service liveness: no new run within
+        // the policy window makes HA mark it unavailable (expire_after).
+        topic: "homeassistant/sensor/raspberry_storage_health_run/config",
+        payload: { name: "Storage Health Run", unique_id: "raspberry_storage_health_run", object_id: "raspberry_storage_health_run", default_entity_id: "sensor.raspberry_pi_storage_health_run", state_topic: "smart_home/raspberry/storage/run_state", json_attributes_topic: "smart_home/raspberry/storage/run_attributes", device_class: "enum", options: ["succeeded", "retrying", "failed"], expire_after: Number(msg.policy_candidate?.run_stale_after_min ?? 35) * 60, icon: "mdi:clipboard-pulse-outline", device }
+    },
+    {
         topic: "homeassistant/binary_sensor/raspberry_storage_manual_running/config",
         payload: { name: "Storage Health Manual Running", unique_id: "raspberry_storage_manual_running", object_id: "raspberry_storage_manual_running", default_entity_id: "binary_sensor.raspberry_pi_storage_manual_running", state_topic: "smart_home/raspberry/storage/manual_running", payload_on: "ON", payload_off: "OFF", device_class: "running", icon: "mdi:harddisk", device }
     }

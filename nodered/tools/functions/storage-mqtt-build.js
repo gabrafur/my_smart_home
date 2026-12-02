@@ -17,6 +17,7 @@ msg.storage_mqtt = [
         ? [{ topic: "smart_home/raspberry/storage/last_maintenance", payload: input.maintenance_last_at, retain: true }] : []),
     ...(Number.isFinite(Number(input.maintenance_reclaimed_bytes)) && Number(input.maintenance_reclaimed_bytes) >= 0
         ? [{ topic: "smart_home/raspberry/storage/last_reclaimed_mib", payload: String(Math.round(Number(input.maintenance_reclaimed_bytes) / 104857.6) / 10), retain: true }] : []),
-    ...growth("24h", s.growth24h), ...growth("7d", s.growth7d)
+    ...growth("24h", s.growth24h), ...growth("7d", s.growth7d),
+    ...(s.run_mqtt ?? [])
 ];
 return msg;

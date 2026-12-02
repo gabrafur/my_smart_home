@@ -35,13 +35,14 @@ const f = {
   state: compile("storage_visual_state_finalize"), attributes: compile("storage_visual_attributes_build"),
   mqtt: compile("storage_visual_mqtt_build"), finalize: compile("storage_visual_output_route"), invalid: compile("storage_visual_invalid_finalize"),
   ack: compile("storage_notification_ack"), gate: compile("storage_auto_gate"),
-  collection: compile("storage_visual_collection_assess"), retry: compile("storage_visual_retry_build"),
+  collection: compile("storage_visual_collection_assess"), run: compile("storage_visual_run_contract"), retry: compile("storage_visual_retry_build"),
   retryGuard: compile("storage_visual_retry_guard"), notification: compile("storage_visual_notification_prepare"),
 };
 const defaults = { warning_pct: 70, high_pct: 80, critical_pct: 90, hysteresis_pp: 3,
   notification_cooldown_h: 24, command_error_cooldown_h: 6, trend_24h_pp: 5, trend_7d_pp: 10,
   auto_remediation_cooldown_h: 6, sample_interval_min: 15, history_retention_days: 8,
-  collection_retry_delay_s: 60, collection_max_retries: 3, metric_max_age_s: 300 };
+  collection_retry_delay_s: 60, collection_max_retries: 3, metric_max_age_s: 300,
+  run_stale_after_min: 35 };
 const NOW = Date.parse("2026-08-13T12:00:00Z");
 const metric = (used, free = 20, categories = undefined) => ({
   used_percent: used, used_gb: 30, free_gb: free, inode_used_percent: 13, filesystem: "/",
@@ -59,6 +60,7 @@ function evaluate(flow, payload, now = NOW, testMode = false) {
   let msg = call(f.load, { payload, testNow: now, test_mode: testMode }, flow);
   msg = call(f.normalize, msg, flow);
   msg = call(f.collection, msg, flow);
+  msg = call(f.run, msg, flow);
   if (!msg.storage.valid) return call(f.invalid, msg, flow);
   msg = call(f.history, msg, flow);
   const s = msg.storage;
@@ -98,6 +100,8 @@ for (const payload of [
   { ...defaults, warning_pct: 0 }, { ...defaults, high_pct: 70 }, { ...defaults, critical_pct: 80 },
   { ...defaults, hysteresis_pp: 21 }, { ...defaults, notification_cooldown_h: 0 },
   { ...defaults, trend_24h_pp: 0 }, { ...defaults, sample_interval_min: 121 }, { ...defaults, history_retention_days: 1 },
+  { ...defaults, run_stale_after_min: 19 }, { ...defaults, run_stale_after_min: 241 },
+  { ...defaults, sample_interval_min: 30, run_stale_after_min: 35 },
 ]) assert.equal(call(f.validate, { payload }, policyFlow).policy_valid, false);
 assert.equal(call(f.validate, { payload: { ...defaults, warning_pct: 1, high_pct: 2, critical_pct: 3, hysteresis_pp: 0 } }, policyFlow).policy_valid, true);
 assert.equal(call(f.validate, { payload: { ...defaults, warning_pct: 98, high_pct: 99, critical_pct: 100, hysteresis_pp: 20 } }, policyFlow).policy_valid, true);
@@ -198,6 +202,45 @@ assert.equal(byId.has("storage_notify_secondary"), false);
 assert.equal(byId.has("storage_notify_secondary__hub_call"), false);
 for (const node of tabNodes.filter((entry) => entry.type === "function" && !["storage_discovery", "storage_visual_history_analyze"].includes(entry.id))) {
   assert.ok(node.func.length < 2000, `JavaScript residual grande: ${node.id}`);
+}
+// Run contract: service liveness and the latest run outcome stay separate facts.
+{
+  const runOf = (messages) => {
+    const state = messages.find((entry) => entry.topic === "smart_home/raspberry/storage/run_state");
+    const attributes = messages.find((entry) => entry.topic === "smart_home/raspberry/storage/run_attributes");
+    return { state, attributes: attributes && JSON.parse(attributes.payload), retainedAttributes: attributes?.retain };
+  };
+  const runFlow = configured();
+  let run = runOf(evaluate(runFlow, metric(50))[0]);
+  assert.equal(run.state.payload, "succeeded");
+  assert.equal(run.state.retain, false, "run_state must expire in HA, never replay as retained");
+  assert.equal(run.retainedAttributes, true);
+  assert.deepEqual(run.attributes, { outcome: "succeeded", last_attempt_at: new Date(NOW).toISOString(),
+    last_success_at: new Date(NOW).toISOString(), consecutive_failures: 0, stale_after_min: 35 });
+  run = runOf(evaluate(runFlow, {}, NOW + 900000)[0]);
+  assert.equal(run.state.payload, "retrying");
+  assert.equal(run.attributes.last_success_at, new Date(NOW).toISOString(), "a failed attempt keeps the last success");
+  assert.equal(run.attributes.last_attempt_at, new Date(NOW + 900000).toISOString());
+  for (let i = 1; i <= 3; i++) run = runOf(evaluate(runFlow, {}, NOW + 900000 + i * 60000)[0]);
+  assert.equal(run.state.payload, "failed");
+  assert.equal(run.attributes.consecutive_failures, 4);
+  run = runOf(evaluate(runFlow, metric(50), NOW + 1800000)[0]);
+  assert.equal(run.state.payload, "succeeded");
+  assert.equal(run.attributes.consecutive_failures, 0);
+  const testFlow = configured();
+  assert.deepEqual(evaluate(testFlow, metric(50), NOW, true)[0], [], "TESTE never publishes the run contract");
+  assert.deepEqual(evaluate(testFlow, {}, NOW + 1000, true)[0], []);
+  assert.equal(byId.get("storage_mqtt_state").retain, "", "publisher must honour per-message retain");
+  assert.deepEqual(tabNodes.filter((node) => node.type === "function" && /"succeeded"/.test(node.func) && node.id !== "storage_discovery")
+    .map((node) => node.id), ["storage_visual_run_contract"], "the outcome mapping has a single definition");
+  for (const id of ["storage_visual_mqtt_build", "storage_visual_invalid_finalize"]) assert.match(byId.get(id).func, /s\.run_mqtt/);
+  const discovery = new Function("msg", "node", byId.get("storage_discovery").func)({ policy_candidate: { ...defaults } }, nodeMock)[0]
+    .find((entry) => entry.topic === "homeassistant/sensor/raspberry_storage_health_run/config");
+  const config = JSON.parse(discovery.payload);
+  assert.equal(config.expire_after, 2100);
+  assert.equal(config.default_entity_id, "sensor.raspberry_pi_storage_health_run");
+  assert.equal(config.state_topic, "smart_home/raspberry/storage/run_state");
+  assert.deepEqual(config.options, ["succeeded", "retrying", "failed"]);
 }
 console.log("Storage visual policy: bounds, thresholds, hysteresis, trend, recovery, invalid input and dry-run passed.");
 

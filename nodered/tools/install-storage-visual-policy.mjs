@@ -49,7 +49,8 @@ Object.assign(required("storage_comment_architecture"), { x: 700, y: 60,
 const policy = { warning_pct: 70, high_pct: 80, critical_pct: 90, hysteresis_pp: 3,
   notification_cooldown_h: 24, command_error_cooldown_h: 6, trend_24h_pp: 5, trend_7d_pp: 10,
   auto_remediation_cooldown_h: 6, sample_interval_min: 15, history_retention_days: 8,
-  collection_retry_delay_s: 60, collection_max_retries: 3, metric_max_age_s: 300 };
+  collection_retry_delay_s: 60, collection_max_retries: 3, metric_max_age_s: 300,
+  run_stale_after_min: 35 };
 Object.assign(required("storage_init"), {
   name: "CONFIG: aplicar política visual", x: 190, y: 150,
   props: [{ p: "payload", v: JSON.stringify(policy), vt: "json" }], payload: "", payloadType: "date",
@@ -170,7 +171,8 @@ effects.nodes = effects.nodes.filter((id) => !["storage_mqtt_state", "storage_ma
 for (const id of effects.nodes) Object.assign(required(id), { g: effects.id });
 for (const id of ["storage_mqtt_state", "storage_manual_status_mqtt"]) { const node = required(id); node.g = effects.id; effects.nodes.push(id); }
 linkIn("storage_visual_mqtt_in", effects.id, "Receber publicações canônicas", ["storage_visual_mqtt_out", "storage_visual_invalid_mqtt_out"], "storage_mqtt_state", 9630, 140);
-Object.assign(required("storage_mqtt_state"), { x: 9910, y: 140 });
+// Every message sets retain: the run outcome must expire in HA instead of replaying.
+Object.assign(required("storage_mqtt_state"), { x: 9910, y: 140, retain: "" });
 Object.assign(required("storage_manual_status_mqtt"), { x: 9910, y: 220 });
 grouped(effects.id, { id: "storage_visual_notify_in", type: "link in", z: TAB, g: effects.id, name: "Receber alerta decidido",
   links: ["storage_visual_notify_out", "storage_visual_invalid_notify_out", "storage_visual_maintenance_notify_out"], x: 9630, y: 380, wires: [["storage_notify", "storage_notify_persistent"]] });
@@ -258,8 +260,9 @@ const collection = group("storage_visual_collection_group", "2. Leitura: frescor
 required("storage_visual_input_normalize").wires = [["storage_visual_collection_assess_out"]];
 linkOut("storage_visual_collection_assess_out", decisionGroup.id, "Métricas → lifecycle de leitura", "storage_visual_collection_assess_in", 3600, 280);
 linkIn("storage_visual_collection_assess_in", collection.id, "Receber leitura normalizada", "storage_visual_collection_assess_out", "storage_visual_collection_assess", 110, 2330);
-fn("storage_visual_collection_assess", collection.id, "Classificar coleta e tentativas", "storage-collection-assess.js", 1, 360, 2330, [["storage_visual_collection_return_out"]]);
-linkOut("storage_visual_collection_return_out", collection.id, "Coleta classificada → decisão", "storage_visual_collection_return_in", 620, 2330);
+fn("storage_visual_collection_assess", collection.id, "Classificar coleta e tentativas", "storage-collection-assess.js", 1, 360, 2330, [["storage_visual_run_contract"]]);
+fn("storage_visual_run_contract", collection.id, "Montar contrato da execução", "storage-run-contract.js", 1, 640, 2330, [["storage_visual_collection_return_out"]]);
+linkOut("storage_visual_collection_return_out", collection.id, "Coleta classificada → decisão", "storage_visual_collection_return_in", 900, 2330);
 linkIn("storage_visual_collection_return_in", decisionGroup.id, "Receber lifecycle de leitura", "storage_visual_collection_return_out", "storage_visual_metrics_valid", 3460, 390);
 Object.assign(required("storage_visual_metrics_valid"), { name: "Métricas válidas e recentes?" });
 Object.assign(required("storage_visual_error_due"), { name: "Retries esgotados e alerta devido?" });

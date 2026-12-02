@@ -1,3 +1,16 @@
+# Raw liveness fact from the Node-RED birth/close/LWT retained topic. It says
+# only whether the runtime is up; each maintenance flow publishes its own run
+# outcome, so a running service never implies a recent successful run.
+mqtt:
+  binary_sensor:
+    - name: Node-RED runtime
+      unique_id: nodered_runtime_status
+      default_entity_id: binary_sensor.nodered_runtime
+      state_topic: nodered/status
+      payload_on: online
+      payload_off: offline
+      device_class: running
+
 input_boolean:
   nodered_runtime_incident:
     name: Incidente de disponibilidade do Node-RED

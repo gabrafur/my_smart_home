@@ -307,7 +307,6 @@
     "Última queda do Zigbee": "Last Zigbee outage",
     "Última recuperação da internet": "Last internet recovery",
     "Última recuperação do Zigbee": "Last Zigbee recovery",
-    "Última verificação do Storage Health": "Last Storage Health check",
     "Últimas 48 horas": "Last 48 hours",
     "Último backup do HA": "Last HA backup",
     "Último comando remoto": "Last remote command",
@@ -316,7 +315,15 @@
     "Últimos 7 dias": "Last 7 days",
     "Luz do visor": "Display light",
     "Ventilador": "Fan",
-    "Timer": "Sleep timer"
+    "Timer": "Sleep timer",
+    "Storage Health sem resultado recente ou com falha": "Storage Health failed or has no recent result",
+    "Storage Health — serviço e execução": "Storage Health — service and run",
+    "Serviço Node-RED": "Node-RED service",
+    "Resultado da última execução": "Latest run result",
+    "Última tentativa": "Latest attempt",
+    "Falhas consecutivas": "Consecutive failures",
+    "Última verificação bem-sucedida": "Latest successful check",
+    "Severidade calculada": "Computed severity"
   },
   "keep": [
     "Alexa Media",

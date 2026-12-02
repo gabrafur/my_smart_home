@@ -61,6 +61,11 @@ views:
                 entity: input_boolean.nodered_runtime_incident
                 state: "off"
               - condition: state_not
+                entity: sensor.raspberry_pi_storage_health_run
+                state:
+                  - failed
+                  - unavailable
+              - condition: state_not
                 entity: alarm_control_panel.alarme_moni_mobile
                 state:
                   - unknown
@@ -116,6 +121,21 @@ views:
               - condition: state
                 entity: input_boolean.nodered_runtime_incident
                 state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_run
+            name: Storage Health failed or has no recent result
+            icon: mdi:clipboard-alert-outline
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state:
+                  - failed
+                  - unavailable
           - type: tile
             entity: alarm_control_panel.alarme_moni_mobile
             name: Alarm state unknown
@@ -452,6 +472,25 @@ views:
             heading: Storage and infrastructure
             icon: mdi:server
           - type: entities
+            title: Storage Health — service and run
+            show_header_toggle: false
+            entities:
+              - entity: binary_sensor.nodered_runtime
+                name: Node-RED service
+              - entity: sensor.raspberry_pi_storage_health_run
+                name: Latest run result
+              - type: attribute
+                entity: sensor.raspberry_pi_storage_health_run
+                attribute: last_attempt_at
+                name: Latest attempt
+                format: relative
+              - type: attribute
+                entity: sensor.raspberry_pi_storage_health_run
+                attribute: consecutive_failures
+                name: Consecutive failures
+              - entity: sensor.raspberry_pi_storage_health_last_run
+                name: Latest successful check
+          - type: entities
             title: Storage
             show_header_toggle: false
             entities:
@@ -466,9 +505,7 @@ views:
               - entity: sensor.raspberry_pi_storage_inodes_usage
                 name: Inodes used
               - entity: sensor.raspberry_pi_raspberry_storage_status
-                name: Status Node-RED
-              - entity: sensor.raspberry_pi_storage_health_last_run
-                name: Last Storage Health check
+                name: Computed severity
               - entity: sensor.raspberry_pi_raspberry_storage_growth_24h
                 name: Growth in 24 h
               - entity: sensor.raspberry_pi_raspberry_storage_growth_7d
