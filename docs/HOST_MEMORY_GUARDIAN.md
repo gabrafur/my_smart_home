@@ -71,6 +71,16 @@ candidata. O worker envia `SIGTERM` primeiro,
 aguarda dois segundos e usa `SIGKILL` apenas nos mesmos PIDs que ainda existam
 com o mesmo tempo de início, evitando reutilização de PID.
 
+## Retenção do `/tmp` em RAM
+
+O `/tmp` é tmpfs: o que fica lá ocupa RAM e, sob pressão, o swap em zram. Em
+03/12/2026 cópias de trabalho esquecidas de agentes (sem prefixo versionado, fora
+do alcance do guardião) somavam 1,2 GiB e mantinham o swap crítico. A versão
+`scripts/host-tmp-retention/tmp.conf`, instalada em `/etc/tmpfiles.d/tmp.conf`,
+reduz a limpeza diária do `systemd-tmpfiles-clean.timer` de 10 para 3 dias sem
+uso; `/var/tmp` mantém 30 dias. O guardião continua cuidando das pastas
+conhecidas em minutos; a retenção cobre o resto.
+
 ## Fronteira Node-RED → host
 
 O container grava apenas um marcador coalescido em
