@@ -106,12 +106,16 @@ class AdapterTests(unittest.TestCase):
  def test_manifest_requirement_never_reinstalls_a_reviewed_pyicloud(self):
   # Home Assistant pip-installs a custom requirement the image does not satisfy,
   # which would replace the pyicloud reviewed with the Core being started.
-  import json
-  from packaging.requirements import Requirement
+  import json,re
   manifest=json.loads((ROOT.parent/'custom_components/icloud/manifest.json').read_text())
-  (requirement,)=[Requirement(r) for r in manifest['requirements'] if Requirement(r).name=='pyicloud']
+  (requirement,)=[r for r in manifest['requirements'] if r.startswith('pyicloud')]
+  bounds=re.fullmatch(r'pyicloud>=([0-9.]+),<=([0-9.]+)',requirement)
+  self.assertIsNotNone(bounds,requirement)
+  release=lambda text:tuple(int(part) for part in text.split('.'))
+  low,high=(release(bound) for bound in bounds.groups())
+  contains=lambda text:low<=release(text)<=high
   for reviewed,_tree in adapter.REVIEWED_NATIVE_SOURCES.values():
-   self.assertTrue(requirement.specifier.contains(reviewed),reviewed)
+   self.assertTrue(contains(reviewed),reviewed)
   for unreviewed in('2.7.0','2026.11.2','2026.12.0'):
-   self.assertFalse(requirement.specifier.contains(unreviewed),unreviewed)
+   self.assertFalse(contains(unreviewed),unreviewed)
 if __name__=='__main__':unittest.main()
