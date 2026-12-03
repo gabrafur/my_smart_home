@@ -25,6 +25,7 @@ homeassistant/storage-maintenance-status.json
 homeassistant/.git-backup-trigger/
 homeassistant/.daily-update-trigger/
 homeassistant/.router-status/
+homeassistant/.throttling-status/
 homeassistant/.router-requests/
 homeassistant/.router-request-*.tmp
 homeassistant/.codex-remote-recovery-trigger/

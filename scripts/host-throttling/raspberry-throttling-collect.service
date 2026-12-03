@@ -1,0 +1,32 @@
+[Unit]
+Description=Write the Raspberry firmware throttling bits for Home Assistant
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/raspberry-throttling/collect.py
+DynamicUser=yes
+SupplementaryGroups=video
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/vcio rw
+ReadWritePaths=/mnt/data/docker/homeassistant/.throttling-status
+ReadOnlyPaths=/usr/local/lib/raspberry-throttling
+UMask=0022
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+SystemCallFilter=@system-service
+MemoryMax=64M
+TasksMax=8
+TimeoutStartSec=20

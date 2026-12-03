@@ -462,19 +462,17 @@ no Home Assistant.
 
 ### `vcgencmd get_throttled`
 
-O host tem o binario `/usr/bin/vcgencmd`, mas o container do Home Assistant e baseado em Alpine/musl, enquanto o binario do host depende do runtime glibc. Alem disso, o device node `/dev/vcio_gencmd` nao aparece como arquivo comum em `/dev` neste ambiente, embora o sysfs exponha `vcio_gencmd`.
+O host tem o binario `/usr/bin/vcgencmd`, mas o container do Home Assistant e baseado em Alpine/musl, enquanto o binario do host depende do runtime glibc, e o device de firmware `/dev/vcio` nao esta no container. Nao foi adicionado um `devices:` no `docker-compose.yml`: daria ao HA acesso ao mailbox do firmware e um device inexistente pode impedir o container de subir.
 
-Por isso, o dashboard mostra `vcgencmd_available: false` e o sensor de throttling
-usa o estado explícito `not_supported`, em vez de parecer uma entidade quebrada.
-O coletor ja esta preparado para interpretar os bits quando
-`vcgencmd get_throttled` estiver disponivel.
-
-Formas seguras de habilitar:
-
-- publicar `vcgencmd get_throttled` a partir de um pequeno exporter no host via MQTT; ou
-- criar uma imagem customizada do Home Assistant com runtime/binario compativeis e expor o device de firmware correto ao container.
-
-Nao foi adicionado um `devices:` no `docker-compose.yml` porque um device inexistente pode impedir o container de subir.
+Desde 03/12/2026 a fonte e o coletor passivo do host `scripts/host-throttling/`
+(`raspberry-throttling-collect.timer`, a cada minuto). Ele roda `vcgencmd get_throttled`
+com usuario dinamico, so com o device `/dev/vcio`, sem rede, e grava
+o arquivo `status.json` em `.throttling-status/` do diretorio do Home Assistant (`/config/.throttling-status/` no container).
+`raspberry_pi_health.py` usa o `vcgencmd` do container quando funcionar e, senao, esse
+arquivo se tiver ate 5 minutos; o atributo `throttling_source` diz qual
+(`vcgencmd`, `host_collector`, ou o motivo: `host_status_missing`, `host_status_stale`,
+`host_status_invalid`, `host_status_unreadable`). Sem fonte valida o sensor continua
+`not_supported`. Instalacao: `scripts/host-throttling/install.py` (operador Root, `rollback`).
 
 ### Raspberry Pi offline
 

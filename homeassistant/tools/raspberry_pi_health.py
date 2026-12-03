@@ -24,6 +24,13 @@ CONFIG_PATH = Path(os.environ.get("PI_HEALTH_CONFIG_PATH", "/config"))
 STORAGE_MAINTENANCE_STATUS_PATH = Path(
     os.environ.get("PI_STORAGE_MAINTENANCE_STATUS_PATH", str(CONFIG_PATH / "storage-maintenance-status.json"))
 )
+# The container has vcgencmd but not the firmware device /dev/vcio. The host timer
+# raspberry-throttling-collect (scripts/host-throttling/) runs `vcgencmd get_throttled` without
+# privileges beyond that device and writes the value here (03/12/2026).
+THROTTLING_STATUS_PATH = Path(
+    os.environ.get("PI_THROTTLING_STATUS_PATH", str(CONFIG_PATH / ".throttling-status" / "status.json"))
+)
+THROTTLING_STATUS_MAX_AGE_SECONDS = 300
 
 
 def first_existing(path: Path) -> Path:
@@ -433,11 +440,36 @@ def run_command(command: list[str]) -> dict[str, str | bool | int | None]:
     }
 
 
-def throttling_metrics() -> dict:
+def host_throttling_status(now: float | None = None) -> tuple[str | None, str]:
+    """Return (raw hex, reason) from the host collector file; raw is None unless it is fresh and well formed."""
+    now = time.time() if now is None else now
+    try:
+        if THROTTLING_STATUS_PATH.stat().st_size > 4096:
+            return None, "host_status_too_large"
+        data = json.loads(THROTTLING_STATUS_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, "host_status_missing"
+    except (OSError, ValueError):
+        return None, "host_status_unreadable"
+    raw = data.get("throttled_hex") if isinstance(data, dict) else None
+    collected = data.get("collected_at") if isinstance(data, dict) else None
+    if not isinstance(raw, str) or not raw.startswith("0x") or not 3 <= len(raw) <= 10:
+        return None, "host_status_invalid"
+    try:
+        int(raw, 16)
+    except ValueError:
+        return None, "host_status_invalid"
+    if not isinstance(collected, (int, float)) or not 0 <= now - collected <= THROTTLING_STATUS_MAX_AGE_SECONDS:
+        return None, "host_status_stale"
+    return raw, "host_collector"
+
+
+def throttling_metrics(now: float | None = None) -> dict:
     result = run_command(["vcgencmd", "get_throttled"])
     metrics: dict[str, bool | str | int | None] = {
         "vcgencmd_available": bool(result["ok"]),
         "vcgencmd_error": None if result["ok"] else str(result["stderr"] or result["stdout"] or "unavailable"),
+        "throttling_source": None,
         "throttled_hex": None,
         "throttled_value": None,
         "under_voltage_now": False,
@@ -449,10 +481,14 @@ def throttling_metrics() -> dict:
         "throttling_occurred": False,
         "soft_temperature_limit_occurred": False,
     }
-    if not result["ok"] or "=" not in str(result["stdout"]):
-        return metrics
-
-    raw = str(result["stdout"]).split("=", 1)[1].strip()
+    if result["ok"] and "=" in str(result["stdout"]):
+        raw = str(result["stdout"]).split("=", 1)[1].strip()
+        metrics["throttling_source"] = "vcgencmd"
+    else:
+        raw, source = host_throttling_status(now)
+        metrics["throttling_source"] = source
+        if raw is None:
+            return metrics
     try:
         value = int(raw, 16)
     except ValueError:
