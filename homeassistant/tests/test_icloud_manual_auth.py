@@ -492,7 +492,7 @@ class NativeRuntimeContractTest(unittest.IsolatedAsyncioTestCase):
             recovery.assert_called_once()
             reauth.assert_not_called()
 
-    async def test_find_my_reauth_spends_one_guarded_password_attempt(self):
+    async def _find_my_reauth(self, reuse_results):
         # pyicloud 2026.11.1 retries a Find My rejection with authenticate()
         # and then authenticate(force_refresh=True); both must stay in the gate.
         import types
@@ -501,6 +501,7 @@ class NativeRuntimeContractTest(unittest.IsolatedAsyncioTestCase):
         from pyicloud.exceptions import PyiCloudAuthRequiredException
         from pyicloud.services.findmyiphone import FindMyiPhoneServiceManager
         from custom_components.icloud.auth_gate import State
+        from custom_components.icloud.native_bridge import ManualActionRequired
         api=self.entry.runtime_data.api
         gate=api.auth_gate
         gate.automatic_recovery=True
@@ -509,20 +510,47 @@ class NativeRuntimeContractTest(unittest.IsolatedAsyncioTestCase):
             _refresh_client=Mock(side_effect=PyiCloudAuthRequiredException('synthetic',None)))
         manager._refresh_client_with_reauth=types.MethodType(
             FindMyiPhoneServiceManager._refresh_client_with_reauth,manager)
-        # Expired saved token, then the token issued by the single login validates.
-        with (patch.object(PyiCloudService,'_try_reuse_cached_session',side_effect=[False,True,True]) as reuse,
+        with (patch.object(PyiCloudService,'_try_reuse_cached_session',side_effect=reuse_results) as reuse,
               patch.object(PyiCloudService,'_srp_authentication',return_value=True) as password,
               patch.object(PyiCloudService,'_update_state'),
               patch.object(PyiCloudService,'requires_2fa',new_callable=PropertyMock,return_value=False),
               patch.object(PyiCloudService,'requires_2sa',new_callable=PropertyMock,return_value=False),
               patch.object(PyiCloudService,'request_2fa_code',side_effect=AssertionError('OTP forbidden'))):
-            with self.assertRaises(PyiCloudAuthRequiredException):
+            with self.assertRaises((PyiCloudAuthRequiredException,ManualActionRequired)):
                 await self.hass.async_add_executor_job(manager._refresh_client_with_reauth,True)
         password.assert_called_once()
         # 2026.10.1 validates once (forced call); 2026.11.1 again before forcing.
         self.assertIn(reuse.call_count,(1,2))
         self.assertTrue(gate.primary_attempted)
+        return gate
+
+    async def test_find_my_reauth_spends_one_guarded_password_attempt(self):
+        from custom_components.icloud.auth_gate import State
+        # Expired saved token, then the token issued by the single login validates.
+        gate=await self._find_my_reauth([False,True,True])
         self.assertEqual(gate.state,State.VALID)
+
+    async def test_find_my_reauth_never_logs_in_twice_for_a_rejected_new_token(self):
+        from custom_components.icloud.auth_gate import State
+        # Apple rejects the token it has just issued: same incident, no second login.
+        gate=await self._find_my_reauth([False,False,False])
+        self.assertTrue(gate.recovered_unconfirmed)
+        self.assertIn(gate.state,(State.VALID,State.USER))
+
+    async def test_empty_device_report_keeps_registry_but_stale_device_goes(self):
+        from homeassistant.components.icloud import account as core_account
+        if not hasattr(core_account.IcloudAccount,'_async_delete_stale_devices'):
+            self.skipTest('Core without native stale-device removal')
+        account=self.entry.runtime_data
+        stale=SimpleNamespace(id='synthetic-registry-id',entry_type=None,name='SYNTHETIC',
+            name_by_user=None,identifiers={('icloud','synthetic-device')})
+        registry=Mock()
+        with (patch.object(core_account.dr,'async_get',return_value=registry),
+              patch.object(core_account.dr,'async_entries_for_config_entry',return_value=[stale])):
+            account._async_delete_stale_devices(set())
+            registry.async_remove_device.assert_not_called()
+            account._async_delete_stale_devices({'synthetic-other-device'})
+            registry.async_remove_device.assert_called_once_with('synthetic-registry-id')
 
     async def test_saved_token_renewal_uses_account_login_without_password_or_code(self):
         from unittest.mock import PropertyMock

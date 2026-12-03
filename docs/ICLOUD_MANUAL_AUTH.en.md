@@ -72,6 +72,7 @@ remain managed by the library's storage.
 ## Compatibility and maintenance
 
 Compatibility is reviewed for Home Assistant Core 2026.10.1 and 2026.10.4 with pyicloud 2.7.0, Core 2026.11.0 to 2026.11.3 with pyicloud 2026.10.1 and Core 2026.12.0 with pyicloud 2026.11.1. The overlay manifest accepts `pyicloud>=2026.10.1,<=2026.11.1` so Home Assistant never reinstalls an older pyicloud inside a reviewed image; the preflight still requires the exact pair per Core.
+A saved-password recovery opens a new incident only after its token validated in a later cycle or full setup confirmed the account, so a token Apple rejects right after issuing it never causes a second login. On Core 2026.12.0 an empty device report never removes registry devices (`ICLOUD_DEVICE_REGISTRY_KEPT reason=empty_device_report`); a device missing from a non-empty report is still removed as upstream does.
 `manual_auth.ManualOtpService` is a compatibility name for `GuardedService`;
 `config_flow.py` registers `ManualIcloudFlow`, implemented in `manual_flow.py`.
 The adapter replaces the client factory in `account` and uses a guarded local

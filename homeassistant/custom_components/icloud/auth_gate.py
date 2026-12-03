@@ -145,6 +145,10 @@ class AuthGate:
         self.persist_cached_recovery = persist_cached_recovery
         self.cached_recovery_attempted = bool(cached_recovery_saved and cached_recovery_saved['attempted'])
         self.primary_attempted = recovery_saved['primary_attempted'] if recovery_saved is not None else False
+        # A token issued by the saved-password attempt must validate once
+        # before its expiry counts as a new incident. Restarts stay
+        # conservative: an open attempt is unconfirmed until it validates.
+        self.recovered_unconfirmed = self.primary_attempted
         self.persist = persist
         self.state = State.PROBE if saved is None else State(saved['state'])
         if saved is not None and (set(saved) != {'schema_version','state'} or saved['schema_version'] != 1):
@@ -190,6 +194,7 @@ class AuthGate:
             # A restart or unknown response must not repeat a primary login.
             self.persist_recovery({'schema_version': 1, 'primary_attempted': True})
             self.primary_attempted = True
+            self.recovered_unconfirmed = True
             self.record(State.UNCERTAIN)
             try:
                 outcome = Outcome(authenticate_without_delivery())
@@ -268,6 +273,7 @@ class AuthGate:
         try:
             if self.state != State.VALID:
                 return self.result('authenticated_setup_required')
+            self.recovered_unconfirmed = False
             if self.automatic_recovery and self.cached_recovery_attempted:
                 self.persist_cached_recovery({'schema_version': 1, 'attempted': False})
                 self.cached_recovery_attempted = False
@@ -349,9 +355,13 @@ class AuthGate:
             else: state = State.USER
             stage = 'persist_after'
             # A confirmed expiry of a previously valid session starts a new
-            # incident. Restarts, challenges and ambiguous failures never do.
+            # incident. Restarts, challenges and ambiguous failures never do,
+            # nor does a token from the last recovery that never validated:
+            # that is the same incident, not a second one.
+            if background and outcome == Outcome.VALID:
+                self.recovered_unconfirmed = False
             if (background and self.automatic_recovery and prior == State.VALID
-                    and outcome == Outcome.EXPIRED):
+                    and outcome == Outcome.EXPIRED and not self.recovered_unconfirmed):
                 self.persist_recovery({'schema_version': 1, 'primary_attempted': False})
                 self.primary_attempted = False
             self.record(state)

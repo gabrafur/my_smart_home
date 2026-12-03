@@ -1,5 +1,6 @@
 """Reviewed native adapters with cached reuse and guarded silent session recovery."""
 import asyncio
+import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 import re
@@ -7,6 +8,7 @@ from .auth_gate import AuthGate, Outcome, State, diagnostic
 from .setup_retry import is_transport_failure
 
 BOUND_GATE = ContextVar('icloud_manual_gate', default=None)
+_LOGGER = logging.getLogger(__name__)
 
 class CachedSessionTransportError(ConnectionError):
     """Typed transient failure; no provider/account text and no auth permission."""
@@ -307,6 +309,15 @@ def service_adapter(base, *, transport_errors=(), token_rejected=None, token_cha
 def account_adapter(base, gates, client_factory, *, auth_required_errors=(),
                     recoverable_session_error=None):
     class GuardedAccount(base):
+        def _async_delete_stale_devices(self, reported_device_ids):
+            # Core 2026.12.0 removes the devices missing from a complete report,
+            # with their entities. An account with Find My answering never has
+            # zero devices, so an empty report is incomplete: keep the registry.
+            if not reported_device_ids:
+                _LOGGER.warning('ICLOUD_DEVICE_REGISTRY_KEPT reason=empty_device_report')
+                return None
+            return super()._async_delete_stale_devices(reported_device_ids)
+
         def location_session_requires_otp(self):
             gate = gates[self._config_entry.entry_id]
             return gate.state in (State.READY, State.CODE) or (

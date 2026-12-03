@@ -235,10 +235,52 @@ class SilentRecovery(unittest.TestCase):
     def test_successful_session_can_recover_after_new_confirmed_expiry(self):
         gate=self.gate();client=self.client(gate)
         self.assertTrue(gate.primary_attempted)
+        # The recovered token validated in a later cycle before expiring.
+        client.authenticate()
+        self.assertEqual(SilentProvider.primary,1)
         client.cached=False
         client.authenticate()
         self.assertEqual(SilentProvider.primary,2)
         self.assertEqual([r['primary_attempted'] for r in self.recovery],[True,False,True])
+
+    def test_recovered_token_rejected_before_validating_is_same_incident(self):
+        # Find My (pyicloud 2026.11.1) calls authenticate() and then
+        # authenticate(force_refresh=True) in one refresh. A token from the
+        # recovery that never validated must not open a second login.
+        gate=self.gate();client=self.client(gate)
+        self.assertEqual(SilentProvider.primary,1)
+        client.cached=False
+        with self.assertRaises(self.b.ManualActionRequired):
+            client.authenticate(force_refresh=True)
+        self.assertEqual(SilentProvider.primary,1)
+        self.assertEqual(SilentProvider.deliveries,0)
+        self.assertTrue(gate.primary_attempted)
+        self.assertNotEqual(gate.state,self.g.State.VALID)
+        self.assertEqual([r['primary_attempted'] for r in self.recovery],[True])
+
+    def test_restart_with_open_attempt_waits_for_validation_before_rearming(self):
+        gate=self.gate();self.client(gate)
+        restored=self.g.AuthGate(self.saved.append,self.saved[-1],automatic_recovery=True,
+            persist_recovery=self.recovery.append,recovery_saved=self.recovery[-1])
+        self.assertTrue(restored.recovered_unconfirmed)
+        SilentProvider.cached=False
+        self.client(restored)  # Construction keeps the client for the repair form.
+        self.assertEqual(SilentProvider.primary,1)
+        self.assertEqual(restored.state,self.g.State.USER)
+        restored=self.g.AuthGate(self.saved.append,{'schema_version':1,'state':self.g.State.VALID.value},
+            automatic_recovery=True,persist_recovery=self.recovery.append,recovery_saved=self.recovery[-1])
+        SilentProvider.cached=True
+        client=self.client(restored)
+        self.assertFalse(restored.recovered_unconfirmed)
+        client.cached=False
+        client.authenticate()
+        self.assertEqual(SilentProvider.primary,2)
+
+    def test_complete_setup_confirms_recovered_session(self):
+        gate=self.gate();self.client(gate)
+        self.assertTrue(gate.recovered_unconfirmed)
+        gate.confirm_account_ready()
+        self.assertFalse(gate.recovered_unconfirmed)
 
     def test_attempt_marker_is_saved_before_provider_and_auth_state(self):
         gate=self.gate(self.g.State.USER)

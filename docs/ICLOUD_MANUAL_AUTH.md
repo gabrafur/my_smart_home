@@ -244,11 +244,19 @@ métodos privados do pyicloud usados pelo overlay continuam presentes.
 Mudanças nativas revisadas: o Find My passou a reutilizar a sessão salva antes
 de um único login forçado; as duas chamadas passam pelo `authenticate` guardado,
 e um teste de contrato nativo prova uma única tentativa com senha salva e
-nenhum OTP quando o token novo valida. Se a Apple invalidar imediatamente um
-token recém-emitido, a regra existente de novo incidente admite uma segunda
-tentativa nesse mesmo refresh, nunca um loop. O Core agora remove do registro
-os dispositivos que a Apple deixa de informar, somente após uma lista completa;
-com o gate pausando o polling, `update_devices` retorna antes dessa remoção.
+nenhum OTP quando o token novo valida. Se a Apple rejeitar de imediato o
+token recém-emitido, isso continua sendo o mesmo incidente: o gate só abre um
+novo incidente (e uma nova tentativa com senha) depois que o token da última
+recuperação validou ao menos uma vez em ciclo posterior ou que o setup completo
+confirmou a conta. Após restart com tentativa aberta, a mesma exigência vale
+até a primeira validação. O formato persistido do marcador não mudou.
+
+O Core agora remove do registro os dispositivos que a Apple deixa de informar,
+somente após uma lista completa; com o gate pausando o polling,
+`update_devices` retorna antes dessa remoção. O overlay ignora a remoção quando
+o relatório vem vazio (`ICLOUD_DEVICE_REGISTRY_KEPT reason=empty_device_report`):
+uma conta com Find My respondendo nunca tem zero aparelhos. Aparelho ausente de
+uma lista não vazia continua sendo removido como no upstream.
 Fixes de localização marcados `isOld` e mais velhos que 1,5 × o intervalo
 máximo passam a ficar `unknown`.
 
@@ -258,7 +266,7 @@ ser a faixa `>=2026.10.1,<=2026.11.1`, satisfeita pelas duas imagens revisadas
 sem instalação; a exatidão por Core continua no preflight. As fontes revisadas
 ficam em `REVIEWED_NATIVE_SOURCES`, cada uma ligada ao seu pyicloud, para que
 o 2026.11.3 em execução continue admitido até a troca. O preflight isolado
-retornou `compatible` nas duas imagens e 122 testes, incluindo o contrato
+retornou `compatible` nas duas imagens e 127 testes, incluindo o contrato
 nativo real, passaram em ambas sem rede, configuração residencial ou Apple.
 
 ## Rejeição de sessão durante polling
