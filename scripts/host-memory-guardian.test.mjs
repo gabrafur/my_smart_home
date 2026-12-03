@@ -18,6 +18,10 @@ import {
   formatResult,
   parseDiskStats,
   storageMetrics,
+  agentSessionKind,
+  evaluateIdleAgentSessions,
+  readAgentSessionActivity,
+  runIdleAgentSessions,
 } from "./host-memory-guardian.mjs";
 
 const MiB = 1024;
@@ -354,4 +358,169 @@ test("records SD latency, busy time and blocked tasks between runs", () => {
   assert.match(result, / sd_read_ms=2 sd_write_ms=3000 sd_busy_percent=80 blocked_tasks=12$/);
   assert.match(formatResult({ status: "healthy" }, { availableKiB: 1024, totalKiB: 2048 }),
     / sd_write_ms=unknown sd_busy_percent=unknown blocked_tasks=unknown$/);
+});
+
+// Idle agent sessions (Claude Code CLI and Codex CLI): synthetic /proc with fd links, cgroup and file mtimes only.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW_MS = 10 * DAY_MS;
+const CLAUDE_CMD = "/home/user/.claude/remote/ccd-cli/2.1.334-3f17be2565df --output-format stream-json --verbose";
+
+function agentFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "guardian-agents-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dirs = {
+    procRoot: path.join(root, "proc"),
+    claudeHome: path.join(root, "claude-home"),
+    claudeTempRoot: path.join(root, "tmp", "claude-1001"),
+    codexHome: path.join(root, "codex-home"),
+  };
+  const touch = (file, ms) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (!fs.existsSync(file)) fs.writeFileSync(file, "");
+    fs.utimesSync(file, new Date(ms), new Date(ms));
+  };
+  const proc = (pid, { cgroup = "0::/system.slice/dropbear.service\n", fds = [] } = {}) => {
+    const base = path.join(dirs.procRoot, String(pid));
+    fs.mkdirSync(path.join(base, "fd"), { recursive: true });
+    if (cgroup != null) fs.writeFileSync(path.join(base, "cgroup"), cgroup);
+    fds.forEach((target, index) => fs.symlinkSync(target, path.join(base, "fd", String(index + 3))));
+  };
+  const claudeSession = (pid, session, lastMs, options = {}) => {
+    const tasks = path.join(dirs.claudeTempRoot, "-mnt-project", session, "tasks");
+    fs.mkdirSync(tasks, { recursive: true });
+    fs.utimesSync(tasks, new Date(0), new Date(0));
+    if (lastMs != null) touch(path.join(dirs.claudeHome, "projects", "-mnt-project", `${session}.jsonl`), lastMs);
+    proc(pid, { ...options, fds: [tasks] });
+  };
+  const activity = (record, tree) => readAgentSessionActivity(record, tree, dirs);
+  return { dirs, touch, proc, claudeSession, activity };
+}
+
+function agent(pid, cmdline, extra = {}) {
+  return { pid, ppid: 1, uid: 1001, startTicks: pid * 10, cpuTicks: 0, rssKiB: 300 * MiB, state: "S",
+    ageSeconds: 3 * 24 * 60 * 60, cmdline, ...extra };
+}
+
+const agentSnapshot = (processes) => ({ totalKiB: 8 * 1024 * MiB, availableKiB: 6 * 1024 * MiB, nowMs: NOW_MS,
+  selfUid: 1001, processes });
+
+test("agent CLI shapes are told apart from daemons and other processes", () => {
+  assert.equal(agentSessionKind({ cmdline: CLAUDE_CMD }), "claude");
+  assert.equal(agentSessionKind({ cmdline: "node /home/user/.local/bin/claude --resume x" }), "claude");
+  assert.equal(agentSessionKind({ cmdline: "node /home/user/.local/bin/codex resume" }), "codex");
+  assert.equal(agentSessionKind({ cmdline: "/opt/codex/bin/codex exec task" }), "codex");
+  assert.equal(agentSessionKind({ cmdline: "node /home/user/.local/bin/codex -c x=1 app-server --listen unix:///s.sock" }), null);
+  assert.equal(agentSessionKind({ cmdline: "/usr/bin/codex mcp-server" }), null);
+  assert.equal(agentSessionKind({ cmdline: "node /srv/claude-in-chrome/server.js" }), null);
+});
+
+test("a session idle for more than 24 h is ended with its tree and the idle reason", (t) => {
+  const fixture = agentFixture(t);
+  const session = "11111111-2222-3333-4444-555555555555";
+  fixture.claudeSession(100, session, NOW_MS - DAY_MS - 60_000);
+  fixture.proc(101);
+  const child = { ...agent(101, "node /srv/mcp/server.js"), ppid: 100, rssKiB: 50 * MiB };
+  const signaled = [];
+  const result = runIdleAgentSessions({
+    snapshot: agentSnapshot([agent(100, CLAUDE_CMD), child]),
+    state: { lastActionAt: NOW_MS - 60_000, lastIdleSessionActionAt: NOW_MS - DAY_MS },
+    activity: fixture.activity,
+    protectedPids: [],
+    terminate: (candidate) => {
+      signaled.push(candidate);
+      return candidate.tree.length;
+    },
+  });
+  assert.equal(signaled.length, 1);
+  assert.deepEqual(signaled[0].tree.map((item) => item.pid), [100, 101]);
+  assert.equal(result.terminated, 2);
+  assert.equal(result.decision.status, "terminated");
+  assert.equal(result.state.lastIdleSessionActionAt, NOW_MS);
+  // The memory-pressure cooldown is untouched in both directions.
+  assert.equal(result.state.lastActionAt, NOW_MS - 60_000);
+  const line = formatResult(result.decision, agentSnapshot([]), result.terminated);
+  assert.match(line, /^memory-guardian status=terminated reason=idle_agent_session_24h available_mib=6144 /);
+  assert.match(line, / candidate_pid=100 candidate_mib=350 terminated=2 /);
+});
+
+test("a session active within 24 h, background task output included, is kept", (t) => {
+  const fixture = agentFixture(t);
+  const recent = "aaaaaaaa-2222-3333-4444-555555555555";
+  fixture.claudeSession(100, recent, NOW_MS - DAY_MS + 60_000);
+  const busy = "bbbbbbbb-2222-3333-4444-555555555555";
+  fixture.claudeSession(200, busy, NOW_MS - 3 * DAY_MS);
+  fixture.touch(path.join(fixture.dirs.claudeTempRoot, "-mnt-project", busy, "tasks", "job.output"), NOW_MS - 60_000);
+  const rollout = path.join(fixture.dirs.codexHome, "sessions", "2026", "12", "03", "rollout-x.jsonl");
+  fixture.touch(rollout, NOW_MS - 3_600_000);
+  fixture.proc(300, { fds: [rollout] });
+  const snapshot = agentSnapshot([agent(100, CLAUDE_CMD), agent(200, CLAUDE_CMD), agent(300, "/opt/codex/bin/codex")]);
+  assert.deepEqual(evaluateIdleAgentSessions(snapshot, {}, fixture.activity, []), []);
+  // The same Codex rollout idle for two days is ended.
+  fixture.touch(rollout, NOW_MS - 2 * DAY_MS);
+  assert.deepEqual(evaluateIdleAgentSessions(snapshot, {}, fixture.activity, []).map((item) => [item.pid, item.kind]),
+    [[300, "codex"]]);
+});
+
+test("unknown activity keeps the session", (t) => {
+  const fixture = agentFixture(t);
+  fixture.claudeSession(100, "cccccccc-2222-3333-4444-555555555555", null); // no transcript
+  fixture.proc(200); // no session descriptor at all
+  fixture.claudeSession(300, "dddddddd-2222-3333-4444-555555555555", NOW_MS - 3 * DAY_MS, { cgroup: null });
+  const snapshot = agentSnapshot([agent(100, CLAUDE_CMD), agent(200, CLAUDE_CMD), agent(300, CLAUDE_CMD)]);
+  assert.deepEqual(evaluateIdleAgentSessions(snapshot, {}, fixture.activity, []), []);
+  assert.deepEqual(evaluateIdleAgentSessions(snapshot, {}, () => null, []), []);
+  assert.deepEqual(evaluateIdleAgentSessions(snapshot, {}, () => Number.NaN, []), []);
+});
+
+test("Eva's Codex daemon and task-control placements are kept", (t) => {
+  const fixture = agentFixture(t);
+  const rollout = path.join(fixture.dirs.codexHome, "sessions", "2026", "11", "01", "rollout-y.jsonl");
+  fixture.touch(rollout, NOW_MS - 5 * DAY_MS);
+  fixture.proc(100, { fds: [rollout] });
+  fixture.proc(200, { fds: [rollout], cgroup: "0::/system.slice/raspberry-task-control.service\n" });
+  fixture.proc(300, { fds: [rollout], cgroup: "0::/system.slice/docker-abc.scope\n" });
+  const snapshot = agentSnapshot([
+    agent(100, "node /home/user/.local/bin/codex -c features.code_mode_host=true app-server --listen unix:///s.sock"),
+    agent(200, "/opt/codex/bin/codex exec eva-thread"),
+    agent(300, "node /usr/local/bin/codex"),
+  ]);
+  assert.deepEqual(evaluateIdleAgentSessions(snapshot, {}, fixture.activity, []), []);
+});
+
+test("essential, foreign, running, protected, young and cooling-down sessions are kept", (t) => {
+  const fixture = agentFixture(t);
+  const ids = [1, 2, 3, 4, 5, 6].map((n) => `${String(n).repeat(8)}-2222-3333-4444-555555555555`);
+  ids.forEach((id, index) => fixture.claudeSession(100 * (index + 1), id, NOW_MS - 3 * DAY_MS));
+  const processes = [
+    agent(100, CLAUDE_CMD), { ...agent(101, "/usr/bin/mosquitto -c x"), ppid: 100 },
+    agent(200, CLAUDE_CMD), { ...agent(201, "sh"), ppid: 200, uid: 0 },
+    agent(300, CLAUDE_CMD, { state: "R" }),
+    agent(400, CLAUDE_CMD),
+    agent(500, CLAUDE_CMD, { ageSeconds: 3600 }),
+    agent(600, CLAUDE_CMD),
+  ];
+  const snapshot = agentSnapshot(processes);
+  assert.deepEqual(evaluateIdleAgentSessions(snapshot, {}, fixture.activity, [400]).map((item) => item.pid), [600]);
+  const cooling = runIdleAgentSessions({ snapshot, state: { lastIdleSessionActionAt: NOW_MS - 60_000 }, activity: fixture.activity,
+    protectedPids: [400], terminate: () => assert.fail("cooldown must not signal") });
+  assert.equal(cooling.decision, null);
+  assert.equal(cooling.terminated, 0);
+});
+
+test("idle cleanup is bounded per run and dry-run never signals", (t) => {
+  const fixture = agentFixture(t);
+  const processes = [1, 2, 3].map((n) => {
+    fixture.claudeSession(n * 100, `${String(n).repeat(8)}-2222-3333-4444-555555555555`, NOW_MS - (n + 1) * DAY_MS);
+    return agent(n * 100, CLAUDE_CMD);
+  });
+  const snapshot = agentSnapshot(processes);
+  const dry = runIdleAgentSessions({ snapshot, dryRun: true, activity: fixture.activity, protectedPids: [],
+    terminate: () => assert.fail("dry-run must not signal") });
+  assert.equal(dry.decision.status, "would_terminate");
+  assert.deepEqual(dry.sessions.map((item) => item.pid), [300, 200]);
+  const live = runIdleAgentSessions({ snapshot, activity: fixture.activity, protectedPids: [], terminate: () => 1 });
+  assert.equal(live.terminated, 2);
+  // A candidate that no longer qualifies at the signal boundary is skipped without a result.
+  const skipped = runIdleAgentSessions({ snapshot, activity: fixture.activity, protectedPids: [], terminate: () => 0 });
+  assert.equal(skipped.decision, null);
 });

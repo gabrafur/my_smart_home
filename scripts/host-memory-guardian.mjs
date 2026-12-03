@@ -21,11 +21,22 @@ export const DEFAULT_CONFIG = Object.freeze({
   maximumTemporaryReclaimKiB: 768 * 1024,
   maximumTemporaryDirectories: 1000,
   maximumTemporaryEntriesPerDirectory: 100_000,
+  idleAgentSessionSeconds: 24 * 60 * 60,
+  maximumIdleAgentSessionsPerRun: 2,
 });
 
 const ESSENTIAL_PATTERN = /(?:^|\s|\/)(?:systemd|sshd|dockerd|containerd|tailscaled|node-red|homeassistant|mosquitto|zigbee2mqtt|matter-server)(?:\s|$)/i;
 const EXTENSION_HOST_PROCESS_PATTERN = /(?:^|\s)\S*bootstrap-fork(?:\s|$)/;
 const EXTENSION_HOST_TYPE_PATTERN = /(?:^|\s)--type=extensionHost(?:\s|$)/;
+// Agent CLI sessions: the Claude Code desktop/remote CLI (ccd-cli build) or a plain `claude`, and the Codex CLI.
+const CLAUDE_CLI_PATTERN = /^(?:\S*\/\.claude\/remote\/ccd-cli\/[^\s/]+|(?:(?:\S*\/)?node\s+)?(?:\S*\/)?claude)(?:\s|$)/;
+const CODEX_CLI_PATTERN = /^(?:(?:\S*\/)?node\s+)?(?:\S*\/)?codex(?:\s|$)/;
+// Daemons that serve Eva threads or other clients are never sessions: Codex app-server/mcp-server and task control.
+const AGENT_DAEMON_PATTERN = /(?:^|\s)(?:app-server|mcp-server)(?:\s|$)|task-control|raspberry/i;
+// Placement that is never ours to end: raspberry-* units (Eva task control), containers.
+const PROTECTED_CGROUP_PATTERN = /raspberry-|docker|containerd|libpod/;
+const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const IDLE_AGENT_SESSION_REASON = "idle_agent_session_24h";
 
 function readText(filePath) {
   try {
@@ -441,6 +452,8 @@ export function evaluateSnapshot(snapshot, previousState = {}, overrides = {}) {
     availablePercent: memory.availablePercent,
     observations: {},
     lastActionAt: Number(previousState.lastActionAt ?? 0),
+    // The idle-session cleanup keeps its own cooldown so it never delays an action under memory pressure.
+    lastIdleSessionActionAt: Number(previousState.lastIdleSessionActionAt ?? 0),
   };
   const hosts = snapshot.processes
     .filter((item) => item.uid === snapshot.selfUid && isVscodeExtensionHost(item))
@@ -502,6 +515,166 @@ export function evaluateSnapshot(snapshot, previousState = {}, overrides = {}) {
     return { state: base, decision: { status: "pressure_cooldown", action: "none", candidate } };
   }
   return { state: base, decision: { status: "terminate", action: "terminate", candidate } };
+}
+
+export function agentSessionKind(record) {
+  const cmdline = String(record?.cmdline ?? "");
+  if (AGENT_DAEMON_PATTERN.test(cmdline)) return null;
+  if (CLAUDE_CLI_PATTERN.test(cmdline)) return "claude";
+  if (CODEX_CLI_PATTERN.test(cmdline)) return "codex";
+  return null;
+}
+
+function newestMtime(files) {
+  let newest = null;
+  for (const file of files) {
+    try {
+      newest = Math.max(newest ?? 0, fs.statSync(file).mtimeMs);
+    } catch {
+      // Missing entries simply add no evidence.
+    }
+  }
+  return newest;
+}
+
+// Last activity of an agent session from metadata only: open descriptor targets, cgroup placement and mtimes.
+// No file content is read. Returns null (unknown, so the session is kept) when the session cannot be tied to its
+// transcript or rollout file, or when its placement is protected or unreadable.
+export function readAgentSessionActivity(record, tree, {
+  procRoot = "/proc",
+  claudeHome = path.join(os.homedir(), ".claude"),
+  claudeTempRoot = path.join("/tmp", `claude-${record.uid}`),
+  codexHome = path.join(os.homedir(), ".codex"),
+  maximumDescriptors = 4096,
+  maximumTaskEntries = 256,
+} = {}) {
+  const cgroup = readText(path.join(procRoot, String(record.pid), "cgroup"));
+  if (cgroup == null || PROTECTED_CGROUP_PATTERN.test(cgroup)) return null;
+  const codexSessions = path.join(codexHome, "sessions");
+  const evidence = [];
+  let transcriptFound = false;
+  for (const item of tree) {
+    const fdDir = path.join(procRoot, String(item.pid), "fd");
+    let descriptors;
+    try {
+      descriptors = fs.readdirSync(fdDir).slice(0, maximumDescriptors);
+    } catch {
+      continue;
+    }
+    for (const descriptor of descriptors) {
+      let target;
+      try {
+        target = fs.readlinkSync(path.join(fdDir, descriptor));
+      } catch {
+        continue;
+      }
+      if (pathWithin(claudeTempRoot, target)) {
+        const [project, session] = path.relative(claudeTempRoot, target).split(path.sep);
+        if (!project || !SESSION_ID_PATTERN.test(session ?? "")) continue;
+        const transcript = newestMtime([path.join(claudeHome, "projects", project, `${session}.jsonl`)]);
+        if (transcript == null) continue;
+        transcriptFound = true;
+        const tasks = path.join(claudeTempRoot, project, session, "tasks");
+        let entries = [];
+        try {
+          entries = fs.readdirSync(tasks).slice(0, maximumTaskEntries).map((name) => path.join(tasks, name));
+        } catch {
+          // A session without background tasks has no tasks directory.
+        }
+        evidence.push(transcript, newestMtime([tasks, ...entries]));
+      } else if (pathWithin(codexSessions, target) && /\/rollout-[^/]+\.jsonl$/.test(target)) {
+        const rollout = newestMtime([target]);
+        if (rollout != null) {
+          transcriptFound = true;
+          evidence.push(rollout);
+        }
+      }
+    }
+  }
+  const known = evidence.filter((value) => Number.isFinite(value));
+  return transcriptFound && known.length > 0 ? Math.max(...known) : null;
+}
+
+// Separate, explicit check that runs regardless of memory pressure: an agent CLI session whose last activity is
+// older than idleAgentSessionSeconds is ended. Unknown activity, foreign uid, essential or running descendants,
+// protected daemons and the caller's own process tree are kept.
+export function evaluateIdleAgentSessions(snapshot, overrides = {}, activity = () => null, protectedPids = [process.pid, process.ppid]) {
+  const config = { ...DEFAULT_CONFIG, ...overrides };
+  const byPid = new Map(snapshot.processes.map((item) => [item.pid, item]));
+  const guarded = new Set(protectedPids);
+  const candidates = [];
+  for (const record of snapshot.processes) {
+    const kind = agentSessionKind(record);
+    if (!kind) continue;
+    const parent = byPid.get(record.ppid);
+    if (parent && agentSessionKind(parent)) continue;
+    if (!(record.ageSeconds > config.idleAgentSessionSeconds)) continue;
+    const tree = processTree(record, snapshot.processes);
+    if (tree.some((item) => item.uid !== snapshot.selfUid)) continue;
+    if (tree.some((item) => ESSENTIAL_PATTERN.test(item.cmdline))) continue;
+    if (tree.some((item) => guarded.has(item.pid))) continue;
+    if (tree.some((item) => item.state === "R" || item.state === "D")) continue;
+    const lastActivityMs = activity(record, tree);
+    if (!Number.isFinite(lastActivityMs)) continue;
+    const idleSeconds = (snapshot.nowMs - lastActivityMs) / 1000;
+    if (!(idleSeconds > config.idleAgentSessionSeconds)) continue;
+    candidates.push({
+      pid: record.pid,
+      startTicks: record.startTicks,
+      kind,
+      idleSeconds: Math.floor(idleSeconds),
+      rssKiB: tree.reduce((sum, item) => sum + (item.rssKiB ?? 0), 0),
+      tree: tree.map((item) => ({
+        pid: item.pid,
+        startTicks: item.startTicks,
+        uid: item.uid,
+        depth: item.depth,
+        essential: false,
+      })),
+    });
+  }
+  candidates.sort((left, right) => right.idleSeconds - left.idleSeconds);
+  return candidates.slice(0, Math.max(0, config.maximumIdleAgentSessionsPerRun));
+}
+
+export function runIdleAgentSessions({
+  snapshot,
+  state = {},
+  dryRun = false,
+  config = {},
+  activity,
+  terminate = terminateCandidate,
+  protectedPids,
+}) {
+  const merged = { ...DEFAULT_CONFIG, ...config };
+  const none = { state, terminated: 0, sessions: [], decision: null };
+  const last = state.lastIdleSessionActionAt;
+  if (Number.isFinite(last) && snapshot.nowMs - last < merged.cooldownSeconds * 1000) return none;
+  const candidates = evaluateIdleAgentSessions(snapshot, merged, activity, protectedPids);
+  if (candidates.length === 0) return none;
+  const summary = (sessions, status) => ({
+    status,
+    action: "none",
+    reason: IDLE_AGENT_SESSION_REASON,
+    candidate: { pid: sessions[0].pid, rssKiB: sessions.reduce((sum, item) => sum + item.rssKiB, 0) },
+  });
+  if (dryRun) return { ...none, sessions: candidates, decision: summary(candidates, "would_terminate") };
+  let terminated = 0;
+  const sessions = [];
+  for (const candidate of candidates) {
+    const signaled = terminate(candidate);
+    if (signaled > 0) {
+      terminated += signaled;
+      sessions.push(candidate);
+    }
+  }
+  if (sessions.length === 0) return none;
+  return {
+    state: { ...state, lastIdleSessionActionAt: snapshot.nowMs },
+    terminated,
+    sessions,
+    decision: summary(sessions, "terminated"),
+  };
 }
 
 function loadState(stateFile) {
@@ -597,6 +770,7 @@ export function formatResult(decision, snapshot, terminated = 0, temporary = {},
   const fields = [
     "memory-guardian",
     `status=${decision.status}`,
+    ...(decision.reason ? [`reason=${decision.reason}`] : []),
     `available_mib=${Math.round(snapshot.availableKiB / 1024)}`,
     `available_percent=${((snapshot.availableKiB / snapshot.totalKiB) * 100).toFixed(1)}`,
     `candidate_pid=${decision.candidate?.pid ?? "none"}`,
@@ -696,6 +870,26 @@ async function main() {
       return terminateCandidate(revalidated.decision.candidate, { procRoot: options.procRoot });
     },
   });
+  if (!options.scenario && result.terminated === 0) {
+    const activity = (record, tree) => readAgentSessionActivity(record, tree, { procRoot: options.procRoot });
+    const idle = runIdleAgentSessions({
+      snapshot,
+      state: result.state,
+      dryRun: options.dryRun,
+      activity,
+      terminate: (candidate) => {
+        const fresh = collectSnapshot({ procRoot: options.procRoot, nowMs: Date.now() });
+        const again = evaluateIdleAgentSessions(fresh, { maximumIdleAgentSessionsPerRun: Infinity }, activity)
+          .find((item) => item.pid === candidate.pid && item.startTicks === candidate.startTicks);
+        return again ? terminateCandidate(again, { procRoot: options.procRoot }) : 0;
+      },
+    });
+    if (idle.decision) {
+      result.state = idle.state;
+      result.terminated = idle.terminated;
+      result.decision = idle.decision;
+    }
+  }
   if (temporary.errors > 0) {
     result.decision = { ...result.decision, status: "cleanup_partial" };
   } else if (temporary.removedCount > 0 && result.decision.status !== "terminated") {

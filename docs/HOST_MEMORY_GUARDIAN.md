@@ -81,6 +81,34 @@ reduz a limpeza diária do `systemd-tmpfiles-clean.timer` de 10 para 3 dias sem
 uso; `/var/tmp` mantém 30 dias. O guardião continua cuidando das pastas
 conhecidas em minutos; a retenção cobre o resto.
 
+## Sessões de agente ociosas há mais de 24 h
+
+Verificação separada e explícita, executada na mesma rodada independentemente
+da pressão de memória: sessões de CLI de agente (Claude Code `ccd-cli`/`claude`
+e Codex CLI `codex`) ociosas há **mais de 24 h** são encerradas para não ocupar
+RAM/swap; as ociosas há até 24 h permanecem.
+
+- A ociosidade vem só de metadados, nunca de conteúdo: os descritores abertos
+  ligam o processo à sessão (`/tmp/claude-<uid>/<projeto>/<sessão>/` → mtime de
+  `~/.claude/projects/<projeto>/<sessão>.jsonl` e das saídas em `tasks/`;
+  `~/.codex/sessions/**/rollout-*.jsonl` → mtime). Vale a atividade mais recente.
+- Atividade desconhecida (sem transcript, sem descritor de sessão, cgroup
+  ilegível) mantém a sessão.
+- Nunca entram: `codex app-server`/`mcp-server`, task-control e qualquer
+  processo em unidade `raspberry-*` ou contêiner (Eva), árvores com uid
+  diferente do guardião, com processo essencial ou em estado `R`/`D`, processos
+  com menos de 24 h e a árvore do próprio chamador.
+- Efeito: SIGTERM na árvore da CLI com a mesma espera e SIGKILL do caminho de
+  memória, após revalidar com um snapshot novo. Sessões e threads nunca são
+  arquivadas nem apagadas; a sessão pode ser retomada depois.
+- Limites: no máximo 2 sessões por rodada, com cooldown próprio de 15 min
+  (`lastIdleSessionActionAt`), que não atrasa uma ação sob pressão de memória, e não
+  age na rodada em que o caminho de memória já encerrou algo.
+- Resultado: `status=terminated reason=idle_agent_session_24h`, com
+  `candidate_pid` da sessão mais ociosa, `candidate_mib` somado e
+  `terminated` = processos sinalizados. Em `--dry-run` sai
+  `status=would_terminate` com a mesma razão.
+
 ## Fronteira Node-RED → host
 
 O container grava apenas um marcador coalescido em
