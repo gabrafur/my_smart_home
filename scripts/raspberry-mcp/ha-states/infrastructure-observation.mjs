@@ -7,7 +7,7 @@ const timePattern = new RegExp(timestamp.pattern);
 const digest = /^[a-f0-9]{64}$/;
 const receiptTool = 'events_delivery_receipt_read';
 const views = ['host', 'scheduled_jobs', 'nodered_comparison', 'recorder_cycle', 'nodered_simulation',
-  'backup_lineage', 'storage_trends', 'eap650'];
+  'backup_lineage', 'storage_trends', 'eap650', 'zigbee_network'];
 const annotations = {readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false};
 const tools = [
   {name: 'incident_timeline_read',
@@ -15,7 +15,7 @@ const tools = [
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'window_end', 'window_minutes'],
       properties: {host, window_end: timestamp, window_minutes: {type: 'integer', enum: [15, 60, 240]}}}, annotations},
   {name: 'infrastructure_read',
-    description: 'Read sanitized host evidence, scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends or EAP650 coverage. nodered_simulation requires a fixed synthetic Recorder scenario. No controls or network probes.',
+    description: 'Read sanitized host evidence, scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends, EAP650 coverage or zigbee_network (Node-RED Zigbee network phase, last hourly path scan, open route incidents, coordinator firmware, last coordinator backup, adapter errors and Zigbee2MQTT log counts of the last 24h). nodered_simulation requires a fixed synthetic Recorder scenario. No controls or network probes.',
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'view'],
       properties: {host, view: {type: 'string', enum: views}, scenario: {type: 'string', enum: recorderSimulationCases}}}, annotations},
   {name: receiptTool,
@@ -40,8 +40,14 @@ const HOST_METRICS = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage',
 const HOST_ENTITIES = [...HOST_METRICS.flatMap(m => [`binary_sensor.raspberry_pi_${m}_warning`,
   `binary_sensor.raspberry_pi_${m}_critical`]), 'sensor.raspberry_pi_throttled_hex'];
 const SERVICE_DEPENDENCIES = {homeassistant: ['host'], nodered: ['host', 'homeassistant', 'mosquitto'], mosquitto: ['host']};
+const BRIDGE = 'binary_sensor.zigbee2mqtt_bridge_connection_state';
+const BRIDGE_VERSION = 'sensor.zigbee2mqtt_bridge_version';
+const ROUTER = {internet: 'sensor.roteador_internet', wifi_24ghz_channel: 'sensor.roteador_wi_fi_24_ghz_canal',
+  wifi_5ghz_channel: 'sensor.roteador_wi_fi_5_ghz_canal', ports_with_link: 'sensor.roteador_portas_com_link',
+  connected_clients: 'sensor.roteador_clientes_conectados'};
+const STATUS_ENTITIES = [...HOST_ENTITIES, BRIDGE, BRIDGE_VERSION, ...Object.values(ROUTER)];
 const statusDescriptor = {name: statusTool,
-  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence, assistant event delivery and Zigbee availability. Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
+  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence, assistant event delivery, Zigbee2MQTT (bridge connection and Node-RED network phase), the Zigbee coordinator (hourly path scan, adapter errors, firmware), Zigbee device and Zigbee router availability, and the internet router (WAN link, Wi-Fi channels, ports). Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
   inputSchema: {type: 'object', additionalProperties: false, required: ['host'], properties: {host}}, annotations};
 tools.push(statusDescriptor);
 
@@ -149,19 +155,89 @@ function zigbeeComponent(zigbee, now) {
   }
   const count = value => items.filter(item => item?.availability === value).length;
   const offline = items.filter(item => item?.availability === 'offline').map(item => item.device).slice(0, 10);
+  const routers = items.filter(item => item?.type === 'Router');
+  const routerCount = value => routers.filter(item => item?.availability === value).length;
   const complete = !(zigbee.total > items.length);
   return component('zigbee', {state: offline.length ? 'attention' : complete && !count('unknown') ? 'ok' : 'unknown',
     certainty: complete ? 'high' : 'medium', reasons: offline.length ? ['devices_offline'] : complete ? ['no_device_offline'] : ['first_page_only'],
     source: 'zigbee_devices_read', observed_at: zigbee.window_end ?? null, age_seconds: age(zigbee.window_end, now),
     dependencies: ['host', 'mosquitto'], devices: {total: zigbee.total ?? items.length, read: items.length,
-      online: count('online'), offline: count('offline'), unknown: count('unknown')}, offline_devices: offline});
+      online: count('online'), offline: count('offline'), unknown: count('unknown')}, offline_devices: offline,
+    routers: {total: routers.length, online: routerCount('online'), offline: routerCount('offline'), unknown: routerCount('unknown'),
+      offline_devices: routers.filter(item => item?.availability === 'offline').map(item => item.device).slice(0, 10)}});
+}
+
+// Zigbee2MQTT, coordinator and internet router (03/12/2026). The rules stay with their producers: the bridge
+// connection is Zigbee2MQTT's own MQTT state in Home Assistant, the network phase and the path scan cadence are the
+// Node-RED Zigbee monitor's, and router freshness is decided by router_status.py (a stale file reads unavailable).
+const entityMap = states => Object.fromEntries(rows(states?.entities).map(row => [row?.entity_id, row]));
+const rowTime = (row, states) => row?.measured_at ?? states?.observed_at;
+
+function zigbee2mqttComponent(states, network, now) {
+  const byId = entityMap(states);
+  const bridge = byId[BRIDGE];
+  const monitor = network?.network_monitor;
+  const facts = {version: byId[BRIDGE_VERSION]?.available ? byId[BRIDGE_VERSION].state : null,
+    last_start_at: network?.zigbee2mqtt?.last_start_at ?? null, log_24h: network?.zigbee2mqtt?.log_24h ?? null,
+    network_phase: monitor?.phase ?? null, last_outage_at: monitor?.last_outage_at ?? null,
+    last_recovery_at: monitor?.last_recovery_at ?? null, open_route_incidents: network?.open_route_incidents ?? null};
+  const base = {source: 'home_assistant_zigbee2mqtt_bridge+nodered_zigbee_monitor', dependencies: ['host', 'mosquitto'],
+    observed_at: stampOf(rowTime(bridge, states)), age_seconds: age(rowTime(bridge, states), now), facts,
+    rule_owner: 'zigbee2mqtt_bridge_state+nodered_monitoramento_zigbee'};
+  if (!bridge?.available) return component('zigbee2mqtt', {...base, reasons: [bridge ? 'bridge_state_unavailable' : 'bridge_state_unread']});
+  if (bridge.state !== 'on') return component('zigbee2mqtt', {...base, state: 'critical', certainty: 'high', reasons: ['bridge_disconnected_from_mqtt']});
+  if (!monitor) return component('zigbee2mqtt', {...base, state: 'ok', certainty: 'medium',
+    reasons: ['bridge_connected_to_mqtt', `nodered_network_monitor_${network?.collection_error ?? 'unavailable'}`]});
+  if (monitor.phase !== 'online') return component('zigbee2mqtt', {...base, state: monitor.phase === 'offline' ? 'critical' : 'attention',
+    certainty: 'high', reasons: ['bridge_connected_to_mqtt', `nodered_network_${monitor.phase}`]});
+  return component('zigbee2mqtt', {...base, state: monitor.incident_open ? 'attention' : 'ok', certainty: 'high',
+    reasons: ['bridge_connected_to_mqtt', 'nodered_network_online', ...(monitor.incident_open ? ['network_incident_open'] : [])]});
+}
+
+function coordinatorComponent(network, now) {
+  const scan = network?.path_scan;
+  const coordinator = network?.coordinator;
+  const log = network?.zigbee2mqtt?.log_24h;
+  const base = {source: 'nodered_zigbee_path_scan+zigbee2mqtt_log', dependencies: ['host', 'zigbee2mqtt'],
+    observed_at: scan?.at ?? null, age_seconds: scan?.at ? age(scan.at, now) : null,
+    facts: {firmware: coordinator?.firmware ?? null, last_backup_at: coordinator?.last_backup_at ?? null,
+      last_backup_age_seconds: coordinator?.last_backup_age_seconds ?? null, adapter_errors_24h: coordinator?.adapter_errors_24h ?? null,
+      path_scan_status: scan?.status ?? null, path_scan_interval_seconds: scan?.producer_interval_seconds ?? null},
+    rule_owner: 'nodered_monitoramento_zigbee_path_policy'};
+  if (!scan) return component('zigbee_coordinator', {...base, reasons: [`path_scan_${network?.collection_error ?? 'unavailable'}`]});
+  const reasons = [];
+  const interval = scan.producer_interval_seconds;
+  const scanAge = age(scan.at, now);
+  if (scan.status !== 'ok') reasons.push(`path_scan_${scan.status}`);
+  if (!interval || scanAge === null) reasons.push('path_scan_cadence_unknown');
+  else if (scanAge > 2 * interval) reasons.push('path_scan_older_than_producer_cadence');
+  if (coordinator?.adapter_errors_24h > 0) reasons.push('adapter_errors_24h');
+  const counted = Number.isSafeInteger(coordinator?.adapter_errors_24h);
+  if (reasons.length) return component('zigbee_coordinator', {...base, state: 'attention', certainty: 'high', reasons});
+  return component('zigbee_coordinator', {...base, state: 'ok', certainty: counted && log?.complete ? 'high' : 'medium',
+    reasons: ['path_scan_ok_within_producer_cadence', counted ? 'no_adapter_error_24h' : 'adapter_errors_not_counted',
+      ...(counted && !log?.complete ? ['log_window_partial'] : [])]});
+}
+
+function routerComponent(states, now) {
+  const byId = entityMap(states);
+  const internet = byId[ROUTER.internet];
+  const facts = Object.fromEntries(Object.entries(ROUTER).filter(([key]) => key !== 'internet')
+    .map(([key, entity]) => [key, byId[entity]?.available ? byId[entity].state : null]));
+  const base = {source: 'home_assistant_router_sensors', dependencies: ['host'], facts,
+    observed_at: stampOf(rowTime(internet, states)), age_seconds: age(rowTime(internet, states), now),
+    rule_owner: 'router_status_freshness'};
+  if (!internet?.available) return component('router', {...base, reasons: [internet ? 'router_status_stale_or_unavailable' : 'router_state_unread']});
+  if (internet.state === 'conectada') return component('router', {...base, state: 'ok', certainty: 'high', reasons: ['wan_connected']});
+  if (internet.state === 'desconectada') return component('router', {...base, state: 'critical', certainty: 'high', reasons: ['wan_disconnected']});
+  return component('router', {...base, reasons: ['wan_state_unrecognized']});
 }
 
 // The operations broker takes its lock without waiting, so a source read while the client runs another brokered
 // call in parallel fails with operation_unavailable (Eva test EVA-MCP-20261203-B lost host_diagnostics this way).
 // That source is read once more after a short pause; a source still unreadable is named in sources_unavailable.
 const BUSY_RETRY_MS = 1500;
-async function householdStatus(read, now, pause) {
+async function householdStatus(read, local, now, pause) {
   const failed = {};
   const retried = [];
   async function source(tool, arguments_) {
@@ -174,13 +250,15 @@ async function householdStatus(read, now, pause) {
   }
   const health = await source('service_health');
   const diagnostics = await source('host_diagnostics');
-  const states = await source('ha_states_read', {entity_ids: HOST_ENTITIES});
+  const states = await source('ha_states_read', {entity_ids: STATUS_ENTITIES});
   const backups = await source('backup_results');
   const events = await source('events_status');
   const zigbee = await source('zigbee_devices_read', {view: 'devices', page_size: 50});
+  const network = await local('zigbee_network');
   const components = [hostComponent(states, diagnostics, now, failed.host_diagnostics), ...serviceComponents(health, now),
     backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now),
-    eventsComponent(events, now), zigbeeComponent(zigbee, now)];
+    eventsComponent(events, now), zigbee2mqttComponent(states, network, now), coordinatorComponent(network, now),
+    zigbeeComponent(zigbee, now), routerComponent(states, now)];
   const ranks = {critical: 3, attention: 2, unknown: 1, ok: 0};
   const worst = components.reduce((a, c) => ranks[c.state] > ranks[a] ? c.state : a, 'ok');
   return {state: 'observed', overall: worst, components, sources_unavailable: failed, sources_retried_once: retried,
@@ -377,7 +455,7 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
     }
     let value;
     if (incident) value = await timeline(window, args.window_minutes, read, local);
-    else if (status) value = await householdStatus(read, now, pause);
+    else if (status) value = await householdStatus(read, local, now, pause);
     else if (receipt) {
       try {
         value = await eventReceipt(args.batch_id);

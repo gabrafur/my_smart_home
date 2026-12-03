@@ -115,7 +115,7 @@ function statusFixture(overrides = {}, pauses = []) {
       client_execution_policy: {standing_grant: {active: true}}},
     zigbee_devices_read: {state: 'observed', total: 2, window_end: at, items: [{device: 'sala', availability: 'online'},
       {device: 'quarto', availability: 'online'}]},
-    ...overrides,
+    ...Object.fromEntries(Object.entries(overrides).filter(([key]) => key !== 'diagnose')),
   };
   const prior = async q => {
     const {name, arguments: args} = q.params;
@@ -124,7 +124,8 @@ function statusFixture(overrides = {}, pauses = []) {
     if (typeof value === 'string') return {result: {isError: true, content: [{type: 'text', text: value}]}};
     return value ? {result: {structuredContent: value}} : {result: {isError: true, structuredContent: {state: 'unknown'}}};
   };
-  const route = makeInfrastructureRoute(prior, () => {}, {diagnose: async () => ({}), eventReceipt: async () => ({}), clock: () => now,
+  const diagnose = async view => overrides.diagnose?.(view) ?? {};
+  const route = makeInfrastructureRoute(prior, () => {}, {diagnose, eventReceipt: async () => ({}), clock: () => now,
     pause: async ms => { pauses.push(ms); }});
   return {route, calls};
 }
@@ -136,7 +137,7 @@ test('household status composes existing tools per component without local host 
   const by = Object.fromEntries(status.components.map(c => [c.component, c]));
   assert.deepEqual(calls.map(([name]) => name),
     ['service_health', 'host_diagnostics', 'ha_states_read', 'backup_results', 'events_status', 'zigbee_devices_read']);
-  assert.equal(calls[2][1].entity_ids.length, 15);
+  assert.equal(calls[2][1].entity_ids.length, 22);
   assert.equal(by.host.state, 'attention');
   assert.deepEqual(by.host.reasons, ['swap_warning']);
   assert.equal(by.host.facts.throttling_source, 'home_assistant_raspberry_pi_metrics');
@@ -215,4 +216,55 @@ test('household status keeps unreadable sources unknown and refuses extra argume
   const down = (await critical.route(request('household_status_read', {}))).result.structuredContent;
   assert.equal(down.overall, 'critical');
   assert.deepEqual(down.components.find(c => c.component === 'nodered').reasons, ['container_exited']);
+});
+
+test('household status reports Zigbee2MQTT, the coordinator, Zigbee routers and the internet router from their producers', async () => {
+  const at = new Date(now - 20000).toISOString();
+  const scanAt = new Date(now - 1200000).toISOString();
+  const network = {state: 'observed', network_monitor: {phase: 'online', incident_open: false, last_outage_at: '2025-12-28T06:01:21Z'},
+    path_scan: {status: 'ok', at: scanAt, producer_interval_seconds: 3600}, open_route_incidents: 2,
+    coordinator: {firmware: {type: 'ZStack3x0', revision: 20261129}, last_backup_at: at, last_backup_age_seconds: 20, adapter_errors_24h: 0},
+    zigbee2mqtt: {last_start_at: at, log_24h: {errors: 3, warnings: 1, adapter_errors: 0, complete: true}}};
+  const entities = [{entity_id: 'binary_sensor.zigbee2mqtt_bridge_connection_state', state: 'on', available: true, measured_at: at},
+    {entity_id: 'sensor.zigbee2mqtt_bridge_version', state: '2.14.4', available: true},
+    {entity_id: 'sensor.roteador_internet', state: 'conectada', available: true, measured_at: at},
+    {entity_id: 'sensor.roteador_wi_fi_24_ghz_canal', state: '6', available: true},
+    {entity_id: 'sensor.roteador_portas_com_link', state: 'unavailable', available: false}];
+  const zigbee = {state: 'observed', total: 3, window_end: at, items: [{device: 'a', type: 'Router', availability: 'online'},
+    {device: 'b', type: 'Router', availability: 'offline'}, {device: 'c', type: 'EndDevice', availability: 'online'}]};
+  const read = async (overrides) => {
+    const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: at, entities}, zigbee_devices_read: zigbee, ...overrides});
+    const status = (await route(request('household_status_read', {}))).result.structuredContent;
+    return Object.fromEntries(status.components.map(c => [c.component, c]));
+  };
+  const by = await read({diagnose: view => view === 'zigbee_network' ? network : {}});
+  assert.deepEqual([by.zigbee2mqtt.state, by.zigbee2mqtt.certainty], ['ok', 'high']);
+  assert.deepEqual(by.zigbee2mqtt.reasons, ['bridge_connected_to_mqtt', 'nodered_network_online']);
+  assert.equal(by.zigbee2mqtt.facts.version, '2.14.4');
+  assert.equal(by.zigbee2mqtt.age_seconds, 20);
+  assert.deepEqual([by.zigbee_coordinator.state, by.zigbee_coordinator.certainty], ['ok', 'high']);
+  assert.deepEqual(by.zigbee_coordinator.reasons, ['path_scan_ok_within_producer_cadence', 'no_adapter_error_24h']);
+  assert.equal(by.zigbee_coordinator.facts.firmware.revision, 20261129);
+  assert.deepEqual(by.zigbee.routers, {total: 2, online: 1, offline: 1, unknown: 0, offline_devices: ['b']});
+  assert.deepEqual([by.router.state, by.router.reasons], ['ok', ['wan_connected']]);
+  assert.deepEqual(by.router.facts, {wifi_24ghz_channel: '6', wifi_5ghz_channel: null, ports_with_link: null, connected_clients: null});
+  // A disconnected bridge is critical; an offline Node-RED phase is critical even with the bridge connected.
+  const off = await read({ha_states_read: {state: 'observed', observed_at: at, entities: entities.map(e => e.entity_id.endsWith('connection_state') ? {...e, state: 'off'} : e)},
+    diagnose: () => network});
+  assert.deepEqual([off.zigbee2mqtt.state, off.zigbee2mqtt.reasons], ['critical', ['bridge_disconnected_from_mqtt']]);
+  const down = await read({diagnose: () => ({...network, network_monitor: {...network.network_monitor, phase: 'offline'}})});
+  assert.deepEqual([down.zigbee2mqtt.state, down.zigbee2mqtt.reasons[1]], ['critical', 'nodered_network_offline']);
+  // A scan older than twice the producer cadence or a failed scan needs attention; adapter errors too.
+  const stale = await read({diagnose: () => ({...network, path_scan: {...network.path_scan, at: new Date(now - 7300000).toISOString()},
+    coordinator: {...network.coordinator, adapter_errors_24h: 2}})});
+  assert.deepEqual(stale.zigbee_coordinator.reasons, ['path_scan_older_than_producer_cadence', 'adapter_errors_24h']);
+  // Without the diagnostics view or router evidence the components stay unknown, never ok.
+  const missing = await read({diagnose: () => { throw Error('down'); },
+    ha_states_read: {state: 'observed', observed_at: at, entities: entities.filter(e => !e.entity_id.startsWith('sensor.roteador_internet'))}});
+  assert.deepEqual([missing.zigbee_coordinator.state, missing.zigbee_coordinator.reasons], ['unknown', ['path_scan_diagnostics_broker_unavailable']]);
+  assert.deepEqual([missing.zigbee2mqtt.state, missing.zigbee2mqtt.certainty], ['ok', 'medium']);
+  assert.deepEqual([missing.router.state, missing.router.reasons], ['unknown', ['router_state_unread']]);
+  const wan = await read({ha_states_read: {state: 'observed', observed_at: at, entities: entities.map(e => e.entity_id === 'sensor.roteador_internet' ? {...e, state: 'desconectada'} : e)},
+    diagnose: () => network});
+  assert.deepEqual([wan.router.state, wan.router.reasons], ['critical', ['wan_disconnected']]);
 });

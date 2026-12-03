@@ -407,10 +407,136 @@ def host_event(row, observed):
             'action': row['action'], 'clock_ordered': row.get('source_clock_ordered') is True and occurred <= collected}
 
 
+# Zigbee network view (03/12/2026): the bridge, coordinator and network as Eva sees Home Assistant and Node-RED.
+# Every fact comes from a producer that already exists: the Node-RED Zigbee monitor (network phase, hourly path
+# scan and its policy), the Zigbee2MQTT log (start, coordinator firmware, adapter errors) and the coordinator
+# backup that zigbee-herdsman writes after reading the adapter. The backup file holds the network key, so only its
+# modification time is read. No command is sent to Zigbee2MQTT and no device address leaves the broker.
+COORDINATOR_FIRMWARE = re.compile(r"Coordinator firmware version: '(\{.{0,300}\})'")
+ADAPTER_ERROR = re.compile(r'\] error:\s+(?:zh:(?:adapter|zstack|ember|deconz|zigate|zboss)\S*:|z2m: (?:Adapter disconnected'
+                           r'|Failed to start zigbee|Error while starting))', re.I)
+SCAN_FAILURE = re.compile(r'\] error:\s+z2m: Failed to execute (?:routing table|LQI) for ')
+PHASES = ('online', 'offline', 'degraded', 'recovering', 'starting', 'maintenance')
+
+
+def local_seconds(match, zone):
+    try:
+        return dt.datetime.fromisoformat(match[1] + 'T' + match[2]).replace(tzinfo=zone).timestamp()
+    except ValueError:
+        return None
+
+
+def head_read(path, limit):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('fixed_source_not_regular')
+        return os.pread(fd, limit, 0).decode('utf8', 'replace')
+    finally:
+        os.close(fd)
+
+
+def zigbee_log_facts(root, end, zone):
+    folders = sorted((path for path in (root / 'zigbee2mqtt/log').iterdir()
+                      if re.fullmatch(r'\d{4}-\d\d-\d\d\.\d\d-\d\d-\d\d', path.name) and not path.is_symlink()),
+                     reverse=True)[:3]
+    if not folders:
+        raise ValueError('zigbee_logs_missing')
+    head = head_read(folders[0] / 'log.log', 16384)
+    start_line = next((LOG_START.match(line) for line in head.splitlines() if 'zigbee-herdsman started' in line), None)
+    started = local_seconds(start_line, zone) if start_line else None
+    firmware = None
+    found = COORDINATOR_FIRMWARE.search(head)
+    if found:
+        try:
+            meta = json.loads(found[1])
+            firmware = {'type': meta.get('type') if isinstance(meta.get('type'), str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,32}', meta['type']) else None,
+                        'revision': meta.get('meta', {}).get('revision') if type(meta.get('meta', {}).get('revision')) is int else None}
+        except (ValueError, AttributeError):
+            firmware = None
+    counts = {'errors': 0, 'warnings': 0, 'adapter_errors': 0, 'network_map_device_failures': 0}
+    oldest, clipped_any = None, False
+    for folder in folders:
+        try:
+            raw, clipped = fixed_read(folder / 'log.log', 2097152, tail=True)
+        except (OSError, ValueError):
+            clipped_any = True
+            continue
+        clipped_any |= clipped
+        for line in raw.splitlines():
+            match = LOG_START.match(line)
+            at = local_seconds(match, zone) if match else None
+            if at is None or not end - 86400 <= at <= end:
+                continue
+            oldest = at if oldest is None else min(oldest, at)
+            level = line[line.index(']') + 2:].split(':', 1)[0].lower() if ']' in line else ''
+            counts['errors'] += level == 'error'
+            counts['warnings'] += level in ('warning', 'warn')
+            counts['adapter_errors'] += bool(ADAPTER_ERROR.search(line))
+            counts['network_map_device_failures'] += bool(SCAN_FAILURE.search(line))
+    complete = not clipped_any or (oldest is not None and oldest <= end - 86000)
+    return {'last_start_at': utc(started) if started and started <= end else None,
+            'coordinator_firmware': firmware, 'log_24h': {**counts, 'complete': complete,
+            'window_start': utc(end - 86400) if complete else utc(oldest) if oldest else None}}
+
+
+def zigbee_network(root, end):
+    context = safe_source(root, ZIGBEE_CONTEXT, 1048576)
+    monitor = (context or {}).get('zigbee_network_monitor_state_v1')
+    scan = (context or {}).get('zigbee_path_scan')
+    policy = (context or {}).get('zigbee_path_policy_v1')
+    routes = (context or {}).get('zigbee_route_incidents_v1')
+    network = None
+    if type(monitor) is dict:
+        checked = stamp(monitor.get('last_checked_at'))
+        network = {'phase': monitor.get('phase') if monitor.get('phase') in PHASES else 'unknown',
+                   'raw_state': monitor.get('raw_state') if monitor.get('raw_state') in PHASES else 'unknown',
+                   'incident_open': monitor.get('incident_open') if type(monitor.get('incident_open')) is bool else None,
+                   'last_checked_at': utc(checked) if checked and checked <= end else None,
+                   'last_outage_at': utc(stamp(monitor.get('last_outage_at'))) if stamp(monitor.get('last_outage_at')) else None,
+                   'last_recovery_at': utc(stamp(monitor.get('last_recovery_at'))) if stamp(monitor.get('last_recovery_at')) else None,
+                   'last_outage_duration_s': monitor.get('last_outage_duration_s')
+                   if type(monitor.get('last_outage_duration_s')) in (int, float) else None,
+                   'rule_owner': 'nodered_monitoramento_zigbee'}
+    path_scan = None
+    if type(scan) is dict:
+        at = epoch_ms(scan.get('at'), end)
+        interval = policy.get('scan_interval_min') if type(policy) is dict and type(policy.get('scan_interval_min')) is int else None
+        path_scan = {'status': scan.get('status') if scan.get('status') in ('ok', 'error', 'timeout', 'failed') else 'unknown',
+                     'pending': scan.get('pending') if type(scan.get('pending')) is bool else None,
+                     'at': utc(at) if at else None, 'age_seconds': round(end - at) if at else None,
+                     'producer_interval_seconds': interval * 60 if interval and 0 < interval <= 1440 else None}
+    open_routes = sum(1 for entry in routes.values() if type(entry) is dict and entry.get('incident_open') is True) \
+        if type(routes) is dict and len(routes) <= 256 else None
+    try:
+        backup = os.stat(root / 'zigbee2mqtt/coordinator_backup.json', follow_symlinks=False)
+        backup_at = backup.st_mtime if stat.S_ISREG(backup.st_mode) and backup.st_mtime <= end + 2 else None
+    except OSError:
+        backup_at = None
+    try:
+        logs = zigbee_log_facts(root, end, ZoneInfo(os.environ.get('ZIGBEE_LOG_TZ', 'UTC')))
+        log_error = None
+    except (OSError, ValueError, ZoneInfoNotFoundError, UnicodeError):
+        logs, log_error = {'last_start_at': None, 'coordinator_firmware': None, 'log_24h': None}, 'zigbee_logs_unavailable'
+    missing = [name for name, value in (('nodered_network_monitor', network), ('nodered_path_scan', path_scan),
+                                         ('coordinator_backup', backup_at), ('zigbee2mqtt_log', logs['log_24h'])) if value is None]
+    return {'state': 'partial' if missing else 'observed', 'collection_error': log_error, 'sources_missing': missing,
+            'network_monitor': network, 'path_scan': path_scan, 'open_route_incidents': open_routes,
+            'coordinator': {'firmware': logs['coordinator_firmware'],
+                            'last_backup_at': utc(backup_at) if backup_at else None,
+                            'last_backup_age_seconds': round(end - backup_at) if backup_at else None,
+                            'adapter_errors_24h': (logs['log_24h'] or {}).get('adapter_errors')},
+            'zigbee2mqtt': {'last_start_at': logs['last_start_at'], 'log_24h': logs['log_24h']},
+            'coverage': ['nodered_monitor_and_path_scan_retained', 'zigbee2mqtt_log_last_24h_counts_only',
+                         'coordinator_backup_mtime_only', 'no_device_addresses', 'no_new_scan']}
+
+
 def infrastructure(root, args, end):
     view = args['view']
     if view == 'host':
         return host_report(root, end)
+    if view == 'zigbee_network':
+        return zigbee_network(root, end)
     if view == 'expected_flows':
         flows = safe_source(root, TABS, 8 * 1024 * 1024, list)
         if not flows or any(type(node) is not dict for node in flows):
@@ -469,7 +595,7 @@ def handle(request, root=ROOT, now=None):
                      and now - 86400 <= end <= now + 2 and 0 < end - start <= 14400)
         else:
             end = now
-            valid = view in ('expected_flows', 'recorder_cycle', 'host') and set(args) == {'host', 'view'}
+            valid = view in ('expected_flows', 'recorder_cycle', 'host', 'zigbee_network') and set(args) == {'host', 'view'}
         if not valid:
             return {'state': 'refused', 'reason': 'invalid_parameters'}
         try:

@@ -74,7 +74,7 @@ volta quando um pacote cliente novo trouxer o método (ver `task-control.md`).
 `household_status_read` (02/12/2026) compõe, numa só leitura, as ferramentas
 somente leitura já existentes: `service_health`, `host_diagnostics`,
 `ha_states_read`, `backup_results`, `events_status` e `zigbee_devices_read`.
-Cada componente (`host`, `homeassistant`, `nodered`, `mosquitto`,
+Cada componente (`host`, `homeassistant`, `nodered`, `mosquitto`, `zigbee2mqtt`, `zigbee_coordinator`, `router`,
 `git_backup`, `offsite_backup`, `assistant_events`, `zigbee`) traz `state`
 (`ok`, `attention`, `critical` ou `unknown`), `reasons`, `certainty`,
 `source`, `observed_at`/`age_seconds` e `dependencies`; `overall` é o pior
@@ -98,6 +98,36 @@ espera 1,5 s e lê essa fonte mais uma vez, só leitura (`sources_retried_once`)
 Fonte que continua ilegível aparece em `sources_unavailable` com um código
 estático. Sem `host_diagnostics`, o host traz a razão
 `host_diagnostics_<código>`, fatos vazios e certeza no máximo média (03/12/2026).
+
+### Zigbee2MQTT, coordenador e roteador (03/12/2026)
+
+Três componentes novos seguem a mesma regra: cada decisão fica com o seu
+produtor.
+
+- `zigbee2mqtt`: o estado de conexão MQTT da ponte
+  (`binary_sensor.zigbee2mqtt_bridge_connection_state`) e a fase da rede do
+  monitor Zigbee do Node-RED. Ponte desconectada ou fase `offline` é `critical`;
+  incidente de rede aberto é `attention`. Sem o monitor, a ponte conectada
+  fica `ok` com certeza média. Os fatos trazem versão, último início, fase,
+  última queda/recuperação, incidentes de rota abertos e contagens do log das
+  últimas 24 h.
+- `zigbee_coordinator`: o scan de caminhos que o Node-RED faz a cada hora
+  responde se o coordenador está atendendo. O scan precisa estar `ok` e com
+  idade até duas vezes o intervalo da política do produtor
+  (`zigbee_path_policy_v1.scan_interval_min`). Erros do adaptador no log das
+  últimas 24 h dão `attention`. Os fatos trazem o firmware lido no último
+  início e o horário do último backup do coordenador. Do backup só se lê o
+  mtime, porque o arquivo guarda a chave da rede.
+- `router`: `sensor.roteador_internet` (`conectada` → `ok`, `desconectada` →
+  `critical`). A frescura é decidida por `router_status.py`: arquivo velho
+  vira `unavailable`, que aqui é `unknown`. Canais Wi-Fi, portas com link e
+  clientes entram como fatos.
+
+O componente `zigbee` também separa os roteadores Zigbee (`routers`: total,
+online, offline, unknown). Os detalhes vêm de
+`infrastructure_read view=zigbee_network`, a visão interna `zigbee_network` do
+broker de diagnóstico. Ela não envia comando ao Zigbee2MQTT e não expõe
+endereço de dispositivo.
 
 ## Implantação e verificação
 
