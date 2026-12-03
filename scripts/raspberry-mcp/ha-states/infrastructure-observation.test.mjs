@@ -93,7 +93,7 @@ test('receipt distinguishes webhook acceptance from assistant processing and res
   assert.equal(reply.result.structuredContent.assistant_final_result, 'unknown');
 });
 
-function statusFixture(overrides = {}) {
+function statusFixture(overrides = {}, pauses = []) {
   const calls = [];
   const at = '2026-01-01T08:29:50.000Z';
   const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(m => ['warning', 'critical']
@@ -120,10 +120,12 @@ function statusFixture(overrides = {}) {
   const prior = async q => {
     const {name, arguments: args} = q.params;
     calls.push([name, args]);
-    const value = replies[name];
+    const value = typeof replies[name] === 'function' ? replies[name]() : replies[name];
+    if (typeof value === 'string') return {result: {isError: true, content: [{type: 'text', text: value}]}};
     return value ? {result: {structuredContent: value}} : {result: {isError: true, structuredContent: {state: 'unknown'}}};
   };
-  const route = makeInfrastructureRoute(prior, () => {}, {diagnose: async () => ({}), eventReceipt: async () => ({}), clock: () => now});
+  const route = makeInfrastructureRoute(prior, () => {}, {diagnose: async () => ({}), eventReceipt: async () => ({}), clock: () => now,
+    pause: async ms => { pauses.push(ms); }});
   return {route, calls};
 }
 
@@ -166,6 +168,36 @@ test('household status says throttling is not observable when Home Assistant has
   assert.equal(host.facts.throttling_source, 'unavailable');
   assert.equal(host.age_seconds, 30);
   assert.equal(host.observed_at, new Date(observed * 1000).toISOString());
+});
+
+test('household status reads a busy source once more and names a source that stays unreadable', async () => {
+  // Eva test EVA-MCP-20261203-B: a parallel operation_status held the broker and host_diagnostics was lost silently.
+  const base = statusFixture().route;
+  const diagnostics = (await base(request('household_status_read', {}))).result.structuredContent;
+  assert.deepEqual([diagnostics.sources_unavailable, diagnostics.sources_retried_once], [{}, []]);
+  let attempts = 0;
+  const pauses = [];
+  const healthy = {evidence: {temperature: {data: {celsius: 61}}, memory: {data: {MemAvailable: 2}}, throttling: {data: null}}};
+  const busyOnce = statusFixture({host_diagnostics: () => (attempts++ === 0 ? 'operation_unavailable' : healthy)}, pauses);
+  const recovered = (await busyOnce.route(request('household_status_read', {}))).result.structuredContent;
+  assert.deepEqual(pauses, [1500]);
+  assert.deepEqual(recovered.sources_retried_once, ['host_diagnostics']);
+  assert.deepEqual(recovered.sources_unavailable, {});
+  assert.equal(recovered.components[0].facts.temperature_celsius, 61);
+  assert.equal(busyOnce.calls.filter(([name]) => name === 'host_diagnostics').length, 2);
+  const stillBusy = statusFixture({host_diagnostics: 'operation_unavailable'});
+  const lost = (await stillBusy.route(request('household_status_read', {}))).result.structuredContent;
+  assert.deepEqual(lost.sources_unavailable, {host_diagnostics: 'operation_unavailable'});
+  assert.equal(stillBusy.calls.filter(([name]) => name === 'host_diagnostics').length, 2);
+  const host = lost.components[0];
+  assert.deepEqual([host.state, host.certainty], ['attention', 'medium']);
+  assert.deepEqual(host.reasons, ['swap_warning', 'host_diagnostics_operation_unavailable']);
+  assert.equal(host.facts.temperature_celsius, null);
+  // Other refusals are not retried, and free text never becomes a reason.
+  const refused = statusFixture({host_diagnostics: 'Broker said: no'});
+  const named = (await refused.route(request('household_status_read', {}))).result.structuredContent;
+  assert.deepEqual(named.sources_unavailable, {host_diagnostics: 'tool_error'});
+  assert.equal(refused.calls.filter(([name]) => name === 'host_diagnostics').length, 1);
 });
 
 test('household status keeps unreadable sources unknown and refuses extra arguments', async () => {

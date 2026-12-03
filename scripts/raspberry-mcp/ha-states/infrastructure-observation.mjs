@@ -29,6 +29,7 @@ const knownCount = value => Number.isSafeInteger(value) && value >= 0 ? value : 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const rows = value => Array.isArray(value) ? value : [];
 const unavailable = reason => ({state: 'unknown', collection_error: reason});
+const code = /^[a-z][a-z0-9_]{1,63}$/;
 
 // household_status_read (B5, 02/12/2026): one read that composes the existing read-only tools into a per-component
 // view. It decides nothing new: host warnings are Home Assistant's own Raspberry Pi warning/critical sensors,
@@ -65,7 +66,7 @@ function serviceComponents(health, now) {
   });
 }
 
-function hostComponent(states, diagnostics, now) {
+function hostComponent(states, diagnostics, now, diagnosticsFailure) {
   const byId = Object.fromEntries(rows(states?.entities).map(row => [row?.entity_id, row]));
   const reasons = [];
   let unknown = 0;
@@ -99,9 +100,12 @@ function hostComponent(states, diagnostics, now) {
   if (!read) reasons.push(`home_assistant_host_sensors_${states?.reason ?? states?.collection_error ?? 'unavailable'}`);
   else if (unknown) reasons.push(`host_sensors_unknown_${unknown}`);
   if (read && !throttlingObservable) reasons.push('throttling_not_observable');
+  // Without host_diagnostics the facts are empty and only Home Assistant's sensors decide: say so.
+  if (!diagnostics) reasons.push(`host_diagnostics_${diagnosticsFailure ?? 'unavailable'}`);
   const state = !read ? 'unknown' : level === 2 ? 'critical' : level === 1 ? 'attention' : unknown ? 'unknown' : 'ok';
   if (state === 'ok') reasons.unshift('no_home_assistant_host_warning');
-  return component('host', {state, reasons, certainty: !read ? 'low' : unknown || !throttlingObservable ? 'medium' : 'high',
+  return component('host', {state, reasons,
+    certainty: !read ? 'low' : unknown || !throttlingObservable || !diagnostics ? 'medium' : 'high',
     source: 'home_assistant_raspberry_pi_warning_sensors+host_diagnostics', observed_at: stampOf(states?.observed_at),
     age_seconds: age(states?.observed_at, now), dependencies: [], facts,
     rule_owner: 'home_assistant_raspberry_pi_system_health_package'});
@@ -153,19 +157,33 @@ function zigbeeComponent(zigbee, now) {
       online: count('online'), offline: count('offline'), unknown: count('unknown')}, offline_devices: offline});
 }
 
-async function householdStatus(read, now) {
-  const health = await read('service_health');
-  const diagnostics = await read('host_diagnostics');
-  const states = await read('ha_states_read', {entity_ids: HOST_ENTITIES});
-  const backups = await read('backup_results');
-  const events = await read('events_status');
-  const zigbee = await read('zigbee_devices_read', {view: 'devices', page_size: 50});
-  const components = [hostComponent(states, diagnostics, now), ...serviceComponents(health, now),
+// The operations broker takes its lock without waiting, so a source read while the client runs another brokered
+// call in parallel fails with operation_unavailable (Eva test EVA-MCP-20261203-B lost host_diagnostics this way).
+// That source is read once more after a short pause; a source still unreadable is named in sources_unavailable.
+const BUSY_RETRY_MS = 1500;
+async function householdStatus(read, now, pause) {
+  const failed = {};
+  const retried = [];
+  async function source(tool, arguments_) {
+    const first = await read(tool, arguments_, failed);
+    if (first || failed[tool] !== 'operation_unavailable') return first;
+    delete failed[tool];
+    retried.push(tool);
+    await pause(BUSY_RETRY_MS);
+    return read(tool, arguments_, failed);
+  }
+  const health = await source('service_health');
+  const diagnostics = await source('host_diagnostics');
+  const states = await source('ha_states_read', {entity_ids: HOST_ENTITIES});
+  const backups = await source('backup_results');
+  const events = await source('events_status');
+  const zigbee = await source('zigbee_devices_read', {view: 'devices', page_size: 50});
+  const components = [hostComponent(states, diagnostics, now, failed.host_diagnostics), ...serviceComponents(health, now),
     backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now),
     eventsComponent(events, now), zigbeeComponent(zigbee, now)];
   const ranks = {critical: 3, attention: 2, unknown: 1, ok: 0};
   const worst = components.reduce((a, c) => ranks[c.state] > ranks[a] ? c.state : a, 'ok');
-  return {state: 'observed', overall: worst, components,
+  return {state: 'observed', overall: worst, components, sources_unavailable: failed, sources_retried_once: retried,
     summary: Object.fromEntries(Object.keys(ranks).map(key => [key, components.filter(c => c.state === key).map(c => c.component)])),
     cause_inferred: false,
     coverage: ['composed_from_existing_read_only_tools', 'host_rules_owned_by_home_assistant',
@@ -268,7 +286,8 @@ async function compareNodeRed(read, local) {
     runtime_source: 'nodered_admin_runtime', functional_execution_proven: false};
 }
 
-export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, clock = Date.now}) {
+export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, clock = Date.now,
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
   async function local(view, arguments_) {
     try {
       const value = await diagnose(view, arguments_);
@@ -341,18 +360,24 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
           : Object.keys(args).length !== 2))) {
       return {jsonrpc: '2.0', id: id ?? null, error: {code: -32602, message: 'observation_parameters_refused'}};
     }
-    async function read(tool, arguments_ = {}) {
+    // failures (optional) receives a static code per source that could not be read.
+    async function read(tool, arguments_ = {}, failures = null) {
       try {
         const {result} = await prior({jsonrpc: '2.0', id, method: 'tools/call',
           params: {name: tool, arguments: {host: 'raspberry', ...arguments_}}}, ...rest);
-        return !result?.isError && object(result?.structuredContent) ? result.structuredContent : null;
+        if (!result?.isError && object(result?.structuredContent)) return result.structuredContent;
+        const text = result?.content?.[0]?.text;
+        if (failures) failures[tool] = result?.isError ? (typeof text === 'string' && code.test(text) ? text : 'tool_error')
+          : 'no_structured_content';
+        return null;
       } catch {
+        if (failures) failures[tool] = 'call_failed';
         return null;
       }
     }
     let value;
     if (incident) value = await timeline(window, args.window_minutes, read, local);
-    else if (status) value = await householdStatus(read, now);
+    else if (status) value = await householdStatus(read, now, pause);
     else if (receipt) {
       try {
         value = await eventReceipt(args.batch_id);

@@ -92,6 +92,13 @@ frescura por cadência do produtor de `backup_results`. Fonte ilegível fica
 `unknown`, nunca `ok`. Um serviço `running` sem healthcheck é `ok` com
 certeza média.
 
+O broker de operações trava sem esperar. Se o cliente faz outra chamada em
+paralelo (a Eva faz isso), uma fonte volta `operation_unavailable`; a rota
+espera 1,5 s e lê essa fonte mais uma vez, só leitura (`sources_retried_once`).
+Fonte que continua ilegível aparece em `sources_unavailable` com um código
+estático. Sem `host_diagnostics`, o host traz a razão
+`host_diagnostics_<código>`, fatos vazios e certeza no máximo média (03/12/2026).
+
 ## Implantação e verificação
 
 O observador existente faz a consulta indexada do Recorder com conexão somente
