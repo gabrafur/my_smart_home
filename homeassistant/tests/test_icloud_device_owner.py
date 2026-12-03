@@ -1,6 +1,9 @@
 import asyncio,importlib.util,pathlib,sys,types,unittest
 from unittest.mock import patch
 import icloud_native_fixture as native
+# Import before any test patches socket.socket: in the Home Assistant image this
+# loads the real package, whose network stack reads socket.socket at import time.
+from test_icloud_manual_auth import loaded_adapter
 spec=importlib.util.spec_from_file_location('device_owner_under_test',pathlib.Path(__file__).resolve().parents[1]/'custom_components/icloud/device_owner.py')
 adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
 ROOT=pathlib.Path(__file__).parent
@@ -69,7 +72,6 @@ class AdapterTests(unittest.TestCase):
   cls=adapter.prepare_device_class(self.core,'2026.10.1');self.core.IcloudDevice=cls
   self.assertIs(adapter.prepare_device_class(self.core,'2026.10.1'),cls)
  def test_wrapper_wires_adapter_and_preserves_manual_auth(self):
-  from test_icloud_manual_auth import loaded_adapter
   with loaded_adapter() as env:
    self.assertTrue(issubclass(env.account.IcloudDevice,native.IcloudDevice))
    self.assertIs(env.account.PyiCloudService,env.sut.GuardedService)
