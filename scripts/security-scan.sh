@@ -208,6 +208,13 @@ while IFS=$'\t' read -r rule regex; do
         continue
       fi
     fi
+    # Faixas que o broker do cofre nega (IPAddressDeny): sao redes bloqueadas,
+    # nao enderecos da instalacao. Excecao restrita a regra, arquivo e diretiva.
+    if [[ "$rule" == "ipv4-privado" \
+      && "$file" == "scripts/raspberry-vault/systemd/raspberry-vault-broker.service" \
+      && "$text" == IPAddressDeny=* ]]; then
+      continue
+    fi
     # Constante de protocolo da biblioteca vendorizada LocalTuya; nao e um
     # endereco da instalacao. Mantenha a excecao restrita a regra e arquivo.
     if [[ "$rule" == "ipv4-privado" \

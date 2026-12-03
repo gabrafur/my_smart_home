@@ -1,0 +1,20 @@
+# /etc/raspberry-vault-tunnel/config.yaml (root:raspberry-vault-tunnel 0640)
+# Replace TUNNEL_ID with the id of the tunnel created for the vault plugin.
+# The runtime key file is /etc/raspberry-vault-tunnel/runtime-key (root 0600).
+config_version: 1
+control_plane:
+  base_url: "https://api.openai.com"
+  tunnel_id: "TUNNEL_ID"
+  api_key: "file:/run/credentials/raspberry-vault-tunnel.service/runtime-key"
+health:
+  listen_addr: "127.0.0.1:0"
+  url_file: "/run/raspberry-vault-tunnel/health-url"
+admin_ui:
+  open_browser: false
+log:
+  level: info
+  format: json
+mcp:
+  commands:
+    - channel: main
+      command: "/usr/bin/env -i /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/mcp_stdio.py"

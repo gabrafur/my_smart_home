@@ -1,0 +1,44 @@
+[Unit]
+Description=Raspberry vault broker (Bitwarden session in memory, credential operations without returning secrets)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+User=raspberry-vault
+Group=raspberry-vault
+SupplementaryGroups=raspberry-vault-client
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/vault_broker.py /etc/raspberry-vault/broker.json
+RuntimeDirectory=raspberry-vault
+RuntimeDirectoryMode=0755
+StateDirectory=raspberry-vault
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# The browser and the CLI reach only public addresses: no LAN, loopback, tailnet or link-local.
+IPAddressDeny=127.0.0.0/8 ::1/128 169.254.0.0/16 fe80::/10 224.0.0.0/4 ff00::/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+MemoryHigh=900M
+MemoryMax=1200M
+TasksMax=512
+Nice=10
+CPUWeight=50
+IOWeight=50
+Restart=on-failure
+RestartSec=15
+SyslogIdentifier=raspberry-vault-broker
+
+[Install]
+WantedBy=multi-user.target

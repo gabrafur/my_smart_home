@@ -164,6 +164,10 @@ export function scanEntries(entries, { denylist = [], retiredIdentifiers = retir
         if (rule === "mac-address" && match[0].toUpperCase() === "AA:AA:AA:AA:AA:AA") continue;
         if (rule === "private-email" && match[0].toLowerCase() === "github-actions@github.com") continue;
         if (rule === "private-ipv4" && /(?:example|synthetic|sint[eé]tic)/i.test(text.slice(Math.max(0, match.index - 80), match.index))) continue;
+        // The vault broker unit lists the networks it denies; they are blocked
+        // ranges, not addresses of this installation. Only that directive line.
+        if (rule === "private-ipv4" && file === "scripts/raspberry-vault/systemd/raspberry-vault-broker.service" &&
+            text.slice(text.lastIndexOf("\n", match.index) + 1).startsWith("IPAddressDeny=")) continue;
         if (rule === "private-hostname" && /(?:example|synthetic|sint[eé]tic)/i.test(text.slice(Math.max(0, match.index - 80), match.index))) continue;
         if (["private-name-field", "private-account-id"].includes(rule) &&
             /(?:\b(?:example|synthetic)|\b(?:resident_(?:primary|secondary)|mobile_(?:primary|secondary)|vehicle_primary|garage_gate|exterior_light|security_panel)\b)/i.test(text.slice(Math.max(0, (match.index ?? 0) - 32), (match.index ?? 0) + 160))) continue;

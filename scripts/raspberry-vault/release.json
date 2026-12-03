@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "bitwarden_cli": "2026.11.1",
+  "node": "v22.23.5-linux-arm64",
+  "node_tarball_sha256": "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09",
+  "files": {
+    "vault_broker.py": "8fb1edc55a0b8370511d61f1d046593c66bd5697b8fba5820bb5361471d86dee",
+    "bw_cli.py": "5e8b9620e52b8808b43f22f72fa24fc37719c0dcec6a58a2f961f278254a0800",
+    "cdp_browser.py": "5464ba178d55c69d723bc4a0ec8a0967207037fffa0a125a89e0d95f5fccaa55",
+    "mcp_stdio.py": "1b822e0d04ce023d92038071299802780ab52d61f543bd6cff63eebf5f3db5e1",
+    "vault_admin.py": "b5e55ac173566771cfe4e129ef941fab7c23cad650bb301205659ff983e0a7f4",
+    "install.py": "767740250ad471b458e97dc24e4cfe139ac13fefe7163df6efedf28a450627eb",
+    "systemd/raspberry-vault-broker.service": "8d01af91462f30bc45003fc13bf274f54fddf3bc5c475ef08f199253a151a5f3",
+    "systemd/raspberry-vault-tunnel.service": "fe22d4fffb1815aafca50c79e2ed6eb185e5814c670ec4e04bb77228bd3b7c1c"
+  }
+}

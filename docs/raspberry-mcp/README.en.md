@@ -18,6 +18,13 @@ versioned source export includes synthetic lifecycle and transport tests;
 private policies and deployment identities remain local. The reference lists
 the installation dependencies and remaining reproduction limits explicitly.
 
+The [Raspberry vault](vault.md) is a separate broker, tunnel and ChatGPT plugin for the
+owner's existing Bitwarden vault. It runs the official `bw` CLI with an in-memory session,
+fills credentials from the vault straight into a headless Chromium on the Raspberry that
+cannot reach the LAN, and never returns passwords, TOTP, private keys or cookies. Rotation
+saves the new password as pending before changing the service, so a failed vault write
+stays recoverable. It has no access to household tools.
+
 [Administration and portability](README.md) is the
 current operational guide. Administrative objectives use the existing task
 tools and an explicitly authorized profile, with the original expiry and

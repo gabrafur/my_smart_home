@@ -1,0 +1,938 @@
+"""Raspberry vault broker: keeps the Bitwarden session in memory and performs
+narrow, audited credential operations. No operation returns a secret.
+
+Two Unix sockets, both checked with SO_PEERCRED:
+  client socket: operations requested through the MCP frontend (tunnel user);
+  admin socket:  unlock/lock/status for the owner terminal.
+"""
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import socket
+import socketserver
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bw_cli import Bw, BwError  # noqa: E402
+import cdp_browser  # noqa: E402
+
+ITEM_TYPES = {1: 'login', 2: 'secure_note', 3: 'card', 4: 'identity', 5: 'ssh_key'}
+ALLOWED_HOSTS_FIELD = 'vault_broker_allowed_hosts'
+PENDING_FIELD = 'rotation_pending'
+PENDING_ID_FIELD = 'rotation_pending_id'
+SPECIAL_DEFAULT = '!@#$%^&*-_=+?'
+MAX_SEARCH = 25
+MAX_MOVES = 200
+PLAN_TTL = 900
+
+
+class OpError(Exception):
+    def __init__(self, code, **details):
+        super().__init__(code)
+        self.code = code
+        self.details = details
+
+
+def now():
+    return time.time()
+
+
+def iso(ts):
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(ts)) if ts else None
+
+
+def need_str(value, name, limit=200, empty=False):
+    if not isinstance(value, str) or len(value) > limit or (not empty and not value.strip()) \
+            or any(ord(c) < 32 for c in value):
+        raise OpError('invalid_argument', field=name)
+    return value
+
+
+def norm_host(host):
+    host = (host or '').lower().rstrip('.')
+    return host[4:] if host.startswith('www.') else host
+
+
+def uri_host(uri):
+    if not isinstance(uri, str) or not uri:
+        return ''
+    if '://' not in uri:
+        uri = 'https://' + uri
+    try:
+        return norm_host(urlsplit(uri).hostname)
+    except ValueError:
+        return ''
+
+
+def host_matches(host, allowed):
+    host = norm_host(host)
+    return any(host == a or host.endswith('.' + a) for a in allowed if a)
+
+
+def generate_password(policy):
+    policy = policy or {}
+    length = policy.get('length', 24)
+    if not isinstance(length, int) or not 8 <= length <= 128:
+        raise OpError('invalid_argument', field='policy.length')
+    special = policy.get('special_chars', SPECIAL_DEFAULT)
+    need_str(special, 'policy.special_chars', 64, empty=True)
+    exclude = set(policy.get('exclude_chars', '') or '')
+    classes = []
+    for key, chars in (('lowercase', 'abcdefghijkmnopqrstuvwxyz'), ('uppercase', 'ABCDEFGHJKLMNPQRSTUVWXYZ'),
+                       ('digits', '23456789'), ('special', special)):
+        if policy.get(key, True):
+            chars = ''.join(c for c in chars if c not in exclude)
+            if chars:
+                classes.append(chars)
+    if not classes or len(classes) > length:
+        raise OpError('invalid_argument', field='policy')
+    rng = secrets.SystemRandom()
+    chars = [rng.choice(c) for c in classes]
+    alphabet = ''.join(classes)
+    chars += [rng.choice(alphabet) for _ in range(length - len(chars))]
+    rng.shuffle(chars)
+    return ''.join(chars)
+
+
+def field_value(item, name):
+    for f in item.get('fields') or []:
+        if f.get('name') == name:
+            return f.get('value')
+    return None
+
+
+def without_fields(item, names):
+    item['fields'] = [f for f in (item.get('fields') or []) if f.get('name') not in names]
+    return item
+
+
+def allowed_hosts(item):
+    hosts = [uri_host(u.get('uri')) for u in (item.get('login') or {}).get('uris') or []]
+    extra = field_value(item, ALLOWED_HOSTS_FIELD) or ''
+    hosts += [norm_host(h.strip()) for h in extra.split(',')]
+    return sorted({h for h in hosts if h})
+
+
+class Ledger:
+    """Idempotency and rotation records. Never stores secrets."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        try:
+            self.data = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            self.data = {'requests': {}, 'rotations': {}}
+
+    def save(self):
+        tmp = self.path.with_suffix('.tmp')
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'w') as out:
+            json.dump(self.data, out, sort_keys=True)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, self.path)
+
+    def request(self, key):
+        return self.data['requests'].get(key)
+
+    def record(self, key, value):
+        with self.lock:
+            self.data['requests'][key] = dict(value, at=iso(now()))
+            self.save()
+
+    def rotation(self, rid):
+        return self.data['rotations'].get(rid)
+
+    def set_rotation(self, rid, **changes):
+        with self.lock:
+            rec = self.data['rotations'].setdefault(rid, {})
+            rec.update(changes, updated_at=iso(now()))
+            self.save()
+            return dict(rec)
+
+
+class Session:
+    def __init__(self, idle, absolute):
+        self.idle, self.absolute = idle, absolute
+        self.key = None
+        self.unlocked_at = self.last_used = 0
+        self.expired_reason = None
+        self.lock = threading.Lock()
+
+    def set(self, key):
+        with self.lock:
+            self.key, self.unlocked_at, self.last_used, self.expired_reason = key, now(), now(), None
+
+    def clear(self, reason=None):
+        with self.lock:
+            self.key = None
+            self.expired_reason = reason
+
+    def expired(self):
+        t = now()
+        if self.key and t - self.last_used > self.idle:
+            return 'idle_timeout'
+        if self.key and t - self.unlocked_at > self.absolute:
+            return 'max_age'
+        return None
+
+    def use(self):
+        reason = self.expired()
+        if reason:
+            self.clear(reason)
+        if not self.key:
+            raise OpError('session_expired' if self.expired_reason else 'vault_locked',
+                          reason=self.expired_reason)
+        self.last_used = now()
+        return self.key
+
+    def describe(self):
+        if not self.key:
+            return {'unlocked': False, 'expired_reason': self.expired_reason}
+        return {'unlocked': True, 'unlocked_at': iso(self.unlocked_at),
+                'idle_lock_at': iso(self.last_used + self.idle),
+                'max_age_lock_at': iso(self.unlocked_at + self.absolute)}
+
+
+class Vault:
+    def __init__(self, bw, ledger, session):
+        self.bw, self.ledger, self.session = bw, ledger, session
+        self.plans = {}
+        self.op_lock = threading.RLock()
+
+    # --- helpers -------------------------------------------------------------
+    def _call(self, fn, *args):
+        key = self.session.use()
+        try:
+            return fn(key, *args)
+        except BwError as exc:
+            if exc.code in ('vault_locked', 'session_expired', 'vault_unauthenticated'):
+                self.session.clear(exc.code)
+            raise OpError(exc.code) from None
+
+    def folders(self):
+        return {f['id']: f['name'] for f in self._call(self.bw.list_folders) if f.get('id')}
+
+    def folder_id(self, name, create=False):
+        need_str(name, 'folder', 120)
+        for fid, fname in self.folders().items():
+            if fname == name:
+                return fid, False
+        if not create:
+            raise OpError('folder_not_found', folder=name)
+        created = self._call(self.bw.create, 'folder', {'name': name})
+        return created['id'], True
+
+    def item(self, item_id):
+        need_str(item_id, 'item_id', 64)
+        return self._call(self.bw.get_item, item_id)
+
+    def edit_item(self, item):
+        self._call(self.bw.edit, 'item', item['id'], item)
+        return self.item(item['id'])
+
+    def meta(self, item, folders):
+        login = item.get('login') or {}
+        out = {'id': item.get('id'), 'name': item.get('name'), 'type': ITEM_TYPES.get(item.get('type'), 'other'),
+               'folder': folders.get(item.get('folderId')), 'revision': item.get('revisionDate')}
+        if item.get('type') == 1:
+            out.update(username=login.get('username'), hosts=allowed_hosts(item),
+                       has_password=bool(login.get('password')), has_totp=bool(login.get('totp')),
+                       rotation_pending=field_value(item, PENDING_ID_FIELD) is not None)
+        if item.get('type') == 5:
+            out['fingerprint'] = (item.get('sshKey') or {}).get('keyFingerprint')
+        out['field_names'] = sorted({f.get('name') for f in item.get('fields') or [] if f.get('name')}
+                                    - {PENDING_FIELD, PENDING_ID_FIELD})
+        out['attachments'] = len(item.get('attachments') or [])
+        return out
+
+    def _idempotent(self, request_id, op):
+        if request_id is None:
+            return None
+        need_str(request_id, 'request_id', 80)
+        rec = self.ledger.request(request_id)
+        if rec and rec.get('op') != op:
+            raise OpError('request_id_reused')
+        return rec
+
+    # --- status / search -----------------------------------------------------
+    def status(self):
+        out = self.session.describe()
+        if self.session.key and not self.session.expired():
+            try:
+                out['bw'] = self.bw.status(self.session.key)['status']
+            except BwError as exc:
+                out['bw'] = exc.code
+        else:
+            try:
+                out['bw'] = self.bw.status()['status']
+            except BwError as exc:
+                out['bw'] = exc.code
+        return out
+
+    def search(self, query=None, folder=None, host=None, item_type=None):
+        q = need_str(query, 'query', 120).lower() if query else None
+        folders = self.folders()
+        out = []
+        for item in self._call(self.bw.list_items, None):
+            m = self.meta(item, folders)
+            if folder is not None and m['folder'] != folder:
+                continue
+            if item_type and m['type'] != item_type:
+                continue
+            if host and not host_matches(host, m.get('hosts') or []):
+                continue
+            hay = ' '.join(str(v) for v in (m['name'], m.get('username'), m['folder'], *(m.get('hosts') or [])))
+            if q and q not in hay.lower():
+                continue
+            out.append(m)
+        out.sort(key=lambda m: (m['name'] or '').lower())
+        return {'count': len(out), 'items': out[:MAX_SEARCH], 'truncated': len(out) > MAX_SEARCH}
+
+    def resolve_login(self, item_id, expected_username=None, expected_host=None):
+        item = self.item(item_id)
+        if item.get('type') != 1:
+            raise OpError('not_a_login')
+        login = item.get('login') or {}
+        if expected_username is not None and (login.get('username') or '') != expected_username:
+            raise OpError('account_mismatch')
+        if expected_host is not None and not host_matches(expected_host, allowed_hosts(item)):
+            raise OpError('destination_mismatch')
+        return item
+
+    # --- folders ---------------------------------------------------------------
+    def folder_list(self):
+        return {'folders': sorted(self.folders().values())}
+
+    def folder_ensure(self, name):
+        with self.op_lock:
+            fid, created = self.folder_id(name, create=True)
+            return {'folder': name, 'created': created}
+
+    def folder_rename(self, current, new):
+        with self.op_lock:
+            need_str(new, 'new_name', 120)
+            names = self.folders()
+            if new in names.values():
+                if current not in names.values():
+                    return {'renamed': False, 'reason': 'already_renamed', 'folder': new}
+                raise OpError('folder_exists', folder=new)
+            fid, _ = self.folder_id(current)
+            self._call(self.bw.edit, 'folder', fid, {'name': new})
+            if self.folders().get(fid) != new:
+                raise OpError('verification_failed')
+            return {'renamed': True, 'folder': new}
+
+    def organize_preview(self, moves):
+        if not isinstance(moves, list) or not 0 < len(moves) <= MAX_MOVES:
+            raise OpError('invalid_argument', field='moves')
+        folders = self.folders()
+        by_id = {i['id']: i for i in self._call(self.bw.list_items, None)}
+        plan, missing, new_folders = [], [], set()
+        for move in moves:
+            item_id = need_str(move.get('item_id') if isinstance(move, dict) else None, 'item_id', 64)
+            target = need_str(move.get('folder'), 'folder', 120)
+            item = by_id.get(item_id)
+            if not item:
+                missing.append(item_id)
+                continue
+            if target not in folders.values():
+                new_folders.add(target)
+            plan.append({'item_id': item_id, 'name': item.get('name'), 'from': folders.get(item.get('folderId')),
+                         'to': target, 'revision': item.get('revisionDate'),
+                         'unchanged': folders.get(item.get('folderId')) == target})
+        if missing:
+            raise OpError('items_not_found', item_ids=missing)
+        digest = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()[:24]
+        self.plans = {k: v for k, v in self.plans.items() if now() - v['at'] < PLAN_TTL}
+        self.plans[digest] = {'at': now(), 'moves': plan}
+        return {'plan_id': digest, 'expires_in_seconds': PLAN_TTL, 'folders_to_create': sorted(new_folders),
+                'moves': plan, 'deletes': 0}
+
+    def organize_apply(self, plan_id):
+        with self.op_lock:
+            plan = self.plans.get(need_str(plan_id, 'plan_id', 64))
+            if not plan or now() - plan['at'] > PLAN_TTL:
+                raise OpError('plan_not_found_or_expired')
+            results = []
+            for move in plan['moves']:
+                fid, _ = self.folder_id(move['to'], create=True)
+                item = self.item(move['item_id'])
+                if item.get('folderId') == fid:
+                    results.append({'item_id': move['item_id'], 'result': 'unchanged'})
+                    continue
+                if item.get('revisionDate') != move['revision']:
+                    results.append({'item_id': move['item_id'], 'result': 'changed_since_preview'})
+                    continue
+                item['folderId'] = fid
+                after = self.edit_item(item)
+                results.append({'item_id': move['item_id'],
+                                'result': 'moved' if after.get('folderId') == fid else 'verification_failed'})
+            del self.plans[plan_id]
+            counts = {}
+            for r in results:
+                counts[r['result']] = counts.get(r['result'], 0) + 1
+            return {'results': results, 'counts': counts}
+
+    # --- items -------------------------------------------------------------------
+    def login_create(self, name, username, uris, folder=None, notes=None, policy=None, request_id=None):
+        with self.op_lock:
+            rec = self._idempotent(request_id, 'login_create')
+            if rec:
+                return {'created': False, 'reason': 'request_already_applied',
+                        'item': self.meta(self.item(rec['item_id']), self.folders())}
+            need_str(name, 'name', 200)
+            need_str(username, 'username', 200, empty=True)
+            if not isinstance(uris, list) or not uris or len(uris) > 10:
+                raise OpError('invalid_argument', field='uris')
+            hosts = [uri_host(need_str(u, 'uris', 500)) for u in uris]
+            if not all(hosts):
+                raise OpError('invalid_argument', field='uris')
+            folders = self.folders()
+            for item in self._call(self.bw.list_items, None):
+                login = item.get('login') or {}
+                if item.get('type') == 1 and item.get('name') == name and (login.get('username') or '') == username \
+                        and set(hosts) & set(allowed_hosts(item)):
+                    return {'created': False, 'reason': 'already_exists', 'item': self.meta(item, folders)}
+            fid = self.folder_id(folder, create=True)[0] if folder else None
+            new = {'type': 1, 'name': name, 'folderId': fid, 'notes': notes, 'favorite': False, 'fields': [],
+                   'reprompt': 0, 'organizationId': None, 'collectionIds': None,
+                   'login': {'username': username, 'password': generate_password(policy), 'totp': None,
+                             'uris': [{'match': None, 'uri': u} for u in uris]}}
+            created = self._call(self.bw.create, 'item', new)
+            item = self.item(created['id'])
+            if (item.get('login') or {}).get('password') != new['login']['password']:
+                raise OpError('verification_failed', item_id=created['id'])
+            if request_id:
+                self.ledger.record(request_id, {'op': 'login_create', 'item_id': created['id']})
+            return {'created': True, 'item': self.meta(item, self.folders())}
+
+    def item_update(self, item_id, changes, request_id=None):
+        with self.op_lock:
+            rec = self._idempotent(request_id, 'item_update')
+            if rec:
+                return {'updated': False, 'reason': 'request_already_applied',
+                        'item': self.meta(self.item(rec['item_id']), self.folders())}
+            if not isinstance(changes, dict) or not changes or set(changes) - {
+                    'name', 'username', 'uris_add', 'notes_append', 'folder', 'generate_password'}:
+                raise OpError('invalid_argument', field='changes')
+            item = self.item(item_id)
+            login = item.get('login')
+            if 'name' in changes:
+                item['name'] = need_str(changes['name'], 'name')
+            if 'folder' in changes:
+                item['folderId'] = self.folder_id(changes['folder'], create=True)[0]
+            if 'notes_append' in changes:
+                extra = need_str(changes['notes_append'], 'notes_append', 2000)
+                item['notes'] = ((item.get('notes') or '') + '\n' + extra).strip()
+            if {'username', 'uris_add', 'generate_password'} & set(changes):
+                if item.get('type') != 1 or login is None:
+                    raise OpError('not_a_login')
+                if 'username' in changes:
+                    login['username'] = need_str(changes['username'], 'username', empty=True)
+                if 'uris_add' in changes:
+                    current = {u.get('uri') for u in login.get('uris') or []}
+                    for u in changes['uris_add'] or []:
+                        if not uri_host(need_str(u, 'uris_add', 500)):
+                            raise OpError('invalid_argument', field='uris_add')
+                        if u not in current:
+                            login.setdefault('uris', []).append({'match': None, 'uri': u})
+                if 'generate_password' in changes:
+                    if field_value(item, PENDING_ID_FIELD) is not None:
+                        raise OpError('rotation_in_progress')
+                    login['password'] = generate_password(changes['generate_password'])
+            expected = json.loads(json.dumps(item))
+            after = self.edit_item(item)
+            for key in ('name', 'folderId', 'notes', 'fields'):
+                if after.get(key) != expected.get(key):
+                    raise OpError('verification_failed', item_id=item_id)
+            if login is not None and after.get('login', {}).get('password') != login.get('password'):
+                raise OpError('verification_failed', item_id=item_id)
+            if request_id:
+                self.ledger.record(request_id, {'op': 'item_update', 'item_id': item_id})
+            return {'updated': True, 'item': self.meta(after, self.folders())}
+
+    def ssh_key_create(self, name, folder=None, comment=None, request_id=None, runtime_dir=None):
+        with self.op_lock:
+            rec = self._idempotent(request_id, 'ssh_key_create')
+            if rec:
+                item = self.item(rec['item_id'])
+                return {'created': False, 'reason': 'request_already_applied', 'item': self.meta(item, self.folders()),
+                        'public_key': (item.get('sshKey') or {}).get('publicKey')}
+            need_str(name, 'name')
+            comment = need_str(comment, 'comment', 120) if comment else name
+            folders = self.folders()
+            fid_existing = next((k for k, v in folders.items() if v == folder), None) if folder else None
+            for item in self._call(self.bw.list_items, None):
+                if item.get('type') == 5 and item.get('name') == name and item.get('folderId') == fid_existing:
+                    return {'created': False, 'reason': 'already_exists', 'item': self.meta(item, folders),
+                            'public_key': (item.get('sshKey') or {}).get('publicKey')}
+            work = tempfile.mkdtemp(prefix='sshgen-', dir=runtime_dir)
+            try:
+                path = os.path.join(work, 'key')
+                subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', comment, '-f', path],
+                               check=True, capture_output=True, timeout=30)
+                private = Path(path).read_text()
+                public = Path(path + '.pub').read_text().strip()
+                fingerprint = subprocess.run(['ssh-keygen', '-l', '-E', 'sha256', '-f', path + '.pub'], check=True,
+                                             capture_output=True, text=True, timeout=30).stdout.split()[1]
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            fid = self.folder_id(folder, create=True)[0] if folder else None
+            new = {'type': 5, 'name': name, 'folderId': fid, 'notes': None, 'favorite': False, 'fields': [],
+                   'reprompt': 0, 'organizationId': None, 'collectionIds': None,
+                   'sshKey': {'privateKey': private, 'publicKey': public, 'keyFingerprint': fingerprint}}
+            created = self._call(self.bw.create, 'item', new)
+            stored = self.item(created['id'])
+            if derive_public(stored.get('sshKey', {}).get('privateKey'), runtime_dir) != public.split()[1]:
+                raise OpError('verification_failed', item_id=created['id'])
+            if request_id:
+                self.ledger.record(request_id, {'op': 'ssh_key_create', 'item_id': created['id']})
+            return {'created': True, 'item': self.meta(stored, self.folders()), 'public_key': public,
+                    'fingerprint': fingerprint, 'verified': 'private_key_derives_public_key'}
+
+    # --- rotation ----------------------------------------------------------------
+    def rotation_start(self, item_id, request_id, policy=None, expected_username=None):
+        with self.op_lock:
+            need_str(request_id, 'request_id', 80)
+            rid = 'rot_' + hashlib.sha256(('%s|%s' % (item_id, request_id)).encode()).hexdigest()[:16]
+            rec = self.ledger.rotation(rid)
+            if rec:
+                return self.rotation_status(rid)
+            item = self.resolve_login(item_id, expected_username)
+            other = field_value(item, PENDING_ID_FIELD)
+            if other:
+                raise OpError('rotation_in_progress', rotation_id=other)
+            self.ledger.set_rotation(rid, item_id=item_id, state='starting')
+            item = without_fields(item, {PENDING_FIELD, PENDING_ID_FIELD})
+            item['fields'] += [{'name': PENDING_FIELD, 'value': generate_password(policy), 'type': 1, 'linkedId': None},
+                               {'name': PENDING_ID_FIELD, 'value': rid, 'type': 0, 'linkedId': None}]
+            failure = 'verification_failed'
+            try:
+                after = self.edit_item(item)
+            except OpError as exc:
+                after = None
+                failure = exc.code
+            if after is None or field_value(after, PENDING_ID_FIELD) != rid:
+                # Re-read: a timed out edit may still have been applied.
+                try:
+                    after = self.item(item_id)
+                except OpError:
+                    after = None
+                if after is None or field_value(after, PENDING_ID_FIELD) != rid:
+                    self.ledger.set_rotation(rid, state='aborted_vault_write_failed')
+                    return dict(self.rotation_status(rid), error=failure)
+            self.ledger.set_rotation(rid, state='pending_saved')
+            return self.rotation_status(rid)
+
+    def rotation_status(self, rid):
+        need_str(rid, 'rotation_id', 40)
+        rec = self.ledger.rotation(rid)
+        if not rec:
+            raise OpError('rotation_not_found')
+        out = {'rotation_id': rid, 'item_id': rec['item_id'], 'state': rec['state'], 'updated_at': rec.get('updated_at')}
+        try:
+            item = self.item(rec['item_id'])
+            out['vault_has_pending'] = field_value(item, PENDING_ID_FIELD) == rid
+        except OpError as exc:
+            out['vault_check'] = exc.code
+        out['next'] = {
+            'pending_saved': 'fill current and new password in the service, then call vault_rotation_mark_changed',
+            'service_changed_unverified': 'verify a fresh login with credential=pending, then vault_rotation_commit',
+            'commit_failed_pending_preserved': 'new password is safe in the pending field; retry vault_rotation_commit',
+            'committed': 'done', 'aborted': 'done', 'aborted_vault_write_failed': 'service untouched; may start again',
+        }.get(rec['state'], 'check')
+        return out
+
+    def rotation_mark_changed(self, rid):
+        with self.op_lock:
+            rec = self.ledger.rotation(need_str(rid, 'rotation_id', 40))
+            if not rec:
+                raise OpError('rotation_not_found')
+            if rec['state'] == 'pending_saved':
+                self.ledger.set_rotation(rid, state='service_changed_unverified')
+            return self.rotation_status(rid)
+
+    def rotation_commit(self, rid, verified):
+        with self.op_lock:
+            rec = self.ledger.rotation(need_str(rid, 'rotation_id', 40))
+            if not rec:
+                raise OpError('rotation_not_found')
+            if rec['state'] == 'committed':
+                return self.rotation_status(rid)
+            if rec['state'] not in ('service_changed_unverified', 'commit_failed_pending_preserved'):
+                raise OpError('rotation_wrong_state', state=rec['state'])
+            if verified is not True:
+                raise OpError('fresh_login_verification_required')
+            item = self.item(rec['item_id'])
+            pending = field_value(item, PENDING_FIELD)
+            if field_value(item, PENDING_ID_FIELD) != rid or not pending:
+                if field_value(item, PENDING_ID_FIELD) is None:
+                    self.ledger.set_rotation(rid, state='committed')
+                    return self.rotation_status(rid)
+                raise OpError('rotation_conflict')
+            item['login']['password'] = pending
+            item = without_fields(item, {PENDING_FIELD, PENDING_ID_FIELD})
+            try:
+                after = self.edit_item(item)
+                ok = after['login'].get('password') == pending and field_value(after, PENDING_ID_FIELD) is None
+            except OpError:
+                ok = False
+            if not ok:
+                try:
+                    current = self.item(rec['item_id'])
+                    ok = current['login'].get('password') == pending and field_value(current, PENDING_ID_FIELD) is None
+                except OpError:
+                    ok = False
+            self.ledger.set_rotation(rid, state='committed' if ok else 'commit_failed_pending_preserved')
+            return self.rotation_status(rid)
+
+    def rotation_abort(self, rid):
+        with self.op_lock:
+            rec = self.ledger.rotation(need_str(rid, 'rotation_id', 40))
+            if not rec:
+                raise OpError('rotation_not_found')
+            if rec['state'] != 'pending_saved':
+                raise OpError('rotation_wrong_state', state=rec['state'])
+            item = self.item(rec['item_id'])
+            if field_value(item, PENDING_ID_FIELD) == rid:
+                self.edit_item(without_fields(item, {PENDING_FIELD, PENDING_ID_FIELD}))
+            self.ledger.set_rotation(rid, state='aborted')
+            return self.rotation_status(rid)
+
+    def secret_for(self, item_id, kind, rotation_id=None):
+        item = self.item(item_id)
+        login = item.get('login') or {}
+        if kind == 'username':
+            return login.get('username') or '', item
+        if kind == 'password':
+            return login.get('password') or '', item
+        if kind == 'pending_password':
+            if not rotation_id or field_value(item, PENDING_ID_FIELD) != rotation_id:
+                raise OpError('no_pending_rotation')
+            return field_value(item, PENDING_FIELD) or '', item
+        raise OpError('invalid_argument', field='credential')
+
+
+def derive_public(private, runtime_dir=None):
+    if not private:
+        return None
+    work = tempfile.mkdtemp(prefix='sshchk-', dir=runtime_dir)
+    try:
+        path = os.path.join(work, 'key')
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w') as out:
+            out.write(private if private.endswith('\n') else private + '\n')
+        proc = subprocess.run(['ssh-keygen', '-y', '-f', path], capture_output=True, text=True, timeout=30)
+        parts = proc.stdout.split()
+        return parts[1] if proc.returncode == 0 and len(parts) >= 2 else None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+class BrowserSession:
+    def __init__(self, sid, item_id, hosts, page, rotation_id, credential_set):
+        self.sid, self.item_id, self.hosts, self.page = sid, item_id, hosts, page
+        self.rotation_id, self.credential_set = rotation_id, credential_set
+        self.created = self.used = now()
+        self.secrets = set()
+
+
+class Browsers:
+    def __init__(self, vault, config):
+        self.vault = vault
+        self.binary = config.get('chromium', '/usr/bin/chromium')
+        self.flags = tuple(config.get('chromium_flags', ()))
+        self.test_hosts = tuple(config.get('insecure_test_hosts', ()))
+        self.policy = cdp_browser.NetworkPolicy(self.test_hosts)
+        self.idle = config.get('browser_idle_seconds', 600)
+        self.max_age = config.get('browser_max_seconds', 1800)
+        self.max_sessions = config.get('browser_max_sessions', 2)
+        self.sessions = {}
+        self.chromium = None
+        self.lock = threading.RLock()
+
+    def _browser(self):
+        if self.chromium is None or self.chromium.closed:
+            self.chromium = cdp_browser.Chromium(self.binary, self.policy, self.flags)
+        return self.chromium
+
+    def reap(self):
+        with self.lock:
+            for sid, s in list(self.sessions.items()):
+                if now() - s.used > self.idle or now() - s.created > self.max_age:
+                    self.close(sid)
+            if not self.sessions and self.chromium is not None:
+                self.chromium.close()
+                self.chromium = None
+
+    def get(self, sid):
+        s = self.sessions.get(need_str(sid, 'session_id', 40))
+        if not s:
+            raise OpError('browser_session_not_found_or_expired')
+        s.used = now()
+        return s
+
+    def _secure_origin(self, s):
+        parts = urlsplit(s.page.location())
+        host = parts.hostname or ''
+        if parts.scheme != 'https' and host not in self.test_hosts:
+            raise OpError('insecure_origin')
+        if not host_matches(host, s.hosts):
+            raise OpError('destination_mismatch', host=host)
+        return host
+
+    def _view(self, s):
+        snap = s.page.snapshot() or {}
+        text = json.dumps(snap)
+        for secret in s.secrets:
+            if secret and len(secret) >= 4:
+                text = text.replace(json.dumps(secret)[1:-1], '[redacted]')
+        snap = json.loads(text)
+        snap['session_id'] = s.sid
+        if s.page.blocked:
+            snap['blocked_requests'] = s.page.blocked
+        return snap
+
+    def open(self, item_id, url, expected_username=None, credential_set='current', rotation_id=None):
+        with self.lock:
+            self.reap()
+            if len(self.sessions) >= self.max_sessions:
+                raise OpError('too_many_browser_sessions')
+            need_str(url, 'url', 2000)
+            parts = urlsplit(url)
+            if parts.scheme != 'https' and parts.hostname not in self.test_hosts:
+                raise OpError('insecure_origin')
+            item = self.vault.resolve_login(item_id, expected_username, parts.hostname)
+            if credential_set not in ('current', 'pending'):
+                raise OpError('invalid_argument', field='credential_set')
+            if (credential_set == 'pending' or rotation_id) and field_value(item, PENDING_ID_FIELD) != rotation_id:
+                raise OpError('no_pending_rotation')
+            try:
+                page = cdp_browser.Page(self._browser())
+                page.navigate(url)
+            except cdp_browser.BrowserError as exc:
+                raise OpError(exc.code) from None
+            sid = 'bs_' + secrets.token_hex(8)
+            s = BrowserSession(sid, item_id, allowed_hosts(item), page, rotation_id, credential_set)
+            self.sessions[sid] = s
+            return self._view(s)
+
+    def act(self, sid, action, **kw):
+        with self.lock:
+            s = self.get(sid)
+            try:
+                if action == 'snapshot':
+                    pass
+                elif action == 'navigate':
+                    url = need_str(kw.get('url'), 'url', 2000)
+                    if urlsplit(url).scheme not in ('https', 'http'):
+                        raise OpError('invalid_argument', field='url')
+                    s.page.navigate(url)
+                elif action == 'click':
+                    s.page.click(kw.get('ref'))
+                elif action == 'type':
+                    info = s.page.element(kw.get('ref'))
+                    if info.get('type') == 'password':
+                        raise OpError('use_fill_credential_for_password_fields')
+                    s.page.insert_text(kw.get('ref'), need_str(kw.get('text'), 'text', 500, empty=True))
+                elif action == 'press':
+                    s.page.press(kw.get('key'))
+                elif action == 'fill':
+                    self._fill(s, kw.get('ref'), kw.get('credential'))
+                else:
+                    raise OpError('invalid_argument', field='action')
+            except cdp_browser.BrowserError as exc:
+                raise OpError(exc.code) from None
+            return self._view(s)
+
+    def _fill(self, s, ref, credential):
+        self._secure_origin(s)
+        info = s.page.element(ref)
+        if info.get('tag') != 'input':
+            raise OpError('not_an_input')
+        if credential == 'username':
+            value, _ = self.vault.secret_for(s.item_id, 'username')
+        elif credential in ('password', 'new_password'):
+            if info.get('type') != 'password':
+                raise OpError('not_a_password_field')
+            if credential == 'new_password' or s.credential_set == 'pending':
+                value, _ = self.vault.secret_for(s.item_id, 'pending_password', s.rotation_id)
+            else:
+                value, _ = self.vault.secret_for(s.item_id, 'password')
+            s.secrets.add(value)
+        else:
+            raise OpError('invalid_argument', field='credential')
+        if not value:
+            raise OpError('credential_empty')
+        s.page.insert_text(ref, value)
+
+    def close(self, sid):
+        with self.lock:
+            s = self.sessions.pop(sid, None)
+            if s:
+                s.page.close()
+            return {'closed': bool(s)}
+
+
+TOOLS = {
+    'status': lambda b, a: b.vault.status(),
+    'search': lambda b, a: b.vault.search(a.get('query'), a.get('folder'), a.get('host'), a.get('type')),
+    'folder_list': lambda b, a: b.vault.folder_list(),
+    'folder_ensure': lambda b, a: b.vault.folder_ensure(a.get('name')),
+    'folder_rename': lambda b, a: b.vault.folder_rename(a.get('current_name'), a.get('new_name')),
+    'organize_preview': lambda b, a: b.vault.organize_preview(a.get('moves')),
+    'organize_apply': lambda b, a: b.vault.organize_apply(a.get('plan_id')),
+    'login_create': lambda b, a: b.vault.login_create(a.get('name'), a.get('username', ''), a.get('uris'),
+                                                      a.get('folder'), a.get('notes'), a.get('password_policy'),
+                                                      a.get('request_id')),
+    'item_update': lambda b, a: b.vault.item_update(a.get('item_id'), a.get('changes'), a.get('request_id')),
+    'ssh_key_create': lambda b, a: b.vault.ssh_key_create(a.get('name'), a.get('folder'), a.get('comment'),
+                                                          a.get('request_id'), b.runtime_dir),
+    'rotation_start': lambda b, a: b.vault.rotation_start(a.get('item_id'), a.get('request_id'),
+                                                          a.get('password_policy'), a.get('expected_username')),
+    'rotation_status': lambda b, a: b.vault.rotation_status(a.get('rotation_id')),
+    'rotation_mark_changed': lambda b, a: b.vault.rotation_mark_changed(a.get('rotation_id')),
+    'rotation_commit': lambda b, a: b.vault.rotation_commit(a.get('rotation_id'), a.get('fresh_login_verified')),
+    'rotation_abort': lambda b, a: b.vault.rotation_abort(a.get('rotation_id')),
+    'browser_open': lambda b, a: b.browsers.open(a.get('item_id'), a.get('url'), a.get('expected_username'),
+                                                 a.get('credential_set', 'current'), a.get('rotation_id')),
+    'browser_snapshot': lambda b, a: b.browsers.act(a.get('session_id'), 'snapshot'),
+    'browser_navigate': lambda b, a: b.browsers.act(a.get('session_id'), 'navigate', url=a.get('url')),
+    'browser_click': lambda b, a: b.browsers.act(a.get('session_id'), 'click', ref=a.get('ref')),
+    'browser_type': lambda b, a: b.browsers.act(a.get('session_id'), 'type', ref=a.get('ref'), text=a.get('text')),
+    'browser_press': lambda b, a: b.browsers.act(a.get('session_id'), 'press', key=a.get('key')),
+    'browser_fill_credential': lambda b, a: b.browsers.act(a.get('session_id'), 'fill', ref=a.get('ref'),
+                                                           credential=a.get('credential')),
+    'browser_close': lambda b, a: b.browsers.close(a.get('session_id')),
+}
+
+
+class Broker:
+    def __init__(self, config, bw=None):
+        self.config = config
+        self.runtime_dir = config.get('runtime_dir')
+        self.session = Session(config.get('idle_lock_seconds', 43200), config.get('max_session_seconds', 604800))
+        self.vault = Vault(bw or Bw(config['bw_command'], config['appdata']), Ledger(config['ledger']), self.session)
+        self.browsers = Browsers(self.vault, config)
+
+    def log(self, **fields):
+        print(json.dumps(dict(fields, time=iso(now())), sort_keys=True), flush=True)
+
+    def call(self, tool, args):
+        if tool not in TOOLS or not isinstance(args, dict):
+            return {'ok': False, 'error': 'unknown_tool'}
+        try:
+            result = TOOLS[tool](self, args)
+            reply = {'ok': True, 'result': result}
+        except OpError as exc:
+            reply = {'ok': False, 'error': exc.code, 'details': exc.details}
+        except Exception:  # never leak internals
+            reply = {'ok': False, 'error': 'internal_error'}
+        self.log(event='call', tool=tool, ok=reply['ok'], error=reply.get('error'))
+        return reply
+
+    def admin(self, request):
+        verb = request.get('verb')
+        if verb == 'status':
+            return {'ok': True, 'result': self.vault.status()}
+        if verb == 'lock':
+            self.session.clear()
+            try:
+                self.vault.bw.lock()
+            except BwError:
+                pass
+            with self.browsers.lock:
+                for sid in list(self.browsers.sessions):
+                    self.browsers.close(sid)
+            self.log(event='lock')
+            return {'ok': True, 'result': {'unlocked': False}}
+        if verb == 'unlock':
+            password = request.get('password')
+            if not isinstance(password, str) or not password:
+                return {'ok': False, 'error': 'invalid_argument'}
+            try:
+                self.session.set(self.vault.bw.unlock(password))
+                self.vault.bw.sync(self.session.key)
+            except BwError as exc:
+                self.log(event='unlock', ok=False, error=exc.code)
+                return {'ok': False, 'error': exc.code}
+            finally:
+                password = None
+            self.log(event='unlock', ok=True)
+            return {'ok': True, 'result': self.session.describe()}
+        return {'ok': False, 'error': 'unknown_verb'}
+
+    def tick(self):
+        reason = self.session.expired()
+        if reason:
+            self.session.clear(reason)
+            try:
+                self.vault.bw.lock()
+            except BwError:
+                pass
+            self.log(event='auto_lock', reason=reason)
+        self.browsers.reap()
+
+
+def peer_uid(sock):
+    creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i'))
+    return struct.unpack('3i', creds)[1]
+
+
+def make_server(path, allowed_uids, handler, mode, group=None):
+    if os.path.lexists(path):
+        os.unlink(path)
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            if peer_uid(self.connection) not in allowed_uids:
+                return
+            self.connection.settimeout(300)
+            line = self.rfile.readline(1 << 20)
+            try:
+                request = json.loads(line)
+                reply = handler(request) if isinstance(request, dict) else {'ok': False, 'error': 'bad_request'}
+            except ValueError:
+                reply = {'ok': False, 'error': 'bad_request'}
+            self.wfile.write(json.dumps(reply).encode() + b'\n')
+
+    class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+    server = Server(path, Handler)
+    if group is not None:
+        os.chown(path, -1, group)
+    os.chmod(path, mode)
+    return server
+
+
+def main():
+    config = json.loads(Path(sys.argv[1] if len(sys.argv) > 1 else '/etc/raspberry-vault/broker.json').read_text())
+    broker = Broker(config)
+    run = Path(config['socket_dir'])
+    client = make_server(str(run / 'broker.sock'), set(config['client_uids']),
+                         lambda r: broker.call(r.get('tool'), r.get('arguments', {})), 0o660,
+                         config.get('client_gid'))
+    # Any local user may connect; SO_PEERCRED admits only the configured owner/root uids.
+    admin = make_server(str(run / 'admin.sock'), set(config['admin_uids']), broker.admin, 0o666)
+    for server in (client, admin):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    broker.log(event='started')
+    while True:
+        time.sleep(30)
+        broker.tick()
+
+
+if __name__ == '__main__':
+    main()
