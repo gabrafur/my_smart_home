@@ -127,7 +127,10 @@ Categorias automáticas de baixo risco:
 - `logs`: somente logs rotacionados em diretórios explícitos e fora da retenção;
 - `temporary-files`: somente prefixos conhecidos de fixtures, owner atual,
   antigos e sem `cwd`, `root` ou file descriptor ativo em `/proc`;
-- `docker-images`: somente imagens sem tag, antigas e sem referências;
+- `docker-images`: somente imagens sem tag, antigas e sem referências. A lista de
+  imagens validadas em `homeassistant/custom_components/*/upstream.json` é
+  proveniência histórica e não conta como referência (03/12/2026: ela segurava
+  toda imagem antiga do HA e o cartão passou do aviso de 70%);
 - `docker-build-cache`: teto configurável, sem tocar imagens/containers ativos;
 - `project-artifacts`: somente logs npm e backups de flows em duas allowlists.
 - `pm2-logs`: `copytruncate`, compressão e sete rotações para logs explícitos

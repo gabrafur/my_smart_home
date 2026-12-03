@@ -359,12 +359,17 @@ docker_available() {
   command -v "$DOCKER_BIN" >/dev/null 2>&1 && "$DOCKER_BIN" info >/dev/null 2>&1
 }
 
+# Vendored integrations record in upstream.json the Home Assistant images they were validated on. That is
+# historical provenance, not a pin: counting it kept every old Home Assistant image (3 GiB each) forever and
+# pushed the SD card past the storage warning (03/12/2026). Compose pins and every other file still protect.
+REPOSITORY_REFERENCE_EXCLUDES=(':(exclude)homeassistant/custom_components/*/upstream.json')
+
 docker_image_referenced_by_repository() {
   local image_id=$1 digest=${1#sha256:}
   command -v git >/dev/null 2>&1 || return 0
   git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
-  git -C "$REPO_ROOT" grep --quiet --fixed-strings -e "$image_id" -- . 2>/dev/null ||
-    git -C "$REPO_ROOT" grep --quiet --fixed-strings -e "$digest" -- . 2>/dev/null
+  git -C "$REPO_ROOT" grep --quiet --fixed-strings -e "$image_id" -- . "${REPOSITORY_REFERENCE_EXCLUDES[@]}" 2>/dev/null ||
+    git -C "$REPO_ROOT" grep --quiet --fixed-strings -e "$digest" -- . "${REPOSITORY_REFERENCE_EXCLUDES[@]}" 2>/dev/null
 }
 
 warn_unavailable() {

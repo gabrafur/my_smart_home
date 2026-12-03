@@ -270,6 +270,26 @@ test("untagged images pinned by repository digest are preserved", () => {
   removeFixture(item);
 });
 
+test("images cited only as vendored integration provenance are not treated as pinned", () => {
+  // upstream.json lists the Home Assistant images an integration was validated on; that history is not a pin.
+  const provenance = JSON.parse(fs.readFileSync(new URL("../homeassistant/custom_components/icloud/upstream.json", import.meta.url), "utf8"));
+  const repo = fileURLToPath(new URL("..", import.meta.url));
+  const citedElsewhere = id => spawnSync("git", ["-C", repo, "grep", "--quiet", "--fixed-strings", "-e", id, "--", ".",
+    ":(exclude)homeassistant/custom_components/*/upstream.json"]).status === 0;
+  const cited = provenance.validated_compatibility.map(row => row.container_image_id)
+    .find(id => /^sha256:[a-f0-9]{64}$/.test(id ?? "") && !citedElsewhere(id));
+  assert.ok(cited, "fixture needs one image id cited only in the iCloud provenance");
+  const item = fixture();
+  const result = spawnSync(script, ["--apply", "--category", "docker-images"], {
+    encoding: "utf8",
+    env: { ...item.env, FAKE_DOCKER_IMAGE_LIST: `${cited}\\t<none>\\t<none>\\t0` },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.doesNotMatch(result.stdout, /reason=repository-reference/);
+  assert.match(fs.readFileSync(item.calls, "utf8"), new RegExp(`image rm ${cited}`));
+  removeFixture(item);
+});
+
 test("automatic HA backup retention keeps only the two newest archives", () => {
   const item = fixture();
   const backupRoot = path.join(item.root, "ha-backups");
