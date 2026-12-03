@@ -123,8 +123,14 @@ produtor.
   vira `unavailable`, que aqui é `unknown`. Canais Wi-Fi, portas com link e
   clientes entram como fatos.
 
-O componente `zigbee` também separa os roteadores Zigbee (`routers`: total,
-online, offline, unknown). Os detalhes vêm de
+- `zigbee_routers`: os roteadores da malha Zigbee (dispositivos `Router` do
+  `zigbee_devices_read`), com a disponibilidade do próprio Zigbee2MQTT. Algum
+  offline → `attention` (`routers_offline`, com os nomes); todos online → `ok`;
+  nenhum roteador lido ou disponibilidade desconhecida → `unknown`. Até o
+  teste EVA-MCP-20261203-D as contagens ficavam dentro do componente `zigbee`
+  e a Eva não as reconheceu como status do roteador.
+
+Os detalhes vêm de
 `infrastructure_read view=zigbee_network`, a visão interna `zigbee_network` do
 broker de diagnóstico. Ela não envia comando ao Zigbee2MQTT e não expõe
 endereço de dispositivo.

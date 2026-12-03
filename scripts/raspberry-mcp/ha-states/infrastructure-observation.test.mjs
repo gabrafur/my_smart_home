@@ -245,7 +245,13 @@ test('household status reports Zigbee2MQTT, the coordinator, Zigbee routers and 
   assert.deepEqual([by.zigbee_coordinator.state, by.zigbee_coordinator.certainty], ['ok', 'high']);
   assert.deepEqual(by.zigbee_coordinator.reasons, ['path_scan_ok_within_producer_cadence', 'no_adapter_error_24h']);
   assert.equal(by.zigbee_coordinator.facts.firmware.revision, 20261129);
-  assert.deepEqual(by.zigbee.routers, {total: 2, online: 1, offline: 1, unknown: 0, offline_devices: ['b']});
+  assert.equal(by.zigbee.routers, undefined);
+  assert.deepEqual([by.zigbee_routers.state, by.zigbee_routers.certainty, by.zigbee_routers.reasons], ['attention', 'high', ['routers_offline']]);
+  assert.deepEqual([by.zigbee_routers.routers, by.zigbee_routers.offline_devices], [{total: 2, online: 1, offline: 1, unknown: 0}, ['b']]);
+  const meshUp = await read({zigbee_devices_read: {...zigbee, items: zigbee.items.map(item => ({...item, availability: 'online'}))}, diagnose: () => network});
+  assert.deepEqual([meshUp.zigbee_routers.state, meshUp.zigbee_routers.reasons], ['ok', ['all_routers_online']]);
+  const noRouter = await read({zigbee_devices_read: {...zigbee, total: 1, items: [zigbee.items[2]]}, diagnose: () => network});
+  assert.deepEqual([noRouter.zigbee_routers.state, noRouter.zigbee_routers.reasons], ['unknown', ['no_router_paired']]);
   assert.deepEqual([by.router.state, by.router.reasons], ['ok', ['wan_connected']]);
   assert.deepEqual(by.router.facts, {wifi_24ghz_channel: '6', wifi_5ghz_channel: null, ports_with_link: null, connected_clients: null});
   // A disconnected bridge is critical; an offline Node-RED phase is critical even with the bridge connected.

@@ -47,7 +47,7 @@ const ROUTER = {internet: 'sensor.roteador_internet', wifi_24ghz_channel: 'senso
   connected_clients: 'sensor.roteador_clientes_conectados'};
 const STATUS_ENTITIES = [...HOST_ENTITIES, BRIDGE, BRIDGE_VERSION, ...Object.values(ROUTER)];
 const statusDescriptor = {name: statusTool,
-  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence, assistant event delivery, Zigbee2MQTT (bridge connection and Node-RED network phase), the Zigbee coordinator (hourly path scan, adapter errors, firmware), Zigbee device and Zigbee router availability, and the internet router (WAN link, Wi-Fi channels, ports). Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
+  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence, assistant event delivery, Zigbee2MQTT (bridge connection and Node-RED network phase), the Zigbee coordinator (hourly path scan, adapter errors, firmware), Zigbee device availability, Zigbee routers (component zigbee_routers: mesh relays online/offline), and the internet router (component router) (WAN link, Wi-Fi channels, ports). Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
   inputSchema: {type: 'object', additionalProperties: false, required: ['host'], properties: {host}}, annotations};
 tools.push(statusDescriptor);
 
@@ -155,16 +155,34 @@ function zigbeeComponent(zigbee, now) {
   }
   const count = value => items.filter(item => item?.availability === value).length;
   const offline = items.filter(item => item?.availability === 'offline').map(item => item.device).slice(0, 10);
-  const routers = items.filter(item => item?.type === 'Router');
-  const routerCount = value => routers.filter(item => item?.availability === value).length;
   const complete = !(zigbee.total > items.length);
   return component('zigbee', {state: offline.length ? 'attention' : complete && !count('unknown') ? 'ok' : 'unknown',
     certainty: complete ? 'high' : 'medium', reasons: offline.length ? ['devices_offline'] : complete ? ['no_device_offline'] : ['first_page_only'],
     source: 'zigbee_devices_read', observed_at: zigbee.window_end ?? null, age_seconds: age(zigbee.window_end, now),
     dependencies: ['host', 'mosquitto'], devices: {total: zigbee.total ?? items.length, read: items.length,
-      online: count('online'), offline: count('offline'), unknown: count('unknown')}, offline_devices: offline,
-    routers: {total: routers.length, online: routerCount('online'), offline: routerCount('offline'), unknown: routerCount('unknown'),
-      offline_devices: routers.filter(item => item?.availability === 'offline').map(item => item.device).slice(0, 10)}});
+      online: count('online'), offline: count('offline'), unknown: count('unknown')}, offline_devices: offline});
+}
+
+// Zigbee routers (mains-powered devices that relay the mesh) as their own component (Eva test EVA-MCP-20261203-D:
+// router counts nested in the zigbee component were not recognized as a router status). Availability stays
+// Zigbee2MQTT's own (zigbee_devices_read); no threshold is computed here.
+function zigbeeRoutersComponent(zigbee, now) {
+  const items = rows(zigbee?.items);
+  if (!zigbee || !['observed', 'empty', 'partial'].includes(zigbee.state)) {
+    return component('zigbee_routers', {source: 'zigbee_devices_read', reasons: [zigbee?.collection_error ?? 'zigbee_unavailable'],
+      dependencies: ['zigbee2mqtt', 'zigbee_coordinator']});
+  }
+  const routers = items.filter(item => item?.type === 'Router');
+  const count = value => routers.filter(item => item?.availability === value).length;
+  const offline = routers.filter(item => item?.availability === 'offline').map(item => item.device).slice(0, 10);
+  const complete = !(zigbee.total > items.length);
+  const state = offline.length ? 'attention' : !routers.length || count('unknown') || !complete ? 'unknown' : 'ok';
+  const reasons = offline.length ? ['routers_offline'] : !routers.length ? [complete ? 'no_router_paired' : 'first_page_only']
+    : count('unknown') ? ['router_availability_unknown'] : complete ? ['all_routers_online'] : ['first_page_only'];
+  return component('zigbee_routers', {state, certainty: complete ? 'high' : 'medium', reasons, source: 'zigbee_devices_read',
+    observed_at: zigbee.window_end ?? null, age_seconds: age(zigbee.window_end, now), dependencies: ['zigbee2mqtt', 'zigbee_coordinator'],
+    routers: {total: routers.length, online: count('online'), offline: count('offline'), unknown: count('unknown')},
+    offline_devices: offline});
 }
 
 // Zigbee2MQTT, coordinator and internet router (03/12/2026). The rules stay with their producers: the bridge
@@ -258,7 +276,7 @@ async function householdStatus(read, local, now, pause) {
   const components = [hostComponent(states, diagnostics, now, failed.host_diagnostics), ...serviceComponents(health, now),
     backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now),
     eventsComponent(events, now), zigbee2mqttComponent(states, network, now), coordinatorComponent(network, now),
-    zigbeeComponent(zigbee, now), routerComponent(states, now)];
+    zigbeeComponent(zigbee, now), zigbeeRoutersComponent(zigbee, now), routerComponent(states, now)];
   const ranks = {critical: 3, attention: 2, unknown: 1, ok: 0};
   const worst = components.reduce((a, c) => ranks[c.state] > ranks[a] ? c.state : a, 'ok');
   return {state: 'observed', overall: worst, components, sources_unavailable: failed, sources_retried_once: retried,
