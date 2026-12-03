@@ -24,10 +24,11 @@ import net from 'node:net';
 import {syncBuiltinESMExports} from 'node:module';
 
 export const OPERATIONS_SOCKET = '/run/raspberry-mcp/operations.sock';
-export const auditSink = {retried: 0, dropped: 0, refused: 0};
+export const auditSink = {retried: 0, dropped: 0, refused: 0, peerClosed: 0};
 const WAIT_MS = 1000, STEP_MS = 25;
 const pause = new Int32Array(new SharedArrayBuffer(4));
 const installed = Symbol.for('raspberry-mcp.resilient-audit-sink');
+const guarded = Symbol.for('raspberry-mcp.stdout-peer-closed-guard');
 
 export function resilientWriteSync(original, {sleep = ms => Atomics.wait(pause, 0, 0, ms), now = Date.now} = {}) {
   return function writeSync(fd, data, ...rest) {
@@ -57,11 +58,30 @@ export function resilientWriteSync(original, {sleep = ms => Atomics.wait(pause, 
 }
 
 export function installAuditSink(target = fs) {
+  if (target === fs) installStdoutGuard();
   if (target.writeSync[installed]) return false;
   const wrapped = resilientWriteSync(target.writeSync);
   wrapped[installed] = true;
   target.writeSync = wrapped;
   if (target === fs) syncBuiltinESMExports();
+  return true;
+}
+
+// 6. The sealed entry writes each reply to stdout without an 'error' listener. When the client gave up
+//    first (a slow initialize under load, 02/12/2026 23:24 UTC), the write failed with EPIPE, the unhandled
+//    'error' event ended the instance with status 1 and systemd counted a failed connection. A closed peer can
+//    receive nothing more and the entry loop runs one request at a time, so no call is in flight while it
+//    writes: the guard records one audit line and ends the instance cleanly. Any other stdout error is
+//    rethrown unchanged.
+export function installStdoutGuard(proc = process, write = line => fs.writeSync(2, line)) {
+  if (proc.stdout[guarded]) return false;
+  proc.stdout[guarded] = true;
+  proc.stdout.on('error', error => {
+    if (error?.code !== 'EPIPE' && error?.code !== 'ERR_STREAM_DESTROYED') throw error;
+    auditSink.peerClosed++;
+    try { write(JSON.stringify({time: new Date().toISOString(), tool: 'none', outcome: 'peer_closed'}) + '\n'); } catch {}
+    proc.exit(0);
+  });
   return true;
 }
 

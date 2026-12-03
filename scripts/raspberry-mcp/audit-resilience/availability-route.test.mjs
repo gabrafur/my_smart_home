@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {auditSink, installAuditSink, makeAvailabilityRoute, probeOperations, resilientWriteSync} from './availability-route.mjs';
+import {EventEmitter} from 'node:events';
+import {auditSink, installAuditSink, installStdoutGuard, makeAvailabilityRoute, probeOperations, resilientWriteSync} from './availability-route.mjs';
 
 const eagain = () => Object.assign(Error('EAGAIN: resource temporarily unavailable, write'), {code: 'EAGAIN'});
 const started = JSON.stringify({time: 't', tool: 'project_read', outcome: 'started'}) + '\n';
@@ -46,6 +47,20 @@ const ended = JSON.stringify({time: 't', tool: 'project_read', outcome: 'ok'}) +
   const target = {writeSync: () => 0};
   assert.equal(installAuditSink(target), true);
   assert.equal(installAuditSink(target), false);
+}
+
+// A client that closed first ends the instance cleanly with one audit line; other stdout errors still throw.
+{
+  const lines = [];
+  const proc = {stdout: new EventEmitter(), exitCode: undefined, exit(code) { this.exitCode = code; }};
+  assert.equal(installStdoutGuard(proc, line => lines.push(JSON.parse(line))), true);
+  assert.equal(installStdoutGuard(proc, () => {}), false);
+  const before = auditSink.peerClosed;
+  proc.stdout.emit('error', Object.assign(Error('write EPIPE'), {code: 'EPIPE'}));
+  assert.equal(proc.exitCode, 0);
+  assert.equal(auditSink.peerClosed, before + 1);
+  assert.deepEqual([lines[0].tool, lines[0].outcome], ['none', 'peer_closed']);
+  assert.throws(() => proc.stdout.emit('error', Object.assign(Error('EIO'), {code: 'EIO'})), {message: 'EIO'});
 }
 
 // Route: a plain refusal and an observation diagnostic are narrowed; everything else is untouched.
