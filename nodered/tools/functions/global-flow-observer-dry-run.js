@@ -16,6 +16,8 @@ const result = {
     external_call_sent: false,
     notification_sent: false,
     observer_kind: msg.payload?.observer_kind ?? "unknown",
+    maintenance_context: msg.payload?.maintenance_deferred === true ? "deferred"
+        : msg.payload?.maintenance_released === true ? "released" : "none",
     receipt_sequence: sequence + 1,
     run_id: trace?.run_id ?? null,
     source_flow_id: trace?.source_flow_id ?? null,

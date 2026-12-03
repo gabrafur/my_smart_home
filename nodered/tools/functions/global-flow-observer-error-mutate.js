@@ -14,7 +14,9 @@ data.state.errors[data.key] = {
     failure_class: data.classification,
     first_seen_at: data.previous.first_seen_at ?? data.now,
     last_seen_at: data.now,
-    notified_at: notificationDue ? data.now : data.previous.notified_at
+    notified_at: notificationDue ? data.now : data.previous.notified_at,
+    // Set by the maintenance gate; lets it recognize a repeat inside the same window.
+    maintenance_deferred_at: data.previous.maintenance_deferred_at
 };
 for (const [key, entry] of Object.entries(data.state.errors)) {
     if (data.now - Number(entry.last_seen_at ?? data.now) > retentionMs) delete data.state.errors[key];

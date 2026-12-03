@@ -5090,7 +5090,8 @@
             "notification_hub_wire_out_07a157c23102",
             "notification_hub_wire_in_07a157c23102",
             "notification_hub_wire_in_1110c5c7ef32",
-            "global_observer_eva_private_out"
+            "global_observer_eva_private_out",
+            "global_observer_maintenance_gate"
         ],
         "style": {
             "label": true,
@@ -41080,7 +41081,7 @@
     },
     {
         "finalize": "",
-        "func": "const testMode = msg._global_observer_test === true||msg.payload?.test_mode === true;\nconst stateKey = testMode ? \"global_flow_observer_v1__test\" : \"global_flow_observer_v1\";\nconst store = testMode?undefined:\"persistent\";\nconst getState = () => store?flow.get(stateKey,store):flow.get(stateKey);\nconst policy = flow.get(\"global_observer_policy_v1\",\"persistent\");\nif (policy?.version !== 1 || policy?.complete !== true) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"aguardando política visual\" });\n    return null;\n}\nconst previousState = getState();\nconst state = previousState?.version === 2 ? previousState : { version: 2,\n    errors: previousState?.errors ?? {}, status_sources: {}, status_incidents: {}, connection_events: {} };\nstate.errors ??= {};\nstate.status_sources ??= {};\nstate.status_incidents ??= {};\nstate.connection_events ??= {};\nconst now=Number(msg.observer_now??Date.now());\nconst bootKey = \"global_observer_boot_at\" + (testMode ? \"__test\" : \"\");\nlet bootAt = flow.get(bootKey, \"memoryOnly\");\nif (!Number.isFinite(bootAt)) { bootAt = now; flow.set(bootKey, bootAt, \"memoryOnly\"); }\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\") : null;\nconst startupGrace = readiness?.ready === false ||\n    now - bootAt < Number(policy.connection_recovery_grace_seconds) * 1000;\nconst observer=msg._global_observer??{};\nconst flowId=String(observer.flow_id??\"unknown\").slice(0,100);\nconst flowLabel = String(observer.flow_label ?? \"fluxo desconhecido\").replace(/[\\r\\n]+/g, \" \").slice(0, 100);\nconst source = msg.error?.source ?? msg.status?.source ?? {};\nconst sourceId = String(source.id??\"unknown\").slice(0,100);\nconst sourceType = String(source.type??\"unknown\").slice(0,80);\nconst sourceName = String(source.name || sourceType || \"nó desconhecido\").replace(/[\\r\\n]+/g, \" \").slice(0,100);\nconst haTypes = new Set([\"api-call-service\", \"api-current-state\", \"api-get-history\", \"api-render-template\",\n    \"events-all\", \"ha-api\", \"poll-state\", \"server-events\", \"server-state-changed\", \"trigger-state\"]);\nconst haSource = haTypes.has(sourceType) || sourceType.startsWith(\"ha-\");\nconst duloSource = sourceType === \"DuloNodeDevice\" || sourceType === \"DuloNodeHub\";\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\n// Generated notification link callers depend on HA but do not report its status.\nconst haNotificationCaller = sourceType === \"link call\" && sourceId.endsWith(\"__hub_call\") &&\n    typeof msg.notification?.source === \"string\" && msg._notification_hub_context !== undefined;\nconst mqttSource = [\"mqtt in\", \"mqtt out\"].includes(sourceType);\nconst sharedIncidentKey = haSource || haNotificationCaller ? \"connection:home_assistant\" : mqttSource ? \"connection:mqtt\" : null;\nconst hash = (value) => {\n    let result = 0x811c9dc5;\n    for (const character of String(value)) {\n        result ^= character.charCodeAt(0);\n        result = Math.imul(result, 0x01000193) >>> 0;\n    }\n    return result.toString(16).padStart(8, \"0\");\n};\nconst classify = (value) => {\n    const text = String(value ?? \"\").toLowerCase();\n    if (/(?:401|unauthori[sz]ed|authentic|credencial)/.test(text)) return \"autenticação\";\n    if (/(?:timeout|timed out|tempo limite)/.test(text)) return \"timeout\";\n    if (/(?:disconnect|offline|unavailable|indispon|sem conexão)/.test(text)) return \"indisponibilidade\";\n    return \"erro de execução\";\n};\nconst data = { test_mode: testMode, state_key: stateKey, store, policy, state, now,\n    flow_id: flowId, flow_label: flowLabel, source_id: sourceId,\n    source_type: sourceType, source_name: sourceName, shared_incident_key: sharedIncidentKey };\nif (msg.error) {\n    const errorText = String(msg.error.message ?? \"erro desconhecido\");\n    const classification = classify(errorText);\n    const connectionEvent = sharedIncidentKey ? state.connection_events[sharedIncidentKey] ?? {} : {};\n    const lastTransitionAt = Math.max(Number(connectionEvent.last_failure_at ?? -Infinity), Number(connectionEvent.last_recovered_at ?? -Infinity));\n    const sharedActive = sharedIncidentKey !== null && Object.values(state.status_sources).some((entry) => entry.incident_key === sharedIncidentKey);\n    const graceMs = Number(policy.connection_recovery_grace_seconds) * 1000;\n    const signature = hash(`${flowId}:${sourceId}:${classification}:${errorText}`);\n    const key = `${flowId}:${sourceId}:${signature}`;\n    const previous = state.errors[key] ?? {};\n    // The location coordinator decides.\n    const transportRetryPending = flowId === \"ea0a6aa0d24ff863\" &&\n        [\"people_visual_primary_icloud_update\", \"people_visual_secondary_icloud_update\"].includes(sourceId) &&\n        sourceType === \"api-call-service\" &&\n        /^(?:HomeAssistantError: )?ICLOUD_TRANSPORT_INTERRUPTED$/.test(errorText) &&\n        msg.payload?.refresh_transport_retry_pending === true;\n    Object.assign(data, { kind: \"error\", error_text: errorText, classification, signature, key, previous,\n        transport_retry_pending: transportRetryPending,\n        // The vehicle lifecycle retries, notifies and dismisses these itself.\n        accepted_wake_pending: flowId === \"c22d8b12055e87f7\" &&\n            [\"8907830bb7f6c40c\", \"vehicle_primary_cache_probe_call_v1\"].includes(sourceId) &&\n            (classification === \"timeout\" || /Bluelink wake accepted but fresh data is pending/i.test(errorText)),\n        connection_suppressed: Boolean(sharedIncidentKey && classification !== \"autenticação\" && (startupGrace || sharedActive || (Number.isFinite(lastTransitionAt) && now >= lastTransitionAt && now - lastTransitionAt <= graceMs))) });\n    const serviceStartupHandled = sourceType === \"api-call-service\" &&\n        /^notification_hub_mobile_(primary|secondary)_(simple|actionable|background)$/.test(sourceId) &&\n        /^HomeAssistantError: Service public_bindings\\.call not found\\.?$/.test(errorText);\n    data.expected_pending = data.accepted_wake_pending || msg._observer_owned?.includes?.(sourceId) === true || transportRetryPending || serviceStartupHandled;\n    // Only this envelope proves HA down.\n    let disconnected = /^(?:Error: )?(?:NoConnectionError|Connection lost)$/i.test(errorText);\n    const envelope = errorText.match(/^(?:Error: )?Unrecognized error: (\\{.*\\})$/);\n    if (envelope) {\n        try {\n            const result = JSON.parse(envelope[1]);\n            disconnected = result.type === \"result\" && result.success === false &&\n                result.error?.code === 3 && result.error?.message === \"Connection lost\";\n        } catch { /* Unknown errors stay on the ordinary error path. */ }\n    }\n    if (haSource && disconnected) {\n        Object.assign(data, { kind: \"status\", monitored: true, failing: true,\n            incident_key: \"connection:home_assistant\", incident_kind: \"home_assistant\",\n            status_text: \"connection lost\", key: `${flowId}:${sourceId}` });\n    }\n} else if (msg.status) {\n    const text = String(msg.status.text ?? \"\").toLowerCase();\n    const shared = haSource || mqttSource;\n    // HA entity values may be offline; only connection status opens an incident.\n    const connectionFailure = haSource\n        ? /^(?:home-assistant\\.status\\.(?:disconnected|error)|disconnected|not connected|connection (?:lost|error|failed|timed out)|sem conexão|desconectado)(?:$|: )/.test(text)\n        : /^(?:disconnected|not connected|connection (?:lost|error|failed|timed out)|offline|unavailable|indisponível|sem conexão|desconectado)(?:$|: )/.test(text);\n    const nodeFailure = connectionFailure || msg.status.fill === \"red\" ||\n        /(?:error|failed|failure|timed out|timeout|falhou)/.test(text);\n    Object.assign(data, { kind: \"status\", monitored: shared || (duloSource && internetState === \"online\"),\n        failing: shared ? connectionFailure : nodeFailure,\n        incident_key: haSource ? \"connection:home_assistant\" : mqttSource ? \"connection:mqtt\" : `node:${flowId}:${sourceId}`,\n        incident_kind: haSource ? \"home_assistant\" : mqttSource ? \"mqtt\" : \"node_status\",\n        key: `${flowId}:${sourceId}` });\n} else data.kind = \"unknown\";\nmsg._observer_event = data;\nreturn msg;",
+        "func": "const testMode = msg._global_observer_test === true||msg.payload?.test_mode === true;\nconst stateKey = testMode ? \"global_flow_observer_v1__test\" : \"global_flow_observer_v1\";\nconst store = testMode?undefined:\"persistent\";\nconst getState = () => store?flow.get(stateKey,store):flow.get(stateKey);\nconst policy = flow.get(\"global_observer_policy_v1\",\"persistent\");\nif (policy?.version !== 1 || policy?.complete !== true) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"aguardando política visual\" });\n    return null;\n}\nconst previousState = getState();\nconst state = previousState?.version === 2 ? previousState : { version: 2,\n    errors: previousState?.errors ?? {}, status_sources: {}, status_incidents: {}, connection_events: {} };\nfor (const key of [\"errors\", \"status_sources\", \"status_incidents\", \"connection_events\"]) state[key] ??= {};\nconst now=Number(msg.observer_now??Date.now());\nconst bootKey = \"global_observer_boot_at\" + (testMode ? \"__test\" : \"\");\nlet bootAt = flow.get(bootKey, \"memoryOnly\");\nif (!Number.isFinite(bootAt)) { bootAt = now; flow.set(bootKey, bootAt, \"memoryOnly\"); }\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\") : null;\nconst startupGrace = readiness?.ready === false ||\n    now - bootAt < Number(policy.connection_recovery_grace_seconds) * 1000;\nconst observer=msg._global_observer??{};\nconst flowId=String(observer.flow_id??\"unknown\").slice(0,100);\nconst oneLine = (v) => String(v).replace(/[\\r\\n]+/g, \" \").slice(0, 100);\nconst flowLabel = oneLine(observer.flow_label ?? \"fluxo desconhecido\");\nconst source = msg.error?.source ?? msg.status?.source ?? {};\nconst sourceId = String(source.id??\"unknown\").slice(0,100);\nconst sourceType = String(source.type??\"unknown\").slice(0,80);\nconst sourceName = oneLine(source.name || sourceType || \"nó desconhecido\");\nconst haTypes = new Set([\"api-call-service\", \"api-current-state\", \"api-get-history\", \"api-render-template\",\n    \"events-all\", \"ha-api\", \"poll-state\", \"server-events\", \"server-state-changed\", \"trigger-state\"]);\nconst haSource = haTypes.has(sourceType) || sourceType.startsWith(\"ha-\");\nconst duloSource = sourceType === \"DuloNodeDevice\" || sourceType === \"DuloNodeHub\";\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\n// Generated notification link callers depend on HA but do not report its status.\nconst haNotificationCaller = sourceType === \"link call\" && sourceId.endsWith(\"__hub_call\") &&\n    typeof msg.notification?.source === \"string\" && msg._notification_hub_context !== undefined;\nconst mqttSource = [\"mqtt in\", \"mqtt out\"].includes(sourceType);\nconst sharedIncidentKey = haSource || haNotificationCaller ? \"connection:home_assistant\" : mqttSource ? \"connection:mqtt\" : null;\nconst hash = (value) => {\n    let result = 0x811c9dc5;\n    for (const character of String(value)) result = Math.imul(result ^ character.charCodeAt(0), 0x01000193) >>> 0;\n    return result.toString(16).padStart(8, \"0\");\n};\nconst classify = (value) => {\n    const text = String(value ?? \"\").toLowerCase();\n    return [[/401|unauthori[sz]ed|authentic|credencial/, \"autenticação\"], [/timeout|timed out|tempo limite/, \"timeout\"],\n        [/\\b(interrupted|sigterm|sigkill)\\b/, \"interrupção\"],\n        [/disconnect|offline|unavailable|indispon|sem conexão/, \"indisponibilidade\"]]\n        .find(([pattern]) => pattern.test(text))?.[1] ?? \"erro de execução\";\n};\nconst data = { test_mode: testMode, state_key: stateKey, store, policy, state, now,\n    flow_id: flowId, flow_label: flowLabel, source_id: sourceId,\n    source_type: sourceType, source_name: sourceName, shared_incident_key: sharedIncidentKey };\nif (msg.error) {\n    const errorText = String(msg.error.message ?? \"erro desconhecido\");\n    const classification = classify(errorText);\n    const connectionEvent = sharedIncidentKey ? state.connection_events[sharedIncidentKey] ?? {} : {};\n    const lastTransitionAt = Math.max(Number(connectionEvent.last_failure_at ?? -Infinity), Number(connectionEvent.last_recovered_at ?? -Infinity));\n    const sharedActive = sharedIncidentKey !== null && Object.values(state.status_sources).some((entry) => entry.incident_key === sharedIncidentKey);\n    const graceMs = Number(policy.connection_recovery_grace_seconds) * 1000;\n    const signature = hash(`${flowId}:${sourceId}:${classification}:${errorText}`);\n    const key = `${flowId}:${sourceId}:${signature}`;\n    const previous = state.errors[key] ?? {};\n    // The location coordinator decides.\n    const transportRetryPending = flowId === \"ea0a6aa0d24ff863\" &&\n        [\"people_visual_primary_icloud_update\", \"people_visual_secondary_icloud_update\"].includes(sourceId) &&\n        sourceType === \"api-call-service\" &&\n        /^(?:HomeAssistantError: )?ICLOUD_TRANSPORT_INTERRUPTED$/.test(errorText) &&\n        msg.payload?.refresh_transport_retry_pending === true;\n    Object.assign(data, { kind: \"error\", error_text: errorText, classification, signature, key, previous,\n        transport_retry_pending: transportRetryPending,\n        // The vehicle lifecycle retries, notifies and dismisses these itself.\n        accepted_wake_pending: flowId === \"c22d8b12055e87f7\" &&\n            [\"8907830bb7f6c40c\", \"vehicle_primary_cache_probe_call_v1\"].includes(sourceId) &&\n            (classification === \"timeout\" || /Bluelink wake accepted but fresh data is pending/i.test(errorText)),\n        connection_suppressed: Boolean(sharedIncidentKey && classification !== \"autenticação\" && (startupGrace || sharedActive || (Number.isFinite(lastTransitionAt) && now >= lastTransitionAt && now - lastTransitionAt <= graceMs))) });\n    const serviceStartupHandled = sourceType === \"api-call-service\" &&\n        /^notification_hub_mobile_(primary|secondary)_(simple|actionable|background)$/.test(sourceId) &&\n        /^HomeAssistantError: Service public_bindings\\.call not found\\.?$/.test(errorText);\n    data.expected_pending = data.accepted_wake_pending || msg._observer_owned?.includes?.(sourceId) === true || transportRetryPending || serviceStartupHandled;\n    // Only this envelope proves HA down.\n    let disconnected = /^(?:Error: )?(?:NoConnectionError|Connection lost)$/i.test(errorText);\n    const envelope = errorText.match(/^(?:Error: )?Unrecognized error: (\\{.*\\})$/);\n    if (envelope) {\n        try {\n            const result = JSON.parse(envelope[1]);\n            disconnected = result.type === \"result\" && result.success === false &&\n                result.error?.code === 3 && result.error?.message === \"Connection lost\";\n        } catch { /* Unknown errors stay on the ordinary error path. */ }\n    }\n    if (haSource && disconnected) {\n        Object.assign(data, { kind: \"status\", monitored: true, failing: true,\n            incident_key: \"connection:home_assistant\", incident_kind: \"home_assistant\",\n            status_text: \"connection lost\", key: `${flowId}:${sourceId}` });\n    }\n} else if (msg.status) {\n    const text = String(msg.status.text ?? \"\").toLowerCase();\n    const shared = haSource || mqttSource;\n    // HA entity values may be offline; only connection status opens an incident.\n    const connectionFailure = haSource\n        ? /^(?:home-assistant\\.status\\.(?:disconnected|error)|disconnected|not connected|connection (?:lost|error|failed|timed out)|sem conexão|desconectado)(?:$|: )/.test(text)\n        : /^(?:disconnected|not connected|connection (?:lost|error|failed|timed out)|offline|unavailable|indisponível|sem conexão|desconectado)(?:$|: )/.test(text);\n    const nodeFailure = connectionFailure || msg.status.fill === \"red\" ||\n        /(?:error|failed|failure|timed out|timeout|falhou)/.test(text);\n    Object.assign(data, { kind: \"status\", monitored: shared || (duloSource && internetState === \"online\"),\n        failing: shared ? connectionFailure : nodeFailure,\n        incident_key: haSource ? \"connection:home_assistant\" : mqttSource ? \"connection:mqtt\" : `node:${flowId}:${sourceId}`,\n        incident_kind: haSource ? \"home_assistant\" : mqttSource ? \"mqtt\" : \"node_status\",\n        key: `${flowId}:${sourceId}` });\n} else data.kind = \"unknown\";\nmsg._observer_event = data;\nreturn msg;",
         "g": "global_observer_production_group",
         "id": "global_observer_ingest",
         "initialize": "",
@@ -41235,7 +41236,7 @@
     },
     {
         "finalize": "",
-        "func": "const data = msg._observer_event;\n// Normalize and admission are separate nodes; another message can reserve\n// the same incident between them. Read and reserve atomically here.\nconst latest = data.store ? flow.get(data.state_key, data.store) : flow.get(data.state_key);\nif (latest?.version === 2) data.state = latest;\ndata.previous = data.state.errors[data.key] ?? {};\nconst reminderMs = Number(data.policy.reminder_hours) * 3600000;\nconst retentionMs = Number(data.policy.error_retention_days) * 86400000;\nconst notificationDue = !Number.isFinite(data.previous.notified_at) ||\n    data.now - data.previous.notified_at >= reminderMs;\ndata.state.errors[data.key] = {\n    flow_id: data.flow_id, flow_label: data.flow_label, source_id: data.source_id,\n    source_type: data.source_type, source_name: data.source_name,\n    failure_class: data.classification,\n    first_seen_at: data.previous.first_seen_at ?? data.now,\n    last_seen_at: data.now,\n    notified_at: notificationDue ? data.now : data.previous.notified_at\n};\nfor (const [key, entry] of Object.entries(data.state.errors)) {\n    if (data.now - Number(entry.last_seen_at ?? data.now) > retentionMs) delete data.state.errors[key];\n}\ndata.notification_due = notificationDue;\nif (data.store) flow.set(data.state_key, data.state, data.store);\nelse flow.set(data.state_key, data.state);\nreturn msg;",
+        "func": "const data = msg._observer_event;\n// Normalize and admission are separate nodes; another message can reserve\n// the same incident between them. Read and reserve atomically here.\nconst latest = data.store ? flow.get(data.state_key, data.store) : flow.get(data.state_key);\nif (latest?.version === 2) data.state = latest;\ndata.previous = data.state.errors[data.key] ?? {};\nconst reminderMs = Number(data.policy.reminder_hours) * 3600000;\nconst retentionMs = Number(data.policy.error_retention_days) * 86400000;\nconst notificationDue = !Number.isFinite(data.previous.notified_at) ||\n    data.now - data.previous.notified_at >= reminderMs;\ndata.state.errors[data.key] = {\n    flow_id: data.flow_id, flow_label: data.flow_label, source_id: data.source_id,\n    source_type: data.source_type, source_name: data.source_name,\n    failure_class: data.classification,\n    first_seen_at: data.previous.first_seen_at ?? data.now,\n    last_seen_at: data.now,\n    notified_at: notificationDue ? data.now : data.previous.notified_at,\n    // Set by the maintenance gate; lets it recognize a repeat inside the same window.\n    maintenance_deferred_at: data.previous.maintenance_deferred_at\n};\nfor (const [key, entry] of Object.entries(data.state.errors)) {\n    if (data.now - Number(entry.last_seen_at ?? data.now) > retentionMs) delete data.state.errors[key];\n}\ndata.notification_due = notificationDue;\nif (data.store) flow.set(data.state_key, data.state, data.store);\nelse flow.set(data.state_key, data.state);\nreturn msg;",
         "g": "global_observer_production_group",
         "id": "global_observer_error_mutate",
         "initialize": "",
@@ -41284,7 +41285,7 @@
     },
     {
         "finalize": "",
-        "func": "const data = msg._observer_event;\nmsg.payload = { test_mode: data.test_mode, observer_kind: \"node_error\",\n    flow_id: data.flow_id, source_id: data.source_id,\n    first_detected_at: new Date(data.now).toISOString(), policy_decided_at: new Date(data.now).toISOString() };\nconst tailored = msg.observer_alert && typeof msg.observer_alert === \"object\" ? msg.observer_alert : {};\nconst title = String(tailored.title ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 140);\nconst message = String(tailored.message ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 600);\nmsg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : title, message } : {\n    title: data.test_mode ? \"TESTE — Falha em fluxo Node-RED\" : \"Falha em fluxo Node-RED\",\n    message: `Um passo do fluxo “${data.flow_label}” terminou com ${data.classification}: o nó “${data.source_name}” não concluiu o que devia. ` +\n        `Onde olhar: aba “${data.flow_label}” do Node-RED, nesse nó. ` +\n        `O mesmo erro só será avisado de novo daqui a ${data.policy.reminder_hours} horas.`\n};\nreturn msg;",
+        "func": "const data = msg._observer_event;\nmsg.payload = { test_mode: data.test_mode, observer_kind: \"node_error\",\n    flow_id: data.flow_id, source_id: data.source_id,\n    failure_class: data.classification, error_key: data.key,\n    first_detected_at: new Date(data.now).toISOString(), policy_decided_at: new Date(data.now).toISOString() };\nconst tailored = msg.observer_alert && typeof msg.observer_alert === \"object\" ? msg.observer_alert : {};\nconst title = String(tailored.title ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 140);\nconst message = String(tailored.message ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 600);\nmsg.payload.producer_diagnosis = Boolean(title && message);\nmsg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : title, message } : {\n    title: data.test_mode ? \"TESTE — Falha em fluxo Node-RED\" : \"Falha em fluxo Node-RED\",\n    message: `Um passo do fluxo “${data.flow_label}” terminou com ${data.classification}: o nó “${data.source_name}” não concluiu o que devia. ` +\n        `Onde olhar: aba “${data.flow_label}” do Node-RED, nesse nó. ` +\n        `O mesmo erro só será avisado de novo daqui a ${data.policy.reminder_hours} horas.`\n};\nreturn msg;",
         "g": "global_observer_production_group",
         "id": "global_observer_error_alert",
         "initialize": "",
@@ -41689,6 +41690,8 @@
             "global_observer_uncorroborated_recovery_out",
             "global_observer_transient_recovery_out",
             "global_observer_integration_alert_out",
+            "global_observer_maintenance_release_out",
+            "global_observer_maintenance_test_alert_out",
             "external_confirmation_incident_out",
             "local_ai_rtx_alert_out",
             "zg_guard_alert_out",
@@ -41713,11 +41716,11 @@
         "type": "link in",
         "wires": [
             [
-                "global_observer_dispatch_guard",
+                "global_observer_maintenance_gate",
                 "global_observer_alert_to_dispatch_in_diagnostic_out"
             ]
         ],
-        "x": 2620,
+        "x": 2440,
         "y": 300,
         "z": "global_flow_observer_tab"
     },
@@ -42584,7 +42587,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nif (!(msg._global_observer_test === true || msg.payload?.test_mode === true) ||\n    msg._observer_delivery_test === true) return null;\nconst trace = msg._observer_test_receipt;\nif (trace !== undefined && (!trace || typeof trace !== \"object\" || Array.isArray(trace) ||\n    Object.keys(trace).length !== 2 || typeof trace.run_id !== \"string\" ||\n    !/^[a-f0-9]{32}$/.test(trace.run_id) || trace.source_flow_id !== \"host_observer_tab\")) return null;\nconst previous = flow.get(\"global_flow_observer_last_dry_run_v1\");\nconst sequence = Number.isSafeInteger(previous?.receipt_sequence) && previous.receipt_sequence >= 0\n    ? previous.receipt_sequence : 0;\nif (sequence === Number.MAX_SAFE_INTEGER) return null;\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    external_call_sent: false,\n    notification_sent: false,\n    observer_kind: msg.payload?.observer_kind ?? \"unknown\",\n    receipt_sequence: sequence + 1,\n    run_id: trace?.run_id ?? null,\n    source_flow_id: trace?.source_flow_id ?? null,\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(\"global_flow_observer_last_dry_run_v1\", result);\nnode.status({\n    fill: \"blue\",\n    shape: \"dot\",\n    text: `TESTE ${result.observer_kind}: push bloqueado`\n});\nreturn null;",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nif (!(msg._global_observer_test === true || msg.payload?.test_mode === true) ||\n    msg._observer_delivery_test === true) return null;\nconst trace = msg._observer_test_receipt;\nif (trace !== undefined && (!trace || typeof trace !== \"object\" || Array.isArray(trace) ||\n    Object.keys(trace).length !== 2 || typeof trace.run_id !== \"string\" ||\n    !/^[a-f0-9]{32}$/.test(trace.run_id) || trace.source_flow_id !== \"host_observer_tab\")) return null;\nconst previous = flow.get(\"global_flow_observer_last_dry_run_v1\");\nconst sequence = Number.isSafeInteger(previous?.receipt_sequence) && previous.receipt_sequence >= 0\n    ? previous.receipt_sequence : 0;\nif (sequence === Number.MAX_SAFE_INTEGER) return null;\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    external_call_sent: false,\n    notification_sent: false,\n    observer_kind: msg.payload?.observer_kind ?? \"unknown\",\n    maintenance_context: msg.payload?.maintenance_deferred === true ? \"deferred\"\n        : msg.payload?.maintenance_released === true ? \"released\" : \"none\",\n    receipt_sequence: sequence + 1,\n    run_id: trace?.run_id ?? null,\n    source_flow_id: trace?.source_flow_id ?? null,\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(\"global_flow_observer_last_dry_run_v1\", result);\nnode.status({\n    fill: \"blue\",\n    shape: \"dot\",\n    text: `TESTE ${result.observer_kind}: push bloqueado`\n});\nreturn null;",
         "g": "global_observer_test_group",
         "id": "global_observer_dry_run_terminal",
         "initialize": "",
@@ -67660,8 +67663,8 @@
         "name": "dispatch: Receber alertas, encerramentos ou eventos de domínio → diagnóstico",
         "type": "link out",
         "wires": [],
-        "x": 2740,
-        "y": 355,
+        "x": 2560,
+        "y": 360,
         "z": "global_flow_observer_tab"
     },
     {
@@ -109194,5 +109197,527 @@
         "wires": [],
         "z": "daily_host_updates_tab",
         "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "global_observer_maintenance_gate",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_production_group",
+        "name": "Reter push na manutenção?",
+        "func": "// Heavy maintenance is context, not a verdict. Lifecycle alerts keep the HA notice\n// and history now; the push waits for the window and is cancelled by recovery.\nconst payload = msg.payload ?? {};\nif (msg._observer_delivery_test === true || msg._eva_private_delivery_test === true ||\n    msg._maintenance_released === true) return msg;\nconst test = msg._global_observer_test === true || payload.test_mode === true;\nconst store = test ? undefined : \"persistent\";\nconst read = (key) => store ? flow.get(key, store) : flow.get(key);\nconst write = (key, value) => store ? flow.set(key, value, store) : flow.set(key, value);\nconst deferKey = test ? \"maintenance_deferred_v1__test\" : \"maintenance_deferred_v1\";\nconst kind = String(payload.observer_kind ?? \"unknown\");\nconst id = String(payload.persistent_incident_kind ?? kind) + \":\" +\n    String(payload.incident_key ?? ([payload.flow_id, payload.source_id].filter(Boolean).join(\"_\") || \"unknown\"));\nconst deferred = read(deferKey) ?? { version: 1, entries: {} };\ndeferred.entries ??= {};\nif (payload.persistent_notification_operation === \"dismiss\" || /(?:recovery|recovered)$/.test(kind)) {\n    if (deferred.entries[id]) {\n        delete deferred.entries[id];\n        write(deferKey, deferred);\n        msg.payload = { ...payload, maintenance_deferral_cancelled: true };\n        node.status({ fill: \"green\", shape: \"dot\", text: \"recuperado na manutenção: push cancelado\" });\n    }\n    return msg;\n}\nconst policy = flow.get(\"maintenance_window_policy_v1\", \"persistent\");\nconst window = read(test ? \"maintenance_window_v1__test\" : \"maintenance_window_v1\");\nconst now = Number(msg.observer_now ?? Date.now());\nconst age = now - Number(window?.observed_at);\nconst active = window?.version === 1 && window.active === true &&\n    age >= 0 && age <= Number(policy?.maintenance_facts_max_age_seconds) * 1000;\nif (!active || payload.mobile_notification === false || payload.notification_audience === \"eva_private\") return msg;\nconst LIFECYCLE = new Set([\"domain_alert\", \"action_required\", \"node_unavailable\",\n    \"vpn_unavailable\", \"weekly_docs_worker_unavailable\"]);\nconst TRANSIENT = new Set([\"timeout\", \"interrupção\", \"indisponibilidade\"]);\nif (kind === \"node_error\") {\n    // A producer's own diagnosis (e.g. a failed stage) is a real result: push now.\n    if (!TRANSIENT.has(payload.failure_class) || payload.producer_diagnosis === true) return msg;\n    const stateKey = test ? \"global_flow_observer_v1__test\" : \"global_flow_observer_v1\";\n    const state = read(stateKey);\n    const entry = state?.errors?.[payload.error_key];\n    if (entry) {\n        const repeated = Number.isFinite(entry.maintenance_deferred_at) && entry.maintenance_deferred_at >= Number(window.opened_at);\n        // No dedupe stamp: the same error after the window pushes immediately.\n        delete entry.notified_at;\n        entry.maintenance_deferred_at = now;\n        write(stateKey, state);\n        if (repeated) return null;\n    }\n    msg.payload = { ...payload, mobile_notification: false, maintenance_deferred: true, maintenance_release: \"on_recurrence\" };\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"erro transitório na manutenção: só HA\" });\n    return msg;\n}\nif (!LIFECYCLE.has(kind) || (!deferred.entries[id] && Object.keys(deferred.entries).length >= 50)) return msg;\ndeferred.entries[id] = { deferred_at: now, payload, alert: msg.alert };\nwrite(deferKey, deferred);\nmsg.payload = { ...payload, mobile_notification: false, maintenance_deferred: true, maintenance_release: \"if_still_active\" };\nnode.status({ fill: \"yellow\", shape: \"ring\", text: \"push retido até o fim da manutenção\" });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2630,
+        "y": 300,
+        "wires": [
+            [
+                "global_observer_dispatch_guard"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_group",
+        "type": "group",
+        "z": "global_flow_observer_tab",
+        "name": "Janela de manutenção pesada — contexto para retenção de push",
+        "style": {
+            "label": true,
+            "color": "#7c3aed"
+        },
+        "nodes": [
+            "global_observer_maintenance_comment",
+            "global_observer_maintenance_policy_settle",
+            "global_observer_maintenance_policy_max",
+            "global_observer_maintenance_policy_age",
+            "global_observer_maintenance_policy_validate",
+            "global_observer_maintenance_policy_store",
+            "global_observer_maintenance_policy_reject",
+            "global_observer_maintenance_tick",
+            "global_observer_maintenance_read",
+            "global_observer_maintenance_classify",
+            "global_observer_maintenance_release",
+            "global_observer_maintenance_release_out",
+            "global_observer_maintenance_test_busy",
+            "global_observer_maintenance_test_idle",
+            "global_observer_maintenance_test_reset",
+            "global_observer_maintenance_reset_state",
+            "global_observer_maintenance_test_alert",
+            "global_observer_maintenance_test_recovery",
+            "global_observer_maintenance_test_alert_out"
+        ],
+        "x": 64,
+        "y": 1330,
+        "w": 2100,
+        "h": 340
+    },
+    {
+        "id": "global_observer_maintenance_comment",
+        "type": "comment",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Etapa pesada em curso → push de incidente com ciclo de vida retido; recuperado na janela = cancelado",
+        "info": "Fatos: marcadores -requested/-processing e linhas -result das etapas offsite-backup, dietpi, home-assistant-core, containers, codex-cli e repository-dependency (somente leitura). Durante a janela, domain_alert, action_required e indisponibilidade confirmada continuam gravados no histórico e na notificação persistente do HA; o push ao celular espera o fim da janela e só sai se a recuperação não chegou. Erro de nó transitório (timeout, interrupção, indisponibilidade) sem diagnóstico do produtor não gera push; se repetir após a janela, avisa normalmente. Falha com diagnóstico do produtor (ex.: etapa Core falhou) é imediata. Fatos ilegíveis, vencidos ou janela acima da duração máxima liberam os pushes (fail-open). TESTE: M1 reset → M2 etapa em curso → M3 alerta (dry-run retido) → M4 fim da janela (dry-run liberado). M5 envia a recuperação; após M2 → M3 → M5 → M4 nada é liberado.",
+        "x": 1460,
+        "y": 1370,
+        "wires": []
+    },
+    {
+        "id": "global_observer_maintenance_policy_settle",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Carência após etapa = 10 min [0..60]",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 0.1,
+        "topic": "maintenance_settle_minutes",
+        "payload": "10",
+        "payloadType": "num",
+        "x": 250,
+        "y": 1430,
+        "wires": [
+            [
+                "global_observer_maintenance_policy_validate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_policy_max",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Duração máxima = 180 min [30..360]",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "maintenance_max_minutes",
+        "payload": "180",
+        "payloadType": "num",
+        "x": 250,
+        "y": 1490,
+        "wires": [
+            [
+                "global_observer_maintenance_policy_validate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_policy_age",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Fatos válidos por = 120 s [60..600]",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "maintenance_facts_max_age_seconds",
+        "payload": "120",
+        "payloadType": "num",
+        "x": 250,
+        "y": 1550,
+        "wires": [
+            [
+                "global_observer_maintenance_policy_validate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_policy_validate",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Validar e preservar último válido",
+        "func": "// Maintenance context parameters; an invalid value preserves the last valid policy.\nconst DEFAULTS = {\n    maintenance_settle_minutes: 10,\n    maintenance_max_minutes: 180,\n    maintenance_facts_max_age_seconds: 120\n};\nconst LIMITS = {\n    maintenance_settle_minutes: [0, 60],\n    maintenance_max_minutes: [30, 360],\n    maintenance_facts_max_age_seconds: [60, 600]\n};\nconst topic = String(msg.topic ?? \"\");\nconst value = Number(msg.payload);\nconst bounds = LIMITS[topic];\nif (!bounds || !Number.isInteger(value) || value < bounds[0] || value > bounds[1]) {\n    msg.maintenance_policy_rejection = { parameter: topic || null,\n        rejected_value: msg.payload, limits: bounds ?? null, preserved: true };\n    return [null, msg];\n}\nconst previous = flow.get(\"maintenance_window_policy_v1\", \"persistent\");\nmsg.maintenance_policy_candidate = {\n    ...DEFAULTS,\n    ...(previous?.version === 1 && previous?.complete === true ? previous : {}),\n    [topic]: value,\n    version: 1,\n    owner: \"node_red\",\n    complete: true,\n    updated_at: Date.now()\n};\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 560,
+        "y": 1490,
+        "wires": [
+            [
+                "global_observer_maintenance_policy_store"
+            ],
+            [
+                "global_observer_maintenance_policy_reject"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_policy_store",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Publicar política da janela",
+        "func": "const value = msg.maintenance_policy_candidate;\nif (value?.version !== 1 || value?.complete !== true) return null;\nflow.set(\"maintenance_window_policy_v1\", value, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: `carência ${value.maintenance_settle_minutes} min; máx. ${value.maintenance_max_minutes} min` });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 840,
+        "y": 1450,
+        "wires": []
+    },
+    {
+        "id": "global_observer_maintenance_policy_reject",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Rejeitar sem alterar política",
+        "func": "node.warn(\"maintenance_policy_rejected parameter=\" + String(msg.maintenance_policy_rejection?.parameter));\nnode.status({ fill: \"yellow\", shape: \"ring\", text: \"valor rejeitado; política anterior mantida\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 840,
+        "y": 1530,
+        "wires": []
+    },
+    {
+        "id": "global_observer_maintenance_tick",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Ler etapas a cada 30 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "30",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "15",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1100,
+        "y": 1430,
+        "wires": [
+            [
+                "global_observer_maintenance_read"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_read",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Ler etapas pesadas (somente leitura)",
+        "func": "// Read-only adapter: the host bridge owns request/processing markers and result lines.\nconst DIR = \"/run/daily-update-trigger\";\n// Heavy I/O stages only; light daytime stages do not open a maintenance context.\nconst STAGES = [\"offsite-backup\", \"dietpi\", \"home-assistant-core\", \"containers\", \"codex-cli\", \"repository-dependency\"];\nconst present = (name) => {\n    try { return fs.lstatSync(DIR + \"/\" + name).isFile(); }\n    catch (error) { if (error.code === \"ENOENT\") return false; throw error; }\n};\nconst firstLine = (name) => {\n    let fd;\n    try { fd = fs.openSync(DIR + \"/\" + name, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }\n    catch (error) { if (error.code === \"ENOENT\") return \"\"; throw error; }\n    try {\n        const stat = fs.fstatSync(fd);\n        if (!stat.isFile() || stat.size > 8192) throw Error(\"maintenance_fact_identity\");\n        return fs.readFileSync(fd, \"utf8\").split(\"\\n\")[0];\n    } finally { fs.closeSync(fd); }\n};\nconst instant = (line, field) => {\n    const value = line.match(new RegExp(\"\\\\b\" + field + \"=(\\\\d{4}-\\\\d\\\\d-\\\\d\\\\dT\\\\d\\\\d:\\\\d\\\\d:\\\\d\\\\d(?:\\\\.\\\\d+)?Z)(?:\\\\s|$)\"))?.[1];\n    const parsed = Date.parse(value);\n    return Number.isFinite(parsed) ? parsed : null;\n};\ntry {\n    const stages = STAGES.map((stage) => {\n        const line = firstLine(stage + \"-result\");\n        const status = line.match(/\\bstatus=([a-z_]+)\\b/)?.[1] ?? null;\n        const running = status === \"running\" || present(stage + \"-processing\");\n        return {\n            stage,\n            state: running ? \"running\" : present(stage + \"-requested\") ? \"requested\" : \"idle\",\n            started_at: instant(line, \"started_at\"),\n            finished_at: running ? null : instant(line, \"finished_at\")\n        };\n    });\n    msg.maintenance_facts = { version: 1, readable: true, observed_at: Date.now(), stages };\n} catch (error) {\n    // Unknown facts never prove maintenance: the gate falls back to immediate pushes.\n    msg.maintenance_facts = { version: 1, readable: false, observed_at: Date.now(),\n        reason: String(error.code ?? error.message ?? \"unknown\").replace(/[^A-Za-z0-9_.-]/g, \"_\").slice(0, 60), stages: [] };\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"etapas ilegíveis: \" + msg.maintenance_facts.reason });\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [
+            {
+                "var": "fs",
+                "module": "fs"
+            }
+        ],
+        "x": 1360,
+        "y": 1430,
+        "wires": [
+            [
+                "global_observer_maintenance_classify"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_classify",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Classificar janela de manutenção",
+        "func": "// Node-RED decides whether heavy maintenance is context; the host only reports stage facts.\nconst test = msg._global_observer_test === true;\nconst key = test ? \"maintenance_window_v1__test\" : \"maintenance_window_v1\";\nconst store = test ? undefined : \"persistent\";\nconst policy = flow.get(\"maintenance_window_policy_v1\", \"persistent\");\nconst facts = msg.maintenance_facts;\nconst now = Number(msg.observer_now ?? Date.now());\nconst settleMs = Number(policy?.maintenance_settle_minutes) * 60000;\nconst maxMs = Number(policy?.maintenance_max_minutes) * 60000;\nconst previous = store ? flow.get(key, store) : flow.get(key);\nlet next;\nif (policy?.complete !== true || !Number.isFinite(settleMs) || !Number.isFinite(maxMs)) {\n    next = { active: false, reason: \"policy_pending\" };\n} else if (facts?.version !== 1 || facts.readable !== true || !Array.isArray(facts.stages)) {\n    next = { active: false, reason: \"facts_unknown\" };\n} else {\n    const busy = facts.stages.filter((s) => s.state === \"running\" || s.state === \"requested\").map((s) => s.stage);\n    const finished = Math.max(-Infinity, ...facts.stages.map((s) => s.finished_at).filter(Number.isFinite));\n    const settling = busy.length === 0 && now >= finished && now - finished <= settleMs;\n    if (busy.length === 0 && !settling) {\n        next = { active: false, reason: \"idle\" };\n    } else {\n        const continuing = previous?.active === true || previous?.reason === \"max_duration_exceeded\";\n        const started = facts.stages.map((s) => s.started_at)\n            .filter((at) => Number.isFinite(at) && at <= now && now - at <= maxMs);\n        const openedAt = continuing && Number.isFinite(previous.opened_at) ? previous.opened_at : Math.min(now, ...started);\n        // A stuck marker must not mute the observer forever: past the cap, alerts flow again.\n        next = now - openedAt > maxMs\n            ? { active: false, reason: \"max_duration_exceeded\", opened_at: openedAt }\n            : { active: true, reason: busy.length > 0 ? \"heavy_stage_busy\" : \"settling\", opened_at: openedAt,\n                stages: busy, settle_until: settling ? finished + settleMs : null };\n    }\n}\nmsg.maintenance_window = { version: 1, ...next, observed_at: now, test_mode: test };\nif (store) flow.set(key, msg.maintenance_window, store);\nelse flow.set(key, msg.maintenance_window);\nnode.status(next.active\n    ? { fill: test ? \"blue\" : \"yellow\", shape: \"dot\", text: (test ? \"TESTE \" : \"\") + \"manutenção ativa: \" + (next.stages.join(\", \") || \"carência\") }\n    : { fill: test ? \"blue\" : \"grey\", shape: \"ring\", text: (test ? \"TESTE \" : \"\") + \"sem manutenção: \" + next.reason });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1640,
+        "y": 1430,
+        "wires": [
+            [
+                "global_observer_maintenance_release"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_release",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Liberar retidos ainda ativos",
+        "func": "// After the window, deliver only deferred incidents whose recovery never arrived.\nconst test = msg._global_observer_test === true;\nif (msg.maintenance_window?.active === true) return null;\nconst key = test ? \"maintenance_deferred_v1__test\" : \"maintenance_deferred_v1\";\nconst store = test ? undefined : \"persistent\";\nconst deferred = store ? flow.get(key, store) : flow.get(key);\nconst entries = Object.values(deferred?.entries ?? {});\nif (entries.length === 0) return null;\nif (store) flow.set(key, undefined, store);\nelse flow.set(key, undefined);\nnode.status({ fill: test ? \"blue\" : \"yellow\", shape: \"dot\", text: (test ? \"TESTE \" : \"\") + entries.length + \" aviso(s) ainda ativo(s) liberado(s)\" });\nreturn [entries.map((entry) => ({\n    _global_observer_test: test,\n    _maintenance_released: true,\n    payload: { ...entry.payload, maintenance_released: true,\n        maintenance_deferred_at: new Date(entry.deferred_at).toISOString() },\n    alert: { title: String(entry.alert?.title ?? \"Aviso do Node-RED\"),\n        message: String(entry.alert?.message ?? \"\") +\n            \" Aviso retido durante a manutenção noturna; a condição continuava ativa ao fim da janela.\" }\n}))];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1900,
+        "y": 1430,
+        "wires": [
+            [
+                "global_observer_maintenance_release_out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_release_out",
+        "type": "link out",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Retidos ativos → entrega central",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 2080,
+        "y": 1430,
+        "wires": []
+    },
+    {
+        "id": "global_observer_maintenance_test_busy",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "TESTE M2: etapa pesada em curso",
+        "props": [
+            {
+                "p": "maintenance_facts",
+                "v": "{\"version\":1,\"readable\":true,\"observed_at\":0,\"stages\":[{\"stage\":\"home-assistant-core\",\"state\":\"running\",\"started_at\":null,\"finished_at\":null}]}",
+                "vt": "json"
+            },
+            {
+                "p": "_global_observer_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1250,
+        "y": 1490,
+        "wires": [
+            [
+                "global_observer_maintenance_classify"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_test_idle",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "TESTE M4: fim da janela",
+        "props": [
+            {
+                "p": "maintenance_facts",
+                "v": "{\"version\":1,\"readable\":true,\"observed_at\":0,\"stages\":[{\"stage\":\"home-assistant-core\",\"state\":\"idle\",\"started_at\":null,\"finished_at\":0}]}",
+                "vt": "json"
+            },
+            {
+                "p": "_global_observer_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1250,
+        "y": 1550,
+        "wires": [
+            [
+                "global_observer_maintenance_classify"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_test_reset",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "TESTE M1: reset",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1100,
+        "y": 1610,
+        "wires": [
+            [
+                "global_observer_maintenance_reset_state"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_reset_state",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Resetar janela TESTE",
+        "func": "flow.set(\"maintenance_window_v1__test\", undefined);\nflow.set(\"maintenance_deferred_v1__test\", undefined);\nflow.set(\"global_flow_observer_v1__test\", undefined);\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"janela de manutenção TESTE resetada\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1360,
+        "y": 1610,
+        "wires": []
+    },
+    {
+        "id": "global_observer_maintenance_test_alert",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "TESTE M3: alerta na manutenção",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"test_mode\":true,\"incident_key\":\"maintenance_synthetic\",\"observer_kind\":\"domain_alert\"}",
+                "vt": "json"
+            },
+            {
+                "p": "alert",
+                "v": "{\"title\":\"TESTE — Alerta durante manutenção\",\"message\":\"TESTE sintético de retenção.\"}",
+                "vt": "json"
+            },
+            {
+                "p": "_global_observer_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1680,
+        "y": 1550,
+        "wires": [
+            [
+                "global_observer_maintenance_test_alert_out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_test_recovery",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "TESTE M5: recuperação",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"test_mode\":true,\"incident_key\":\"maintenance_synthetic\",\"observer_kind\":\"node_recovery\",\"persistent_incident_kind\":\"domain_alert\",\"persistent_notification_operation\":\"dismiss\",\"mobile_notification\":false}",
+                "vt": "json"
+            },
+            {
+                "p": "alert",
+                "v": "{\"title\":\"TESTE — Alerta encerrado\",\"message\":\"TESTE sintético de recuperação.\"}",
+                "vt": "json"
+            },
+            {
+                "p": "_global_observer_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1680,
+        "y": 1610,
+        "wires": [
+            [
+                "global_observer_maintenance_test_alert_out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_maintenance_test_alert_out",
+        "type": "link out",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_maintenance_group",
+        "name": "Alerta TESTE → entrega central",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 1950,
+        "y": 1580,
+        "wires": []
     }
 ]

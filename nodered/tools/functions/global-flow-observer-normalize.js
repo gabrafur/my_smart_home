@@ -10,10 +10,7 @@ if (policy?.version !== 1 || policy?.complete !== true) {
 const previousState = getState();
 const state = previousState?.version === 2 ? previousState : { version: 2,
     errors: previousState?.errors ?? {}, status_sources: {}, status_incidents: {}, connection_events: {} };
-state.errors ??= {};
-state.status_sources ??= {};
-state.status_incidents ??= {};
-state.connection_events ??= {};
+for (const key of ["errors", "status_sources", "status_incidents", "connection_events"]) state[key] ??= {};
 const now=Number(msg.observer_now??Date.now());
 const bootKey = "global_observer_boot_at" + (testMode ? "__test" : "");
 let bootAt = flow.get(bootKey, "memoryOnly");
@@ -24,11 +21,12 @@ const startupGrace = readiness?.ready === false ||
     now - bootAt < Number(policy.connection_recovery_grace_seconds) * 1000;
 const observer=msg._global_observer??{};
 const flowId=String(observer.flow_id??"unknown").slice(0,100);
-const flowLabel = String(observer.flow_label ?? "fluxo desconhecido").replace(/[\r\n]+/g, " ").slice(0, 100);
+const oneLine = (v) => String(v).replace(/[\r\n]+/g, " ").slice(0, 100);
+const flowLabel = oneLine(observer.flow_label ?? "fluxo desconhecido");
 const source = msg.error?.source ?? msg.status?.source ?? {};
 const sourceId = String(source.id??"unknown").slice(0,100);
 const sourceType = String(source.type??"unknown").slice(0,80);
-const sourceName = String(source.name || sourceType || "nó desconhecido").replace(/[\r\n]+/g, " ").slice(0,100);
+const sourceName = oneLine(source.name || sourceType || "nó desconhecido");
 const haTypes = new Set(["api-call-service", "api-current-state", "api-get-history", "api-render-template",
     "events-all", "ha-api", "poll-state", "server-events", "server-state-changed", "trigger-state"]);
 const haSource = haTypes.has(sourceType) || sourceType.startsWith("ha-");
@@ -41,18 +39,15 @@ const mqttSource = ["mqtt in", "mqtt out"].includes(sourceType);
 const sharedIncidentKey = haSource || haNotificationCaller ? "connection:home_assistant" : mqttSource ? "connection:mqtt" : null;
 const hash = (value) => {
     let result = 0x811c9dc5;
-    for (const character of String(value)) {
-        result ^= character.charCodeAt(0);
-        result = Math.imul(result, 0x01000193) >>> 0;
-    }
+    for (const character of String(value)) result = Math.imul(result ^ character.charCodeAt(0), 0x01000193) >>> 0;
     return result.toString(16).padStart(8, "0");
 };
 const classify = (value) => {
     const text = String(value ?? "").toLowerCase();
-    if (/(?:401|unauthori[sz]ed|authentic|credencial)/.test(text)) return "autenticação";
-    if (/(?:timeout|timed out|tempo limite)/.test(text)) return "timeout";
-    if (/(?:disconnect|offline|unavailable|indispon|sem conexão)/.test(text)) return "indisponibilidade";
-    return "erro de execução";
+    return [[/401|unauthori[sz]ed|authentic|credencial/, "autenticação"], [/timeout|timed out|tempo limite/, "timeout"],
+        [/\b(interrupted|sigterm|sigkill)\b/, "interrupção"],
+        [/disconnect|offline|unavailable|indispon|sem conexão/, "indisponibilidade"]]
+        .find(([pattern]) => pattern.test(text))?.[1] ?? "erro de execução";
 };
 const data = { test_mode: testMode, state_key: stateKey, store, policy, state, now,
     flow_id: flowId, flow_label: flowLabel, source_id: sourceId,

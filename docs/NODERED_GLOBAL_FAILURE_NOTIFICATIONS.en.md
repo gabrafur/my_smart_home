@@ -141,6 +141,41 @@ query is not an internal monitor failure. API errors without disconnection
 evidence keep alerting; classifier failures keep the internal route without
 recursion.
 
+## Heavy maintenance window
+
+Nightly stages with heavy SD-card I/O (`offsite-backup`, `dietpi`,
+`home-assistant-core`, `containers`, `codex-cli` and `repository-dependency`)
+are context for the observer, not a verdict. The
+`global_observer_maintenance_group` group reads, read-only, the
+`-requested`/`-processing` markers and the `-result` line (`status=running`,
+`started_at`, `finished_at`) published by the host bridge and classifies the
+window every 30 s. The window is active while a heavy stage is requested or
+running and during the settle period after the last completion.
+
+The `global_observer_maintenance_gate` gate, before
+`global_observer_dispatch_guard`, applies the window only to the phone push:
+
+- `domain_alert`, `action_required`, confirmed unavailability,
+  `vpn_unavailable` and `weekly_docs_worker_unavailable` still reach the history
+  and the HA persistent notification immediately; the push is held. If the
+  recovery (or `dismiss`) of the same incident arrives inside the window, the
+  push is cancelled; otherwise it is sent once at the end of the window, marked
+  as held during maintenance.
+- A transient `node_error` (`timeout`, `interrupção` — a bridge ended by
+  `SIGTERM`/`SIGKILL` — or `indisponibilidade`) without the producer's own
+  diagnosis stays in HA and the history only; dedupe does not consume the
+  reminder, so the same failure repeated after the window pushes immediately.
+- A failure with the producer's diagnosis (for example, the Core stage failed),
+  a non-transient error, other kinds and Eva's private audience are unchanged.
+
+Fail-open: unreadable facts, facts older than the limit, a missing policy or a
+window beyond the maximum duration release pushes. Visual parameters in the
+group itself: settle 10 min [0..60], maximum duration 180 min [30..360] and
+facts validity 120 s [60..600]. Manual test: M1 reset → M2 stage running → M3
+alert (held dry-run) → M4 window end (released dry-run); with M5 between M3 and
+M4 nothing is released. The automated replay of the 2026-12-03 night lives in
+`nodered/tools/test-maintenance-window-observer.mjs`.
+
 ## Coverage audit
 
 For every functional tab, the validator requires a universal `catch` that

@@ -506,7 +506,13 @@
         "global_observer_test_integration_failure",
         "global_observer_test_integration_confirm",
         "global_observer_test_integration_recovery",
-        "global_observer_diagnostic_group"
+        "global_observer_diagnostic_group",
+        "global_observer_maintenance_group",
+        "global_observer_maintenance_test_reset",
+        "global_observer_maintenance_test_busy",
+        "global_observer_maintenance_test_alert",
+        "global_observer_maintenance_test_recovery",
+        "global_observer_maintenance_test_idle"
       ],
       "dry_run_terminal_ids": [
         "global_observer_dry_run_terminal",
@@ -516,7 +522,7 @@
         "global_observer_notify_primary"
       ],
       "automated_test": "test-global-flow-observer.mjs",
-      "reason": "Erros, indisponibilidade e integrações atravessam as decisões reais até os terminais de notificação e diagnóstico em dry-run. O push TESTE opcional mantém exceção explícita e não é executado no replay automatizado."
+      "reason": "Erros, indisponibilidade e integrações atravessam as decisões reais até os terminais de notificação e diagnóstico em dry-run. O push TESTE opcional mantém exceção explícita e não é executado no replay automatizado. A janela de manutenção pesada usa fatos sintéticos e estado __test; M1–M5 atravessam o gate de retenção, o dispatch e chegam ao dry-run como retido, cancelado ou liberado."
     },
     "local_ai_rtx_recovery_tab": {
       "strategy": "manual_full_dry_run",

@@ -13905,7 +13905,7 @@
           "y": 320
         },
         "global_observer_alert_to_dispatch_in": {
-          "x": 2620,
+          "x": 2440,
           "y": 300
         },
         "global_observer_test_delivery_in": {
@@ -14139,12 +14139,16 @@
           "y": 455
         },
         "global_observer_alert_to_dispatch_in_diagnostic_out": {
-          "x": 2740,
-          "y": 355
+          "x": 2560,
+          "y": 360
         },
         "notification_hub_wire_in_1110c5c7ef32": {
           "x": 2740,
           "y": 540
+        },
+        "global_observer_maintenance_gate": {
+          "x": 2630,
+          "y": 300
         }
       },
       "node_positions": {

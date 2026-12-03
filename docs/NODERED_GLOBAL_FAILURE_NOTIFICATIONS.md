@@ -134,6 +134,41 @@ demais consumidores HA. `NoConnectionError` nessa consulta não representa
 falha interna do monitor. Erros de API sem evidência de desconexão continuam
 alertáveis; falhas nos classificadores preservam a rota interna sem recursão.
 
+## Janela de manutenção pesada
+
+Etapas noturnas de I/O pesado no cartão SD (`offsite-backup`, `dietpi`,
+`home-assistant-core`, `containers`, `codex-cli` e `repository-dependency`)
+são contexto para o observador, não veredito. O grupo
+`global_observer_maintenance_group` lê, somente leitura, os marcadores
+`-requested`/`-processing` e a linha `-result` (`status=running`,
+`started_at`, `finished_at`) publicados pela ponte do host e classifica a
+janela a cada 30 s. A janela fica ativa enquanto há etapa pesada solicitada ou
+em execução e durante a carência após a última conclusão.
+
+O gate `global_observer_maintenance_gate`, antes de
+`global_observer_dispatch_guard`, aplica a janela somente ao push do celular:
+
+- `domain_alert`, `action_required`, indisponibilidade confirmada,
+  `vpn_unavailable` e `weekly_docs_worker_unavailable` continuam no histórico e
+  na notificação persistente do HA imediatamente; o push fica retido. Se a
+  recuperação (ou `dismiss`) do mesmo incidente chegar dentro da janela, o push
+  é cancelado; caso contrário, sai uma única vez ao fim da janela, marcado como
+  retido durante a manutenção.
+- `node_error` transitório (`timeout`, `interrupção` — ponte encerrada por
+  `SIGTERM`/`SIGKILL` — ou `indisponibilidade`) sem diagnóstico próprio do
+  produtor fica só no HA e no histórico; o dedupe não consome o lembrete, então
+  a mesma falha repetida depois da janela avisa imediatamente.
+- Falha com diagnóstico do produtor (por exemplo, etapa Core falhou), erro não
+  transitório, outros tipos e a audiência privada da Eva não mudam.
+
+Fail-open: fatos ilegíveis, fatos mais antigos que o limite, política ausente
+ou janela acima da duração máxima liberam os pushes. Parâmetros visuais no
+próprio grupo: carência 10 min [0..60], duração máxima 180 min [30..360] e
+validade dos fatos 120 s [60..600]. Teste manual: M1 reset → M2 etapa em curso
+→ M3 alerta (dry-run retido) → M4 fim da janela (dry-run liberado); com M5
+entre M3 e M4 nada é liberado. O replay automatizado da madrugada de
+03/12/2026 fica em `nodered/tools/test-maintenance-window-observer.mjs`.
+
 ## Auditoria de cobertura
 
 O validador exige, para cada tab funcional, um `catch` universal com erros já

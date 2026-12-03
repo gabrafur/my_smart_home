@@ -369,6 +369,7 @@ const observerNodes = [
       "global_observer_evaluate_alert",
       "global_observer_alert_to_dispatch_out",
       "global_observer_alert_to_dispatch_in",
+      "global_observer_maintenance_gate",
       "global_observer_dispatch_guard",
       "global_observer_eva_private_out",
       "global_observer_dry_run_out",
@@ -605,10 +606,17 @@ const observerNodes = [
       "global_observer_uncorroborated_recovery_out",
       "global_observer_transient_recovery_out",
       "global_observer_integration_alert_out",
+      "global_observer_maintenance_release_out",
+      "global_observer_maintenance_test_alert_out",
       ...externalEventOutIds,
     ],
-    x: 2280, y: 300, wires: [["global_observer_dispatch_guard"]],
+    x: 2440, y: 300, wires: [["global_observer_maintenance_gate"]],
   },
+  functionNode(
+    "global_observer_maintenance_gate", productionGroup,
+    "Reter push na manutenção?", source("global-flow-observer-maintenance-gate.js"),
+    1, 2630, 300, [["global_observer_dispatch_guard"]],
+  ),
   {
     id: "global_observer_test_delivery_in",
     type: "link in",
@@ -1373,6 +1381,113 @@ const observerNodes = [
   ),
 ];
 
+// Heavy nightly maintenance is context for the observer, never a verdict.
+const maintenanceGroup = "global_observer_maintenance_group";
+const maintenanceInject = (id, name, props, x, y, wires, extra = {}) => ({
+  id, type: "inject", z: OBSERVER_TAB, g: maintenanceGroup, name, props, repeat: "", crontab: "",
+  once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date", x, y, wires, ...extra,
+});
+const maintenanceParameter = (id, name, topic, value, y, once = false) => maintenanceInject(
+  id, name, [{ p: "payload" }, { p: "topic", vt: "str" }], 250, y,
+  [["global_observer_maintenance_policy_validate"]],
+  { once, topic, payload: String(value), payloadType: "num" },
+);
+const syntheticFacts = (stages) => [
+  { p: "maintenance_facts", v: JSON.stringify({ version: 1, readable: true, observed_at: 0, stages }), vt: "json" },
+  { p: "_global_observer_test", v: "true", vt: "bool" },
+];
+const syntheticAlert = (payload, alert) => [
+  { p: "payload", v: JSON.stringify({ test_mode: true, incident_key: "maintenance_synthetic", ...payload }), vt: "json" },
+  { p: "alert", v: JSON.stringify(alert), vt: "json" },
+  { p: "_global_observer_test", v: "true", vt: "bool" },
+];
+const maintenanceNodes = [
+  {
+    id: maintenanceGroup, type: "group", z: OBSERVER_TAB,
+    name: "Janela de manutenção pesada — contexto para retenção de push",
+    style: { label: true, color: "#7c3aed" },
+    nodes: [],
+    x: 64, y: 1330, w: 2100, h: 340,
+  },
+  {
+    id: "global_observer_maintenance_comment", type: "comment", z: OBSERVER_TAB, g: maintenanceGroup,
+    name: "Etapa pesada em curso → push de incidente com ciclo de vida retido; recuperado na janela = cancelado",
+    info:
+      "Fatos: marcadores -requested/-processing e linhas -result das etapas offsite-backup, dietpi, " +
+      "home-assistant-core, containers, codex-cli e repository-dependency (somente leitura). " +
+      "Durante a janela, domain_alert, action_required e indisponibilidade confirmada continuam " +
+      "gravados no histórico e na notificação persistente do HA; o push ao celular espera o fim " +
+      "da janela e só sai se a recuperação não chegou. Erro de nó transitório (timeout, interrupção, " +
+      "indisponibilidade) sem diagnóstico do produtor não gera push; se repetir após a janela, " +
+      "avisa normalmente. Falha com diagnóstico do produtor (ex.: etapa Core falhou) é imediata. " +
+      "Fatos ilegíveis, vencidos ou janela acima da duração máxima liberam os pushes (fail-open). " +
+      "TESTE: M1 reset → M2 etapa em curso → M3 alerta (dry-run retido) → M4 fim da janela " +
+      "(dry-run liberado). M5 envia a recuperação; após M2 → M3 → M5 → M4 nada é liberado.",
+    x: 1460, y: 1370, wires: [],
+  },
+  maintenanceParameter("global_observer_maintenance_policy_settle", "Carência após etapa = 10 min [0..60]",
+    "maintenance_settle_minutes", 10, 1430, true),
+  maintenanceParameter("global_observer_maintenance_policy_max", "Duração máxima = 180 min [30..360]",
+    "maintenance_max_minutes", 180, 1490),
+  maintenanceParameter("global_observer_maintenance_policy_age", "Fatos válidos por = 120 s [60..600]",
+    "maintenance_facts_max_age_seconds", 120, 1550),
+  functionNode("global_observer_maintenance_policy_validate", maintenanceGroup,
+    "Validar e preservar último válido", source("global-flow-observer-maintenance-policy-validate.js"),
+    2, 560, 1490, [["global_observer_maintenance_policy_store"], ["global_observer_maintenance_policy_reject"]]),
+  functionNode("global_observer_maintenance_policy_store", maintenanceGroup,
+    "Publicar política da janela", source("global-flow-observer-maintenance-policy-store.js"),
+    0, 840, 1450, []),
+  functionNode("global_observer_maintenance_policy_reject", maintenanceGroup,
+    "Rejeitar sem alterar política", source("global-flow-observer-maintenance-policy-reject.js"),
+    0, 840, 1530, []),
+  maintenanceInject("global_observer_maintenance_tick", "Ler etapas a cada 30 s", [{ p: "payload" }],
+    1100, 1430, [["global_observer_maintenance_read"]], { repeat: "30", once: true, onceDelay: "15" }),
+  {
+    ...functionNode("global_observer_maintenance_read", maintenanceGroup,
+      "Ler etapas pesadas (somente leitura)", source("global-flow-observer-maintenance-read.js"),
+      1, 1360, 1430, [["global_observer_maintenance_classify"]]),
+    libs: [{ var: "fs", module: "fs" }],
+  },
+  functionNode("global_observer_maintenance_classify", maintenanceGroup,
+    "Classificar janela de manutenção", source("global-flow-observer-maintenance-classify.js"),
+    1, 1640, 1430, [["global_observer_maintenance_release"]]),
+  functionNode("global_observer_maintenance_release", maintenanceGroup,
+    "Liberar retidos ainda ativos", source("global-flow-observer-maintenance-release.js"),
+    1, 1900, 1430, [["global_observer_maintenance_release_out"]]),
+  {
+    id: "global_observer_maintenance_release_out", type: "link out", z: OBSERVER_TAB, g: maintenanceGroup,
+    name: "Retidos ativos → entrega central", mode: "link",
+    links: ["global_observer_alert_to_dispatch_in"], x: 2080, y: 1430, wires: [],
+  },
+  maintenanceInject("global_observer_maintenance_test_busy", "TESTE M2: etapa pesada em curso",
+    syntheticFacts([{ stage: "home-assistant-core", state: "running", started_at: null, finished_at: null }]),
+    1250, 1490, [["global_observer_maintenance_classify"]]),
+  maintenanceInject("global_observer_maintenance_test_idle", "TESTE M4: fim da janela",
+    syntheticFacts([{ stage: "home-assistant-core", state: "idle", started_at: null, finished_at: 0 }]),
+    1250, 1550, [["global_observer_maintenance_classify"]]),
+  maintenanceInject("global_observer_maintenance_test_reset", "TESTE M1: reset", [{ p: "payload" }],
+    1100, 1610, [["global_observer_maintenance_reset_state"]]),
+  functionNode("global_observer_maintenance_reset_state", maintenanceGroup,
+    "Resetar janela TESTE", source("global-flow-observer-maintenance-reset-test.js"),
+    0, 1360, 1610, []),
+  maintenanceInject("global_observer_maintenance_test_alert", "TESTE M3: alerta na manutenção",
+    syntheticAlert({ observer_kind: "domain_alert" },
+      { title: "TESTE — Alerta durante manutenção", message: "TESTE sintético de retenção." }),
+    1680, 1550, [["global_observer_maintenance_test_alert_out"]]),
+  maintenanceInject("global_observer_maintenance_test_recovery", "TESTE M5: recuperação",
+    syntheticAlert({ observer_kind: "node_recovery", persistent_incident_kind: "domain_alert",
+      persistent_notification_operation: "dismiss", mobile_notification: false },
+    { title: "TESTE — Alerta encerrado", message: "TESTE sintético de recuperação." }),
+    1680, 1610, [["global_observer_maintenance_test_alert_out"]]),
+  {
+    id: "global_observer_maintenance_test_alert_out", type: "link out", z: OBSERVER_TAB, g: maintenanceGroup,
+    name: "Alerta TESTE → entrega central", mode: "link",
+    links: ["global_observer_alert_to_dispatch_in"], x: 1950, y: 1580, wires: [],
+  },
+];
+maintenanceNodes[0].nodes = maintenanceNodes.slice(1).map((node) => node.id);
+observerNodes.push(...maintenanceNodes);
+
 const productionLayout = new Map([
   ["global_observer_architecture", [1740, 80]],
   ["global_observer_events_in", [120, 220]],
@@ -1381,6 +1496,7 @@ const productionLayout = new Map([
   ["global_observer_test_evaluate_in", [300, 510]],
   ["global_observer_evaluate", [570, 460]],
   ["global_observer_test_delivery_in", [2280, 160]],
+  ["global_observer_maintenance_gate", [2520, 300]],
   ["global_observer_dispatch_guard", [2530, 240]],
   ["global_observer_dry_run_out", [2760, 360]],
   ["global_observer_notify_primary", [3020, 180]],
