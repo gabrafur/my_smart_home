@@ -10,6 +10,7 @@ sudo_bin="${DAILY_UPDATE_SUDO_BIN:-/usr/bin/sudo}"
 dietpi_helper="${DIETPI_UPDATE_HELPER:-/usr/local/sbin/smart-home-dietpi-daily-upgrade}"
 eva_exposure_helper="${EVA_EXPOSURE_HELPER:-/usr/local/sbin/smart-home-eva-exposure-reconcile}"
 codex_models_script="${CODEX_MODELS_SCRIPT:-$script_dir/codex-models.mjs}"
+tailscale_helper="${TAILSCALE_UPDATE_HELPER:-/usr/local/sbin/smart-home-tailscale-upgrade}"
 dietpi_status_file="${DIETPI_UPDATE_STATUS_FILE:-/run/smart-home-dietpi-daily-upgrade.result}"
 detail_file="${DAILY_UPDATE_DETAIL_FILE:-}"
 docker_bin="${DAILY_UPDATE_DOCKER_BIN:-/usr/bin/docker}"
@@ -22,12 +23,12 @@ stage="all"
 for argument in "$@"; do
   case "$argument" in
     --dry-run) dry_run=true ;;
-    offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models)
+    offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale)
       [ "$stage" = "all" ] || { echo "Only one update stage may be selected" >&2; exit 64; }
       stage=$argument
       ;;
     all) ;;
-    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|all] [--dry-run]" >&2; exit 64 ;;
+    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale|all] [--dry-run]" >&2; exit 64 ;;
   esac
 done
 
@@ -249,6 +250,28 @@ if [ "$stage" = "codex-models" ]; then
   case "$models_detail" in stage_exit=*) ;; *) models_detail="stage_exit=$models_status reason=script_unavailable" ;; esac
   write_detail "stage=codex-models $models_detail mode=$mode"
   exit "$models_status"
+fi
+
+# Nightly Tailscale (docs/VPN_HEALTH_NOTIFICATIONS.md): the Root helper keeps the package on hold
+# so the DietPi stage never moves it, upgrades only to a newer candidate of the Tailscale list and
+# requires tailscaled Running on the new version with the same serve/funnel configuration,
+# otherwise it reinstalls the previous version. The detail carries versions and static codes only.
+if [ "$stage" = "tailscale" ]; then
+  if [ "$dry_run" = true ]; then
+    write_detail "stage=tailscale stage_exit=0 tailscale=dry_run reason=none mode=dry-run"
+    echo "dry-run: $sudo_bin -n $tailscale_helper"
+    exit 0
+  fi
+  echo "daily-host-update stage=tailscale started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  set +e
+  tailscale_detail=$("$sudo_bin" -n "$tailscale_helper" 2>/dev/null)
+  tailscale_status=$?
+  set -e
+  tailscale_detail=$(printf '%s\n' "$tailscale_detail" | sed -n '1p' | tr ' ' '\n' |
+    grep -E '^(tailscale|from|to|backend|serve|rollback|reason)=[a-z0-9_.~+-]{1,48}$' | tr '\n' ' ' | sed 's/ $//')
+  case "$tailscale_detail" in tailscale=*) ;; *) tailscale_detail="tailscale=failed reason=helper_unavailable" ;; esac
+  write_detail "stage=tailscale stage_exit=$tailscale_status $tailscale_detail mode=production"
+  exit "$tailscale_status"
 fi
 
 # Compatibility entrypoint for operators and rollback: preserve the former

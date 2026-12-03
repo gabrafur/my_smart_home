@@ -25817,7 +25817,9 @@
             "daily_update_eva_exposure_request_test_out",
             "daily_update_eva_exposure_result_test_out",
             "daily_update_codex_models_request_test_out",
-            "daily_update_codex_models_result_test_out"
+            "daily_update_codex_models_result_test_out",
+            "daily_update_tailscale_request_test_out",
+            "daily_update_tailscale_result_test_out"
         ],
         "name": "Receber efeito TESTE",
         "type": "link in",
@@ -108554,5 +108556,643 @@
         "wires": [],
         "z": "daily_host_updates_tab",
         "g": "daily_update_codex_models_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "Tailscale: versão nova, conferência do acesso remoto e volta automática",
+        "style": {
+            "label": true,
+            "stroke": "#1d4ed8",
+            "fill": "#dbeafe",
+            "fill-opacity": "0.2"
+        },
+        "nodes": [
+            "daily_update_tailscale_architecture",
+            "daily_update_tailscale_daily",
+            "daily_update_tailscale_manual",
+            "daily_update_tailscale_test_request_in",
+            "daily_update_tailscale_prepare",
+            "daily_update_tailscale_route_test",
+            "daily_update_tailscale_request_test_out",
+            "daily_update_tailscale_request_host",
+            "daily_update_tailscale_request_ack",
+            "daily_update_tailscale_request_error",
+            "daily_update_tailscale_request_complete",
+            "daily_update_tailscale_result_startup",
+            "daily_update_tailscale_result_poll",
+            "daily_update_tailscale_read_result",
+            "daily_update_tailscale_test_result_in",
+            "daily_update_tailscale_read_complete",
+            "daily_update_tailscale_read_error",
+            "daily_update_tailscale_parse_result",
+            "daily_update_tailscale_result_test_out"
+        ],
+        "x": 64,
+        "y": 12762,
+        "w": 1560,
+        "h": 520
+    },
+    {
+        "id": "daily_update_tailscale_tests_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "TESTES do Tailscale — mesmo caminho até dry-run",
+        "style": {
+            "label": true,
+            "stroke": "#0891b2"
+        },
+        "nodes": [
+            "daily_update_tailscale_test_request",
+            "daily_update_tailscale_test_request_out",
+            "daily_update_tailscale_test_success",
+            "daily_update_tailscale_test_success_out",
+            "daily_update_tailscale_test_failure",
+            "daily_update_tailscale_test_failure_out",
+            "daily_update_tailscale_test_reset",
+            "daily_update_tailscale_test_reset_apply"
+        ],
+        "x": 64,
+        "y": 13342,
+        "w": 1560,
+        "h": 160
+    },
+    {
+        "id": "daily_update_tailscale_architecture",
+        "type": "comment",
+        "name": "Só versão mais nova; o acesso remoto precisa voltar igual, senão volta a versão anterior",
+        "info": "Às 05:30 o host roda o helper root smart-home-tailscale-upgrade (sudo, sem argumentos). Ele mantém o pacote tailscale em hold para que a etapa DietPi não o troque, atualiza só a lista apt do Tailscale e só instala quando a candidata é mais nova. Antes exige tailscaled ativo e backend Running; guarda a configuração serve/funnel (acesso do MCP e da Eva). Depois da troca exige daemon ativo, backend Running, a versão nova e a mesma configuração serve/funnel em até 90 s; se algo faltar, reinstala a versão anterior e confere de novo. A linha de resultado traz só versões e códigos estáticos, sem peers, endereços ou chaves. Falha avisa pelo observador global; versão já atual é silenciosa. Detalhes: docs/TAILSCALE_ATUALIZACAO.md.",
+        "x": 824,
+        "y": 12802,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_daily",
+        "type": "inject",
+        "name": "Todo dia às 05:30",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"source\":\"schedule\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "30 05 * * *",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 244,
+        "y": 12862,
+        "wires": [
+            [
+                "daily_update_tailscale_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_manual",
+        "type": "inject",
+        "name": "Atualizar Tailscale agora",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"source\":\"manual\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 254,
+        "y": 12922,
+        "wires": [
+            [
+                "daily_update_tailscale_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_request_in",
+        "type": "link in",
+        "name": "Receber pedido TESTE",
+        "links": [
+            "daily_update_tailscale_test_request_out"
+        ],
+        "x": 204,
+        "y": 12982,
+        "wires": [
+            [
+                "daily_update_tailscale_prepare"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_prepare",
+        "type": "function",
+        "name": "Preparar etapa Tailscale",
+        "func": "// Pedido da etapa noturna do Tailscale. Só monta o pedido; a versão candidata, a troca do pacote,\n// a conferência do daemon e a volta à versão anterior ficam no helper root do host.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nmsg._daily_update_test = TEST_MODE;\nmsg.payload = {\n    version: 1,\n    event: \"host_update_stage_requested\",\n    stage: \"tailscale\",\n    source: TEST_MODE ? \"manual_test\" : (msg.payload?.source ?? \"schedule\"),\n    test_mode: TEST_MODE,\n    requested_at: new Date().toISOString()\n};\nnode.status({ fill: TEST_MODE ? \"blue\" : \"green\", shape: \"dot\", text: TEST_MODE ? \"TESTE preparado\" : \"atualização solicitada\" });\nreturn msg;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 534,
+        "y": 12922,
+        "wires": [
+            [
+                "daily_update_tailscale_route_test"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_route_test",
+        "type": "switch",
+        "name": "Tailscale: produção ou TESTE?",
+        "property": "_daily_update_test",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 814,
+        "y": 12922,
+        "wires": [
+            [
+                "daily_update_tailscale_request_test_out"
+            ],
+            [
+                "daily_update_tailscale_request_host"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_request_test_out",
+        "type": "link out",
+        "name": "Pedido TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "daily_update_dry_run_in"
+        ],
+        "x": 1064,
+        "y": 12862,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_request_host",
+        "type": "exec",
+        "command": "/opt/request-host-update-stage.sh tailscale",
+        "addpay": "",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "30",
+        "winHide": false,
+        "oldrc": false,
+        "name": "Solicitar atualização ao host",
+        "x": 1074,
+        "y": 12942,
+        "wires": [
+            [
+                "daily_update_tailscale_request_ack"
+            ],
+            [
+                "daily_update_tailscale_request_error"
+            ],
+            [
+                "daily_update_tailscale_request_complete"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_request_ack",
+        "type": "function",
+        "name": "Registrar solicitação",
+        "func": "// Resposta da ponte ao pedido: aceito ou coalescido com um pedido já pendente.\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 400);\nconst status = text.match(/\\bstatus=(accepted|coalesced)\\b/)?.[1];\nif (!status) {\n    node.error(\"daily_update_request_unrecognized stage=tailscale\", msg);\n    node.status({ fill: \"red\", shape: \"ring\", text: \"resposta inválida\" });\n    return null;\n}\nnode.status({ fill: status === \"accepted\" ? \"green\" : \"yellow\", shape: \"dot\", text: status === \"accepted\" ? \"solicitação aceita\" : \"solicitação coalescida\" });\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 12882,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_request_error",
+        "type": "function",
+        "name": "Falha segura da ponte",
+        "func": "// A ponte do host não respondeu: falha real, vai ao observador global pelo catch do tab.\nconst detail = String(msg.payload ?? \"indisponível\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"ponte indisponível\" });\nnode.error(\"daily_update_bridge_unavailable stage=tailscale detail=\" + detail, msg);\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 12942,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_request_complete",
+        "type": "function",
+        "name": "Código da ponte",
+        "func": "// Código de saída do exec da ponte; falha fora do TESTE vai ao observador global.\nconst result = msg.payload;\nconst rawCode = result && typeof result === \"object\" ? result.code : result;\nconst code = typeof rawCode === \"number\" && Number.isInteger(rawCode) ? rawCode : null;\nconst signal = [\"SIGTERM\", \"SIGKILL\", \"SIGINT\"].includes(result?.signal) ? result.signal : \"none\";\nconst reason = code !== null ? \"exit_status\" : signal !== \"none\" ? \"interrupted\" :\n    [\"ETIMEDOUT\", \"ENOENT\", \"EACCES\", \"EAGAIN\", \"ENOMEM\"].includes(rawCode) ? rawCode : \"unknown_result\";\nif (code !== 0 || signal !== \"none\") {\n    node.status({ fill: \"red\", shape: \"ring\", text: \"ponte \" + reason + \" código \" + String(code) });\n    if (msg._daily_update_test !== true) node.error(\"daily_update_bridge_exit_failed stage=tailscale code=\" + String(code) + \" reason=\" + reason + \" signal=\" + signal, { _msgid: msg._msgid });\n}\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1364,
+        "y": 13002,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_result_startup",
+        "type": "inject",
+        "name": "Tailscale: ler ao subir",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "50",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 254,
+        "y": 13082,
+        "wires": [
+            [
+                "daily_update_tailscale_read_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_result_poll",
+        "type": "inject",
+        "name": "Tailscale: resultado a cada 1 min",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "60",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "0.1",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 274,
+        "y": 13142,
+        "wires": [
+            [
+                "daily_update_tailscale_read_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_read_result",
+        "type": "exec",
+        "command": "/opt/read-host-update-stage-result.sh tailscale",
+        "addpay": "",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "15",
+        "winHide": false,
+        "oldrc": false,
+        "name": "Ler resultado do Tailscale",
+        "x": 584,
+        "y": 13112,
+        "wires": [
+            [
+                "daily_update_tailscale_parse_result"
+            ],
+            [
+                "daily_update_tailscale_read_error"
+            ],
+            [
+                "daily_update_tailscale_read_complete"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_result_in",
+        "type": "link in",
+        "name": "Receber resultado TESTE",
+        "links": [
+            "daily_update_tailscale_test_success_out",
+            "daily_update_tailscale_test_failure_out"
+        ],
+        "x": 764,
+        "y": 13042,
+        "wires": [
+            [
+                "daily_update_tailscale_parse_result"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_read_complete",
+        "type": "function",
+        "name": "Código da leitura",
+        "func": "// Código de saída do exec da ponte; falha fora do TESTE vai ao observador global.\nconst result = msg.payload;\nconst rawCode = result && typeof result === \"object\" ? result.code : result;\nconst code = typeof rawCode === \"number\" && Number.isInteger(rawCode) ? rawCode : null;\nconst signal = [\"SIGTERM\", \"SIGKILL\", \"SIGINT\"].includes(result?.signal) ? result.signal : \"none\";\nconst reason = code !== null ? \"exit_status\" : signal !== \"none\" ? \"interrupted\" :\n    [\"ETIMEDOUT\", \"ENOENT\", \"EACCES\", \"EAGAIN\", \"ENOMEM\"].includes(rawCode) ? rawCode : \"unknown_result\";\nif (code !== 0 || signal !== \"none\") {\n    node.status({ fill: \"red\", shape: \"ring\", text: \"ponte \" + reason + \" código \" + String(code) });\n    if (msg._daily_update_test !== true) node.error(\"daily_update_bridge_exit_failed stage=tailscale code=\" + String(code) + \" reason=\" + reason + \" signal=\" + signal, { _msgid: msg._msgid });\n}\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 944,
+        "y": 13222,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_read_error",
+        "type": "function",
+        "name": "Falha ao ler resultado",
+        "func": "// A ponte do host não respondeu: falha real, vai ao observador global pelo catch do tab.\nconst detail = String(msg.payload ?? \"indisponível\").replace(/[\\r\\n]+/g, \" \").slice(0, 240);\nnode.status({ fill: \"red\", shape: \"ring\", text: \"ponte indisponível\" });\nnode.error(\"daily_update_bridge_unavailable stage=tailscale detail=\" + detail, msg);\nreturn null;\n",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 944,
+        "y": 13167,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_parse_result",
+        "type": "function",
+        "name": "Normalizar resultado do Tailscale",
+        "func": "// Normaliza o resultado da etapa tailscale. A linha do host traz só versões do pacote e códigos\n// estáticos (estado do daemon, configuração serve/funnel, volta à versão anterior); nenhum peer,\n// endereço, chave ou nome de máquina.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 900);\nif (!text) return null;\nconst status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];\nconst stage = text.match(/\\bstage=([a-z-]+)\\b/)?.[1] ?? null;\nif (!status || stage !== \"tailscale\") {\n    if (!TEST_MODE) node.error(\"host_update_stage_result_unrecognized expected=tailscale\", msg);\n    return null;\n}\nconst version = (key) => text.match(new RegExp(\"\\\\b\" + key + \"=([0-9]{1,4}\\\\.[0-9]{1,4}\\\\.[0-9]{1,4}(?:[-+~][0-9a-z.+~-]{1,40})?)(?= |$)\"))?.[1] ?? null;\nconst code = (key) => text.match(new RegExp(\"\\\\b\" + key + \"=([a-z][a-z0-9_]{0,63})(?= |$)\"))?.[1] ?? null;\nconst exit = text.match(/\\bstage_exit=(\\d+)\\b/)?.[1];\nconst requestId = text.match(/\\brequest_id=([^ ]+)/)?.[1] ?? \"unknown\";\nconst result = {\n    version: 1, stage, request_id: requestId, status,\n    stage_exit: exit === undefined ? null : Number(exit),\n    outcome: code(\"tailscale\"),\n    from: version(\"from\"),\n    to: version(\"to\"),\n    backend: code(\"backend\"),\n    serve: code(\"serve\"),\n    rollback: code(\"rollback\"),\n    reason: code(\"reason\"),\n    test_mode: TEST_MODE,\n    observed_at: Date.now()\n};\nresult.signature = [stage, requestId, status].join(\":\");\nconst key = TEST_MODE ? \"host_update_tailscale_last_result_v1__test\" : \"host_update_tailscale_last_result_v1\";\nconst previous = TEST_MODE ? flow.get(key) : flow.get(key, \"persistent\");\nif (!TEST_MODE && previous?.signature === result.signature) return null;\nif (TEST_MODE) flow.set(key, result);\nelse flow.set(key, result, \"persistent\");\nconst failed = [\"failed\", \"unavailable\"].includes(status);\nnode.status({\n    fill: failed ? \"red\" : status === \"success\" ? \"green\" : \"yellow\",\n    shape: failed ? \"ring\" : \"dot\",\n    text: status === \"success\"\n        ? (result.outcome === \"updated\" ? \"Tailscale \" + (result.from ?? \"?\") + \" → \" + (result.to ?? \"?\") : \"Tailscale \" + (result.from ?? \"?\") + \" atual\")\n        : status + (result.reason ? \" (\" + result.reason + \")\" : \"\")\n});\nmsg.payload = result;\nif (TEST_MODE) return msg;\nif (failed) {\n    const restored = result.rollback === \"verified\" ? \" A versão anterior foi reinstalada e o Tailscale voltou a funcionar.\" :\n        result.rollback === \"unconfirmed\" ? \" A volta à versão anterior não foi confirmada: o acesso remoto pode estar fora do ar.\" :\n        \" Nada foi trocado.\";\n    msg.observer_alert = {\n        title: \"Atualização noturna: Tailscale \" + (result.rollback === \"unconfirmed\" ? \"precisa de atenção\" : \"não foi atualizado\"),\n        message: \"A atualização noturna do Tailscale \" + (result.to ? \"para \" + result.to + \" \" : \"\") + \"não terminou. Motivo informado: \" +\n            (result.reason ?? \"não informado\") + \".\" + restored +\n            \" O que fazer: abra a aba atualizacoes_diarias do Node-RED e confira o resultado.\"\n    };\n    node.error(\"host_update_stage_failed stage=tailscale request_id=\" + requestId + \" stage_exit=\" + String(result.stage_exit) +\n        \" reason=\" + String(result.reason ?? \"none\") + \" rollback=\" + String(result.rollback ?? \"none\"), msg);\n}\nreturn null;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 924,
+        "y": 13102,
+        "wires": [
+            [
+                "daily_update_tailscale_result_test_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_result_test_out",
+        "type": "link out",
+        "name": "Resultado TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "daily_update_dry_run_in"
+        ],
+        "x": 1224,
+        "y": 13102,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_request",
+        "type": "inject",
+        "name": "TESTE T1: solicitar atualização",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"test_mode\":true}",
+                "vt": "json"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 264,
+        "y": 13402,
+        "wires": [
+            [
+                "daily_update_tailscale_test_request_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_request_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_tailscale_test_request_in"
+        ],
+        "x": 304,
+        "y": 13462,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_success",
+        "type": "inject",
+        "name": "TESTE T2: versão nova conferida",
+        "props": [
+            {
+                "p": "payload",
+                "vt": "str",
+                "v": "host-update stage=tailscale status=success request_id=test-tailscale stage=tailscale stage_exit=0 tailscale=updated from=1.104.7 to=1.106.3 backend=running serve=preserved rollback=not_required reason=none mode=production"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 584,
+        "y": 13402,
+        "wires": [
+            [
+                "daily_update_tailscale_test_success_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_success_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_tailscale_test_result_in"
+        ],
+        "x": 624,
+        "y": 13462,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_failure",
+        "type": "inject",
+        "name": "TESTE T3: daemon parado → versão anterior",
+        "props": [
+            {
+                "p": "payload",
+                "vt": "str",
+                "v": "host-update stage=tailscale status=failed request_id=test-tailscale-failed exit_code=70 stage=tailscale stage_exit=70 tailscale=failed from=1.104.7 to=1.106.3 backend=running serve=preserved rollback=verified reason=backend_stopped mode=production"
+            },
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 914,
+        "y": 13402,
+        "wires": [
+            [
+                "daily_update_tailscale_test_failure_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_failure_out",
+        "type": "link out",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_tailscale_test_result_in"
+        ],
+        "x": 954,
+        "y": 13462,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_reset",
+        "type": "inject",
+        "name": "RESET: somente estado de TESTE",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1244,
+        "y": 13402,
+        "wires": [
+            [
+                "daily_update_tailscale_test_reset_apply"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
+    },
+    {
+        "id": "daily_update_tailscale_test_reset_apply",
+        "type": "function",
+        "name": "Limpar estado de TESTE",
+        "func": "flow.set('host_update_tailscale_last_result_v1__test', undefined);node.status({fill:'grey',shape:'ring',text:'TESTE limpo'});return null;",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1484,
+        "y": 13402,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_tailscale_tests_group"
     }
 ]

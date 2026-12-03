@@ -8,6 +8,7 @@ import { installCoordinatorFirmwareFlow } from "./install-coordinator-firmware-f
 import { installVpnKeyExpiryFlow } from "./install-vpn-key-expiry-flow.mjs";
 import { installEvaExposureFlow } from "./install-eva-exposure-flow.mjs";
 import { installCodexModelsFlow } from "./install-codex-models-flow.mjs";
+import { installTailscaleUpdateFlow } from "./install-tailscale-update-flow.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
@@ -2454,6 +2455,7 @@ installCoordinatorFirmwareFlow(nodes, flows);
 installVpnKeyExpiryFlow(nodes, flows);
 installEvaExposureFlow(nodes);
 installCodexModelsFlow(nodes);
+installTailscaleUpdateFlow(nodes);
 
 const replacements = new Map(nodes.map((node) => [node.id, node]));
 // Preserve approved named routes when they still lead to the generated target.

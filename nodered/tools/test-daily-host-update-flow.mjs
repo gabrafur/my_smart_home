@@ -73,7 +73,7 @@ assert.deepEqual(
   // The 09:00 VPN key check only notifies; it never applies an update.
   // The 06:50 Eva exposure review only rewrites the read policy of ha_states_read.
   // The 06:55 Codex models stage only moves model names forward inside each category.
-  ["daily_update_inventory_apply_schedule", "daily_update_vpn_key_daily", "daily_update_eva_exposure_daily", "daily_update_codex_models_daily"],
+  ["daily_update_inventory_apply_schedule", "daily_update_vpn_key_daily", "daily_update_eva_exposure_daily", "daily_update_codex_models_daily", "daily_update_tailscale_daily"],
 );
 assert.equal(node("daily_update_inventory_apply_schedule").crontab, "00 03 * * *");
 assert.equal(node("daily_update_inventory_apply_schedule").props.find((item) => item.p === "_update_apply_authorized").v, "true");

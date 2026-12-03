@@ -129,6 +129,12 @@ already reports an outage, opens an incident after 120 s of failure, treats a
 report older than 180 s as a telemetry incident, sends a recovery after 60 s
 of health, and repeats an open incident only after 24 hours. It also warns
 before Tailscale keys expire.
+The nightly `tailscale` stage in `atualizacoes_diarias` (05:30) upgrades the
+Tailscale package on its own, outside the DietPi apt run: a fixed Root helper
+keeps the package on hold, installs only a newer candidate, requires the daemon
+Running on the new version with the same serve/funnel configuration, and
+otherwise reinstalls the previous version.
+
 Full guide: [VPN_HEALTH_NOTIFICATIONS.md](VPN_HEALTH_NOTIFICATIONS.md).
 
 ### Raspberry Pi system health

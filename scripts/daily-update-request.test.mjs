@@ -80,7 +80,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     HOST_UPDATE_STAGE_SCRIPT: updater,
   };
 
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale"]) {
     const requested = spawnSync(requestStageScript, [stage], { encoding: "utf8", env });
     assert.equal(requested.status, 0, requested.stderr);
     assert.match(requested.stdout, new RegExp(`stage=${stage} status=accepted`));
@@ -95,7 +95,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     assert.match(read.stdout, /stage_exit=0/);
   }
   assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), [
-    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models",
+    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale",
   ]);
   assert.equal(spawnSync(requestStageScript, ["invalid"], { encoding: "utf8", env }).status, 64);
   fs.rmSync(fixture, { recursive: true, force: true });
@@ -407,7 +407,10 @@ test("each host stage invokes only its own updater", () => {
   const offsiteBackup = path.join(fixture, "offsite-backup.mjs");
   const evaHelper = path.join(fixture, "eva-exposure-helper");
   const codexModels = path.join(fixture, "codex-models.mjs");
+  const tailscaleHelper = path.join(fixture, "tailscale-helper");
   fs.writeFileSync(codexModels, "fixture\n");
+  fs.writeFileSync(tailscaleHelper, `#!/bin/sh\nprintf 'tailscale %s\\n' "$*" >> "${calls}"\necho 'tailscale=current from=1.106.3 to=1.106.3 backend=running serve=unchanged rollback=not_required reason=none'\n`);
+  fs.chmodSync(tailscaleHelper, 0o755);
   fs.writeFileSync(evaHelper, `#!/bin/sh\nprintf 'eva-exposure %s\\n' "$*" >> "${calls}"\necho 'exposed=3 added=1 removed=0 excluded=2 changed=true rules=0123456789ab excluded_by_reason=presence:2'\n`);
   fs.chmodSync(evaHelper, 0o755);
   fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
@@ -427,9 +430,10 @@ test("each host stage invokes only its own updater", () => {
     OFFSITE_BACKUP_SCRIPT: offsiteBackup,
     EVA_EXPOSURE_HELPER: evaHelper,
     CODEX_MODELS_SCRIPT: codexModels,
+    TAILSCALE_UPDATE_HELPER: tailscaleHelper,
     DAILY_UPDATE_READINESS_SCRIPT: path.join(fixture, "readiness-report.mjs"),
   };
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale"]) {
     const result = spawnSync(runScript, [stage], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr);
   }
@@ -445,6 +449,7 @@ test("each host stage invokes only its own updater", () => {
     "codex-cli",
     "eva-exposure ",
     `${codexModels} refresh`,
+    "tailscale",
   ]);
   fs.rmSync(fixture, { recursive: true, force: true });
 });
@@ -504,6 +509,37 @@ test("Codex models stage reports slugs and static codes and keeps the exit statu
   fs.writeFileSync(node, "#!/bin/sh\nexit 127\n");
   assert.equal(run(["codex-models"]).status, 127);
   assert.match(fs.readFileSync(detail, "utf8"), /stage=codex-models stage_exit=127 reason=script_unavailable/);
+  fs.rmSync(fixture, { recursive: true, force: true });
+});
+
+test("Tailscale stage runs only the fixed Root helper and keeps versions and static codes", () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "tailscale-stage-test-"));
+  const sudo = path.join(fixture, "sudo");
+  const calls = path.join(fixture, "calls");
+  const detail = path.join(fixture, "detail");
+  fs.writeFileSync(sudo, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + calls + "\"\n" +
+    "if [ -n \"$FIXTURE_FAIL\" ]; then echo 'tailscale=failed from=1.104.7 to=1.106.3 backend=stopped serve=unknown rollback=verified reason=backend_stopped'; exit 70; fi\n" +
+    "echo 'tailscale=updated from=1.104.7 to=1.106.3 backend=running serve=preserved rollback=not_required reason=none /home/private 100.64.0.1'\n");
+  fs.chmodSync(sudo, 0o755);
+  const run = (args, extra = {}) => spawnSync(runScript, args, {
+    encoding: "utf8",
+    env: { ...process.env, DAILY_UPDATE_SUDO_BIN: sudo, TAILSCALE_UPDATE_HELPER: "/usr/local/sbin/smart-home-tailscale-upgrade",
+      DAILY_UPDATE_DETAIL_FILE: detail, ...extra },
+  });
+  assert.equal(run(["tailscale"]).status, 0);
+  const production = fs.readFileSync(detail, "utf8").trim();
+  assert.match(production, /^stage=tailscale stage_exit=0 tailscale=updated from=1\.104\.7 to=1\.106\.3 backend=running serve=preserved rollback=not_required reason=none /);
+  assert.match(production, / mode=production$/);
+  assert.doesNotMatch(production, /\/|100\.64/);
+  assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), ["-n /usr/local/sbin/smart-home-tailscale-upgrade"]);
+  assert.equal(run(["tailscale", "--dry-run"]).status, 0);
+  assert.match(fs.readFileSync(detail, "utf8"), /tailscale=dry_run .* mode=dry-run/);
+  assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 1);
+  assert.equal(run(["tailscale"], { FIXTURE_FAIL: "1" }).status, 70);
+  assert.match(fs.readFileSync(detail, "utf8"), /stage_exit=70 tailscale=failed .*rollback=verified reason=backend_stopped mode=production/);
+  fs.writeFileSync(sudo, "#!/bin/sh\nexit 1\n");
+  assert.equal(run(["tailscale"]).status, 1);
+  assert.match(fs.readFileSync(detail, "utf8"), /stage=tailscale stage_exit=1 tailscale=failed reason=helper_unavailable/);
   fs.rmSync(fixture, { recursive: true, force: true });
 });
 
@@ -791,13 +827,14 @@ test("the cron installer migrates direct update schedules to Node-RED bridges", 
   assert.match(installed, /process-update-stage-request\.sh codex-cli/);
   assert.match(installed, /process-update-stage-request\.sh eva-exposure/);
   assert.match(installed, /process-update-stage-request\.sh codex-models/);
+  assert.match(installed, /process-update-stage-request\.sh tailscale/);
   assert.match(installed, /process-repository-dependency-update-request\.sh/);
   assert.match(installed, /process-kia-uvo-update-request\.sh/);
   assert.match(installed, /process-alexa-media-update-request\.sh/);
   assert.match(installed, /promote-kia-uvo-candidate\.mjs/);
   const maintenanceWorkers = installed.split("\n").filter((line) =>
     line.includes(".daily-maintenance.lock"));
-  assert.equal(maintenanceWorkers.length, 11);
+  assert.equal(maintenanceWorkers.length, 12);
   const hacsWorkers = installed.split("\n").filter((line) =>
     line.includes(".hacs-integration-update-worker.lock"));
   assert.equal(hacsWorkers.length, 3);

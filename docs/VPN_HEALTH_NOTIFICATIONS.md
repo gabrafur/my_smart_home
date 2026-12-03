@@ -82,6 +82,37 @@ do Tailscale**, gerada por `nodered/tools/install-vpn-key-expiry-flow.mjs`
 Os botões `TESTE 1` a `TESTE 3` e o `RESET` usam contexto próprio e terminam no
 dry-run do tab. Regressão: `node nodered/tools/test-vpn-key-expiry-flow.mjs`.
 
+## Atualização noturna do Tailscale
+
+O Tailscale carrega o acesso remoto (SSH, o Funnel do MCP e o app do Home
+Assistant fora de casa), então tem etapa própria no tab `atualizacoes_diarias`,
+grupo **Tailscale: versão nova, conferência do acesso remoto e volta
+automática**, gerado por `nodered/tools/install-tailscale-update-flow.mjs`.
+Ele não pega carona no `apt-get upgrade` da etapa DietPi.
+
+- Todo dia às 05:30 o Node-RED pede a etapa `tailscale` pela ponte de updates.
+  O host roda o helper root fixo `smart-home-tailscale-upgrade`
+  (`scripts/tailscale-upgrade-root.py`, `sudo -n`, sem argumentos).
+- O helper mantém o pacote `tailscale` em hold, para que a etapa DietPi não o
+  troque, e atualiza só a lista apt do Tailscale. Só instala quando a
+  candidata é mais nova que a versão instalada.
+- Antes da troca, exige `tailscaled` ativo e backend `Running`, e guarda a
+  configuração `serve`/`funnel`. Sem isso, recusa sem mudar nada.
+- Depois da troca, exige em até 90 s: daemon ativo, backend `Running`, a versão
+  nova e a mesma configuração `serve`/`funnel`. Se algo faltar, reinstala a
+  versão anterior e confere de novo (`rollback=verified` ou `unconfirmed`).
+- A linha de resultado traz só versões e códigos estáticos, sem peers,
+  endereços, chaves ou nomes de máquina. Versão já atual é silenciosa. Falha
+  avisa pelo observador global; com volta não confirmada, o aviso diz que o
+  acesso remoto pode estar fora do ar.
+- A etapa é independente: a falha dela não segura backups nem outras etapas.
+
+Os botões `TESTE T1` a `T3` e o `RESET` usam contexto próprio e terminam no
+dry-run do tab. Regressões: `node nodered/tools/test-tailscale-update-flow.mjs`,
+`python3 -m unittest scripts/test_tailscale_upgrade_root.py` e o caso
+`tailscale` de `scripts/daily-update-request.test.mjs`. O cliente Tailscale do
+PC e do celular continua sendo atualizado pela loja ou pelo próprio app.
+
 ## Monitor existente de internet
 
 O tab `monitoramento_internet` permanece responsável pela conectividade geral.
