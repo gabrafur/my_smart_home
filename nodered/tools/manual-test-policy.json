@@ -512,7 +512,9 @@
         "global_observer_maintenance_test_busy",
         "global_observer_maintenance_test_alert",
         "global_observer_maintenance_test_recovery",
-        "global_observer_maintenance_test_idle"
+        "global_observer_maintenance_test_idle",
+        "global_observer_maintenance_test_morning_failure",
+        "global_observer_maintenance_test_morning"
       ],
       "dry_run_terminal_ids": [
         "global_observer_dry_run_terminal",

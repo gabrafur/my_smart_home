@@ -327,6 +327,7 @@ const reasoned = parse(
 );
 assert.deepEqual(reasoned, [null, null]);
 assert.match(errors.at(-1), / reason=validation_failed readiness=degraded:zigbee2mqtt$/);
+assert.equal(errorMessages.at(-1).observer_alert.push_timing, "now", "prontidão degradada avisa na hora");
 assert.doesNotMatch(errors.at(-1), /PRIVATE_SENTINEL/);
 const unsafe = parse(
   { payload: "host-update stage=dietpi status=failed request_id=prod-unsafe stage_exit=1 reason=Token/abc readiness=bad" },
@@ -362,6 +363,14 @@ assert.equal(coreGate[0], null);
 assert.equal(coreGate[1].payload.stage, "home-assistant-core");
 assert.equal(coreGate[1].payload.released_after_gate, "unsupported_icloud_core_version");
 assert.match(errors.at(-1), /host_update_stage_failed stage=home-assistant-core .* reason=unsupported_icloud_core_version/);
+const readyFailure = parseCore(
+  { payload: "host-update stage=home-assistant-core status=failed request_id=core-ready stage_exit=1 reason=validation_failed readiness=ok" },
+  runtimeNode,
+  flow,
+);
+assert.deepEqual(readyFailure, [null, null]);
+// Services confirmed ready: not urgent, the observer may hold only the phone push until morning.
+assert.equal(errorMessages.at(-1).observer_alert.push_timing, "morning");
 const coreFailure = parseCore(
   { payload: "host-update stage=home-assistant-core status=failed request_id=core-failed stage_exit=1 reason=validation_failed" },
   runtimeNode,

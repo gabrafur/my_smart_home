@@ -158,15 +158,24 @@ O gate `global_observer_maintenance_gate`, antes de
   `SIGTERM`/`SIGKILL` — ou `indisponibilidade`) sem diagnóstico próprio do
   produtor fica só no HA e no histórico; o dedupe não consome o lembrete, então
   a mesma falha repetida depois da janela avisa imediatamente.
-- Falha com diagnóstico do produtor (por exemplo, etapa Core falhou), erro não
-  transitório, outros tipos e a audiência privada da Eva não mudam.
+- Falha de etapa do `atualizacoes_diarias` com prontidão dos serviços
+  principais `ok` não é urgente: o produtor marca `push_timing=morning`, a
+  notificação persistente do HA sai na hora e, entre o início do silêncio
+  (22 h) e o horário matinal (7 h), o push espera até esse horário e sai uma
+  única vez, marcado como retido durante a madrugada. Prontidão degradada, não
+  confirmada ou ausente continua com push imediato, assim como a mesma falha
+  fora do silêncio.
+- Demais falhas com diagnóstico do produtor, erro não transitório, outros tipos
+  e a audiência privada da Eva não mudam.
 
 Fail-open: fatos ilegíveis, fatos mais antigos que o limite, política ausente
 ou janela acima da duração máxima liberam os pushes. Parâmetros visuais no
 próprio grupo: carência 10 min [0..60], duração máxima 180 min [30..360] e
-validade dos fatos 120 s [60..600]. Teste manual: M1 reset → M2 etapa em curso
-→ M3 alerta (dry-run retido) → M4 fim da janela (dry-run liberado); com M5
-entre M3 e M4 nada é liberado. O replay automatizado da madrugada de
+validade dos fatos 120 s [60..600], início do silêncio 22 h [18..23] e push
+matinal 7 h [5..11]. Teste manual: M1 reset → M2 etapa em curso → M3 alerta
+(dry-run retido) → M4 fim da janela (dry-run liberado); com M5 entre M3 e M4
+nada é liberado. M1 → M6 (falha não urgente: só HA) → M7 (manhã sintética:
+push em dry-run). O replay automatizado da madrugada de
 03/12/2026 fica em `nodered/tools/test-maintenance-window-observer.mjs`.
 
 ## Auditoria de cobertura

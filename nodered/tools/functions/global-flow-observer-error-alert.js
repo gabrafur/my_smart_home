@@ -7,6 +7,8 @@ const tailored = msg.observer_alert && typeof msg.observer_alert === "object" ? 
 const title = String(tailored.title ?? "").replace(/[\r\n]+/g, " ").slice(0, 140);
 const message = String(tailored.message ?? "").replace(/[\r\n]+/g, " ").slice(0, 600);
 msg.payload.producer_diagnosis = Boolean(title && message);
+// Producer verdict: a non-urgent failure (services ready) may wait for the morning push.
+if (msg.payload.producer_diagnosis && tailored.push_timing === "morning") msg.payload.push_timing = "morning";
 msg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : title, message } : {
     title: data.test_mode ? "TESTE — Falha em fluxo Node-RED" : "Falha em fluxo Node-RED",
     message: `Um passo do fluxo “${data.flow_label}” terminou com ${data.classification}: o nó “${data.source_name}” não concluiu o que devia. ` +

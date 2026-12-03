@@ -2,12 +2,16 @@
 const DEFAULTS = {
     maintenance_settle_minutes: 10,
     maintenance_max_minutes: 180,
-    maintenance_facts_max_age_seconds: 120
+    maintenance_facts_max_age_seconds: 120,
+    quiet_start_hour: 22,
+    morning_release_hour: 7
 };
 const LIMITS = {
     maintenance_settle_minutes: [0, 60],
     maintenance_max_minutes: [30, 360],
-    maintenance_facts_max_age_seconds: [60, 600]
+    maintenance_facts_max_age_seconds: [60, 600],
+    quiet_start_hour: [18, 23],
+    morning_release_hour: [5, 11]
 };
 const topic = String(msg.topic ?? "");
 const value = Number(msg.payload);

@@ -23,8 +23,24 @@ if (payload.persistent_notification_operation === "dismiss" || /(?:recovery|reco
     return msg;
 }
 const policy = flow.get("maintenance_window_policy_v1", "persistent");
-const window = read(test ? "maintenance_window_v1__test" : "maintenance_window_v1");
 const now = Number(msg.observer_now ?? Date.now());
+if (kind === "node_error" && payload.push_timing === "morning" && payload.mobile_notification !== false &&
+    (deferred.entries[id] || Object.keys(deferred.entries).length < 50)) {
+    // Producer said the services are ready: the HA notice stays now, the phone waits for the morning.
+    const start = Number(policy?.quiet_start_hour ?? 22), release = Number(policy?.morning_release_hour ?? 7);
+    const hour = new Date(now).getHours();
+    if ((test && payload.test_quiet_hours === true) || hour >= start || hour < release) {
+        const at = new Date(now);
+        at.setHours(release, 0, 0, 0);
+        if (at.getTime() <= now) at.setDate(at.getDate() + 1);
+        deferred.entries[id] = { deferred_at: now, release_at: at.getTime(), payload, alert: msg.alert };
+        write(deferKey, deferred);
+        msg.payload = { ...payload, mobile_notification: false, maintenance_deferred: true, maintenance_release: "morning" };
+        node.status({ fill: "yellow", shape: "ring", text: "falha não urgente: push às " + release + "h" });
+        return msg;
+    }
+}
+const window = read(test ? "maintenance_window_v1__test" : "maintenance_window_v1");
 const age = now - Number(window?.observed_at);
 const active = window?.version === 1 && window.active === true &&
     age >= 0 && age <= Number(policy?.maintenance_facts_max_age_seconds) * 1000;

@@ -1419,18 +1419,24 @@ const maintenanceNodes = [
       "gravados no histórico e na notificação persistente do HA; o push ao celular espera o fim " +
       "da janela e só sai se a recuperação não chegou. Erro de nó transitório (timeout, interrupção, " +
       "indisponibilidade) sem diagnóstico do produtor não gera push; se repetir após a janela, " +
-      "avisa normalmente. Falha com diagnóstico do produtor (ex.: etapa Core falhou) é imediata. " +
+      "avisa normalmente. Falha com diagnóstico do produtor e prontidão degradada é imediata; com serviços prontos " +
+      "(push_timing=morning) a notificação do HA sai na hora e o push espera o horário matinal. " +
       "Fatos ilegíveis, vencidos ou janela acima da duração máxima liberam os pushes (fail-open). " +
       "TESTE: M1 reset → M2 etapa em curso → M3 alerta (dry-run retido) → M4 fim da janela " +
-      "(dry-run liberado). M5 envia a recuperação; após M2 → M3 → M5 → M4 nada é liberado.",
-    x: 1460, y: 1370, wires: [],
+      "(dry-run liberado). M5 envia a recuperação; após M2 → M3 → M5 → M4 nada é liberado. " +
+      "M1 → M6 (só HA, push retido) → M7 (push matinal em dry-run).",
+    x: 1900, y: 1370, wires: [],
   },
   maintenanceParameter("global_observer_maintenance_policy_settle", "Carência após etapa = 10 min [0..60]",
-    "maintenance_settle_minutes", 10, 1430, true),
+    "maintenance_settle_minutes", 10, 1370, true),
   maintenanceParameter("global_observer_maintenance_policy_max", "Duração máxima = 180 min [30..360]",
-    "maintenance_max_minutes", 180, 1490),
+    "maintenance_max_minutes", 180, 1430),
   maintenanceParameter("global_observer_maintenance_policy_age", "Fatos válidos por = 120 s [60..600]",
-    "maintenance_facts_max_age_seconds", 120, 1550),
+    "maintenance_facts_max_age_seconds", 120, 1490),
+  maintenanceParameter("global_observer_maintenance_policy_quiet", "Silêncio de push a partir de = 22 h [18..23]",
+    "quiet_start_hour", 22, 1550),
+  maintenanceParameter("global_observer_maintenance_policy_morning", "Push matinal de falha não urgente = 7 h [5..11]",
+    "morning_release_hour", 7, 1610),
   functionNode("global_observer_maintenance_policy_validate", maintenanceGroup,
     "Validar e preservar último válido", source("global-flow-observer-maintenance-policy-validate.js"),
     2, 560, 1490, [["global_observer_maintenance_policy_store"], ["global_observer_maintenance_policy_reject"]]),
@@ -1479,6 +1485,15 @@ const maintenanceNodes = [
       persistent_notification_operation: "dismiss", mobile_notification: false },
     { title: "TESTE — Alerta encerrado", message: "TESTE sintético de recuperação." }),
     1680, 1610, [["global_observer_maintenance_test_alert_out"]]),
+  maintenanceInject("global_observer_maintenance_test_morning_failure", "TESTE M6: falha não urgente de madrugada",
+    syntheticAlert({ observer_kind: "node_error", producer_diagnosis: true, push_timing: "morning",
+      failure_class: "erro de execução", test_quiet_hours: true, incident_key: "maintenance_synthetic_stage" },
+    { title: "TESTE — Etapa noturna falhou", message: "TESTE sintético: serviços prontos, push só pela manhã." }),
+    1680, 1490, [["global_observer_maintenance_test_alert_out"]]),
+  maintenanceInject("global_observer_maintenance_test_morning", "TESTE M7: chegou a manhã",
+    [...syntheticFacts([{ stage: "home-assistant-core", state: "idle", started_at: null, finished_at: 0 }]),
+      { p: "observer_now", v: "4102444800000", vt: "num" }],
+    1300, 1370, [["global_observer_maintenance_classify"]]),
   {
     id: "global_observer_maintenance_test_alert_out", type: "link out", z: OBSERVER_TAB, g: maintenanceGroup,
     name: "Alerta TESTE → entrega central", mode: "link",

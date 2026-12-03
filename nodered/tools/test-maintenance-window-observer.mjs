@@ -3,6 +3,8 @@
 // the global observer. Lifecycle alerts that recover inside the window never reach
 // the phone; alerts still active after it, producer diagnoses and stale or
 // unreadable facts keep pushing.
+// Morning deferral uses the container wall clock (America/Sao_Paulo); pin it here.
+process.env.TZ = "America/Sao_Paulo";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -302,12 +304,66 @@ function nodeError(flow, now, message, observerAlert) {
   run("global_observer_maintenance_gate", injected("global_observer_maintenance_test_recovery"), flow);
   const end = run("global_observer_maintenance_classify", injected("global_observer_maintenance_test_idle"), flow).result;
   assert.equal(run("global_observer_maintenance_release", end, flow).result, null);
+  // M1 → M6 holds only the push (dry-run) → M7 releases it at the synthetic morning.
+  run("global_observer_maintenance_reset_state", {}, flow);
+  const night = run("global_observer_maintenance_gate", injected("global_observer_maintenance_test_morning_failure"), flow).result;
+  assert.equal(night.payload.maintenance_release, "morning");
+  assert.equal(dryRun(night).maintenance_context, "deferred");
+  const morning = run("global_observer_maintenance_classify", injected("global_observer_maintenance_test_morning"), flow).result;
+  const [due] = run("global_observer_maintenance_release", morning, flow).result;
+  assert.equal(due.length, 1);
+  assert.match(due[0].alert.message, /retido durante a madrugada/);
+  const morningReceipt = dryRun(run("global_observer_maintenance_gate", due[0], flow).result);
+  assert.equal(morningReceipt.maintenance_context, "released");
+  assert.equal(morningReceipt.dispatched, false);
   run("global_observer_maintenance_reset_state", {}, flow);
   assert.equal(flow.get("maintenance_window_v1__test"), undefined);
   for (const key of flow.values.keys()) {
     assert.ok(!key.startsWith("persistent:maintenance_window_v1") && !key.startsWith("persistent:maintenance_deferred_v1"),
       `TESTE gravou estado de produção: ${key}`);
   }
+}
+
+{
+  // Non-urgent producer failure (services ready): HA notice now, phone push at 07:00 local.
+  const flow = setup();
+  for (const [topic, payload] of [["quiet_start_hour", 22], ["morning_release_hour", 7]]) {
+    const [accepted] = run("global_observer_maintenance_policy_validate", { topic, payload }, flow).result;
+    run("global_observer_maintenance_policy_store", accepted, flow);
+  }
+  const [, badHour] = run("global_observer_maintenance_policy_validate", { topic: "morning_release_hour", payload: 3 }, flow).result;
+  assert.equal(badHour.maintenance_policy_rejection.preserved, true);
+  tick(flow, at(6), [stage("home-assistant-core", "running", at(6))]);
+  const diagnosis = { push_timing: "morning", title: "Atualização noturna: etapa Core falhou",
+    message: "Motivo informado: unsupported_icloud_core_version. Prontidão dos serviços principais: ok." };
+  const core = nodeError(flow, at(23), "host_update_stage_failed stage=home-assistant-core readiness=ok", diagnosis);
+  assert.equal(core.payload.push_timing, "morning");
+  let sent = deliver(flow, core, at(23));
+  assert.equal(sent.outputs[0], null, "01:24: sem push de madrugada");
+  assert.ok(sent.outputs[1], "notificação persistente do HA criada na hora");
+  assert.equal(sent.gated.payload.maintenance_release, "morning");
+  // The window ends at 01:40 but the morning entry waits for 07:00 local (10:00 UTC).
+  let state = tick(flow, at(40), [stage("home-assistant-core", "idle", at(6), at(23))]);
+  assert.equal(state.window.active, false);
+  assert.deepEqual(state.released, []);
+  assert.deepEqual(tick(flow, at(358), []).released, [], "06:59 ainda retido");
+  state = tick(flow, at(359), []);
+  assert.equal(state.released.length, 1, "07:00 entrega o push");
+  sent = deliver(flow, state.released[0], at(359));
+  assert.ok(sent.outputs[0], "push matinal entregue");
+  assert.match(sent.gated.alert.message, /retido durante a madrugada/);
+  assert.deepEqual(tick(flow, at(360), []).released, [], "uma entrega por incidente");
+
+  // Degraded readiness keeps the push immediate, even at night.
+  const urgent = nodeError(flow, at(24), "host_update_stage_failed stage=containers readiness=degraded:mqtt",
+    { push_timing: "now", title: "Atualização noturna: etapa containers falhou", message: "Prontidão degradada (mqtt)." });
+  assert.equal(urgent.payload.push_timing, undefined);
+  assert.ok(deliver(flow, urgent, at(24)).outputs[0]);
+  // Daytime (14:00 local) non-urgent failure is not held.
+  const day = Date.parse("2026-12-03T17:00:00Z");
+  const daytime = nodeError(flow, day, "host_update_stage_failed stage=dietpi readiness=ok",
+    { push_timing: "morning", title: "Atualização: etapa DietPi falhou", message: "Prontidão ok." });
+  assert.ok(deliver(flow, daytime, day).outputs[0]);
 }
 
 console.log("Maintenance window observer replay passed.");

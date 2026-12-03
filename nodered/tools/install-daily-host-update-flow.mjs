@@ -277,6 +277,8 @@ if (failed) {
     const readinessText = readiness === null ? "não informada" : readiness === "ok" ? "ok" :
         readiness === "unknown" ? "não confirmada" : "degradada (" + readiness.slice("degraded:".length) + ")";
     msg.observer_alert = {
+        // Services confirmed ready: not urgent, the phone push may wait for the morning.
+        push_timing: readiness === "ok" ? "morning" : "now",
         title: "Atualização noturna: etapa ${label} falhou",
         message: "A etapa ${label} da atualização noturna " + (status === "unavailable" ? "não pôde ser executada" : "terminou com falha") +
             (failureStage ? " em “" + failureStage + "”" : "") + ". Motivo informado: " + (reason ?? "não informado") +

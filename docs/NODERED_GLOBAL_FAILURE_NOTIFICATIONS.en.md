@@ -165,15 +165,23 @@ The `global_observer_maintenance_gate` gate, before
   `SIGTERM`/`SIGKILL` — or `indisponibilidade`) without the producer's own
   diagnosis stays in HA and the history only; dedupe does not consume the
   reminder, so the same failure repeated after the window pushes immediately.
-- A failure with the producer's diagnosis (for example, the Core stage failed),
-  a non-transient error, other kinds and Eva's private audience are unchanged.
+- An `atualizacoes_diarias` stage failure whose core-service readiness is `ok`
+  is not urgent: the producer sets `push_timing=morning`, the HA persistent
+  notification is created at once and, between the quiet start (22:00) and the
+  morning hour (07:00), the push waits for that hour and is sent once, marked as
+  held overnight. Degraded, unconfirmed or missing readiness keeps the push
+  immediate, as does the same failure outside the quiet hours.
+- Other failures with the producer's diagnosis, a non-transient error, other
+  kinds and Eva's private audience are unchanged.
 
 Fail-open: unreadable facts, facts older than the limit, a missing policy or a
 window beyond the maximum duration release pushes. Visual parameters in the
 group itself: settle 10 min [0..60], maximum duration 180 min [30..360] and
-facts validity 120 s [60..600]. Manual test: M1 reset → M2 stage running → M3
-alert (held dry-run) → M4 window end (released dry-run); with M5 between M3 and
-M4 nothing is released. The automated replay of the 2026-12-03 night lives in
+facts validity 120 s [60..600], quiet start 22 h [18..23] and morning push
+7 h [5..11]. Manual test: M1 reset → M2 stage running → M3 alert (held dry-run)
+→ M4 window end (released dry-run); with M5 between M3 and M4 nothing is
+released. M1 → M6 (non-urgent failure: HA only) → M7 (synthetic morning: push
+in dry-run). The automated replay of the 2026-12-03 night lives in
 `nodered/tools/test-maintenance-window-observer.mjs`.
 
 ## Coverage audit
