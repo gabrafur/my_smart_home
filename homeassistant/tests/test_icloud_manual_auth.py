@@ -492,6 +492,38 @@ class NativeRuntimeContractTest(unittest.IsolatedAsyncioTestCase):
             recovery.assert_called_once()
             reauth.assert_not_called()
 
+    async def test_find_my_reauth_spends_one_guarded_password_attempt(self):
+        # pyicloud 2026.11.1 retries a Find My rejection with authenticate()
+        # and then authenticate(force_refresh=True); both must stay in the gate.
+        import types
+        from unittest.mock import PropertyMock
+        from pyicloud import PyiCloudService
+        from pyicloud.exceptions import PyiCloudAuthRequiredException
+        from pyicloud.services.findmyiphone import FindMyiPhoneServiceManager
+        from custom_components.icloud.auth_gate import State
+        api=self.entry.runtime_data.api
+        gate=api.auth_gate
+        gate.automatic_recovery=True
+        await self.hass.async_add_executor_job(gate.record,State.VALID)
+        manager=SimpleNamespace(stop_event=Mock(),_server_ctx={},session=SimpleNamespace(service=api),
+            _refresh_client=Mock(side_effect=PyiCloudAuthRequiredException('synthetic',None)))
+        manager._refresh_client_with_reauth=types.MethodType(
+            FindMyiPhoneServiceManager._refresh_client_with_reauth,manager)
+        # Expired saved token, then the token issued by the single login validates.
+        with (patch.object(PyiCloudService,'_try_reuse_cached_session',side_effect=[False,True,True]) as reuse,
+              patch.object(PyiCloudService,'_srp_authentication',return_value=True) as password,
+              patch.object(PyiCloudService,'_update_state'),
+              patch.object(PyiCloudService,'requires_2fa',new_callable=PropertyMock,return_value=False),
+              patch.object(PyiCloudService,'requires_2sa',new_callable=PropertyMock,return_value=False),
+              patch.object(PyiCloudService,'request_2fa_code',side_effect=AssertionError('OTP forbidden'))):
+            with self.assertRaises(PyiCloudAuthRequiredException):
+                await self.hass.async_add_executor_job(manager._refresh_client_with_reauth,True)
+        password.assert_called_once()
+        # 2026.10.1 validates once (forced call); 2026.11.1 again before forcing.
+        self.assertIn(reuse.call_count,(1,2))
+        self.assertTrue(gate.primary_attempted)
+        self.assertEqual(gate.state,State.VALID)
+
     async def test_saved_token_renewal_uses_account_login_without_password_or_code(self):
         from unittest.mock import PropertyMock
         from pyicloud import PyiCloudService

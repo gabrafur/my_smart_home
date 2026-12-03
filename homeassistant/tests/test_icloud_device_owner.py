@@ -54,7 +54,7 @@ class AdapterTests(unittest.TestCase):
    root=pathlib.Path(tmp);(root/'account.py').write_text('reviewed');(root/'translations').mkdir();(root/'translations/pt.json').write_text('{}')
    self.core.__file__=str(root/'account.py')
    digest=adapter.tree_digest(root,('translations','__pycache__'))
-   with patch.object(adapter,'REVIEWED_NATIVE_SOURCE',digest):
+   with patch.dict(adapter.REVIEWED_NATIVE_SOURCES,{digest:('SYNTHETIC_PYICLOUD','SYNTHETIC_TREE')}):
     (root/'translations/pt.json').write_text('{"changed":true}')
     self.assertTrue(issubclass(adapter.prepare_device_class(self.core,'2026.11.3'),native.IcloudDevice))
     class Changed:
@@ -78,11 +78,40 @@ class AdapterTests(unittest.TestCase):
    # Unload is now guarded: a waiting entry has no platforms to unload.
    self.assertIsNot(env.sut.async_unload_entry,env.core.async_unload_entry)
  def test_reviewed_november_patch_preserves_adapter(self):
-  for version in('2026.11.1','2026.11.2'):
+  for version in('2026.11.1','2026.11.2','2026.12.0'):
    with self.subTest(version=version):
     self.core.IcloudDevice=native.IcloudDevice
     cls=adapter.prepare_device_class(self.core,version)
     obj=cls(self.account,object(),self.status)
     self.assertNotIn(native.ATTR_OWNER_NAME,obj._attrs)
     self.assertIs(cls.update,native.IcloudDevice.update)
+ def test_reviewed_source_binds_its_own_pyicloud(self):
+  import tempfile
+  with tempfile.TemporaryDirectory() as tmp:
+   root=pathlib.Path(tmp);(root/'account.py').write_text('reviewed')
+   self.core.__file__=str(root/'account.py')
+   self.assertIsNone(adapter.reviewed_pyicloud(self.core))
+   digest=adapter.tree_digest(root,('translations','__pycache__'))
+   with patch.dict(adapter.REVIEWED_NATIVE_SOURCES,{digest:('SYNTHETIC_PYICLOUD','SYNTHETIC_TREE')}):
+    self.assertEqual(adapter.reviewed_pyicloud(self.core),('SYNTHETIC_PYICLOUD','SYNTHETIC_TREE'))
+    (root/'account.py').write_text('changed')
+    self.assertIsNone(adapter.reviewed_pyicloud(self.core))
+  del self.core.__file__
+  self.assertIsNone(adapter.reviewed_pyicloud(self.core))
+ def test_reviewed_sources_keep_running_and_next_core(self):
+  # Core 2026.11.3 runs on the 2026.11.2 source; 2026.12.0 moved to pyicloud 2026.11.1.
+  self.assertEqual(adapter.REVIEWED_NATIVE_SOURCES['264fcfee7cc8a324fc08f0096ab4e750ec164db821d82ad03adb87b213e2ebef'][0],'2026.10.1')
+  self.assertEqual(adapter.REVIEWED_NATIVE_SOURCES['06f5a3bdf63c222ca42e932f2b4d31e68e3b9395db02f798ffaaec9f4477c8a7'][0],'2026.11.1')
+  with self.assertRaisesRegex(RuntimeError,'unsupported_icloud_core_version'):adapter.prepare_device_class(self.core,'2026.12.1')
+ def test_manifest_requirement_never_reinstalls_a_reviewed_pyicloud(self):
+  # Home Assistant pip-installs a custom requirement the image does not satisfy,
+  # which would replace the pyicloud reviewed with the Core being started.
+  import json
+  from packaging.requirements import Requirement
+  manifest=json.loads((ROOT.parent/'custom_components/icloud/manifest.json').read_text())
+  (requirement,)=[Requirement(r) for r in manifest['requirements'] if Requirement(r).name=='pyicloud']
+  for reviewed,_tree in adapter.REVIEWED_NATIVE_SOURCES.values():
+   self.assertTrue(requirement.specifier.contains(reviewed),reviewed)
+  for unreviewed in('2.7.0','2026.11.2','2026.12.0'):
+   self.assertFalse(requirement.specifier.contains(unreviewed),unreviewed)
 if __name__=='__main__':unittest.main()

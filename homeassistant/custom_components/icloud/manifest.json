@@ -15,6 +15,6 @@
     "pyicloud"
   ],
   "requirements": [
-    "pyicloud==2026.10.1"
+    "pyicloud>=2026.10.1,<=2026.11.1"
   ]
 }

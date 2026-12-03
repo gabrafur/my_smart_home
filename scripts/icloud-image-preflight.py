@@ -1,9 +1,6 @@
 """Fixed isolated image check: no production configuration, network or login."""
 import json,resource,signal,sys
 
-REVIEWED_PYICLOUD='2026.10.1'
-REVIEWED_PYICLOUD_SOURCE='4bff2f4fcdda0af1644d9a76367e86c6df17c467c21eab3dc300aa93fc6e80d6'
-
 def main():
     resource.setrlimit(resource.RLIMIT_AS,(768*1024**2,768*1024**2))
     resource.setrlimit(resource.RLIMIT_CPU,(30,30))
@@ -15,16 +12,18 @@ def main():
     from homeassistant.const import __version__
     from homeassistant.components.icloud import account
     adapter=runpy.run_path('/review/device_owner.py')
-    expected_pyicloud = {'2026.10.1':'2.7.0','2026.10.4':'2.7.0','2026.11.0':'2026.10.1','2026.11.1':'2026.10.1','2026.11.2':'2026.10.1'}.get(__version__)
+    expected_pyicloud = {'2026.10.1':'2.7.0','2026.10.4':'2.7.0','2026.11.0':'2026.10.1','2026.11.1':'2026.10.1','2026.11.2':'2026.10.1','2026.12.0':'2026.11.1'}.get(__version__)
     admission='reviewed_version'
     if expected_pyicloud is None:
-        # A version outside the list needs the reviewed iCloud and pyicloud bytes.
-        if not adapter['native_source_reviewed'](account):
+        # A version outside the list needs reviewed iCloud bytes and the exact
+        # pyicloud bytes reviewed together with that native source.
+        reviewed=adapter['reviewed_pyicloud'](account)
+        if reviewed is None:
             raise RuntimeError('unsupported_icloud_core_version')
-        expected_pyicloud=REVIEWED_PYICLOUD
+        expected_pyicloud,reviewed_pyicloud_source=reviewed
         admission='identical_reviewed_source'
         root=importlib.util.find_spec('pyicloud').origin.rpartition('/')[0]
-        if adapter['tree_digest'](root,('__pycache__',))!=REVIEWED_PYICLOUD_SOURCE:
+        if adapter['tree_digest'](root,('__pycache__',))!=reviewed_pyicloud_source:
             raise RuntimeError('unsupported_pyicloud_version')
     if importlib.metadata.version('pyicloud')!=expected_pyicloud:
         raise RuntimeError('unsupported_pyicloud_version')

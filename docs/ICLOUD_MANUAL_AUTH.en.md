@@ -71,7 +71,7 @@ remain managed by the library's storage.
 
 ## Compatibility and maintenance
 
-Compatibility is reviewed for Home Assistant Core 2026.10.1 and 2026.10.4, with pyicloud 2.7.0.
+Compatibility is reviewed for Home Assistant Core 2026.10.1 and 2026.10.4 with pyicloud 2.7.0, Core 2026.11.0 to 2026.11.3 with pyicloud 2026.10.1 and Core 2026.12.0 with pyicloud 2026.11.1. The overlay manifest accepts `pyicloud>=2026.10.1,<=2026.11.1` so Home Assistant never reinstalls an older pyicloud inside a reviewed image; the preflight still requires the exact pair per Core.
 `manual_auth.ManualOtpService` is a compatibility name for `GuardedService`;
 `config_flow.py` registers `ManualIcloudFlow`, implemented in `manual_flow.py`.
 The adapter replaces the client factory in `account` and uses a guarded local
@@ -131,8 +131,9 @@ and `device_owner.py` are mounted read-only. The process sets its own virtual
 memory, CPU, file and time limits because this host has no cgroup memory control.
 
 A version outside the list is admitted only when every native iCloud file
-(except translations) and every pyicloud file is byte-identical to the ones
-reviewed in Core 2026.11.2 (`admission=identical_reviewed_source`). The adapter
+(except translations) is byte-identical to a source listed in
+`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2 or 2026.12.0) and every pyicloud file
+matches the pyicloud reviewed with that source (`admission=identical_reviewed_source`). The adapter
 repeats the content check when Home Assistant starts. Any added, changed or
 missing file, changed constructor hash, different pyicloud version or collection
 failure still blocks promotion. Do not remove the allowlist or replace the

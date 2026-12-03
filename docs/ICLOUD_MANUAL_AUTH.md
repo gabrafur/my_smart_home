@@ -78,7 +78,7 @@ com a Apple. Sessões e tokens continuam sob armazenamento da biblioteca.
 
 ## Compatibilidade e manutenção
 
-Compatibilidade revisada para Home Assistant Core 2026.10.1/2026.10.4 com pyicloud 2.7.0 e Core 2026.11.0/2026.11.1/2026.11.2 com pyicloud 2026.10.1. A revisão instalada deve preservar o par de versões; rollback exige restaurar também o manifesto e o overlay correspondentes.
+Compatibilidade revisada para Home Assistant Core 2026.10.1/2026.10.4 com pyicloud 2.7.0 e Core 2026.11.0/2026.11.1/2026.11.2 com pyicloud 2026.10.1 e Core 2026.12.0 com pyicloud 2026.11.1. A revisão instalada deve preservar o par de versões; rollback exige restaurar também o manifesto e o overlay correspondentes.
 `manual_auth.ManualOtpService` é um nome de compatibilidade para `GuardedService`;
 `config_flow.py` registra `ManualIcloudFlow`, implementado em `manual_flow.py`.
 O adaptador substitui a fábrica de cliente em `account` e usa um fluxo local
@@ -140,8 +140,9 @@ também fixa limites próprios de memória virtual, CPU, arquivos e duração, p
 este host não oferece controle de memória por cgroup.
 
 Uma versão fora da lista só é admitida quando todos os arquivos nativos do iCloud
-(menos traduções) e do pyicloud são idênticos, byte a byte, aos revisados no Core
-2026.11.2 (`admission=identical_reviewed_source`). O mesmo teste de conteúdo é
+(menos traduções) são idênticos, byte a byte, a uma fonte revisada em
+`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2 ou 2026.12.0) e o pyicloud é
+idêntico ao revisado com essa mesma fonte (`admission=identical_reviewed_source`). O mesmo teste de conteúdo é
 repetido no adaptador ao iniciar o Home Assistant. Qualquer arquivo novo, alterado
 ou ausente, hash de construtor divergente, versão diferente de pyicloud ou falha
 de coleta continua bloqueando a promoção. Não remover a allowlist nem trocar os
@@ -229,6 +230,36 @@ mesmo hash de construtor. A próxima versão continua bloqueada até nova revis�
 Em 24/11 o Core 2026.11.3 parou na mesma trava com código idêntico: só as
 traduções `ja`, `nl`, `sk` e `sv` mudaram. Desde então a igualdade de conteúdo
 admite esse caso sem edição manual; código diferente exige nova revisão.
+
+## Compatibilidade Core 2026.12.0
+
+A atualização diária de 03/12 parou com `unsupported_icloud_core_version`: a
+imagem nova trazia o Core 2026.12.0 com código iCloud diferente e pyicloud
+2026.11.1, como o gate exige. Os 19 arquivos nativos coincidem byte a byte com
+o commit da tag leve (`7574142`) e a licença upstream não mudou. O pyicloud da
+imagem é idêntico ao wheel oficial do PyPI. O hash do construtor não mudou,
+então o delta do proprietário continua aplicável sem alteração, e todos os
+métodos privados do pyicloud usados pelo overlay continuam presentes.
+
+Mudanças nativas revisadas: o Find My passou a reutilizar a sessão salva antes
+de um único login forçado; as duas chamadas passam pelo `authenticate` guardado,
+e um teste de contrato nativo prova uma única tentativa com senha salva e
+nenhum OTP quando o token novo valida. Se a Apple invalidar imediatamente um
+token recém-emitido, a regra existente de novo incidente admite uma segunda
+tentativa nesse mesmo refresh, nunca um loop. O Core agora remove do registro
+os dispositivos que a Apple deixa de informar, somente após uma lista completa;
+com o gate pausando o polling, `update_devices` retorna antes dessa remoção.
+Fixes de localização marcados `isOld` e mais velhos que 1,5 × o intervalo
+máximo passam a ficar `unknown`.
+
+O manifesto do overlay exigia `pyicloud==2026.10.1`; no Core 2026.12.0 o Home
+Assistant reinstalaria essa versão dentro do container. O requisito passou a
+ser a faixa `>=2026.10.1,<=2026.11.1`, satisfeita pelas duas imagens revisadas
+sem instalação; a exatidão por Core continua no preflight. As fontes revisadas
+ficam em `REVIEWED_NATIVE_SOURCES`, cada uma ligada ao seu pyicloud, para que
+o 2026.11.3 em execução continue admitido até a troca. O preflight isolado
+retornou `compatible` nas duas imagens e 122 testes, incluindo o contrato
+nativo real, passaram em ambas sem rede, configuração residencial ou Apple.
 
 ## Rejeição de sessão durante polling
 

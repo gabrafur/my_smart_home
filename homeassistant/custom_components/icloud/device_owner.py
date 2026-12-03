@@ -1,4 +1,4 @@
-"""Reviewed Core 2026.10.1, 2026.10.4, 2026.11.0, 2026.11.1 and 2026.11.2 device-owner adaptation.
+"""Reviewed Core 2026.10.1, 2026.10.4, 2026.11.0, 2026.11.1, 2026.11.2 and 2026.12.0 device-owner adaptation.
 Constructor derived from Home Assistant Core; retain LICENSE.upstream on adoption.
 No API calls, accounts, credentials or locations are read by this adapter.
 """
@@ -10,8 +10,16 @@ from pathlib import Path
 
 EXPECTED_INIT = '69eacf8342e90c7c3f46b775fb60ef324c70835d5a353850be335f2ceed3ed17'
 
-# Every native iCloud file except translations, as reviewed in Core 2026.11.2.
-REVIEWED_NATIVE_SOURCE = '264fcfee7cc8a324fc08f0096ab4e750ec164db821d82ad03adb87b213e2ebef'
+# Every native iCloud file except translations, bound to the pyicloud release
+# and file tree reviewed with it: (pyicloud version, pyicloud tree digest).
+REVIEWED_NATIVE_SOURCES = {
+    # Core 2026.11.2 (also 2026.11.3, byte-identical code).
+    '264fcfee7cc8a324fc08f0096ab4e750ec164db821d82ad03adb87b213e2ebef':
+        ('2026.10.1', '4bff2f4fcdda0af1644d9a76367e86c6df17c467c21eab3dc300aa93fc6e80d6'),
+    # Core 2026.12.0, official PyPI pyicloud 2026.11.1 wheel.
+    '06f5a3bdf63c222ca42e932f2b4d31e68e3b9395db02f798ffaaec9f4477c8a7':
+        ('2026.11.1', '91e752898770a41538223bf1313084afd877693a6f04cae125935c67bbb7837e'),
+}
 
 def tree_digest(root, skip=()):
     """Order-independent digest of one source tree; None when unreadable."""
@@ -25,13 +33,19 @@ def tree_digest(root, skip=()):
         return None
     return hashlib.sha256(body.encode()).hexdigest() if rows else None
 
+def reviewed_pyicloud(core):
+    """Pyicloud (version, tree digest) reviewed with this exact native code, else None."""
+    origin = getattr(core, '__file__', None)
+    if not origin:
+        return None
+    return REVIEWED_NATIVE_SOURCES.get(tree_digest(Path(origin).parent, ('translations', '__pycache__')))
+
 def native_source_reviewed(core):
     """A new Core version is admitted only with byte-identical reviewed code."""
-    origin = getattr(core, '__file__', None)
-    return bool(origin) and tree_digest(Path(origin).parent, ('translations', '__pycache__')) == REVIEWED_NATIVE_SOURCE
+    return reviewed_pyicloud(core) is not None
 
 def prepare_device_class(core, version):
-    if (version not in ('2026.10.1', '2026.10.4', '2026.11.0', '2026.11.1', '2026.11.2')
+    if (version not in ('2026.10.1', '2026.10.4', '2026.11.0', '2026.11.1', '2026.11.2', '2026.12.0')
             and not native_source_reviewed(core)):
         raise RuntimeError('unsupported_icloud_core_version')
     original_class = core.IcloudDevice

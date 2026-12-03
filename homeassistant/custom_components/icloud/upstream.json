@@ -168,6 +168,57 @@
         "translations/sv.json"
       ],
       "pyicloud_files_changed_from_2026_11_1": 0
+    },
+    {
+      "tag": "2026.12.0",
+      "commit": "7574142344f54a1d052918c7ecb7c5172f2a7dcb",
+      "tag_type": "lightweight",
+      "container_image_id": "sha256:c9919da0a62f34530d1c640e15c4ec145e86360e22c30d6c55fb59304824f6b6",
+      "core_account_sha256": "bb66e616a0a6ada8c34aa46839004be65b4545b4abf5c59a28fa0c2a52e9a15e",
+      "reviewed_constructor_sha256": "69eacf8342e90c7c3f46b775fb60ef324c70835d5a353850be335f2ceed3ed17",
+      "pyicloud": "2026.11.1",
+      "pyicloud_wheel_sha256": "a9a844ca37066aeaf917c39e7022269b991bb6bdfda1484d931fbb9a780c83f0",
+      "pyicloud_tree_sha256": "91e752898770a41538223bf1313084afd877693a6f04cae125935c67bbb7837e",
+      "native_tree_sha256": "06f5a3bdf63c222ca42e932f2b4d31e68e3b9395db02f798ffaaec9f4477c8a7",
+      "native_source_sha256": {
+        "__init__.py": "68afac1a531fc728056a3b22eb17be51afb3c0f2f0c5d27e82cba41a2814bcd1",
+        "account.py": "bb66e616a0a6ada8c34aa46839004be65b4545b4abf5c59a28fa0c2a52e9a15e",
+        "binary_sensor.py": "d0aca34326536a7c25ab16e90c2d6e462aa465ebfbf2715ab75072ad70499b7b",
+        "button.py": "281de2eee7b715943424b839b09c9a26f4091f46c9b9ac7e545e824b6664cfb4",
+        "calendar.py": "c932bdc3b568d199f480a445a8fbeef057d07347c7a08c895b585443b3145bb7",
+        "config_flow.py": "cb88b469924008f9b016470378b1aaf959c4d4cd42e493644f1d6903b98f303e",
+        "const.py": "a268d13d8a31ef9f2172b69d01d35e37274112d23135a5212859628ffdee404a",
+        "coordinator.py": "70032e8dd62142ea9d020632f49aa7c7ee53b4e2076e2d38a5ae745328395fc6",
+        "device_tracker.py": "5ca056db641f303d0f636370719590b7fe510eba286ab69032ae8b23e1b8babb",
+        "diagnostics.py": "e793f7618568cd285fb7c3f1091c70b0826cbe0721b40e65fffc4a5af1b99bb5",
+        "entity.py": "8b80d2297c8190f3e5b0f239eb7fabb5b1a9e40f563382b95cc1746a5f2b4203",
+        "icons.json": "399f7d4f7f268b90ce307e13f199312711745f2403700dc99b32e6ac8d24362a",
+        "manifest.json": "a6624883a165a75c6c5ab4de5b6261dcf565b30984b0adaf8447c5f1a88daec6",
+        "media_source.py": "ba6141b6a0293eafa0476a8626e945c723dd128609d3bdb6843b6219685bd275",
+        "sensor.py": "a48bde2911f67f7b3551a9f39dcba28081b3f2aae69ff530ba130a549e6c9391",
+        "services.py": "54cfd2b9ecb5fb3691da356ab13d1d9fea0cdcba2174a2bd40eecaee240cba51",
+        "services.yaml": "ac9455453252f04049abaebc329384424f898bbbb9d65803b1ecc5afb3a51b59",
+        "strings.json": "ba0c50f4d34051c00e5cf0327be00638d286696319d568b2f722aba7575a0f36",
+        "todo.py": "fd974739297fe192e13eed3377531396ea3d07dcfef6a265ff12814582694dc9"
+      },
+      "icloud_code_changes_from_2026_11_3": [
+        "account.py",
+        "config_flow.py",
+        "const.py",
+        "device_tracker.py",
+        "manifest.json",
+        "media_source.py",
+        "sensor.py",
+        "services.py"
+      ],
+      "translation_changes_from_2026_11_3": [
+        "translations/de.json",
+        "translations/nl.json",
+        "translations/sk.json",
+        "translations/sv.json"
+      ],
+      "manifest_requirement": "pyicloud>=2026.10.1,<=2026.11.1",
+      "review": "all 19 native files matched the official lightweight tag commit byte for byte; upstream license unchanged; constructor hash unchanged so the owner delta applies unmodified; pyicloud files identical to the official PyPI wheel; every private pyicloud method the overlay wraps still exists; Find My now reuses the saved session before one forced login, both routed through the guarded authenticate; native stale-device removal runs only after a complete device list, never while the gate pauses polling; overlay manifest widened so Core does not reinstall the older pyicloud; isolated preflight and 120 contract tests passed on both images without production configuration, network or Apple authentication"
     }
   ]
 }
