@@ -105,6 +105,14 @@ estável mais nova que a instalada) e expõe `release_relation` com
 `newer_stable_available`, `same`, `installed_ahead_of_release` ou `unknown`,
 evitando rotular como pendente um firmware instalado à frente do canal estável.
 
+Quando a leitura falha, o arquivo anterior é mantido (o canvas o descarta pela
+idade) e o journal do timer registra só um código estático:
+`ZIGBEE_FIRMWARE observation_failed reason=<código>`. O catálogo da SMLIGHT
+respondendo uma página que não é JSON (por exemplo o 403 HTML de
+`updates.smlight.tech` visto em 03/12/2026) vira `vendor_catalog_unreadable`;
+credencial ausente, `vendor_auth_unavailable`; o resto, `vendor_observation_unavailable`
+ou `unclassified`. Nenhum desses casos é falha do coordenador.
+
 O canvas compara versões: exige release estável mais recente, não faz downgrade
 e rejeita desenvolvimento/beta. A idade máxima dos fatos do host (300 segundos,
 limites 30–600) e do inventário (40 minutos, limites 30–120) fica nos parâmetros

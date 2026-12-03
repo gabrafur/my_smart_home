@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newerStable,validFirmwareRequest,firmwareTransaction,decodeVendorResponse,classifyFirmwareUpdate,normalizeFirmwareInventory} from './zigbee-firmware-maintenance.mjs';
+import {newerStable,validFirmwareRequest,firmwareTransaction,decodeVendorResponse,classifyFirmwareUpdate,normalizeFirmwareInventory,failureLine,smlightScript} from './zigbee-firmware-maintenance.mjs';
 const now=1800000000000;
 const request={version:1,id:'a'.repeat(32),requested_at:now,entity_id:'update.synthetic_coordinator',target_version:'20260101',expected_installed_version:'20240101',stable_only:true,source:'daily_updates'};
 test('only fresh, strictly scoped stable upgrades are admitted',()=>{
@@ -101,4 +101,13 @@ test('inventory never marks development or unreadable versions as pending',()=>{
   assert.ok(['current','unavailable'].includes(item.state_class));
   assert.equal(item.release_relation,'unknown');
  }
+});
+
+test('a non-JSON vendor catalog and the run failure keep a specific static code', () => {
+ assert.match(smlightScript,/except json\.JSONDecodeError:raise ValueError\('vendor_catalog_unreadable'\)/);
+ assert.match(smlightScript,/'vendor_catalog_unreadable','vendor_auth_unavailable'\] else 'vendor_observation_unavailable'/);
+ assert.throws(()=>decodeVendorResponse({ok:false,reason:'vendor_catalog_unreadable'},'inventory',1),/^Error: vendor_catalog_unreadable$/);
+ assert.equal(failureLine(Error('vendor_catalog_unreadable')),'ZIGBEE_FIRMWARE observation_failed reason=vendor_catalog_unreadable');
+ assert.equal(failureLine(Error('connect ECONNREFUSED 192.0.2.1:80')),'ZIGBEE_FIRMWARE observation_failed reason=unclassified');
+ assert.equal(failureLine(undefined),'ZIGBEE_FIRMWARE observation_failed reason=unclassified');
 });

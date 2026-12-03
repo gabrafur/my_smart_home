@@ -31,7 +31,7 @@ export function validFirmwareRequest(r,now){
   Number.isFinite(r.requested_at)&&r.requested_at<=now&&now-r.requested_at<=6*3600000&&newerStable(r.target_version,r.expected_installed_version);
 }
 
-const smlightScript=String.raw`
+export const smlightScript=String.raw`
 import asyncio,json,sys,time,re,urllib.parse
 from pysmlight import Api2
 q=json.load(sys.stdin)
@@ -51,9 +51,12 @@ async def main():
   def installed(role):
    return str(info.sw_version) if role=='core_update' else str(info.radios[radio_index(role)].zb_version)
   async def releases(role):
-   if role=='core_update':return await api.get_firmware_version('release',device=info.model) or []
-   idx=radio_index(role)
-   return await api.get_firmware_version('release',device=info.model,mode='zigbee',zb_type=info.radios[idx].zb_type,idx=idx) or []
+   idx=None if role=='core_update' else radio_index(role)
+   # The SMLIGHT catalog answering a non-JSON page (403/HTML, 03/12/2026) is the vendor's, not the coordinator's.
+   try:
+    if idx is None:return await api.get_firmware_version('release',device=info.model) or []
+    return await api.get_firmware_version('release',device=info.model,mode='zigbee',zb_type=info.radios[idx].zb_type,idx=idx) or []
+   except json.JSONDecodeError:raise ValueError('vendor_catalog_unreadable')
   if q['mode']=='inventory':
    out=[]
    for t in q['targets']:
@@ -73,7 +76,7 @@ async def main():
   return {'accepted':bool(accepted),'dispatched':True if accepted else None}
 try:print(json.dumps(asyncio.run(main())))
 except Exception as e:
- print(json.dumps({'ok':False,'reason':str(e) if str(e) in ['ambiguous_radio','candidate_not_latest_stable','unapproved_vendor_url','candidate_changed'] else 'vendor_observation_unavailable'}))
+ print(json.dumps({'ok':False,'reason':str(e) if str(e) in ['ambiguous_radio','candidate_not_latest_stable','unapproved_vendor_url','candidate_changed','vendor_catalog_unreadable','vendor_auth_unavailable'] else 'vendor_observation_unavailable'}))
  sys.exit(1)
 `;
 export const probeScript=String.raw`
@@ -165,6 +168,10 @@ export function classifyFirmwareUpdate(item){
  const same=installed.every((n,i)=>n===latest[i]);
  return {...item,state_class:'current',release_relation:same?'same':'installed_ahead_of_release'};
 }
+// Journal line of a failed run: only a static code (diagnostics rule), never a host, path or vendor text.
+export function failureLine(error){
+ return 'ZIGBEE_FIRMWARE observation_failed reason='+(/^[a-z_]{1,60}$/.test(error?.message??'')?error.message:'unclassified');
+}
 export function normalizeFirmwareInventory(inventory){
  return {...inventory,updates:Array.isArray(inventory?.updates)?inventory.updates.map(classifyFirmwareUpdate):[]};
 }
@@ -243,5 +250,5 @@ export async function processFirmwareQueue(){
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1])){
  const task=process.argv[2]==='--inventory'?publishFirmwareInventory:processFirmwareQueue;
- task().catch(()=>{console.error('ZIGBEE_FIRMWARE observation_failed');process.exitCode=1});
+ task().catch(e=>{console.error(failureLine(e));process.exitCode=1});
 }
