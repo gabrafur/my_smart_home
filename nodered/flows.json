@@ -15508,7 +15508,7 @@
         "forUnits": "minutes",
         "g": "c8f8e5b532232a4f",
         "id": "9b0dbe523189f263",
-        "ifState": "81.9",
+        "ifState": "72",
         "ifStateOperator": "gt",
         "ifStateType": "num",
         "ignoreCurrentStateUnavailable": true,
@@ -15516,7 +15516,7 @@
         "ignorePrevStateNull": false,
         "ignorePrevStateUnavailable": true,
         "ignorePrevStateUnknown": true,
-        "name": "CPU > 81,9 °C por 2 min",
+        "name": "CPU > 72 °C por 2 min",
         "outputInitially": false,
         "outputOnlyOnStateChange": false,
         "outputProperties": [
@@ -15675,7 +15675,7 @@
     },
     {
         "finalize": "",
-        "func": "const temperature = Number(msg.cpu_temperature);\nconst owner = msg.cooling_owner;\nlet pendingSnapshot = null;\n\nif (typeof msg.stored_snapshot === \"string\") {\n    const rawSnapshot = msg.stored_snapshot.trim();\n    const transientStates = new Set([\"\", \"unknown\", \"unavailable\", \"none\", \"null\"]);\n    if (!transientStates.has(rawSnapshot.toLowerCase())) {\n        try {\n            const parsed = JSON.parse(rawSnapshot);\n            if (parsed && typeof parsed.state === \"string\") pendingSnapshot = parsed;\n            else node.warn(\"Snapshot pendente inválido no startup: contrato ausente\");\n        } catch (error) {\n            node.warn(\"Snapshot pendente inválido no startup: \" + error.message);\n        }\n    }\n}\n\nif (!Number.isFinite(temperature)) {\n    node.warn(\"Reconciliação ignorada: temperatura da CPU inválida.\");\n    return null;\n}\n\nmsg.trigger_temperature = temperature;\nif (temperature > 81.9) {\n    msg.operation = \"start\";\n    msg.start_source = \"startup_reconciliation\";\n    if (owner === \"off\" && pendingSnapshot) msg.previous_climate = pendingSnapshot;\n    return [msg, null];\n}\n\nif (owner === \"on\" && temperature < 70) {\n    msg.operation = \"stop\";\n    msg.stop_source = \"startup_reconciliation\";\n    return [null, msg];\n}\n\nif (owner === \"off\" && temperature < 70 && pendingSnapshot) {\n    msg.operation = \"rollback\";\n    msg.stop_source = \"startup_incomplete_acquisition\";\n    msg.previous_climate = pendingSnapshot;\n    flow.set(\"rpi_emergency_cooling_operation\", \"rollback\");\n    node.warn(\"Retomando rollback de uma aquisição interrompida antes do ownership.\");\n    return [null, null, msg];\n}\n\nnode.status({ fill: \"grey\", shape: \"ring\", text: owner === \"on\" ? \"aguardando faixa segura\" : \"sem ação\" });\nreturn null;",
+        "func": "const temperature = Number(msg.cpu_temperature);\nconst owner = msg.cooling_owner;\nlet pendingSnapshot = null;\n\nif (typeof msg.stored_snapshot === \"string\") {\n    const rawSnapshot = msg.stored_snapshot.trim();\n    const transientStates = new Set([\"\", \"unknown\", \"unavailable\", \"none\", \"null\"]);\n    if (!transientStates.has(rawSnapshot.toLowerCase())) {\n        try {\n            const parsed = JSON.parse(rawSnapshot);\n            if (parsed && typeof parsed.state === \"string\") pendingSnapshot = parsed;\n            else node.warn(\"Snapshot pendente inválido no startup: contrato ausente\");\n        } catch (error) {\n            node.warn(\"Snapshot pendente inválido no startup: \" + error.message);\n        }\n    }\n}\n\nif (!Number.isFinite(temperature)) {\n    node.warn(\"Reconciliação ignorada: temperatura da CPU inválida.\");\n    return null;\n}\n\nmsg.trigger_temperature = temperature;\nif (temperature > 72) {\n    msg.operation = \"start\";\n    msg.start_source = \"startup_reconciliation\";\n    if (owner === \"off\" && pendingSnapshot) msg.previous_climate = pendingSnapshot;\n    return [msg, null];\n}\n\nif (owner === \"on\" && temperature < 65) {\n    msg.operation = \"stop\";\n    msg.stop_source = \"startup_reconciliation\";\n    return [null, msg];\n}\n\nif (owner === \"off\" && temperature < 65 && pendingSnapshot) {\n    msg.operation = \"rollback\";\n    msg.stop_source = \"startup_incomplete_acquisition\";\n    msg.previous_climate = pendingSnapshot;\n    flow.set(\"rpi_emergency_cooling_operation\", \"rollback\");\n    node.warn(\"Retomando rollback de uma aquisição interrompida antes do ownership.\");\n    return [null, null, msg];\n}\n\nnode.status({ fill: \"grey\", shape: \"ring\", text: owner === \"on\" ? \"aguardando faixa segura\" : \"sem ação\" });\nreturn null;",
         "g": "c8f8e5b532232a4f",
         "id": "566d191a914b687b",
         "initialize": "",
@@ -16349,11 +16349,11 @@
         "forType": "num",
         "forUnits": "minutes",
         "g": "5ae977feca8f9b01",
-        "halt_if": "81.9",
+        "halt_if": "72",
         "halt_if_compare": "gt",
         "halt_if_type": "num",
         "id": "426ce86b78602275",
-        "name": "CPU ainda > 81,9 °C?",
+        "name": "CPU ainda > 72 °C?",
         "outputProperties": [
             {
                 "property": "trigger_temperature",
@@ -16421,7 +16421,7 @@
         "forUnits": "minutes",
         "g": "4afb66a093b1940d",
         "id": "213e93913539d640",
-        "ifState": "70",
+        "ifState": "65",
         "ifStateOperator": "lt",
         "ifStateType": "num",
         "ignoreCurrentStateUnavailable": false,
@@ -16429,7 +16429,7 @@
         "ignorePrevStateNull": false,
         "ignorePrevStateUnavailable": true,
         "ignorePrevStateUnknown": true,
-        "name": "CPU < 70 °C por 10 min",
+        "name": "CPU < 65 °C por 10 min",
         "outputInitially": false,
         "outputOnlyOnStateChange": false,
         "outputProperties": [
@@ -16477,11 +16477,11 @@
         "forType": "num",
         "forUnits": "minutes",
         "g": "4afb66a093b1940d",
-        "halt_if": "70",
+        "halt_if": "65",
         "halt_if_compare": "lt",
         "halt_if_type": "num",
         "id": "c1b98e075390aee0",
-        "name": "Confirmar CPU ainda < 70 °C",
+        "name": "Confirmar CPU ainda < 65 °C",
         "outputProperties": [
             {
                 "property": "trigger_temperature",
@@ -17248,7 +17248,7 @@
                 "p": "payload",
                 "pt": "msg",
                 "t": "set",
-                "to": "\"A CPU chegou a \" & $string(trigger_temperature) & \" °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: \" & start_source & \". Ele sera restaurado depois que a CPU permanecer abaixo de 70 °C por 10 minutos.\"",
+                "to": "\"A CPU chegou a \" & $string(trigger_temperature) & \" °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: \" & start_source & \". Ele sera restaurado depois que a CPU permanecer abaixo de 65 °C por 10 minutos.\"",
                 "tot": "jsonata"
             }
         ],
@@ -17307,7 +17307,7 @@
                 "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "to": "\"A CPU permaneceu abaixo de 70 °C por 10 minutos e esta em \" & $string(trigger_temperature) & \" °C. \" & (restore.state = \"off\" ? \"O ar-condicionado foi desligado, como estava antes da emergência.\" : \"O estado anterior do ar-condicionado foi restaurado (modo \" & restore.state & \", \" & $string(restore.temperature) & \" °C, ventilação \" & $string(restore.fan_mode) & \").\") & (restore_fallback ? \" O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento.\" : \"\") & \" Origem: \" & stop_source & \".\"",
+                "to": "\"A CPU permaneceu abaixo de 65 °C por 10 minutos e esta em \" & $string(trigger_temperature) & \" °C. \" & (restore.state = \"off\" ? \"O ar-condicionado foi desligado, como estava antes da emergência.\" : \"O estado anterior do ar-condicionado foi restaurado (modo \" & restore.state & \", \" & $string(restore.temperature) & \" °C, ventilação \" & $string(restore.fan_mode) & \").\") & (restore_fallback ? \" O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento.\" : \"\") & \" Origem: \" & stop_source & \".\"",
                 "tot": "jsonata"
             }
         ],
@@ -18309,7 +18309,7 @@
                 "p": "payload",
                 "pt": "msg",
                 "t": "set",
-                "to": "\"A CPU chegou a \" & $string(trigger_temperature) & \" °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: \" & start_source & \". Ele sera restaurado depois que a CPU permanecer abaixo de 70 °C por 10 minutos.\"",
+                "to": "\"A CPU chegou a \" & $string(trigger_temperature) & \" °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: \" & start_source & \". Ele sera restaurado depois que a CPU permanecer abaixo de 65 °C por 10 minutos.\"",
                 "tot": "jsonata"
             }
         ],

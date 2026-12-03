@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { nodeDimensions } from "./flow-layout-validator.mjs";
 import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
+import { RPI_COOLING, celsiusText } from "./raspberry-pi-cooling-policy.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const functionsDir = path.join(here, "functions");
@@ -36,7 +37,8 @@ export const INFRASTRUCTURE_SECONDARY_CALLERS = Object.freeze([
   "internet_notify_down", "internet_notify_recovery",
 ]);
 
-const rpiStartMessage = '"A CPU chegou a " & $string(trigger_temperature) & " °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: " & start_source & ". Ele sera restaurado depois que a CPU permanecer abaixo de 70 °C por 10 minutos."';
+const rpiNormal = `abaixo de ${celsiusText(RPI_COOLING.stopBelowCelsius)} °C por ${RPI_COOLING.stopForMinutes} minutos`;
+const rpiStartMessage = `"A CPU chegou a " & $string(trigger_temperature) & " °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: " & start_source & ". Ele sera restaurado depois que a CPU permanecer ${rpiNormal}."`;
 const mobile = (id, source, recipient, profile, title, message, data, extra = {}) => ({
   id, channel: "mobile", source, recipient, profile, title, message, data, ...extra,
 });
@@ -54,7 +56,7 @@ export const NOTIFICATION_MIGRATIONS = Object.freeze([
   alexa("alarm_notify_alexa", "alarme_casa", "notify_text"),
   persistent("349bc099633fee5d", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling"', '"Raspberry Pi - resfriamento de emergencia"', rpiStartMessage),
   // Resolved: the AC restoration detail goes to the phone; Home Assistant keeps nothing.
-  mobile("a240a1bb42481943", "resfriamento_raspberry_pi", "resident_primary", "simple", '"Raspberry Pi - temperatura normalizada"', '"A CPU permaneceu abaixo de 70 °C por 10 minutos e esta em " & $string(trigger_temperature) & " °C. " & (restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." : "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").") & (restore_fallback ? " O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento." : "") & " Origem: " & stop_source & "."'),
+  mobile("a240a1bb42481943", "resfriamento_raspberry_pi", "resident_primary", "simple", '"Raspberry Pi - temperatura normalizada"', `"A CPU permaneceu ${rpiNormal} e esta em " & $string(trigger_temperature) & " °C. " & (restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." : "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").") & (restore_fallback ? " O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento." : "") & " Origem: " & stop_source & "."`),
   persistent("ab4f85af1ed94f86", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling_failure"', '"Raspberry Pi - falha no resfriamento automático"', '"Operação " & failure_operation & " falhou após " & $string(attempt) & " tentativa(s): " & failure_reason & ". Temperatura observada: " & $string(trigger_temperature) & " °C. Ownership: " & $string(cooling_owner) & ". Verifique o Node-RED e " & "climate.ar_condicionado_escritorio" & "."'),
   persistent("5dd0deebdc474035", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling"'),
   persistent("36968b4881eab9d3", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling_failure"'),

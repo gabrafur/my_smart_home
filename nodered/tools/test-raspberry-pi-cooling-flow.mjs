@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { RPI_COOLING } from "./raspberry-pi-cooling-policy.mjs";
 
 const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.url), "utf8"));
 const packageYaml = fs.readFileSync(
@@ -99,22 +100,30 @@ assert.equal(get("456b32bd5d59b0d6", "tab").label, "resfriamento_raspberry_pi");
 assert.deepEqual(get("482e20c891bc1dd8").wires[0].flatMap((id) => logicalTargets(id)), ["54b8e92dac5342a4"]);
 assert.deepEqual(get("0547960da622f030").wires[0], ["3fbbfda5d4519a8a"]);
 
-// Os thresholds e duracoes originais permanecem intactos.
+// Os thresholds vêm só de raspberry-pi-cooling-policy.mjs: início perto do aviso do Home Assistant,
+// restauração bem abaixo dele (histerese). O aviso e o crítico reais são lidos do pacote do HA.
+const haHealth = fs.readFileSync(new URL("../../homeassistant/packages/raspberry_pi_system_health.yaml", import.meta.url), "utf8");
+const haThreshold = (name) => Number(new RegExp(`name: Raspberry Pi Temperature ${name}[\\s\\S]*?float\\(0\\) >= ([0-9.]+)`).exec(haHealth)?.[1]);
+assert.equal(haThreshold("Warning"), RPI_COOLING.alertWarningCelsius);
+assert.equal(haThreshold("Critical"), RPI_COOLING.alertCriticalCelsius);
+assert(RPI_COOLING.startAboveCelsius < RPI_COOLING.alertWarningCelsius, "o resfriamento começa antes do aviso");
+assert(RPI_COOLING.alertWarningCelsius - RPI_COOLING.startAboveCelsius <= 5, "o resfriamento começa perto do aviso");
+assert(RPI_COOLING.startAboveCelsius - RPI_COOLING.stopBelowCelsius >= RPI_COOLING.minimumHysteresisCelsius);
 const hot = get("9b0dbe523189f263", "server-state-changed");
 assert.deepEqual(hot.entities.entity, ["sensor.raspberry_pi_cpu_temperature"]);
 assert.equal(hot.ifStateOperator, "gt");
-assert.equal(hot.ifState, "81.9");
+assert.equal(hot.ifState, String(RPI_COOLING.startAboveCelsius));
 assert.equal(hot.stateType, "str");
 assert.equal(hot.ifStateType, "num");
-assert.equal(hot.for, "2");
+assert.equal(hot.for, String(RPI_COOLING.startForMinutes));
 assert.equal(hot.forUnits, "minutes");
 
 const normal = get("213e93913539d640", "server-state-changed");
 assert.equal(normal.ifStateOperator, "lt");
 assert.equal(normal.stateType, "str");
 assert.equal(normal.ifStateType, "num");
-assert.equal(normal.ifState, "70");
-assert.equal(normal.for, "10");
+assert.equal(normal.ifState, String(RPI_COOLING.stopBelowCelsius));
+assert.equal(normal.for, String(RPI_COOLING.stopForMinutes));
 assert.equal(normal.forUnits, "minutes");
 assert.equal(normal.ignoreCurrentStateUnknown, false);
 assert.equal(normal.ignoreCurrentStateUnavailable, false);
@@ -133,11 +142,29 @@ for (const id of [
 }
 assert.equal(get("426ce86b78602275").halt_if_type, "num");
 assert.equal(get("c1b98e075390aee0").halt_if_type, "num");
+assert.equal(get("426ce86b78602275").halt_if, String(RPI_COOLING.startAboveCelsius));
+assert.equal(get("c1b98e075390aee0").halt_if, String(RPI_COOLING.stopBelowCelsius));
+{
+  // Uma única definição: nenhum limite antigo (81,9/70 °C) sobra em nó, código ou texto do tab.
+  const classifier = get("566d191a914b687b", "function").func;
+  assert.equal((classifier.match(new RegExp(`temperature > ${RPI_COOLING.startAboveCelsius}\\)`, "g")) ?? []).length, 1);
+  assert.equal((classifier.match(new RegExp(`temperature < ${RPI_COOLING.stopBelowCelsius}[ )]`, "g")) ?? []).length, 2);
+  const tabText = JSON.stringify(flows.filter((node) => node.z === "456b32bd5d59b0d6"));
+  assert.doesNotMatch(tabText, /81[.,]9|abaixo de 70 °C|< 70 °C/);
+  assert.match(tabText, new RegExp(`abaixo de ${RPI_COOLING.stopBelowCelsius} °C por ${RPI_COOLING.stopForMinutes} minutos`));
+}
+
+// Temperaturas dos cenarios derivadas da politica: acima do inicio, logo abaixo da restauracao,
+// bem abaixo dela e na faixa intermediaria (histerese), onde nada muda.
+const HOT = RPI_COOLING.startAboveCelsius + 0.1;
+const JUST_COLD = RPI_COOLING.stopBelowCelsius - 0.1;
+const COLD = RPI_COOLING.stopBelowCelsius - 1;
+const MIDDLE = (RPI_COOLING.startAboveCelsius + RPI_COOLING.stopBelowCelsius) / 2;
 
 // Startup: quente inicia/reconcilia; frio com ownership retoma a janela; faixa intermediaria preserva.
 for (const owner of ["off", "on"]) {
   const { result } = run("566d191a914b687b", {
-    cpu_temperature: 82.1,
+    cpu_temperature: HOT,
     cooling_owner: owner,
   });
   assert(result[0]);
@@ -147,7 +174,7 @@ for (const owner of ["off", "on"]) {
 }
 {
   const { result } = run("566d191a914b687b", {
-    cpu_temperature: 69.9,
+    cpu_temperature: JUST_COLD,
     cooling_owner: "on",
   });
   assert.equal(result[0], null);
@@ -155,15 +182,16 @@ for (const owner of ["off", "on"]) {
   assert.equal(result[1].operation, "stop");
 }
 for (const input of [
-  { cpu_temperature: 75, cooling_owner: "on" },
-  { cpu_temperature: 69, cooling_owner: "off" },
-  { cpu_temperature: 75, cooling_owner: "off" },
+  { cpu_temperature: MIDDLE, cooling_owner: "on" },
+  { cpu_temperature: MIDDLE, cooling_owner: "off" },
+  { cpu_temperature: RPI_COOLING.startAboveCelsius, cooling_owner: "off" },
+  { cpu_temperature: RPI_COOLING.stopBelowCelsius, cooling_owner: "on" },
 ]) {
   assert.equal(run("566d191a914b687b", input).result, null);
 }
 for (const stored_snapshot of ["", "unknown", "unavailable", "none", "null"]) {
   const { result, events } = run("566d191a914b687b", {
-    cpu_temperature: 69,
+    cpu_temperature: COLD,
     cooling_owner: "off",
     stored_snapshot,
   });
@@ -172,7 +200,7 @@ for (const stored_snapshot of ["", "unknown", "unavailable", "none", "null"]) {
 }
 {
   const { result, events } = run("566d191a914b687b", {
-    cpu_temperature: 69,
+    cpu_temperature: COLD,
     cooling_owner: "off",
     stored_snapshot: "{malformed",
   });
@@ -184,7 +212,7 @@ for (const stored_snapshot of ["", "unknown", "unavailable", "none", "null"]) {
   const pending = { state: "cool", temperature: 23, fan_mode: "auto" };
   const flow = memoryFlow();
   const { result } = run("566d191a914b687b", {
-    cpu_temperature: 69,
+    cpu_temperature: COLD,
     cooling_owner: "off",
     stored_snapshot: JSON.stringify(pending),
   }, flow);
@@ -197,7 +225,7 @@ for (const stored_snapshot of ["", "unknown", "unavailable", "none", "null"]) {
 {
   const pending = { state: "off", temperature: 24, fan_mode: "auto" };
   const { result } = run("566d191a914b687b", {
-    cpu_temperature: 82,
+    cpu_temperature: HOT,
     cooling_owner: "off",
     stored_snapshot: JSON.stringify(pending),
   });

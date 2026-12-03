@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import { installNotificationHubs } from "./install-notification-hubs.mjs";
+import { RPI_COOLING, applyRaspberryPiCoolingThresholds, celsiusText } from "./raspberry-pi-cooling-policy.mjs";
 
 const flowUrl = new URL("../flows.json", import.meta.url);
 const flows = JSON.parse(fs.readFileSync(flowUrl, "utf8"));
@@ -17,11 +18,9 @@ if (!hotTrigger || hotTrigger.type !== "server-state-changed" ||
     !hotRetryCheck || hotRetryCheck.type !== "api-current-state") {
   throw new Error("Cooling temperature triggers not found");
 }
-Object.assign(hotTrigger, {
-  name: "CPU > 81,9 °C por 2 min",
-  ifState: "81.9",
-  for: "2",
-});
+// Thresholds come only from raspberry-pi-cooling-policy.mjs (shared with install-raspberry-pi-cooling-thresholds.mjs).
+applyRaspberryPiCoolingThresholds(flows);
+const { stopBelowCelsius: normalC, stopForMinutes } = RPI_COOLING;
 for (const node of [hotTrigger, hotRetryCheck]) {
   for (const output of node.outputProperties ?? []) {
     if (output.valueType === "entityState") output.value = "";
@@ -155,7 +154,7 @@ const startMobileNotification = {
   deviceId: [],
   entityId: [],
   labelId: [],
-  data: '{"role":"mobile_primary","action":"notify_3","data":{"title":"Raspberry Pi - resfriamento de emergencia","message":"A CPU chegou a " & $string(trigger_temperature) & " °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: " & start_source & ". Ele sera restaurado depois que a CPU permanecer abaixo de 70 °C por 10 minutos."}}',
+  data: `{"role":"mobile_primary","action":"notify_3","data":{"title":"Raspberry Pi - resfriamento de emergencia","message":"A CPU chegou a " & $string(trigger_temperature) & " °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: " & start_source & ". Ele sera restaurado depois que a CPU permanecer abaixo de ${celsiusText(normalC)} °C por ${stopForMinutes} minutos."}}`,
   dataType: "jsonata",
   mergeContext: "",
   mustacheAltTags: false,

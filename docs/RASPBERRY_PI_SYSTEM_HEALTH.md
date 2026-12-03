@@ -423,11 +423,22 @@ Na recuperacao, o Home Assistant remove a notificacao persistente do alerta e na
 
 O Node-RED liga `climate.ar_condicionado_escritorio` em modo frio, 16 °C e
 ventilacao alta quando `sensor.raspberry_pi_cpu_temperature` permanece acima
-de 81,9 °C por 2 minutos. No startup, temperatura e ownership sao reconciliados
-nos dois sentidos: uma CPU ainda quente garante o controle de emergencia; se o
-helper estiver ligado e a CPU ja estiver abaixo de 70 °C, uma nova janela de
-normalizacao de 10 minutos e iniciada. A faixa entre 70 °C e 81,9 °C nao provoca
-comandos destrutivos.
+de 72 °C por 2 minutos, ou seja, perto do alerta warning de 75 °C e antes do
+critical de 82 °C, em vez de esperar a temperatura critica. No startup,
+temperatura e ownership sao reconciliados nos dois sentidos: uma CPU ainda
+quente garante o controle de emergencia; se o helper estiver ligado e a CPU ja
+estiver abaixo de 65 °C, uma nova janela de normalizacao de 10 minutos e
+iniciada. A faixa entre 65 °C e 72 °C e a histerese: nao provoca comandos, para
+o ar nao ficar ligando e desligando em torno de um unico valor.
+
+Os limites ficam numa unica definicao,
+`nodered/tools/raspberry-pi-cooling-policy.mjs`, aplicada ao tab por
+`npm --prefix nodered run flows:update-raspberry-cooling-thresholds` (nos,
+classificador de startup e textos das notificacoes, sem mexer no layout). O
+teste `flows:test-raspberry-cooling` confere esses limites contra os alertas do
+pacote Home Assistant: inicio abaixo do warning e a no maximo 5 °C dele, com
+pelo menos 5 °C de histerese. Em 03/12/2026, o maximo horario dos 14 dias
+anteriores ficou entre 60 °C e 67 °C, abaixo do novo inicio.
 
 Antes de controlar o equipamento, o fluxo valida que o climate esta disponivel
 e salva seu modo, temperatura e ventilacao em
@@ -442,7 +453,7 @@ na central do Home Assistant e envia a mesma mensagem somente ao papel lógico
 `voice_assistant_primary`. Os hubs preservam `queue: all` para aguardar a
 reconexão com o Home Assistant sem duplicar a decisão de resfriamento.
 
-Depois de 10 minutos abaixo de 70 °C, o estado anterior e restaurado: se o ar
+Depois de 10 minutos abaixo de 65 °C, o estado anterior e restaurado: se o ar
 estava desligado, volta a desligado; se estava em uso, modo HVAC, temperatura e
 fan mode sao reaplicados. O fluxo confirma o estado restaurado antes de liberar
 o ownership. O snapshot fica no Home Assistant para sobreviver a restart do
