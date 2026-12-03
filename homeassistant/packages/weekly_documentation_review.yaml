@@ -6,7 +6,7 @@ command_line:
       command: >-
         cat /run/docs-review/status.json 2>/dev/null ||
         printf '{"state":"unavailable","last_reason":"status_file_unavailable"}'
-      command_timeout: 5
+      command_timeout: 20
       scan_interval: 60
       value_template: >-
         {% set labels = {

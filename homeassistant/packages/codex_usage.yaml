@@ -6,16 +6,16 @@ command_line:
       value_template: "{{ value_json.state }}"
       json_attributes:
         - collected_at
-      command_timeout: 6
+      command_timeout: 20
       scan_interval: 30
   - sensor:
       name: Codex RTX Live Raw
       unique_id: codex_rtx_live_raw
       command: "python3 /config/tools/codex_rtx_live.py"
-      # The helper has its own sub-second HTTP timeout. Keep enough headroom
-      # for short bridge scheduling delays; stable-signal handling below
-      # suppresses isolated transport failures from the visible status.
-      command_timeout: 3
+      # The helper has its own sub-second HTTP timeout. The process ceiling
+      # absorbs interpreter start stalls while the SD card is saturated by
+      # nightly maintenance; Home Assistant never overlaps runs of one entity.
+      command_timeout: 8
       scan_interval: 2
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -41,7 +41,7 @@ command_line:
       # The bridge normally answers from its incremental index in well under
       # two seconds. Allow a longer first read after a bridge restart, when it
       # must index the local session history once.
-      command_timeout: 10
+      command_timeout: 20
       # A cold bridge may spend more than two seconds building its first
       # incremental index. Five-second polling prevents overlapping command
       # jobs while keeping the human-facing usage panel effectively current.
@@ -65,7 +65,7 @@ command_line:
       name: Codex RTX Historico 48h Raw
       unique_id: codex_rtx_historico_48h_raw
       command: "python3 /config/tools/codex_rtx_history.py"
-      command_timeout: 7
+      command_timeout: 25
       scan_interval: 30
       value_template: "{{ value_json.count }}"
       json_attributes:

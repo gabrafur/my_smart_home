@@ -25,7 +25,7 @@ assert.equal(node("recorder_retention_schedule").crontab, "15 08 * * *");
 assert.match(node("recorder_retention_schedule").info, /backup nativo do Home Assistant/);
 assert.match(node("recorder_retention_schedule").info, /não disputem o lock do Recorder/);
 assert.match(node("recorder_retention_schedule").info, /margem para retries/);
-assert.match(recorderPackage, /command_timeout:\s*15\b/);
+assert.match(recorderPackage, /command_timeout:\s*60\b/);
 assert.match(recorderPackage, /recorder_retention_cycle_started_at:/);
 assert.equal(node("recorder_retention_cycle_marker").action, "input_number.set_value");
 assert.deepEqual(node("recorder_retention_cycle_marker").entityId, ["input_number.recorder_retention_cycle_started_at"]);

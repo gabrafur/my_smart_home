@@ -260,3 +260,10 @@ Helpers Root que reescrevem políticas seladas precisam preservar o modo origina
 A política de tarefas fixa os hashes de `core.mjs`, `diagnostics-server.mjs`, `evidence-server.mjs` e `maintenance_diagnostics.py`, e a âncora de continuidade fixa a política de tarefas; só o worker de eventos e a política de reparo são folhas de cliente que podem ser refixadas. Ampliar os serviços de `service_diagnostics` ou `log_summary` exige novo enrollment aprovado da âncora; não contorne com uma rota externa não fixada. `operations.SERVICES` também governa o restart e não deve receber serviços somente de leitura.
 
 <!-- /memory-record -->
+
+<!-- memory-record {"id":"margem-de-io-na-manutencao-do-cartao-sd","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-03","evidence":[{"file":"scripts/raspberry-mcp/maintenance-io-budget/README.md","sha256":"72075e1f2b369cb2dfd514287d46f4151e86c9b062be861ce1663c3a41c6372d"},{"file":"scripts/raspberry-mcp/maintenance-io-budget/test_maintenance_io_budget.py","sha256":"629a61e4082cca0f660e9b83f7f8ec0ba45efd2b2685da5e9e966e4e11bfeeaa"},{"file":"homeassistant/tests/test_command_line_maintenance_headroom.py","sha256":"aee4616ec9eae246715401de85ac266e77814e936de86af8efc2b6a79dbcbaa2"}]} -->
+## Margem de I/O dos coletores durante a manutenção no cartão SD
+
+O escalonador do cartão SD é mq-deadline, que atende RT e best-effort antes da classe idle. Durante pull de imagem e reinício de containers, oneshots periódicos do host em IOSchedulingClass=idle e helpers command_line do Home Assistant ficam parados na partida do interpretador por um a dois minutos. Os coletores do host usam drop-ins versionados zz-maintenance-io-budget.conf (best-effort prioridade 7 para os que eram idle e TimeoutStartSec=45), instalados com daemon-reload sem reiniciar serviços. Cada command_line do Home Assistant declara command_timeout explícito de pelo menos 8 s, e 20 s quando o intervalo é de 30 s ou mais; o prazo de rede continua dentro de cada helper e o Home Assistant não sobrepõe execuções da mesma entidade.
+
+<!-- /memory-record -->

@@ -22,7 +22,7 @@ command_line:
       name: Raspberry Pi Metrics Raw
       unique_id: raspberry_pi_metrics_raw
       command: "python3 /config/tools/raspberry_pi_health.py"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 60
       value_template: "{{ value_json.health }}"
       json_attributes:

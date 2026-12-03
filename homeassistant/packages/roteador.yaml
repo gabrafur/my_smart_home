@@ -10,7 +10,7 @@ command_line:
       unique_id: roteador_internet
       icon: mdi:web
       command: "python3 /config/tools/router_status.py internet"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 60
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -24,7 +24,7 @@ command_line:
       unique_id: roteador_wifi_2g_canal
       icon: mdi:wifi
       command: "python3 /config/tools/router_status.py wifi_2g"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 60
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -39,7 +39,7 @@ command_line:
       unique_id: roteador_wifi_5g_canal
       icon: mdi:wifi
       command: "python3 /config/tools/router_status.py wifi_5g"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 60
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -55,7 +55,7 @@ command_line:
       icon: mdi:devices
       unit_of_measurement: aparelhos
       command: "python3 /config/tools/router_status.py clients"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 60
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -73,7 +73,7 @@ command_line:
       unique_id: roteador_portas
       icon: mdi:ethernet
       command: "python3 /config/tools/router_status.py ports"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 60
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -89,7 +89,7 @@ command_line:
       unique_id: roteador_ultima_acao
       icon: mdi:router-network
       command: "python3 /config/tools/router_status.py actions"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 60
       value_template: "{{ value_json.state }}"
       json_attributes:

@@ -8,7 +8,7 @@ command_line:
       name: Backup Result Git
       unique_id: backup_result_git
       command: "python3 /config/tools/backup_results_status.py git"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 300
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -20,7 +20,7 @@ command_line:
       name: Backup Result Offsite
       unique_id: backup_result_offsite
       command: "python3 /config/tools/backup_results_status.py offsite"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 300
       value_template: "{{ value_json.state }}"
       json_attributes:
@@ -32,7 +32,7 @@ command_line:
       name: Backup Result Restore
       unique_id: backup_result_restore
       command: "python3 /config/tools/backup_results_status.py restore"
-      command_timeout: 10
+      command_timeout: 45
       scan_interval: 300
       value_template: "{{ value_json.state }}"
       json_attributes:

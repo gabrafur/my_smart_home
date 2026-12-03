@@ -33,6 +33,7 @@ command_line:
         sh -c 'test -r /config/.storage/kia_uvo_safe_update &&
         cat /config/.storage/kia_uvo_safe_update ||
         echo "{\"state\":\"unknown\",\"installed_version\":null,\"latest_version\":null}"'
+      command_timeout: 20
       value_template: "{{ value_json.state | default('unknown') }}"
       json_attributes:
         - installed_version
