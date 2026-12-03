@@ -184,6 +184,15 @@ node scripts/memory-candidate.mjs < /tmp/public-memory-candidate.json
 node scripts/memory-candidate.mjs --apply < /tmp/public-memory-candidate.json
 ```
 
+A entrada pode ser um objeto ou um array de até 64 candidatos. Use o array
+quando várias notas citam a mesma fonte alterada: o checker valida o corpus
+inteiro, então, uma a uma, cada nota seria recusada enquanto as outras ainda
+estivessem desatualizadas. O lote valida todas as propostas numa única
+checagem, rejeita `id` repetido, exige o mesmo `expected_memory_sha256` para
+notas do mesmo arquivo e grava tudo ou nada, com lock de cada arquivo em ordem
+fixa e nova comparação antes das trocas. Não edite os marcadores à mão para
+contornar essa dependência.
+
 O candidato contém `file`, `expected_memory_sha256` do Markdown atual, `id`
 estável em kebab-case, `title`, `body`, `category`, `kind`, `last_verified`
 (AAAA-MM-DD) e `evidence` com objetos `{file, sha256}`. Hashes SHA-256 são dos

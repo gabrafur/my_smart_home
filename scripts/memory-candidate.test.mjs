@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { applyCandidate } from "./memory-candidate.mjs";
-import { records } from "./memory-evidence.mjs";
+import { applyCandidate, applyCandidates } from "./memory-candidate.mjs";
+import { digest, records } from "./memory-evidence.mjs";
 import { checkPublicMemory } from "./public-memory-check.mjs";
 
 import { fixture, target, source } from "./test-support/memory-fixture.mjs";
@@ -82,4 +82,56 @@ test("duplicate ids and symlink evidence fail closed", (t) => {
   fs.renameSync(path.join(f.root, source), path.join(f.root, source + ".real"));
   fs.symlinkSync(path.join(f.root, source + ".real"), path.join(f.root, source));
   assert.throws(() => applyCandidate(f.root, f.candidate(), { ...f, apply: true }), /symlink rejected/);
+});
+
+const second = ".codex/memories/integracoes/integracoes-e-operacao.md";
+const secondCandidate = (f) => ({
+  ...f.candidate(), file: second, id: "synthetic-adapter-two", title: "Synthetic adapter two",
+  expected_memory_sha256: digest(fs.readFileSync(path.join(f.root, second))),
+  body: "The second synthetic note also reads the adapter.",
+});
+const readSecond = (f) => fs.readFileSync(path.join(f.root, second), "utf8");
+
+test("records sharing changed evidence are revalidated together in one batch", (t) => {
+  const f = fixture(t);
+  applyCandidates(f.root, [f.candidate(), secondCandidate(f)], { ...f, apply: true });
+  fs.writeFileSync(path.join(f.root, source), 'export const adapter = "green";\n');
+  // One at a time, each candidate is refused because the other is still stale.
+  assert.throws(() => applyCandidate(f.root, f.candidate(), { ...f, apply: true }), /evidence_changed/);
+  assert.throws(() => applyCandidate(f.root, secondCandidate(f), { ...f, apply: true }), /evidence_changed/);
+  const batch = [{ ...f.candidate(), body: "The synthetic adapter is green." }, secondCandidate(f)];
+  assert.deepEqual(applyCandidates(f.root, batch, f), { changed: true, applied: false });
+  assert.deepEqual(applyCandidates(f.root, batch, { ...f, apply: true }), { changed: true, applied: true });
+  assert.match(f.read(), /synthetic adapter is green/);
+  assert.equal(records(readSecond(f)).find((r) => r.metadata.id === "synthetic-adapter-two").metadata.evidence[0].sha256,
+    digest(fs.readFileSync(path.join(f.root, source))));
+  assert.deepEqual(checkPublicMemory({ repoRoot: f.root, trackedFiles: f.trackedFiles }).errors, []);
+});
+
+test("two records in the same file are reconciled from one expected digest", (t) => {
+  const f = fixture(t);
+  const third = { ...f.candidate(), id: "synthetic-adapter-three", title: "Synthetic adapter three" };
+  assert.deepEqual(applyCandidates(f.root, [f.candidate(), third], { ...f, apply: true }), { changed: true, applied: true });
+  assert.deepEqual(records(f.read()).map((r) => r.metadata.id).filter((id) => id.startsWith("synthetic")).sort(),
+    ["synthetic-adapter", "synthetic-adapter-three"]);
+});
+
+test("a rejected or stale batch writes nothing in any file", (t) => {
+  const f = fixture(t);
+  const before = [f.read(), readSecond(f)];
+  assert.throws(() => applyCandidates(f.root, [f.candidate(), { ...secondCandidate(f), body: "password=" + "synthetic-secret-value" }],
+    { ...f, apply: true }));
+  assert.throws(() => applyCandidates(f.root, [f.candidate(), { ...secondCandidate(f), id: "synthetic-adapter" }],
+    { ...f, apply: true }), /duplicate candidate id/);
+  assert.throws(() => applyCandidates(f.root, [], { ...f, apply: true }), /1 to 64/);
+  const batch = [f.candidate(), secondCandidate(f)];
+  fs.appendFileSync(path.join(f.root, second), "\nUser work.\n");
+  assert.throws(() => applyCandidates(f.root, batch, { ...f, apply: true }), /memory changed/);
+  assert.equal(f.read(), before[0]);
+  const current = readSecond(f);
+  fs.writeFileSync(path.join(f.root, second + ".memory-lock"), "busy");
+  assert.throws(() => applyCandidates(f.root, [f.candidate(), secondCandidate(f)], { ...f, apply: true }), /EEXIST/);
+  assert.equal(f.read(), before[0]);
+  assert.equal(readSecond(f), current);
+  assert.equal(fs.existsSync(path.join(f.root, target + ".memory-lock")), false);
 });
