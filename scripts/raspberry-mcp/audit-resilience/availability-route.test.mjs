@@ -116,7 +116,15 @@ const call = {jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'proje
   const status = id => ({...call, params: {name: 'operation_status', arguments: {host: 'raspberry', change_id: id}}});
   const id = 'a'.repeat(32);
   const refused = makeAvailabilityRoute(failing, async () => 'operation_broker_refused');
-  assert.deepEqual((await refused(status(id))).result.content, [{type: 'text', text: 'operation_id_unknown_or_broker_busy'}]);
+  // operation_status answers without isError, so ChatGPT does not replace the cause with INVALID_ARGUMENT.
+  const looked = (await refused(status(id))).result;
+  assert.equal(looked.isError, undefined);
+  assert.deepEqual(looked.structuredContent, {state: 'not_found_or_busy', tool: 'operation_status', change_id: id,
+    reason: 'operation_id_unknown_or_broker_busy', record_found: false, absence_proven: false, effect: 'none',
+    automatic_retry: false,
+    meaning: 'no readable record for this change_id now: unknown or expired id, or another connection held the broker',
+    next_step: 'check_the_change_id_then_call_once_more', collection_error: null});
+  assert.deepEqual(JSON.parse(looked.content[0].text), looked.structuredContent);
   const validate = {...call, params: {name: 'change_validate', arguments: {host: 'raspberry', change_id: id}}};
   assert.deepEqual((await refused(validate)).result.content, [{type: 'text', text: 'operation_id_unknown_or_broker_busy'}]);
   assert.deepEqual((await refused(status('xyz'))).result.content, [{type: 'text', text: 'operation_broker_refused'}]);

@@ -82,6 +82,18 @@ const NARROWED = new Set(['operation_broker_unreachable', 'operation_broker_refu
 const RECORD_TOOLS = new Set(['operation_status', 'change_validate']);
 const recordCall = q => RECORD_TOOLS.has(q?.params?.name) && /^[a-f0-9]{32}$/.test(q?.params?.arguments?.change_id ?? '');
 
+// 5. ChatGPT shows every isError reply as a bare INVALID_ARGUMENT and drops its text (Eva test EVA-MCP-20261202-A,
+//    03/12/2026), so the code of item 4 never reached Eva. operation_status is a lookup with no effect: its
+//    unknown-or-busy answer is returned as a normal result that names the cause and proves nothing about absence.
+//    change_validate and every other refusal stay errors.
+function lookupAnswer(response, q, code) {
+  const value = {state: 'not_found_or_busy', tool: 'operation_status', change_id: q.params.arguments.change_id,
+    reason: code, record_found: false, absence_proven: false, effect: 'none', automatic_retry: false,
+    meaning: 'no readable record for this change_id now: unknown or expired id, or another connection held the broker',
+    next_step: 'check_the_change_id_then_call_once_more', collection_error: null};
+  return {...response, result: {content: [{type: 'text', text: JSON.stringify(value)}], structuredContent: value}};
+}
+
 export function makeAvailabilityRoute(prior, probe = probeOperations) {
   const active = new Set();
   return async (q, ...rest) => {
@@ -108,7 +120,9 @@ export function makeAvailabilityRoute(prior, probe = probeOperations) {
     const value = result.structuredContent;
     // Plain refusal text (tools outside the observation route).
     if (result.isError === true && result.content?.length === 1 && entry?.type === 'text' && entry.text === 'operation_unavailable') {
-      return {...response, result: {...result, content: [{type: 'text', text: await narrow()}]}};
+      const code = await narrow();
+      if (code === 'operation_id_unknown_or_broker_busy' && q.params.name === 'operation_status') return lookupAnswer(response, q, code);
+      return {...response, result: {...result, content: [{type: 'text', text: code}]}};
     }
     // Diagnostic built by observation-route.mjs (project_read, codex_task_status, ...).
     if (plain(value) && typeof value.source === 'string' && value.source.startsWith('mcp.')
