@@ -192,7 +192,7 @@ services:
 
   zigbee2mqtt:
     logging: *default-logging
-    image: koenkk/zigbee2mqtt@sha256:fb4a6b0f6868ad1cd6a9996479802b2420e599c3463b62bbff8c8cd9a908f43a
+    image: koenkk/zigbee2mqtt@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a
     container_name: zigbee2mqtt
     mem_limit: 512m
     restart: always
