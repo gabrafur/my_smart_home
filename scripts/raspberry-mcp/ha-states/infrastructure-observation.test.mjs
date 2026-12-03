@@ -110,7 +110,7 @@ function statusFixture(overrides = {}) {
         freshness: {policy: 'producer_cadence_v1', max_age_seconds: 93600}}},
       offsite: {status: 'success', evidence: {source: 'offsite.stage_result', observed_at: '2025-12-30T04:02:29Z', state: 'stale'},
         restoration: {evidence: {observed_at: '2025-12-28T02:39:24Z'}}}}},
-    events_status: {observed_at: at, subscription_lease: {state: 'active', expires_at: '2026-01-02T00:00:00Z'},
+    events_status: {observed_at: at, subscription_lease: {state: 'active', expires_at: new Date(now + 86400000).toISOString()},
       latest_delivery_receipt: {dispatch_state: 'webhook_accepted', intent_at: at}, dispatch_states: {uncertain: 5},
       client_execution_policy: {standing_grant: {active: true}}},
     zigbee_devices_read: {state: 'observed', total: 2, window_end: at, items: [{device: 'sala', availability: 'online'},
