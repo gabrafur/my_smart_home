@@ -94,6 +94,12 @@ rejeitam propriedades extras.
 
 Os detalhes de tipos,limites e enums ficam no modelo de esquemas mencionado acima. Esta tabela lista todos os campos obrigatórios do catálogo local capturado,sem copiar identidades privadas para os exemplos.
 
+Conferido contra o `tools/list` real da conexão da Eva em 02/12/2026 (70 ferramentas). As quatro
+`admin_action_*` publicam esquemas por variante, sem `required` no nível de cima; os campos listados são os
+exigidos em cada variante. As rotas de leitura (`ha_*`, `zigbee_devices_read`, `nodered_flow_errors_read`,
+`incident_*`, `infrastructure_read`, `events_delivery_receipt_read` e `household_status_read`) entram no
+catálogo pelas rotas do frontend, não pelo modelo de esquemas.
+
 | Ferramenta | Campos obrigatórios |
 | --- | --- |
 | `service_health` | `host` |
@@ -135,6 +141,37 @@ Os detalhes de tipos,limites e enums ficam no modelo de esquemas mencionado acim
 | `codex_repair_reconcile` | `host`, `operation_id`, `result_hash` |
 | `codex_repair_revoke` | `host` |
 | `codex_repair_capabilities` | `host` |
+| `codex_account_status` | `host` |
+| `events_delivery_receipt_read` | `host`, `batch_id` |
+| `ha_action_run` | `host`, `action`, `target` |
+| `ha_actions_read` | `host` |
+| `ha_entities_read` | `host` |
+| `ha_history_read` | `host`, `entity_id` |
+| `ha_light_set` | `host`, `state`, `target` |
+| `ha_lights_read` | `host` |
+| `ha_notification_content` | `host` |
+| `ha_service_call` | `host`, `domain`, `entity_id`, `service` |
+| `ha_states_read` | `host` |
+| `household_status_read` | `host` |
+| `incident_chain_read` | `host` |
+| `incident_timeline_read` | `host`, `window_end`, `window_minutes` |
+| `infrastructure_read` | `host`, `view` |
+| `maintenance_apply` | `host`, `expected_plan_sha256`, `operation_id` |
+| `maintenance_prepare` | `host`, `expected_plan_sha256`, `new_operation_id`, `operation_id`, `operation_kind`, `phase`, `target_id` |
+| `maintenance_read` | `host`, `incident`, `operation_id`, `target_id`, `view` |
+| `nodered_admin_apply` | `host`, `approval_id`, `operation_id`, `plan_sha256` |
+| `nodered_admin_preflight` | `host`, `approval_id`, `operation_id` |
+| `nodered_admin_prepare` | `host`, `edits`, `expected_revision`, `expected_sha256`, `operation_id` |
+| `nodered_admin_read` | `host`, `expected_sha256`, `field`, `node_id`, `offset`, `operation_id`, `view` |
+| `nodered_admin_revoke` | `host`, `operation_id` |
+| `nodered_admin_rollback` | `host`, `operation_id`, `rollback_operation_id` |
+| `nodered_admin_status` | `host`, `operation_id` |
+| `nodered_admin_validate` | `host`, `operation_id` |
+| `nodered_admin_verify` | `host`, `operation_id` |
+| `nodered_flow_errors_read` | `host` |
+| `router_action` | `host`, `phase` |
+| `router_read` | `host` |
+| `zigbee_devices_read` | `host` |
 
 Para o binding do leitor Node-RED, `admin_action_apply`, `admin_action_status` e `admin_action_reconcile` aceitam as ações fechadas `nodered_plan_reader_binding`, `nodered_apply_reader_binding`, `nodered_plan_restore_reader_binding` e `nodered_restore_reader_binding`. `admin_action_revoke` aceita exclusivamente `nodered_revoke_reader_binding` nessa família; essa ação não é aceita pelos outros três métodos. O marcador de revogação fecha novas admissões e preserva ledger, histórico e cotas. A política separada de eventos do cliente e sua elegibilidade constam na [referência do leitor](reference/nodered-reader-binding.md#eventos-do-cliente-e-elegibilidade); sua descoberta não comprova execução do cliente nem substitui confirmação da interface ou gates do executor.
 
