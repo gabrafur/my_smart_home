@@ -58,7 +58,15 @@ assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',
 await route({jsonrpc:'2.0',id:72,method:'tools/call',params:{name:'ha_states_read',arguments:{host:'raspberry',entity_ids:['light.sala','sensor.raspberry_pi_load_5m']}}});
 assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',entity_ids:['light.sala','sensor.raspberry_pi_load_5m']}});
 assert.match(statesDescriptors[0].description,/never listed/);
-console.log('states route: 9 groups passed');
+// Coverage view: any domain and status filter, never with ids; status only with the view.
+await route({jsonrpc:'2.0',id:73,method:'tools/call',params:{name:'ha_states_read',arguments:{host:'raspberry',view:'coverage',domain:'climate',status:'unavailable'}}});
+assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',view:'coverage',domain:'climate',status:'unavailable'}});
+for(const a of [{host:'raspberry',view:'other'},{host:'raspberry',status:'observed'},{host:'raspberry',domain:'climate'},
+  {host:'raspberry',view:'coverage',entity_id:'sensor.raspberry_pi_load_5m'},{host:'raspberry',view:'coverage',domain:'Climate'}]){
+ const r=await route({jsonrpc:'2.0',id:74,method:'tools/call',params:{name:'ha_states_read',arguments:a}});
+ assert.equal(r.error.message,'registered_entity_parameters_refused',JSON.stringify(a));
+}
+console.log('states route: 10 groups passed');
 
 const history = {host:'raspberry',entity_id:'sensor.raspberry_pi_load_5m',days:7,page_size:25};
 const requestHistory = arguments_ => route({jsonrpc:'2.0',id:9,method:'tools/call',

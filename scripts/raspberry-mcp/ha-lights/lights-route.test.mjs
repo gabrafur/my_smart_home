@@ -113,3 +113,19 @@ console.log('lights route: whole-house control passed');
  assert.deepEqual(Object.keys(householdLights.actions),['ar_condicionado_escritorio','workstation_primary','portao_garagem']);
  console.log('lights route: deprecated alias passed');
 }
+
+// A full ha_entities_read page (whole-house domains) is larger than 32 KiB; the transport must carry it.
+{
+ const net=(await import('node:net')).default, os=await import('node:os'), path=await import('node:path'), fs=await import('node:fs');
+ const {invokeLights}=await import('./lights-route.mjs');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lights-route-')),sock=path.join(dir,'s');
+ const big={state:'observed',entities:Array.from({length:200},(_,i)=>({entity_id:`light.l${i}`,name:'x'.repeat(300)})),collection_error:null};
+ const server=net.createServer(c=>{c.on('data',()=>{});c.on('end',()=>c.end(JSON.stringify(big)+'\n'));});
+ await new Promise(r=>server.listen(sock,r));
+ try{
+  const value=await invokeLights({name:'ha_entities_read',arguments:{host:'raspberry'}},sock);
+  assert.ok(JSON.stringify(big).length>32768);
+  assert.equal(value.entities.length,200);
+ }finally{server.close();fs.rmSync(dir,{recursive:true,force:true});}
+ console.log('lights route: large entity page passed');
+}

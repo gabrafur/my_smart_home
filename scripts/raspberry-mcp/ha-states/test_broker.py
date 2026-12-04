@@ -406,5 +406,81 @@ class ZigbeeActuatorTests(unittest.TestCase):
             self.assertEqual(sources.contacts(), {self.IEEE: {'last_seen': 1_800_000_000.0, 'type': 'Router'}})
 
 
+
+class FakeCoverage:
+    def __init__(self, fail=False):
+        self.fail = fail
+
+    def load(self):
+        if self.fail:
+            raise OSError('sources')
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('rec', str(Path(__file__).parent.parent / 'eva-exposure' / 'reconcile.py'))
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        rules = json.loads((Path(__file__).parent.parent / 'eva-exposure' / 'rules.json').read_text())
+        entries = {
+            'sensor.raspberry_pi_load_5m': {'entity_id': 'sensor.raspberry_pi_load_5m', 'platform': 'command_line', 'area_id': None, 'device_id': 'd1'},
+            'switch.lampada_varanda': {'entity_id': 'switch.lampada_varanda', 'platform': 'mqtt', 'unique_id': '0xa4c138483adc374d_switch_zigbee2mqtt', 'device_id': 'd2'},
+            'climate.sala': {'entity_id': 'climate.sala', 'platform': 'lg_thinq', 'device_id': 'd3'},
+            'camera.portao': {'entity_id': 'camera.portao', 'platform': 'tuya'},
+            'device_tracker.mobile_primary': {'entity_id': 'device_tracker.mobile_primary', 'platform': 'mobile_app'},
+            'switch.rele_acionador_portao': {'entity_id': 'switch.rele_acionador_portao', 'platform': 'mqtt', 'unique_id': '0xa4c13858e319be0e_switch_zigbee2mqtt'},
+            'sensor.old_disabled': {'entity_id': 'sensor.old_disabled', 'platform': 'template', 'disabled_by': 'user'},
+            'sensor.phone_battery': {'entity_id': 'sensor.phone_battery', 'platform': 'mobile_app', 'disabled_by': 'integration'},
+        }
+        return {'entries': entries, 'device_area': {'d2': 'varanda', 'd3': 'living_room'}, 'area_ids': {'varanda', 'living_room'},
+                'rules': rules, 'pinned': {}, 'classify': module.classify, 'generic': {'light', 'switch', 'climate'},
+                'denied': {'switch.rele_acionador_portao'}, 'denied_suffix': ('_restart',)}
+
+
+class CoverageTests(unittest.TestCase):
+    def ha(self):
+        fresh, old = B.utc(NOW - 60), B.utc(NOW - 3 * 86400)
+        return FakeHA({
+            'sensor.raspberry_pi_load_5m': {'state': '1', 'attributes': {}, 'last_updated': fresh, 'last_reported': fresh},
+            'sensor.raspberry_pi_health': {'state': 'ok', 'attributes': {}, 'last_updated': old, 'last_reported': old},
+            'switch.lampada_varanda': {'state': 'on', 'attributes': {}, 'last_updated': fresh},
+            'climate.sala': {'state': 'unavailable', 'attributes': {}, 'last_updated': fresh},
+            'camera.portao': {'state': 'idle', 'attributes': {'access_token': 'secret', 'entity_picture': '/api/x?token=secret'}, 'last_updated': fresh},
+            'device_tracker.mobile_primary': {'state': 'home', 'attributes': {}, 'last_updated': fresh},
+            'switch.rele_acionador_portao': {'state': 'off', 'attributes': {}, 'last_updated': fresh}})
+
+    def read(self, sources=None, **args):
+        zigbee = FakeZigbee({'switch.lampada_varanda': '0xa4c138483adc374d'})
+        return B.handle(req(view='coverage', **args), POLICY, self.ha(), clock=lambda: NOW, zigbee=zigbee,
+                        sources=sources or FakeCoverage())
+
+    def test_paths_status_and_reasons(self):
+        out = self.read(page_size=300)
+        rows = {r['entity_id']: r for r in out['items']}
+        self.assertEqual((rows['sensor.raspberry_pi_load_5m']['read_path'], rows['sensor.raspberry_pi_load_5m']['status']), ('ha_states_read', 'observed'))
+        self.assertEqual(rows['sensor.raspberry_pi_health']['status'], 'no_recent_report')
+        self.assertEqual((rows['switch.lampada_varanda']['read_path'], rows['switch.lampada_varanda']['area']), ('ha_states_read_by_exact_id', 'varanda'))
+        self.assertEqual(rows['switch.lampada_varanda']['dependencies'], ['homeassistant', 'mosquitto', 'zigbee2mqtt', 'zigbee_coordinator'])
+        self.assertEqual((rows['climate.sala']['read_path'], rows['climate.sala']['status']), ('ha_entities_read', 'unavailable'))
+        self.assertEqual((rows['switch.rele_acionador_portao']['status'], rows['switch.rele_acionador_portao']['reason']), ('out_of_scope', 'control_denied_entity'))
+        self.assertEqual(out['by_domain']['device_tracker']['out_of_scope'], {'presence': 1})
+        self.assertEqual(out['withheld_ids'], 2)
+        self.assertNotIn('phone_battery', json.dumps(out))
+        self.assertNotIn('device_tracker.mobile_primary', json.dumps(out))
+        self.assertEqual(out['by_integration']['zigbee2mqtt']['total'], 2)
+        self.assertEqual(out['totals']['total'], 9)
+        self.assertEqual((rows['sensor.old_disabled']['status'], rows['sensor.old_disabled']['reason']), ('out_of_scope', 'disabled_in_home_assistant'))
+
+    def test_camera_health_state_only_never_tokens(self):
+        out = self.read(domain='camera')
+        self.assertEqual([(r['entity_id'], r['read_path'], r['state']) for r in out['items']], [('camera.portao', 'coverage_state_only', 'idle')])
+        self.assertNotIn('secret', json.dumps(out))
+
+    def test_filters_paging_and_refusals(self):
+        page = self.read(status='out_of_scope', page_size=1)
+        self.assertEqual((page['total_items'], len(page['items']), page['next_offset']), (2, 1, 1))
+        self.assertEqual(self.read(page_size=2)['capture_id'], self.read(page_size=2, offset=2)['capture_id'])
+        for args in ({'status': 'bad'}, {'entity_id': 'sensor.raspberry_pi_load_5m'}, {'domain': 'Bad!'}):
+            self.assertEqual(self.read(**args)['state'], 'refused', args)
+        self.assertEqual(B.handle(req(status='observed'), POLICY, FakeHA(), clock=lambda: NOW)['state'], 'refused')
+        self.assertEqual(self.read(sources=FakeCoverage(fail=True))['collection_error'], 'coverage_sources_unavailable')
+
+
 if __name__ == '__main__':
     unittest.main()

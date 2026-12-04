@@ -274,3 +274,16 @@ test('household status reports Zigbee2MQTT, the coordinator, Zigbee routers and 
     diagnose: () => network});
   assert.deepEqual([wan.router.state, wan.router.reasons], ['critical', ['wan_disconnected']]);
 });
+
+// automation_runs is a household-diagnostics view, forwarded with exactly host and view.
+{
+  const calls = [];
+  const route = makeInfrastructureRoute(async () => ({}), () => {}, {
+    diagnose: async (view, args) => { calls.push([view, args]); return {state: 'observed', runs: []}; }});
+  const reply = await route({jsonrpc: '2.0', id: 91, method: 'tools/call', params: {name: 'infrastructure_read', arguments: {host: 'raspberry', view: 'automation_runs'}}});
+  assert.equal(reply.result.structuredContent.state, 'observed');
+  assert.deepEqual(calls.map(c => c[0]), ['automation_runs']);
+  const refused = await route({jsonrpc: '2.0', id: 92, method: 'tools/call', params: {name: 'infrastructure_read', arguments: {host: 'raspberry', view: 'automation_runs', extra: 1}}});
+  assert.equal(refused.error.message, 'observation_parameters_refused');
+  console.log('automation_runs view forwarded');
+}

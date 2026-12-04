@@ -140,6 +140,9 @@ porque só ele e quem mora na casa têm acesso a ela. Duas ferramentas, no mesmo
   atualizado no instante em que um termostato muda, inclusive ao desligar logo depois de
   um ajuste, e a cada minuto; restaurado após reinício; 29/11/2026). Entradas malformadas
   no sensor são ignoradas.
+  Desde 04/12/2026 a rota aceita respostas do broker de até 1 MiB. O limite antigo de 32 KiB
+  fazia uma página cheia de `ha_entities_read` falhar no conector com
+  `lights_response_limit`, embora o broker respondesse.
 - `ha_service_call` (`destructiveHint: true`) chama um serviço em uma entidade:
   `domain`, `service`, `entity_id` e `data` opcional.
 

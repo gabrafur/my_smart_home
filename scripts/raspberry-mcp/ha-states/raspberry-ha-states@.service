@@ -27,6 +27,9 @@ InaccessiblePaths=/run/docker.sock /var/run/docker.sock /mnt/data/docker
 TemporaryFileSystem=/run/ha-states-sources:ro
 BindReadOnlyPaths=-/mnt/data/docker/homeassistant/.storage/core.entity_registry:/run/ha-states-sources/core.entity_registry
 BindReadOnlyPaths=-/mnt/data/docker/zigbee2mqtt/database.db:/run/ha-states-sources/zigbee2mqtt-database.db
+# v5 coverage view: device and area registries (room of each entity); names of rooms only, no people.
+BindReadOnlyPaths=-/mnt/data/docker/homeassistant/.storage/core.device_registry:/run/ha-states-sources/core.device_registry
+BindReadOnlyPaths=-/mnt/data/docker/homeassistant/.storage/core.area_registry:/run/ha-states-sources/core.area_registry
 RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes
@@ -35,6 +38,6 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 SystemCallFilter=@system-service
-MemoryMax=64M
+MemoryMax=96M
 TasksMax=8
 RuntimeMaxSec=20

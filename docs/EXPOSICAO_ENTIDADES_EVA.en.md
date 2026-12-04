@@ -33,6 +33,10 @@ in the registry) can be read by exact id in `ha_states_read`, timed by the devic
 They never enter the policy or any listing; see
 [Home Assistant state v4](raspberry-mcp/reference/home-assistant-states.md).
 
+To see what stays out, per entity and with the reason, use `ha_states_read view=coverage`
+([v5](raspberry-mcp/reference/home-assistant-states.md)). The view only counts and explains;
+it exposes nothing these rules withhold.
+
 ### Text content
 
 Calendars and lists carry free text. Only two are exposed, and the review never adds others:

@@ -18,6 +18,40 @@ dias de idade significa "nenhum incidente desde então", e não um dado velho.
 A prova de que os fluxos estão rodando agora é `nodered_admin_read` com
 `view=runtime` e `collection_error` nulo.
 
+## v5: cobertura de toda a casa (`view: coverage`, 04/12/2026)
+
+Pedido do proprietário: saber o que a Eva vê, o que não vê e por quê, entidade por entidade.
+`view: "coverage"` devolve uma linha por entidade do registro e dos estados ao vivo, sem
+abrir domínios nem atributos novos.
+
+- Cada linha: `entity_id` (ou `null` quando retido), `domain`, `integration` (MQTT com
+  `unique_id` do Zigbee2MQTT vira `zigbee2mqtt`), `area`, `function` (`device_class`),
+  `dependencies` (nuvem, rede local, rádio Zigbee ou local), `read_path`, `status`, `reason`,
+  `state`, `reported_at` e `report_age_seconds`.
+- `read_path`: `ha_states_read`, `ha_states_read_by_exact_id` (lâmpadas Zigbee),
+  `ha_entities_read`, `coverage_state_only` (câmera: só estado, sem imagem, áudio,
+  URL ou token) ou `none`.
+- `status`: `observed`, `no_recent_report` (sem relato há mais de 24 h), `unavailable`,
+  `unknown` e `out_of_scope`. `reason` usa os motivos da revisão noturna e ainda
+  `control_denied_entity` (negadas no código da ferramenta de controle),
+  `disabled_in_home_assistant`, `not_in_live_states` e `pending_nightly_review`.
+- Retidos: com `presence`, `personal_content`, `trip_content`, `physical_identifier`,
+  `network_identifier`, `duplicate_alias` ou `invalid_entity_id` a linha sai sem `entity_id`
+  e sem estado; `withheld_ids` dá a contagem.
+- `totals`, `by_domain` e `by_integration` contam todo o conjunto, não só a página. `domain`
+  aceita qualquer domínio nessa visão, e `status` filtra. Páginas com `page_size`/`offset` e
+  o mesmo `capture_id` enquanto o conjunto e o filtro não mudarem.
+- `status` só é aceito com a visão e nunca com `entity_id`/`entity_ids`.
+
+Fontes: o broker monta também, só em leitura, `core.device_registry` e `core.area_registry`, e
+reaproveita o `classify` instalado da revisão noturna (`/usr/local/lib/raspberry-eva-exposure`)
+e a política de domínios do broker de luzes, para não manter uma segunda regra. `MemoryMax`
+passou a 96 MiB. Instalação, conferência e reversão:
+`scripts/raspberry-mcp/ha-states/upgrade-coverage-runs.py` (`prepare`, `apply`, `verify`,
+`rollback`), o mesmo operador que instala `infrastructure_read view=automation_runs`
+([observação de incidentes](incident-observation.md)) e o limite de resposta de
+`ha_entities_read` ([luzes](household-lights.md)).
+
 ## v4: lâmpadas e interruptores Zigbee por ID (04/12/2026)
 
 Pedido do proprietário: a Eva precisa conferir se um fluxo acionou as lâmpadas certas, e a

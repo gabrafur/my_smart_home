@@ -83,6 +83,25 @@ ACTUATOR_DENIED = frozenset({'switch.rele_acionador_portao'})
 DEVICE_CONTACT_MAX_AGE = 1500
 # lastSeen is stamped when the frame arrives, just before Home Assistant records the change.
 STATE_CHANGE_SKEW = 5
+# v5 coverage view: what Home Assistant has versus what the assistant can read, and why not.
+DEVICE_REGISTRY = '/run/ha-states-sources/core.device_registry'
+AREA_REGISTRY = '/run/ha-states-sources/core.area_registry'
+EXPOSURE_LIB = '/usr/local/lib/raspberry-eva-exposure'
+LIGHTS_LIB = '/usr/local/lib/raspberry-ha-lights'
+# Exclusion reasons whose entity ids could reveal people, places or identifiers: counted, never listed.
+WITHHELD_REASONS = frozenset({'presence', 'personal_content', 'trip_content', 'physical_identifier',
+                              'network_identifier', 'duplicate_alias', 'invalid_entity_id'})
+NO_RECENT_REPORT = 86400
+CLOUD = frozenset({'icloud', 'kia_uvo', 'google', 'alexa_media', 'tuya', 'lg_thinq', 'onedrive', 'met', 'marketplace',
+                   'anthropic', 'claude_code_chat', 'remote_calendar', 'moni_mobile', 'google_translate', 'mobile_app'})
+LAN = frozenset({'samsungtv', 'ipp', 'smlight', 'command_line'})
+COVERAGE_STATUS = {
+    'observed': 'readable and reporting a valid value',
+    'no_recent_report': 'readable, valid value, but Home Assistant received nothing for 24 h (not a device-contact test)',
+    'unavailable': 'readable, Home Assistant marks the entity unavailable',
+    'unknown': 'readable, value unknown or entity missing from the live state machine',
+    'out_of_scope': 'not readable by the assistant; reason names the rule',
+}
 CALENDAR_DAYS = 14
 MAX_EVENTS = 30
 MAX_ITEMS = 100
@@ -250,6 +269,171 @@ class ZigbeeSources:
                         'type': row.get('type') if row.get('type') in ('Router', 'EndDevice') else None}
             self._contacts = found
         return self._contacts
+
+
+def _load_module(name, path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _registry(path, key):
+    with open(path, 'rb') as handle:
+        raw = handle.read(16 * 1048576 + 1)
+    need(len(raw) <= 16 * 1048576, 'registry_size')
+    return json.loads(raw)['data'][key]
+
+
+def integration_of(entry):
+    platform = entry.get('platform') if type(entry) is dict and type(entry.get('platform')) is str else None
+    if platform == 'mqtt' and type(entry.get('unique_id')) is str and entry['unique_id'].endswith('_zigbee2mqtt'):
+        return 'zigbee2mqtt'
+    return platform if platform and re.fullmatch(r'[a-z0-9_]{1,40}', platform) else 'not_in_registry'
+
+
+def dependencies_of(integration):
+    if integration == 'zigbee2mqtt':
+        return ['homeassistant', 'mosquitto', 'zigbee2mqtt', 'zigbee_coordinator']
+    if integration == 'mqtt':
+        return ['homeassistant', 'mosquitto']
+    if integration in CLOUD:
+        return ['homeassistant', 'internet', 'vendor_cloud']
+    if integration in LAN:
+        return ['homeassistant', 'local_network']
+    return ['homeassistant']
+
+
+class CoverageSources:
+    """Root-owned inputs of the coverage view: registries (bind mounts) and the installed exposure/control rules."""
+
+    def __init__(self, registry=REGISTRY, devices=DEVICE_REGISTRY, areas=AREA_REGISTRY,
+                 exposure=EXPOSURE_LIB, lights=LIGHTS_LIB):
+        self.paths = registry, devices, areas, exposure, lights
+
+    def load(self):
+        registry, devices, areas, exposure, lights = self.paths
+        entries = {e['entity_id']: e for e in _registry(registry, 'entities')
+                   if type(e) is dict and type(e.get('entity_id')) is str}
+        device_area = {d.get('id'): d.get('area_id') for d in _registry(devices, 'devices') if type(d) is dict}
+        area_ids = {a.get('id') for a in _registry(areas, 'areas') if type(a) is dict}
+        reconcile = _load_module('coverage_reconcile', exposure + '/reconcile.py')
+        with open(exposure + '/rules.json') as h:
+            rules = json.load(h)
+        with open(exposure + '/pinned.json') as h:
+            pinned = json.load(h)
+        control = _load_module('coverage_lights', lights + '/broker.py')
+        with open(lights + '/policy.json') as h:
+            lights_policy = json.load(h)
+        return {'entries': entries, 'device_area': device_area, 'area_ids': area_ids, 'rules': rules, 'pinned': pinned,
+                'classify': reconcile.classify, 'generic': set((lights_policy.get('generic') or {}).get('domains') or {}),
+                'denied': set(control.DENIED_ENTITIES), 'denied_suffix': tuple(control.DENIED_SUFFIX)}
+
+
+def coverage_view(args, policy, ha, now, zigbee, sources):
+    base = {'source': 'fixed_home_assistant_state_broker', 'view': 'coverage', 'observed_at': now, 'automatic_retry': False,
+            'coverage': ['home_assistant_live_states', 'entity_device_area_registries', 'installed_exposure_rules',
+                         'installed_control_policy', 'withheld_ids_counted_only', 'no_device_contact_test'],
+            'status_definitions': COVERAGE_STATUS}
+    try:
+        listing = ha.states()
+        need(type(listing) is list, 'home_assistant_response_invalid')
+    except Exception:
+        return dict(base, state='unknown', collection_error='home_assistant_unreachable')
+    try:
+        src = sources.load()
+    except Exception:
+        return dict(base, state='unknown', collection_error='coverage_sources_unavailable')
+    try:
+        bindings = zigbee.bindings()
+    except Exception:
+        bindings = {}
+    live = {s['entity_id']: s for s in listing if type(s) is dict and type(s.get('entity_id')) is str}
+    _, excluded = src['classify'](list(live.values()), src['rules'], src['pinned'], ENTITY, now)
+    disabled = {e for e, entry in src['entries'].items() if entry.get('disabled_by') is not None and e not in live}
+    ids = sorted(set(live) | {e for e, entry in src['entries'].items() if entry.get('disabled_by') is None} | disabled)
+    deny = [(re.compile(d['pattern']), d['reason']) for d in src['rules'].get('deny_patterns', [])]
+
+    def private_disabled(entity_id, integration):
+        domain, object_id = entity_id.split('.', 1)
+        return (src['rules'].get('excluded_domains', {}).get(domain) in WITHHELD_REASONS or integration in ('mobile_app', 'icloud')
+                or any(why in WITHHELD_REASONS and pattern.search(object_id) for pattern, why in deny))
+    rows, withheld = [], 0
+    by_domain, by_integration, totals = {}, {}, {'total': 0, 'read_path': {}, 'status': {}, 'out_of_scope': {}}
+
+    def count(slot, row):
+        slot['total'] = slot.get('total', 0) + 1
+        for field in ('read_path', 'status'):
+            slot[field][row[field]] = slot[field].get(row[field], 0) + 1
+        if row['reason']:
+            slot['out_of_scope'][row['reason']] = slot['out_of_scope'].get(row['reason'], 0) + 1
+
+    def bump(table, key, row):
+        count(table.setdefault(key, {'total': 0, 'read_path': {}, 'status': {}, 'out_of_scope': {}}), row)
+
+    for entity_id in ids:
+        domain = entity_id.split('.', 1)[0]
+        entry = src['entries'].get(entity_id, {})
+        raw = live.get(entity_id)
+        integration = integration_of(entry) if entry else 'not_in_registry'
+        area = entry.get('area_id') or src['device_area'].get(entry.get('device_id'))
+        reason = None
+        if entity_id in disabled:
+            path = 'none'
+            reason = 'presence' if private_disabled(entity_id, integration) else 'disabled_in_home_assistant'
+        elif entity_id in policy['entities']:
+            path = 'ha_states_read'
+        elif entity_id in bindings and entity_id not in ACTUATOR_DENIED:
+            path = 'ha_states_read_by_exact_id'
+        elif domain in src['generic'] and entity_id not in src['denied'] and not entity_id.endswith(src['denied_suffix']):
+            path = 'ha_entities_read'
+        elif domain == 'camera':
+            path = 'coverage_state_only'
+        else:
+            path = 'none'
+            denied = entity_id in src['denied'] or entity_id.endswith(src['denied_suffix']) or entity_id in ACTUATOR_DENIED
+            reason = 'control_denied_entity' if denied and domain in src['generic'] else (
+                excluded.get(entity_id) or ('not_in_live_states' if raw is None else 'pending_nightly_review'))
+        state = raw.get('state') if type(raw) is dict else None
+        reported = (raw.get('last_reported') or raw.get('last_updated')) if type(raw) is dict else None
+        reported_ts = stamp(reported)
+        if reason:
+            status = 'out_of_scope'
+        elif raw is None or state in ('unknown', None):
+            status = 'unknown'
+        elif state == 'unavailable':
+            status = 'unavailable'
+        elif reported_ts is not None and now - reported_ts > NO_RECENT_REPORT:
+            status = 'no_recent_report'
+        else:
+            status = 'observed'
+        hidden = reason in WITHHELD_REASONS
+        attributes = raw.get('attributes') if type(raw) is dict and type(raw.get('attributes')) is dict else {}
+        device_class = attributes.get('device_class')
+        row = {'entity_id': None if hidden else entity_id, 'domain': domain, 'integration': integration,
+               'area': None if hidden or area not in src['area_ids'] else area,
+               'function': device_class if not hidden and type(device_class) is str and DEVICE_CLASS.fullmatch(device_class) else domain,
+               'dependencies': dependencies_of(integration), 'read_path': path, 'status': status, 'reason': reason,
+               'state': scalar(state) if path != 'none' and type(state) is str and len(state) <= 32 else None,
+               'reported_at': None if hidden or reported_ts is None else reported,
+               'report_age_seconds': None if hidden or reported_ts is None else max(0, round(now - reported_ts))}
+        withheld += hidden
+        count(totals, row)
+        bump(by_domain, domain, row)
+        bump(by_integration, integration, row)
+        rows.append(row)
+    domain_filter, search = args.get('domain'), (args.get('search') or '').casefold().strip()
+    status_filter = args.get('status')
+    shown = [r for r in rows if r['entity_id'] and (not domain_filter or r['domain'] == domain_filter)
+             and (not status_filter or r['status'] == status_filter)
+             and all(w in (r['entity_id'] + ' ' + r['integration'] + ' ' + (r['area'] or '')).casefold() for w in search.split())]
+    offset, size = args.get('offset') or 0, args.get('page_size') or MAX_ROWS
+    capture = hashlib.sha256(json.dumps([[r['entity_id'], r['read_path'], r['reason']] for r in rows]).encode()).hexdigest()[:16]
+    end = offset + size
+    return dict(base, state='observed', collection_error=None, totals=totals, by_domain=by_domain,
+                by_integration=by_integration, withheld_ids=withheld, items=shown[offset:end], total_items=len(shown),
+                offset=offset, page_size=size, next_offset=end if end < len(shown) else None, capture_id=capture)
 
 
 def actuator_registered(entity_id, zigbee):
@@ -530,7 +714,7 @@ def history_view(args, policy, ha, now):
                 duration_seconds={key: None if partial else round(value, 3) for key, value in durations.items()})
 
 
-def handle(request, policy, ha, clock=time.time, zigbee=None):
+def handle(request, policy, ha, clock=time.time, zigbee=None, sources=None):
     now = clock()
     zigbee = ZigbeeSources() if zigbee is None else zigbee
     base = {'source': 'fixed_home_assistant_state_broker', 'observed_at': now, 'automatic_retry': False,
@@ -543,7 +727,13 @@ def handle(request, policy, ha, clock=time.time, zigbee=None):
             return history_view(args, policy, ha, now)
         need(request['name'] == TOOL, 'parameters_refused')
         need(type(args) is dict and args.get('host') == 'raspberry'
-             and set(args) <= {'host', 'entity_id', 'entity_ids', 'domain', 'search', 'offset', 'page_size'}, 'parameters_refused')
+             and set(args) <= {'host', 'entity_id', 'entity_ids', 'domain', 'search', 'offset', 'page_size', 'view', 'status'},
+             'parameters_refused')
+        view = args.get('view')
+        need(view in (None, 'coverage'), 'parameters_refused')
+        need(view == 'coverage' or args.get('status') is None, 'parameters_refused')
+        need(view is None or (args.get('entity_id') is None and args.get('entity_ids') is None), 'parameters_refused')
+        need(args.get('status') is None or args['status'] in COVERAGE_STATUS, 'parameters_refused')
         ids = args.get('entity_ids')
         need(ids is None or (type(ids) is list and 0 < len(ids) <= MAX_IDS and all(type(i) is str for i in ids)
                              and len(set(ids)) == len(ids)), 'parameters_refused')
@@ -557,7 +747,9 @@ def handle(request, policy, ha, clock=time.time, zigbee=None):
         actuators = [i for i in ([single] if single else []) + list(ids or []) if ACTUATOR.fullmatch(i)]
         # Lights and switches are never listed: only exact ids, alone (no domain, search or paging).
         need(not actuators or not any(args.get(k) is not None for k in ('domain', 'search', 'offset')), 'parameters_refused')
-        need(args.get('domain') is None or args['domain'] in READ_DOMAINS, 'parameters_refused')
+        need(args.get('domain') is None or args['domain'] in READ_DOMAINS
+             or (view == 'coverage' and type(args['domain']) is str and re.fullmatch(r'[a-z_]{1,32}', args['domain'])),
+             'parameters_refused')
         need(args.get('search') is None or (type(args['search']) is str and SEARCH.fullmatch(args['search'])),
              'parameters_refused')
         need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
@@ -567,6 +759,8 @@ def handle(request, policy, ha, clock=time.time, zigbee=None):
     except Refused as error:
         return dict(base, state='refused', reason=str(error), collection_error=None)
     entities = policy['entities']
+    if view == 'coverage':
+        return coverage_view(args, policy, ha, now, zigbee, CoverageSources() if sources is None else sources)
     if actuators and single:
         try:
             raw = ha.state(single)

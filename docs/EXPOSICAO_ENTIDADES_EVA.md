@@ -32,6 +32,10 @@ do Zigbee2MQTT no registro) podem ser lidos por ID exato em `ha_states_read`, co
 último contato de rádio do aparelho. Nunca entram na política nem nas listagens; ver
 [estado do Home Assistant v4](raspberry-mcp/reference/home-assistant-states.md).
 
+Para ver o que fica fora, entidade por entidade e com o motivo, use
+`ha_states_read view=coverage` ([v5](raspberry-mcp/reference/home-assistant-states.md)).
+A visão só conta e explica: não expõe nada que estas regras retêm.
+
 ### Conteúdo com texto
 
 Agenda e listas trazem texto livre. Só duas são expostas, e a revisão não acrescenta outras:

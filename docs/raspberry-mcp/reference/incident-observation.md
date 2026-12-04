@@ -47,6 +47,7 @@ demais entidades. Uma lacuna sem recibo de remoção não recebe causa presumida
 | `storage_trends` | Até 48 amostras recentes de swap e o histórico limitado de latência do SD produzido pelo guardião existente |
 | `backup_lineage` | Hora da captura, verificação remota e restauração isolada. O vínculo exige impressão digital nos dois recibos |
 | `eap650` | Código `no_authorized_passive_omada_source` enquanto não houver fonte específica e autorizada do ponto de acesso |
+| `automation_runs` | Última execução persistida da iluminação externa, com veredito por alvo a partir dos logs do Zigbee2MQTT (ver abaixo) |
 
 A comparação do Node-RED usa o arquivo salvo no volume canônico. A simulação
 cobre somente o gate de repack da retenção. Usa entradas sintéticas fixas, não
@@ -68,6 +69,35 @@ O worker do pacote cliente registrado não tem o método `delivery_receipt` e re
 (mesma consulta do registry) e acrescenta `served_from_latest_status_receipt` à cobertura. Um `batch_id`
 que não é o lote mais recente volta como `delivery_receipt_batch_not_latest`. A busca por lotes antigos
 volta quando um pacote cliente novo trouxer o método (ver `task-control.md`).
+
+### Execuções da iluminação externa (`automation_runs`, 04/12/2026)
+
+Pedido do proprietário: provar se o fluxo acionou as lâmpadas certas, sem acionar nada para
+testar. A leitura só usa arquivos já gravados: o contexto persistente do Node-RED (último
+`pending` e a confirmação do fluxo), os alvos do nó de conferência no `flows.json` implantado
+e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
+
+- A execução traz `operation_id`, `issued_at`, `expected` e `observation_complete` (falso
+  até 10 min depois do comando). `trigger` é `null` com `trigger_reason: not_recorded_by_flow`:
+  o fluxo não grava o gatilho, e a leitura não o deduz do horário.
+- `command_evidence: zigbee2mqtt_reaction_per_target_set_receipt_not_logged`: o comando aparece
+  pela reação do aparelho; o Zigbee2MQTT não registra cada `set` aceito.
+- Por alvo, `verdict`:
+  - `confirmed`: estado anterior diferente, relato do estado esperado dentro de 60 s e sem
+    reversão até 10 min depois;
+  - `divergent` com `command_failed_at_radio`, `reported_opposite_state` ou
+    `state_reverted_inside_observation_window`;
+  - `insufficient_evidence` com `already_in_expected_state_before_command` (uma lâmpada já
+    ligada não é atribuída ao fluxo), `previous_state_not_in_retained_logs` ou
+    `no_zigbee2mqtt_record_for_target_in_window`.
+  `previous_basis` lembra que o estado anterior pode ser um cache republicado.
+- `flow_confirmation` repete o que o fluxo concluiu (`failed`, `incident_open`,
+  `awaiting_fresh_report`). `flow_confirmation_disagrees_with_device_evidence` fica verdadeiro
+  quando o fluxo diz sucesso e algum alvo diverge.
+- `unattributed_state_changes_24h`: mudanças dos alvos fora da janela do comando (manual,
+  outra automação ou o próprio aparelho), sem causa presumida.
+- Retenção: só a última operação persistida. A próxima execução natural é capturada quando o
+  fluxo grava o novo `pending`; execuções antigas não são reconstruídas.
 
 ## Estado da residência por componente
 

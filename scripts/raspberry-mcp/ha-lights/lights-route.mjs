@@ -51,7 +51,7 @@ export function invokeLights(request,socket=SOCKET){return new Promise((resolve,
  const c=net.createConnection({path:socket}),timer=setTimeout(()=>finish(Error('lights_transport_deadline')),20000);
  function finish(error,value){if(done)return;done=true;clearTimeout(timer);c.destroy();error?reject(error):resolve(value)}
  c.once('connect',()=>c.end(raw));c.on('error',()=>finish(Error('lights_transport_unconfirmed')));
- c.on('data',b=>{if(out.length+b.length>32768)return finish(Error('lights_response_limit'));out=Buffer.concat([out,b]);});
+ c.on('data',b=>{if(out.length+b.length>1048576)return finish(Error('lights_response_limit'));out=Buffer.concat([out,b]);});
  c.on('end',()=>{try{if(out.at(-1)!==10)throw Error();finish(null,JSON.parse(out.toString('utf8')))}catch{finish(Error('lights_response_unconfirmed'))}});
 });}
 // The sealed diagnostics broker lists "no_actuators" for its own diagnostic scope.

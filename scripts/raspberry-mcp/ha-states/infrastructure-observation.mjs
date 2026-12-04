@@ -7,7 +7,7 @@ const timePattern = new RegExp(timestamp.pattern);
 const digest = /^[a-f0-9]{64}$/;
 const receiptTool = 'events_delivery_receipt_read';
 const views = ['host', 'scheduled_jobs', 'nodered_comparison', 'recorder_cycle', 'nodered_simulation',
-  'backup_lineage', 'storage_trends', 'eap650', 'zigbee_network'];
+  'backup_lineage', 'storage_trends', 'eap650', 'zigbee_network', 'automation_runs'];
 const annotations = {readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false};
 const tools = [
   {name: 'incident_timeline_read',
@@ -15,7 +15,7 @@ const tools = [
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'window_end', 'window_minutes'],
       properties: {host, window_end: timestamp, window_minutes: {type: 'integer', enum: [15, 60, 240]}}}, annotations},
   {name: 'infrastructure_read',
-    description: 'Read sanitized host evidence, scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends, EAP650 coverage or zigbee_network (Node-RED Zigbee network phase, last hourly path scan, open route incidents, coordinator firmware, last coordinator backup, adapter errors and Zigbee2MQTT log counts of the last 24h). nodered_simulation requires a fixed synthetic Recorder scenario. No controls or network probes.',
+    description: 'Read sanitized host evidence, scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends, EAP650 coverage or zigbee_network (Node-RED Zigbee network phase, last hourly path scan, open route incidents, coordinator firmware, last coordinator backup, adapter errors and Zigbee2MQTT log counts of the last 24h). automation_runs correlates the last persisted exterior-lighting operation (Node-RED context: operation, expected state, issue time) with the targets of the deployed flow and what Zigbee2MQTT logged per target (previous state, reported change, failed command), with a verdict per target (confirmed, divergent, insufficient_evidence and the reason), the confirmation recorded by the flow and state changes of the last 24h outside any operation (never attributed to the flow); the trigger is not recorded by the flow. nodered_simulation requires a fixed synthetic Recorder scenario. No controls or network probes.',
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'view'],
       properties: {host, view: {type: 'string', enum: views}, scenario: {type: 'string', enum: recorderSimulationCases}}}, annotations},
   {name: receiptTool,

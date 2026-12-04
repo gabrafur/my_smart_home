@@ -127,3 +127,60 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(second['items'][0]['error_state'], 'unknown')
         self.assertEqual(self.request('nodered_flow_errors_read', search='missing')['state'], 'empty')
         self.assertEqual(self.request('nodered_flow_errors_read', offset=1)['state'], 'refused')
+
+
+class AutomationRunTest(DiagnosticsTest):
+    """Exterior lighting: deployed targets, last persisted operation, Zigbee2MQTT evidence per target (UTC logs)."""
+
+    def setup_run(self, lines, expected='on', confirmation_failed=False):
+        node = {'id': b.EXTERIOR_TARGETS_NODE, 'z': b.EXTERIOR_TAB, 'type': 'api-current-state',
+                'outputProperties': [{'value': '$entities("switch.lamp_a").state & $entities("switch.lamp_b").state'
+                                               ' & $entities("switch.lamp_c").state & $entities("switch.lamp_d").state'}]}
+        self.write(b.TABS, [node])
+        issued = NOW - 900
+        self.write(b.EXTERIOR_CONTEXT, {'external_pending_v1': {'version': 2, 'expected': expected, 'issued_at': issued * 1000,
+                                                                'operation_id': 'op1'},
+                                        'external_confirmation_incident_v1': {'operation_id': 'op1', 'failed': confirmation_failed,
+                                                                              'incident_open': False, 'awaiting_fresh_report': True}})
+        fmt = lambda t: b.dt.datetime.fromtimestamp(t, b.dt.timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+        body = ''.join('[%s] %s\n' % (fmt(issued + offset), text) for offset, text in lines)
+        self.write('zigbee2mqtt/log/2027-01-15.00-00-00/log.log', body)
+        return issued
+
+    def pub(self, name, state):
+        return "info: \tz2m:mqtt: MQTT publish: topic 'zigbee2mqtt/%s', payload '{\"linkquality\":30,\"state\":\"%s\"}'" % (name, state)
+
+    def run_view(self):
+        return self.request('infrastructure_observation', view='automation_runs')
+
+    def test_confirmed_divergent_already_and_missing(self):
+        self.setup_run([(-7200, self.pub('lamp_a', 'OFF')), (-7200, self.pub('lamp_b', 'ON')), (-7200, self.pub('lamp_c', 'OFF')),
+                        (-7200, self.pub('lamp_d', 'OFF')),
+                        (0, self.pub('lamp_a', 'ON')), (0, self.pub('lamp_b', 'ON')),
+                        (42, "error: \tz2m: Publish 'set' 'state' to 'lamp_c' failed: 'Error: ZCL command failed (Data request failed with error: 'NWK_NO_ROUTE' (0xcd))'"),
+                        (-30000, self.pub('lamp_a', 'ON')), (-29000, self.pub('lamp_a', 'OFF'))])
+        out = self.run_view()
+        run = out['runs'][0]
+        verdict = {t['device']: (t['verdict'], t['verdict_reason']) for t in run['targets']}
+        self.assertEqual(verdict['lamp_a'], ('confirmed', 'device_reported_change_to_expected_within_window'))
+        self.assertEqual(verdict['lamp_b'], ('insufficient_evidence', 'already_in_expected_state_before_command'))
+        self.assertEqual(verdict['lamp_c'], ('divergent', 'command_failed_at_radio'))
+        self.assertEqual(verdict['lamp_d'], ('insufficient_evidence', 'no_zigbee2mqtt_record_for_target_in_window'))
+        self.assertEqual((run['trigger'], run['trigger_reason']), (None, 'not_recorded_by_flow'))
+        self.assertTrue(run['flow_confirmation_disagrees_with_device_evidence'])
+        self.assertEqual(out['targets_source'], 'deployed_flow_confirmation_node')
+
+    def test_reverted_state_and_unattributed_manual_change(self):
+        self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')), (300, self.pub('lamp_a', 'OFF')),
+                        (-5000, self.pub('lamp_b', 'OFF')), (-4000, self.pub('lamp_b', 'ON'))])
+        out = self.run_view()
+        verdict = {t['device']: t['verdict_reason'] for t in out['runs'][0]['targets']}
+        self.assertEqual(verdict['lamp_a'], 'state_reverted_inside_observation_window')
+        self.assertIn({'at': b.utc(NOW - 900 - 4000), 'device': 'lamp_b', 'value': 'on'}, out['unattributed_state_changes_24h'])
+
+    def test_no_operation_and_missing_sources(self):
+        self.assertEqual(self.run_view()['collection_error'], 'automation_sources_unavailable')
+        self.setup_run([])
+        self.write(b.EXTERIOR_CONTEXT, {})
+        self.assertEqual((self.run_view()['state'], self.run_view()['reason']), ('empty', 'no_persisted_operation'))
+        self.assertEqual(self.request('infrastructure_observation', view='automation_runs', extra=1)['state'], 'refused')

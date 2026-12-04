@@ -531,8 +531,159 @@ def zigbee_network(root, end):
                          'coordinator_backup_mtime_only', 'no_device_addresses', 'no_new_scan']}
 
 
+# Exterior lighting (Node-RED tab iluminacao_externa): the last operation the flow persisted, its targets in the
+# deployed flow and what Zigbee2MQTT logged for each target around it. Nothing here commands or re-reads a device.
+EXTERIOR_TAB = 'ce258dec9814b96b'
+EXTERIOR_CONTEXT = 'nodered/context/' + EXTERIOR_TAB + '/flow.json'
+EXTERIOR_TARGETS_NODE = 'ext_check_states'
+RUN_BEFORE, RUN_AFTER, RUN_CONFIRM = 7 * 86400, 600, 60
+LOG_LINE = re.compile(r"^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)\]\s+(?:error|warning|warn|info):\s+z2m(?::mqtt)?:\s+(.*)$")
+STATE_PUBLISH = re.compile(r"MQTT publish: topic 'zigbee2mqtt/([a-zA-Z0-9_-]{1,64})', payload '(\{.*\})'$")
+AVAILABILITY_PUBLISH = re.compile(r"MQTT publish: topic 'zigbee2mqtt/([a-zA-Z0-9_-]{1,64})/availability', payload '\{\"state\":\"(online|offline)\"\}'$")
+SET_FAILED = re.compile(r"Publish 'set' 'state' to '([a-zA-Z0-9_-]{1,64})' failed")
+
+
+def exterior_targets(flows):
+    node = next((n for n in flows if type(n) is dict and n.get('id') == EXTERIOR_TARGETS_NODE and n.get('z') == EXTERIOR_TAB), None)
+    if node is None:
+        return None
+    found = re.findall(r'switch\.([a-z0-9_]{1,64})', json.dumps(node.get('outputProperties')))
+    return sorted(set(found)) or None
+
+
+def target_events(root, names, start, end, zone):
+    """State publishes, availability and failed commands logged by Zigbee2MQTT for the named devices."""
+    events, partial = [], False
+    for directory in sorted((root / 'zigbee2mqtt/log').iterdir(), reverse=True)[:6]:
+        if not re.fullmatch(r'\d{4}-\d\d-\d\d\.\d\d-\d\d-\d\d', directory.name) or directory.is_symlink():
+            continue
+        try:
+            raw, clipped = fixed_read(directory / 'log.log', 4 * 1048576, tail=True)
+        except (OSError, ValueError):
+            partial = True
+            continue
+        partial |= clipped
+        for line in raw.splitlines():
+            match = LOG_LINE.match(line)
+            if not match:
+                continue
+            at = local_seconds(match, zone)
+            if at is None or not start <= at <= end:
+                continue
+            body = match[3]
+            published = STATE_PUBLISH.search(body)
+            if published and published[1] in names:
+                try:
+                    payload = json.loads(published[2])
+                except ValueError:
+                    continue
+                state = payload.get('state') if type(payload) is dict else None
+                if state in ('ON', 'OFF'):
+                    events.append({'at': at, 'device': published[1], 'kind': 'state_reported', 'value': state.lower()})
+                continue
+            available = AVAILABILITY_PUBLISH.search(body)
+            if available and available[1] in names:
+                events.append({'at': at, 'device': available[1], 'kind': 'availability', 'value': available[2]})
+                continue
+            failed = SET_FAILED.search(body)
+            if failed and failed[1] in names:
+                code = next((c for m, c in LOG_CODES.items() if m in body), 'command_failed_unclassified')
+                events.append({'at': at, 'device': failed[1], 'kind': 'command_failed', 'value': code})
+    events.sort(key=lambda e: e['at'])
+    return events, partial
+
+
+def judge_target(device, expected, issued, events):
+    mine = [e for e in events if e['device'] == device]
+    before = [e for e in mine if e['kind'] == 'state_reported' and e['at'] < issued - 1]
+    previous = before[-1]['value'] if before else None
+    window = [e for e in mine if issued - 1 <= e['at'] <= issued + RUN_CONFIRM]
+    failed = [e for e in mine if e['kind'] == 'command_failed' and issued - 1 <= e['at'] <= issued + RUN_AFTER]
+    reported = [e for e in window if e['kind'] == 'state_reported']
+    later = [e for e in mine if e['kind'] == 'state_reported' and issued + RUN_CONFIRM < e['at'] <= issued + RUN_AFTER]
+    row = {'device': device, 'entity_id': 'switch.' + device, 'expected': expected, 'previous_reported': previous,
+           'previous_reported_at': utc(before[-1]['at']) if before else None,
+           'previous_basis': 'zigbee2mqtt_last_logged_state_may_be_cache_republish' if before else None,
+           'reported_after_command': reported[0]['value'] if reported else None,
+           'reported_at': utc(reported[0]['at']) if reported else None,
+           'command_failure': failed[0]['value'] if failed else None,
+           'command_failure_at': utc(failed[0]['at']) if failed else None,
+           'state_after_window': later[-1]['value'] if later else None}
+    if failed and not any(e['value'] == expected for e in reported):
+        verdict, reason = 'divergent', 'command_failed_at_radio'
+    elif reported and reported[0]['value'] != expected:
+        verdict, reason = 'divergent', 'reported_opposite_state'
+    elif later and later[-1]['value'] != expected:
+        verdict, reason = 'divergent', 'state_reverted_inside_observation_window'
+    elif reported and previous == expected:
+        verdict, reason = 'insufficient_evidence', 'already_in_expected_state_before_command'
+    elif reported and previous is None:
+        verdict, reason = 'insufficient_evidence', 'previous_state_not_in_retained_logs'
+    elif reported:
+        verdict, reason = 'confirmed', 'device_reported_change_to_expected_within_window'
+    else:
+        verdict, reason = 'insufficient_evidence', 'no_zigbee2mqtt_record_for_target_in_window'
+    row.update(verdict=verdict, verdict_reason=reason)
+    return row
+
+
+def automation_runs(root, end, zone):
+    flows = safe_source(root, TABS, 8 * 1024 * 1024, list)
+    context = safe_source(root, EXTERIOR_CONTEXT, 262144)
+    if flows is None or context is None:
+        return {'state': 'unknown', 'collection_error': 'automation_sources_unavailable', 'runs': []}
+    targets = exterior_targets(flows)
+    pending = context.get('external_pending_v1')
+    confirmation = context.get('external_confirmation_incident_v1')
+    base = {'automation': 'iluminacao_externa', 'targets': targets,
+            'targets_source': 'deployed_flow_confirmation_node', 'retention': 'last_persisted_operation_only',
+            'coverage': ['nodered_persistent_context', 'deployed_flows_file', 'zigbee2mqtt_rotated_logs',
+                         'zigbee2mqtt_does_not_log_received_set_at_info', 'no_device_command_or_readback']}
+    if not targets:
+        return dict(base, state='unknown', collection_error='automation_targets_unavailable', runs=[])
+    if type(pending) is not dict or pending.get('expected') not in ('on', 'off') or type(pending.get('issued_at')) not in (int, float):
+        return dict(base, state='empty', collection_error=None, runs=[], reason='no_persisted_operation')
+    issued = pending['issued_at'] / 1000
+    if not 0 < issued <= end:
+        return dict(base, state='unknown', collection_error='operation_time_invalid', runs=[])
+    events, partial = target_events(root, set(targets), issued - RUN_BEFORE, min(end, issued + RUN_AFTER), zone)
+    rows = [judge_target(device, pending['expected'], issued, events) for device in targets]
+    flow_view = None
+    if type(confirmation) is dict and confirmation.get('operation_id') == pending.get('operation_id'):
+        flow_view = {'failed': confirmation.get('failed') if type(confirmation.get('failed')) is bool else None,
+                     'incident_open': confirmation.get('incident_open') if type(confirmation.get('incident_open')) is bool else None,
+                     'awaiting_fresh_report': confirmation.get('awaiting_fresh_report') if type(confirmation.get('awaiting_fresh_report')) is bool else None}
+    verdicts = [r['verdict'] for r in rows]
+    disagreement = bool(flow_view and flow_view['failed'] is False and 'divergent' in verdicts)
+    run = {'operation_id': pending.get('operation_id') if type(pending.get('operation_id')) is str and re.fullmatch(r'[A-Za-z0-9_-]{1,64}', pending['operation_id']) else None,
+           'issued_at': utc(issued), 'expected': pending['expected'],
+           'trigger': None, 'trigger_reason': 'not_recorded_by_flow',
+           'command_evidence': 'zigbee2mqtt_reaction_per_target_set_receipt_not_logged',
+           'observation_complete': end >= issued + RUN_AFTER, 'targets': rows,
+           'flow_confirmation': flow_view, 'flow_confirmation_disagrees_with_device_evidence': disagreement}
+    recent, clipped = target_events(root, set(targets), end - 86400, end, zone)
+    last, unattributed = {}, []
+    for event in recent:
+        if event['kind'] != 'state_reported':
+            continue
+        changed = event['device'] in last and last[event['device']] != event['value']
+        last[event['device']] = event['value']
+        if changed and not issued - 1 <= event['at'] <= issued + RUN_AFTER:
+            unattributed.append({'at': utc(event['at']), 'device': event['device'], 'value': event['value']})
+    partial = partial or clipped
+    return dict(base, state='partial' if partial else 'observed', collection_error='zigbee_logs_clipped' if partial else None,
+                runs=[run], unattributed_state_changes_24h=unattributed[-50:],
+                unattributed_basis='state_change_outside_every_retained_operation_window_not_attributed_to_the_flow')
+
+
 def infrastructure(root, args, end):
     view = args['view']
+    if view == 'automation_runs':
+        try:
+            zone = ZoneInfo(os.environ.get('ZIGBEE_LOG_TZ', 'UTC'))
+        except ZoneInfoNotFoundError:
+            return {'state': 'unavailable', 'collection_error': 'zigbee_log_timezone_unavailable', 'runs': []}
+        return automation_runs(root, end, zone)
     if view == 'host':
         return host_report(root, end)
     if view == 'zigbee_network':
@@ -595,7 +746,7 @@ def handle(request, root=ROOT, now=None):
                      and now - 86400 <= end <= now + 2 and 0 < end - start <= 14400)
         else:
             end = now
-            valid = view in ('expected_flows', 'recorder_cycle', 'host', 'zigbee_network') and set(args) == {'host', 'view'}
+            valid = view in ('expected_flows', 'recorder_cycle', 'host', 'zigbee_network', 'automation_runs') and set(args) == {'host', 'view'}
         if not valid:
             return {'state': 'refused', 'reason': 'invalid_parameters'}
         try:
