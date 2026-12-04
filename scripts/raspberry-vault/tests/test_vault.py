@@ -249,8 +249,14 @@ class Transport(unittest.TestCase):
         try:
             with socket.socket(socket.AF_UNIX) as s:
                 s.connect(refused_path)
-                s.sendall(b'{"tool":"status"}\n')
-                self.assertEqual(s.recv(100), b'')
+                try:
+                    s.sendall(b'{"tool":"status"}\n')
+                    reply = s.recv(100)
+                except (ConnectionResetError, BrokenPipeError):
+                    # The broker closes a refused peer without reading its request, so the
+                    # kernel may report a reset instead of EOF; both carry no reply.
+                    reply = b''
+                self.assertEqual(reply, b'')
         finally:
             refused.shutdown()
 
