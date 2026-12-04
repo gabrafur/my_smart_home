@@ -158,5 +158,10 @@ conta ambígua, destino errado, LAN bloqueada, login e alteração reversível c
 rotação com falha de gravação depois da troca e recuperação, MFA com código repassado,
 criação sem duplicata, organização com prévia e SSH com par conferido.
 
-Pendente: login real no Bitwarden, túnel e plugin do cofre, chamada pelo Dot com o PC
-desligado, e o mesmo roteiro contra o cofre real e uma conta de teste externa.
+Dot com o PC desligado, comprovado em 04/12/2026 pelo plugin residencial, que usa o mesmo
+tipo de túnel: o PC saiu da tailnet às 23:55 UTC; o Dot informou ter chamado
+`service_versions` às 00:31:52 UTC, e o Raspberry registrou essa única chamada pelo túnel às
+00:31:53 UTC, com sucesso e o PC ainda offline.
+
+Pendente: login real no Bitwarden, túnel e plugin do cofre, e o mesmo roteiro contra o
+cofre real e uma conta de teste externa, pedido pelo Dot.
