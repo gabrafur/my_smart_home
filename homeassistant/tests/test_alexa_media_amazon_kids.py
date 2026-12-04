@@ -28,14 +28,27 @@ def load_class(file, name, namespace):
 class AlexaMediaAmazonKidsRegressionTest(unittest.IsolatedAsyncioTestCase):
     def test_coordinator_filters_by_capability_and_enabled_state(self):
         tree = ast.parse((ALEXA_MEDIA_ROOT / '__init__.py').read_text())
-        loop = next(n for n in ast.walk(tree) if isinstance(n, ast.For)
-                    and isinstance(n.target, ast.Name) and n.target.id == 'binary_sensor')
-        body = compile(ast.Module(body=loop.body, type_ignores=[]), '__init__.py', 'exec')
-        selected = set()
-        for sensor in [SimpleNamespace(), SimpleNamespace(alexa_entity_id=None, enabled=True),
-                       SimpleNamespace(alexa_entity_id='disabled', enabled=False),
-                       SimpleNamespace(alexa_entity_id='contact', enabled=True)]:
-            exec(body, {'binary_sensor':sensor, 'entities_to_monitor':selected})
+        # Amazon Kids sensors carry no Alexa entity ID; disabled entities are never polled.
+        sensors = [SimpleNamespace(), SimpleNamespace(alexa_entity_id=None, enabled=True),
+                   SimpleNamespace(alexa_entity_id='disabled', enabled=False),
+                   SimpleNamespace(alexa_entity_id='contact', enabled=True)]
+        # Since v5.24.0 upstream selects the polled IDs in a module-level helper.
+        helper = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
+                       and n.name == '_state_entity_ids'), None)
+        if helper is not None:
+            namespace = {}
+            flags = __future__.annotations.compiler_flag
+            exec(compile(ast.Module(body=[helper], type_ignores=[]), '__init__.py', 'exec',
+                         flags=flags, dont_inherit=True), namespace)
+            registered, selected = namespace['_state_entity_ids']({'sensor': {}, 'binary_sensor': sensors})
+            self.assertEqual(registered, {'disabled', 'contact'})
+        else:
+            loop = next(n for n in ast.walk(tree) if isinstance(n, ast.For)
+                        and isinstance(n.target, ast.Name) and n.target.id == 'binary_sensor')
+            body = compile(ast.Module(body=loop.body, type_ignores=[]), '__init__.py', 'exec')
+            selected = set()
+            for sensor in sensors:
+                exec(body, {'binary_sensor':sensor, 'entities_to_monitor':selected})
         self.assertEqual(selected, {'contact'})
 
     async def test_sensor_reads_shared_state_and_unsubscribes(self):

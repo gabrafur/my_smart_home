@@ -20,7 +20,11 @@
   "required_markers": [
     {
       "file": "__init__.py",
-      "text": "if alexa_entity_id and binary_sensor.enabled:\n                entities_to_monitor.add(alexa_entity_id)"
+      "text": "add(entity, getattr(entity, \"alexa_entity_id\", None))"
+    },
+    {
+      "file": "__init__.py",
+      "text": "if entity_id:\n            registered.add(entity_id)\n            if entity.enabled:\n                enabled.add(entity_id)"
     }
   ]
 }
