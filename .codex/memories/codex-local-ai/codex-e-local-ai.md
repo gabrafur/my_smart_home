@@ -124,3 +124,10 @@ O painel uso-rtx consome o contrato do tab metricas_rtx. O bridge fornece contad
 O helper RTX ao vivo publica service_unavailable para uma observação recente de indisponibilidade do serviço. O estado unavailable é descartado pela normalização como ausência do transporte e geraria Sem sinal. Preserve error para falha de coleta e stale para uma verificação expirada; não substitua amostras ausentes por zeros. Consulte docs/LOCAL_AI_RTX_4070.md.
 
 <!-- /memory-record -->
+
+<!-- memory-record {"id":"claude-remote-control-supervision","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-04","evidence":[{"file":"scripts/systemd/claude-remote-control.service.in","sha256":"3c87b29d198648984894ed69e08afeb6d2ab5ce5f9527322b70efde439d6cf8d"}]} -->
+## Recuperação do Claude Remote Control
+
+O systemd supervisiona o Claude Remote Control do workspace com o usuário autenticado. A unidade aguarda a montagem e a rede e retoma o processo após 30 segundos, mesmo quando ele termina com sucesso. A instalação é descrita em `docs/CHAT_CLAUDE_CODE_HA.md`.
+
+<!-- /memory-record -->

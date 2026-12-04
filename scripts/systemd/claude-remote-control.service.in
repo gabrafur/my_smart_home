@@ -1,0 +1,19 @@
+[Unit]
+Description=Claude Remote Control for the Raspberry workspace
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/mnt/data/docker
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@HOST_USER@
+WorkingDirectory=/mnt/data/docker
+ExecStart=/mnt/data/docker/scripts/systemd/start-claude-remote-control.sh
+Restart=always
+RestartSec=30
+Nice=10
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

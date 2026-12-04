@@ -408,3 +408,34 @@ dispara essa notificação.
   `homeassistant/tools/codex_rtx_live.py`
 - `homeassistant/www/codex-chat-card-v2.js` (aba Codex com historico)
 - `homeassistant/.storage/assist_pipeline.pipelines` (pipeline novo, editado no passo 5)
+
+## Recuperação do Claude Remote Control no DietPi
+
+O Remote Control do workspace usa o login do Claude do usuário local.
+O systemd aguarda a rede e a montagem do checkout e retoma o processo
+30 segundos depois de uma saída, inclusive se a primeira conexão expirar.
+Uma parada administrativa com `systemctl stop` continua válida.
+O launcher conserva o lock e o log privados usados pelo agendamento legado.
+
+No checkout em `/mnt/data/docker`, execute como o usuário que já autenticou
+o Claude. Substitua a antiga entrada `@reboot` do launcher por esta unidade.
+
+```sh
+sed "s/@HOST_USER@/$(id -un)/" scripts/systemd/claude-remote-control.service.in |
+  sudo tee /etc/systemd/system/claude-remote-control.service >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl enable --now claude-remote-control.service
+systemctl status claude-remote-control.service
+```
+
+Confirme `Ready` ou `Connected` na última inicialização em
+`~/.local/state/claude-remote-control/raspberry.log`.
+Em instalações DietPi que usam `/etc/fake-hwclock.data`, o drop-in abaixo
+impede que a restauração no início do boot atrase um relógio já mais recente.
+A sincronização pela rede continua a cargo do timesyncd.
+
+```sh
+sudo install -D -m 0644 scripts/systemd/fake-hwclock-forward-only.conf \
+  /etc/systemd/system/fake-hwclock-load.service.d/forward-only.conf
+sudo systemctl daemon-reload
+```
