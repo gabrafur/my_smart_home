@@ -18,6 +18,50 @@ dias de idade significa "nenhum incidente desde então", e não um dado velho.
 A prova de que os fluxos estão rodando agora é `nodered_admin_read` com
 `view=runtime` e `collection_error` nulo.
 
+## v4: lâmpadas e interruptores Zigbee por ID (04/12/2026)
+
+Pedido do proprietário: a Eva precisa conferir se um fluxo acionou as lâmpadas certas, e a
+última decisão da automação não comprova o acionamento.
+
+- `entity_id` ou `entity_ids` aceitam `light.*` e `switch.*` **somente** quando o registro de
+  entidades do Home Assistant liga a entidade a um aparelho do Zigbee2MQTT (`unique_id`
+  `0x<ieee>_..._zigbee2mqtt`, plataforma `mqtt`, não desativada). Qualquer outra recebe
+  `entity_not_registered`; o relé do portão recebe `zigbee_actuator_denied`.
+- Esses domínios nunca entram na política nem nas listagens: `domain: switch/light` é recusado,
+  e um ID de lâmpada não pode vir com `domain`, `search` ou `offset`.
+- Cada linha traz `entity_id`, `label`, `state`, `available`, `last_changed`, `reported_at`/
+  `report_age_seconds` (quando o Home Assistant recebeu o valor), `origin`
+  (`zigbee2mqtt_device_last_seen`), `zigbee_device_type`, `device_last_seen_at`/
+  `device_last_seen_age_seconds` (último contato de rádio persistido pelo Zigbee2MQTT),
+  `confirmation` e `confirmation_reason`.
+- `measured_at`/`age_seconds` são o contato de rádio do aparelho, preenchidos só com
+  `confirmation: device_contact_recent`: estado `on`/`off`, contato há no máximo 1.500 s
+  (timeout de disponibilidade ativa de 10 min + margem) e no instante da última mudança de
+  estado ou depois dela (tolerância de 5 s). Caso contrário ficam `null` e
+  `confirmation_reason` diz por quê: `device_unavailable`, `device_contact_stale`,
+  `device_last_seen_missing`, `no_device_contact_since_state_change`,
+  `zigbee_device_not_in_database`, `zigbee_database_unavailable`,
+  `entity_missing_in_home_assistant` ou `home_assistant_unreachable`.
+- `last_reported` do Home Assistant nunca vale como confirmação física: um cache republicado
+  pelo Zigbee2MQTT ou um restart do Home Assistant o movem sem o aparelho falar.
+  `confirmation_scope` lembra que o contato prova que o rádio respondeu depois da mudança,
+  não uma releitura do atributo `on`/`off`.
+- O valor persistido de `lastSeen` pode atrasar em relação à memória do Zigbee2MQTT; é um
+  limite inferior do último contato.
+- Para saber se um fluxo **acionou** um alvo, compare o horário do comando com
+  `last_changed` (mudança para o estado esperado) e `device_last_seen_at`. "Está ligada agora"
+  é `state: on` com confirmação recente; "o fluxo a ligou" exige também a mudança no horário
+  do comando.
+
+Sandbox: a unidade monta só dois arquivos, em leitura, em `/run/ha-states-sources`
+(registro de entidades e `zigbee2mqtt/database.db`); o restante do checkout continua
+inacessível. Instalação por compare-and-swap com
+`scripts/raspberry-mcp/ha-states/upgrade-zigbee-actuators.py` (`prepare`, `apply`, `verify`,
+`rollback`); só `daemon-reload`, sem reiniciar serviço. Uma conexão MCP aberta antes do deploy
+continua com a rota antiga até reconectar (ver
+[renovar o catálogo](../../EXPOSICAO_ENTIDADES_EVA.md#renovar-o-catálogo-após-mudar-uma-ferramenta)).
+O restante do inventário Zigbee continua em `zigbee_devices_read`.
+
 ## v3: frescor honesto, significado e páginas (29/11/2026)
 
 Pedido da Eva: separar a hora da consulta, a do último reporte e a da medição válida.

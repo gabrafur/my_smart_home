@@ -11,6 +11,9 @@ const FLOW_ERRORS='nodered_flow_errors_read';
 const DIAGNOSTICS_NAMES=[ZIGBEE,FLOW_ERRORS];
 export const READ_DOMAINS=['sensor','binary_sensor','input_boolean','update','weather','sun','input_number','input_select','input_datetime','calendar','todo','event'];
 const ENTITY=new RegExp(`^(${READ_DOMAINS.join('|')})\\.[a-z0-9_]{1,80}$`);
+// Zigbee lights/switches: exact ids only, never listed; the broker checks the registry binding.
+const ACTUATOR=/^(light|switch)\.[a-z0-9_]{1,80}$/;
+const READABLE_ID=i=>typeof i==='string'&&(ENTITY.test(i)||ACTUATOR.test(i));
 const SEARCH=/^[A-Za-z0-9_ À-ÿ]{1,40}$/;
 const HISTORY_NAME='ha_history_read';
 const HISTORY_ENTITY=/^(sensor|binary_sensor|input_boolean|input_number)\.[a-z0-9_]{1,80}$/;
@@ -30,13 +33,13 @@ const diagnosticsDescriptor=(name,description,extra={})=>({
  annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
 });
 export const statesDescriptors=[
- {name:'ha_states_read',description:'Read the live Home Assistant state of every entity exposed to the assistant: sensors and binary sensors (Raspberry health, network, Zigbee, backups, vehicle, vacuum, printer, pet feeder, batteries and more), updates, weather, sun, input helpers, events, the household calendar and the shopping list. The exposed set is reviewed every night. Without entity_id it lists a page (page_size up to 300, default 150, offset/next_offset, capture_id; one 300-row page covers the whole exposed set) filtered by domain and/or search words, or exact entity_ids (up to 50); the reply has total, truncated and per-domain counts. With entity_id it reads one entity; for the household calendar it adds the next 14 days of events and for the shopping list its open items. Each row has value, unit, device_class and, for binary sensors, meaning (what on/off means, e.g. lock on = unlocked), last_changed, reported_at/report_age_seconds (when Home Assistant last received it) and measured_at/age_seconds with age_basis: measured_at and age are null when the value is unknown or unavailable (age_basis no_valid_value), never the query time. Read only: devices are controlled with ha_entities_read/ha_service_call; people, phones, location, alarm codes and automations are not reachable.',
+ {name:'ha_states_read',description:'Read the live Home Assistant state of every entity exposed to the assistant: sensors and binary sensors (Raspberry health, network, Zigbee, backups, vehicle, vacuum, printer, pet feeder, batteries and more), updates, weather, sun, input helpers, events, the household calendar and the shopping list. The exposed set is reviewed every night. Without entity_id it lists a page (page_size up to 300, default 150, offset/next_offset, capture_id; one 300-row page covers the whole exposed set) filtered by domain and/or search words, or exact entity_ids (up to 50); the reply has total, truncated and per-domain counts. With entity_id it reads one entity; for the household calendar it adds the next 14 days of events and for the shopping list its open items. Each row has value, unit, device_class and, for binary sensors, meaning (what on/off means, e.g. lock on = unlocked), last_changed, reported_at/report_age_seconds (when Home Assistant last received it) and measured_at/age_seconds with age_basis: measured_at and age are null when the value is unknown or unavailable (age_basis no_valid_value), never the query time. Zigbee lights and switches (light.*/switch.* bound to a Zigbee2MQTT device in the registry) are read only by exact entity_id or entity_ids, never listed and never with domain/search/offset: their rows add origin, device_last_seen_at, confirmation (device_contact_recent or not_confirmed) and confirmation_reason; measured_at/age_seconds are the device radio contact, set only when it is recent and at or after the last state change, never the Home Assistant report or cache time. Read only: devices are controlled with ha_entities_read/ha_service_call; people, phones, location, alarm codes, the gate relay and automations are not reachable.',
   inputSchema:{type:'object',additionalProperties:false,properties:{
    host:{type:'string',enum:['raspberry']},
-   entity_id:{anyOf:[{type:'string',pattern:ENTITY.source,maxLength:100},{type:'null'}]},
+   entity_id:{anyOf:[{type:'string',pattern:ENTITY.source,maxLength:100},{type:'string',pattern:ACTUATOR.source,maxLength:100},{type:'null'}]},
    domain:{anyOf:[{type:'string',enum:READ_DOMAINS},{type:'null'}]},
    search:{anyOf:[{type:'string',pattern:SEARCH.source,maxLength:40},{type:'null'}]},
-   entity_ids:{anyOf:[{type:'array',minItems:1,maxItems:50,uniqueItems:true,items:{type:'string',pattern:ENTITY.source,maxLength:100}},{type:'null'}]},
+   entity_ids:{anyOf:[{type:'array',minItems:1,maxItems:50,uniqueItems:true,items:{anyOf:[{type:'string',pattern:ENTITY.source,maxLength:100},{type:'string',pattern:ACTUATOR.source,maxLength:100}]}},{type:'null'}]},
    offset:{anyOf:[{type:'integer',minimum:0,maximum:1000},{type:'null'}]},
    page_size:{anyOf:[{type:'integer',minimum:1,maximum:300},{type:'null'}]}},required:['host']},
   annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},
@@ -55,9 +58,10 @@ const absent=v=>v===undefined||v===null;
 export function validStatesArgs(a){
  const ids=a?.entity_ids,intIn=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
  return plain(a)&&a.host==='raspberry'&&Object.keys(a).every(k=>['host','entity_id','entity_ids','domain','search','offset','page_size'].includes(k))
-  &&(absent(ids)||(Array.isArray(ids)&&ids.length>=1&&ids.length<=50&&new Set(ids).size===ids.length&&ids.every(i=>typeof i==='string'&&ENTITY.test(i))))
+  &&(absent(ids)||(Array.isArray(ids)&&ids.length>=1&&ids.length<=50&&new Set(ids).size===ids.length&&ids.every(READABLE_ID)))
   &&(absent(a.offset)||intIn(a.offset,0,1000))&&(absent(a.page_size)||intIn(a.page_size,1,300))
-  &&(absent(a.entity_id)||(typeof a.entity_id==='string'&&ENTITY.test(a.entity_id)))
+  &&(absent(a.entity_id)||READABLE_ID(a.entity_id))
+  &&(![a.entity_id,...(Array.isArray(ids)?ids:[])].some(i=>typeof i==='string'&&ACTUATOR.test(i))||(absent(a.domain)&&absent(a.search)&&absent(a.offset)))
   &&(absent(a.domain)||READ_DOMAINS.includes(a.domain))
   &&(absent(a.search)||(typeof a.search==='string'&&SEARCH.test(a.search)));
 }

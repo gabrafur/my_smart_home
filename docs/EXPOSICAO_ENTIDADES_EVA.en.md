@@ -28,6 +28,11 @@ Actuating domains (light, switch, air conditioner, TV, cover, vacuum, lock, alar
 show their state in `ha_entities_read`, so the read review marks them
 `controlled_by_ha_entities_read`.
 
+Read-only exception: Zigbee lights and switches (`light`/`switch` bound to a Zigbee2MQTT device
+in the registry) can be read by exact id in `ha_states_read`, timed by the device radio contact.
+They never enter the policy or any listing; see
+[Home Assistant state v4](raspberry-mcp/reference/home-assistant-states.md).
+
 ### Text content
 
 Calendars and lists carry free text. Only two are exposed, and the review never adds others:

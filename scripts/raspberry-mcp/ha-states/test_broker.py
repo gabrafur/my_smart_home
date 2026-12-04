@@ -305,5 +305,106 @@ class HistoryTests(unittest.TestCase):
         self.assertIsNone(intervals['retention_cause'])
 
 
+class FakeZigbee:
+    def __init__(self, bindings=None, contacts=None, fail=False):
+        self._b, self._c, self.fail = bindings or {}, contacts or {}, fail
+
+    def bindings(self):
+        if self.fail is True:
+            raise OSError('registry')
+        return self._b
+
+    def contacts(self):
+        if self.fail == 'database':
+            raise OSError('database')
+        return self._c
+
+
+class ZigbeeActuatorTests(unittest.TestCase):
+    IEEE = '0xa4c138483adc374d'
+    ID = 'switch.lampada_varanda'
+
+    def zigbee(self, seen_ago=60, **kw):
+        return FakeZigbee({self.ID: self.IEEE, 'light.sala': '0xa4c1380000000001'},
+                          {self.IEEE: {'last_seen': None if seen_ago is None else NOW - seen_ago, 'type': 'Router'}}, **kw)
+
+    def ha(self, state='on', changed_ago=300, reported_ago=None):
+        changed = B.utc(NOW - changed_ago)
+        reported = B.utc(NOW - (changed_ago if reported_ago is None else reported_ago))
+        return FakeHA({self.ID: {'state': state, 'attributes': {'friendly_name': 'Lâmpada varanda'},
+                                 'last_changed': changed, 'last_updated': changed, 'last_reported': reported}})
+
+    def read(self, ha, zigbee, **args):
+        return B.handle(req(**args), POLICY, ha, clock=lambda: NOW, zigbee=zigbee)
+
+    def test_recent_device_contact_after_change_is_the_measurement(self):
+        out = self.read(self.ha(), self.zigbee(), entity_id=self.ID)
+        row = out['entities'][0]
+        self.assertEqual((out['state'], row['state'], row['available'], row['label']), ('observed', 'on', True, 'Lâmpada varanda'))
+        self.assertEqual((row['origin'], row['confirmation'], row['confirmation_reason']),
+                         ('zigbee2mqtt_device_last_seen', 'device_contact_recent', None))
+        self.assertEqual((row['measured_at'], row['age_seconds']), (B.utc(NOW - 60), 60))
+        self.assertEqual((row['reported_at'], row['report_age_seconds']), (B.utc(NOW - 300), 300))
+
+    def test_home_assistant_report_alone_is_never_physical_confirmation(self):
+        # A republished cache moves last_reported to now; the device itself was last heard before the change.
+        row = self.read(self.ha(changed_ago=300, reported_ago=1), self.zigbee(seen_ago=900), entity_id=self.ID)['entities'][0]
+        self.assertEqual((row['confirmation'], row['confirmation_reason']), ('not_confirmed', 'no_device_contact_since_state_change'))
+        self.assertIsNone(row['measured_at'])
+        self.assertIsNone(row['age_seconds'])
+        self.assertEqual(row['report_age_seconds'], 1)
+        self.assertEqual(row['device_last_seen_age_seconds'], 900)
+
+    def test_stale_missing_and_unavailable_give_explicit_reasons(self):
+        cases = [(self.ha(changed_ago=9000), self.zigbee(seen_ago=B.DEVICE_CONTACT_MAX_AGE + 1), 'device_contact_stale'),
+                 (self.ha(), self.zigbee(seen_ago=None), 'device_last_seen_missing'),
+                 (self.ha(state='unavailable'), self.zigbee(), 'device_unavailable'),
+                 (FakeHA(), self.zigbee(), 'entity_missing_in_home_assistant'),
+                 (self.ha(), self.zigbee(fail='database'), 'zigbee_database_unavailable')]
+        for ha, zigbee, reason in cases:
+            row = self.read(ha, zigbee, entity_id=self.ID)['entities'][0]
+            self.assertEqual((row['confirmation'], row['confirmation_reason']), ('not_confirmed', reason), reason)
+            self.assertIsNone(row['measured_at'], reason)
+
+    def test_only_registered_zigbee_ids_and_never_listed(self):
+        ha = self.ha()
+        self.assertEqual(self.read(ha, self.zigbee(), entity_id='switch.not_zigbee')['reason'], 'entity_not_registered')
+        self.assertEqual(self.read(ha, self.zigbee(), entity_id='switch.rele_acionador_portao')['reason'], 'zigbee_actuator_denied')
+        self.assertEqual(self.read(ha, self.zigbee(fail=True), entity_id=self.ID)['reason'], 'zigbee_registry_unavailable')
+        for args in ({'domain': 'switch'}, {'domain': 'light'}, {'entity_id': 'lock.front'}, {'entity_id': 'cover.garage'}):
+            self.assertEqual(self.read(ha, self.zigbee(), **args)['state'], 'refused', args)
+        self.assertEqual(self.read(ha, self.zigbee(), entity_ids=[self.ID], search='x')['reason'], 'parameters_refused')
+        self.assertEqual(ha.calls, [])
+        listing = self.read(FakeHA(), self.zigbee())
+        self.assertFalse(any(r['entity_id'].startswith(('switch.', 'light.')) for r in listing['entities']))
+
+    def test_exact_ids_mix_policy_entities_and_actuators(self):
+        ha = self.ha()
+        ha.rows['sensor.raspberry_pi_load_5m'] = {'state': '1', 'attributes': {}, 'last_updated': ISO}
+        out = self.read(ha, self.zigbee(), entity_ids=[self.ID, 'sensor.raspberry_pi_load_5m'])
+        rows = {r['entity_id']: r for r in out['entities']}
+        self.assertEqual(rows[self.ID]['confirmation'], 'device_contact_recent')
+        self.assertNotIn('origin', rows['sensor.raspberry_pi_load_5m'])
+        self.assertIsNone(out['collection_error'])
+
+    def test_registry_and_database_parsers_project_only_bindings(self):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as folder:
+            registry, database = os.path.join(folder, 'r'), os.path.join(folder, 'd')
+            with open(registry, 'w') as h:
+                json.dump({'data': {'entities': [
+                    {'entity_id': self.ID, 'platform': 'mqtt', 'unique_id': self.IEEE + '_switch_zigbee2mqtt', 'disabled_by': None},
+                    {'entity_id': 'switch.l1', 'platform': 'mqtt', 'unique_id': self.IEEE + '_switch_l1_zigbee2mqtt', 'disabled_by': None},
+                    {'entity_id': 'switch.off', 'platform': 'mqtt', 'unique_id': self.IEEE + '_switch_zigbee2mqtt', 'disabled_by': 'user'},
+                    {'entity_id': 'switch.bridge', 'platform': 'mqtt', 'unique_id': 'bridge_0x00124b0033caebcc_permit_join_zigbee2mqtt', 'disabled_by': None},
+                    {'entity_id': 'switch.tuya', 'platform': 'tuya', 'unique_id': self.IEEE + '_switch_zigbee2mqtt', 'disabled_by': None},
+                    {'entity_id': 'sensor.x', 'platform': 'mqtt', 'unique_id': self.IEEE + '_linkquality_zigbee2mqtt', 'disabled_by': None}]}}, h)
+            with open(database, 'w') as h:
+                h.write(json.dumps({'ieeeAddr': self.IEEE, 'type': 'Router', 'lastSeen': 1_800_000_000_000, 'networkKey': 'x'}) + '\n')
+            sources = B.ZigbeeSources(registry, database)
+            self.assertEqual(sources.bindings(), {self.ID: self.IEEE, 'switch.l1': self.IEEE})
+            self.assertEqual(sources.contacts(), {self.IEEE: {'last_seen': 1_800_000_000.0, 'type': 'Router'}})
+
+
 if __name__ == '__main__':
     unittest.main()

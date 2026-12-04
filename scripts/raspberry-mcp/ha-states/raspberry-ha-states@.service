@@ -21,6 +21,12 @@ IPAddressDeny=any
 IPAddressAllow=localhost
 ReadOnlyPaths=/usr/local/lib/raspberry-ha-states
 InaccessiblePaths=/run/docker.sock /var/run/docker.sock /mnt/data/docker
+# v4: only two read-only files, for Zigbee lights/switches read by exact id: the Home Assistant
+# entity registry (entity -> Zigbee device binding) and the Zigbee2MQTT database (device lastSeen).
+# Bound per request (Accept=yes), so an atomic rename by their writers is seen on the next read.
+TemporaryFileSystem=/run/ha-states-sources:ro
+BindReadOnlyPaths=-/mnt/data/docker/homeassistant/.storage/core.entity_registry:/run/ha-states-sources/core.entity_registry
+BindReadOnlyPaths=-/mnt/data/docker/zigbee2mqtt/database.db:/run/ha-states-sources/zigbee2mqtt-database.db
 RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes

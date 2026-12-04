@@ -12,6 +12,13 @@ with `content: todo_items`; calendar events use GET /api/calendars. Free text on
 leaves as the summary of a calendar event or todo item of a policy-allowed list,
 trimmed and without location or description. Everything else keeps the v1 rule:
 only listed attributes, only short machine values.
+
+v4: Zigbee lights and switches by exact id. `light.*`/`switch.*` stay out of the policy
+and out of every listing; one can only be read by `entity_id`/`entity_ids` when the Home
+Assistant entity registry binds it to a Zigbee2MQTT device (unique_id `0x<ieee>_..._zigbee2mqtt`).
+Their measurement time is the device radio contact persisted by Zigbee2MQTT (`lastSeen`),
+never the Home Assistant report time: a republished cache or a Home Assistant restart moves
+`last_reported` without the device saying anything.
 """
 import datetime
 import hashlib
@@ -64,6 +71,18 @@ CONTENT = {'calendar': 'calendar_events', 'todo': 'todo_items'}
 SAFE_TEXT = re.compile(r'[\w ._:+%/°µ,()-]{0,64}')
 CONTROL = re.compile(r'[\x00-\x1f\x7f]+')
 UNAVAILABLE = ('unavailable', 'unknown', 'missing')
+# v4 Zigbee actuators, read by exact id only (never listed). Read-only bind mounts of the unit.
+ACTUATOR = re.compile(r'(light|switch)\.[a-z0-9_]{1,80}')
+REGISTRY = '/run/ha-states-sources/core.entity_registry'
+ZIGBEE_DATABASE = '/run/ha-states-sources/zigbee2mqtt-database.db'
+ZIGBEE_UNIQUE = re.compile(r'(0x[0-9a-f]{16})_(?:light|switch)(?:_[a-z0-9]{1,16})?_zigbee2mqtt')
+# The gate relay stays out (gates, locks and alarm are not readable here); only Node-RED drives it.
+ACTUATOR_DENIED = frozenset({'switch.rele_acionador_portao'})
+# Zigbee2MQTT pings a silent router after 10 minutes (active availability timeout); 25 minutes of
+# silence means the radio contact is no longer recent enough to vouch for the state.
+DEVICE_CONTACT_MAX_AGE = 1500
+# lastSeen is stamped when the frame arrives, just before Home Assistant records the change.
+STATE_CHANGE_SKEW = 5
 CALENDAR_DAYS = 14
 MAX_EVENTS = 30
 MAX_ITEMS = 100
@@ -188,6 +207,124 @@ def stamp(value):
     except ValueError:
         return None
     return parsed.timestamp() if parsed.tzinfo else None
+
+
+class ZigbeeSources:
+    """Registry binding entity -> Zigbee device and the persisted radio contact of each device."""
+
+    def __init__(self, registry=REGISTRY, database=ZIGBEE_DATABASE):
+        self.registry, self.database = registry, database
+        self._bindings = self._contacts = None
+
+    def bindings(self):
+        if self._bindings is None:
+            with open(self.registry, 'rb') as handle:
+                raw = handle.read(16 * 1048576 + 1)
+            need(len(raw) <= 16 * 1048576, 'registry_size')
+            entities = json.loads(raw)['data']['entities']
+            found = {}
+            for entry in entities:
+                if type(entry) is not dict or entry.get('platform') != 'mqtt' or entry.get('disabled_by') is not None:
+                    continue
+                entity_id, unique = entry.get('entity_id'), entry.get('unique_id')
+                match = ZIGBEE_UNIQUE.fullmatch(unique) if type(unique) is str else None
+                if type(entity_id) is str and ACTUATOR.fullmatch(entity_id) and match:
+                    found[entity_id] = match[1]
+            self._bindings = found
+        return self._bindings
+
+    def contacts(self):
+        if self._contacts is None:
+            with open(self.database, 'rb') as handle:
+                raw = handle.read(4 * 1048576 + 1)
+            need(len(raw) <= 4 * 1048576, 'zigbee_database_size')
+            found = {}
+            for line in raw.decode('utf-8').splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if type(row) is dict and type(row.get('ieeeAddr')) is str:
+                    seen = row.get('lastSeen')
+                    found[row['ieeeAddr']] = {
+                        'last_seen': seen / 1000 if type(seen) in (int, float) and 0 < seen < 1e14 else None,
+                        'type': row.get('type') if row.get('type') in ('Router', 'EndDevice') else None}
+            self._contacts = found
+        return self._contacts
+
+
+def actuator_registered(entity_id, zigbee):
+    """None when registered; otherwise the static refusal reason."""
+    if entity_id in ACTUATOR_DENIED:
+        return 'zigbee_actuator_denied'
+    try:
+        bound = entity_id in zigbee.bindings()
+    except Exception:
+        return 'zigbee_registry_unavailable'
+    return None if bound else 'entity_not_registered'
+
+
+def actuator_row(entity_id, raw, zigbee, now):
+    """Live Home Assistant state of one Zigbee light/switch, timed by the device radio contact."""
+    row = {'entity_id': entity_id, 'label': None, 'state': None, 'unit': None, 'device_class': None, 'meaning': None,
+           'attributes': {}, 'last_changed': None, 'last_updated': None, 'last_reported': None,
+           'reported_at': None, 'report_age_seconds': None, 'measured_at': None, 'age_seconds': None,
+           'age_basis': 'no_recent_device_confirmation', 'available': False, 'collection_error': None,
+           'origin': 'zigbee2mqtt_device_last_seen', 'zigbee_device_type': None, 'device_last_seen_at': None,
+           'device_last_seen_age_seconds': None, 'confirmation': 'not_confirmed', 'confirmation_reason': None,
+           'confirmation_scope': 'device_radio_contact_at_or_after_state_change_not_attribute_readback'}
+    if raw is None:
+        row.update(state='missing', origin='none', confirmation_reason='entity_missing_in_home_assistant')
+        return row
+    if type(raw) is not dict:
+        row.update(collection_error='home_assistant_response_invalid', origin='none',
+                   confirmation_reason='home_assistant_response_invalid')
+        return row
+    attributes = raw.get('attributes') if type(raw.get('attributes')) is dict else {}
+    label = attributes.get('friendly_name')
+    row['label'] = label[:64] if type(label) is str and SAFE_TEXT.fullmatch(label[:64]) else None
+    state = scalar(raw.get('state'))
+    for key in ('last_changed', 'last_updated', 'last_reported'):
+        row[key] = raw[key] if stamp(raw.get(key)) is not None else None
+    reported = row['last_reported'] or row['last_updated']
+    reported_ts = stamp(reported)
+    available = state in ('on', 'off')
+    row.update(state=state, available=available, reported_at=reported,
+               report_age_seconds=None if reported_ts is None else max(0, round(now - reported_ts)))
+    try:
+        contact = zigbee.contacts().get(zigbee.bindings().get(entity_id))
+    except Exception:
+        contact = None
+        row.update(collection_error='zigbee_database_unavailable', confirmation_reason='zigbee_database_unavailable')
+    if contact:
+        seen = contact['last_seen']
+        row['zigbee_device_type'] = contact['type']
+        if seen is not None and seen <= now + 60:
+            row.update(device_last_seen_at=datetime.datetime.fromtimestamp(seen, datetime.timezone.utc).isoformat(),
+                       device_last_seen_age_seconds=max(0, round(now - seen)))
+    if row['confirmation_reason']:
+        return row
+    changed = stamp(row['last_changed'])
+    age = row['device_last_seen_age_seconds']
+    if not available:
+        reason = 'device_unavailable' if state == 'unavailable' else 'state_not_on_or_off'
+    elif contact is None:
+        reason = 'zigbee_device_not_in_database'
+    elif age is None:
+        reason = 'device_last_seen_missing'
+    elif age > DEVICE_CONTACT_MAX_AGE:
+        reason = 'device_contact_stale'
+    elif changed is None:
+        reason = 'state_change_time_unknown'
+    elif seen + STATE_CHANGE_SKEW < changed:
+        reason = 'no_device_contact_since_state_change'
+    else:
+        reason = None
+    if reason:
+        row['confirmation_reason'] = reason
+        return row
+    row.update(confirmation='device_contact_recent', measured_at=row['device_last_seen_at'], age_seconds=age,
+               age_basis='zigbee2mqtt_device_last_seen')
+    return row
 
 
 def row_from(entity_id, rule, raw, now):
@@ -393,8 +530,9 @@ def history_view(args, policy, ha, now):
                 duration_seconds={key: None if partial else round(value, 3) for key, value in durations.items()})
 
 
-def handle(request, policy, ha, clock=time.time):
+def handle(request, policy, ha, clock=time.time, zigbee=None):
     now = clock()
+    zigbee = ZigbeeSources() if zigbee is None else zigbee
     base = {'source': 'fixed_home_assistant_state_broker', 'observed_at': now, 'automatic_retry': False,
             'coverage': ['live_home_assistant_rest_state', 'registered_entities_only', 'read_only_no_actuation',
                          'not_device_functional_proof']}
@@ -409,18 +547,36 @@ def handle(request, policy, ha, clock=time.time):
         ids = args.get('entity_ids')
         need(ids is None or (type(ids) is list and 0 < len(ids) <= MAX_IDS and all(type(i) is str for i in ids)
                              and len(set(ids)) == len(ids)), 'parameters_refused')
-        need(ids is None or all(i in policy['entities'] for i in ids), 'entity_not_registered')
+        need(ids is None or all(i in policy['entities'] or ACTUATOR.fullmatch(i) for i in ids), 'entity_not_registered')
         need(args.get('offset') is None or (type(args['offset']) is int and 0 <= args['offset'] <= MAX_ENTITIES), 'parameters_refused')
         need(args.get('page_size') is None or (type(args['page_size']) is int and 1 <= args['page_size'] <= MAX_PAGE),
              'parameters_refused')
-        need(args.get('entity_id') is None or args['entity_id'] in policy['entities'], 'entity_not_registered')
+        single = args.get('entity_id')
+        need(single is None or single in policy['entities'] or (type(single) is str and ACTUATOR.fullmatch(single)),
+             'entity_not_registered')
+        actuators = [i for i in ([single] if single else []) + list(ids or []) if ACTUATOR.fullmatch(i)]
+        # Lights and switches are never listed: only exact ids, alone (no domain, search or paging).
+        need(not actuators or not any(args.get(k) is not None for k in ('domain', 'search', 'offset')), 'parameters_refused')
         need(args.get('domain') is None or args['domain'] in READ_DOMAINS, 'parameters_refused')
         need(args.get('search') is None or (type(args['search']) is str and SEARCH.fullmatch(args['search'])),
              'parameters_refused')
         need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
+        for entity_id in actuators:
+            reason = actuator_registered(entity_id, zigbee)
+            need(reason is None, reason)
     except Refused as error:
         return dict(base, state='refused', reason=str(error), collection_error=None)
     entities = policy['entities']
+    if actuators and single:
+        try:
+            raw = ha.state(single)
+        except Exception:
+            row = actuator_row(single, {}, zigbee, now)
+            row.update(state=None, collection_error='home_assistant_unreachable', confirmation_reason='home_assistant_unreachable')
+            return dict(base, state='unknown', entities=[row], total=1, truncated=False, collection_error=row['collection_error'])
+        row = actuator_row(single, raw, zigbee, now)
+        # The Home Assistant value was read; a missing Zigbee source only leaves it unconfirmed.
+        return dict(base, state='observed', entities=[row], total=1, truncated=False, collection_error=row['collection_error'])
     if args.get('entity_id'):
         entity_id = args['entity_id']
         row = describe(entity_id, entities[entity_id], ha, now)
@@ -446,13 +602,15 @@ def handle(request, policy, ha, clock=time.time):
                     collection_error='home_assistant_unreachable')
     live = {s.get('entity_id'): s for s in listing if type(s) is dict}
     offset, size = args.get('offset') or 0, args.get('page_size') or MAX_ROWS
-    rows = [row_from(key, entities[key], live.get(key), now) for key in keys[offset:offset + size]]
+    rows = [actuator_row(key, live.get(key), zigbee, now) if ACTUATOR.fullmatch(key) else
+            row_from(key, entities[key], live.get(key), now) for key in keys[offset:offset + size]]
     end = offset + size
     # Each page is its own live read; capture_id changes when the exposed set or the filter result changes.
+    partial = 'zigbee_database_unavailable' if any('origin' in r and r['collection_error'] for r in rows) else None
     capture = hashlib.sha256(('\n'.join(keys) + '|' + json.dumps(policy.get('generated'), sort_keys=True)).encode()).hexdigest()[:16]
     return dict(base, state='observed', entities=rows, total=len(keys), truncated=end < len(keys), offset=offset,
                 page_size=size, next_offset=end if end < len(keys) else None, capture_id=capture,
-                domains=domains, collection_error=None)
+                domains=domains, collection_error=partial)
 
 
 def main():

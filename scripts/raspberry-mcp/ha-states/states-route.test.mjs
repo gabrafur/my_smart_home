@@ -29,7 +29,8 @@ assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',
 await route({jsonrpc:'2.0',id:31,method:'tools/call',params:{name:'ha_states_read',arguments:{host:'raspberry',domain:'weather',search:'Casa',entity_id:null}}});
 assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',domain:'weather',search:'Casa'}});
 
-for(const a of [{host:'raspberry',entity_id:'alarm_control_panel.security_panel'},{host:'raspberry',entity_id:'switch.rele_acionador_portao'},
+for(const a of [{host:'raspberry',entity_id:'alarm_control_panel.security_panel'},{host:'raspberry',domain:'switch'},{host:'raspberry',domain:'light'},
+  {host:'raspberry',entity_id:'switch.lampada_varanda',search:'x'},{host:'raspberry',entity_ids:['light.sala'],offset:0},{host:'raspberry',entity_id:'cover.garagem'},
   {host:'raspberry',entity_id:'person.resident_primary'},{host:'raspberry',domain:'device_tracker'},{host:'raspberry',search:'a;b'},
   {host:'raspberry',service:'turn_on'},{host:'other'},null,[]]){
  const r=await route({jsonrpc:'2.0',id:4,method:'tools/call',params:{name:'ha_states_read',arguments:a}});
@@ -51,7 +52,13 @@ for(const a of [{host:'raspberry',page_size:301},{host:'raspberry',entity_ids:[]
  const r=await route({jsonrpc:'2.0',id:8,method:'tools/call',params:{name:'ha_states_read',arguments:a}});
  assert.equal(r.error.message,'registered_entity_parameters_refused',JSON.stringify(a));
 }
-console.log('states route: 8 groups passed');
+// Zigbee lights/switches pass by exact id only; the broker checks the registry binding and denials.
+await route({jsonrpc:'2.0',id:71,method:'tools/call',params:{name:'ha_states_read',arguments:{host:'raspberry',entity_id:'switch.lampada_varanda'}}});
+assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',entity_id:'switch.lampada_varanda'}});
+await route({jsonrpc:'2.0',id:72,method:'tools/call',params:{name:'ha_states_read',arguments:{host:'raspberry',entity_ids:['light.sala','sensor.raspberry_pi_load_5m']}}});
+assert.deepEqual(sent.at(-1),{name:'ha_states_read',arguments:{host:'raspberry',entity_ids:['light.sala','sensor.raspberry_pi_load_5m']}});
+assert.match(statesDescriptors[0].description,/never listed/);
+console.log('states route: 9 groups passed');
 
 const history = {host:'raspberry',entity_id:'sensor.raspberry_pi_load_5m',days:7,page_size:25};
 const requestHistory = arguments_ => route({jsonrpc:'2.0',id:9,method:'tools/call',

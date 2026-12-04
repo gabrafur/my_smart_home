@@ -27,6 +27,11 @@ Os domínios acionáveis (luz, switch, ar, TV, cortina, aspirador, fechadura, al
 aparecem com estado em `ha_entities_read`. Por isso, na revisão de leitura ficam com o motivo
 `controlled_by_ha_entities_read`.
 
+Exceção só de leitura: lâmpadas e interruptores Zigbee (`light`/`switch` ligados a um aparelho
+do Zigbee2MQTT no registro) podem ser lidos por ID exato em `ha_states_read`, com a hora do
+último contato de rádio do aparelho. Nunca entram na política nem nas listagens; ver
+[estado do Home Assistant v4](raspberry-mcp/reference/home-assistant-states.md).
+
 ### Conteúdo com texto
 
 Agenda e listas trazem texto livre. Só duas são expostas, e a revisão não acrescenta outras:
