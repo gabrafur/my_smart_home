@@ -663,6 +663,8 @@ def publish_notice(p: dict[str, Path], name: str, title: str, message: str, now_
     target = notice_path(p, name)
     tmp = target.with_name(f'.{name}.{os.getpid()}.tmp')
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    # The collector reads the spool through its group; a restrictive umask must not hide it.
+    os.fchmod(fd, 0o640)
     with os.fdopen(fd, 'w', encoding='utf-8') as handle:
         handle.write(body)
     os.replace(tmp, target)
