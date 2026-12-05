@@ -10,7 +10,7 @@ export const VAULT_HEALTH_TOPIC = "nodered/infrastructure/vault/host-health";
 const ADMIN_SOCKET = "/run/raspberry-vault/admin.sock";
 const UNITS = { broker: "raspberry-vault-broker.service", tunnel: "raspberry-vault-tunnel.service" };
 const UNIT_STATES = new Set(["active", "inactive", "failed", "activating", "deactivating", "reloading"]);
-const LOCKERS = ["home_assistant", "chatgpt", "owner"];
+const LOCKERS = ["home_assistant", "chatgpt", "claude", "owner"];
 const ROTATION_STATES = ["pending_saved", "service_changed_unverified", "commit_failed_pending_preserved"];
 
 export function unitState(run, unit) {

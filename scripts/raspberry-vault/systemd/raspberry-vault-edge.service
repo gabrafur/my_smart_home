@@ -1,0 +1,47 @@
+[Unit]
+Description=OAuth edge of the Raspberry vault for Claude (Tailscale Funnel, port 443, path /cofre)
+Requires=raspberry-vault-broker.service
+After=raspberry-vault-broker.service
+ConditionPathExists=/var/lib/raspberry-vault-edge/owner.json
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=raspberry-vault-edge
+Group=raspberry-vault-edge
+SupplementaryGroups=raspberry-vault-client
+Environment=MALLOC_ARENA_MAX=2
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/vault_edge.py
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictSUIDSGID=yes
+LockPersonality=yes
+InaccessiblePaths=-/mnt/data/docker -/run/docker.sock -/root -/var/lib/raspberry-vault -/etc/raspberry-vault -/var/lib/raspberry-mcp-edge -/run/raspberry-mcp
+ReadOnlyPaths=/var/lib/raspberry-vault-edge
+ReadWritePaths=/var/lib/raspberry-vault-edge/state
+TasksMax=32
+CPUQuota=15%
+MemoryMax=96M
+MemorySwapMax=0
+LimitNOFILE=128
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

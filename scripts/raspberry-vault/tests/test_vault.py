@@ -150,6 +150,10 @@ class PersistentSession(unittest.TestCase):
         for tool in ('unlock', 'resume', 'pause'):
             self.assertEqual(env.call(tool)['error'], 'unknown_tool')
         self.assertEqual(env.broker.admin({'verb': 'pause', 'by': 'intruder'})['error'], 'invalid_argument')
+        # The caller label comes from the socket peer; anything else is refused, arguments cannot forge it.
+        self.assertEqual(env.broker.call('status', {}, 'home_assistant')['error'], 'unknown_tool')
+        env.broker.admin({'verb': 'resume', 'by': 'owner'})
+        self.assertEqual(env.broker.call('lock', {'_caller': 'owner'}, 'claude')['result']['locked_by'], 'claude')
 
     def test_full_lock_erases_kept_session(self):
         env = self.env()
@@ -382,7 +386,7 @@ class Transport(unittest.TestCase):
         env = Env()
         sock_path = os.path.join(env.dir, 'b.sock')
         server = vault_broker.make_server(sock_path, {os.getuid()},
-                                          lambda r: env.broker.call(r.get('tool'), r.get('arguments', {})), 0o600)
+                                          lambda r, uid: env.broker.call(r.get('tool'), r.get('arguments', {})), 0o600)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             listed = mcp_stdio.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}, sock_path)
@@ -401,7 +405,7 @@ class Transport(unittest.TestCase):
         finally:
             server.shutdown()
         refused_path = os.path.join(env.dir, 'r.sock')
-        refused = vault_broker.make_server(refused_path, {os.getuid() + 12345}, lambda r: {'ok': True}, 0o600)
+        refused = vault_broker.make_server(refused_path, {os.getuid() + 12345}, lambda r, uid: {'ok': True}, 0o600)
         threading.Thread(target=refused.serve_forever, daemon=True).start()
         try:
             with socket.socket(socket.AF_UNIX) as s:

@@ -46,11 +46,13 @@ Claude (Anthropic) ──HTTPS──> Tailscale Funnel ──> edge 127.0.0.1:87
 
 ## Limites
 
-- A segurança depende da senha, do autenticador e de manter o Funnel só para a porta 8766.
+- A segurança depende da senha, do autenticador e de manter `/` da porta 443 do Funnel só para a porta 8766.
+  O caminho `/cofre` (e a descoberta OAuth com `/cofre`) é do [cofre](vault.md#claude): outro edge, com login próprio.
 - O gateway tem uma sessão por vez. Um novo `initialize` do Claude fecha a anterior (duas conversas
   simultâneas se alternam e, depois de uma pausa de 60 s, o cliente reinicializa sozinho). Se um cliente
   local já ocupa a sessão, o Claude recebe 503. As chamadas são serializadas, com até 15 s por chamada.
-- Sem Funnel (`tailscale funnel reset`) ou sem o serviço, o conector para na hora.
+- Sem Funnel (`tailscale funnel --https=443 off`) ou sem o serviço, o conector para na hora.
+  `tailscale funnel reset` fecha também o conector do cofre (`/cofre`).
 - Testado contra o Claude real em 2026-11-19 (ver abaixo).
 
 ## Preparar e ativar

@@ -119,13 +119,15 @@ result = evaluate(store, 301000);
 assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry voltou"]);
 assert.equal(result.notifications[0].dismiss_id, "vault_broker_failure");
 
-// A pause from Home Assistant or Eva says who locked and how to undo it; unlock dismisses it.
+// A pause from Home Assistant, Eva or Claude says who locked and how to undo it; unlock dismisses it.
 call(f.report_ingest, report(302000, { vault: "locked", lockedBy: "home_assistant" }), store);
 result = evaluate(store, 302000);
 assert.match(result.notifications[0].message, /travado pelo Home Assistant.*Destravar cofre de senhas/);
 assert.equal(result.publications.find((p) => p.topic.endsWith("/attributes")).payload.includes('"locked_by":"home_assistant"'), true);
 call(f.report_ingest, report(303000, { vault: "locked", lockedBy: "chatgpt" }), store);
 assert.match(evaluate(store, 303000).notifications[0].message, /a pedido feito à Eva/);
+call(f.report_ingest, report(303500, { vault: "locked", lockedBy: "claude" }), store);
+assert.match(evaluate(store, 303500).notifications[0].message, /a pedido feito ao Claude/);
 call(f.report_ingest, report(304000, { vault: "locked", lockedBy: "intruder" }), store);
 assert.match(evaluate(store, 304000).notifications[0].message, /sem sessão guardada/, "motivo desconhecido vira trava sem sessão");
 call(f.report_ingest, report(305000), store);

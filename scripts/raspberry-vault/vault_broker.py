@@ -166,7 +166,9 @@ class Ledger:
             return dict(rec)
 
 
-PAUSERS = ('home_assistant', 'chatgpt', 'owner')
+PAUSERS = ('home_assistant', 'chatgpt', 'claude', 'owner')
+# Client socket callers, told apart by SO_PEERCRED: the ChatGPT tunnel or the Claude edge.
+CALLERS = ('chatgpt', 'claude')
 
 
 class SessionStore:
@@ -984,8 +986,8 @@ TOOLS = {
     'browser_fill_credential': lambda b, a: b.browsers.act(a.get('session_id'), 'fill', ref=a.get('ref'),
                                                            credential=a.get('credential')),
     'browser_close': lambda b, a: b.browsers.close(a.get('session_id')),
-    # Locking is always allowed to the client (the owner asking Eva); unlocking never is.
-    'lock': lambda b, a: b.pause('chatgpt'),
+    # Locking is always allowed to the client (the owner asking Eva or Claude); unlocking never is.
+    'lock': lambda b, a: b.pause(a.get('_caller', 'chatgpt')),
 }
 
 
@@ -1063,17 +1065,18 @@ class Broker:
     def log(self, **fields):
         print(json.dumps(dict(fields, time=iso(now())), sort_keys=True), flush=True)
 
-    def call(self, tool, args):
-        if tool not in TOOLS or not isinstance(args, dict):
+    def call(self, tool, args, caller='chatgpt'):
+        if tool not in TOOLS or not isinstance(args, dict) or caller not in CALLERS:
             return {'ok': False, 'error': 'unknown_tool'}
         try:
-            result = TOOLS[tool](self, args)
+            # The caller comes from the socket peer, never from the request arguments.
+            result = TOOLS[tool](self, dict(args, _caller=caller))
             reply = {'ok': True, 'result': result}
         except OpError as exc:
             reply = {'ok': False, 'error': exc.code, 'details': exc.details}
         except Exception:  # never leak internals
             reply = {'ok': False, 'error': 'internal_error'}
-        self.log(event='call', tool=tool, ok=reply['ok'], error=reply.get('error'))
+        self.log(event='call', tool=tool, caller=caller, ok=reply['ok'], error=reply.get('error'))
         return reply
 
     def admin(self, request):
@@ -1177,13 +1180,14 @@ def make_server(path, allowed_uids, handler, mode, group=None):
 
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
-            if peer_uid(self.connection) not in allowed_uids:
+            uid = peer_uid(self.connection)
+            if uid not in allowed_uids:
                 return
             self.connection.settimeout(300)
             line = self.rfile.readline(1 << 20)
             try:
                 request = json.loads(line)
-                reply = handler(request) if isinstance(request, dict) else {'ok': False, 'error': 'bad_request'}
+                reply = handler(request, uid) if isinstance(request, dict) else {'ok': False, 'error': 'bad_request'}
             except ValueError:
                 reply = {'ok': False, 'error': 'bad_request'}
             self.wfile.write(json.dumps(reply).encode() + b'\n')
@@ -1203,11 +1207,13 @@ def main():
     broker = Broker(config)
     broker.restore()
     run = Path(config['socket_dir'])
+    claude = set(config.get('claude_uids', ()))
     client = make_server(str(run / 'broker.sock'), set(config['client_uids']),
-                         lambda r: broker.call(r.get('tool'), r.get('arguments', {})), 0o660,
+                         lambda r, uid: broker.call(r.get('tool'), r.get('arguments', {}),
+                                                    'claude' if uid in claude else 'chatgpt'), 0o660,
                          config.get('client_gid'))
     # Any local user may connect; SO_PEERCRED admits only the configured owner/root uids.
-    admin = make_server(str(run / 'admin.sock'), set(config['admin_uids']), broker.admin, 0o666)
+    admin = make_server(str(run / 'admin.sock'), set(config['admin_uids']), lambda r, uid: broker.admin(r), 0o666)
     for server in (client, admin):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     broker.log(event='started')

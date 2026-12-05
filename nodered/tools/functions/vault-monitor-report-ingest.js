@@ -3,7 +3,7 @@ const KEY = TEST_MODE ? "vault_monitor_report_v1__test" : "vault_monitor_report_
 const STORE = TEST_MODE ? undefined : "persistent";
 const UNIT = ["active", "inactive", "failed", "activating", "deactivating", "reloading", "unknown"];
 const VAULT = ["unlocked", "locked", "session_expired", "unauthenticated", "unknown"];
-const LOCKERS = ["home_assistant", "chatgpt", "owner"];
+const LOCKERS = ["home_assistant", "chatgpt", "claude", "owner"];
 const ROTATION = ["pending_saved", "service_changed_unverified", "commit_failed_pending_preserved"];
 
 let payload = msg.payload;

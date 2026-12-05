@@ -19,9 +19,11 @@ private policies and deployment identities remain local. The reference lists
 the installation dependencies and remaining reproduction limits explicitly.
 
 The [Raspberry vault](vault.md) is a separate broker, tunnel and ChatGPT plugin for the
-owner's existing Bitwarden vault. It runs the official `bw` CLI and stays unlocked: only the
+owner's existing Bitwarden vault, plus its own Claude connector: a second OAuth edge
+(`raspberry-vault-edge` at the `/cofre` path of the same Funnel port 443, its own passphrase and authenticator) that sends
+MCP straight to the vault frontend, apart from the read-only household edge. It runs the official `bw` CLI and stays unlocked: only the
 session key (never the master password) is kept in a 0600 file so restarts resume it, and
-it locks only on request, from Eva (`vault_lock`), Home Assistant buttons, or the terminal. It
+it locks only on request, from Eva or Claude (`vault_lock`), Home Assistant buttons, or the terminal. It
 fills credentials from the vault straight into a headless Chromium on the Raspberry that
 cannot reach the LAN, and never returns passwords, TOTP, private keys or cookies. Rotation
 saves the new password as pending before changing the service, so a failed vault write

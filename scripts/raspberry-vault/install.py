@@ -3,6 +3,7 @@
   install.py apply    STAGE NODE_DIGEST CLI_DIGEST
   install.py upgrade  (replace code and units; applies OWNER_POLICY to the config; keeps node, cli, state)
   install.py verify
+  install.py edge-enable / edge-disable  (Claude connector: unit plus Tailscale Funnel at 443 /cofre)
   install.py local-secrets NAME=ITEM_ID ...  (pin the vault items git/ssh and gh read; restarts the broker)
   install.py rollback (removes code, units and config; keeps /var/lib/raspberry-vault and accounts)
 
@@ -36,15 +37,33 @@ UPDATE_HELPER = Path('/usr/local/sbin/smart-home-raspberry-vault-upgrade')  # ni
 LOCAL_COMMANDS = {Path('/usr/local/bin/raspberry-vault-ssh'): 'ssh', Path('/usr/local/bin/gh'): 'gh'}
 LOCAL_SECRET_NAMES = {'github-ssh': 'ssh_private_key', 'github-pat': 'token'}
 CODE = ('vault_broker.py', 'bw_cli.py', 'cdp_browser.py', 'mcp_stdio.py', 'vault_admin.py',
-        'health-publisher.mjs', 'ha-bridge.mjs', 'local_tools.py')
-UNIT_FILES = ('raspberry-vault-broker.service', 'raspberry-vault-tunnel.service', 'raspberry-vault-ha-bridge.service')
+        'health-publisher.mjs', 'ha-bridge.mjs', 'local_tools.py', 'vault_edge.py', 'vault_edge_admin.py')
+UNIT_FILES = ('raspberry-vault-broker.service', 'raspberry-vault-tunnel.service', 'raspberry-vault-ha-bridge.service',
+              'raspberry-vault-edge.service')
 BRIDGE_UNIT = UNIT_FILES[2]
+# Claude connector (owner rule 05/12/2026: everything also works in Claude). Own account, state, port and
+# Funnel port; the OAuth code is the household edge's, installed here as edge_base.py.
+EDGE_UNIT = UNIT_FILES[3]
+EDGE_ACCOUNT = 'raspberry-vault-edge'
+EDGE_STATE = Path('/var/lib/raspberry-vault-edge')
+EDGE_BASE = '../raspberry-mcp/remote-edge/edge.py'
+EDGE_PORT = 8767
+# Claude reaches custom connectors only on port 443, which the household edge serves at /. The vault edge
+# gets the /cofre mount plus the OAuth discovery paths with /cofre inserted (RFC 8414/9728); Funnel strips
+# each mount and appends the rest to the target path (probed 05/12/2026).
+FUNNEL_PATH = '/cofre'
+FUNNEL_MOUNTS = ((FUNNEL_PATH, ''),
+                 *(('/.well-known/%s%s' % (name, FUNNEL_PATH), '/.well-known/' + name)
+                   for name in ('oauth-protected-resource', 'oauth-authorization-server', 'openid-configuration')))
+OLD_FUNNEL_PORT = 8443  # first attempt of 05/12/2026; Claude does not connect to other ports
+EDGE_ADMIN_CMD = Path('/usr/local/sbin/raspberry-vault-edge')
 # Owner decision of 05/12/2026: never lock by time; keep the session across restarts; lock only on request.
 OWNER_POLICY = {'idle_lock_seconds': 0, 'max_session_seconds': 0, 'persist_session': True}
 OWNER_UID = 1001
 BW_WRAPPER = ('#!/bin/sh\nexec /usr/local/lib/raspberry-vault/node/bin/node '
               '/usr/local/lib/raspberry-vault/cli/node_modules/@bitwarden/cli/build/bw.js "$@"\n')
 ADMIN_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/vault_admin.py "$@"\n'
+EDGE_ADMIN_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/vault_edge_admin.py "$@"\n'
 LOCAL_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/local_tools.py %s "$@"\n'
 
 
@@ -90,7 +109,8 @@ def ensure_accounts():
             grp.getgrnam(group)
         except KeyError:
             run('groupadd', '--system', group)
-    for user, home in (('raspberry-vault', str(STATE)), ('raspberry-vault-tunnel', '/nonexistent')):
+    for user, home in (('raspberry-vault', str(STATE)), ('raspberry-vault-tunnel', '/nonexistent'),
+                       (EDGE_ACCOUNT, '/nonexistent')):
         try:
             pwd.getpwnam(user)
         except KeyError:
@@ -123,6 +143,8 @@ def install_code():
     write(UPDATE_HELPER, (HERE / 'update-root.py').read_bytes(), 0o755)
     for path, tool in LOCAL_COMMANDS.items():
         write(path, LOCAL_WRAPPER % tool, 0o755)
+    write(ROOT / 'edge_base.py', (HERE / EDGE_BASE).read_bytes())
+    write(EDGE_ADMIN_CMD, EDGE_ADMIN_WRAPPER, 0o700)
     for unit in UNIT_FILES:
         write(UNITS / unit, (HERE / 'systemd' / unit).read_bytes())
 
@@ -180,21 +202,38 @@ def apply(stage, node_digest, cli_digest):
     print(json.dumps({'applied': True, 'tunnel_started': False}))
 
 
+def ensure_edge():
+    """Account and state of the Claude edge; the broker admits its uid on the client socket."""
+    ensure_accounts()
+    account = pwd.getpwnam(EDGE_ACCOUNT)
+    for path, uid, mode in ((EDGE_STATE, 0, 0o750), (EDGE_STATE / 'state', account.pw_uid, 0o700)):
+        path.mkdir(mode=mode, exist_ok=True)
+        need(not path.is_symlink(), 'edge_state_symlink')
+        os.chown(path, uid, account.pw_gid)
+        os.chmod(path, mode)
+    return account.pw_uid
+
+
 def upgrade():
     release_ok()
     need((ROOT / 'node').exists(), 'not_installed')
     install_code()
+    edge_uid = ensure_edge()
     config = json.loads((ETC / 'broker.json').read_text())
-    if any(config.get(k) != v for k, v in OWNER_POLICY.items()):
+    if (any(config.get(k) != v for k, v in OWNER_POLICY.items()) or edge_uid not in config['client_uids']
+            or config.get('claude_uids') != [edge_uid]):
         config.update(OWNER_POLICY)
+        config['client_uids'] = sorted(set(config['client_uids']) | {edge_uid})
+        config['claude_uids'] = [edge_uid]  # the broker labels this peer's locks as Claude's
         write(ETC / 'broker.json', json.dumps(config, indent=1) + '\n')
-    for unit in (UNIT_FILES[0], BRIDGE_UNIT):
+    for unit in (UNIT_FILES[0], BRIDGE_UNIT, EDGE_UNIT):
         run('systemd-analyze', 'verify', str(UNITS / unit))
     run('systemctl', 'daemon-reload')
     run('systemctl', 'reset-failed', UNIT_FILES[0], check=False)
     run('systemctl', 'restart', UNIT_FILES[0])
     run('systemctl', 'enable', BRIDGE_UNIT)
     run('systemctl', 'restart', BRIDGE_UNIT)
+    run('systemctl', 'try-restart', EDGE_UNIT)
     print(json.dumps({'upgraded': True, 'restarted': [UNIT_FILES[0], BRIDGE_UNIT], 'policy': OWNER_POLICY}))
 
 
@@ -215,6 +254,37 @@ def local_secrets(pairs):
     print(json.dumps({'local_secrets': sorted(config['local_secrets'])}))
 
 
+def edge_enable():
+    """After the owner ran `sudo raspberry-vault-edge set-owner`: public URL, unit and Funnel 443 /cofre."""
+    need((EDGE_STATE / 'owner.json').exists(), 'owner_not_set_run_raspberry_vault_edge_set_owner')
+    dns = json.loads(run('tailscale', 'status', '--json').stdout)['Self']['DNSName'].rstrip('.')
+    need(re.fullmatch(r'[a-z0-9.-]+\.ts\.net', dns) is not None, 'tailnet_name_unexpected')
+    url = 'https://%s%s' % (dns, FUNNEL_PATH)
+    account = pwd.getpwnam(EDGE_ACCOUNT)
+    write(EDGE_STATE / 'config.json', json.dumps({'public_base_url': url}), 0o440, 0, account.pw_gid)
+    run('systemctl', 'enable', EDGE_UNIT)
+    run('systemctl', 'restart', EDGE_UNIT)
+    run('tailscale', 'funnel', '--https=%d' % OLD_FUNNEL_PORT, 'off', check=False)
+    for mount, target in FUNNEL_MOUNTS:
+        run('tailscale', 'funnel', '--bg', '--https=443', '--set-path=' + mount,
+            'http://127.0.0.1:%d%s' % (EDGE_PORT, target))
+    print(json.dumps({'edge': run('systemctl', 'is-active', EDGE_UNIT, check=False).stdout.strip(),
+                      'public_url': url + '/mcp'}))
+
+
+def funnel_off():
+    """Removes only the vault mounts; the household edge at / of port 443 stays."""
+    run('tailscale', 'funnel', '--https=%d' % OLD_FUNNEL_PORT, 'off', check=False)
+    for mount, _ in FUNNEL_MOUNTS:
+        run('tailscale', 'funnel', '--https=443', '--set-path=' + mount, 'off', check=False)
+
+
+def edge_disable():
+    funnel_off()
+    run('systemctl', 'disable', '--now', EDGE_UNIT, check=False)
+    print(json.dumps({'edge': 'disabled', 'funnel_mounts_closed': [m for m, _ in FUNNEL_MOUNTS]}))
+
+
 def admin_status():
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(60)
@@ -229,10 +299,13 @@ def verify():
     out['update_helper_match'] = UPDATE_HELPER.exists() and sha(UPDATE_HELPER) == sha(HERE / 'update-root.py')
     out['local_commands_match'] = all(path.exists() and path.read_text() == LOCAL_WRAPPER % tool
                                       for path, tool in LOCAL_COMMANDS.items())
+    out['edge_active'] = run('systemctl', 'is-active', EDGE_UNIT, check=False).stdout.strip()
     out['bridge_active'] = run('systemctl', 'is-active', BRIDGE_UNIT, check=False).stdout.strip()
     config = json.loads((ETC / 'broker.json').read_text())
     out['owner_policy'] = all(config.get(k) == v for k, v in OWNER_POLICY.items())
     out['local_secrets'] = sorted(config.get('local_secrets') or {})
+    out['edge_base_match'] = (ROOT / 'edge_base.py').exists() and sha(ROOT / 'edge_base.py') == sha(HERE / EDGE_BASE)
+    out['claude_uids'] = config.get('claude_uids')
     for name in CODE:
         out.setdefault('installed_match', True)
         out['installed_match'] &= sha(ROOT / name) == sha(HERE / name)
@@ -260,6 +333,7 @@ def verify():
 
 
 def rollback():
+    funnel_off()
     for unit in reversed(UNIT_FILES):
         run('systemctl', 'disable', '--now', unit, check=False)
         if (UNITS / unit).exists():
@@ -267,7 +341,7 @@ def rollback():
     run('systemctl', 'daemon-reload')
     shutil.rmtree(ROOT, ignore_errors=True)
     shutil.rmtree(ETC, ignore_errors=True)
-    for path in (ADMIN_CMD, UPDATE_HELPER, *LOCAL_COMMANDS):
+    for path in (ADMIN_CMD, UPDATE_HELPER, EDGE_ADMIN_CMD, *LOCAL_COMMANDS):
         if path.exists():
             path.unlink()
     print(json.dumps({'rolled_back': True, 'kept': [str(STATE), str(TUNNEL_ETC), 'accounts']}))
@@ -283,6 +357,10 @@ if __name__ == '__main__':
         verify()
     elif verb == 'rollback':
         rollback()
+    elif verb == 'edge-enable':
+        edge_enable()
+    elif verb == 'edge-disable':
+        edge_disable()
     elif verb == 'local-secrets':
         local_secrets(sys.argv[2:])
     elif verb == 'digest':

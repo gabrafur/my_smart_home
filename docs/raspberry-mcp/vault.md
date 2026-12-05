@@ -1,7 +1,7 @@
-# Cofre do Raspberry (Bitwarden pelo ChatGPT e pelos Dots)
+# Cofre do Raspberry (Bitwarden pelo ChatGPT, pelos Dots e pelo Claude)
 
-O broker do cofre deixa um cliente online (ChatGPT, Dots e, pelo mesmo plugin, Codex)
-pedir em linguagem natural um login, uma alteração num serviço, uma rotação de senha,
+O broker do cofre deixa um cliente online (ChatGPT, Dots e, pelo mesmo plugin, Codex; e o
+Claude no app, na web, no celular e no Claude Code, por um conector próprio) pedir em linguagem natural um login, uma alteração num serviço, uma rotação de senha,
 um item novo, uma chave SSH ou uma organização de pastas, com o PC desligado. O cofre
 continua sendo o Bitwarden atual do proprietário: o Raspberry roda o cliente oficial
 `bw` com uma sessão só em memória, sem copiar nem migrar o cofre.
@@ -10,6 +10,8 @@ continua sendo o Bitwarden atual do proprietário: o Raspberry roda o cliente of
 Dot / ChatGPT ──> plugin "Raspberry: cofre" ──> túnel OpenAI (saída do Raspberry)
    ──> raspberry-vault-tunnel (usuário próprio) ──> mcp_stdio.py ──> broker.sock
    ──> raspberry-vault-broker (sessão bw em memória, Chromium sem interface, sem LAN)
+Claude ──> conector "Raspberry: cofre" ──> Tailscale Funnel 443 /cofre ──> raspberry-vault-edge
+   (OAuth próprio: senha + código do autenticador) ──> mcp_stdio.py ──> broker.sock
 ```
 
 Fontes: `scripts/raspberry-vault/` ([broker](../../scripts/raspberry-vault/vault_broker.py)). Testes:
@@ -35,7 +37,9 @@ do Raspberry.
 - O serviço tem `IPAddressDeny` para loopback, LAN, tailnet (100.64/10), link-local e
   multicast. O navegador também recusa esses destinos e esquemas que não sejam `https`.
   Testado em 03/12/2026: LAN e loopback bloqueados, internet pública acessível.
-- O Claude não recebe o cofre: o edge OAuth continua limitado às 11 ferramentas de leitura.
+- O Claude usa um edge só do cofre (`raspberry-vault-edge`, usuário, porta 8767, caminho
+  `/cofre` no Funnel e login próprios). O edge residencial do Claude continua limitado às 11 ferramentas de
+  leitura e não ganha nenhuma ferramenta do cofre. Veja [Claude](#claude).
 
 ## Ferramentas
 
@@ -119,6 +123,42 @@ O broker já está instalado e ativo; falta o seu login e o túnel/plugin.
    autenticação Nenhuma, nome "Raspberry: cofre". Deixe a confirmação antes de escrita
    ligada. Os plugins da conta valem para ChatGPT e Dots.
 
+## Claude
+
+O Claude só aceita conectores remotos por HTTPS público na porta 443 com OAuth (o túnel da OpenAI
+não tem endereço público; uma URL com `:8443` dá "Não houve resposta desta URL"), então o cofre
+ganhou um edge próprio, separado do edge residencial ([conector remoto](remote-connector.md)):
+
+- [`vault_edge.py`](../../scripts/raspberry-vault/vault_edge.py) reaproveita o código OAuth do
+  edge residencial (PKCE, senha + TOTP, limites e bloqueio após erros), instalado como
+  `edge_base.py`, mas com estado em `/var/lib/raspberry-vault-edge`, porta 127.0.0.1:8767,
+  usuário `raspberry-vault-edge` e o caminho `/cofre` da porta 443 do Funnel, que continua
+  servindo o edge residencial em `/`. O Funnel tira o prefixo montado e acrescenta o resto ao
+  destino, por isso o instalador monta `/cofre` e também os três endereços de descoberta do OAuth
+  com `/cofre` inserido (`/.well-known/oauth-protected-resource/cofre`,
+  `/.well-known/oauth-authorization-server/cofre` e `/.well-known/openid-configuration/cofre`);
+  o edge reescreve o formulário de autorização para `/cofre/authorize`. Os pedidos MCP vão direto ao
+  `mcp_stdio.py` e ao `broker.sock`, com as mesmas ferramentas do plugin do ChatGPT;
+  nenhuma destrava o cofre nem devolve senha, TOTP ou chave privada.
+- O login é próprio: senha e código do autenticador diferentes dos do edge residencial.
+  Trocar a senha (`set-owner`) ou `revoke-all` derruba todos os tokens do Claude.
+- O serviço só fala com loopback (`IPAddressDeny=any`, `IPAddressAllow=localhost`) e não lê o
+  estado do broker, do edge residencial nem o repositório.
+
+Ativação (proprietário, uma vez):
+
+1. No terminal do Raspberry: `sudo raspberry-vault-edge set-owner`. Escolha uma senha de pelo
+   menos 16 caracteres e adicione ao app autenticador o código mostrado (uma vez só).
+2. `sudo python3 -I -S -B scripts/raspberry-vault/install.py edge-enable`: grava o endereço,
+   liga o serviço e monta `/cofre` no Funnel.
+3. No Claude: Configurações → Conectores → Adicionar conector personalizado, nome
+   "Raspberry: cofre", URL `https://<nome do Raspberry na tailnet>/cofre/mcp`, método OAuth com registro automático
+   (DCR) e sem cabeçalho extra. Autorize com a
+   senha e o código do autenticador. O conector vale no app, na web, no celular e no Claude Code.
+
+Desligar só o Claude: `sudo python3 -I -S -B scripts/raspberry-vault/install.py edge-disable`
+(desmonta só os caminhos do cofre no Funnel e para o serviço). Esquecer os clientes: `sudo raspberry-vault-edge revoke-all`.
+
 ## Sempre destravado, trava sob pedido
 
 O cofre fica destravado para o Raspberry o tempo todo; só trava quando o proprietário pede.
@@ -133,6 +173,8 @@ O cofre fica destravado para o Raspberry o tempo todo; só trava quando o propri
   `vault_locked` e o navegador do Raspberry é fechado. Vem de três lugares, e o estado diz de
   qual (`locked_by`):
   - Eva/ChatGPT: "trave o cofre" → ferramenta `vault_lock` (`chatgpt`). A Eva não destrava;
+  - Claude: o mesmo pedido e a mesma ferramenta (`claude`). O broker identifica o Claude pelo
+    UID do edge (`claude_uids` em `broker.json`), nunca por um argumento do pedido;
   - Home Assistant: botões "Travar cofre de senhas" e "Destravar cofre de senhas"
     (`button.raspberry_vault_lock`/`button.raspberry_vault_unlock`, `home_assistant`);
   - terminal: `raspberry-vault pause` e `raspberry-vault resume` (`owner`).
@@ -242,6 +284,7 @@ e o `@bitwarden/cli` do broker atualizados, sem passar pelo `apt` nem pelo `npm`
 
 ```sh
 sudo systemctl disable --now raspberry-vault-tunnel.service   # tira do ChatGPT/Dots
+sudo python3 -I -S -B scripts/raspberry-vault/install.py edge-disable   # tira do Claude
 raspberry-vault lock                                          # apaga a sessão guardada
 raspberry-vault logout                                        # remove o login do Raspberry
 sudo systemctl disable --now raspberry-vault-broker.service
@@ -252,7 +295,8 @@ Sem o publicador, a aba avisa "Monitor do cofre sem atualização"; para desliga
 monitoramento também, desative a aba `monitoramento_cofre` no editor do Node-RED.
 
 Remover tudo: `sudo python3 -I -S -B scripts/raspberry-vault/install.py rollback`
-(mantém `/var/lib/raspberry-vault` e as contas de serviço). Desative também o plugin no ChatGPT.
+(mantém `/var/lib/raspberry-vault` e as contas de serviço; desmonta `/cofre` do Funnel). Desative também o
+plugin no ChatGPT e o conector no Claude.
 
 ## Pedidos do dia a dia
 
@@ -292,5 +336,13 @@ Ainda em 05/12/2026 a chave SSH e o token do `gh` do Raspberry foram importados 
 botões do Home Assistant travaram e destravaram o cofre de ponta a ponta. Os arquivos antigos
 continuam no disco como reserva até o proprietário autorizar a remoção.
 
-Pendente: túnel e plugin do cofre no ChatGPT, e o roteiro com uma conta de teste externa
-pedido pelo Dot.
+À noite de 05/12/2026 o cofre chegou ao ChatGPT e ao Claude. O túnel `raspberry-vault-tunnel`
+subiu com a chave de runtime gravada pelo proprietário (root, 0600) e o plugin "Raspberry: cofre"
+(conexão por túnel, sem autenticação) respondeu a uma busca só de nomes e pastas. O edge do Claude
+entrou primeiro na porta 8443 do Funnel, que o Claude recusou ("Não houve resposta desta URL");
+foi movido para `/cofre` na porta 443, com a descoberta OAuth montada no mesmo caminho, e o
+proprietário autorizou o conector com a senha e o autenticador próprios. Uma busca pelo Claude
+devolveu só nomes e pastas. A trava pedida pelo Claude aparece como `claude` no estado e no aviso
+do Node-RED.
+
+Pendente: o roteiro com uma conta de teste externa pedido pelo Dot.

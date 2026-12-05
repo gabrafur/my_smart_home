@@ -32,6 +32,7 @@ test("lock states are normalized from the broker facts", () => {
   assert.deepEqual(vaultState(null), { reachable: false, state: "unknown", reason: "broker_unreachable", locked_by: null, rotations: null });
   const paused = vaultState({ ok: true, result: { unlocked: false, bw: "locked", expired_reason: "paused", locked_by: "home_assistant" } });
   assert.deepEqual([paused.state, paused.locked_by], ["locked", "home_assistant"]);
+  assert.equal(vaultState({ ok: true, result: { unlocked: false, bw: "locked", expired_reason: "paused", locked_by: "claude" } }).locked_by, "claude");
   assert.equal(vaultState({ ok: true, result: { unlocked: false, bw: "locked", locked_by: "intruder" } }).locked_by, null);
   assert.equal(vaultState({ ok: false, error: "x" }).state, "unknown");
 });
