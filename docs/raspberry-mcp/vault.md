@@ -286,5 +286,11 @@ depois pelo verbo administrativo `purge_test_items`. No mesmo dia o cofre passou
 destravado com sessão guardada, ganhou trava pela Eva e pelos botões do Home Assistant, e a
 etapa noturna `raspberry-vault` entrou em `atualizacoes_diarias`.
 
+Ainda em 05/12/2026 a chave SSH e o token do `gh` do Raspberry foram importados para a pasta
+"Raspberry" do cofre (impressão digital conferida, leitura de volta igual) e fixados pelo root;
+`git ls-remote` e `gh api user` funcionaram lendo do cofre sem enxergar os arquivos antigos. Os
+botões do Home Assistant travaram e destravaram o cofre de ponta a ponta. Os arquivos antigos
+continuam no disco como reserva até o proprietário autorizar a remoção.
+
 Pendente: túnel e plugin do cofre no ChatGPT, e o roteiro com uma conta de teste externa
 pedido pelo Dot.
