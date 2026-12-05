@@ -1,0 +1,35 @@
+[Unit]
+Description=Raspberry vault: Home Assistant lock/unlock buttons (MQTT command -> broker pause/resume)
+After=docker.service raspberry-vault-broker.service
+Wants=raspberry-vault-broker.service
+StartLimitIntervalSec=0
+
+[Service]
+# The owner uid is the only non-root uid admitted on admin.sock; docker reaches MQTT through the
+# nodered container credentials, as the per-minute health publisher does.
+User=1001
+Group=1001
+SupplementaryGroups=docker
+ExecStart=/usr/bin/node /usr/local/lib/raspberry-vault/ha-bridge.mjs
+Environment=HOME=/tmp
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=160M
+TasksMax=64
+Nice=10
+CPUWeight=20
+Restart=always
+RestartSec=15
+SyslogIdentifier=raspberry-vault-ha-bridge
+
+[Install]
+WantedBy=multi-user.target

@@ -23,7 +23,9 @@ if (fresh) {
         // The session is armed by the first unlock, so a vault that was never
         // unlocked since monitoring began does not raise a lock notice.
         const armed = states.session?.armed === true || unlocked;
-        conditions.push({ key: "session", failing: armed && !unlocked, reason: report.vault.state, confirm_s: 0, recovery_s: 0, remind: false, armed });
+        // A pause on request (Home Assistant, Eva) is its own reason, so its notice tells how to undo it.
+        const reason = report.vault.locked_by ? `paused_${report.vault.locked_by}` : report.vault.state;
+        conditions.push({ key: "session", failing: armed && !unlocked, reason, confirm_s: 0, recovery_s: 0, remind: false, armed });
     }
 }
 const base = { test_mode: testMode, suffix, store, now };

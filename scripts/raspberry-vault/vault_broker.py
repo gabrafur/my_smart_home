@@ -162,28 +162,90 @@ class Ledger:
             return dict(rec)
 
 
+PAUSERS = ('home_assistant', 'chatgpt', 'owner')
+
+
+class SessionStore:
+    """Keeps the Bitwarden session key across restarts when the owner chose "never lock" (05/12/2026).
+
+    Only the session key is kept, never the master password. The file is 0600 and owned by the broker
+    account, next to the CLI data it unlocks. A pause marker keeps a paused vault paused after a restart.
+    """
+
+    def __init__(self, directory):
+        self.key_path = Path(directory) / 'session.key'
+        self.pause_path = Path(directory) / 'paused.json'
+
+    @staticmethod
+    def _write(path, text):
+        tmp = path.with_name('.' + path.name + '.tmp')
+        if tmp.exists():
+            tmp.unlink()
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w') as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+
+    def save_key(self, key):
+        self._write(self.key_path, key)
+
+    def load_key(self):
+        try:
+            key = self.key_path.read_text().strip()
+        except OSError:
+            return None
+        return key if len(key) >= 16 and '\n' not in key else None
+
+    def has_key(self):
+        return self.key_path.exists()
+
+    def drop_key(self):
+        self.key_path.unlink(missing_ok=True)
+
+    def pause(self, by):
+        self._write(self.pause_path, json.dumps({'by': by, 'at': iso(now())}))
+
+    def paused(self):
+        try:
+            data = json.loads(self.pause_path.read_text())
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) and data.get('by') in PAUSERS else None
+
+    def unpause(self):
+        self.pause_path.unlink(missing_ok=True)
+
+
 class Session:
+    """idle/absolute of 0 disable the automatic lock (owner decision of 05/12/2026)."""
+
     def __init__(self, idle, absolute):
         self.idle, self.absolute = idle, absolute
         self.key = None
         self.unlocked_at = self.last_used = 0
         self.expired_reason = None
+        self.locked_by = None
+        self.resumable = False
         self.lock = threading.Lock()
 
     def set(self, key):
         with self.lock:
             self.key, self.unlocked_at, self.last_used, self.expired_reason = key, now(), now(), None
+            self.locked_by, self.resumable = None, False
 
-    def clear(self, reason=None):
+    def clear(self, reason=None, by=None, resumable=False):
         with self.lock:
             self.key = None
             self.expired_reason = reason
+            self.locked_by, self.resumable = by, resumable
 
     def expired(self):
         t = now()
-        if self.key and t - self.last_used > self.idle:
+        if self.key and self.idle and t - self.last_used > self.idle:
             return 'idle_timeout'
-        if self.key and t - self.unlocked_at > self.absolute:
+        if self.key and self.absolute and t - self.unlocked_at > self.absolute:
             return 'max_age'
         return None
 
@@ -192,6 +254,8 @@ class Session:
         if reason:
             self.clear(reason)
         if not self.key:
+            if self.expired_reason == 'paused':
+                raise OpError('vault_locked', locked_by=self.locked_by)
             raise OpError('session_expired' if self.expired_reason else 'vault_locked',
                           reason=self.expired_reason)
         self.last_used = now()
@@ -199,10 +263,13 @@ class Session:
 
     def describe(self):
         if not self.key:
-            return {'unlocked': False, 'expired_reason': self.expired_reason}
+            out = {'unlocked': False, 'expired_reason': self.expired_reason}
+            if self.locked_by:
+                out.update(locked_by=self.locked_by, resumable=self.resumable)
+            return out
         return {'unlocked': True, 'unlocked_at': iso(self.unlocked_at),
-                'idle_lock_at': iso(self.last_used + self.idle),
-                'max_age_lock_at': iso(self.unlocked_at + self.absolute)}
+                'idle_lock_at': iso(self.last_used + self.idle) if self.idle else None,
+                'max_age_lock_at': iso(self.unlocked_at + self.absolute) if self.absolute else None}
 
 
 class Vault:
@@ -836,6 +903,8 @@ TOOLS = {
     'browser_fill_credential': lambda b, a: b.browsers.act(a.get('session_id'), 'fill', ref=a.get('ref'),
                                                            credential=a.get('credential')),
     'browser_close': lambda b, a: b.browsers.close(a.get('session_id')),
+    # Locking is always allowed to the client (the owner asking Eva); unlocking never is.
+    'lock': lambda b, a: b.pause('chatgpt'),
 }
 
 
@@ -846,6 +915,69 @@ class Broker:
         self.session = Session(config.get('idle_lock_seconds', 43200), config.get('max_session_seconds', 604800))
         self.vault = Vault(bw or Bw(config['bw_command'], config['appdata']), Ledger(config['ledger']), self.session)
         self.browsers = Browsers(self.vault, config)
+        self.store = (SessionStore(config.get('session_dir') or Path(config['ledger']).parent)
+                      if config.get('persist_session') else None)
+        self.parked = None  # key kept in memory while paused, also without persistence
+
+    def _valid(self, key):
+        try:
+            return self.vault.bw.status(key)['status'] == 'unlocked'
+        except BwError:
+            return False
+
+    def _close_browsers(self):
+        with self.browsers.lock:
+            for sid in list(self.browsers.sessions):
+                self.browsers.close(sid)
+
+    def restore(self):
+        """At start: stay paused if paused, otherwise reopen the kept session without the master password."""
+        if not self.store:
+            return
+        paused = self.store.paused()
+        key = self.store.load_key()
+        if paused:
+            self.session.clear('paused', paused['by'], resumable=key is not None)
+            self.log(event='restore', state='paused', by=paused['by'])
+            return
+        if key and self._valid(key):
+            self.session.set(key)
+            self.log(event='restore', state='unlocked')
+        elif key:
+            self.store.drop_key()
+            self.log(event='restore', state='key_rejected')
+
+    def pause(self, by):
+        """Soft lock: refuse every request until resume; keeps the key so Home Assistant can unlock."""
+        if by not in PAUSERS:
+            raise OpError('invalid_argument', field='by')
+        key = self.session.key or self.parked or (self.store.load_key() if self.store else None)
+        self.parked = key
+        self.session.clear('paused', by, resumable=key is not None)
+        if self.store:
+            self.store.pause(by)
+        self._close_browsers()
+        self.log(event='pause', by=by)
+        return self.session.describe()
+
+    def resume(self, by):
+        if by not in PAUSERS:
+            raise OpError('invalid_argument', field='by')
+        if self.session.key and not self.session.expired():
+            return self.session.describe()
+        key = self.parked or (self.store.load_key() if self.store else None)
+        if not key or not self._valid(key):
+            if self.store:
+                self.store.drop_key()
+            self.parked = None
+            self.log(event='resume', by=by, ok=False)
+            raise OpError('unlock_required')
+        self.session.set(key)
+        self.parked = None
+        if self.store:
+            self.store.unpause()
+        self.log(event='resume', by=by, ok=True)
+        return self.session.describe()
 
     def log(self, **fields):
         print(json.dumps(dict(fields, time=iso(now())), sort_keys=True), flush=True)
@@ -868,22 +1000,35 @@ class Broker:
         if verb == 'status':
             return {'ok': True, 'result': self.vault.status()}
         if verb == 'lock':
+            # Full lock: the kept key is erased and only the master password opens the vault again.
             self.session.clear()
+            self.parked = None
+            if self.store:
+                self.store.drop_key()
+                self.store.unpause()
             try:
                 self.vault.bw.lock()
             except BwError:
                 pass
-            with self.browsers.lock:
-                for sid in list(self.browsers.sessions):
-                    self.browsers.close(sid)
+            self._close_browsers()
             self.log(event='lock')
             return {'ok': True, 'result': {'unlocked': False}}
+        if verb in ('pause', 'resume'):
+            try:
+                result = (self.pause if verb == 'pause' else self.resume)(request.get('by', 'owner'))
+            except OpError as exc:
+                return {'ok': False, 'error': exc.code}
+            return {'ok': True, 'result': result}
         if verb == 'unlock':
             password = request.get('password')
             if not isinstance(password, str) or not password:
                 return {'ok': False, 'error': 'invalid_argument'}
             try:
                 self.session.set(self.vault.bw.unlock(password))
+                self.parked = None
+                if self.store:
+                    self.store.save_key(self.session.key)
+                    self.store.unpause()
                 self.vault.bw.sync(self.session.key)
             except BwError as exc:
                 self.log(event='unlock', ok=False, error=exc.code)
@@ -905,6 +1050,9 @@ class Broker:
         reason = self.session.expired()
         if reason:
             self.session.clear(reason)
+            self.parked = None
+            if self.store:
+                self.store.drop_key()
             try:
                 self.vault.bw.lock()
             except BwError:
@@ -948,6 +1096,7 @@ def make_server(path, allowed_uids, handler, mode, group=None):
 def main():
     config = json.loads(Path(sys.argv[1] if len(sys.argv) > 1 else '/etc/raspberry-vault/broker.json').read_text())
     broker = Broker(config)
+    broker.restore()
     run = Path(config['socket_dir'])
     client = make_server(str(run / 'broker.sock'), set(config['client_uids']),
                          lambda r: broker.call(r.get('tool'), r.get('arguments', {})), 0o660,

@@ -48,6 +48,7 @@
         "flows:test-git-backup": "node tools/test-git-backup-flow.mjs",
         "flows:test-notification-hubs": "node tools/test-notification-hubs.mjs",
         "flows:test-daily-host-updates": "node tools/test-daily-host-update-flow.mjs",
+        "flows:test-vault-update": "node tools/test-vault-update-flow.mjs",
         "flows:test-global-observer": "node tools/test-global-flow-observer.mjs",
         "flows:test-generator-stability": "node tools/test-flow-generator-stability.mjs",
         "flows:test-host-memory-guardian": "node tools/test-host-memory-guardian-flow.mjs",

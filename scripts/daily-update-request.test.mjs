@@ -80,7 +80,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     HOST_UPDATE_STAGE_SCRIPT: updater,
   };
 
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale", "raspberry-vault"]) {
     const requested = spawnSync(requestStageScript, [stage], { encoding: "utf8", env });
     assert.equal(requested.status, 0, requested.stderr);
     assert.match(requested.stdout, new RegExp(`stage=${stage} status=accepted`));
@@ -95,7 +95,7 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
     assert.match(read.stdout, /stage_exit=0/);
   }
   assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), [
-    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale",
+    "offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale", "raspberry-vault",
   ]);
   assert.equal(spawnSync(requestStageScript, ["invalid"], { encoding: "utf8", env }).status, 64);
   fs.rmSync(fixture, { recursive: true, force: true });
@@ -411,6 +411,11 @@ test("each host stage invokes only its own updater", () => {
   fs.writeFileSync(codexModels, "fixture\n");
   fs.writeFileSync(tailscaleHelper, `#!/bin/sh\nprintf 'tailscale %s\\n' "$*" >> "${calls}"\necho 'tailscale=current from=1.106.3 to=1.106.3 backend=running serve=unchanged rollback=not_required reason=none'\n`);
   fs.chmodSync(tailscaleHelper, 0o755);
+  const vaultHelper = path.join(fixture, "vault-helper");
+  fs.writeFileSync(vaultHelper, `#!/bin/sh\nprintf 'raspberry-vault %s\\n' "$*" >> "${calls}"\necho 'vault=current node_from=v22.23.5 node_to=v22.23.5 cli_from=2026.11.1 cli_to=2026.11.1 check=skipped rollback=not_required reason=none'\n`);
+  fs.chmodSync(vaultHelper, 0o755);
+  const meminfo = path.join(fixture, "meminfo");
+  fs.writeFileSync(meminfo, "MemAvailable:    4194304 kB\n");
   fs.writeFileSync(evaHelper, `#!/bin/sh\nprintf 'eva-exposure %s\\n' "$*" >> "${calls}"\necho 'exposed=3 added=1 removed=0 excluded=2 changed=true rules=0123456789ab excluded_by_reason=presence:2'\n`);
   fs.chmodSync(evaHelper, 0o755);
   fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
@@ -431,9 +436,11 @@ test("each host stage invokes only its own updater", () => {
     EVA_EXPOSURE_HELPER: evaHelper,
     CODEX_MODELS_SCRIPT: codexModels,
     TAILSCALE_UPDATE_HELPER: tailscaleHelper,
+    RASPBERRY_VAULT_UPDATE_HELPER: vaultHelper,
+    DAILY_UPDATE_MEMINFO: meminfo,
     DAILY_UPDATE_READINESS_SCRIPT: path.join(fixture, "readiness-report.mjs"),
   };
-  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale"]) {
+  for (const stage of ["offsite-backup", "dietpi", "home-assistant-core", "containers", "codex-cli", "eva-exposure", "codex-models", "tailscale", "raspberry-vault"]) {
     const result = spawnSync(runScript, [stage], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr);
   }
@@ -449,7 +456,8 @@ test("each host stage invokes only its own updater", () => {
     "codex-cli",
     "eva-exposure ",
     `${codexModels} refresh`,
-    "tailscale",
+    "tailscale ",
+    "raspberry-vault",
   ]);
   fs.rmSync(fixture, { recursive: true, force: true });
 });
@@ -540,6 +548,43 @@ test("Tailscale stage runs only the fixed Root helper and keeps versions and sta
   fs.writeFileSync(sudo, "#!/bin/sh\nexit 1\n");
   assert.equal(run(["tailscale"]).status, 1);
   assert.match(fs.readFileSync(detail, "utf8"), /stage=tailscale stage_exit=1 tailscale=failed reason=helper_unavailable/);
+  fs.rmSync(fixture, { recursive: true, force: true });
+});
+
+test("Raspberry vault stage runs only the fixed Root helper, waits for memory and keeps versions and codes", () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "vault-stage-test-"));
+  const sudo = path.join(fixture, "sudo");
+  const calls = path.join(fixture, "calls");
+  const detail = path.join(fixture, "detail");
+  const meminfo = path.join(fixture, "meminfo");
+  fs.writeFileSync(meminfo, "MemAvailable:    4194304 kB\n");
+  fs.writeFileSync(sudo, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + calls + "\"\n" +
+    "if [ -n \"$FIXTURE_FAIL\" ]; then echo 'vault=failed node_from=v22.23.5 node_to=v22.23.5 cli_from=2026.11.1 cli_to=2026.12.0 check=failed rollback=verified reason=cli_check_failed'; exit 70; fi\n" +
+    "echo 'vault=updated node_from=v22.23.5 node_to=v22.23.9 cli_from=2026.11.1 cli_to=2026.12.0 check=ok rollback=not_required reason=none /var/lib/raspberry-vault/session.key BW_SESSION=abc'\n");
+  fs.chmodSync(sudo, 0o755);
+  const run = (args, extra = {}) => spawnSync(runScript, args, {
+    encoding: "utf8",
+    env: { ...process.env, DAILY_UPDATE_SUDO_BIN: sudo, RASPBERRY_VAULT_UPDATE_HELPER: "/usr/local/sbin/smart-home-raspberry-vault-upgrade",
+      DAILY_UPDATE_DETAIL_FILE: detail, DAILY_UPDATE_MEMINFO: meminfo, ...extra },
+  });
+  assert.equal(run(["raspberry-vault"]).status, 0);
+  const production = fs.readFileSync(detail, "utf8").trim();
+  assert.match(production, /^stage=raspberry-vault stage_exit=0 vault=updated node_from=v22\.23\.5 node_to=v22\.23\.9 cli_from=2026\.11\.1 cli_to=2026\.12\.0 check=ok rollback=not_required reason=none mode=production$/);
+  assert.doesNotMatch(production, /session|BW_SESSION|\//);
+  assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), ["-n /usr/local/sbin/smart-home-raspberry-vault-upgrade"]);
+  assert.equal(run(["raspberry-vault", "--dry-run"]).status, 0);
+  assert.match(fs.readFileSync(detail, "utf8"), /vault=dry_run .* mode=dry-run/);
+  assert.equal(run(["raspberry-vault"], { FIXTURE_FAIL: "1" }).status, 70);
+  assert.match(fs.readFileSync(detail, "utf8"), /stage_exit=70 vault=failed .*rollback=verified reason=cli_check_failed mode=production/);
+  fs.writeFileSync(meminfo, "MemAvailable:    1048576 kB\n");
+  const low = run(["raspberry-vault"]);
+  assert.equal(low.status, 75);
+  assert.match(low.stdout, /stage=raspberry-vault deferred reason=memory_low/);
+  assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 2, "low memory never calls the helper");
+  fs.writeFileSync(meminfo, "MemAvailable:    4194304 kB\n");
+  fs.writeFileSync(sudo, "#!/bin/sh\nexit 1\n");
+  assert.equal(run(["raspberry-vault"]).status, 1);
+  assert.match(fs.readFileSync(detail, "utf8"), /stage=raspberry-vault stage_exit=1 vault=failed reason=helper_unavailable/);
   fs.rmSync(fixture, { recursive: true, force: true });
 });
 
@@ -828,13 +873,14 @@ test("the cron installer migrates direct update schedules to Node-RED bridges", 
   assert.match(installed, /process-update-stage-request\.sh eva-exposure/);
   assert.match(installed, /process-update-stage-request\.sh codex-models/);
   assert.match(installed, /process-update-stage-request\.sh tailscale/);
+  assert.match(installed, /process-update-stage-request\.sh raspberry-vault/);
   assert.match(installed, /process-repository-dependency-update-request\.sh/);
   assert.match(installed, /process-kia-uvo-update-request\.sh/);
   assert.match(installed, /process-alexa-media-update-request\.sh/);
   assert.match(installed, /promote-kia-uvo-candidate\.mjs/);
   const maintenanceWorkers = installed.split("\n").filter((line) =>
     line.includes(".daily-maintenance.lock"));
-  assert.equal(maintenanceWorkers.length, 12);
+  assert.equal(maintenanceWorkers.length, 13);
   const hacsWorkers = installed.split("\n").filter((line) =>
     line.includes(".hacs-integration-update-worker.lock"));
   assert.equal(hacsWorkers.length, 3);

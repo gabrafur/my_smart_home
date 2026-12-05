@@ -42,6 +42,7 @@ do Raspberry.
 | Grupo | Ferramentas |
 | --- | --- |
 | Estado e busca (só metadados) | `vault_status`, `vault_search`, `vault_folder_list` |
+| Trava | `vault_lock` (só quando o proprietário pede; não existe ferramenta de destravar) |
 | Itens | `vault_login_create` (senha gerada no broker), `vault_item_update` (preserva o resto), `vault_ssh_key_create` (devolve só a pública e a impressão digital) |
 | Pastas | `vault_folder_ensure`, `vault_folder_rename`, `vault_organize_preview`, `vault_organize_apply` |
 | Rotação | `vault_rotation_start`, `_status`, `_mark_changed`, `_commit`, `_abort` |
@@ -118,14 +119,30 @@ O broker já está instalado e ativo; falta o seu login e o túnel/plugin.
    autenticação Nenhuma, nome "Raspberry: cofre". Deixe a confirmação antes de escrita
    ligada. Os plugins da conta valem para ChatGPT e Dots.
 
-## Desbloqueio, expiração e reinício
+## Sempre destravado, trava sob pedido
 
-- A chave de sessão fica só na memória do broker. A senha mestra não é gravada.
-- Bloqueia sozinho após 12 h sem uso ou 7 dias desde o desbloqueio
-  (`/etc/raspberry-vault/broker.json`). Depois disso o cliente recebe `session_expired`.
-- Reinício do serviço ou do Raspberry deixa o cofre bloqueado até novo
-  `raspberry-vault unlock`. Isso não depende do PC: basta um SSH pelo celular na tailnet.
-- `raspberry-vault lock` bloqueia na hora e fecha as sessões do navegador.
+O cofre fica destravado para o Raspberry o tempo todo; só trava quando o proprietário pede.
+
+- A senha mestra nunca é gravada. Depois de `raspberry-vault unlock`, o broker guarda só a
+  chave de sessão do Bitwarden em `/var/lib/raspberry-vault/session.key` (dono
+  `raspberry-vault`, modo 0600) e a recupera ao reiniciar o serviço ou o Raspberry.
+- Não há bloqueio por tempo: `/etc/raspberry-vault/broker.json` traz
+  `idle_lock_seconds: 0`, `max_session_seconds: 0` e `persist_session: true`; o instalador
+  reaplica essa política a cada `upgrade`.
+- **Pausa (trava reversível):** a sessão continua guardada, mas o broker recusa os pedidos com
+  `vault_locked` e o navegador do Raspberry é fechado. Vem de três lugares, e o estado diz de
+  qual (`locked_by`):
+  - Eva/ChatGPT: "trave o cofre" → ferramenta `vault_lock` (`chatgpt`). A Eva não destrava;
+  - Home Assistant: botões "Travar cofre de senhas" e "Destravar cofre de senhas"
+    (`button.raspberry_vault_lock`/`button.raspberry_vault_unlock`, `home_assistant`);
+  - terminal: `raspberry-vault pause` e `raspberry-vault resume` (`owner`).
+- **Trava completa:** `raspberry-vault lock` apaga a chave guardada e roda `bw lock`. A partir
+  daí só `raspberry-vault unlock`, com a senha mestra, reabre; o botão do Home Assistant não basta.
+- Os botões do Home Assistant publicam `lock`/`unlock` (sem retain) no tópico MQTT
+  nodered/infrastructure/vault/command. `raspberry-vault-ha-bridge.service` (usuário 1001,
+  grupo docker, só socket Unix) assina esse tópico pelo contêiner `nodered`, chama `pause` ou
+  `resume` no `admin.sock` com `by=home_assistant`, aceita no máximo um comando a cada 5 s e
+  republica o estado em seguida.
 
 ## Monitoramento e notificações
 
@@ -147,26 +164,50 @@ Assistant, removido quando a condição se resolve.
   | Túnel do cofre parado (só quando habilitado) | 120 s confirmados | 60 s estável |
   | Publicador sem atualizar | relatório com mais de 180 s, mais 120 s | 60 s estável |
   | Rotação que não salvou a senha nova | na hora, e de novo se a contagem subir | na hora |
-  | Cofre bloqueado depois de ter sido destravado | na hora, e de novo se o motivo mudar | destrave avisa no celular |
+  | Cofre travado depois de ter sido destravado | na hora, e de novo se o motivo mudar | destrave avisa no celular |
 
   O bloqueio só avisa depois do primeiro destrave visto pelo monitor; um cofre que
-  nunca foi destravado não gera aviso. Um reinício do serviço deixa o cofre bloqueado
-  e avisa, porque os pedidos pelo ChatGPT, Codex ou Dot vão falhar até o novo
-  `raspberry-vault unlock`. O aviso de destrave serve também de alerta: se não foi você,
-  execute `raspberry-vault lock`. Incidentes abertos repetem o aviso a cada 24 h, exceto
+  nunca foi destravado não gera aviso. O aviso diz quem travou (Home Assistant, Eva ou
+  terminal) e como desfazer: pausa volta pelo botão "Destravar cofre de senhas"; trava
+  completa, ou reinício sem sessão guardada, só com `raspberry-vault unlock`. O aviso de
+  destrave serve também de alerta: se não foi você, use "Travar cofre de senhas" ou
+  `raspberry-vault lock`. Incidentes abertos repetem o aviso a cada 24 h, exceto
   o bloqueio, que fica só no aviso persistente.
 - **Estado no Home Assistant:** `sensor.raspberry_vault_state` (diagnóstico), com
-  `unlocked`, `locked`, `session_expired`, `unauthenticated`, `broker_down` ou `stale`.
+  `unlocked`, `locked`, `session_expired`, `unauthenticated`, `broker_down` ou `stale`, e o
+  atributo `locked_by`. Os dois botões ficam na categoria de configuração do mesmo dispositivo.
 - **Tempos e testes:** os quatro tempos ficam no grupo de política da aba (limites
   validados). O grupo TESTE percorre falha, bloqueio, destrave e retorno até o terminal
   dry-run, sem enviar nada; `nodered/tools/test-vault-monitor-flow.mjs` cobre o mesmo
   roteiro. Gerador: `npm --prefix nodered run flows:update-vault-monitor`.
 
+## Atualização noturna
+
+A etapa `raspberry-vault` da aba `atualizacoes_diarias` roda às 05:45 e mantém o Node privado
+e o `@bitwarden/cli` do broker atualizados, sem passar pelo `apt` nem pelo `npm` global.
+
+- O Node-RED pede a etapa pela ponte comum (`/opt/request-host-update-stage.sh raspberry-vault`);
+  o worker do cron (`scripts/install-daily-update-nodered-bridge.sh`) roda
+  `scripts/run-daily-host-update.sh raspberry-vault`, que espera memória livre e chama
+  `sudo -n /usr/local/sbin/smart-home-raspberry-vault-upgrade`, cópia instalada pelo
+  `install.py` de [`update-root.py`](../../scripts/raspberry-vault/update-root.py).
+- O helper só aceita versões publicadas há pelo menos 7 dias e nunca volta versão: Node 22
+  pelo índice oficial do nodejs.org, conferido pelo `SHASUMS256.txt`; `@bitwarden/cli` estável
+  do registro npm, instalado como `nobody` com `--ignore-scripts`. Monta a árvore nova ao lado,
+  troca, e exige que o `bw` responda com a versão nova e o mesmo estado de antes (destravado
+  continua destravado, com a sessão guardada). Se não, repõe a árvore anterior (`.node.prev`,
+  `.cli.prev`) e confere de novo.
+- O resultado traz só versões e códigos (`vault`, `node_from`, `node_to`, `cli_from`, `cli_to`,
+  `check`, `rollback`, `reason`). Versão atual é silenciosa; falha avisa pelo observador
+  global, dizendo se a volta foi conferida. O grupo TESTE (T1–T3 e reset) vai até o dry-run;
+  `nodered/tools/test-vault-update-flow.mjs` e `scripts/raspberry-vault/tests/test_update_root.py`
+  cobrem o mesmo roteiro.
+
 ## Desativar
 
 ```sh
 sudo systemctl disable --now raspberry-vault-tunnel.service   # tira do ChatGPT/Dots
-raspberry-vault lock
+raspberry-vault lock                                          # apaga a sessão guardada
 raspberry-vault logout                                        # remove o login do Raspberry
 sudo systemctl disable --now raspberry-vault-broker.service
 sh scripts/raspberry-vault/install-health-publisher-cron.sh --remove   # para o monitor
@@ -205,5 +246,10 @@ tipo de túnel: o PC saiu da tailnet às 23:55 UTC; o Dot informou ter chamado
 Monitoramento ligado em 05/12/2026: publicador no cron, aba `monitoramento_cofre`
 implantada (nodes-only) e sensor no Home Assistant, partindo do cofre bloqueado.
 
-Pendente: desbloqueio do cofre real, túnel e plugin do cofre, e o mesmo roteiro contra o
-cofre real e uma conta de teste externa, pedido pelo Dot.
+Cofre real testado em 05/12/2026 com itens e pastas "ZZ Teste Cofre Raspberry", removidos
+depois pelo verbo administrativo `purge_test_items`. No mesmo dia o cofre passou a ficar
+destravado com sessão guardada, ganhou trava pela Eva e pelos botões do Home Assistant, e a
+etapa noturna `raspberry-vault` entrou em `atualizacoes_diarias`.
+
+Pendente: túnel e plugin do cofre no ChatGPT, e o roteiro com uma conta de teste externa
+pedido pelo Dot.

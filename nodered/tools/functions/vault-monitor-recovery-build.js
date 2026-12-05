@@ -4,7 +4,7 @@ const text = {
     broker: ["Cofre do Raspberry voltou", "O serviço do cofre voltou a funcionar. Se ele reiniciou, o cofre fica bloqueado até ser destravado."],
     tunnel: ["Túnel do cofre restabelecido", "O túnel do ChatGPT para o cofre voltou a funcionar."],
     rotation: ["Rotação de senha resolvida", "Não há mais rotação com falha ao salvar no Bitwarden."],
-    session: ["Cofre do Raspberry destravado", "O cofre foi destravado e voltou a aceitar pedidos. Se não foi você, execute raspberry-vault lock no Raspberry."]
+    session: ["Cofre do Raspberry destravado", "O cofre foi destravado e voltou a aceitar pedidos. Se não foi você, trave pelo Home Assistant ou execute raspberry-vault lock no Raspberry."]
 }[key];
 current.phase = "healthy";
 current.incident_open = false;

@@ -3,8 +3,8 @@ set -eu
 
 stage="${1:-}"
 case "$stage" in
-  offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale) ;;
-  *) echo "Usage: $0 offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale" >&2; exit 64 ;;
+  offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale|raspberry-vault) ;;
+  *) echo "Usage: $0 offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale|raspberry-vault" >&2; exit 64 ;;
 esac
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

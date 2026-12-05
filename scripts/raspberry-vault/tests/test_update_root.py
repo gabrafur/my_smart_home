@@ -1,0 +1,143 @@
+"""Synthetic runs of the nightly vault update helper: no download, npm, runuser or real tree is touched."""
+import datetime
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('vault_update', Path(__file__).resolve().parent.parent / 'update-root.py')
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+
+NOW = datetime.datetime(2026, 12, 20, tzinfo=datetime.timezone.utc)
+
+
+def node_index(*releases):
+    return [{'version': v, 'date': d, 'files': ['linux-arm64', 'linux-x64']} for v, d in releases]
+
+
+def cli_doc(**releases):
+    return {'versions': {v: {} for v in releases}, 'time': dict(releases, created='2016-01-01T00:00:00Z')}
+
+
+class Fake(helper.Host):
+    """Trees are directories holding a VERSION file; bw answers from the live trees."""
+
+    def __init__(self, node='v22.23.5', cli='2026.11.1', state='unlocked', index=None, doc=None,
+                 broken=(), fetch_error=False):
+        self.dir = Path(tempfile.mkdtemp(prefix='vault-update-test-'))
+        super().__init__(self.dir / 'lib', self.dir / 'state')
+        self.root.mkdir()
+        for name, version in (('node', node), ('cli', cli)):
+            (self.root / name).mkdir()
+            (self.root / name / 'VERSION').write_text(version)
+        self.state_value, self.broken, self.fetch_error = state, set(broken), fetch_error
+        self.index = index if index is not None else node_index(('v22.23.5', '2026-11-01'))
+        self.doc = doc if doc is not None else cli_doc(**{'2026.11.1': '2026-11-10T00:00:00Z'})
+        self.built = []
+
+    def now(self):
+        return NOW
+
+    def fetch(self, url, limit=0):
+        if self.fetch_error:
+            raise OSError('offline')
+        return json.dumps(self.index if url == helper.NODE_INDEX else self.doc).encode()
+
+    def node_version(self, tree=None):
+        return (Path(tree or self.root / 'node') / 'VERSION').read_text()
+
+    def cli_version(self, tree=None):
+        return (Path(tree or self.root / 'cli') / 'VERSION').read_text()
+
+    def bw_state(self, **trees):
+        if self.node_version() in self.broken or self.cli_version() in self.broken:
+            return None, None
+        return self.cli_version(), self.state_value
+
+    def normalize(self, tree):
+        pass
+
+    def _build(self, name, version):
+        self.built.append((name, version))
+        tree = self.root / ('.' + name + '.new')
+        tree.mkdir()
+        (tree / 'VERSION').write_text(version)
+        return tree
+
+    def build_node(self, version):
+        return self._build('node', version)
+
+    def build_cli(self, version, node_tree=None):
+        return self._build('cli', version)
+
+
+def run(host):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        status = host and helper.main(host)
+    return status, dict(item.split('=', 1) for item in out.getvalue().split())
+
+
+class Selection(unittest.TestCase):
+    def test_node_only_v22_old_enough_and_newer(self):
+        index = node_index(('v24.1.0', '2026-11-01'), ('v22.24.0', '2026-12-18'), ('v22.23.9', '2026-12-10'),
+                           ('v22.23.5', '2026-11-01'))
+        self.assertEqual(helper.select_node(index, 'v22.23.5', NOW), 'v22.23.9')
+        self.assertEqual(helper.select_node(index, 'v22.24.1', NOW), 'v22.24.1', 'never downgrades')
+
+    def test_cli_stable_old_enough(self):
+        doc = cli_doc(**{'2026.11.1': '2026-11-10T00:00:00Z', '2026.12.0': '2026-12-05T00:00:00Z',
+                         '2026.12.1': '2026-12-18T00:00:00Z', '2026.12.2-beta.1': '2026-12-01T00:00:00Z'})
+        self.assertEqual(helper.select_cli(doc, '2026.11.1', NOW), '2026.12.0')
+
+    def test_checksum_lookup(self):
+        line = 'a' * 64 + '  node-v22.23.9-linux-arm64.tar.xz'
+        self.assertEqual(helper.shasum_for(line, 'node-v22.23.9-linux-arm64.tar.xz'), 'a' * 64)
+        self.assertIsNone(helper.shasum_for(line, 'node-v22.23.9-linux-x64.tar.xz'))
+
+
+class Runs(unittest.TestCase):
+    def test_current_is_silent_success(self):
+        status, out = run(Fake())
+        self.assertEqual((status, out['vault'], out['rollback']), (0, 'current', 'not_required'))
+
+    def test_updates_both_and_keeps_previous_trees(self):
+        host = Fake(index=node_index(('v22.23.9', '2026-12-01')), doc=cli_doc(**{'2026.12.0': '2026-12-01T00:00:00Z'}))
+        status, out = run(host)
+        self.assertEqual(status, 0)
+        self.assertEqual((out['vault'], out['node_to'], out['cli_to'], out['check']), ('updated', 'v22.23.9', '2026.12.0', 'ok'))
+        self.assertEqual((host.root / '.node.prev' / 'VERSION').read_text(), 'v22.23.5')
+        self.assertEqual((host.root / '.cli.prev' / 'VERSION').read_text(), '2026.11.1')
+
+    def test_broken_cli_is_rolled_back_and_verified(self):
+        host = Fake(doc=cli_doc(**{'2026.12.0': '2026-12-01T00:00:00Z'}), broken={'2026.12.0'})
+        status, out = run(host)
+        self.assertEqual((status, out['vault'], out['reason'], out['rollback'], out['check']),
+                         (70, 'failed', 'cli_check_failed', 'verified', 'failed'))
+        self.assertEqual(host.cli_version(), '2026.11.1')
+        self.assertFalse((host.root / '.cli.failed').exists())
+
+    def test_lost_unlock_counts_as_failure(self):
+        host = Fake(index=node_index(('v22.23.9', '2026-12-01')))
+        original = host.bw_state
+        host.bw_state = lambda **t: (original()[0], 'locked' if host.node_version() == 'v22.23.9' else 'unlocked')
+        status, out = run(host)
+        self.assertEqual((status, out['reason'], out['rollback']), (70, 'node_check_failed', 'verified'))
+        self.assertEqual(host.node_version(), 'v22.23.5')
+
+    def test_offline_index_defers(self):
+        status, out = run(Fake(fetch_error=True))
+        self.assertEqual((status, out['vault'], out['reason']), (75, 'deferred', 'release_index_unavailable'))
+
+    def test_output_has_only_versions_and_codes(self):
+        _, out = run(Fake(doc=cli_doc(**{'2026.12.0': '2026-12-01T00:00:00Z'})))
+        for value in out.values():
+            self.assertRegex(value, r'^[a-z0-9_.v-]{1,40}$')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -3,6 +3,7 @@ const state = !fresh ? "stale" : report.broker.unit !== "active" ? "broker_down"
 const attributes = {
     broker: report?.broker.unit ?? "unknown",
     tunnel: report?.tunnel.enabled ? report.tunnel.unit : "disabled",
+    locked_by: report?.vault.locked_by ?? null,
     rotations_pending: report?.rotations?.pending_saved ?? null,
     rotations_unverified: report?.rotations?.service_changed_unverified ?? null,
     rotations_commit_failed: report?.rotations?.commit_failed_pending_preserved ?? null,

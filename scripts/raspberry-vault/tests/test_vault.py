@@ -7,7 +7,8 @@ import threading
 import time
 import unittest
 
-from helpers import Env, SECRET_MARKERS, vault_broker
+from helpers import Env, MASTER, SECRET_MARKERS, vault_broker
+from pathlib import Path
 import mcp_stdio
 
 
@@ -39,6 +40,90 @@ class LockAndSession(unittest.TestCase):
         env.unlock()
         env.broker.admin({'verb': 'lock'})
         self.assertEqual(env.call('search')['error'], 'vault_locked')
+
+
+class PersistentSession(unittest.TestCase):
+    """Owner decision 05/12/2026: always unlocked, paused only on request (Eva or Home Assistant)."""
+
+    def env(self, **extra):
+        return Env(extra_config=dict({'persist_session': True, 'idle_lock_seconds': 0, 'max_session_seconds': 0},
+                                     **extra))
+
+    def restart(self, env):
+        broker = vault_broker.Broker(env.config, env.broker.vault.bw)
+        broker.log = lambda **_fields: None
+        broker.restore()
+        env.broker = broker
+        return broker
+
+    def test_unlock_survives_restart_without_master_password(self):
+        env = self.env()
+        self.assertTrue(env.unlock()['ok'])
+        key_file = Path(env.dir) / 'session.key'
+        self.assertEqual(oct(key_file.stat().st_mode & 0o777), '0o600')
+        self.assertNotIn(MASTER, key_file.read_text())
+        self.restart(env)
+        self.assertTrue(env.call('status')['result']['unlocked'])
+        self.assertTrue(env.call('search', query='Serviço')['ok'])
+
+    def test_no_automatic_lock_when_limits_are_zero(self):
+        env = self.env()
+        env.unlock()
+        env.broker.session.last_used = env.broker.session.unlocked_at = 1
+        env.broker.tick()
+        status = env.call('status')['result']
+        self.assertTrue(status['unlocked'])
+        self.assertIsNone(status['idle_lock_at'])
+        self.assertIsNone(status['max_age_lock_at'])
+
+    def test_pause_refuses_requests_and_resume_needs_no_password(self):
+        env = self.env()
+        env.unlock()
+        reply = env.broker.admin({'verb': 'pause', 'by': 'home_assistant'})
+        self.assertEqual(reply['result'], {'unlocked': False, 'expired_reason': 'paused',
+                                           'locked_by': 'home_assistant', 'resumable': True})
+        refused = env.call('search', query='Serviço')
+        self.assertEqual((refused['error'], refused['details']), ('vault_locked', {'locked_by': 'home_assistant'}))
+        self.restart(env)
+        self.assertEqual(env.call('status')['result']['locked_by'], 'home_assistant', 'pause survives a restart')
+        self.assertTrue(env.broker.admin({'verb': 'resume', 'by': 'home_assistant'})['result']['unlocked'])
+        self.restart(env)
+        self.assertTrue(env.call('status')['result']['unlocked'])
+
+    def test_client_can_lock_but_never_unlock(self):
+        env = self.env()
+        env.unlock()
+        self.assertEqual(env.call('lock')['result']['locked_by'], 'chatgpt')
+        self.assertFalse(env.call('search')['ok'])
+        for tool in ('unlock', 'resume', 'pause'):
+            self.assertEqual(env.call(tool)['error'], 'unknown_tool')
+        self.assertEqual(env.broker.admin({'verb': 'pause', 'by': 'intruder'})['error'], 'invalid_argument')
+
+    def test_full_lock_erases_kept_session(self):
+        env = self.env()
+        env.unlock()
+        env.broker.admin({'verb': 'lock'})
+        self.assertFalse((Path(env.dir) / 'session.key').exists())
+        self.assertEqual(env.broker.admin({'verb': 'resume', 'by': 'home_assistant'})['error'], 'unlock_required')
+        self.restart(env)
+        self.assertFalse(env.call('status')['result']['unlocked'])
+
+    def test_rejected_kept_key_is_dropped(self):
+        env = self.env()
+        env.unlock()
+        state = env.state()
+        state['session'] = None  # the CLI was locked behind the broker's back
+        Path(env.store).write_text(json.dumps(state))
+        self.restart(env)
+        self.assertFalse(env.call('status')['result']['unlocked'])
+        self.assertFalse((Path(env.dir) / 'session.key').exists())
+
+    def test_without_persistence_pause_still_resumes_in_memory(self):
+        env = Env()
+        env.unlock()
+        env.broker.admin({'verb': 'pause', 'by': 'owner'})
+        self.assertFalse((Path(env.dir) / 'session.key').exists())
+        self.assertTrue(env.broker.admin({'verb': 'resume', 'by': 'owner'})['result']['unlocked'])
 
 
 class SearchAndBinding(unittest.TestCase):

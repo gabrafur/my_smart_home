@@ -19,14 +19,18 @@ private policies and deployment identities remain local. The reference lists
 the installation dependencies and remaining reproduction limits explicitly.
 
 The [Raspberry vault](vault.md) is a separate broker, tunnel and ChatGPT plugin for the
-owner's existing Bitwarden vault. It runs the official `bw` CLI with an in-memory session,
+owner's existing Bitwarden vault. It runs the official `bw` CLI and stays unlocked: only the
+session key (never the master password) is kept in a 0600 file so restarts resume it, and
+it locks only on request, from Eva (`vault_lock`), Home Assistant buttons, or the terminal. It
 fills credentials from the vault straight into a headless Chromium on the Raspberry that
 cannot reach the LAN, and never returns passwords, TOTP, private keys or cookies. Rotation
 saves the new password as pending before changing the service, so a failed vault write
 stays recoverable. It has no access to household tools. The Node-RED tab
 `monitoramento_cofre` watches it from a sanitized per-minute report and notifies through the
 common hubs when the service or tunnel stops, a rotation cannot save, or the vault locks
-after an unlock.
+after an unlock. The nightly `raspberry-vault` stage of `atualizacoes_diarias` (05:45) moves
+its private Node 22 and `@bitwarden/cli` to releases at least 7 days old and puts the previous
+tree back if `bw` no longer answers the same way.
 
 [Administration and portability](README.md) is the
 current operational guide. Administrative objectives use the existing task

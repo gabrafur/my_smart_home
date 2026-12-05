@@ -11,6 +11,7 @@ dietpi_helper="${DIETPI_UPDATE_HELPER:-/usr/local/sbin/smart-home-dietpi-daily-u
 eva_exposure_helper="${EVA_EXPOSURE_HELPER:-/usr/local/sbin/smart-home-eva-exposure-reconcile}"
 codex_models_script="${CODEX_MODELS_SCRIPT:-$script_dir/codex-models.mjs}"
 tailscale_helper="${TAILSCALE_UPDATE_HELPER:-/usr/local/sbin/smart-home-tailscale-upgrade}"
+vault_helper="${RASPBERRY_VAULT_UPDATE_HELPER:-/usr/local/sbin/smart-home-raspberry-vault-upgrade}"
 dietpi_status_file="${DIETPI_UPDATE_STATUS_FILE:-/run/smart-home-dietpi-daily-upgrade.result}"
 detail_file="${DAILY_UPDATE_DETAIL_FILE:-}"
 docker_bin="${DAILY_UPDATE_DOCKER_BIN:-/usr/bin/docker}"
@@ -23,12 +24,12 @@ stage="all"
 for argument in "$@"; do
   case "$argument" in
     --dry-run) dry_run=true ;;
-    offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale)
+    offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale|raspberry-vault)
       [ "$stage" = "all" ] || { echo "Only one update stage may be selected" >&2; exit 64; }
       stage=$argument
       ;;
     all) ;;
-    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale|all] [--dry-run]" >&2; exit 64 ;;
+    *) echo "Usage: $0 [offsite-backup|dietpi|home-assistant-core|containers|codex-cli|eva-exposure|codex-models|tailscale|raspberry-vault|all] [--dry-run]" >&2; exit 64 ;;
   esac
 done
 
@@ -272,6 +273,28 @@ if [ "$stage" = "tailscale" ]; then
   case "$tailscale_detail" in tailscale=*) ;; *) tailscale_detail="tailscale=failed reason=helper_unavailable" ;; esac
   write_detail "stage=tailscale stage_exit=$tailscale_status $tailscale_detail mode=production"
   exit "$tailscale_status"
+fi
+
+# Nightly vault runtime (docs/raspberry-mcp/vault.md): the Root helper moves the private Node 22 and
+# @bitwarden/cli to releases at least 7 days old, checks `bw` still sees the same lock state with the
+# kept session and otherwise puts the previous tree back. The detail carries versions and codes only.
+if [ "$stage" = "raspberry-vault" ]; then
+  if [ "$dry_run" = true ]; then
+    write_detail "stage=raspberry-vault stage_exit=0 vault=dry_run reason=none mode=dry-run"
+    echo "dry-run: $sudo_bin -n $vault_helper"
+    exit 0
+  fi
+  require_memory raspberry-vault
+  echo "daily-host-update stage=raspberry-vault started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  set +e
+  vault_detail=$("$sudo_bin" -n "$vault_helper" 2>/dev/null)
+  vault_status=$?
+  set -e
+  vault_detail=$(printf '%s\n' "$vault_detail" | sed -n '1p' | tr ' ' '\n' |
+    grep -E '^(vault|node_from|node_to|cli_from|cli_to|check|rollback|reason)=[a-z0-9_.~+-]{1,48}$' | tr '\n' ' ' | sed 's/ $//')
+  case "$vault_detail" in vault=*) ;; *) vault_detail="vault=failed reason=helper_unavailable" ;; esac
+  write_detail "stage=raspberry-vault stage_exit=$vault_status $vault_detail mode=production"
+  exit "$vault_status"
 fi
 
 # Compatibility entrypoint for operators and rollback: preserve the former

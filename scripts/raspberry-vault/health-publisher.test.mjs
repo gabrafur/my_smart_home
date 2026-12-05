@@ -20,7 +20,7 @@ test("unlocked vault with active units yields a sanitized report", async () => {
   assert.deepEqual(report, {
     schema_version: 1, checked_at: "2026-12-05T12:00:00.000Z",
     broker: { unit: "active", enabled: true }, tunnel: { unit: "active", enabled: true },
-    vault: { reachable: true, state: "unlocked", reason: null },
+    vault: { reachable: true, state: "unlocked", reason: null, locked_by: null },
     rotations: { pending_saved: 1, service_changed_unverified: 0, commit_failed_pending_preserved: 2 },
   });
 });
@@ -29,7 +29,10 @@ test("lock states are normalized from the broker facts", () => {
   assert.equal(vaultState({ ok: true, result: { unlocked: false, bw: "unauthenticated" } }).state, "unauthenticated");
   assert.equal(vaultState({ ok: true, result: { unlocked: false, bw: "locked", expired_reason: "idle_timeout" } }).state, "session_expired");
   assert.equal(vaultState({ ok: true, result: { unlocked: false, bw: "locked", expired_reason: null } }).state, "locked");
-  assert.deepEqual(vaultState(null), { reachable: false, state: "unknown", reason: "broker_unreachable", rotations: null });
+  assert.deepEqual(vaultState(null), { reachable: false, state: "unknown", reason: "broker_unreachable", locked_by: null, rotations: null });
+  const paused = vaultState({ ok: true, result: { unlocked: false, bw: "locked", expired_reason: "paused", locked_by: "home_assistant" } });
+  assert.deepEqual([paused.state, paused.locked_by], ["locked", "home_assistant"]);
+  assert.equal(vaultState({ ok: true, result: { unlocked: false, bw: "locked", locked_by: "intruder" } }).locked_by, null);
   assert.equal(vaultState({ ok: false, error: "x" }).state, "unknown");
 });
 

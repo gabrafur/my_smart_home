@@ -1,8 +1,11 @@
 """Owner terminal commands for the Raspberry vault broker.
 
   raspberry-vault status   show lock state and expiry
-  raspberry-vault unlock   ask for the master password (never echoed, never stored)
-  raspberry-vault lock     lock now and close browser sessions
+  raspberry-vault unlock   ask for the master password (never echoed, never stored); the vault then
+                           stays unlocked, also after restarts, until paused or locked
+  raspberry-vault pause    lock now; Home Assistant or `resume` unlock again without the master password
+  raspberry-vault resume   undo a pause
+  raspberry-vault lock     full lock: erase the kept session; only `unlock` opens the vault again
   raspberry-vault login    one-time Bitwarden login of the broker account (interactive bw login)
   raspberry-vault logout   remove the broker login from the Raspberry
 """
@@ -46,6 +49,8 @@ def main():
         password = None
     elif verb in ('status', 'lock'):
         reply = admin({'verb': verb})
+    elif verb in ('pause', 'resume'):
+        reply = admin({'verb': verb, 'by': 'owner'})
     elif verb == 'login':
         print('Login único do broker. O Bitwarden pode pedir verificação de novo dispositivo.')
         code = as_account(['login'])

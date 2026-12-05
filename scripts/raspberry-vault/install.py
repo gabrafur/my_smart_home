@@ -1,7 +1,7 @@
 """Install, verify or remove the Raspberry vault broker (run as root).
 
   install.py apply    STAGE NODE_DIGEST CLI_DIGEST
-  install.py upgrade  (replace Python files and units only; keeps node, cli, config and state)
+  install.py upgrade  (replace code and units; applies OWNER_POLICY to the config; keeps node, cli, state)
   install.py verify
   install.py rollback (removes code, units and config; keeps /var/lib/raspberry-vault and accounts)
 
@@ -29,8 +29,13 @@ TUNNEL_ETC = Path('/etc/raspberry-vault-tunnel')
 STATE = Path('/var/lib/raspberry-vault')
 UNITS = Path('/etc/systemd/system')
 ADMIN_CMD = Path('/usr/local/bin/raspberry-vault')
-CODE = ('vault_broker.py', 'bw_cli.py', 'cdp_browser.py', 'mcp_stdio.py', 'vault_admin.py')
-UNIT_FILES = ('raspberry-vault-broker.service', 'raspberry-vault-tunnel.service')
+UPDATE_HELPER = Path('/usr/local/sbin/smart-home-raspberry-vault-upgrade')  # nightly stage, sudo -n
+CODE = ('vault_broker.py', 'bw_cli.py', 'cdp_browser.py', 'mcp_stdio.py', 'vault_admin.py',
+        'health-publisher.mjs', 'ha-bridge.mjs')
+UNIT_FILES = ('raspberry-vault-broker.service', 'raspberry-vault-tunnel.service', 'raspberry-vault-ha-bridge.service')
+BRIDGE_UNIT = UNIT_FILES[2]
+# Owner decision of 05/12/2026: never lock by time; keep the session across restarts; lock only on request.
+OWNER_POLICY = {'idle_lock_seconds': 0, 'max_session_seconds': 0, 'persist_session': True}
 OWNER_UID = 1001
 BW_WRAPPER = ('#!/bin/sh\nexec /usr/local/lib/raspberry-vault/node/bin/node '
               '/usr/local/lib/raspberry-vault/cli/node_modules/@bitwarden/cli/build/bw.js "$@"\n')
@@ -109,6 +114,7 @@ def install_code():
         write(ROOT / name, (HERE / name).read_bytes())
     write(ROOT / 'bin' / 'bw', BW_WRAPPER, 0o755)
     write(ADMIN_CMD, ADMIN_WRAPPER, 0o755)
+    write(UPDATE_HELPER, (HERE / 'update-root.py').read_bytes(), 0o755)
     for unit in UNIT_FILES:
         write(UNITS / unit, (HERE / 'systemd' / unit).read_bytes())
 
@@ -149,8 +155,8 @@ def apply(stage, node_digest, cli_digest):
               'ledger': str(STATE / 'ledger.json'), 'runtime_dir': '/run/raspberry-vault',
               'socket_dir': '/run/raspberry-vault', 'chromium': '/usr/bin/chromium',
               'client_uids': [tunnel.pw_uid], 'client_gid': grp.getgrnam('raspberry-vault-client').gr_gid,
-              'admin_uids': [0, OWNER_UID], 'idle_lock_seconds': 43200, 'max_session_seconds': 604800,
-              'browser_idle_seconds': 600, 'browser_max_seconds': 1800, 'browser_max_sessions': 2}
+              'admin_uids': [0, OWNER_UID], 'browser_idle_seconds': 600, 'browser_max_seconds': 1800,
+              'browser_max_sessions': 2, **OWNER_POLICY}
     ETC.mkdir(mode=0o755, exist_ok=True)
     write(ETC / 'broker.json', json.dumps(config, indent=1) + '\n')
     TUNNEL_ETC.mkdir(mode=0o750, exist_ok=True)
@@ -170,11 +176,18 @@ def upgrade():
     release_ok()
     need((ROOT / 'node').exists(), 'not_installed')
     install_code()
-    run('systemd-analyze', 'verify', str(UNITS / UNIT_FILES[0]))
+    config = json.loads((ETC / 'broker.json').read_text())
+    if any(config.get(k) != v for k, v in OWNER_POLICY.items()):
+        config.update(OWNER_POLICY)
+        write(ETC / 'broker.json', json.dumps(config, indent=1) + '\n')
+    for unit in (UNIT_FILES[0], BRIDGE_UNIT):
+        run('systemd-analyze', 'verify', str(UNITS / unit))
     run('systemctl', 'daemon-reload')
     run('systemctl', 'reset-failed', UNIT_FILES[0], check=False)
     run('systemctl', 'restart', UNIT_FILES[0])
-    print(json.dumps({'upgraded': True, 'restarted': UNIT_FILES[0]}))
+    run('systemctl', 'enable', BRIDGE_UNIT)
+    run('systemctl', 'restart', BRIDGE_UNIT)
+    print(json.dumps({'upgraded': True, 'restarted': [UNIT_FILES[0], BRIDGE_UNIT], 'policy': OWNER_POLICY}))
 
 
 def admin_status():
@@ -188,6 +201,10 @@ def admin_status():
 def verify():
     out = {'release': bool(release_ok())}
     out['active'] = run('systemctl', 'is-active', UNIT_FILES[0], check=False).stdout.strip()
+    out['update_helper_match'] = UPDATE_HELPER.exists() and sha(UPDATE_HELPER) == sha(HERE / 'update-root.py')
+    out['bridge_active'] = run('systemctl', 'is-active', BRIDGE_UNIT, check=False).stdout.strip()
+    config = json.loads((ETC / 'broker.json').read_text())
+    out['owner_policy'] = all(config.get(k) == v for k, v in OWNER_POLICY.items())
     for name in CODE:
         out.setdefault('installed_match', True)
         out['installed_match'] &= sha(ROOT / name) == sha(HERE / name)
@@ -222,8 +239,9 @@ def rollback():
     run('systemctl', 'daemon-reload')
     shutil.rmtree(ROOT, ignore_errors=True)
     shutil.rmtree(ETC, ignore_errors=True)
-    if ADMIN_CMD.exists():
-        ADMIN_CMD.unlink()
+    for path in (ADMIN_CMD, UPDATE_HELPER):
+        if path.exists():
+            path.unlink()
     print(json.dumps({'rolled_back': True, 'kept': [str(STATE), str(TUNNEL_ETC), 'accounts']}))
 
 

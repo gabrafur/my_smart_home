@@ -3,6 +3,7 @@ const KEY = TEST_MODE ? "vault_monitor_report_v1__test" : "vault_monitor_report_
 const STORE = TEST_MODE ? undefined : "persistent";
 const UNIT = ["active", "inactive", "failed", "activating", "deactivating", "reloading", "unknown"];
 const VAULT = ["unlocked", "locked", "session_expired", "unauthenticated", "unknown"];
+const LOCKERS = ["home_assistant", "chatgpt", "owner"];
 const ROTATION = ["pending_saved", "service_changed_unverified", "commit_failed_pending_preserved"];
 
 let payload = msg.payload;
@@ -29,7 +30,8 @@ const report = {
     tunnel: unit(payload.tunnel),
     vault: {
         reachable: payload.vault.reachable === true,
-        state: VAULT.includes(payload.vault.state) ? payload.vault.state : "unknown"
+        state: VAULT.includes(payload.vault.state) ? payload.vault.state : "unknown",
+        locked_by: LOCKERS.includes(payload.vault.locked_by) ? payload.vault.locked_by : null
     },
     rotations: counts
 };

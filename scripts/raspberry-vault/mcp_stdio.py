@@ -24,8 +24,9 @@ INSTRUCTIONS = (
     'vault_rotation_commit with fresh_login_verified=true. After a timeout always call '
     'vault_rotation_status before retrying; never start a second rotation for the same request. '
     'Organizing: vault_organize_preview, show ambiguous cases to the owner, then vault_organize_apply. '
-    'Nothing here deletes items or folders. If the vault is locked, tell the owner to unlock it '
-    '(raspberry-vault unlock in the Raspberry terminal).'
+    'Nothing here deletes items or folders. The vault normally stays unlocked. Call vault_lock only when '
+    'the owner asks to lock it. If it is locked, tell the owner to unlock it with the "Destravar cofre de '
+    'senhas" button in Home Assistant or raspberry-vault unlock in the Raspberry terminal.'
 )
 
 S = {'type': 'string'}
@@ -46,6 +47,8 @@ def tool(name, desc, props=None, required=(), read_only=False, destructive=False
 
 TOOLS = [
     tool('vault_status', 'Vault lock state and session expiry times.', read_only=True),
+    tool('vault_lock', 'Lock the vault now. Use only when the owner asks to lock it. There is no unlock tool: '
+         'the owner unlocks from Home Assistant or the Raspberry terminal.'),
     tool('vault_search', 'Find vault items by text, folder, host or type. Returns metadata only.',
          {'query': S, 'folder': S, 'host': S,
           'type': {'type': 'string', 'enum': ['login', 'secure_note', 'card', 'identity', 'ssh_key']}},

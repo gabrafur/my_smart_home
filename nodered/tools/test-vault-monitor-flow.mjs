@@ -46,10 +46,10 @@ for (const invalid of [{ ...defaults, failure_confirm_s: 0 }, { ...defaults, rep
   assert.equal(call(f.policy_validate, { payload: invalid }, store).policy_valid, false);
 }
 
-const report = (now, { broker = "active", vault = "unlocked", tunnel = { unit: "inactive", enabled: false }, failed = 0 } = {}) => ({
+const report = (now, { broker = "active", vault = "unlocked", tunnel = { unit: "inactive", enabled: false }, failed = 0, lockedBy } = {}) => ({
   _vault_test: true, vault_now: now, payload: {
     schema_version: 1, checked_at: new Date(now).toISOString(), broker: { unit: broker, enabled: true }, tunnel,
-    vault: { reachable: broker === "active", state: broker === "active" ? vault : "unknown", reason: null, item: "drop" },
+    vault: { reachable: broker === "active", state: broker === "active" ? vault : "unknown", reason: null, locked_by: lockedBy, item: "drop" },
     rotations: broker === "active" ? { pending_saved: 0, service_changed_unverified: 0, commit_failed_pending_preserved: failed } : null,
   },
 });
@@ -105,7 +105,7 @@ assert.deepEqual(titles(evaluate(store, 232000)), [], "incidente aberto é dedup
 // The broker comes back locked: lock notice at once, broker recovery after 60 s.
 call(f.report_ingest, report(240000, { vault: "locked" }), store);
 result = evaluate(store, 240000);
-assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry bloqueado"]);
+assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry travado"]);
 assert.match(result.notifications[0].message, /raspberry-vault unlock/);
 assert.equal(result.notifications[0].id, "vault_session_failure");
 call(f.report_ingest, report(245000, { vault: "unauthenticated" }), store);
@@ -118,6 +118,18 @@ assert.equal(result.notifications[0].dismiss_id, "vault_session_failure");
 result = evaluate(store, 301000);
 assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry voltou"]);
 assert.equal(result.notifications[0].dismiss_id, "vault_broker_failure");
+
+// A pause from Home Assistant or Eva says who locked and how to undo it; unlock dismisses it.
+call(f.report_ingest, report(302000, { vault: "locked", lockedBy: "home_assistant" }), store);
+result = evaluate(store, 302000);
+assert.match(result.notifications[0].message, /travado pelo Home Assistant.*Destravar cofre de senhas/);
+assert.equal(result.publications.find((p) => p.topic.endsWith("/attributes")).payload.includes('"locked_by":"home_assistant"'), true);
+call(f.report_ingest, report(303000, { vault: "locked", lockedBy: "chatgpt" }), store);
+assert.match(evaluate(store, 303000).notifications[0].message, /a pedido feito à Eva/);
+call(f.report_ingest, report(304000, { vault: "locked", lockedBy: "intruder" }), store);
+assert.match(evaluate(store, 304000).notifications[0].message, /sem sessão guardada/, "motivo desconhecido vira trava sem sessão");
+call(f.report_ingest, report(305000), store);
+assert.deepEqual(titles(evaluate(store, 305000)), ["TESTE — Cofre do Raspberry destravado"]);
 
 // Rotation commit failures alert at once, again when the count grows, and clear.
 call(f.report_ingest, report(310000, { failed: 1 }), store);
@@ -162,6 +174,12 @@ assert.deepEqual(byId.get("vault_monitor_notify_dispatch__persistent_call")?.lin
 assert.deepEqual(byId.get("vault_monitor_notify_dispatch__dismiss_call")?.links, ["notification_hub_persistent_in"]);
 assert.equal(byId.get("vault_monitor_health_in")?.topic, "nodered/infrastructure/vault/host-health");
 assert.equal(byId.get("vault_monitor_state_out")?.retain, "true");
+const discovery = compile("vault_monitor_discovery")({}, context(), nodeMock, Buffer)[0];
+const buttons = discovery.filter((entry) => entry.topic.startsWith("homeassistant/button/")).map((entry) => JSON.parse(entry.payload));
+assert.deepEqual(buttons.map((b) => [b.default_entity_id, b.command_topic, b.payload_press, b.retain]), [
+  ["button.raspberry_vault_lock", "nodered/infrastructure/vault/command", "lock", false],
+  ["button.raspberry_vault_unlock", "nodered/infrastructure/vault/command", "unlock", false],
+]);
 for (const node of flows.filter((entry) => entry.z === TAB && entry.type === "function")) {
   assert.ok(node.func.length < 3000, `JavaScript residual grande: ${node.id} (${node.func.length})`);
   assert.doesNotMatch(node.func, /password|privateKey|BW_SESSION/i, `função não pode tocar segredo: ${node.id}`);
