@@ -285,6 +285,24 @@
       "automated_test": "test-internet-monitor-flow.mjs",
       "reason": "Três falhas e dois sucessos percorrem quorum e alertas de internet; os relatórios sintéticos de Codex ausente/pronto percorrem telemetria, estado, cooldown, pedido de recovery e encerramento do alerta. MQTT, notificações e worker terminam em dry-run."
     },
+    "monitoramento_cofre_tab": {
+      "strategy": "manual_full_dry_run",
+      "evidence_node_ids": [
+        "vault_monitor_test_group",
+        "vault_monitor_test_reset",
+        "vault_monitor_test_unlocked",
+        "vault_monitor_test_broker_failed",
+        "vault_monitor_test_confirm_down",
+        "vault_monitor_test_locked",
+        "vault_monitor_test_unlocked_again",
+        "vault_monitor_test_confirm_up"
+      ],
+      "dry_run_terminal_ids": [
+        "vault_monitor_dry_run_terminal"
+      ],
+      "automated_test": "test-vault-monitor-flow.mjs",
+      "reason": "Falha do serviço confirmada, bloqueio do cofre, novo destrave e recovery percorrem a lógica real até o terminal dry-run, sem publicar MQTT nem enviar notificações."
+    },
     "monitoramento_vpn_tab": {
       "strategy": "manual_full_dry_run",
       "evidence_node_ids": [

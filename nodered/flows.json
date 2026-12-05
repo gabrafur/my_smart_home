@@ -41055,6 +41055,7 @@
             "global_observer_coverage__host_memory_guardian_tab__out",
             "global_observer_coverage__host_observer_tab__out",
             "global_observer_coverage__local_ai_rtx_recovery_tab__out",
+            "global_observer_coverage__monitoramento_cofre_tab__out",
             "global_observer_coverage__monitoramento_internet_tab__out",
             "global_observer_coverage__monitoramento_tuya_tab__out",
             "global_observer_coverage__monitoramento_vpn_tab__out",
@@ -110706,6 +110707,2022 @@
         "wires": [
             [
                 "host_memory_guardian_result_in"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_policy_group",
+        "type": "group",
+        "z": "monitoramento_cofre_tab",
+        "name": "0. Política ajustável e validada",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#2563eb",
+            "fill": "#dbeafe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "vault_monitor_policy_note",
+            "vault_monitor_policy_default",
+            "vault_monitor_policy_validate",
+            "vault_monitor_policy_switch",
+            "vault_monitor_policy_store",
+            "vault_monitor_policy_reject"
+        ],
+        "x": 64,
+        "y": 20,
+        "w": 1000,
+        "h": 300
+    },
+    {
+        "id": "vault_monitor_input_group",
+        "type": "group",
+        "z": "monitoramento_cofre_tab",
+        "name": "1. Relatório sanitizado do cofre",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#7c3aed",
+            "fill": "#ede9fe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "vault_monitor_health_in",
+            "vault_monitor_test_report_in",
+            "vault_monitor_report_ingest",
+            "vault_monitor_report_eval_out",
+            "vault_monitor_tick",
+            "vault_monitor_tick_out",
+            "notification_hub_wire_out_2525f5208ab6",
+            "notification_hub_wire_in_2525f5208ab6"
+        ],
+        "x": 1100,
+        "y": 20,
+        "w": 1150,
+        "h": 300
+    },
+    {
+        "id": "vault_monitor_decision_group",
+        "type": "group",
+        "z": "monitoramento_cofre_tab",
+        "name": "2. Condições, confirmação, dedupe e recovery",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e",
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "vault_monitor_evaluate_in",
+            "vault_monitor_policy_load",
+            "vault_monitor_policy_available",
+            "vault_monitor_policy_missing",
+            "vault_monitor_facts_read",
+            "vault_monitor_summary_out",
+            "vault_monitor_failing",
+            "vault_monitor_failure_update",
+            "vault_monitor_failure_confirmed",
+            "vault_monitor_failure_wait_out",
+            "vault_monitor_failing_update",
+            "vault_monitor_notification_due",
+            "vault_monitor_dedupe_out",
+            "vault_monitor_alert_build",
+            "vault_monitor_alert_notify_out",
+            "vault_monitor_alert_state_out",
+            "vault_monitor_incident_open",
+            "vault_monitor_healthy_update",
+            "vault_monitor_healthy_state_out",
+            "vault_monitor_recovery_update",
+            "vault_monitor_recovery_confirmed",
+            "vault_monitor_recovery_wait_out",
+            "vault_monitor_recovery_build",
+            "vault_monitor_recovery_notify_out",
+            "vault_monitor_recovery_state_out",
+            "vault_monitor_state_in",
+            "vault_monitor_state_write"
+        ],
+        "x": 2290,
+        "y": 20,
+        "w": 3250,
+        "h": 700
+    },
+    {
+        "id": "vault_monitor_notify_group",
+        "type": "group",
+        "z": "monitoramento_cofre_tab",
+        "name": "3. Efeito de notificação",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#b45309",
+            "fill": "#ffedd5",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "vault_monitor_notify_in",
+            "vault_monitor_notify_guard",
+            "vault_monitor_dry_out",
+            "vault_monitor_notify_dispatch",
+            "vault_monitor_notify_dispatch__contract_gate",
+            "vault_monitor_notify_dispatch__contract_reject",
+            "vault_monitor_notify_dispatch__mobile_prepare",
+            "vault_monitor_notify_dispatch__mobile_call",
+            "vault_monitor_notify_dispatch__persistent_prepare",
+            "vault_monitor_notify_dispatch__persistent_call",
+            "vault_monitor_notify_dispatch__dismiss_gate",
+            "vault_monitor_notify_dispatch__dismiss_prepare",
+            "vault_monitor_notify_dispatch__dismiss_call"
+        ],
+        "x": 5580,
+        "y": 20,
+        "w": 1950,
+        "h": 400
+    },
+    {
+        "id": "vault_monitor_publish_group",
+        "type": "group",
+        "z": "monitoramento_cofre_tab",
+        "name": "4. MQTT Discovery e estado",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#15803d",
+            "fill": "#dcfce7",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "vault_monitor_publish_in",
+            "vault_monitor_publications_build",
+            "vault_monitor_mqtt_guard",
+            "vault_monitor_state_out",
+            "vault_monitor_publish_dry_out",
+            "vault_monitor_discovery_tick",
+            "vault_monitor_discovery",
+            "vault_monitor_discovery_out"
+        ],
+        "x": 5580,
+        "y": 460,
+        "w": 1050,
+        "h": 380
+    },
+    {
+        "id": "vault_monitor_test_group",
+        "type": "group",
+        "z": "monitoramento_cofre_tab",
+        "name": "5. TESTE — caminho completo em dry-run",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0891b2",
+            "fill": "#cffafe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "vault_monitor_test_instructions",
+            "vault_monitor_test_reset",
+            "vault_monitor_test_reset_state",
+            "vault_monitor_test_unlocked",
+            "vault_monitor_test_broker_failed",
+            "vault_monitor_test_confirm_down",
+            "vault_monitor_test_locked",
+            "vault_monitor_test_unlocked_again",
+            "vault_monitor_test_confirm_up",
+            "vault_monitor_test_router",
+            "vault_monitor_test_report_out",
+            "vault_monitor_test_evaluate_out",
+            "vault_monitor_dry_in",
+            "vault_monitor_dry_run_terminal"
+        ],
+        "x": 64,
+        "y": 880,
+        "w": 2200,
+        "h": 420
+    },
+    {
+        "id": "monitoramento_cofre_tab",
+        "type": "tab",
+        "label": "monitoramento_cofre",
+        "disabled": false,
+        "info": "Cofre de senhas do Raspberry (docs/raspberry-mcp/vault.md). O publicador do host envia só fatos sanitizados: estado dos serviços, bloqueio do cofre e contagem de rotações. Nenhum item, conta ou segredo chega ao Node-RED. Cada condição tem confirmação, dedupe, lembrete e recovery visíveis; o aviso persistente some quando a condição se resolve.",
+        "env": []
+    },
+    {
+        "id": "vault_monitor_policy_note",
+        "type": "comment",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_policy_group",
+        "name": "Padrões: falha 120 s; recovery 60 s; relatório stale 180 s; lembrete 86.400 s.",
+        "info": "Limites: falha 1–600 s; recovery 1–300 s; stale 30–900 s; lembrete 300–172.800 s. Inválido preserva a última política. Bloqueio do cofre e rotação com falha avisam sem esperar confirmação.",
+        "x": 520,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_policy_default",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_policy_group",
+        "name": "CONFIG: aplicar política visual",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"failure_confirm_s\":120,\"recovery_confirm_s\":60,\"report_stale_s\":180,\"reminder_s\":86400}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 190,
+        "y": 130,
+        "wires": [
+            [
+                "vault_monitor_policy_validate"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_policy_validate",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_policy_group",
+        "name": "Validar segundos e limites",
+        "func": "const p = msg.payload ?? {};\nconst integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;\nmsg.policy_candidate = {\n    failure_confirm_s: Number(p.failure_confirm_s),\n    recovery_confirm_s: Number(p.recovery_confirm_s),\n    report_stale_s: Number(p.report_stale_s),\n    reminder_s: Number(p.reminder_s)\n};\nmsg.policy_valid =\n    integer(msg.policy_candidate.failure_confirm_s, 1, 600) &&\n    integer(msg.policy_candidate.recovery_confirm_s, 1, 300) &&\n    integer(msg.policy_candidate.report_stale_s, 30, 900) &&\n    integer(msg.policy_candidate.reminder_s, 300, 172800);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 130,
+        "wires": [
+            [
+                "vault_monitor_policy_switch"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_policy_switch",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_policy_group",
+        "name": "Configuração é válida?",
+        "property": "policy_valid",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 680,
+        "y": 130,
+        "wires": [
+            [
+                "vault_monitor_policy_store"
+            ],
+            [
+                "vault_monitor_policy_reject"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_policy_store",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_policy_group",
+        "name": "Guardar última política válida",
+        "func": "const policy = { version: 1, ...msg.policy_candidate };\nflow.set(\"vault_monitor_policy_v1\", policy, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: \"política válida\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 930,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_policy_reject",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_policy_group",
+        "name": "Rejeitar sem substituir",
+        "func": "node.warn(\"VAULT_MONITOR_POLICY_REJECTED\");\nnode.status({ fill: \"red\", shape: \"ring\", text: \"configuração inválida preservada\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 930,
+        "y": 170,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_health_in",
+        "type": "mqtt in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "Saúde sanitizada do cofre",
+        "topic": "nodered/infrastructure/vault/host-health",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "721c47f31046b8bc",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 1210,
+        "y": 100,
+        "wires": [
+            [
+                "vault_monitor_report_ingest"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_report_in",
+        "type": "link in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "Receber relatório TESTE",
+        "links": [
+            "vault_monitor_test_report_out"
+        ],
+        "x": 1160,
+        "y": 160,
+        "wires": [
+            [
+                "vault_monitor_report_ingest"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_report_ingest",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "Validar e guardar relatório",
+        "func": "const TEST_MODE = msg._vault_test === true || msg.payload?.test_mode === true;\nconst KEY = TEST_MODE ? \"vault_monitor_report_v1__test\" : \"vault_monitor_report_v1\";\nconst STORE = TEST_MODE ? undefined : \"persistent\";\nconst UNIT = [\"active\", \"inactive\", \"failed\", \"activating\", \"deactivating\", \"reloading\", \"unknown\"];\nconst VAULT = [\"unlocked\", \"locked\", \"session_expired\", \"unauthenticated\", \"unknown\"];\nconst ROTATION = [\"pending_saved\", \"service_changed_unverified\", \"commit_failed_pending_preserved\"];\n\nlet payload = msg.payload;\nif (Buffer.isBuffer(payload)) payload = payload.toString(\"utf8\");\nif (typeof payload === \"string\") {\n    try { payload = JSON.parse(payload); } catch { node.warn(\"VAULT_MONITOR_INVALID_REPORT invalid_json\"); return null; }\n}\nif (payload?.schema_version !== 1 || !payload.broker || !payload.tunnel || !payload.vault) {\n    node.warn(\"VAULT_MONITOR_INVALID_REPORT invalid_schema\");\n    return null;\n}\nconst unit = (value) => ({\n    unit: UNIT.includes(value?.unit) ? value.unit : \"unknown\",\n    enabled: value?.enabled === true\n});\nconst counts = payload.rotations && typeof payload.rotations === \"object\"\n    ? Object.fromEntries(ROTATION.map((key) => [key, Number.isInteger(payload.rotations[key]) ? payload.rotations[key] : 0]))\n    : null;\nconst report = {\n    schema_version: 1,\n    checked_at: String(payload.checked_at ?? \"\").slice(0, 40),\n    received_at: Number(msg.vault_now ?? Date.now()),\n    broker: unit(payload.broker),\n    tunnel: unit(payload.tunnel),\n    vault: {\n        reachable: payload.vault.reachable === true,\n        state: VAULT.includes(payload.vault.state) ? payload.vault.state : \"unknown\"\n    },\n    rotations: counts\n};\nif (STORE) flow.set(KEY, report, STORE);\nelse flow.set(KEY, report);\nmsg.payload = { test_mode: TEST_MODE, observer_kind: \"vault_report\" };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1490,
+        "y": 120,
+        "wires": [
+            [
+                "vault_monitor_report_eval_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_report_eval_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "Relatório → decisão",
+        "mode": "link",
+        "links": [
+            "vault_monitor_evaluate_in"
+        ],
+        "x": 1760,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_tick",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "POLÍTICA: avaliar a cada 30 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "30",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "10",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1250,
+        "y": 250,
+        "wires": [
+            [
+                "notification_hub_wire_out_2525f5208ab6"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_tick_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "Agenda → decisão",
+        "mode": "link",
+        "links": [
+            "vault_monitor_evaluate_in"
+        ],
+        "x": 1760,
+        "y": 250,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_evaluate_in",
+        "type": "link in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Receber relatório, agenda ou TESTE",
+        "links": [
+            "vault_monitor_report_eval_out",
+            "vault_monitor_tick_out",
+            "vault_monitor_test_evaluate_out"
+        ],
+        "x": 2340,
+        "y": 350,
+        "wires": [
+            [
+                "vault_monitor_policy_load"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_policy_load",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Carregar política canônica",
+        "func": "msg.policy = flow.get(\"vault_monitor_policy_v1\", \"persistent\");\nmsg.policy_available = Boolean(msg.policy?.version === 1);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2530,
+        "y": 350,
+        "wires": [
+            [
+                "vault_monitor_policy_available"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_policy_available",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Existe política válida?",
+        "property": "policy_available",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 2770,
+        "y": 350,
+        "wires": [
+            [
+                "vault_monitor_facts_read"
+            ],
+            [
+                "vault_monitor_policy_missing"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_policy_missing",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Falha fechada sem política",
+        "func": "node.status({\"fill\":\"red\",\"shape\":\"ring\",\"text\":\"política ausente\"});\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3010,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_facts_read",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Uma mensagem por condição + resumo",
+        "func": "// One message per watched condition, plus one summary for the MQTT state.\nconst testMode = msg._vault_test === true || msg.payload?.test_mode === true;\nconst suffix = testMode ? \"__test\" : \"\";\nconst store = testMode ? undefined : \"persistent\";\nconst get = (key) => store ? flow.get(`${key}${suffix}`, store) : flow.get(`${key}${suffix}`);\nconst now = Number(msg.vault_now ?? Date.now());\nconst report = get(\"vault_monitor_report_v1\") ?? null;\nconst states = get(\"vault_monitor_state_v1\") ?? {};\nconst checkedAt = Date.parse(report?.checked_at ?? \"\");\nconst fresh = Number.isFinite(checkedAt) && now - checkedAt <= msg.policy.report_stale_s * 1000;\nconst confirm = msg.policy.failure_confirm_s;\nconst recover = msg.policy.recovery_confirm_s;\nconst conditions = [{ key: \"report\", failing: !fresh, reason: \"telemetry_stale\", confirm_s: confirm, recovery_s: recover, remind: true }];\nif (fresh) {\n    conditions.push({ key: \"broker\", failing: report.broker.unit !== \"active\", reason: report.broker.unit, confirm_s: confirm, recovery_s: recover, remind: true });\n    conditions.push({ key: \"tunnel\", failing: report.tunnel.enabled && report.tunnel.unit !== \"active\", reason: report.tunnel.unit, confirm_s: confirm, recovery_s: recover, remind: true });\n    if (report.rotations) {\n        const failed = report.rotations.commit_failed_pending_preserved;\n        conditions.push({ key: \"rotation\", failing: failed > 0, reason: String(failed), confirm_s: 0, recovery_s: 0, remind: true });\n    }\n    if (report.vault.reachable && report.vault.state !== \"unknown\") {\n        const unlocked = report.vault.state === \"unlocked\";\n        // The session is armed by the first unlock, so a vault that was never\n        // unlocked since monitoring began does not raise a lock notice.\n        const armed = states.session?.armed === true || unlocked;\n        conditions.push({ key: \"session\", failing: armed && !unlocked, reason: report.vault.state, confirm_s: 0, recovery_s: 0, remind: false, armed });\n    }\n}\nconst base = { test_mode: testMode, suffix, store, now };\nconst messages = conditions.map((condition) => ({\n    _vault_test: testMode, policy: msg.policy,\n    vault: {\n        ...base, ...condition,\n        current: { phase: \"healthy\", incident_open: false, failure_started_at: null, recovery_started_at: null,\n            last_notification_at: null, ...(states[condition.key] ?? {}), ...(condition.armed ? { armed: true } : {}) }\n    }\n}));\nconst summary = { _vault_test: testMode, vault: { ...base, report, fresh } };\nreturn [messages, summary];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3040,
+        "y": 350,
+        "wires": [
+            [
+                "vault_monitor_failing"
+            ],
+            [
+                "vault_monitor_summary_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_summary_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Resumo → publicação canônica",
+        "mode": "link",
+        "links": [
+            "vault_monitor_publish_in"
+        ],
+        "x": 3300,
+        "y": 660,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_failing",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Condição está falhando?",
+        "property": "vault.failing",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 3300,
+        "y": 350,
+        "wires": [
+            [
+                "vault_monitor_failure_update"
+            ],
+            [
+                "vault_monitor_incident_open"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_failure_update",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Marcar início da falha",
+        "func": "const current = msg.vault.current;\ncurrent.recovery_started_at = null;\ncurrent.reason = msg.vault.reason;\nif (current.incident_open !== true) current.phase = \"checking\";\nif (!Number.isFinite(current.failure_started_at)) current.failure_started_at = msg.vault.now;\nmsg.vault.failure_elapsed_s = (msg.vault.now - current.failure_started_at) / 1000;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3560,
+        "y": 230,
+        "wires": [
+            [
+                "vault_monitor_failure_confirmed"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_failure_confirmed",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Falha atingiu a confirmação?",
+        "property": "vault.failure_elapsed_s >= vault.confirm_s",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 3830,
+        "y": 230,
+        "wires": [
+            [
+                "vault_monitor_failing_update"
+            ],
+            [
+                "vault_monitor_failure_wait_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_failure_wait_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Confirmação pendente → persistir",
+        "mode": "link",
+        "links": [
+            "vault_monitor_state_in"
+        ],
+        "x": 4120,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_failing_update",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Confirmar falha, mudança e lembrete",
+        "func": "const current = msg.vault.current;\nconst { key, reason } = msg.vault;\n// A new lock reason, or one more failed rotation, is a change worth telling.\nconst changed = current.incident_open === true && (\n    (key === \"session\" && current.notified_reason !== reason) ||\n    (key === \"rotation\" && Number(reason) > Number(current.notified_reason ?? 0)));\ncurrent.phase = \"failing\";\nmsg.vault.reminder_due = msg.vault.remind === true && current.incident_open === true &&\n    msg.vault.now - Number(current.last_notification_at ?? msg.vault.now) >= msg.policy.reminder_s * 1000;\nmsg.vault.notification_due = current.incident_open !== true || msg.vault.reminder_due || changed;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 4120,
+        "y": 270,
+        "wires": [
+            [
+                "vault_monitor_notification_due"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notification_due",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Alerta novo, mudança ou lembrete?",
+        "property": "vault.notification_due",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 4400,
+        "y": 270,
+        "wires": [
+            [
+                "vault_monitor_alert_build"
+            ],
+            [
+                "vault_monitor_dedupe_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_dedupe_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Incidente deduplicado → persistir",
+        "mode": "link",
+        "links": [
+            "vault_monitor_state_in"
+        ],
+        "x": 4690,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_alert_build",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Montar alerta da condição",
+        "func": "const { key, reason, now, test_mode: testMode, current } = msg.vault;\nconst s = msg.policy.failure_confirm_s;\nconst unit = { inactive: \"parado\", failed: \"com falha\", activating: \"reiniciando\", deactivating: \"parando\", unknown: \"em estado desconhecido\" };\nconst lock = {\n    locked: \"o cofre foi bloqueado (comando de bloqueio ou reinício do serviço)\",\n    session_expired: \"a sessão expirou por inatividade ou por idade máxima\",\n    unauthenticated: \"a conta do Bitwarden foi desconectada do Raspberry\"\n};\nconst unlockHint = reason === \"unauthenticated\" ? \"raspberry-vault login e depois raspberry-vault unlock\" : \"raspberry-vault unlock\";\nconst text = {\n    report: [\"Monitor do cofre sem atualização\", `O publicador de saúde do cofre não atualiza há pelo menos ${msg.policy.report_stale_s + s} segundos; o estado do cofre não está sendo acompanhado.`],\n    broker: [\"Cofre do Raspberry fora do ar\", `O serviço do cofre está ${unit[reason] ?? unit.unknown} há pelo menos ${s} segundos. Pedidos de login, rotação e organização do Bitwarden pelo ChatGPT, Codex ou Dot vão falhar.`],\n    tunnel: [\"Túnel do cofre fora do ar\", `O túnel do ChatGPT para o cofre está habilitado, mas ${unit[reason] ?? unit.unknown} há pelo menos ${s} segundos; o plugin do cofre não responde.`],\n    rotation: [\"Rotação de senha exige atenção\", `${reason} rotação(ões) não conseguiram salvar a senha nova no Bitwarden. A senha pendente foi preservada no item; peça ao agente o status da rotação antes de tentar de novo.`],\n    session: [\"Cofre do Raspberry bloqueado\", `${lock[reason] ?? lock.locked}. Pedidos que usam o Bitwarden vão falhar até você executar ${unlockHint} no Raspberry.`]\n}[key];\ncurrent.incident_open = true;\ncurrent.last_notification_at = now;\ncurrent.notified_reason = reason;\nconst notification = {\n    ...msg, _vault_test: testMode, _vault_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: `vault_${key}_failure` },\n    notification: { id: `vault_${key}_failure`, title: testMode ? `TESTE — ${text[0]}` : text[0], message: text[1] }\n};\nreturn [notification, msg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 4690,
+        "y": 300,
+        "wires": [
+            [
+                "vault_monitor_alert_notify_out"
+            ],
+            [
+                "vault_monitor_alert_state_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_alert_notify_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Alerta → efeito",
+        "mode": "link",
+        "links": [
+            "vault_monitor_notify_in"
+        ],
+        "x": 4950,
+        "y": 270,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_alert_state_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Alerta → persistir",
+        "mode": "link",
+        "links": [
+            "vault_monitor_state_in"
+        ],
+        "x": 4950,
+        "y": 330,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_incident_open",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Existe incidente aberto?",
+        "property": "vault.current.incident_open",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 3560,
+        "y": 470,
+        "wires": [
+            [
+                "vault_monitor_recovery_update"
+            ],
+            [
+                "vault_monitor_healthy_update"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_healthy_update",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Manter saudável sem incidente",
+        "func": "const current = msg.vault.current;\ncurrent.failure_started_at = null;\ncurrent.recovery_started_at = null;\ncurrent.reason = \"ok\";\ncurrent.phase = \"healthy\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3830,
+        "y": 560,
+        "wires": [
+            [
+                "vault_monitor_healthy_state_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_healthy_state_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Saudável → persistir",
+        "mode": "link",
+        "links": [
+            "vault_monitor_state_in"
+        ],
+        "x": 4120,
+        "y": 560,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_recovery_update",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Marcar início do recovery",
+        "func": "const current = msg.vault.current;\ncurrent.failure_started_at = null;\ncurrent.reason = \"ok\";\nif (!Number.isFinite(current.recovery_started_at)) current.recovery_started_at = msg.vault.now;\nmsg.vault.recovery_elapsed_s = (msg.vault.now - current.recovery_started_at) / 1000;\ncurrent.phase = \"recovering\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3830,
+        "y": 450,
+        "wires": [
+            [
+                "vault_monitor_recovery_confirmed"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_recovery_confirmed",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Recovery atingiu a confirmação?",
+        "property": "vault.recovery_elapsed_s >= vault.recovery_s",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 4120,
+        "y": 450,
+        "wires": [
+            [
+                "vault_monitor_recovery_build"
+            ],
+            [
+                "vault_monitor_recovery_wait_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_recovery_wait_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Recovery pendente → persistir",
+        "mode": "link",
+        "links": [
+            "vault_monitor_state_in"
+        ],
+        "x": 4400,
+        "y": 520,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_recovery_build",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Fechar incidente e montar retorno",
+        "func": "const { key, now, test_mode: testMode, current } = msg.vault;\nconst text = {\n    report: [\"Monitor do cofre voltou a atualizar\", \"O publicador de saúde do cofre voltou a enviar o estado.\"],\n    broker: [\"Cofre do Raspberry voltou\", \"O serviço do cofre voltou a funcionar. Se ele reiniciou, o cofre fica bloqueado até ser destravado.\"],\n    tunnel: [\"Túnel do cofre restabelecido\", \"O túnel do ChatGPT para o cofre voltou a funcionar.\"],\n    rotation: [\"Rotação de senha resolvida\", \"Não há mais rotação com falha ao salvar no Bitwarden.\"],\n    session: [\"Cofre do Raspberry destravado\", \"O cofre foi destravado e voltou a aceitar pedidos. Se não foi você, execute raspberry-vault lock no Raspberry.\"]\n}[key];\ncurrent.phase = \"healthy\";\ncurrent.incident_open = false;\ncurrent.last_recovery_at = new Date(now).toISOString();\ncurrent.last_notification_at = null;\ncurrent.notified_reason = null;\ncurrent.recovery_started_at = null;\nconst notification = {\n    ...msg, _vault_test: testMode, _vault_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: `vault_${key}_recovered` },\n    notification: {\n        id: `vault_${key}_recovered`, dismiss_id: `vault_${key}_failure`,\n        title: testMode ? `TESTE — ${text[0]}` : text[0], message: text[1]\n    }\n};\nreturn [notification, msg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 4400,
+        "y": 440,
+        "wires": [
+            [
+                "vault_monitor_recovery_notify_out"
+            ],
+            [
+                "vault_monitor_recovery_state_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_recovery_notify_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Recovery → efeito",
+        "mode": "link",
+        "links": [
+            "vault_monitor_notify_in"
+        ],
+        "x": 4690,
+        "y": 430,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_recovery_state_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Recovery → persistir",
+        "mode": "link",
+        "links": [
+            "vault_monitor_state_in"
+        ],
+        "x": 4690,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_state_in",
+        "type": "link in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Receber mutação decidida",
+        "links": [
+            "vault_monitor_failure_wait_out",
+            "vault_monitor_dedupe_out",
+            "vault_monitor_alert_state_out",
+            "vault_monitor_healthy_state_out",
+            "vault_monitor_recovery_wait_out",
+            "vault_monitor_recovery_state_out"
+        ],
+        "x": 5050,
+        "y": 620,
+        "wires": [
+            [
+                "vault_monitor_state_write"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_state_write",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_decision_group",
+        "name": "Persistir estado por condição",
+        "func": "// Re-read before writing: one evaluation sends several conditions in a row.\nconst { store, suffix, key, current } = msg.vault;\nconst name = `vault_monitor_state_v1${suffix}`;\nconst states = (store ? flow.get(name, store) : flow.get(name)) ?? {};\nstates[key] = current;\nif (store) flow.set(name, states, store);\nelse flow.set(name, states);\nnode.status({ fill: current.incident_open ? \"red\" : \"green\", shape: \"dot\", text: `${key}: ${current.phase}` });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 5300,
+        "y": 620,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_notify_in",
+        "type": "link in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Receber alerta ou recovery",
+        "links": [
+            "vault_monitor_alert_notify_out",
+            "vault_monitor_recovery_notify_out"
+        ],
+        "x": 5630,
+        "y": 230,
+        "wires": [
+            [
+                "vault_monitor_notify_guard"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_guard",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Produção ou TESTE?",
+        "func": "const TEST_MODE = msg._vault_test === true || msg.payload?.test_mode === true || msg._vault_payload_meta?.test_mode === true;\nif (!TEST_MODE) return [msg, null];\nmsg.payload = {\n    test_mode: true,\n    observer_kind: msg.payload?.observer_kind ?? msg._vault_payload_meta?.observer_kind ?? \"vault_side_effect\",\n    side_effect: msg._vault_side_effect ?? \"unknown\",\n    simulated: true,\n    dispatched: false\n};\nreturn [null, msg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 5880,
+        "y": 230,
+        "wires": [
+            [
+                "vault_monitor_notify_dispatch"
+            ],
+            [
+                "vault_monitor_dry_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch",
+        "type": "change",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Ler contrato legado de infraestrutura",
+        "rules": [
+            {
+                "t": "set",
+                "p": "_notification_hub_shared",
+                "pt": "msg",
+                "to": "notification",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 6190,
+        "y": 200,
+        "wires": [
+            [
+                "vault_monitor_notify_dispatch__contract_gate"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__contract_gate",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Título, mensagem e ID presentes?",
+        "property": "$boolean(_notification_hub_shared.title) and $boolean(_notification_hub_shared.message) and $boolean(_notification_hub_shared.id)",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 6490,
+        "y": 200,
+        "wires": [
+            [
+                "vault_monitor_notify_dispatch__mobile_prepare",
+                "vault_monitor_notify_dispatch__dismiss_gate"
+            ],
+            [
+                "vault_monitor_notify_dispatch__contract_reject"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__contract_reject",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Descartar contrato incompleto",
+        "func": "node.status({ fill: \"red\", shape: \"ring\", text: \"contrato de infraestrutura incompleto\" });\nnode.warn(\"Notificação de infraestrutura descartada: título, mensagem ou id ausente.\");\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 6490,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__mobile_prepare",
+        "type": "change",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Preparar celular principal",
+        "rules": [
+            {
+                "t": "set",
+                "p": "_notification_hub_context",
+                "pt": "msg",
+                "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "notification",
+                "pt": "msg",
+                "to": "{\"source\":\"monitoramento_cofre\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "_notification_hub_shared.message",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 6790,
+        "y": 50,
+        "wires": [
+            [
+                "vault_monitor_notify_dispatch__mobile_call"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__mobile_call",
+        "type": "link call",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Hub móvel → residente principal",
+        "links": [
+            "notification_hub_mobile_in"
+        ],
+        "linkType": "static",
+        "timeout": "180",
+        "x": 7070,
+        "y": 50,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__persistent_prepare",
+        "type": "change",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Preparar alerta persistente",
+        "rules": [
+            {
+                "t": "set",
+                "p": "_notification_hub_context",
+                "pt": "msg",
+                "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "notification",
+                "pt": "msg",
+                "to": "{\"source\":\"monitoramento_cofre\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title}",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "_notification_hub_shared.message",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 6790,
+        "y": 260,
+        "wires": [
+            [
+                "vault_monitor_notify_dispatch__persistent_call"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__persistent_call",
+        "type": "link call",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Hub HA → criar/atualizar",
+        "links": [
+            "notification_hub_persistent_in"
+        ],
+        "linkType": "static",
+        "timeout": "30",
+        "x": 7070,
+        "y": 260,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__dismiss_gate",
+        "type": "switch",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Resolução? remove o alerta; senão cria",
+        "property": "_notification_hub_shared.dismiss_id",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "nnull"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 6790,
+        "y": 360,
+        "wires": [
+            [
+                "vault_monitor_notify_dispatch__dismiss_prepare"
+            ],
+            [
+                "vault_monitor_notify_dispatch__persistent_prepare"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__dismiss_prepare",
+        "type": "change",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Preparar remoção persistente",
+        "rules": [
+            {
+                "t": "set",
+                "p": "_notification_hub_context",
+                "pt": "msg",
+                "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "notification",
+                "pt": "msg",
+                "to": "{\"source\":\"monitoramento_cofre\",\"operation\":\"dismiss\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.dismiss_id}",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "\"\"",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 7090,
+        "y": 360,
+        "wires": [
+            [
+                "vault_monitor_notify_dispatch__dismiss_call"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_notify_dispatch__dismiss_call",
+        "type": "link call",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Hub HA → remover alerta resolvido",
+        "links": [
+            "notification_hub_persistent_in"
+        ],
+        "linkType": "static",
+        "timeout": "30",
+        "x": 7370,
+        "y": 360,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "vault_monitor_dry_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_notify_group",
+        "name": "Notificação TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "vault_monitor_dry_in"
+        ],
+        "x": 6190,
+        "y": 340,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_publish_in",
+        "type": "link in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "Receber resumo decidido",
+        "links": [
+            "vault_monitor_summary_out"
+        ],
+        "x": 5630,
+        "y": 570,
+        "wires": [
+            [
+                "vault_monitor_publications_build"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_publications_build",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "Adaptar dois tópicos canônicos",
+        "func": "const { report, fresh, test_mode: testMode } = msg.vault;\nconst state = !fresh ? \"stale\" : report.broker.unit !== \"active\" ? \"broker_down\" : report.vault.state;\nconst attributes = {\n    broker: report?.broker.unit ?? \"unknown\",\n    tunnel: report?.tunnel.enabled ? report.tunnel.unit : \"disabled\",\n    rotations_pending: report?.rotations?.pending_saved ?? null,\n    rotations_unverified: report?.rotations?.service_changed_unverified ?? null,\n    rotations_commit_failed: report?.rotations?.commit_failed_pending_preserved ?? null,\n    last_checked_at: report?.checked_at ?? null\n};\nconst publications = [\n    [\"nodered/infrastructure/vault/state\", state],\n    [\"nodered/infrastructure/vault/attributes\", JSON.stringify(attributes)]\n].map(([topic, payload]) => ({\n    _vault_test: testMode, _vault_side_effect: \"mqtt\",\n    _vault_payload_meta: { test_mode: testMode, observer_kind: \"vault_mqtt\" }, topic, payload\n}));\nnode.status({ fill: state === \"unlocked\" ? \"green\" : state === \"locked\" ? \"grey\" : \"yellow\", shape: \"dot\", text: state });\nreturn [publications];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 5880,
+        "y": 570,
+        "wires": [
+            [
+                "vault_monitor_mqtt_guard"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_mqtt_guard",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "Produção ou TESTE?",
+        "func": "const TEST_MODE = msg._vault_test === true || msg.payload?.test_mode === true || msg._vault_payload_meta?.test_mode === true;\nif (!TEST_MODE) return [msg, null];\nmsg.payload = {\n    test_mode: true,\n    observer_kind: msg.payload?.observer_kind ?? msg._vault_payload_meta?.observer_kind ?? \"vault_side_effect\",\n    side_effect: msg._vault_side_effect ?? \"unknown\",\n    simulated: true,\n    dispatched: false\n};\nreturn [null, msg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 6140,
+        "y": 570,
+        "wires": [
+            [
+                "vault_monitor_state_out"
+            ],
+            [
+                "vault_monitor_publish_dry_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_state_out",
+        "type": "mqtt out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "Publicar estado retained",
+        "topic": "",
+        "qos": "1",
+        "retain": "true",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "721c47f31046b8bc",
+        "x": 6440,
+        "y": 530,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_publish_dry_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "MQTT TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "vault_monitor_dry_in"
+        ],
+        "x": 6440,
+        "y": 610,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_discovery_tick",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "Discovery no startup",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "5",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 5730,
+        "y": 730,
+        "wires": [
+            [
+                "vault_monitor_discovery"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_discovery",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "Criar sensor diagnóstico",
+        "func": "return [[{\n    topic: \"homeassistant/sensor/raspberry_vault_state/config\",\n    payload: JSON.stringify({\n        name: \"Estado do cofre de senhas\",\n        object_id: \"raspberry_vault_state\",\n        default_entity_id: \"sensor.raspberry_vault_state\",\n        unique_id: \"node_red_raspberry_vault_state\",\n        icon: \"mdi:safe-square-outline\",\n        entity_category: \"diagnostic\",\n        state_topic: \"nodered/infrastructure/vault/state\",\n        json_attributes_topic: \"nodered/infrastructure/vault/attributes\",\n        availability_topic: \"nodered/status\",\n        payload_available: \"online\",\n        payload_not_available: \"offline\",\n        device: {\n            identifiers: [\"node_red_vault_monitoring\"],\n            name: \"Monitoramento do cofre\",\n            manufacturer: \"Node-RED\",\n            model: \"Cofre de senhas no Raspberry\"\n        }\n    })\n}]];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 6010,
+        "y": 730,
+        "wires": [
+            [
+                "vault_monitor_discovery_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_discovery_out",
+        "type": "mqtt out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_publish_group",
+        "name": "Publicar discovery retained",
+        "topic": "",
+        "qos": "1",
+        "retain": "true",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "721c47f31046b8bc",
+        "x": 6440,
+        "y": 730,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_test_instructions",
+        "type": "comment",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "Ordem: reset → destravado → serviço com falha → +121 s → bloqueado → destravado e serviço ativo → +61 s.",
+        "info": "Entradas sintéticas percorrem a política real e terminam no dry-run; nenhuma notificação ou publicação MQTT é enviada.",
+        "x": 1000,
+        "y": 920,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_test_reset",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE 1: reset",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 990,
+        "wires": [
+            [
+                "vault_monitor_test_reset_state"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_reset_state",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "Resetar estado sintético",
+        "func": "for (const key of [\"vault_monitor_report_v1__test\", \"vault_monitor_state_v1__test\"]) flow.set(key, undefined);\nflow.set(\"vault_monitor_last_dry_run_v1\", {\n    version: 1, reset: true, simulated: true, dispatched: false, events: [], completed_at: Date.now()\n});\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"estado de teste resetado\" });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 990,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_test_unlocked",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE 2: cofre destravado",
+        "props": [
+            {
+                "p": "_vault_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vault_test_kind",
+                "v": "report",
+                "vt": "str"
+            },
+            {
+                "p": "vault_now",
+                "v": "100000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "{\"schema_version\":1,\"checked_at\":\"1970-01-01T00:01:40.000Z\",\"broker\":{\"unit\":\"active\",\"enabled\":true},\"tunnel\":{\"unit\":\"inactive\",\"enabled\":false},\"vault\":{\"reachable\":true,\"state\":\"unlocked\",\"reason\":null},\"rotations\":{\"pending_saved\":0,\"service_changed_unverified\":0,\"commit_failed_pending_preserved\":0}}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 210,
+        "y": 1050,
+        "wires": [
+            [
+                "vault_monitor_test_router"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_broker_failed",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE 3: serviço com falha",
+        "props": [
+            {
+                "p": "_vault_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vault_test_kind",
+                "v": "report",
+                "vt": "str"
+            },
+            {
+                "p": "vault_now",
+                "v": "110000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "{\"schema_version\":1,\"checked_at\":\"1970-01-01T00:01:50.000Z\",\"broker\":{\"unit\":\"failed\",\"enabled\":true},\"tunnel\":{\"unit\":\"inactive\",\"enabled\":false},\"vault\":{\"reachable\":false,\"state\":\"unknown\",\"reason\":null},\"rotations\":null}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 210,
+        "y": 1090,
+        "wires": [
+            [
+                "vault_monitor_test_router"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_confirm_down",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE 4: avaliar +121 s",
+        "props": [
+            {
+                "p": "_vault_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vault_test_kind",
+                "v": "evaluate",
+                "vt": "str"
+            },
+            {
+                "p": "vault_now",
+                "v": "231000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 210,
+        "y": 1130,
+        "wires": [
+            [
+                "vault_monitor_test_router"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_locked",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE 5: serviço volta bloqueado",
+        "props": [
+            {
+                "p": "_vault_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vault_test_kind",
+                "v": "report",
+                "vt": "str"
+            },
+            {
+                "p": "vault_now",
+                "v": "240000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "{\"schema_version\":1,\"checked_at\":\"1970-01-01T00:04:00.000Z\",\"broker\":{\"unit\":\"active\",\"enabled\":true},\"tunnel\":{\"unit\":\"inactive\",\"enabled\":false},\"vault\":{\"reachable\":true,\"state\":\"locked\",\"reason\":null},\"rotations\":{\"pending_saved\":0,\"service_changed_unverified\":0,\"commit_failed_pending_preserved\":0}}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 210,
+        "y": 1170,
+        "wires": [
+            [
+                "vault_monitor_test_router"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_unlocked_again",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE 6: destravado de novo",
+        "props": [
+            {
+                "p": "_vault_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vault_test_kind",
+                "v": "report",
+                "vt": "str"
+            },
+            {
+                "p": "vault_now",
+                "v": "250000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "{\"schema_version\":1,\"checked_at\":\"1970-01-01T00:04:10.000Z\",\"broker\":{\"unit\":\"active\",\"enabled\":true},\"tunnel\":{\"unit\":\"inactive\",\"enabled\":false},\"vault\":{\"reachable\":true,\"state\":\"unlocked\",\"reason\":null},\"rotations\":{\"pending_saved\":0,\"service_changed_unverified\":0,\"commit_failed_pending_preserved\":0}}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 210,
+        "y": 1210,
+        "wires": [
+            [
+                "vault_monitor_test_router"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_confirm_up",
+        "type": "inject",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE 7: avaliar +61 s",
+        "props": [
+            {
+                "p": "_vault_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vault_test_kind",
+                "v": "evaluate",
+                "vt": "str"
+            },
+            {
+                "p": "vault_now",
+                "v": "302000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 210,
+        "y": 1250,
+        "wires": [
+            [
+                "vault_monitor_test_router"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_router",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "Rotear estado sintético",
+        "func": "if (msg._vault_test !== true) return null;\nif (msg._vault_test_kind === \"report\") return [msg, null];\nif (msg._vault_test_kind === \"evaluate\") return [null, msg];\nreturn null;",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 520,
+        "y": 1140,
+        "wires": [
+            [
+                "vault_monitor_test_report_out"
+            ],
+            [
+                "vault_monitor_test_evaluate_out"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_test_report_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "Relatório TESTE → normalização",
+        "mode": "link",
+        "links": [
+            "vault_monitor_test_report_in"
+        ],
+        "x": 800,
+        "y": 1110,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_test_evaluate_out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "Agenda TESTE → decisão",
+        "mode": "link",
+        "links": [
+            "vault_monitor_evaluate_in"
+        ],
+        "x": 800,
+        "y": 1180,
+        "wires": []
+    },
+    {
+        "id": "vault_monitor_dry_in",
+        "type": "link in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "Receber efeitos TESTE",
+        "links": [
+            "vault_monitor_dry_out",
+            "vault_monitor_publish_dry_out"
+        ],
+        "x": 1500,
+        "y": 1140,
+        "wires": [
+            [
+                "vault_monitor_dry_run_terminal"
+            ]
+        ]
+    },
+    {
+        "id": "vault_monitor_dry_run_terminal",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_test_group",
+        "name": "TESTE FINAL: nenhum efeito enviado",
+        "func": "const KEY = \"vault_monitor_last_dry_run_v1\";\nconst previous = flow.get(KEY) ?? { events: [] };\nconst event = {\n    simulated: true,\n    dispatched: false,\n    external_call_sent: false,\n    notification_sent: false,\n    observer_kind: msg.payload?.observer_kind ?? \"unknown\",\n    side_effect: msg.payload?.side_effect ?? msg._vault_side_effect ?? \"unknown\",\n    completed_at: Date.now()\n};\nconst events = [...(previous.events ?? []), event].slice(-20);\nflow.set(KEY, { version: 1, events, ...event });\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE ${event.observer_kind}: bloqueado` });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1770,
+        "y": 1140,
+        "wires": []
+    },
+    {
+        "id": "global_observer_coverage__monitoramento_cofre_tab__group",
+        "type": "group",
+        "z": "monitoramento_cofre_tab",
+        "name": "Observabilidade global: erros e indisponibilidade",
+        "style": {
+            "label": true,
+            "color": "#d97b72"
+        },
+        "nodes": [
+            "global_observer_coverage__monitoramento_cofre_tab__catch",
+            "global_observer_coverage__monitoramento_cofre_tab__status",
+            "global_observer_coverage__monitoramento_cofre_tab__annotate",
+            "global_observer_coverage__monitoramento_cofre_tab__out"
+        ],
+        "x": 7580,
+        "y": 40,
+        "w": 720,
+        "h": 162
+    },
+    {
+        "id": "global_observer_coverage__monitoramento_cofre_tab__catch",
+        "type": "catch",
+        "z": "monitoramento_cofre_tab",
+        "g": "global_observer_coverage__monitoramento_cofre_tab__group",
+        "name": "Capturar erros de toda a aba",
+        "scope": null,
+        "uncaught": false,
+        "x": 7720,
+        "y": 100,
+        "wires": [
+            [
+                "global_observer_coverage__monitoramento_cofre_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__monitoramento_cofre_tab__status",
+        "type": "status",
+        "z": "monitoramento_cofre_tab",
+        "g": "global_observer_coverage__monitoramento_cofre_tab__group",
+        "name": "Observar indisponibilidade da aba",
+        "scope": null,
+        "x": 7730,
+        "y": 160,
+        "wires": [
+            [
+                "global_observer_coverage__monitoramento_cofre_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__monitoramento_cofre_tab__annotate",
+        "type": "function",
+        "z": "monitoramento_cofre_tab",
+        "g": "global_observer_coverage__monitoramento_cofre_tab__group",
+        "name": "Identificar fluxo observado",
+        "func": "msg._global_observer = {\"flow_id\":\"monitoramento_cofre_tab\",\"flow_label\":\"monitoramento_cofre\"};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 8000,
+        "y": 130,
+        "wires": [
+            [
+                "global_observer_coverage__monitoramento_cofre_tab__out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__monitoramento_cofre_tab__out",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "global_observer_coverage__monitoramento_cofre_tab__group",
+        "name": "Falha da aba → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_events_in"
+        ],
+        "x": 8245,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_out_2525f5208ab6",
+        "type": "link out",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "Encurtar: POLÍTICA: avaliar a cada 30 s",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_2525f5208ab6"
+        ],
+        "x": 1430,
+        "y": 250,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_2525f5208ab6",
+        "type": "link in",
+        "z": "monitoramento_cofre_tab",
+        "g": "vault_monitor_input_group",
+        "name": "Continuar: Agenda → decisão",
+        "links": [
+            "notification_hub_wire_out_2525f5208ab6"
+        ],
+        "x": 1580,
+        "y": 250,
+        "wires": [
+            [
+                "vault_monitor_tick_out"
             ]
         ]
     }

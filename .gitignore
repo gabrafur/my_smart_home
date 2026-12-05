@@ -37,6 +37,8 @@ homeassistant/.codex-remote-recovery-trigger/
 .kia-uvo-promotion.cron.log
 .vpn-health-publisher.lock
 .vpn-health-publisher.cron.log
+.vault-health-publisher.lock
+.vault-health-publisher.cron.log
 .kia-uvo-updater-state/
 .alexa-media-updater-state/
 .hacs-integration-update-worker.lock

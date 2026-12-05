@@ -127,6 +127,41 @@ O broker já está instalado e ativo; falta o seu login e o túnel/plugin.
   `raspberry-vault unlock`. Isso não depende do PC: basta um SSH pelo celular na tailnet.
 - `raspberry-vault lock` bloqueia na hora e fecha as sessões do navegador.
 
+## Monitoramento e notificações
+
+A aba Node-RED `monitoramento_cofre` acompanha o cofre e avisa pelos mesmos hubs dos
+outros monitores de infraestrutura: celular principal e aviso persistente no Home
+Assistant, removido quando a condição se resolve.
+
+- **Fonte:** `scripts/raspberry-vault/health-publisher.mjs`, executado a cada minuto pelo
+  cron do usuário (instalado com `scripts/raspberry-vault/install-health-publisher-cron.sh`).
+  O script lê `systemctl` e o verbo `status` do `admin.sock` e publica, retained, no tópico
+  MQTT nodered/infrastructure/vault/host-health. O relatório tem só fatos: estado das duas
+  unidades, cofre `unlocked`/`locked`/`session_expired`/`unauthenticated` e contagem de
+  rotações. Nenhum item, conta, URL ou segredo chega ao Node-RED.
+- **Avisos:**
+
+  | Condição | Quando avisa | Retorno |
+  | --- | --- | --- |
+  | Serviço do cofre parado | 120 s confirmados | 60 s estável |
+  | Túnel do cofre parado (só quando habilitado) | 120 s confirmados | 60 s estável |
+  | Publicador sem atualizar | relatório com mais de 180 s, mais 120 s | 60 s estável |
+  | Rotação que não salvou a senha nova | na hora, e de novo se a contagem subir | na hora |
+  | Cofre bloqueado depois de ter sido destravado | na hora, e de novo se o motivo mudar | destrave avisa no celular |
+
+  O bloqueio só avisa depois do primeiro destrave visto pelo monitor; um cofre que
+  nunca foi destravado não gera aviso. Um reinício do serviço deixa o cofre bloqueado
+  e avisa, porque os pedidos pelo ChatGPT, Codex ou Dot vão falhar até o novo
+  `raspberry-vault unlock`. O aviso de destrave serve também de alerta: se não foi você,
+  execute `raspberry-vault lock`. Incidentes abertos repetem o aviso a cada 24 h, exceto
+  o bloqueio, que fica só no aviso persistente.
+- **Estado no Home Assistant:** `sensor.raspberry_vault_state` (diagnóstico), com
+  `unlocked`, `locked`, `session_expired`, `unauthenticated`, `broker_down` ou `stale`.
+- **Tempos e testes:** os quatro tempos ficam no grupo de política da aba (limites
+  validados). O grupo TESTE percorre falha, bloqueio, destrave e retorno até o terminal
+  dry-run, sem enviar nada; `nodered/tools/test-vault-monitor-flow.mjs` cobre o mesmo
+  roteiro. Gerador: `npm --prefix nodered run flows:update-vault-monitor`.
+
 ## Desativar
 
 ```sh
@@ -134,7 +169,11 @@ sudo systemctl disable --now raspberry-vault-tunnel.service   # tira do ChatGPT/
 raspberry-vault lock
 raspberry-vault logout                                        # remove o login do Raspberry
 sudo systemctl disable --now raspberry-vault-broker.service
+sh scripts/raspberry-vault/install-health-publisher-cron.sh --remove   # para o monitor
 ```
+
+Sem o publicador, a aba avisa "Monitor do cofre sem atualização"; para desligar o
+monitoramento também, desative a aba `monitoramento_cofre` no editor do Node-RED.
 
 Remover tudo: `sudo python3 -I -S -B scripts/raspberry-vault/install.py rollback`
 (mantém `/var/lib/raspberry-vault` e as contas de serviço). Desative também o plugin no ChatGPT.
@@ -163,5 +202,8 @@ tipo de túnel: o PC saiu da tailnet às 23:55 UTC; o Dot informou ter chamado
 `service_versions` às 00:31:52 UTC, e o Raspberry registrou essa única chamada pelo túnel às
 00:31:53 UTC, com sucesso e o PC ainda offline.
 
-Pendente: login real no Bitwarden, túnel e plugin do cofre, e o mesmo roteiro contra o
+Monitoramento ligado em 05/12/2026: publicador no cron, aba `monitoramento_cofre`
+implantada (nodes-only) e sensor no Home Assistant, partindo do cofre bloqueado.
+
+Pendente: desbloqueio do cofre real, túnel e plugin do cofre, e o mesmo roteiro contra o
 cofre real e uma conta de teste externa, pedido pelo Dot.

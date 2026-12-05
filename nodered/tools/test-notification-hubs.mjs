@@ -165,6 +165,7 @@ for (const migration of NOTIFICATION_MIGRATIONS) {
 
 for (const callerId of [
   "vpn_monitor_notify_dispatch",
+  "vault_monitor_notify_dispatch",
   "internet_notify_down",
   "internet_notify_recovery",
   "zigbee_notify_effect",
@@ -247,6 +248,7 @@ for (const filename of [
   "install-storage-health-flow.mjs",
   "install-tuya-monitor-flow.mjs",
   "install-vehicle-primary-dashboard-controls.mjs",
+  "install-vault-monitor-flow.mjs",
   "install-vpn-monitor-flow.mjs",
   "install-zigbee-monitor-flow.mjs",
   "migrate-notification-bindings.mjs",

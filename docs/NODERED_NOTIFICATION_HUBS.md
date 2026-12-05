@@ -142,7 +142,7 @@ persistente se resolve, a notificação é removida do Home Assistant. A resolu�
 faz `dismiss` do alerta original e **não** cria um aviso persistente de
 "recuperado"; quando o aviso de retorno for útil, ele vai somente aos celulares
 (e à Alexa, se habilitada). Nos monitores de infraestrutura (`monitoramento_vpn`,
-`monitoramento_internet`, `monitoramento_zigbee`, `monitoramento_tuya`), o
+`monitoramento_cofre`, `monitoramento_internet`, `monitoramento_zigbee`, `monitoramento_tuya`), o
 contrato com `dismiss_id` é a resolução: o gate `Resolução? remove o alerta;
 senão cria` envia ao hub somente o `dismiss`. `test-infrastructure-monitoring-flows.mjs`
 falha se algum desses monitores voltar a criar persistente numa resolução.
@@ -245,6 +245,7 @@ identifica a chamada ao hub.
 | `notificacoes_chegadas_residentes` | `resident_primary` se aproxima | somente móvel secundário, actionable e time-sensitive | hub móvel somente `resident_secondary`; tag, som, interruption level, dedupe e mensagem iguais |
 | `notificacoes_chegadas_residentes` | smoke test solicitado | somente móvel secundário | hub móvel somente `resident_secondary`, com `delivery_under_test` e conteúdo `TESTE`; nunca inclui o primário |
 | `monitoramento_vpn` | queda/retorno confirmados | ambos + Alexa + HA persistente; dismiss na recuperação | celular primário; HA persistente na queda e somente dismiss na recuperação; secundário e Alexa desativados |
+| `monitoramento_cofre` | falha confirmada, bloqueio, rotação com falha e retorno | (novo em 05/12/2026) | celular primário; HA persistente na falha e somente dismiss no retorno; secundário e Alexa desativados |
 | `monitoramento_internet` | queda confirmada | ambos + Alexa + HA persistente | ambos os celulares + HA persistente; Alexa desativada |
 | `monitoramento_internet` | recuperação confirmada | ambos + Alexa + HA persistente + dismiss anterior | ambos os celulares + somente dismiss do alerta de queda; Alexa desativada |
 | `monitoramento_zigbee` | queda/retorno/lembrete | ambos + Alexa + HA persistente; dismiss quando informado | celular primário; HA persistente na queda/lembrete e somente dismiss no retorno; secundário e Alexa desativados |

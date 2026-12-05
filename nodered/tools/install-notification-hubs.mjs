@@ -23,6 +23,7 @@ export const NOTIFICATION_HUBS = Object.freeze({
 const LEGACY_SUBFLOW = "infra_notify_all_mobiles";
 const INFRASTRUCTURE_CALLERS = Object.freeze([
   "vpn_monitor_notify_dispatch",
+  "vault_monitor_notify_dispatch",
   "internet_notify_down",
   "internet_notify_recovery",
   "zigbee_notify_effect",
@@ -552,7 +553,7 @@ function migrateInfrastructureCaller(flows, id) {
     change(`${id}__${suffix}`, z, g, name, [contextRule(), setRule("notification", notification), setRule("payload", payload)], x + dx, y + dy, [[`${id}__${callSuffix}`]]),
     caller(`${id}__${callSuffix}`, z, g, callName, target, x + dx + 250, y + dy, [[]]),
   ];
-  const sourceName = z === "monitoramento_vpn_tab" ? "monitoramento_vpn" : z === "monitoramento_internet_tab" ? "monitoramento_internet" : z === "monitoramento_zigbee_tab" ? "monitoramento_zigbee" : "monitoramento_tuya";
+  const sourceName = z === "monitoramento_vpn_tab" ? "monitoramento_vpn" : z === "monitoramento_cofre_tab" ? "monitoramento_cofre" : z === "monitoramento_internet_tab" ? "monitoramento_internet" : z === "monitoramento_zigbee_tab" ? "monitoramento_zigbee" : "monitoramento_tuya";
   const mobileNodes = channelAdapter("mobile_prepare", "Preparar celular principal", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_primary"],"profile":"simple","title":_notification_hub_shared.title}`, 600, -150, "mobile_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente principal");
   const mobileSecondaryNodes = channelAdapter("mobile_secondary_prepare", "Preparar celular secundário", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_secondary"],"profile":"simple","title":_notification_hub_shared.title}`, 600, -90, "mobile_secondary_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente secundário");
   const alexaNodes = channelAdapter("alexa_prepare", "Preparar anúncio Alexa", '"" & _notification_hub_shared.title & ". " & _notification_hub_shared.message', `{"source":"${sourceName}","targets":["voice_assistant_primary"],"mode":"announce"}`, 600, -30, "alexa_call", NOTIFICATION_HUBS.alexa.input, "Hub Alexa → target atual");

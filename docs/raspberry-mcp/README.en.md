@@ -23,7 +23,10 @@ owner's existing Bitwarden vault. It runs the official `bw` CLI with an in-memor
 fills credentials from the vault straight into a headless Chromium on the Raspberry that
 cannot reach the LAN, and never returns passwords, TOTP, private keys or cookies. Rotation
 saves the new password as pending before changing the service, so a failed vault write
-stays recoverable. It has no access to household tools.
+stays recoverable. It has no access to household tools. The Node-RED tab
+`monitoramento_cofre` watches it from a sanitized per-minute report and notifies through the
+common hubs when the service or tunnel stops, a rotation cannot save, or the vault locks
+after an unlock.
 
 [Administration and portability](README.md) is the
 current operational guide. Administrative objectives use the existing task
