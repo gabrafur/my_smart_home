@@ -7,10 +7,12 @@
 - Leia, crie e altere memórias públicas do projeto exclusivamente em
   `.codex/memories/`.
 - Ao criar um módulo de instruções, use Markdown com nome descritivo em
-  kebab-case, registre o caminho em `instructionFiles` de
-  `scripts/public-memory-check.mjs` e regenere o agregado.
-- Nunca edite `AGENTS.md` como fonte canônica. Ele é somente o agregado de
-  startup; após alterar um módulo, regenere-o com
+  kebab-case, registre-o em `instructionModules` de
+  `scripts/public-memory-check.mjs`, com a situação em que deve ser lido, e
+  regenere o índice.
+- Nunca edite `AGENTS.md` como fonte canônica. Ele é somente o índice de
+  startup: copia apenas a proteção do host e aponta os demais módulos, que
+  devem ser lidos antes de agir na área. Após alterar um módulo, regenere-o com
   `node scripts/public-memory-check.mjs --generate-instructions`.
 - Use `AGENTS.md` também no Claude Code. Nunca crie `CLAUDE.md` ou
   `CLAUDE.local.md`. Índices apenas apontam para `.codex/`. Não duplique

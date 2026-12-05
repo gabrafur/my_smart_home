@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { checkPublicMemory, renderAgentInstructions } from "./public-memory-check.mjs";
+import { checkPublicMemory, instructionModules, renderAgentInstructions } from "./public-memory-check.mjs";
 
 function createFixture() {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "public-memory-check-"));
@@ -82,6 +82,17 @@ Revise \`.codex/memories/**\`.
   fs.writeFileSync(path.join(repoRoot, "AGENTS.md"), renderAgentInstructions(repoRoot));
   return { repoRoot, trackedFiles: Object.keys(files) };
 }
+
+test("AGENTS.md is an index: only host safety is copied, every other module is linked", () => {
+  const fixture = createFixture();
+  const agents = fs.readFileSync(path.join(fixture.repoRoot, "AGENTS.md"), "utf8");
+  assert.ok(agents.includes("Nunca use `make -j`."), "host safety stays preloaded");
+  for (const { file, preload } of instructionModules.filter((module) => !module.preload)) {
+    assert.equal(preload, undefined);
+    assert.ok(agents.includes(`](${file}): leia `), `module indexed with when to read: ${file}`);
+  }
+  assert.ok(!agents.includes("`.agents/skills/rtx-context-optimizer/SKILL.md`"), "on-demand module bodies are not inlined");
+});
 
 test("accepts a coherent public memory graph", () => {
   const fixture = createFixture();

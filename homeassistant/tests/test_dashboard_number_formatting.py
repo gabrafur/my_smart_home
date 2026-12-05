@@ -260,8 +260,12 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         self.assertGreaterEqual(dashboard.count("state_color: true"), 2)
 
     def test_repository_rules_make_number_formatting_permanent(self):
-        rules = AGENT_RULES.read_text(encoding="utf-8")
+        # AGENTS.md is the index; the rule lives in the dashboards module it links to.
+        index = AGENT_RULES.read_text(encoding="utf-8")
+        module = AGENT_RULES.with_name(".codex") / "instructions" / "dashboards.md"
+        rules = module.read_text(encoding="utf-8")
 
+        self.assertIn("](.codex/instructions/dashboards.md): leia", index)
         self.assertIn("## Formatação numérica dos dashboards", rules)
         self.assertIn("format_number_ptbr", rules)
 

@@ -24,7 +24,7 @@ vigente.
 
 | Componente | Papel |
 | --- | --- |
-| `AGENTS.md` | agregado gerado que o Codex carrega ao iniciar uma sessão |
+| `AGENTS.md` | índice gerado que o Codex e o Claude Code carregam ao iniciar: copia só a proteção do host e aponta cada módulo de `.codex/instructions/` com a situação em que deve ser lido |
 | `.codex/instructions/*.md` | fontes canônicas das instruções normativas atuais |
 | `MEMORY.md` | índice de compatibilidade curto para ferramentas e pessoas |
 | `.codex/memories/projeto/indice.md` | índice canônico dos assuntos |
@@ -149,7 +149,7 @@ varre diretórios privados. O checker verifica:
 - links relativos e caminhos públicos referenciados;
 - existência dos targets `make` citados pela memória;
 - padrões mecanicamente detectáveis de IP, MAC, coordenada, chave e token;
-- sincronização do agregado `AGENTS.md` com todos os módulos canônicos;
+- sincronização do índice `AGENTS.md` com todos os módulos canônicos;
 - ordem de autoridade no conjunto de instruções do Codex;
 - uso dos caminhos canônicos de instruções e memória no prompt semanal;
 - headings duplicados nas instruções de agente;

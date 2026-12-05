@@ -26,7 +26,7 @@ prova de recuperação/uso pelo Codex. O resultado agora explicita esse limite.
 
 | Etapa | Executor e gatilho | Entrada -> saída/persistência | Falha e prova |
 | --- | --- | --- | --- |
-| Instruções de startup | CLI/cliente descobre `AGENTS.md` ao iniciar tarefa | Agregado de `.codex/instructions/` -> contexto normativo | `public-memory-check.mjs` verifica sincronização/limite; descoberta do cliente não expande links temáticos |
+| Instruções de startup | CLI/cliente descobre `AGENTS.md` ao iniciar tarefa | Índice de `.codex/instructions/` (proteção do host copiada, demais módulos lidos sob demanda) -> contexto normativo | `public-memory-check.mjs` verifica sincronização/limite; descoberta do cliente não expande links temáticos |
 | Registro de conversa HA | `ia-bridge/server.js`, ao receber/concluir `/chat` | Prompt/resposta -> `SharedHistoryStore` em `ia-bridge/history.js` -> histórico privado | Erro de escrita no log do bridge; `history.test.js` testa armazenamento; não há chamada para writer de memória pública |
 | Continuação HA | `codexExecArgs` em `ia-bridge/codex-options.js` | ID da conversa -> `exec resume` ou execução nova | Continuação de sessão não é consolidação temática nem compartilhamento automático entre tarefas |
 | Seleção de descoberta | Agente interativo; agora instrução explícita de avaliar ao concluir trabalho durável | Código/teste/decisão sanitizada -> candidato | Hipótese/pedido não confirmado não pode ser promovido; cumprimento depende do agente |
@@ -124,7 +124,7 @@ nota curta, confirmada em código/testes ou decisão explícita, no tema existen
 - `public-memory-check.mjs`: valida registros/proveniência no gate já existente.
 - `ai-context-recovery.mjs`: declara somente o que o checker realmente prova,
   mantendo `agent_context_ready` por compatibilidade.
-- Instrução de memória e agregado `AGENTS.md`: política de compressão vigente e
+- Instrução de memória e índice `AGENTS.md`: política de compressão vigente e
   avaliação de conhecimento durável ao encerrar trabalho.
 - Prompt semanal: exige revalidar a afirmação antes de renovar hashes/data.
 - Contrato de memória/restore e notas temáticas: limites, fontes atuais e

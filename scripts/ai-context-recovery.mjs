@@ -5,7 +5,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { instructionFiles } from "./public-memory-check.mjs";
+import { instructionModules } from "./public-memory-check.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const requiredContext = ["AGENTS.md", "MEMORY.md", ".codex/memories/projeto/indice.md"];
@@ -64,11 +64,11 @@ export function verifyAgentContext(root = repoRoot, { commit = null, mode = "wor
   }
   const adapters = { trackedFiles, commitFiles };
   const contents = new Map(requiredContext.map((file) => [file, readContext(root, file, mode, resolvedCommit, adapters)]));
-  const indexedInstructions = [...instructionFiles];
-  for (const file of indexedInstructions) {
+  // AGENTS.md is an index: preloaded modules are copied in full, the others must be referenced by path.
+  for (const { file, preload } of instructionModules) {
     const module = readContext(root, file, mode, resolvedCommit, adapters).trim();
-    if (!contents.get("AGENTS.md").includes(module)) {
-      fail(`AGENTS.md does not contain canonical instruction module: ${file}`);
+    if (!contents.get("AGENTS.md").includes(preload ? module : `](${file})`)) {
+      fail(`AGENTS.md does not ${preload ? "contain" : "index"} canonical instruction module: ${file}`);
     }
   }
   const indexedLinks = [...new Set(memoryLinks(contents.get("MEMORY.md")))];
@@ -95,7 +95,7 @@ export function verifyAgentContext(root = repoRoot, { commit = null, mode = "wor
       { step: "public_files_available", status: "verified" }
     ],
     repository_commit: resolvedCommit,
-    instruction_files: indexedInstructions.length,
+    instruction_files: instructionModules.length,
     memory_topics: topics,
     thematic_memories: links.length,
     private_runtime_read: false,
