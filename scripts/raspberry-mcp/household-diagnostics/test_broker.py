@@ -212,3 +212,78 @@ class AutomationRunTest(DiagnosticsTest):
         self.write(b.EXTERIOR_CONTEXT, {})
         self.assertEqual((self.run_view()['state'], self.run_view()['reason']), ('empty', 'no_persisted_operation'))
         self.assertEqual(self.request('infrastructure_observation', view='automation_runs', extra=1)['state'], 'refused')
+
+
+class MqttProbeTest(DiagnosticsTest):
+    """The isolated MQTT probe result is read as produced; freshness is the producer's valid_until."""
+
+    def result(self, **fields):
+        body = {'source': 'mqtt_functional_probe', 'state': 'ok', 'observed_at': NOW - 60, 'valid_until': NOW + 540,
+                'cadence_seconds': 300, 'failed_step': None, 'reason': None, 'round_trip_ms': 0.4,
+                'isolation': 'device_topic_withheld', **fields}
+        self.write('probe.json', body)
+        os.chmod(self.root / 'probe.json', 0o644)
+        return b.mqtt_probe(self.root / 'probe.json', NOW, owner=os.getuid())
+
+    def test_fresh_ok_stale_failed_and_missing(self):
+        out = self.result()
+        self.assertEqual((out['state'], out['probe_result'], out['fresh'], out['isolation']), ('observed', 'ok', True, 'device_topic_withheld'))
+        stale = self.result(observed_at=NOW - 900, valid_until=NOW - 300)
+        self.assertEqual((stale['state'], stale['fresh']), ('stale', False))
+        failed = self.result(state='failed', failed_step='connect', reason='connack_refused_5', round_trip_ms=None, isolation='unknown')
+        self.assertEqual((failed['probe_result'], failed['failed_step'], failed['reason']), ('failed', 'connect', 'connack_refused_5'))
+        odd = self.result(reason='Payload: secret text', isolation='whatever')
+        self.assertEqual((odd['reason'], odd['isolation']), (None, 'unknown'))
+        self.assertEqual(b.mqtt_probe(self.root / 'missing.json', NOW)['collection_error'], 'mqtt_probe_result_missing')
+        os.chmod(self.root / 'probe.json', 0o666)
+        with self.assertRaises(ValueError):
+            b.mqtt_probe(self.root / 'probe.json', NOW, owner=os.getuid())
+
+    def test_view_accepts_exactly_host_and_view(self):
+        self.assertEqual(self.request('infrastructure_observation', view='mqtt_probe', extra=1)['state'], 'refused')
+        self.assertIn(self.request('infrastructure_observation', view='mqtt_probe')['state'], ('unknown', 'observed', 'stale'))
+
+
+class CriticalFlowRecordsTest(DiagnosticsTest):
+    """Only closed fields of each flow's persisted decision leave the context file."""
+
+    def test_records_are_projected_and_missing_ones_stay_unknown(self):
+        self.write('nodered/context/alarm_house_tab/flow.json', {'alarm_house_state_v1': {
+            'version': 1, 'desired': 'arm', 'source': 'home_assistant_event', 'updated_at': (NOW - 600) * 1000, 'pin': 'x'}})
+        self.write('nodered/context/29d64664bf8cbde8/flow.json', {'garage_gate_state_v1': {
+            'last_pulse_ms': (NOW - 300) * 1000, 'relay_state': 'OFF', 'relay_state_at': (NOW - 299) * 1000, 'user': 'private'}})
+        out = self.request('infrastructure_observation', view='critical_flow_records')
+        flows = out['flows']
+        self.assertEqual((flows['alarm']['desired'], flows['alarm']['decided_ts'], flows['alarm']['source']),
+                         ('arm', NOW - 600, 'home_assistant_event'))
+        self.assertEqual((flows['garage_gate']['pulse_ts'], flows['garage_gate']['relay_reported_state']), (NOW - 300, 'OFF'))
+        self.assertEqual(flows['zigbee_monitor'], {'state': 'unknown', 'collection_error': 'flow_context_unreadable'})
+        self.assertNotIn('private', json.dumps(out))
+        self.assertNotIn('"pin"', json.dumps(out))
+        self.write(b.ZIGBEE_CONTEXT, {'zigbee_network_monitor_state_v1': {
+            'phase': 'online', 'incident_open': False, 'last_outage_at': '2026-01-01T00:00:00Z',
+            'last_recovery_at': '2026-01-01T00:07:00Z', 'last_outage_duration_s': 420, 'last_notification_at': 'bad'}})
+        zigbee = self.request('infrastructure_observation', view='critical_flow_records')['flows']['zigbee_monitor']
+        self.assertEqual((zigbee['phase'], zigbee['last_outage_duration_s'], zigbee['last_notification_at']), ('online', 420, None))
+        self.assertEqual(zigbee['recovery_ts'] - zigbee['outage_ts'], 420)
+
+
+class RestoreLinkageTest(DiagnosticsTest):
+    def test_fingerprints_link_the_restore_test_to_the_backup(self):
+        fp, other = 'a' * 64, 'b' * 64
+        backup = f'status=success finished_at=2026-01-01T04:02:24.650Z components=13 remote_verified=true bundle_capture_at=2026-01-01T04:01:02Z bundle_sha256={fp}\n'
+        self.write(b.OFFSITE_EVIDENCE + 'offsite-backup-last-success', backup)
+        self.assertEqual(self.request('infrastructure_observation', view='restore_linkage')['collection_error'], 'restore_test_receipt_missing')
+        cases = [('finished_at=2025-12-30T02:39:24+00:00 status=success components=13', 'restore_test_bundle_unidentified'),
+                 (f'finished_at=2026-01-01T05:00:00Z status=success components=13 bundle_sha256={fp}', 'restore_test_covers_latest_backup'),
+                 (f'finished_at=2026-01-01T05:00:00Z status=success components=13 bundle_sha256={other}', 'restore_test_covers_an_older_bundle'),
+                 ('finished_at=2026-01-01T05:00:00Z status=failed error_class=x', 'last_restore_test_failed')]
+        for receipt, linkage in cases:
+            self.write(b.OFFSITE_EVIDENCE + 'offsite-restore-test-last', receipt + '\n')
+            out = self.request('infrastructure_observation', view='restore_linkage')
+            self.assertEqual(out['linkage'], linkage, receipt)
+        self.assertEqual(out['latest_backup']['bundle_sha256'], fp)
+        self.write(b.OFFSITE_EVIDENCE + 'offsite-restore-test-last', 'status=success bundle_sha256=not-a-digest secret=$(x)\n')
+        out = self.request('infrastructure_observation', view='restore_linkage')
+        self.assertEqual(out['linkage'], 'restore_test_bundle_unidentified')
+        self.assertNotIn('secret', json.dumps(out))

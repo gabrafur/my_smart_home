@@ -1,0 +1,35 @@
+[Unit]
+Description=One collector recovery request (fixed catalogue, one unit start at most)
+
+[Service]
+Type=exec
+User=root
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-collector-recovery/broker.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+StateDirectory=raspberry-collector-recovery
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/var/lib/raspberry-collector-recovery
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+# Reads the producers' evidence files owned by their own service users; starts units only through systemctl.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+InaccessiblePaths=/run/docker.sock /var/run/docker.sock /mnt/data/docker/.local-secrets /etc/raspberry-mqtt-probe
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallFilter=@system-service
+MemoryMax=96M
+TasksMax=8
+RuntimeMaxSec=60

@@ -24,6 +24,7 @@ As referências são organizadas por função: [base de leitura](reference/read-
 [protocolo Events](reference/events-protocol.md), [notificações](reference/notifications.md),
 [reparo por componente](reference/component-repair.md),
 [revisão proativa](reference/proactive-review.md),
+[recuperação dos coletores e livro de incidentes](reference/collector-recovery.md),
 [vínculo do leitor Node-RED](reference/nodered-reader-binding.md), [backup](reference/backup-verification.md)
 e [continuidade](reference/continuity.md). As [etapas de manutenção](maintenance/matrix.md),
 [primeira entrega](maintenance/stage1.md), [evidências posteriores](maintenance/evidence-stage2.md)

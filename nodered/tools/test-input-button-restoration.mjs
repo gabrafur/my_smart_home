@@ -13,7 +13,7 @@ assert.deepEqual(generated, flows);
 assert.deepEqual(installInputButtonRestorationGuards(generated), flows);
 const buttons = flows.filter((node) => node.type === "server-state-changed" &&
   node.entities?.entity?.some((id) => id.startsWith("input_button.")));
-assert.equal(buttons.length, 5, "Review new manual button sources for restoration safety");
+assert.equal(buttons.length, 6, "Review new manual button sources for restoration safety");
 
 for (const config of buttons) {
   assert.equal(config.outputInitially, false, config.id);
@@ -49,4 +49,4 @@ for (const config of buttons) {
   await controller.onHaEventsStateChanged(event({ state: "unknown" }, timestamp));
   assert.equal(emitted.length, 1, `${config.id}: duplicate/unrelated/disconnected events must not dispatch`);
 }
-console.log("Native input_button restoration and first-press regressions passed (5 sources).");
+console.log("Native input_button restoration and first-press regressions passed (6 sources).");

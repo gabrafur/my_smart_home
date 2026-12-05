@@ -48,6 +48,9 @@ demais entidades. Uma lacuna sem recibo de remoção não recebe causa presumida
 | `backup_lineage` | Hora da captura, verificação remota e restauração isolada. O vínculo exige impressão digital nos dois recibos |
 | `eap650` | Código `no_authorized_passive_omada_source` enquanto não houver fonte específica e autorizada do ponto de acesso |
 | `automation_runs` | Última execução persistida da iluminação externa, com veredito por alvo a partir dos logs do Zigbee2MQTT (ver abaixo) |
+| `mqtt_probe` | Último teste funcional isolado do Mosquitto (ver abaixo), com frescura decidida pelo produtor |
+| `flow_proofs` | Mesmo modelo de prova da iluminação aplicado ao alarme, ao aviso do portão e ao monitor Zigbee (ver abaixo) |
+| `restore_linkage` | Impressão digital (`bundle_sha256`) do último backup offsite protegido contra a do bundle usado no último teste de restauração isolada |
 
 A comparação do Node-RED usa o arquivo salvo no volume canônico. A simulação
 cobre somente o gate de repack da retenção. Usa entradas sintéticas fixas, não
@@ -105,13 +108,54 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   horário, estado esperado e gatilho), que a confirmação não lê nem apaga. A leitura usa o mais
   recente dos dois. Execuções antigas não são reconstruídas.
 
+### Teste funcional do MQTT (`mqtt_probe`, 05/12/2026)
+
+`raspberry-mqtt-probe.timer` roda `scripts/mqtt-probe/` com um usuário próprio
+do broker, confinado pela ACL (`mosquitto/config/acl.txt`) aos tópicos de prova.
+Cada execução conecta, publica e recebe com QoS 1 e confirma que um tópico de
+dispositivo é negado a esse usuário. O resultado (`ok`, `failed` com o passo,
+`isolation_not_proven`) e o horário ficam em `/run/raspberry-mqtt-probe/`. Em
+`household_status_read`, o `mosquitto` passa a `running_functional_probe_ok`
+com certeza alta; falha é `critical`, resultado velho ou isolamento não provado
+é `attention`. Sem o probe, volta à leitura só do contêiner.
+
+### Prova dos fluxos críticos (`flow_proofs`, 05/12/2026)
+
+A visão `critical_flow_records` do broker de diagnóstico projeta, com campos
+fechados, a última decisão que cada fluxo persistiu no contexto do Node-RED:
+estado desejado do alarme, pulso do relé do portão, queda e recuperação do
+monitor Zigbee. A ferramenta interna e não listada `ha_flow_evidence_read` do
+broker de estados lê as transições do Recorder numa janela fixa em torno dessa
+âncora (painel de segurança -120/+900 s, relé do portão -30/+60 s, ponte
+Zigbee2MQTT -900/+120 s), com vocabulário fechado.
+
+| Fluxo | Confirmado quando | Limite |
+| --- | --- | --- |
+| Alarme | O painel termina a janela no estado decidido | Estado já igual antes da decisão é `panel_already_in_desired_state`; mudou depois é não atribuído |
+| Portão | O relé liga entre -2 s e +10 s do pulso e desliga em seguida | Sem sensor de posição, a abertura do portão não é provável (`not_observable_no_position_sensor`) |
+| Monitor Zigbee | A ponte cai na janela da queda e volta perto da recuperação | Proximidade no tempo não é causa (`time_proximity_is_not_causation`) |
+
+Âncora mais velha que os 7 dias do Recorder vira `insufficient_evidence` com
+`decision_older_than_recorder_window_7d`. Nada é acionado para testar; a prova
+usa a próxima execução natural.
+
+### Vínculo entre backup e teste de restauração (`restore_linkage`, 05/12/2026)
+
+Lê os recibos projetados 0644 de `.local-state/offsite-backup-evidence/` com
+uma lista fechada de chaves. `restore_test_covers_latest_backup` exige o mesmo
+`bundle_sha256` nos dois; `restore_test_covers_an_older_bundle`,
+`restore_test_bundle_unidentified` (recibo anterior ao registro da impressão
+digital) e `last_restore_test_failed` são os demais resultados. O motivo entra
+em `offsite_backup` do estado da residência sem mudar o estado do backup.
+Restauração isolada de arquivos não é recuperação completa.
+
 ## Estado da residência por componente
 
 `household_status_read` (02/12/2026) compõe, numa só leitura, as ferramentas
 somente leitura já existentes: `service_health`, `host_diagnostics`,
 `ha_states_read`, `backup_results`, `events_status` e `zigbee_devices_read`.
 Cada componente (`host`, `homeassistant`, `nodered`, `mosquitto`, `zigbee2mqtt`, `zigbee_coordinator`, `router`,
-`git_backup`, `offsite_backup`, `assistant_events`, `zigbee`) traz `state`
+`git_backup`, `offsite_backup`, `assistant_events`, `zigbee`, `zigbee_routers`, `collectors`) traz `state`
 (`ok`, `attention`, `critical` ou `unknown`), `reasons`, `certainty`,
 `source`, `observed_at`/`age_seconds` e `dependencies`; `overall` é o pior
 estado e `cause_inferred` é sempre falso.
@@ -165,6 +209,11 @@ produtor.
   nenhum roteador lido ou disponibilidade desconhecida → `unknown`. Até o
   teste EVA-MCP-20261203-D as contagens ficavam dentro do componente `zigbee`
   e a Eva não as reconheceu como status do roteador.
+
+- `collectors` (05/12/2026): a frescura de cada coletor que alimenta estas
+  leituras, os incidentes de manutenção abertos e as operações de recuperação
+  que aguardam o dono, lidos do livro de incidentes de `collector_recovery`
+  (ver `collector-recovery.md`).
 
 Os detalhes vêm de
 `infrastructure_read view=zigbee_network`, a visão interna `zigbee_network` do

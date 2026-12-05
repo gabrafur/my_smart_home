@@ -92,6 +92,22 @@ existente, ou pelo controle manual de produção dessa aba. O atualizador
 interno do SMLIGHT deve continuar desligado. O `update.install` genérico não
 instala firmware de coordenadores; eles têm um caminho visual próprio.
 
+### Pedido sob demanda (05/12/2026)
+
+O proprietário autorizou a Eva a pedir a atualização do coordenador fora das
+03:00. O pedido é o botão `input_button.zigbee_coordenador_atualizar_firmware`
+(pacote `homeassistant/packages/zigbee_coordinator_firmware.yaml`). No canvas, o
+grupo `daily_update_coordinator_request_group` aceita só o pressionamento com até
+120 s de idade, com 10 min entre pedidos, e dispara o mesmo inventário
+(`source=coordinator_request`). A autorização `coordinator_manual_authorization_v1`
+vale 40 min e é consumida uma vez por entidade. Todos os gates acima continuam:
+sem release estável mais nova, o pedido termina sem efeito. Os injects
+`TESTE` do grupo seguem por `test_mode` até o terminal dry-run.
+
+O botão só existe no Home Assistant depois de recarregar os botões de entrada
+(Ferramentas de desenvolvedor → YAML → "Botões de entrada") ou do próximo
+reinício do HA; o token da Eva não é administrador e não recarrega YAML.
+
 O inventário `update.*` identifica as entidades do SMLIGHT associado ao endereço
 TCP configurado no Zigbee2MQTT. Um produtor nativo somente de leitura consulta
 o canal **release** pelo SDK `pysmlight` instalado no Home Assistant, a cada

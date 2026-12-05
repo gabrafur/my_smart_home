@@ -1,0 +1,14 @@
+[Unit]
+Description=Fixed collector recovery and maintenance incident ledger
+
+[Socket]
+ListenStream=/run/raspberry-mcp/collector-recovery.sock
+SocketUser=root
+SocketGroup=raspberry-mcp
+SocketMode=0660
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

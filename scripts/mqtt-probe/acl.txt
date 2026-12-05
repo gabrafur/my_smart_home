@@ -1,0 +1,9 @@
+# Mosquitto ACL (owner decision 05/12/2026). The shared household user keeps exactly the access it had before an
+# ACL existed: every topic plus reading $SYS. The probe user is confined to its own test topics. The installer
+# renders the household account name from the broker's single existing user; it is never tracked.
+user @MQTT_HOUSEHOLD_USER@
+topic readwrite #
+topic read $SYS/#
+
+user raspberry_mcp_probe
+topic readwrite raspberry-mcp/probe/#

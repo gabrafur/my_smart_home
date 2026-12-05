@@ -107,5 +107,26 @@ class Pins(unittest.TestCase):
         self.assertEqual(migrate.OPTIONAL, {'codex-peer-reenroll'})
 
 
+class Plan(unittest.TestCase):
+    def test_rendered_bytes_equal_to_previous_bytes_count_as_current(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            unit = Path(d) / 'unit.service'
+            unit.write_bytes(b'[Service]\nUser=same\n')
+            previous = hashlib.sha256(unit.read_bytes()).hexdigest()
+            files, desired, state = migrate.FILES, migrate.desired, migrate.STATE
+            try:
+                migrate.STATE = Path(d) / 'state'
+                migrate.FILES = {unit: ('component', 'rel', previous, 'pinned', 'operator')}
+                migrate.desired = lambda operator, aliases: {unit: unit.read_bytes()}
+                rows, _ = migrate.plan(OPERATOR, {})
+                self.assertEqual(rows[unit], 'current')
+                migrate.desired = lambda operator, aliases: {unit: b'[Service]\nUser=other\n'}
+                rows, _ = migrate.plan(OPERATOR, {})
+                self.assertEqual(rows[unit], 'legacy')
+            finally:
+                migrate.FILES, migrate.desired, migrate.STATE = files, desired, state
+
+
 if __name__ == '__main__':
     unittest.main()

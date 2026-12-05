@@ -1,0 +1,10 @@
+# Pedido sob demanda da atualização de firmware do coordenador Zigbee (SLZB/SMLIGHT).
+# O botão só registra a intenção. O Node-RED (aba atualizacoes_diarias) valida o pedido, autoriza
+# por 40 minutos somente o caminho do coordenador, uma vez por entidade, e mantém todos os gates:
+# versão estável e mais nova, backup preservado, adaptador disponível, deduplicação e manutenção
+# protegida (backup -> parada -> firmware -> restore verificado). A Eva pode pressioná-lo
+# (input_button.press) por decisão do proprietário em 05/12/2026.
+input_button:
+  zigbee_coordenador_atualizar_firmware:
+    name: Atualizar firmware do coordenador Zigbee
+    icon: mdi:chip

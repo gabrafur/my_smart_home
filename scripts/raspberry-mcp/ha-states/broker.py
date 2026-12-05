@@ -714,6 +714,51 @@ def history_view(args, policy, ha, now):
                 duration_seconds={key: None if partial else round(value, 3) for key, value in durations.items()})
 
 
+# Internal, not listed to clients: the infrastructure route asks for the Recorder transitions of three fixed entities in
+# short windows anchored on the decisions their own Node-RED flows persisted (flow_proofs). States are closed vocabularies.
+FLOW_EVIDENCE_TOOL = 'ha_flow_evidence_read'
+ALARM_STATES = ('disarmed', 'armed_home', 'armed_away', 'armed_night', 'armed_vacation', 'armed_custom_bypass',
+                'arming', 'disarming', 'pending', 'triggered')
+SWITCH_STATES = ('on', 'off')
+FLOW_EVIDENCE = {
+    'alarm': ('alarm_control_panel.security_panel', ALARM_STATES, 120, 900),
+    'garage_relay': ('switch.rele_acionador_portao', SWITCH_STATES, 30, 60),
+    'zigbee_outage': ('binary_sensor.zigbee2mqtt_bridge_connection_state', SWITCH_STATES, 900, 120),
+    'zigbee_recovery': ('binary_sensor.zigbee2mqtt_bridge_connection_state', SWITCH_STATES, 900, 120),
+}
+
+
+def flow_evidence_view(args, ha, now):
+    base = {'source': 'home_assistant.recorder', 'observed_at': utc(now), 'automatic_retry': False,
+            'coverage': ['fixed_entities_only', 'windows_anchored_on_persisted_flow_decisions', 'closed_state_vocabulary']}
+    anchors = args.get('anchors') if type(args) is dict else None
+    if (type(args) is not dict or set(args) != {'host', 'anchors'} or args.get('host') != 'raspberry' or type(anchors) is not dict
+            or not anchors or set(anchors) - set(FLOW_EVIDENCE)
+            or any(type(v) not in (int, float) or not now - 7 * 86400 <= v <= now + 5 for v in anchors.values())):
+        return dict(base, state='refused', reason='parameters_refused')
+    out = {}
+    for name, anchor in sorted(anchors.items()):
+        entity, vocabulary, before, after = FLOW_EVIDENCE[name]
+        start, end = anchor - before, min(anchor + after, now)
+        row = {'entity_role': name, 'window_start': utc(start), 'window_end': utc(end), 'transitions': []}
+        try:
+            data = ha.history(entity, utc(start), utc(end))
+            records = data[0] if type(data) is list and data and type(data[0]) is list else []
+        except Exception:
+            out[name] = dict(row, state='unavailable', collection_error='recorder_unavailable')
+            continue
+        for record in records[:200]:
+            at = stamp(record.get('last_changed')) if type(record) is dict else None
+            raw = record.get('state') if type(record) is dict else None
+            if at is None:
+                continue
+            state = raw if raw in vocabulary else 'unavailable' if raw == 'unavailable' else 'unknown' if raw == 'unknown' else 'withheld'
+            row['transitions'].append({'at': utc(max(at, start)), 'ts': max(at, start), 'state': state,
+                                       'time_basis': 'recorded_transition' if at > start else 'window_boundary'})
+        out[name] = dict(row, state='observed' if row['transitions'] else 'empty', collection_error=None)
+    return dict(base, state='observed', evidence=out)
+
+
 def handle(request, policy, ha, clock=time.time, zigbee=None, sources=None):
     now = clock()
     zigbee = ZigbeeSources() if zigbee is None else zigbee
@@ -725,6 +770,9 @@ def handle(request, policy, ha, clock=time.time, zigbee=None, sources=None):
         args = request['arguments']
         if request['name'] == HISTORY_TOOL:
             return history_view(args, policy, ha, now)
+        if request['name'] == FLOW_EVIDENCE_TOOL:
+            need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
+            return flow_evidence_view(args, ha, now)
         need(request['name'] == TOOL, 'parameters_refused')
         need(type(args) is dict and args.get('host') == 'raspberry'
              and set(args) <= {'host', 'entity_id', 'entity_ids', 'domain', 'search', 'offset', 'page_size', 'view', 'status'},

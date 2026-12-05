@@ -135,6 +135,7 @@ node_modules/
 mosquitto/data/
 mosquitto/log/
 mosquitto/config/password.txt
+mosquitto/config/acl.txt
 
 # Zigbee2MQTT contains MQTT password and Zigbee network key
 zigbee2mqtt/configuration.yaml

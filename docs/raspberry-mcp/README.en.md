@@ -166,6 +166,7 @@ days, once distilled into a private ledger.
 The Portuguese documents describe diagnostics, sanitized evidence, capability coverage and maintenance boundaries. Listed tools do not establish deployment or permission to modify household services.
 
 - [Incident observation](reference/incident-observation.md) describes bounded timelines, Recorder coverage, passive infrastructure reads and exact delivery receipts.
+- [Collector recovery](reference/collector-recovery.md) is the first autonomous maintenance procedure: fixed recovery of the read-only collectors with a plan, limits, a post-test and an incident ledger.
 
 - [Evidence stage 2](maintenance/evidence-stage2.md)
 - [Maintenance matrix](maintenance/matrix.md)

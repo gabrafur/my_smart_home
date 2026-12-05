@@ -1,0 +1,34 @@
+[Unit]
+Description=Isolated MQTT functional probe (own user, raspberry-mcp/probe/# only)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-mqtt-probe/probe.py
+Environment=MQTT_PROBE_HOST=@HOST_LAN_IP@
+LoadCredential=mqtt-probe:/etc/raspberry-mqtt-probe/credential
+RuntimeDirectory=raspberry-mqtt-probe
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+UMask=0022
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+# Docker redirects local traffic for the published port to the container network, so both are allowed.
+IPAddressAllow=@HOST_LAN_IP@ @MQTT_SUBNET@
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+MemoryMax=32M
+TasksMax=4
+TimeoutStartSec=30
+Nice=10

@@ -19,7 +19,7 @@ const set = (obj, key, value) => {
   dest[last] = value;
 };
 function fixture() {
-  const store = new Map(), dedupe = new Map(), effects = [], dry = [], alerts = [], protectedRoutes = [], refreshes = [];
+  const store = new Map(), dedupe = new Map(), effects = [], dry = [], alerts = [], protectedRoutes = [], refreshes = [], scans = [];
   const flow = { get: key => store.get(key), set: (key, value) => store.set(key, structuredClone(value)) };
   const node = { status() {}, warn() {}, error(message) { throw Error(message); } };
   async function run(start, input) {
@@ -33,6 +33,7 @@ function fixture() {
       if (id === 'daily_update_firmware_install') { effects.push(msg); continue; }
       if (id === 'daily_update_coordinator_ha_refresh') { refreshes.push(msg); continue; }
       if (id === 'daily_update_dry_run_terminal') { dry.push(msg); continue; }
+      if (id === 'daily_update_coordinator_request_inventory_in') { scans.push(msg); continue; }
       if (id === 'operations_daily_firmware_automatic') {
         const event = JSON.parse(n.rules[0].to); assert.equal(event.active, false);
         assert.equal(event.reason, 'firmware_automatic_enabled'); alerts.push(event); continue;
@@ -56,7 +57,7 @@ function fixture() {
       } else if (n.type === 'change') {
         for (const rule of n.rules) {
           assert.equal(rule.t, 'set');
-          const value = rule.tot === 'json' ? JSON.parse(rule.to) : rule.tot === 'jsonata' ? await jsonata(rule.to).evaluate(msg) : rule.to;
+          const value = rule.tot === 'json' ? JSON.parse(rule.to) : rule.tot === 'bool' ? rule.to === 'true' : rule.tot === 'jsonata' ? await jsonata(rule.to).evaluate(msg) : rule.to;
           set(msg, rule.p, value);
         }
         send(0, msg);
@@ -78,7 +79,7 @@ function fixture() {
       else assert.fail(`unexpected real boundary: ${id} (${n.type})`);
     }
   }
-  return { run, effects, dry, alerts, protectedRoutes, refreshes };
+  return { run, effects, dry, alerts, protectedRoutes, refreshes, scans, store };
 }
 const fact = (attrs = {}, entity_id = 'update.synthetic_controller') => ({
   entity_id, state: 'on', attributes: { device_class: 'firmware', friendly_name: 'Synthetic controller', installed_version: '1', latest_version: '2', in_progress: false, ...attrs },
@@ -159,3 +160,43 @@ assert.equal(independent.dry.filter(m=>m.coordinator_request).length,1,'stable v
 for(const facts of [{...stableFacts,firmware_inventory:{...stableFacts.firmware_inventory,observed_at:now-2400001}},{...stableFacts,firmware_inventory:null}]){
  const f=fixture();await f.run('daily_update_inventory_normalize',message(fact({},stable.entity_id),{_ha_updates_test:true,_update_apply_authorized:true,monitor_now:now,coordinator_test_facts:facts}));assert.equal(f.dry.filter(m=>m.coordinator_request).length,0,'missing or stale vendor facts fail closed');
 }
+
+// On-demand coordinator request (dashboard or Eva pressing the input_button): authorizes the coordinator path only,
+// for 40 minutes and once per entity; every later gate is the daily one and TEST ends in the shared dry-run.
+{
+  const f = fixture();
+  await f.run('daily_update_coordinator_test_no_window', {});
+  assert.equal(f.dry.filter(m => m.coordinator_request).length, 0, 'without a request the periodic inventory stays blocked');
+  await f.run('daily_update_coordinator_test_request', {});
+  assert.equal(f.dry.filter(m => m.coordinator_request).length, 1, 'one request reaches the final gate in dry-run');
+  assert.equal(f.effects.length, 0);
+  assert.deepEqual(f.store.get('coordinator_manual_authorization_v1__test').used_for, ['update.synthetic_slzb_coordinator']);
+  assert.equal(f.store.get('coordinator_manual_authorization_v1'), undefined, 'TEST never writes the production authorization');
+  await f.run('daily_update_coordinator_test_request_repeat', {});
+  assert.equal(f.dry.filter(m => m.coordinator_request).length, 1, 'a second press within 10 minutes is ignored');
+  await f.run('daily_update_coordinator_test_no_window', {});
+  assert.equal(f.dry.filter(m => m.coordinator_request).length, 1, 'the authorization is used once per entity');
+  await f.run('daily_update_coordinator_test_request_reset', {});
+  assert.equal(f.store.get('coordinator_manual_authorization_v1__test'), undefined);
+
+  const p = fixture(), now = Date.now();
+  await p.run('daily_update_coordinator_request_authorize', {pressed_state: new Date(now - 600000).toISOString(), monitor_now: now});
+  assert.equal(p.scans.length, 0, 'a stale or replayed press is ignored');
+  await p.run('daily_update_coordinator_request_authorize', {pressed_state: new Date(now).toISOString(), monitor_now: now});
+  assert.equal(p.scans.length, 1);
+  assert.deepEqual([p.scans[0].payload.source, p.scans[0]._update_apply_authorized], ['coordinator_request', false],
+    'the inventory scan does not authorize any other update class');
+  const auth = p.store.get('coordinator_manual_authorization_v1');
+  assert.equal(auth.expires_at - auth.requested_at, 2400000);
+  await p.run('daily_update_coordinator_request_authorize', {pressed_state: new Date(now).toISOString(), monitor_now: now + 60000});
+  assert.equal(p.scans.length, 1, 'production requests are also spaced by 10 minutes');
+  // A production coordinator inventory message within the window passes the daily gate exactly once.
+  const n = nodes.get('daily_update_coordinator_pending');
+  const flow = {get: key => p.store.get(key), set: (key, value) => p.store.set(key, structuredClone(value))};
+  const first = new Function('msg', 'node', 'flow', n.func)({payload: {entity_id: 'update.slzb_core_firmware'}, monitor_now: now + 1000}, {}, flow);
+  const again = new Function('msg', 'node', 'flow', n.func)({payload: {entity_id: 'update.slzb_core_firmware'}, monitor_now: now + 2000}, {}, flow);
+  const late = new Function('msg', 'node', 'flow', n.func)({payload: {entity_id: 'update.slzb_zigbee_firmware'}, monitor_now: now + 2400001}, {}, flow);
+  assert.deepEqual([first.coordinator_manual_authorized, again.coordinator_manual_authorized, late.coordinator_manual_authorized], [true, undefined, undefined]);
+  assert.equal(nodes.get('daily_update_coordinator_request_button').entities.entity[0], 'input_button.zigbee_coordenador_atualizar_firmware');
+}
+console.log('Coordinator on-demand request: one spaced authorization, coordinator only, once per entity, same gates and dry-run.');

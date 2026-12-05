@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import net from 'node:net';
 import {recorderSimulationCases, simulateRecorderRepack} from './recorder-dry-run.mjs';
 
 const host = {type: 'string', enum: ['raspberry']};
@@ -7,7 +8,7 @@ const timePattern = new RegExp(timestamp.pattern);
 const digest = /^[a-f0-9]{64}$/;
 const receiptTool = 'events_delivery_receipt_read';
 const views = ['host', 'scheduled_jobs', 'nodered_comparison', 'recorder_cycle', 'nodered_simulation',
-  'backup_lineage', 'storage_trends', 'eap650', 'zigbee_network', 'automation_runs'];
+  'backup_lineage', 'storage_trends', 'eap650', 'zigbee_network', 'automation_runs', 'mqtt_probe', 'flow_proofs', 'restore_linkage'];
 const annotations = {readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false};
 const tools = [
   {name: 'incident_timeline_read',
@@ -15,7 +16,7 @@ const tools = [
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'window_end', 'window_minutes'],
       properties: {host, window_end: timestamp, window_minutes: {type: 'integer', enum: [15, 60, 240]}}}, annotations},
   {name: 'infrastructure_read',
-    description: 'Read sanitized host evidence, scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends, EAP650 coverage or zigbee_network (Node-RED Zigbee network phase, last hourly path scan, open route incidents, coordinator firmware, last coordinator backup, adapter errors and Zigbee2MQTT log counts of the last 24h). automation_runs correlates the last persisted exterior-lighting operation (Node-RED context: operation, expected state, issue time) with the targets of the deployed flow and what Zigbee2MQTT logged per target (previous state, reported change, failed command), with a verdict per target (confirmed, divergent, insufficient_evidence and the reason), the confirmation recorded by the flow and state changes of the last 24h outside any operation (never attributed to the flow); the trigger is not recorded by the flow. nodered_simulation requires a fixed synthetic Recorder scenario. No controls or network probes.',
+    description: 'Read sanitized host evidence, scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends, EAP650 coverage or zigbee_network (Node-RED Zigbee network phase, last hourly path scan, open route incidents, coordinator firmware, last coordinator backup, adapter errors and Zigbee2MQTT log counts of the last 24h). automation_runs correlates the last persisted exterior-lighting operation (Node-RED context: operation, expected state, issue time) with the targets of the deployed flow and what Zigbee2MQTT logged per target (previous state, reported change, failed command), with a verdict per target (confirmed, divergent, insufficient_evidence and the reason), the confirmation recorded by the flow and state changes of the last 24h outside any operation (never attributed to the flow); the flow records the trigger (sunset, sunrise or manual) since 05/12/2026 and a durable last-operation record survives the confirmation; flow_outcome says whether the flow concluded. mqtt_probe is the latest isolated MQTT check (own broker user confined to its probe topics: connect, QoS 1 publish/subscribe round trip, and proof that a device topic is withheld from it), with freshness from the producer. flow_proofs applies the same proof model to the alarm, garage gate and Zigbee monitor flows: the last decision each flow persisted (alarm desired state, gate relay pulse, Zigbee outage and recovery) against the Recorder transitions of the security panel, the gate relay and the Zigbee2MQTT bridge in a short window around it, with a verdict per flow (confirmed, divergent, insufficient_evidence and the reason); the gate has no position sensor, so only the relay pulse is provable. restore_linkage compares the bundle fingerprint (sha256) of the latest protected offsite backup with the one the last isolated restore test used (covers_latest_backup, covers_an_older_bundle, bundle_unidentified or failed); an isolated file restore is not a full recovery. nodered_simulation requires a fixed synthetic Recorder scenario. No controls or network probes.',
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'view'],
       properties: {host, view: {type: 'string', enum: views}, scenario: {type: 'string', enum: recorderSimulationCases}}}, annotations},
   {name: receiptTool,
@@ -23,6 +24,47 @@ const tools = [
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'batch_id'],
       properties: {host, batch_id: {type: 'string', pattern: digest.source}}}, annotations},
 ];
+
+// collector_recovery (stage 3, 05/12/2026): the fixed, root-side collector recovery broker owns the catalogue, the
+// preconditions, the limits and the incident ledger; this route only validates the shape and forwards.
+const recoveryTool = 'collector_recovery';
+const RECOVERY_SOCKET = '/run/raspberry-mcp/collector-recovery.sock';
+const collectors = ['mcp_snapshot', 'router', 'throttling', 'mqtt_probe', 'external_heartbeat'];
+const operationId = /^[0-9a-f]{32}$/;
+const recoveryShapes = {status: [], plan: ['collector'], apply: ['operation_id'], reconcile: ['operation_id']};
+tools.push({name: recoveryTool,
+  description: 'Fixed recovery of the read-only collectors that feed Eva and household status (mcp_snapshot, router, throttling, mqtt_probe; external_heartbeat is observed only) and the maintenance incident ledger. step=status lists each collector\'s evidence age against its stale limit, open and closed incidents (repeated detections count on one incident) and recorded operations. step=plan (collector) checks preconditions (stale evidence, open incident, unit not running, its timer active, memory floor, one attempt per incident, 3 per collector and 6 in total per 24h, 30 min apart) and returns a preview with an operation_id valid 15 min. step=apply (operation_id) re-checks, starts that collector\'s own oneshot unit once (as its timer does) and post-tests the producer\'s evidence. step=reconcile (operation_id) only observes: an operation whose outcome was not recorded stays outcome_unknown and blocks new attempts until fresh evidence settles it. No retries, other units, timer changes, devices or shell.',
+  inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'step'],
+    properties: {host, step: {type: 'string', enum: Object.keys(recoveryShapes)}, collector: {type: 'string', enum: collectors},
+      operation_id: {type: 'string', pattern: operationId.source}}},
+  annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false}});
+
+export function invokeRecovery(arguments_, socket = RECOVERY_SOCKET) {
+  return invokeSocket({name: recoveryTool, arguments: arguments_}, socket, 60000, 'collector_recovery');
+}
+
+const STATES_SOCKET = '/run/raspberry-mcp/ha-states.sock';
+export function invokeFlowEvidence(anchors, socket = STATES_SOCKET) {
+  return invokeSocket({name: 'ha_flow_evidence_read', arguments: {host: 'raspberry', anchors}}, socket, 20000, 'flow_evidence');
+}
+
+function invokeSocket(request, socket, deadline, label) {
+  return new Promise((resolve, reject) => {
+    let data = '', done = false;
+    const c = net.createConnection({path: socket});
+    const timer = setTimeout(() => finish(Error(`${label}_transport_deadline`)), deadline);
+    const finish = (error, value) => { if (done) return; done = true; clearTimeout(timer); c.destroy(); error ? reject(error) : resolve(value); };
+    c.on('connect', () => c.end(JSON.stringify(request) + '\n'));
+    c.on('data', chunk => {
+      data += chunk;
+      if (data.length > 1048576) return finish(Error(`${label}_response_limit`));
+      const end = data.indexOf('\n');
+      if (end >= 0) { try { finish(null, JSON.parse(data.slice(0, end))); } catch { finish(Error(`${label}_invalid`)); } }
+    });
+    c.on('error', () => finish(Error(`${label}_unavailable`)));
+    c.on('end', () => finish(Error(`${label}_closed`)));
+  });
+}
 const iso = value => new Date(value).toISOString();
 const time = value => typeof value === 'string' && timePattern.test(value) ? Date.parse(value) : NaN;
 const knownCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -47,7 +89,7 @@ const ROUTER = {internet: 'sensor.roteador_internet', wifi_24ghz_channel: 'senso
   connected_clients: 'sensor.roteador_clientes_conectados'};
 const STATUS_ENTITIES = [...HOST_ENTITIES, BRIDGE, BRIDGE_VERSION, ...Object.values(ROUTER)];
 const statusDescriptor = {name: statusTool,
-  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence, assistant event delivery, Zigbee2MQTT (bridge connection and Node-RED network phase), the Zigbee coordinator (hourly path scan, adapter errors, firmware), Zigbee device availability, Zigbee routers (component zigbee_routers: mesh relays online/offline), and the internet router (component router) (WAN link, Wi-Fi channels, ports). Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
+  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence (offsite also says whether the last isolated restore test used the latest bundle, by fingerprint), assistant event delivery, Zigbee2MQTT (bridge connection and Node-RED network phase), the Zigbee coordinator (hourly path scan, adapter errors, firmware), Zigbee device availability, Zigbee routers (component zigbee_routers: mesh relays online/offline), and the internet router (component router) (WAN link, Wi-Fi channels, ports), and the collectors that feed these reads (component collectors: evidence freshness, open maintenance incidents, operations awaiting the owner). Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
   inputSchema: {type: 'object', additionalProperties: false, required: ['host'], properties: {host}}, annotations};
 tools.push(statusDescriptor);
 
@@ -58,7 +100,19 @@ const age = (at, now) => Number.isFinite(instant(at)) ? Math.max(0, Math.round((
 const component = (name, fields) => ({component: name, state: 'unknown', reasons: [], certainty: 'low',
   source: null, observed_at: null, age_seconds: null, dependencies: [], ...fields});
 
-function serviceComponents(health, now) {
+// The isolated MQTT probe (own user confined to raspberry-mcp/probe/#) proves a publish/subscribe round trip.
+// Its result and freshness (valid_until) are the producer's; a missing probe keeps the old container-only view.
+function mosquittoProbe(base, probe) {
+  if (!probe || !['observed', 'stale'].includes(probe.state)) return null;
+  const facts = {probe_observed_at: probe.observed_at ?? null, round_trip_ms: probe.round_trip_ms ?? null, isolation: probe.isolation ?? null};
+  if (probe.state === 'stale') return {...base, state: 'attention', certainty: 'medium', reasons: ['running_functional_probe_stale'], facts};
+  if (probe.probe_result === 'ok') return {...base, state: 'ok', certainty: 'high', reasons: ['running_functional_probe_ok'], facts};
+  if (probe.probe_result === 'failed') return {...base, state: 'critical', certainty: 'high',
+    reasons: [`functional_probe_failed_at_${probe.failed_step ?? 'unknown'}`], facts};
+  return {...base, state: 'attention', certainty: 'high', reasons: ['functional_probe_isolation_not_proven'], facts};
+}
+
+function serviceComponents(health, now, probe) {
   const listed = rows(health?.data);
   return Object.keys(SERVICE_DEPENDENCIES).map(service => {
     const row = listed.find(item => item?.service === service);
@@ -66,6 +120,8 @@ function serviceComponents(health, now) {
       dependencies: SERVICE_DEPENDENCIES[service]};
     if (!row) return component(service, {...base, reasons: [health ? 'service_not_listed' : 'service_health_unavailable']});
     if (row.state !== 'running') return component(service, {...base, state: 'critical', certainty: 'high', reasons: [`container_${row.state}`]});
+    const probed = service === 'mosquitto' ? mosquittoProbe(base, probe) : null;
+    if (probed) return component(service, probed);
     if (row.health === 'healthy') return component(service, {...base, state: 'ok', certainty: 'high', reasons: ['running_healthcheck_healthy']});
     if (row.health === 'not_configured') return component(service, {...base, state: 'ok', certainty: 'medium', reasons: ['running_without_healthcheck']});
     return component(service, {...base, state: 'attention', certainty: 'high', reasons: [`healthcheck_${row.health}`]});
@@ -117,19 +173,28 @@ function hostComponent(states, diagnostics, now, diagnosticsFailure) {
     rule_owner: 'home_assistant_raspberry_pi_system_health_package'});
 }
 
-function backupComponent(name, part, now) {
+function restoreReasons(linkage) {
+  if (!linkage) return [];
+  if (linkage.state !== 'observed') return [`restore_linkage_${linkage.collection_error ?? 'unknown'}`];
+  return [linkage.linkage];
+}
+
+function backupComponent(name, part, now, linkage) {
   const evidence = part?.evidence;
   if (!evidence) return component(name, {source: 'backup_results', reasons: ['backup_evidence_unavailable'], dependencies: ['host']});
   const success = part.status === 'success';
   const fresh = evidence.state !== 'stale' && !evidence.collection_error;
   const restore = part.restoration?.evidence;
+  // The restore test is informational: a stale or unidentified test never hides a fresh successful backup.
   return component(name, {state: !success ? 'attention' : fresh ? 'ok' : 'attention', certainty: 'high',
     reasons: [success ? 'last_result_success' : `last_result_${part.status ?? 'unknown'}_${part.reason ?? 'unknown'}`,
-      fresh ? 'within_producer_cadence' : 'older_than_producer_cadence'],
+      fresh ? 'within_producer_cadence' : 'older_than_producer_cadence', ...restoreReasons(linkage)],
     source: `backup_results.${evidence.source}`, observed_at: evidence.observed_at ?? null, age_seconds: age(evidence.observed_at, now),
     dependencies: ['host', 'internet'],
     freshness: evidence.freshness ?? null,
-    ...(restore ? {last_restore_test_at: restore.observed_at ?? null, last_restore_test_age_seconds: age(restore.observed_at, now)} : {})});
+    ...(restore ? {last_restore_test_at: restore.observed_at ?? null, last_restore_test_age_seconds: age(restore.observed_at, now)} : {}),
+    ...(linkage?.state === 'observed' ? {restore_test_bundle: linkage.last_restore_test?.bundle_sha256 ?? null,
+      latest_backup_bundle: linkage.latest_backup?.bundle_sha256 ?? null} : {})});
 }
 
 function eventsComponent(events, now) {
@@ -156,11 +221,27 @@ function zigbeeComponent(zigbee, now) {
   const count = value => items.filter(item => item?.availability === value).length;
   const offline = items.filter(item => item?.availability === 'offline').map(item => item.device).slice(0, 10);
   const complete = !(zigbee.total > items.length);
+  // Roles (05/12/2026): Zigbee2MQTT already waits its passive timeout (25 h here) before marking a battery
+  // end device offline, so a sleeping sensor stays online; offline battery devices are reported apart from
+  // mains-powered ones and routers, never as a radio failure of a sleeping device.
+  const role = item => item?.type === 'Router' ? 'routers' : item?.type === 'EndDevice'
+    ? (item?.power === 'Battery' ? 'battery_end_devices' : item?.power ? 'mains_end_devices' : 'end_devices_unknown_power') : 'unknown_role';
+  const roles = {};
+  for (const item of items) {
+    const r = roles[role(item)] ??= {total: 0, online: 0, offline: 0, unknown: 0, offline_devices: []};
+    r.total += 1; r[['online', 'offline'].includes(item?.availability) ? item.availability : 'unknown'] += 1;
+    if (item?.availability === 'offline' && r.offline_devices.length < 10) r.offline_devices.push(item.device);
+  }
+  const reasons = offline.length ? ['devices_offline', ...Object.entries(roles).filter(([, r]) => r.offline).map(([name]) =>
+    name === 'battery_end_devices' ? 'battery_end_devices_silent_beyond_passive_timeout' : `${name}_offline`)]
+    : complete ? ['no_device_offline'] : ['first_page_only'];
   return component('zigbee', {state: offline.length ? 'attention' : complete && !count('unknown') ? 'ok' : 'unknown',
-    certainty: complete ? 'high' : 'medium', reasons: offline.length ? ['devices_offline'] : complete ? ['no_device_offline'] : ['first_page_only'],
+    certainty: complete ? 'high' : 'medium', reasons,
     source: 'zigbee_devices_read', observed_at: zigbee.window_end ?? null, age_seconds: age(zigbee.window_end, now),
     dependencies: ['host', 'mosquitto'], devices: {total: zigbee.total ?? items.length, read: items.length,
-      online: count('online'), offline: count('offline'), unknown: count('unknown')}, offline_devices: offline});
+      online: count('online'), offline: count('offline'), unknown: count('unknown')}, roles,
+    availability_basis: 'zigbee2mqtt_availability_active_10min_passive_25h_sleeping_battery_devices_stay_online',
+    offline_devices: offline});
 }
 
 // Zigbee routers (mains-powered devices that relay the mesh) as their own component (Eva test EVA-MCP-20261203-D:
@@ -255,7 +336,28 @@ function routerComponent(states, now) {
 // call in parallel fails with operation_unavailable (Eva test EVA-MCP-20261203-B lost host_diagnostics this way).
 // That source is read once more after a short pause; a source still unreadable is named in sources_unavailable.
 const BUSY_RETRY_MS = 1500;
-async function householdStatus(read, local, now, pause) {
+// Collector freshness and the incident ledger come from the collector recovery broker (its stale limits, not ours).
+function collectorsComponent(ledger, now) {
+  const base = {source: 'collector_recovery_ledger', dependencies: ['host']};
+  if (!object(ledger) || ledger.state !== 'observed' || !Array.isArray(ledger.collectors)) {
+    return component('collectors', {...base, reasons: [ledger?.reason ?? 'collector_ledger_unavailable']});
+  }
+  const reasons = [];
+  for (const c of ledger.collectors) {
+    if (['stale', 'failing'].includes(c.evidence?.state)) reasons.push(`${c.collector}_${c.evidence.state}`);
+    else if (c.evidence?.state !== 'fresh') reasons.push(`${c.collector}_unknown`);
+  }
+  const blocked = rows(ledger.operations).filter(o => ['outcome_unknown', 'not_recovered', 'running_post_test_pending'].includes(o.status)
+    && rows(ledger.incidents).some(i => i.incident_id === o.incident_id && i.state === 'open'));
+  for (const o of blocked) reasons.push(`${o.collector}_operation_${o.status}`);
+  const open = rows(ledger.incidents).filter(i => i.state === 'open');
+  return component('collectors', {...base, state: reasons.length ? 'attention' : 'ok', certainty: 'high', reasons,
+    observed_at: stampOf(ledger.observed_at), age_seconds: age(ledger.observed_at, now),
+    open_incidents: open.map(i => ({incident_id: i.incident_id, collector: i.collector, opened_at: i.opened_at,
+      detections: i.detections, reason: i.reason}))});
+}
+
+async function householdStatus(read, local, now, pause, recover) {
   const failed = {};
   const retried = [];
   async function source(tool, arguments_) {
@@ -273,10 +375,19 @@ async function householdStatus(read, local, now, pause) {
   const events = await source('events_status');
   const zigbee = await source('zigbee_devices_read', {view: 'devices', page_size: 50});
   const network = await local('zigbee_network');
-  const components = [hostComponent(states, diagnostics, now, failed.host_diagnostics), ...serviceComponents(health, now),
-    backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now),
+  const mqtt = await local('mqtt_probe');
+  const linkage = await local('restore_linkage');
+  let ledger;
+  try {
+    const reply = await recover({host: 'raspberry', step: 'status'});
+    ledger = reply?.ok ? reply.result : {reason: typeof reply?.error === 'string' && code.test(reply.error) ? reply.error : 'collector_ledger_unavailable'};
+  } catch {
+    ledger = {reason: 'collector_ledger_unavailable'};
+  }
+  const components = [hostComponent(states, diagnostics, now, failed.host_diagnostics), ...serviceComponents(health, now, mqtt),
+    backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now, linkage),
     eventsComponent(events, now), zigbee2mqttComponent(states, network, now), coordinatorComponent(network, now),
-    zigbeeComponent(zigbee, now), zigbeeRoutersComponent(zigbee, now), routerComponent(states, now)];
+    zigbeeComponent(zigbee, now), zigbeeRoutersComponent(zigbee, now), routerComponent(states, now), collectorsComponent(ledger, now)];
   const ranks = {critical: 3, attention: 2, unknown: 1, ok: 0};
   const worst = components.reduce((a, c) => ranks[c.state] > ranks[a] ? c.state : a, 'ok');
   return {state: 'observed', overall: worst, components, sources_unavailable: failed, sources_retried_once: retried,
@@ -382,8 +493,107 @@ async function compareNodeRed(read, local) {
     runtime_source: 'nodered_admin_runtime', functional_execution_proven: false};
 }
 
+// flow_proofs: the flow's persisted decision vs. the Recorder (security panel, gate relay, Zigbee2MQTT bridge).
+const ARMED = ['armed_home', 'armed_away', 'armed_night', 'armed_vacation', 'armed_custom_bypass'];
+function stateAt(rows, at) {
+  let current = null;
+  for (const row of rows) if (row.ts <= at) current = row.state;
+  return current;
+}
+function verdict(base, value, reason, extra = {}) { return {...base, verdict: value, reason, ...extra}; }
+
+export function proveFlows(records, evidence, now) {
+  const flows = object(records?.flows) ? records.flows : {};
+  const ev = object(evidence?.evidence) ? evidence.evidence : {};
+  const windowOf = name => object(ev[name]) ? ev[name] : null;
+  const missing = name => evidence?.state !== 'observed' ? 'recorder_evidence_unavailable'
+    : windowOf(name)?.collection_error ?? (windowOf(name)?.state === 'empty' ? 'no_retained_transition_in_window' : null);
+  const out = [];
+  const alarm = flows.alarm;
+  {
+    const base = {flow: 'alarm', flow_tab: 'alarme_casa', recorded: object(alarm) ? {desired: alarm.desired, decided_at: alarm.decided_at, source: alarm.source} : null,
+      observed_entity_role: 'security_panel'};
+    if (alarm?.state !== 'observed') out.push(verdict(base, 'insufficient_evidence', alarm?.collection_error ?? 'flow_record_missing'));
+    else if (missing('alarm')) out.push(verdict(base, 'insufficient_evidence', missing('alarm')));
+    else {
+      const rows = windowOf('alarm').transitions;
+      const wanted = alarm.desired === 'arm' ? state => ARMED.includes(state) : state => state === 'disarmed';
+      const reached = rows.find(r => r.ts >= alarm.decided_ts - 5 && wanted(r.state));
+      const before = stateAt(rows, alarm.decided_ts);
+      const last = rows.at(-1)?.state;
+      const closed = now - alarm.decided_ts >= 900;
+      const transitions = rows.map(r => ({at: r.at, state: r.state}));
+      if (wanted(last)) out.push(verdict(base, 'confirmed', reached && !wanted(before) ? 'panel_reached_desired_state_after_decision'
+        : 'panel_already_in_desired_state', {panel_state_at: reached?.at ?? null, transitions}));
+      else if (reached) out.push(verdict(base, 'confirmed', 'panel_reached_desired_state_then_changed_not_attributed', {panel_state_at: reached.at, transitions}));
+      else if (closed && last && !['withheld', 'unknown', 'unavailable'].includes(last)) out.push(verdict(base, 'divergent', 'panel_not_in_desired_state_15min_after_decision', {transitions}));
+      else out.push(verdict(base, 'insufficient_evidence', closed ? 'panel_state_not_observable' : 'decision_younger_than_15min', {transitions}));
+    }
+  }
+  const gate = flows.garage_gate;
+  {
+    const base = {flow: 'garage_gate', flow_tab: 'garagem', recorded: object(gate) ? {last_pulse_at: gate.last_pulse_at,
+      relay_reported_state: gate.relay_reported_state, relay_reported_at: gate.relay_reported_at} : null,
+      observed_entity_role: 'garage_gate_relay', gate_position: 'not_observable_no_position_sensor'};
+    if (gate?.state !== 'observed') out.push(verdict(base, 'insufficient_evidence', gate?.collection_error ?? 'flow_record_missing'));
+    else if (missing('garage_relay')) out.push(verdict(base, 'insufficient_evidence', missing('garage_relay')));
+    else {
+      const rows = windowOf('garage_relay').transitions;
+      const on = rows.find(r => r.ts >= gate.pulse_ts - 2 && r.ts <= gate.pulse_ts + 10 && r.state === 'on');
+      const off = on && rows.find(r => r.ts > on.ts && r.state === 'off');
+      const transitions = rows.map(r => ({at: r.at, state: r.state}));
+      if (on && off) out.push(verdict(base, 'confirmed', 'relay_closed_and_reopened_after_pulse', {relay_on_at: on.at, relay_off_at: off.at, transitions}));
+      else if (on) out.push(verdict(base, 'divergent', 'relay_closed_but_not_reopened_in_window', {relay_on_at: on.at, transitions}));
+      else out.push(verdict(base, 'insufficient_evidence', 'relay_transition_not_retained_near_pulse', {transitions}));
+    }
+  }
+  const zigbee = flows.zigbee_monitor;
+  {
+    const base = {flow: 'zigbee_monitor', flow_tab: 'monitoramento_zigbee', recorded: object(zigbee) ? {phase: zigbee.phase,
+      incident_open: zigbee.incident_open, last_outage_at: zigbee.last_outage_at, last_recovery_at: zigbee.last_recovery_at,
+      last_outage_duration_s: zigbee.last_outage_duration_s, last_notification_at: zigbee.last_notification_at} : null,
+      observed_entity_role: 'zigbee2mqtt_bridge', notification_delivery: 'flow_record_only_not_delivery_proof'};
+    if (zigbee?.state !== 'observed' || !zigbee.outage_ts) out.push(verdict(base, 'insufficient_evidence', zigbee?.collection_error ?? 'no_outage_recorded'));
+    else if (missing('zigbee_outage')) out.push(verdict(base, 'insufficient_evidence', missing('zigbee_outage')));
+    else {
+      const down = windowOf('zigbee_outage').transitions.find(r => r.ts >= zigbee.outage_ts - 900 && r.ts <= zigbee.outage_ts + 120 && ['off', 'unavailable'].includes(r.state));
+      const upRows = windowOf('zigbee_recovery')?.transitions ?? [];
+      const up = zigbee.recovery_ts ? upRows.find(r => r.ts >= zigbee.recovery_ts - 900 && r.ts <= zigbee.recovery_ts + 120 && r.state === 'on') : null;
+      if (down && (up || !zigbee.recovery_ts)) out.push(verdict(base, 'confirmed', zigbee.recovery_ts ? 'bridge_outage_and_recovery_match_flow' : 'bridge_outage_matches_open_incident', {bridge_down_at: down.at, bridge_up_at: up?.at ?? null}));
+      else if (down) out.push(verdict(base, 'insufficient_evidence', 'bridge_recovery_not_retained_near_flow_recovery', {bridge_down_at: down.at}));
+      else out.push(verdict(base, 'divergent', 'flow_recorded_outage_without_bridge_disconnection', {}));
+    }
+  }
+  return {state: 'observed', proofs: out, coverage: ['persisted_flow_decision_vs_recorder', 'fixed_entities_short_windows',
+    'gate_position_not_observable', 'notification_delivery_not_proven', 'time_proximity_is_not_causation']};
+}
+
+async function recoveryCall(request, recover, audit) {
+  const {id} = request;
+  const args = request.params?.arguments;
+  const shape = object(args) ? recoveryShapes[args.step] : undefined;
+  if (request.jsonrpc !== '2.0' || !(Number.isSafeInteger(id) || typeof id === 'string') || !shape || args.host !== 'raspberry'
+    || Object.keys(args).sort().join() !== ['host', 'step', ...shape].sort().join()
+    || (shape.includes('collector') && !collectors.includes(args.collector))
+    || (shape.includes('operation_id') && (typeof args.operation_id !== 'string' || !operationId.test(args.operation_id)))) {
+    return {jsonrpc: '2.0', id: id ?? null, error: {code: -32602, message: 'collector_recovery_parameters_refused'}};
+  }
+  let reply;
+  try {
+    reply = await recover(args);
+  } catch (error) {
+    reply = {ok: false, error: code.test(error?.message) ? error.message : 'collector_recovery_unavailable'};
+  }
+  try { audit({tool: recoveryTool, step: args.step, outcome: reply?.ok ? 'ok' : 'refused'}); } catch { /* audit is best effort */ }
+  if (!reply?.ok || !object(reply.result)) {
+    const reason = typeof reply?.error === 'string' && code.test(reply.error) ? reply.error : 'collector_recovery_unavailable';
+    return {jsonrpc: '2.0', id, result: {isError: true, content: [{type: 'text', text: reason}], structuredContent: {state: 'refused', reason}}};
+  }
+  return {jsonrpc: '2.0', id, result: {content: [{type: 'text', text: JSON.stringify(reply.result)}], structuredContent: reply.result}};
+}
+
 export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, clock = Date.now,
-  pause = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)), recover = invokeRecovery, flowEvidence = invokeFlowEvidence}) {
   async function local(view, arguments_) {
     try {
       const value = await diagnose(view, arguments_);
@@ -439,6 +649,7 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
       }
       return response;
     }
+    if (name === recoveryTool) return recoveryCall(request, recover, audit);
     if (!tools.some(tool => tool.name === name)) return prior(request, ...rest);
     const id = request.id;
     const now = clock();
@@ -473,7 +684,7 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
     }
     let value;
     if (incident) value = await timeline(window, args.window_minutes, read, local);
-    else if (status) value = await householdStatus(read, local, now, pause);
+    else if (status) value = await householdStatus(read, local, now, pause, recover);
     else if (receipt) {
       try {
         value = await eventReceipt(args.batch_id);
@@ -484,6 +695,24 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
     }
     else if (simulation) value = simulateRecorderRepack(args.scenario);
     else if (args.view === 'nodered_comparison') value = await compareNodeRed(read, local);
+    else if (args.view === 'flow_proofs') {
+      const records = await local('critical_flow_records');
+      const flows = object(records.flows) ? records.flows : {};
+      const anchors = {};
+      if (Number.isFinite(flows.alarm?.decided_ts)) anchors.alarm = flows.alarm.decided_ts;
+      if (Number.isFinite(flows.garage_gate?.pulse_ts)) anchors.garage_relay = flows.garage_gate.pulse_ts;
+      if (Number.isFinite(flows.zigbee_monitor?.outage_ts)) anchors.zigbee_outage = flows.zigbee_monitor.outage_ts;
+      if (Number.isFinite(flows.zigbee_monitor?.recovery_ts)) anchors.zigbee_recovery = flows.zigbee_monitor.recovery_ts;
+      const recent = Object.fromEntries(Object.entries(anchors).filter(([, at]) => at >= now / 1000 - 7 * 86400 + 60));
+      let evidence = {state: 'observed', evidence: {}};
+      if (Object.keys(recent).length) {
+        try { evidence = await flowEvidence(recent); } catch { evidence = {state: 'unavailable'}; }
+      }
+      if (object(evidence.evidence)) for (const name of Object.keys(anchors)) if (!recent[name]) {
+        evidence.evidence[name] = {state: 'empty', collection_error: 'decision_older_than_recorder_window_7d', transitions: []};
+      }
+      value = {...proveFlows(records, evidence, now / 1000), records_source: records.state ?? 'unknown', recorder_source: evidence.state ?? 'unknown'};
+    }
     else if (args.view === 'backup_lineage') value = (await local('host')).backup_lineage ?? unavailable('backup_observation_missing');
     else if (args.view === 'scheduled_jobs') value = (await local('host')).scheduled_jobs ?? unavailable('schedule_evidence_missing');
     else if (args.view === 'storage_trends') {

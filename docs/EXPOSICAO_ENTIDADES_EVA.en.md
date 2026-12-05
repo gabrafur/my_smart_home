@@ -89,6 +89,21 @@ phones, watches and tablets. Eva can therefore tell who is connected at home and
 MAC and IP stay out (`client_id` is a pseudonym). The Home Assistant `sensor.roteador_*`
 entities go through the nightly review like any other sensor.
 
+## Maintenance, proof and coordinator firmware (2026-12-05)
+
+- New `infrastructure_read` views: `mqtt_probe` (isolated functional MQTT check), `flow_proofs`
+  (alarm, gate notice and Zigbee monitor against the Recorder) and `restore_linkage` (backup
+  fingerprint against the restore-test fingerprint). None exposes images, credentials or message
+  content.
+- `collector_recovery` is the only autonomous maintenance: it recovers read-only collectors with a
+  plan, limits and a post-test ([reference](raspberry-mcp/reference/collector-recovery.md)).
+- Zigbee coordinator firmware: the owner authorized Eva to request the update through
+  `input_button.zigbee_coordenador_atualizar_firmware` (package
+  `homeassistant/packages/zigbee_coordinator_firmware.yaml`). The button only records the
+  request: the Node-RED `atualizacoes_diarias` flow decides, with the same freshness, dedupe and
+  in-progress gates as the automatic firmware path, and the authorization is valid once for 40 min.
+- The PC action is now named `workstation_primary` (logical role, no alias).
+
 ## Nightly review
 
 ```

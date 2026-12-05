@@ -698,8 +698,146 @@ def automation_runs(root, end, zone):
                 unattributed_basis='state_change_outside_every_retained_operation_window_not_attributed_to_the_flow')
 
 
+MQTT_PROBE = Path('/run/raspberry-mqtt-probe/result.json')
+MQTT_STATES = ('ok', 'failed', 'isolation_not_proven')
+MQTT_STEPS = ('connect', 'subscribe', 'publish', 'isolation')
+MQTT_ISOLATION = ('device_topic_refused', 'device_topic_withheld', 'device_topic_delivered', 'unknown')
+
+
+def mqtt_probe(path, end, owner=0):
+    """Isolated MQTT probe (own user confined by the broker ACL). Freshness is the producer's own valid_until."""
+    try:
+        info = os.stat(path, follow_symlinks=False)
+        if info.st_uid != owner or info.st_mode & 0o022:
+            raise ValueError('mqtt_probe_result_not_root_owned')
+        data = json_file(path, 4096)
+    except FileNotFoundError:
+        return {'state': 'unknown', 'collection_error': 'mqtt_probe_result_missing'}
+    if type(data) is not dict or data.get('source') != 'mqtt_functional_probe':
+        return {'state': 'unknown', 'collection_error': 'mqtt_probe_result_invalid'}
+    observed, until = data.get('observed_at'), data.get('valid_until')
+    if type(observed) not in (int, float) or type(until) not in (int, float) or not 0 < observed <= end + 2 or until <= observed:
+        return {'state': 'unknown', 'collection_error': 'mqtt_probe_time_invalid'}
+    fresh = end <= until
+    result = data.get('state') if data.get('state') in MQTT_STATES else 'unknown'
+    return {'state': 'observed' if fresh else 'stale', 'collection_error': None,
+            'probe_result': result, 'fresh': fresh, 'observed_at': utc(observed), 'valid_until': utc(until),
+            'age_seconds': round(max(0, end - observed), 1),
+            'failed_step': data.get('failed_step') if data.get('failed_step') in MQTT_STEPS else None,
+            'reason': data.get('reason') if type(data.get('reason')) is str and re.fullmatch(r'[a-z0-9_]{1,48}', data['reason']) else None,
+            'round_trip_ms': data.get('round_trip_ms') if type(data.get('round_trip_ms')) in (int, float) else None,
+            'isolation': data.get('isolation') if data.get('isolation') in MQTT_ISOLATION else 'unknown',
+            'cadence_seconds': data.get('cadence_seconds') if type(data.get('cadence_seconds')) is int else None,
+            'coverage': ['own_user_confined_to_raspberry_mcp_probe_topics', 'publish_subscribe_round_trip_qos1',
+                         'retained_device_topic_must_be_withheld', 'no_device_topic_published_or_read']}
+
+
+# Critical flows (alarm, garage gate, Zigbee monitor): the last decision each flow persisted in its own context. Only
+# closed fields leave the file; the infrastructure route correlates them with a narrow Recorder window.
+CRITICAL_CONTEXTS = {
+    'alarm': ('nodered/context/alarm_house_tab/flow.json', 'alarm_house_state_v1'),
+    'garage_gate': ('nodered/context/29d64664bf8cbde8/flow.json', 'garage_gate_state_v1'),
+    'zigbee_monitor': ('nodered/context/monitoramento_zigbee_tab/flow.json', 'zigbee_network_monitor_state_v1'),
+}
+
+
+def epoch(value):
+    if type(value) in (int, float) and value > 0:
+        return value / 1000 if value > 1e11 else float(value)
+    return stamp(value) if type(value) is str else None
+
+
+def critical_flow_records(root, end):
+    records = {}
+    for name, (relative, key) in CRITICAL_CONTEXTS.items():
+        context = safe_source(root, relative, 1048576)
+        row = context.get(key) if context else None
+        if type(row) is not dict:
+            records[name] = {'state': 'unknown', 'collection_error': 'flow_record_missing' if context else 'flow_context_unreadable'}
+            continue
+        if name == 'alarm':
+            desired = row.get('desired') if row.get('desired') in ('arm', 'disarm') else None
+            at = epoch(row.get('updated_at'))
+            source = row.get('source') if type(row.get('source')) is str and re.fullmatch(r'[a-z_]{1,48}', row['source']) else None
+            records[name] = {'state': 'observed' if desired and at else 'unknown', 'desired': desired, 'decided_at': utc(at) if at else None,
+                             'decided_ts': at, 'source': source}
+        elif name == 'garage_gate':
+            pulse, relay_at = epoch(row.get('last_pulse_ms')), epoch(row.get('relay_state_at'))
+            relay = row.get('relay_state') if row.get('relay_state') in ('ON', 'OFF') else None
+            records[name] = {'state': 'observed' if pulse else 'unknown', 'last_pulse_at': utc(pulse) if pulse else None,
+                             'pulse_ts': pulse, 'relay_reported_state': relay,
+                             'relay_reported_at': utc(relay_at) if relay_at else None}
+        else:
+            phase = row.get('phase') if row.get('phase') in ('online', 'offline', 'degraded', 'unknown', 'recovering') else 'unknown'
+            outage, recovery = epoch(row.get('last_outage_at')), epoch(row.get('last_recovery_at'))
+            notified = epoch(row.get('last_notification_at'))
+            records[name] = {'state': 'observed' if outage or phase != 'unknown' else 'unknown', 'phase': phase,
+                             'incident_open': row.get('incident_open') is True,
+                             'last_outage_at': utc(outage) if outage else None, 'outage_ts': outage,
+                             'last_recovery_at': utc(recovery) if recovery else None, 'recovery_ts': recovery,
+                             'last_outage_duration_s': row.get('last_outage_duration_s') if type(row.get('last_outage_duration_s')) in (int, float) else None,
+                             'last_notification_at': utc(notified) if notified else None,
+                             'last_checked_at': utc(epoch(row.get('last_checked_at'))) if epoch(row.get('last_checked_at')) else None}
+    return {'state': 'observed', 'flows': records,
+            'coverage': ['persisted_flow_decisions_only', 'no_device_identifiers', 'no_notification_text']}
+
+
+# Restore-test linkage: the projected 0644 receipts of scripts/offsite-backup.mjs carry the bundle fingerprint
+# (bundle_sha256) of the latest protected backup and of the bundle the last isolated restore test used.
+OFFSITE_EVIDENCE = '.local-state/offsite-backup-evidence/'
+RECEIPT_KEYS = {'status', 'finished_at', 'components', 'backup_timestamp', 'bundle_capture_at', 'bundle_sha256',
+                'capture_verified', 'remote_verified', 'protected'}
+
+
+def offsite_receipt(root, name):
+    try:
+        path = root / OFFSITE_EVIDENCE / name
+        if path.is_symlink() or path.stat().st_size > 2048:
+            return None
+        fields = dict(part.split('=', 1) for part in path.read_text().split() if '=' in part)
+    except (OSError, ValueError, UnicodeError):
+        return None
+    out = {k: v for k, v in fields.items() if k in RECEIPT_KEYS and re.fullmatch(r'[A-Za-z0-9:.+_-]{1,64}', v)}
+    if 'bundle_sha256' in out and not re.fullmatch(r'[0-9a-f]{64}', out['bundle_sha256']):
+        out.pop('bundle_sha256')
+    return out
+
+
+def restore_linkage(root, end):
+    backup, test = offsite_receipt(root, 'offsite-backup-last-success'), offsite_receipt(root, 'offsite-restore-test-last')
+    if backup is None or test is None:
+        return {'state': 'unknown', 'collection_error': 'offsite_receipt_missing' if backup is None else 'restore_test_receipt_missing'}
+    backup_fp, test_fp = backup.get('bundle_sha256'), test.get('bundle_sha256')
+    backup_at, test_at = stamp(backup.get('finished_at')), stamp(test.get('finished_at'))
+    if test.get('status') != 'success':
+        linkage = 'last_restore_test_failed'
+    elif not test_fp:
+        linkage = 'restore_test_bundle_unidentified'
+    elif not backup_fp:
+        linkage = 'latest_backup_bundle_unidentified'
+    elif test_fp == backup_fp:
+        linkage = 'restore_test_covers_latest_backup'
+    else:
+        linkage = 'restore_test_covers_an_older_bundle'
+    return {'state': 'observed', 'linkage': linkage, 'latest_backup': {
+                'finished_at': utc(backup_at) if backup_at else None, 'bundle_sha256': backup_fp,
+                'bundle_capture_at': backup.get('bundle_capture_at'), 'components': backup.get('components'),
+                'remote_verified': backup.get('remote_verified') == 'true'},
+            'last_restore_test': {'finished_at': utc(test_at) if test_at else None, 'status': test.get('status'),
+                                  'bundle_sha256': test_fp, 'bundle_capture_at': test.get('bundle_capture_at'),
+                                  'components': test.get('components')},
+            'restore_test_age_seconds': round(end - test_at) if test_at else None,
+            'coverage': ['producer_projected_receipts', 'fingerprint_equality_only', 'isolated_file_restore_not_full_recovery']}
+
+
 def infrastructure(root, args, end):
     view = args['view']
+    if view == 'mqtt_probe':
+        return mqtt_probe(MQTT_PROBE, end)
+    if view == 'critical_flow_records':
+        return critical_flow_records(root, end)
+    if view == 'restore_linkage':
+        return restore_linkage(root, end)
     if view == 'automation_runs':
         try:
             zone = ZoneInfo(os.environ.get('ZIGBEE_LOG_TZ', 'UTC'))
@@ -768,7 +906,7 @@ def handle(request, root=ROOT, now=None):
                      and now - 86400 <= end <= now + 2 and 0 < end - start <= 14400)
         else:
             end = now
-            valid = view in ('expected_flows', 'recorder_cycle', 'host', 'zigbee_network', 'automation_runs') and set(args) == {'host', 'view'}
+            valid = view in ('expected_flows', 'recorder_cycle', 'host', 'zigbee_network', 'automation_runs', 'mqtt_probe', 'critical_flow_records', 'restore_linkage') and set(args) == {'host', 'view'}
         if not valid:
             return {'state': 'refused', 'reason': 'invalid_parameters'}
         try:

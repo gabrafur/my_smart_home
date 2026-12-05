@@ -9,5 +9,5 @@ const cwd = fileURLToPath(new URL("./host-identity/", import.meta.url));
 test("host identity migration renders roles and pins its sources", () => {
   const result = spawnSync("python3", ["-B", "-m", "unittest", "test_migrate"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Ran 9 tests/);
+  assert.match(result.stderr, /Ran 10 tests/);
 });

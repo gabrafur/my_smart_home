@@ -98,6 +98,12 @@ anteriormente (qualquer outro byte instalado recusa com
    alias (`{}`) ou remova a variável e rode `apply` de novo; o operador aceita
    a renderização anterior registrada em `applied-aliases.json`.
 
+Aplicada em 05/12/2026 sem alias (nenhum fluxo ou fonte do repositório usava o
+nome antigo): os seis arquivos ficaram `current` e o broker registrou
+`workstation_primary`. Units cuja renderização é idêntica aos bytes anteriores
+(mesma conta) contam como `current`; antes dessa correção o `verify` as
+classificava como `legacy`.
+
 `rollback` restaura as imagens anteriores guardadas e roda `daemon-reload`.
 O ledger de limites do broker é indexado pelo alvo; a troca de nome zera o
 espaçamento mínimo de 30 s apenas para a ação do PC.

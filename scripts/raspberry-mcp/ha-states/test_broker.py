@@ -484,3 +484,29 @@ class CoverageTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FlowEvidenceTests(unittest.TestCase):
+    """Internal Recorder windows for flow_proofs: three fixed entities, anchored windows, closed vocabularies."""
+
+    def call(self, ha, anchors, policy=POLICY, **extra):
+        return B.handle({'name': 'ha_flow_evidence_read', 'arguments': {'host': 'raspberry', 'anchors': anchors, **extra}},
+                        policy, ha, clock=lambda: NOW)
+
+    def test_windows_states_and_refusals(self):
+        iso = B.utc
+        ha = FakeHA({('history', 'alarm_control_panel.security_panel'): [[
+            {'last_changed': iso(NOW - 800), 'state': 'disarmed'}, {'last_changed': iso(NOW - 590), 'state': 'arming'},
+            {'last_changed': iso(NOW - 530), 'state': 'armed_away'}, {'last_changed': iso(NOW - 500), 'state': 'Code 1234'}]]})
+        out = self.call(ha, {'alarm': NOW - 600})
+        rows = out['evidence']['alarm']['transitions']
+        self.assertEqual([r['state'] for r in rows], ['disarmed', 'arming', 'armed_away', 'withheld'])
+        self.assertEqual(rows[0]['time_basis'], 'window_boundary')
+        self.assertNotIn('1234', json.dumps(out))
+        self.assertEqual(ha.calls[0][1:], ('alarm_control_panel.security_panel', iso(NOW - 720), iso(NOW)))
+        for bad in ({'lock': NOW}, {'alarm': NOW - 9 * 86400}, {'alarm': 'yesterday'}, {}):
+            self.assertEqual(self.call(FakeHA(), bad)['reason'], 'parameters_refused')
+        self.assertEqual(self.call(FakeHA(), {'alarm': NOW}, entity_id='x')['reason'], 'parameters_refused')
+        self.assertEqual(self.call(FakeHA(), {'alarm': NOW}, policy=dict(POLICY, revoked=True))['reason'], 'state_reading_disabled')
+        down = self.call(FakeHA(fail={'switch.rele_acionador_portao'}), {'garage_relay': NOW - 100})
+        self.assertEqual(down['evidence']['garage_relay']['collection_error'], 'recorder_unavailable')

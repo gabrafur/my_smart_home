@@ -1364,7 +1364,8 @@
             "notification_hub_wire_in_c43c40fbee8f",
             "notification_hub_wire_in_4fa7c5408756",
             "daily_update_firmware_test_inventory_in",
-            "daily_update_coordinator_inventory_out"
+            "daily_update_coordinator_inventory_out",
+            "daily_update_coordinator_request_inventory_in"
         ],
         "style": {
             "label": true,
@@ -98110,12 +98111,12 @@
     },
     {
         "finalize": "",
-        "func": "msg.coordinator_entity=msg.payload.entity_id;msg.coordinator_now=Number(msg.monitor_now??Date.now());return msg;",
+        "func": "msg.coordinator_entity=msg.payload.entity_id;msg.coordinator_now=Number(msg.monitor_now??Date.now());if(msg._update_apply_authorized!==true){const test=msg._ha_updates_test===true,key='coordinator_manual_authorization_v1'+(test?'__test':''),store=test?'memoryOnly':'persistent',a=flow.get(key,store);if(a&&a.version===1&&msg.coordinator_now>=a.requested_at-60000&&msg.coordinator_now<=a.expires_at&&!(a.used_for||[]).includes(msg.coordinator_entity)){a.used_for=[...(a.used_for||[]),msg.coordinator_entity];a.last_used_at=msg.coordinator_now;flow.set(key,a,store);msg.coordinator_manual_authorized=true}}return msg;",
         "g": "daily_update_coordinator_group",
         "id": "daily_update_coordinator_pending",
         "initialize": "",
         "libs": [],
-        "name": "Preservar entidade do inventário HA",
+        "name": "Preservar entidade; aplicar pedido sob demanda",
         "noerr": 0,
         "outputs": 1,
         "timeout": 0,
@@ -98133,9 +98134,9 @@
         "checkall": "false",
         "g": "daily_update_coordinator_group",
         "id": "daily_update_coordinator_daily",
-        "name": "Janela diária/manual autorizada?",
+        "name": "Janela diária/manual ou pedido sob demanda?",
         "outputs": 2,
-        "property": "_update_apply_authorized = true and update_policy.device_firmware_auto = true",
+        "property": "(_update_apply_authorized = true or coordinator_manual_authorized = true) and update_policy.device_firmware_auto = true",
         "propertyType": "jsonata",
         "repair": false,
         "rules": [
@@ -98853,7 +98854,8 @@
         "g": "daily_update_coordinator_group",
         "id": "daily_update_coordinator_classify_in",
         "links": [
-            "daily_update_coordinator_inventory_forward"
+            "daily_update_coordinator_inventory_forward",
+            "daily_update_coordinator_request_test_out"
         ],
         "name": "Receber coordenador do inventário",
         "type": "link in",
@@ -109859,5 +109861,369 @@
                 "global_observer_maintenance_classify"
             ]
         ]
+    },
+    {
+        "id": "daily_update_coordinator_request_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "Coordenador: pedido sob demanda (dashboard/Eva) → mesma avaliação, uma vez por entidade",
+        "style": {
+            "label": true,
+            "stroke": "#0f766e",
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.2"
+        },
+        "nodes": [
+            "daily_update_coordinator_request_button",
+            "daily_update_coordinator_request_authorize",
+            "daily_update_coordinator_request_mode",
+            "daily_update_coordinator_request_test_candidate",
+            "daily_update_coordinator_request_test_out",
+            "daily_update_coordinator_request_scan",
+            "daily_update_coordinator_request_scan_out",
+            "daily_update_coordinator_test_request",
+            "daily_update_coordinator_test_request_repeat",
+            "daily_update_coordinator_test_request_reset",
+            "daily_update_coordinator_request_reset"
+        ],
+        "x": 64,
+        "y": 14842,
+        "w": 1560,
+        "h": 320
+    },
+    {
+        "id": "daily_update_coordinator_request_button",
+        "type": "server-state-changed",
+        "name": "Botão: atualizar firmware do coordenador",
+        "server": "4126427d5e161a03",
+        "version": 6,
+        "outputs": 1,
+        "exposeAsEntityConfig": "",
+        "entities": {
+            "entity": [
+                "input_button.zigbee_coordenador_atualizar_firmware"
+            ],
+            "substring": [],
+            "regex": []
+        },
+        "outputInitially": false,
+        "stateType": "str",
+        "ifState": "",
+        "ifStateType": "str",
+        "ifStateOperator": "is",
+        "outputOnlyOnStateChange": true,
+        "for": "0",
+        "forType": "num",
+        "forUnits": "minutes",
+        "ignorePrevStateNull": true,
+        "ignorePrevStateUnknown": false,
+        "ignorePrevStateUnavailable": false,
+        "ignoreCurrentStateUnknown": true,
+        "ignoreCurrentStateUnavailable": true,
+        "outputProperties": [
+            {
+                "property": "payload",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "entityState"
+            },
+            {
+                "property": "pressed_state",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "entityState"
+            }
+        ],
+        "x": 220,
+        "y": 14922,
+        "wires": [
+            [
+                "daily_update_coordinator_request_authorize"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_authorize",
+        "type": "function",
+        "name": "Validar pedido e autorizar uma avaliação",
+        "func": "const test=msg._ha_updates_test===true,key='coordinator_manual_authorization_v1'+(test?'__test':''),store=test?'memoryOnly':'persistent',now=Number(msg.monitor_now??Date.now()),pressed=test?now:Date.parse(String(msg.pressed_state??''));if(!Number.isFinite(pressed)||Math.abs(now-pressed)>120000){node.status({fill:'grey',shape:'ring',text:'pedido ignorado: horário ausente ou antigo'});return null}const prev=flow.get(key,store);if(prev&&now-Number(prev.requested_at)<600000){node.status({fill:'yellow',shape:'ring',text:'pedido recente; aguarde 10 min'});return null}const a={version:1,requested_at:now,expires_at:now+2400000,origin:test?'test':'input_button',used_for:[]};flow.set(key,a,store);msg.coordinator_manual_request=a;node.status({fill:'blue',shape:'dot',text:'avaliação autorizada por 40 min'});return msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 580,
+        "y": 14982,
+        "wires": [
+            [
+                "daily_update_coordinator_request_mode"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_mode",
+        "type": "switch",
+        "name": "Pedido é TESTE?",
+        "property": "_ha_updates_test = true",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 880,
+        "y": 14982,
+        "wires": [
+            [
+                "daily_update_coordinator_request_test_candidate"
+            ],
+            [
+                "daily_update_coordinator_request_scan"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_test_candidate",
+        "type": "function",
+        "name": "TESTE: candidato sintético",
+        "func": "msg.payload=msg.coordinator_test_candidate;msg._update_apply_authorized=false;return msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1140,
+        "y": 14942,
+        "wires": [
+            [
+                "daily_update_coordinator_request_test_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_test_out",
+        "type": "link out",
+        "name": "TESTE → mesma classificação",
+        "mode": "link",
+        "links": [
+            "daily_update_coordinator_classify_in"
+        ],
+        "x": 1440,
+        "y": 14942,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_scan",
+        "type": "change",
+        "name": "Inventário sem autorizar outras classes",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "{\"source\":\"coordinator_request\"}",
+                "tot": "json"
+            },
+            {
+                "t": "set",
+                "p": "_update_apply_authorized",
+                "pt": "msg",
+                "to": "false",
+                "tot": "bool"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1140,
+        "y": 15022,
+        "wires": [
+            [
+                "daily_update_coordinator_request_scan_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_scan_out",
+        "type": "link out",
+        "name": "Pedido → inventário HA agora",
+        "mode": "link",
+        "links": [
+            "daily_update_coordinator_request_inventory_in"
+        ],
+        "x": 1440,
+        "y": 15022,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_inventory_in",
+        "type": "link in",
+        "name": "Pedido do coordenador → inventariar",
+        "links": [
+            "daily_update_coordinator_request_scan_out"
+        ],
+        "x": 430,
+        "y": 3052,
+        "wires": [
+            [
+                "daily_update_inventory_parameters"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_inventory_group"
+    },
+    {
+        "id": "daily_update_coordinator_test_request",
+        "type": "inject",
+        "name": "TESTE: pedido sob demanda → dry-run",
+        "props": [
+            {
+                "p": "_ha_updates_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "update_policy",
+                "v": "{\"device_firmware_auto\":true,\"coordinator_facts_max_age_seconds\":300,\"coordinator_inventory_max_age_minutes\":40}",
+                "vt": "json"
+            },
+            {
+                "p": "coordinator_test_candidate",
+                "v": "{\"entity_id\":\"update.synthetic_slzb_coordinator\",\"state_class\":\"pending\",\"installed_version\":\"20240101\",\"latest_version\":\"20260101\",\"in_progress\":false,\"observed_at\":1767225600000,\"search_key\":\"synthetic slzb firmware\"}",
+                "vt": "json"
+            },
+            {
+                "p": "coordinator_test_facts",
+                "v": "{\"firmware_inventory\":{\"schema_version\":1,\"observed_at\":1767225600000,\"updates\":[{\"entity_id\":\"update.synthetic_slzb_coordinator\",\"state_class\":\"pending\",\"installed_version\":\"20240101\",\"latest_version\":\"20260101\",\"in_progress\":false,\"observed_at\":1767225600000,\"search_key\":\"synthetic slzb firmware\",\"is_stable\":true}]},\"schema_version\":1,\"observed_at\":1767225600000,\"running\":true,\"last_good_available\":true,\"backup_valid\":true,\"maintenance_active\":false,\"blocked_unknown\":false}",
+                "vt": "json"
+            },
+            {
+                "p": "monitor_now",
+                "v": "1767225600000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 1,
+        "x": 220,
+        "y": 14982,
+        "wires": [
+            [
+                "daily_update_coordinator_request_authorize"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_test_request_repeat",
+        "type": "inject",
+        "name": "TESTE: repetir pedido em 5 min (ignorado)",
+        "props": [
+            {
+                "p": "_ha_updates_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "update_policy",
+                "v": "{\"device_firmware_auto\":true,\"coordinator_facts_max_age_seconds\":300,\"coordinator_inventory_max_age_minutes\":40}",
+                "vt": "json"
+            },
+            {
+                "p": "coordinator_test_candidate",
+                "v": "{\"entity_id\":\"update.synthetic_slzb_coordinator\",\"state_class\":\"pending\",\"installed_version\":\"20240101\",\"latest_version\":\"20260101\",\"in_progress\":false,\"observed_at\":1767225600000,\"search_key\":\"synthetic slzb firmware\"}",
+                "vt": "json"
+            },
+            {
+                "p": "coordinator_test_facts",
+                "v": "{\"firmware_inventory\":{\"schema_version\":1,\"observed_at\":1767225600000,\"updates\":[{\"entity_id\":\"update.synthetic_slzb_coordinator\",\"state_class\":\"pending\",\"installed_version\":\"20240101\",\"latest_version\":\"20260101\",\"in_progress\":false,\"observed_at\":1767225600000,\"search_key\":\"synthetic slzb firmware\",\"is_stable\":true}]},\"schema_version\":1,\"observed_at\":1767225600000,\"running\":true,\"last_good_available\":true,\"backup_valid\":true,\"maintenance_active\":false,\"blocked_unknown\":false}",
+                "vt": "json"
+            },
+            {
+                "p": "monitor_now",
+                "v": "1767225900000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 1,
+        "x": 220,
+        "y": 15042,
+        "wires": [
+            [
+                "daily_update_coordinator_request_authorize"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_test_request_reset",
+        "type": "inject",
+        "name": "RESET: pedido de TESTE",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 1,
+        "x": 220,
+        "y": 15102,
+        "wires": [
+            [
+                "daily_update_coordinator_request_reset"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "daily_update_coordinator_request_reset",
+        "type": "function",
+        "name": "Limpar somente autorização de TESTE",
+        "func": "flow.set('coordinator_manual_authorization_v1__test',undefined,'memoryOnly');node.status({fill:'grey',shape:'dot',text:'TESTE limpo'});return null;",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 580,
+        "y": 15102,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_coordinator_request_group"
     }
 ]

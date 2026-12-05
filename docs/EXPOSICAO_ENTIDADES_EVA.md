@@ -90,6 +90,21 @@ conectado em casa e desde quando.
 MAC e IP continuam fora (`client_id` é um pseudônimo). Os sensores `sensor.roteador_*` do
 Home Assistant entram na revisão noturna como qualquer sensor.
 
+## Manutenção, prova e firmware do coordenador (05/12/2026)
+
+- Leituras novas em `infrastructure_read`: `mqtt_probe` (teste funcional isolado do MQTT),
+  `flow_proofs` (alarme, aviso do portão e monitor Zigbee contra o Recorder) e
+  `restore_linkage` (impressão digital do backup contra a do teste de restauração). Nenhuma
+  expõe imagem, credencial ou conteúdo de mensagem.
+- `collector_recovery` é a única manutenção autônoma: recupera coletores somente leitura com
+  plano, limites e pós-teste ([referência](raspberry-mcp/reference/collector-recovery.md)).
+- Firmware do coordenador Zigbee: o proprietário autorizou a Eva a pedir a atualização pelo botão
+  `input_button.zigbee_coordenador_atualizar_firmware` (pacote
+  `homeassistant/packages/zigbee_coordinator_firmware.yaml`). O botão só registra o pedido: o
+  fluxo `atualizacoes_diarias` do Node-RED decide, com os mesmos gates de frescor, dedupe e
+  bloqueio do firmware automático, e a autorização vale uma vez por 40 min.
+- A ação do PC passou a se chamar `workstation_primary` (papel lógico, sem alias).
+
 ## Revisão noturna
 
 ```

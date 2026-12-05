@@ -115,7 +115,7 @@ function statusFixture(overrides = {}, pauses = []) {
       client_execution_policy: {standing_grant: {active: true}}},
     zigbee_devices_read: {state: 'observed', total: 2, window_end: at, items: [{device: 'sala', availability: 'online'},
       {device: 'quarto', availability: 'online'}]},
-    ...Object.fromEntries(Object.entries(overrides).filter(([key]) => key !== 'diagnose')),
+    ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !['diagnose', 'recover'].includes(key))),
   };
   const prior = async q => {
     const {name, arguments: args} = q.params;
@@ -125,8 +125,10 @@ function statusFixture(overrides = {}, pauses = []) {
     return value ? {result: {structuredContent: value}} : {result: {isError: true, structuredContent: {state: 'unknown'}}};
   };
   const diagnose = async view => overrides.diagnose?.(view) ?? {};
+  const recover = overrides.recover ?? (async () => ({ok: true, result: {state: 'observed', observed_at: new Date(now).toISOString(),
+    collectors: [{collector: 'router', evidence: {state: 'fresh'}}], incidents: [], operations: []}}));
   const route = makeInfrastructureRoute(prior, () => {}, {diagnose, eventReceipt: async () => ({}), clock: () => now,
-    pause: async ms => { pauses.push(ms); }});
+    pause: async ms => { pauses.push(ms); }, recover});
   return {route, calls};
 }
 
@@ -250,6 +252,13 @@ test('household status reports Zigbee2MQTT, the coordinator, Zigbee routers and 
   assert.deepEqual([by.zigbee_routers.routers, by.zigbee_routers.offline_devices], [{total: 2, online: 1, offline: 1, unknown: 0}, ['b']]);
   const meshUp = await read({zigbee_devices_read: {...zigbee, items: zigbee.items.map(item => ({...item, availability: 'online'}))}, diagnose: () => network});
   assert.deepEqual([meshUp.zigbee_routers.state, meshUp.zigbee_routers.reasons], ['ok', ['all_routers_online']]);
+  // Roles: a battery end device offline beyond the passive timeout is reported apart from routers and mains devices.
+  const sleepy = await read({zigbee_devices_read: {...zigbee, total: 4, items: [...zigbee.items,
+    {device: 'd', type: 'EndDevice', power: 'Battery', availability: 'offline'}]}, diagnose: () => network});
+  assert.deepEqual(sleepy.zigbee.reasons, ['devices_offline', 'routers_offline', 'battery_end_devices_silent_beyond_passive_timeout']);
+  assert.deepEqual(sleepy.zigbee.roles.battery_end_devices, {total: 1, online: 0, offline: 1, unknown: 0, offline_devices: ['d']});
+  assert.deepEqual(sleepy.zigbee.roles.routers.offline_devices, ['b']);
+  assert.match(sleepy.zigbee.availability_basis, /sleeping_battery_devices_stay_online/);
   const noRouter = await read({zigbee_devices_read: {...zigbee, total: 1, items: [zigbee.items[2]]}, diagnose: () => network});
   assert.deepEqual([noRouter.zigbee_routers.state, noRouter.zigbee_routers.reasons], ['unknown', ['no_router_paired']]);
   assert.deepEqual([by.router.state, by.router.reasons], ['ok', ['wan_connected']]);
@@ -287,3 +296,126 @@ test('household status reports Zigbee2MQTT, the coordinator, Zigbee routers and 
   assert.equal(refused.error.message, 'observation_parameters_refused');
   console.log('automation_runs view forwarded');
 }
+
+test('household status reads the isolated MQTT probe for mosquitto and keeps the container-only view without it', async () => {
+  const probe = {state: 'observed', observed_at: '2026-01-01T00:00:00Z', probe_result: 'ok', failed_step: null, round_trip_ms: 0.1,
+    isolation: 'device_topic_withheld', fresh: true};
+  const mosq = async diagnose => {
+    const status = (await statusFixture({diagnose}).route(request('household_status_read', {}))).result.structuredContent;
+    return status.components.find(c => c.component === 'mosquitto');
+  };
+  const ok = await mosq(view => view === 'mqtt_probe' ? probe : {});
+  assert.deepEqual([ok.state, ok.certainty, ok.reasons], ['ok', 'high', ['running_functional_probe_ok']]);
+  assert.equal(ok.facts.isolation, 'device_topic_withheld');
+  const failed = await mosq(view => view === 'mqtt_probe' ? {...probe, probe_result: 'failed', failed_step: 'subscribe'} : {});
+  assert.deepEqual([failed.state, failed.reasons], ['critical', ['functional_probe_failed_at_subscribe']]);
+  const stale = await mosq(view => view === 'mqtt_probe' ? {...probe, state: 'stale', fresh: false} : {});
+  assert.deepEqual([stale.state, stale.reasons], ['attention', ['running_functional_probe_stale']]);
+  const leaky = await mosq(view => view === 'mqtt_probe' ? {...probe, probe_result: 'isolation_not_proven'} : {});
+  assert.deepEqual([leaky.state, leaky.reasons], ['attention', ['functional_probe_isolation_not_proven']]);
+  const absent = await mosq(view => { if (view === 'mqtt_probe') throw Error('down'); return {}; });
+  assert.deepEqual([absent.state, absent.certainty, absent.reasons], ['ok', 'medium', ['running_without_healthcheck']]);
+});
+
+// mqtt_probe is a household-diagnostics view, forwarded with exactly host and view.
+{
+  const calls = [];
+  const route = makeInfrastructureRoute(async () => ({}), () => {}, {
+    diagnose: async (view, args) => { calls.push([view, args]); return {state: 'observed', probe_result: 'ok'}; }});
+  const reply = await route({jsonrpc: '2.0', id: 93, method: 'tools/call', params: {name: 'infrastructure_read', arguments: {host: 'raspberry', view: 'mqtt_probe'}}});
+  assert.equal(reply.result.structuredContent.probe_result, 'ok');
+  assert.deepEqual(calls.map(c => c[0]), ['mqtt_probe']);
+}
+
+test('collector_recovery forwards exact shapes to the fixed broker and shows open incidents in household status', async () => {
+  const sent = [];
+  const audit = [];
+  const ledger = {state: 'observed', observed_at: '2026-01-01T00:00:00Z',
+    collectors: [{collector: 'router', evidence: {state: 'stale'}}, {collector: 'throttling', evidence: {state: 'fresh'}},
+      {collector: 'external_heartbeat', evidence: {state: 'failing'}}],
+    incidents: [{incident_id: 'a'.repeat(32), collector: 'router', state: 'open', opened_at: '2026-01-01T00:00:00Z', detections: 3,
+      reason: 'evidence_older_than_stale_after'}],
+    operations: [{operation_id: 'b'.repeat(32), incident_id: 'a'.repeat(32), collector: 'router', status: 'outcome_unknown'}]};
+  const recover = async args => { sent.push(args); return args.step === 'plan' ? {ok: false, error: 'minimum_spacing_not_elapsed'}
+    : {ok: true, result: args.step === 'status' ? ledger : {status: 'recovered'}}; };
+  const route = makeInfrastructureRoute(async () => ({result: {tools: []}}), row => audit.push(row), {diagnose: async () => ({}), recover});
+  const call = (id, args) => route({jsonrpc: '2.0', id, method: 'tools/call', params: {name: 'collector_recovery', arguments: {host: 'raspberry', ...args}}});
+  const listed = (await route({jsonrpc: '2.0', id: 1, method: 'tools/list'})).result.tools.find(t => t.name === 'collector_recovery');
+  assert.equal(listed.annotations.readOnlyHint, false);
+  assert.deepEqual(listed.inputSchema.properties.step.enum, ['status', 'plan', 'apply', 'reconcile']);
+  assert.equal((await call(2, {step: 'status'})).result.structuredContent.collectors.length, 3);
+  const refused = (await call(3, {step: 'plan', collector: 'router'})).result;
+  assert.deepEqual([refused.isError, refused.content[0].text], [true, 'minimum_spacing_not_elapsed']);
+  assert.equal((await call(4, {step: 'apply', operation_id: 'c'.repeat(32)})).result.structuredContent.status, 'recovered');
+  for (const bad of [{step: 'plan', collector: 'homeassistant'}, {step: 'plan'}, {step: 'apply', operation_id: '../x'},
+    {step: 'status', collector: 'router'}, {step: 'restart', collector: 'router'}, {step: 'apply', operation_id: 'c'.repeat(32), unit: 'x'}]) {
+    assert.equal((await call(9, bad)).error.message, 'collector_recovery_parameters_refused');
+  }
+  assert.deepEqual(sent.map(a => a.step), ['status', 'plan', 'apply']);
+  assert.deepEqual(audit.map(a => [a.step, a.outcome]), [['status', 'ok'], ['plan', 'refused'], ['apply', 'ok']]);
+  const down = (await makeInfrastructureRoute(async () => ({}), () => {}, {diagnose: async () => ({}),
+    recover: async () => { throw Error('collector_recovery_unavailable'); }})({jsonrpc: '2.0', id: 5, method: 'tools/call',
+    params: {name: 'collector_recovery', arguments: {host: 'raspberry', step: 'status'}}})).result;
+  assert.deepEqual([down.isError, down.structuredContent.reason], [true, 'collector_recovery_unavailable']);
+
+  const status = (await statusFixture({recover: async () => ({ok: true, result: ledger})}).route(request('household_status_read', {}))).result.structuredContent;
+  const collectors = status.components.find(c => c.component === 'collectors');
+  assert.deepEqual([collectors.state, collectors.reasons], ['attention', ['router_stale', 'external_heartbeat_failing', 'router_operation_outcome_unknown']]);
+  assert.equal(collectors.open_incidents[0].detections, 3);
+  const gone = (await statusFixture({recover: async () => ({ok: false, error: 'collector_recovery_unavailable'})}).route(request('household_status_read', {}))).result.structuredContent;
+  assert.deepEqual(gone.components.find(c => c.component === 'collectors').state, 'unknown');
+});
+
+test('flow_proofs correlates each critical flow decision with fixed Recorder windows and says what is not provable', async () => {
+  const now = Date.parse('2026-01-10T12:00:00Z'), s = now / 1000;
+  const at = sec => new Date(sec * 1000).toISOString();
+  const records = {state: 'observed', flows: {
+    alarm: {state: 'observed', desired: 'arm', decided_ts: s - 3600, decided_at: at(s - 3600), source: 'home_assistant_event'},
+    garage_gate: {state: 'observed', pulse_ts: s - 600, last_pulse_at: at(s - 600), relay_reported_state: 'OFF'},
+    zigbee_monitor: {state: 'observed', phase: 'online', outage_ts: s - 9 * 86400, recovery_ts: s - 9 * 86400 + 400, last_outage_at: at(s - 9 * 86400)}}};
+  const calls = [];
+  const evidence = async anchors => { calls.push(anchors); return {state: 'observed', evidence: {
+    alarm: {state: 'observed', transitions: [{ts: s - 3720, at: at(s - 3720), state: 'disarmed'}, {ts: s - 3590, at: at(s - 3590), state: 'arming'},
+      {ts: s - 3530, at: at(s - 3530), state: 'armed_away'}]},
+    garage_relay: {state: 'observed', transitions: [{ts: s - 630, at: at(s - 630), state: 'off'}, {ts: s - 599.6, at: at(s - 599.6), state: 'on'},
+      {ts: s - 598.9, at: at(s - 598.9), state: 'off'}]}}}; };
+  const route = makeInfrastructureRoute(async () => ({}), () => {}, {clock: () => now, flowEvidence: evidence,
+    diagnose: async view => view === 'critical_flow_records' ? records : {}});
+  const read = async () => (await route({jsonrpc: '2.0', id: 7, method: 'tools/call',
+    params: {name: 'infrastructure_read', arguments: {host: 'raspberry', view: 'flow_proofs'}}})).result.structuredContent;
+  const out = await read();
+  const by = Object.fromEntries(out.proofs.map(p => [p.flow, p]));
+  assert.deepEqual(Object.keys(calls[0]).sort(), ['alarm', 'garage_relay'], 'decisions older than the Recorder window are not requested');
+  assert.deepEqual([by.alarm.verdict, by.alarm.reason], ['confirmed', 'panel_reached_desired_state_after_decision']);
+  assert.deepEqual([by.garage_gate.verdict, by.garage_gate.gate_position], ['confirmed', 'not_observable_no_position_sensor']);
+  assert.deepEqual([by.zigbee_monitor.verdict, by.zigbee_monitor.reason], ['insufficient_evidence', 'decision_older_than_recorder_window_7d']);
+  assert.ok(out.coverage.includes('time_proximity_is_not_causation'));
+
+  records.flows.alarm.desired = 'disarm';
+  records.flows.garage_gate.pulse_ts = s - 900;
+  const second = Object.fromEntries((await read()).proofs.map(p => [p.flow, p]));
+  assert.deepEqual([second.alarm.verdict, second.alarm.reason], ['divergent', 'panel_not_in_desired_state_15min_after_decision']);
+  assert.deepEqual([second.garage_gate.verdict, second.garage_gate.reason], ['insufficient_evidence', 'relay_transition_not_retained_near_pulse']);
+
+  const down = makeInfrastructureRoute(async () => ({}), () => {}, {clock: () => now, flowEvidence: async () => { throw Error('x'); },
+    diagnose: async view => view === 'critical_flow_records' ? records : {}});
+  const unavailable = (await down({jsonrpc: '2.0', id: 8, method: 'tools/call',
+    params: {name: 'infrastructure_read', arguments: {host: 'raspberry', view: 'flow_proofs'}}})).result.structuredContent;
+  assert.ok(unavailable.proofs.filter(p => p.flow !== 'zigbee_monitor').every(p => p.reason === 'recorder_evidence_unavailable'));
+});
+
+test('offsite backup reports whether the last isolated restore test used the latest bundle, by fingerprint', async () => {
+  const offsite = async diagnose => (await statusFixture({diagnose}).route(request('household_status_read', {})))
+    .result.structuredContent.components.find(c => c.component === 'offsite_backup');
+  const fp = 'a'.repeat(64);
+  const linked = await offsite(view => view === 'restore_linkage' ? {state: 'observed', linkage: 'restore_test_covers_latest_backup',
+    latest_backup: {bundle_sha256: fp}, last_restore_test: {bundle_sha256: fp}} : {});
+  assert.ok(linked.reasons.includes('restore_test_covers_latest_backup'));
+  assert.deepEqual([linked.restore_test_bundle, linked.latest_backup_bundle], [fp, fp]);
+  const older = await offsite(view => view === 'restore_linkage' ? {state: 'observed', linkage: 'restore_test_bundle_unidentified',
+    latest_backup: {bundle_sha256: fp}, last_restore_test: {bundle_sha256: null}} : {});
+  assert.ok(older.reasons.includes('restore_test_bundle_unidentified'));
+  assert.equal(older.state, linked.state, 'the restore test never changes the backup state');
+  const down = await offsite(view => { if (view === 'restore_linkage') throw Error('down'); return {}; });
+  assert.ok(down.reasons.includes('restore_linkage_diagnostics_broker_unavailable'));
+});

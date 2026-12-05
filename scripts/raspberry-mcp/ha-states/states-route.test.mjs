@@ -8,7 +8,7 @@ const sent=[],audited=[];
 const route=makeStatesRoute(prior,async r=>{sent.push(r);return {state:'observed',entities:[],collection_error:null};},row=>audited.push(row));
 
 const list=await route({jsonrpc:'2.0',id:1,method:'tools/list'});
-assert.deepEqual(list.result.tools.map(t=>t.name),['x','ha_lights_read','ha_states_read','ha_history_read','zigbee_devices_read','nodered_flow_errors_read','incident_timeline_read','infrastructure_read','events_delivery_receipt_read','household_status_read']);
+assert.deepEqual(list.result.tools.map(t=>t.name),['x','ha_lights_read','ha_states_read','ha_history_read','zigbee_devices_read','nodered_flow_errors_read','incident_timeline_read','infrastructure_read','events_delivery_receipt_read','collector_recovery','household_status_read']);
 assert.equal(statesDescriptors[0].annotations.readOnlyHint,true);
 
 // The nightly policy is Root-side; the route only admits readable domains, and every

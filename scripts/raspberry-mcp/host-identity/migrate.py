@@ -189,7 +189,8 @@ def plan(operator, aliases):
             need(component in OPTIONAL, 'installed_file_missing:' + str(path))
             absent.add(component); rows[path] = 'absent'; continue
         body = path.read_bytes()
-        rows[path] = ('legacy' if sha(body) == previous else 'current' if body == want[path]
+        # A file whose rendered bytes equal its previous bytes (a unit rendered for the same account) is current.
+        rows[path] = ('current' if body == want[path] else 'legacy' if sha(body) == previous
                       else 'migrated_other_aliases' if was.get(path) == body else 'unexpected')
         need(rows[path] != 'unexpected', 'installed_bytes_unexpected:' + str(path))
     for path, (component, *_) in FILES.items():
