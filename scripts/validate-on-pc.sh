@@ -22,6 +22,8 @@ set -u
 target=${1:-validate-public}
 host=${VALIDATION_PC:-workstation-primary}
 ssh_opts="-o BatchMode=yes -o ConnectTimeout=6 -o ServerAliveInterval=20"
+# The Raspberry's SSH key comes from the vault when its wrapper is installed (docs/raspberry-mcp/vault.md).
+ssh() { if [ -x /usr/local/bin/raspberry-vault-ssh ]; then /usr/local/bin/raspberry-vault-ssh "$@"; else command ssh "$@"; fi; }
 cd "$(git rev-parse --show-toplevel)" || exit 2
 log=$(mktemp) && trap 'rm -f "$log"' EXIT
 

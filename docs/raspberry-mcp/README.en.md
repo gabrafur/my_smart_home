@@ -30,7 +30,10 @@ stays recoverable. It has no access to household tools. The Node-RED tab
 common hubs when the service or tunnel stops, a rotation cannot save, or the vault locks
 after an unlock. The nightly `raspberry-vault` stage of `atualizacoes_diarias` (05:45) moves
 its private Node 22 and `@bitwarden/cli` to releases at least 7 days old and puts the previous
-tree back if `bw` no longer answers the same way.
+tree back if `bw` no longer answers the same way. The Raspberry's own GitHub SSH key and `gh` token also
+live in the vault: `raspberry-vault-ssh` (git's ssh) loads the key into a throwaway ssh-agent per
+connection and the `gh` wrapper passes the token to that process only, reading just the items root
+pinned in broker.json through the owner-only admin socket.
 
 [Administration and portability](README.md) is the
 current operational guide. Administrative objectives use the existing task

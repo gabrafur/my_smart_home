@@ -3,6 +3,7 @@
   install.py apply    STAGE NODE_DIGEST CLI_DIGEST
   install.py upgrade  (replace code and units; applies OWNER_POLICY to the config; keeps node, cli, state)
   install.py verify
+  install.py local-secrets NAME=ITEM_ID ...  (pin the vault items git/ssh and gh read; restarts the broker)
   install.py rollback (removes code, units and config; keeps /var/lib/raspberry-vault and accounts)
 
 STAGE holds `node/` (official Node 22 arm64) and `cli/` (npm tree of @bitwarden/cli).
@@ -15,6 +16,7 @@ import ipaddress
 import json
 import os
 import pwd
+import re
 import shutil
 import socket
 import stat
@@ -30,8 +32,11 @@ STATE = Path('/var/lib/raspberry-vault')
 UNITS = Path('/etc/systemd/system')
 ADMIN_CMD = Path('/usr/local/bin/raspberry-vault')
 UPDATE_HELPER = Path('/usr/local/sbin/smart-home-raspberry-vault-upgrade')  # nightly stage, sudo -n
+# Owner git/ssh and gh read their GitHub credentials from the vault (docs/raspberry-mcp/vault.md).
+LOCAL_COMMANDS = {Path('/usr/local/bin/raspberry-vault-ssh'): 'ssh', Path('/usr/local/bin/gh'): 'gh'}
+LOCAL_SECRET_NAMES = {'github-ssh': 'ssh_private_key', 'github-pat': 'token'}
 CODE = ('vault_broker.py', 'bw_cli.py', 'cdp_browser.py', 'mcp_stdio.py', 'vault_admin.py',
-        'health-publisher.mjs', 'ha-bridge.mjs')
+        'health-publisher.mjs', 'ha-bridge.mjs', 'local_tools.py')
 UNIT_FILES = ('raspberry-vault-broker.service', 'raspberry-vault-tunnel.service', 'raspberry-vault-ha-bridge.service')
 BRIDGE_UNIT = UNIT_FILES[2]
 # Owner decision of 05/12/2026: never lock by time; keep the session across restarts; lock only on request.
@@ -40,6 +45,7 @@ OWNER_UID = 1001
 BW_WRAPPER = ('#!/bin/sh\nexec /usr/local/lib/raspberry-vault/node/bin/node '
               '/usr/local/lib/raspberry-vault/cli/node_modules/@bitwarden/cli/build/bw.js "$@"\n')
 ADMIN_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/vault_admin.py "$@"\n'
+LOCAL_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/local_tools.py %s "$@"\n'
 
 
 def need(cond, code):
@@ -115,6 +121,8 @@ def install_code():
     write(ROOT / 'bin' / 'bw', BW_WRAPPER, 0o755)
     write(ADMIN_CMD, ADMIN_WRAPPER, 0o755)
     write(UPDATE_HELPER, (HERE / 'update-root.py').read_bytes(), 0o755)
+    for path, tool in LOCAL_COMMANDS.items():
+        write(path, LOCAL_WRAPPER % tool, 0o755)
     for unit in UNIT_FILES:
         write(UNITS / unit, (HERE / 'systemd' / unit).read_bytes())
 
@@ -190,6 +198,23 @@ def upgrade():
     print(json.dumps({'upgraded': True, 'restarted': [UNIT_FILES[0], BRIDGE_UNIT], 'policy': OWNER_POLICY}))
 
 
+def local_secrets(pairs):
+    """Pin, as root, which vault items the owner's git/ssh and gh may read (NAME=ITEM_ID ...)."""
+    pinned = {}
+    for pair in pairs:
+        name, _, item_id = pair.partition('=')
+        need(name in LOCAL_SECRET_NAMES, 'unknown_local_secret:' + name)
+        need(re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', item_id) is not None,
+             'bad_item_id:' + name)
+        pinned[name] = {'item_id': item_id, 'kind': LOCAL_SECRET_NAMES[name]}
+    need(pinned, 'no_pairs')
+    config = json.loads((ETC / 'broker.json').read_text())
+    config['local_secrets'] = dict(config.get('local_secrets') or {}, **pinned)
+    write(ETC / 'broker.json', json.dumps(config, indent=1) + '\n')
+    run('systemctl', 'restart', UNIT_FILES[0])  # the kept session is resumed at start
+    print(json.dumps({'local_secrets': sorted(config['local_secrets'])}))
+
+
 def admin_status():
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(60)
@@ -202,9 +227,12 @@ def verify():
     out = {'release': bool(release_ok())}
     out['active'] = run('systemctl', 'is-active', UNIT_FILES[0], check=False).stdout.strip()
     out['update_helper_match'] = UPDATE_HELPER.exists() and sha(UPDATE_HELPER) == sha(HERE / 'update-root.py')
+    out['local_commands_match'] = all(path.exists() and path.read_text() == LOCAL_WRAPPER % tool
+                                      for path, tool in LOCAL_COMMANDS.items())
     out['bridge_active'] = run('systemctl', 'is-active', BRIDGE_UNIT, check=False).stdout.strip()
     config = json.loads((ETC / 'broker.json').read_text())
     out['owner_policy'] = all(config.get(k) == v for k, v in OWNER_POLICY.items())
+    out['local_secrets'] = sorted(config.get('local_secrets') or {})
     for name in CODE:
         out.setdefault('installed_match', True)
         out['installed_match'] &= sha(ROOT / name) == sha(HERE / name)
@@ -239,7 +267,7 @@ def rollback():
     run('systemctl', 'daemon-reload')
     shutil.rmtree(ROOT, ignore_errors=True)
     shutil.rmtree(ETC, ignore_errors=True)
-    for path in (ADMIN_CMD, UPDATE_HELPER):
+    for path in (ADMIN_CMD, UPDATE_HELPER, *LOCAL_COMMANDS):
         if path.exists():
             path.unlink()
     print(json.dumps({'rolled_back': True, 'kept': [str(STATE), str(TUNNEL_ETC), 'accounts']}))
@@ -255,6 +283,8 @@ if __name__ == '__main__':
         verify()
     elif verb == 'rollback':
         rollback()
+    elif verb == 'local-secrets':
+        local_secrets(sys.argv[2:])
     elif verb == 'digest':
         print(tree_digest(sys.argv[2]))
     else:

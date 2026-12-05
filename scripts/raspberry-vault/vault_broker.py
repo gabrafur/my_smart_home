@@ -3,7 +3,8 @@ narrow, audited credential operations. No operation returns a secret.
 
 Two Unix sockets, both checked with SO_PEERCRED:
   client socket: operations requested through the MCP frontend (tunnel user);
-  admin socket:  unlock/lock/status for the owner terminal.
+  admin socket:  unlock/lock/status for the owner terminal, plus the local secrets that the owner's
+                 own git/ssh and gh read from the vault (only items pinned by root in broker.json).
 """
 import hashlib
 import json
@@ -34,6 +35,9 @@ MAX_SEARCH = 25
 TEST_PREFIX = 'ZZ Teste Cofre Raspberry'
 MAX_MOVES = 200
 PLAN_TTL = 900
+# Owner terminal only: kinds of existing secrets that can be imported and read back locally.
+LOCAL_KINDS = {'ssh_private_key': 5, 'token': 1}
+MAX_SECRET = 16384
 
 
 class OpError(Exception):
@@ -572,6 +576,60 @@ class Vault:
             return {'created': True, 'item': self.meta(stored, self.folders()), 'public_key': public,
                     'fingerprint': fingerprint, 'verified': 'private_key_derives_public_key'}
 
+    # --- local secrets (admin socket only) -------------------------------------------
+    @staticmethod
+    def _local_value(item, kind):
+        if item.get('type') != LOCAL_KINDS[kind]:
+            return None
+        if kind == 'ssh_private_key':
+            return (item.get('sshKey') or {}).get('privateKey')
+        return (item.get('login') or {}).get('password')
+
+    def import_secret(self, kind, name, secret, folder=None, username=None, uri=None, runtime_dir=None):
+        """Store a key or token the owner already has as a new item; replies with metadata only."""
+        if kind not in LOCAL_KINDS:
+            raise OpError('invalid_argument', field='kind')
+        need_str(name, 'name')
+        if not isinstance(secret, str) or not secret.strip() or len(secret) > MAX_SECRET:
+            raise OpError('invalid_argument', field='secret')
+        with self.op_lock:
+            folders = self.folders()
+            fid_existing = next((k for k, v in folders.items() if v == folder), None) if folder else None
+            for item in self._call(self.bw.list_items, None):
+                if item.get('type') == LOCAL_KINDS[kind] and item.get('name') == name and item.get('folderId') == fid_existing:
+                    same = (self._local_value(item, kind) or '').strip() == secret.strip()
+                    return {'created': False, 'reason': 'already_exists', 'same_secret': same,
+                            'item': self.meta(item, folders)}
+            out = {}
+            if kind == 'ssh_private_key':
+                public, fingerprint = ssh_public(secret, runtime_dir)
+                if not public:
+                    raise OpError('invalid_argument', field='secret')
+                body = {'sshKey': {'privateKey': secret.strip() + '\n', 'publicKey': public, 'keyFingerprint': fingerprint}}
+                out.update(public_key=public, fingerprint=fingerprint)
+            else:
+                need_str(username, 'username')
+                if uri is not None:
+                    need_str(uri, 'uri', 300)
+                body = {'login': {'username': username, 'password': secret.strip(), 'totp': None,
+                                  'uris': [{'uri': uri, 'match': None}] if uri else []}}
+            fid = self.folder_id(folder, create=True)[0] if folder else None
+            new = dict({'type': LOCAL_KINDS[kind], 'name': name, 'folderId': fid, 'notes': None, 'favorite': False,
+                        'fields': [], 'reprompt': 0, 'organizationId': None, 'collectionIds': None}, **body)
+            created = self._call(self.bw.create, 'item', new)
+            stored = self.item(created['id'])
+            if (self._local_value(stored, kind) or '').strip() != secret.strip():
+                raise OpError('verification_failed', item_id=created['id'])
+            return dict(out, created=True, item=self.meta(stored, self.folders()), verified='read_back_matches')
+
+    def local_secret(self, item_id, kind):
+        if kind not in LOCAL_KINDS:
+            raise OpError('invalid_argument', field='kind')
+        value = self._local_value(self.item(item_id), kind)
+        if not value:
+            raise OpError('local_secret_unavailable')
+        return value
+
     # --- rotation ----------------------------------------------------------------
     def rotation_start(self, item_id, request_id, policy=None, expected_username=None):
         with self.op_lock:
@@ -724,6 +782,29 @@ def derive_public(private, runtime_dir=None):
         proc = subprocess.run(['ssh-keygen', '-y', '-f', path], capture_output=True, text=True, timeout=30)
         parts = proc.stdout.split()
         return parts[1] if proc.returncode == 0 and len(parts) >= 2 else None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def ssh_public(private, runtime_dir=None):
+    """Public key line and SHA256 fingerprint derived from a private key, or (None, None)."""
+    if not private:
+        return None, None
+    work = tempfile.mkdtemp(prefix='sshpub-', dir=runtime_dir)
+    try:
+        path = os.path.join(work, 'key')
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w') as out:
+            out.write(private.strip() + '\n')
+        proc = subprocess.run(['ssh-keygen', '-y', '-f', path], capture_output=True, text=True, timeout=30)
+        parts = proc.stdout.split()
+        if proc.returncode != 0 or len(parts) < 2:
+            return None, None
+        public = ' '.join(parts[:2])
+        Path(path + '.pub').write_text(public + '\n')
+        listed = subprocess.run(['ssh-keygen', '-l', '-E', 'sha256', '-f', path + '.pub'], capture_output=True,
+                                text=True, timeout=30).stdout.split()
+        return public, (listed[1] if len(listed) > 1 else None)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -1037,6 +1118,30 @@ class Broker:
                 password = None
             self.log(event='unlock', ok=True)
             return {'ok': True, 'result': self.session.describe()}
+        if verb == 'import_secret':
+            try:
+                result = self.vault.import_secret(request.get('kind'), request.get('name'), request.get('secret'),
+                                                  request.get('folder'), request.get('username'), request.get('uri'),
+                                                  self.runtime_dir)
+            except OpError as exc:
+                return {'ok': False, 'error': exc.code}
+            finally:
+                request.pop('secret', None)
+            self.log(event='import_secret', kind=request.get('kind'), created=result['created'])
+            return {'ok': True, 'result': result}
+        if verb == 'local_secret':
+            # Only items root pinned in broker.json (local_secrets); a paused or locked vault refuses.
+            name = request.get('name')
+            entry = (self.config.get('local_secrets') or {}).get(name) if isinstance(name, str) else None
+            if not isinstance(entry, dict):
+                return {'ok': False, 'error': 'not_allowlisted'}
+            try:
+                value = self.vault.local_secret(entry.get('item_id'), entry.get('kind'))
+            except OpError as exc:
+                self.log(event='local_secret', name=name, ok=False, error=exc.code)
+                return {'ok': False, 'error': exc.code}
+            self.log(event='local_secret', name=name, ok=True)
+            return {'ok': True, 'result': {'secret': value}}
         if verb == 'purge_test_items':
             try:
                 result = self.vault.purge_test_items()

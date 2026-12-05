@@ -8,6 +8,12 @@
   raspberry-vault lock     full lock: erase the kept session; only `unlock` opens the vault again
   raspberry-vault login    one-time Bitwarden login of the broker account (interactive bw login)
   raspberry-vault logout   remove the broker login from the Raspberry
+  raspberry-vault import-ssh-key NAME [FOLDER] < private_key
+                           store an existing SSH private key as a new SSH key item (replies with the
+                           public key and fingerprint only)
+  raspberry-vault import-token NAME USERNAME URI [FOLDER]
+                           store an existing token (PAT) as a new login item; the token is read from
+                           standard input or asked without echo
 """
 import getpass
 import json
@@ -51,6 +57,19 @@ def main():
         reply = admin({'verb': verb})
     elif verb in ('pause', 'resume'):
         reply = admin({'verb': verb, 'by': 'owner'})
+    elif verb == 'import-ssh-key' and len(sys.argv) in (3, 4):
+        if sys.stdin.isatty():
+            print('Passe a chave pela entrada padrão, por exemplo: < ~/.ssh/id_ed25519', file=sys.stderr)
+            return 2
+        secret = sys.stdin.read(16385)
+        reply = admin({'verb': 'import_secret', 'kind': 'ssh_private_key', 'name': sys.argv[2],
+                       'folder': sys.argv[3] if len(sys.argv) == 4 else None, 'secret': secret})
+        secret = None
+    elif verb == 'import-token' and len(sys.argv) in (5, 6):
+        secret = getpass.getpass('Token: ') if sys.stdin.isatty() else sys.stdin.read(16385)
+        reply = admin({'verb': 'import_secret', 'kind': 'token', 'name': sys.argv[2], 'username': sys.argv[3],
+                       'uri': sys.argv[4], 'folder': sys.argv[5] if len(sys.argv) == 6 else None, 'secret': secret})
+        secret = None
     elif verb == 'login':
         print('Login único do broker. O Bitwarden pode pedir verificação de novo dispositivo.')
         code = as_account(['login'])

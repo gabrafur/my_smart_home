@@ -13,7 +13,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SHA = re.compile(r'^[a-f0-9]{40}$')
-SSH = 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10'
+# The GitHub key comes from the Raspberry vault when its ssh wrapper is installed (docs/raspberry-mcp/vault.md).
+VAULT_SSH = Path('/usr/local/bin/raspberry-vault-ssh')
+SSH = (str(VAULT_SSH) if VAULT_SSH.exists() else 'ssh') + ' -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10'
 
 
 def command(args, *, root=ROOT, env=None):
@@ -33,6 +35,7 @@ def verified_head(root=ROOT):
         raise RuntimeError('invalid_local_identity')
     env = dict(os.environ)
     env.setdefault('GIT_SSH_COMMAND', SSH)
+    env.setdefault('GIT_SSH_VARIANT', 'ssh')
     remote = command(['git', 'ls-remote', '--exit-code', 'origin', 'refs/heads/main'], root=root, env=env)
     if remote != head + '\trefs/heads/main':
         raise RuntimeError('remote_main_differs')
@@ -178,7 +181,7 @@ def main():
         with locked(ROOT / '.daily-maintenance.lock'):
             if command(['git', 'branch', '--show-current']) != 'main' or command(['git', 'status', '--porcelain', '--untracked-files=all']):
                 raise RuntimeError('clean_main_required')
-            env = dict(os.environ, GIT_SSH_COMMAND=SSH)
+            env = dict(os.environ, GIT_SSH_COMMAND=SSH, GIT_SSH_VARIANT='ssh')
             code, failures = push_main(env)
             if code:
                 summary = save_failure_summary(failures)

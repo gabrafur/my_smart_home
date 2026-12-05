@@ -42,6 +42,58 @@ class LockAndSession(unittest.TestCase):
         self.assertEqual(env.call('search')['error'], 'vault_locked')
 
 
+class LocalSecrets(unittest.TestCase):
+    """Owner request 05/12/2026: the Raspberry's SSH key and GitHub token live in the vault and the
+    owner's git/ssh and gh read them from there; only root-pinned items, only on the admin socket."""
+
+    TOKEN = 'fake-pat-0123456789'  # PRIVACY_TEST_FIXTURE
+
+    def key(self):
+        work = tempfile.mkdtemp(prefix='local-secret-test-')
+        subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'raspberry', '-f', work + '/k'], check=True)
+        return Path(work, 'k').read_text(), Path(work, 'k.pub').read_text().split()[1]
+
+    def test_import_replies_with_metadata_only_and_is_not_duplicated(self):
+        env = Env()
+        env.unlock()
+        private, public = self.key()
+        reply = env.broker.admin({'verb': 'import_secret', 'kind': 'ssh_private_key', 'name': 'GitHub SSH',
+                                  'folder': 'Raspberry', 'secret': private})
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(leaks(reply), [])
+        self.assertEqual(reply['result']['public_key'].split()[1], public)
+        self.assertEqual(reply['result']['verified'], 'read_back_matches')
+        stored = env.item(reply['result']['item']['id'])
+        self.assertEqual(stored['sshKey']['privateKey'].strip(), private.strip())
+        again = env.broker.admin({'verb': 'import_secret', 'kind': 'ssh_private_key', 'name': 'GitHub SSH',
+                                  'folder': 'Raspberry', 'secret': private})['result']
+        self.assertEqual((again['created'], again['reason'], again['same_secret']), (False, 'already_exists', True))
+        token = env.broker.admin({'verb': 'import_secret', 'kind': 'token', 'name': 'GitHub PAT', 'folder': 'Raspberry',
+                                  'username': 'owner', 'uri': 'https://github.com', 'secret': self.TOKEN + '\n'})
+        self.assertNotIn(self.TOKEN, json.dumps(token))
+        self.assertEqual(env.item(token['result']['item']['id'])['login']['password'], self.TOKEN)
+        bad = env.broker.admin({'verb': 'import_secret', 'kind': 'ssh_private_key', 'name': 'x', 'secret': 'not a key'})
+        self.assertEqual(bad['error'], 'invalid_argument')
+
+    def test_only_pinned_items_are_read_and_never_through_the_client(self):
+        env = Env()
+        env.unlock()
+        private, _ = self.key()
+        ssh_id = env.broker.admin({'verb': 'import_secret', 'kind': 'ssh_private_key', 'name': 'GitHub SSH',
+                                   'secret': private})['result']['item']['id']
+        env.broker.config['local_secrets'] = {'github-ssh': {'item_id': ssh_id, 'kind': 'ssh_private_key'},
+                                              'wrong-kind': {'item_id': ssh_id, 'kind': 'token'}}
+        self.assertEqual(env.broker.admin({'verb': 'local_secret', 'name': 'github-ssh'})['result']['secret'].strip(),
+                         private.strip())
+        self.assertEqual(env.broker.admin({'verb': 'local_secret', 'name': 'other'})['error'], 'not_allowlisted')
+        self.assertEqual(env.broker.admin({'verb': 'local_secret', 'name': 'wrong-kind'})['error'],
+                         'local_secret_unavailable')
+        for tool in ('local_secret', 'import_secret'):
+            self.assertEqual(env.call(tool, name='github-ssh')['error'], 'unknown_tool')
+        env.broker.admin({'verb': 'pause', 'by': 'home_assistant'})
+        self.assertEqual(env.broker.admin({'verb': 'local_secret', 'name': 'github-ssh'})['error'], 'vault_locked')
+
+
 class PersistentSession(unittest.TestCase):
     """Owner decision 05/12/2026: always unlocked, paused only on request (Eva or Home Assistant)."""
 

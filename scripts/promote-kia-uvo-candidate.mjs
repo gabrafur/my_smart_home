@@ -55,8 +55,12 @@ function configureGitHubSshTransport() {
   // Git connects before the pre-push validation (10-20 min at idle priority).
   // Without keepalives the idle port-443 session was dropped and the push failed
   // after a passing validation (v4.1.0, 18/11/2026). git-backup.sh uses the same.
+  // The GitHub key comes from the Raspberry vault when its ssh wrapper is installed (docs/raspberry-mcp/vault.md).
+  const vaultSsh = "/usr/local/bin/raspberry-vault-ssh";
+  const viaVault = fs.existsSync(vaultSsh);
+  if (viaVault) process.env.GIT_SSH_VARIANT = "ssh";
   process.env.GIT_SSH_COMMAND = [
-    "ssh",
+    viaVault ? vaultSsh : "ssh",
     "-o ServerAliveInterval=30",
     "-o ServerAliveCountMax=10",
     "-o BatchMode=yes",

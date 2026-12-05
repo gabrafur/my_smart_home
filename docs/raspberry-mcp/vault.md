@@ -144,6 +144,41 @@ O cofre fica destravado para o Raspberry o tempo todo; só trava quando o propri
   `resume` no `admin.sock` com `by=home_assistant`, aceita no máximo um comando a cada 5 s e
   republica o estado em seguida.
 
+## Chave SSH e token do GitHub do próprio Raspberry
+
+A chave SSH do Raspberry (`~/.ssh/id_ed25519`, usada para o GitHub e para o PC) e o token do
+`gh` ficam no cofre, e as ferramentas do dono os buscam lá a cada uso.
+
+- **git e ssh:** `/usr/local/bin/raspberry-vault-ssh` pede a chave ao broker, entrega-a por pipe
+  a um `ssh-agent` descartável e conecta por ele; o agente termina com a conexão e a chave não
+  toca o disco. Usam o wrapper o `core.sshCommand` do checkout (com `ssh.variant=ssh`),
+  `scripts/git-backup.sh`, `scripts/git-publication-evidence.py`,
+  `scripts/promote-kia-uvo-candidate.mjs` e `scripts/validate-on-pc.sh`.
+- **gh:** `/usr/local/bin/gh` vem antes de `/usr/bin/gh` no PATH e põe o token do cofre em
+  `GH_TOKEN` só daquele processo. Um `GH_TOKEN` já definido é respeitado.
+- **Quem pode ler:** só o uid do dono, pelo `admin.sock`, e só os itens que o root fixou em
+  `/etc/raspberry-vault/broker.json` (`local_secrets`, nomes `github-ssh` e `github-pat`). O
+  frontend MCP, a Eva e o ChatGPT não têm esse verbo. Com o cofre pausado ou travado, a leitura
+  é recusada.
+- **Transição:** enquanto os arquivos antigos existirem, o wrapper avisa e usa
+  `~/.ssh/id_ed25519` ou o `hosts.yml` do `gh` quando o cofre não responde. Depois que eles
+  forem apagados, o push e o `gh` dependem do cofre destravado; o cofre continua destravado
+  depois de reinícios.
+- **Importar e fixar** (cofre destravado):
+
+  ```sh
+  raspberry-vault import-ssh-key "Raspberry: SSH GitHub e PC" Raspberry < ~/.ssh/id_ed25519
+  raspberry-vault import-token "Raspberry: token do gh" USUARIO https://github.com Raspberry
+  sudo python3 -I -S -B scripts/raspberry-vault/install.py local-secrets github-ssh=ID github-pat=ID
+  ```
+
+  A importação responde só metadados (chave pública e impressão digital) e não duplica item
+  com o mesmo nome e pasta.
+- **Fora desta migração:** a chave SSH de desligamento do PC usada pelo Home Assistant e a
+  cópia da chave montada nos contêineres `docs-review-scheduler` e `kia-uvo-codex-merge`
+  (`WEEKLY_DOCS_REVIEW_SSH_KEY`) são lidas por processos sem acesso ao broker; continuam em
+  arquivo até haver um caminho próprio para eles.
+
 ## Monitoramento e notificações
 
 A aba Node-RED `monitoramento_cofre` acompanha o cofre e avisa pelos mesmos hubs dos
