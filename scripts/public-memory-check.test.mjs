@@ -17,7 +17,7 @@ function createFixture() {
 `,
     ".codex/instructions/dashboards.md": "# Dashboards\n",
     ".codex/instructions/eva-threads.md": "# Threads da Eva\n",
-    ".codex/instructions/host-safety.md": "# Host\n\nNunca use `make -j`.\n",
+    ".codex/instructions/host-safety.md": "# Host\n\nNunca use `make -j`.\n`.agents/skills/ssd-usb-migration/SKILL.md`\n",
     ".codex/instructions/local-ai.md": `# Local AI
 
 \`.agents/skills/rtx-context-optimizer/SKILL.md\`
@@ -60,6 +60,7 @@ Consulte [o guia](../../../docs/MEMORIA_VERSIONADA_AGENTES.md) e rode \`make val
     ".agents/skills/prompt-improver/SKILL.md": "---\nname: prompt-improver\ndescription: Improve prompts.\n---\n",
     ".agents/skills/rtx-context-optimizer/SKILL.md": "---\nname: rtx-context-optimizer\ndescription: Optimize context.\n---\n",
     ".agents/skills/desktop-browser-maintenance/SKILL.md": "---\nname: desktop-browser-maintenance\ndescription: Test desktop browser maintenance.\n---\n",
+    ".agents/skills/ssd-usb-migration/SKILL.md": "---\nname: ssd-usb-migration\ndescription: Test the system disk migration.\n---\n",
     "scripts/weekly-docs-review.prompt.md": `# Revisão
 
 ## Memória versionada dos agentes

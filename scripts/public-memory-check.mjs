@@ -40,6 +40,7 @@ const publicAgentFiles = new Set([
   ".agents/skills/prompt-improver/agents/openai.yaml",
   ".agents/skills/rtx-context-optimizer/SKILL.md",
   ".agents/skills/rtx-context-optimizer/agents/openai.yaml",
+  ".agents/skills/ssd-usb-migration/SKILL.md",
 ]);
 const requiredFiles = [
   "AGENTS.md",

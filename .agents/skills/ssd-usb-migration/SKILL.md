@@ -1,0 +1,115 @@
+---
+name: ssd-usb-migration
+description: Move the Raspberry Pi 5 system from the SD card to the USB-attached NVMe SSD (enclosure on a blue USB 3 port), keeping the SD card as an untouched rollback copy. Use when the owner asks to migrate to the SSD, swap the SD card, or check the new power supply or enclosure.
+---
+
+# SD card to USB SSD migration
+
+The host is the live house. Every step must leave the house running on the SD card
+until the single, owner-approved cutover; the SD card is never written after the
+final copy, so it stays a consistent rollback. Reply to the owner in pt-BR.
+
+## Fixed facts (re-verify, do not assume)
+
+- Raspberry Pi 5, DietPi on Debian. Root and `/boot/firmware` are `mmcblk0p2`
+  and `mmcblk0p1`, mounted by `PARTUUID=` in `/etc/fstab` and in
+  `/boot/firmware/cmdline.txt` (`root=PARTUUID=...`). `/mnt/data` lives on root.
+- Target hardware: NVMe SSD in a USB 3 enclosure on a blue USB-A port, plus the
+  official 27 W power supply. The case has no room for an M.2 HAT.
+- Root actions only through the reviewed Root operator convention
+  (`run_root.py <name> <sha256> <verb> <seq>`, one invocation per verb and seq,
+  never repeating an uncertain result). `run_root.py` stops a verb after 170 s,
+  so long work runs in a transient `systemd-run` unit that the operator starts
+  and the `status` verb reads.
+
+## Stage 1: preflight (read-only, any time)
+
+Write the operator `ssd-usb-migration-<YYYYMMDD>` with a `prepare` verb that only reads and
+reports. Stop and tell the owner the exact blocker if any check fails:
+
+1. Power: `/proc/device-tree/chosen/power/max_current` must be `5000`. A value
+   such as `900` means the official 27 W supply is not installed or not
+   negotiating; the USB ports are then limited to 600 mA and the SSD must not
+   be used. Never work around it with `usb_max_current_enable`.
+2. Exactly one new disk with `TRAN=usb` (never `mmcblk*`), size at least twice
+   the used space of `/`. Pin it by its `/dev/disk/by-id/usb-*` path and serial;
+   every later verb re-checks that identity.
+3. Enclosure bridge from `lsusb`: Realtek `0bda:9210`/`0bda:9220` or ASMedia
+   `174c:2362` are accepted; JMicron `152d:0583` (JMS583) is refused. The driver
+   should be `uas` (`lsusb -t`), with no `reset`/`I/O error` lines for that
+   device in `dmesg`.
+4. Existing partitions on the SSD: report them; wiping a disk that is not empty
+   needs the owner's explicit confirmation in the current conversation.
+5. Host: `free -h` with at least 2 GiB available, no daily maintenance,
+   publication or validation lock held, no update window running.
+6. Bootloader: record `rpi-eeprom-config` (current `BOOT_ORDER`) and the EEPROM
+   version. Pi 5 digits: `1` SD, `4` USB mass storage, `6` NVMe, `f` restart.
+
+## Stage 2: first copy (house keeps running on the SD card)
+
+Verb `apply`, after a clean preflight:
+
+1. Partition the pinned SSD with `sfdisk` (DOS label, new random disk id):
+   p1 512 MiB type `c`, p2 the rest type `83`. `mkfs.vfat -F 32 -n bootfs` and
+   `mkfs.ext4 -L rootfs`. Record the new PARTUUIDs.
+2. Mount under `/mnt/ssd-migration/{root,boot}` and start a transient unit
+   with `Nice=19` and `IOSchedulingClass=idle`:
+   `rsync -aHAXx --numeric-ids --delete / /mnt/ssd-migration/root/` and
+   `rsync -rt --delete /boot/firmware/ /mnt/ssd-migration/boot/`.
+   `-x` keeps out `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/var/log` and zram.
+   Log to the private operator directory only.
+3. `status` reports the unit state, exit code and the log tail. If SSH,
+   Home Assistant or Node-RED degrade during the copy, stop the unit; it can
+   be resumed later because rsync is incremental.
+
+This stage changes nothing on the SD card and needs no downtime.
+
+## Stage 3: cutover (only with the owner's explicit go-ahead)
+
+Ask the owner for a time window and tell them the house will be down for a few
+minutes. Run the cutover only after they confirm in the current conversation;
+record that confirmation in the operator receipt. Verb `upgrade` starts one
+transient unit that, in order:
+
+1. stops the writers: `cron`, then `docker.socket` and `docker` (all
+   containers stop cleanly);
+2. runs the final `rsync` passes of stage 2 (small delta);
+3. on the SSD only, rewrites `PARTUUID=` in `etc/fstab` and `root=PARTUUID=` in
+   `cmdline.txt` to the new ids, and verifies both by reading them back;
+4. sets `BOOT_ORDER=0xf14` (USB first, then SD) with `rpi-eeprom-config
+   --apply`;
+5. reboots.
+
+If any step before the reboot fails, the unit restarts `docker` and `cron`,
+leaves the EEPROM unchanged and records the failure: the house is back on the
+SD card exactly as before.
+
+## Stage 4: verify after the reboot
+
+- `findmnt /` and `findmnt /boot/firmware` show the SSD PARTUUIDs; the SD card
+  is not mounted.
+- All containers are running; Home Assistant, Node-RED, MQTT and the Zigbee
+  bridge are healthy; the memory guardian returns fresh results; no new error
+  notices.
+- `dmesg` has no USB resets or I/O errors for the SSD.
+- Then tell the owner to remove the SD card (it is unmounted, no power-off
+  needed) and keep it labelled as the rollback copy for 2 to 4 weeks.
+
+## Rollback
+
+- SSD does not boot or the house is not back within 10 minutes: the owner
+  unplugs the SSD and power-cycles; the Pi boots the SD card, consistent as of
+  the cutover.
+- Booted from the SSD but must go back: set `BOOT_ORDER` back to the recorded
+  value and reboot with the SD card inserted. Anything written after the
+  cutover exists only on the SSD; say so before doing it.
+
+## After the migration
+
+The storage monitoring watches `mmcblk0` (`STORAGE_DEVICE` in
+`scripts/host-memory-guardian.mjs` and the kernel ring buffer check in
+`scripts/raspberry-mcp/maintenance_evidence.py`). Once the house runs from the
+SSD, the SD card metrics read `unknown`. Point them at the root disk, rename the
+"Cartão SD do Raspberry Pi lento" notice to the system disk, update the tests
+and `docs/HOST_MEMORY_GUARDIAN.md`, and record the new hardware in project
+memory.

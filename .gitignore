@@ -56,6 +56,8 @@ bindings/private/
 !.agents/skills/rtx-context-optimizer/**
 !.agents/skills/desktop-browser-maintenance/
 !.agents/skills/desktop-browser-maintenance/**
+!.agents/skills/ssd-usb-migration/
+!.agents/skills/ssd-usb-migration/**
 # Preserve Codex runtime state as private while versioning public instructions
 # and project memory.
 .codex/*
