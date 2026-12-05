@@ -23,12 +23,34 @@ are listed by month; 2026-06 and 2026-07 predate the commit convention.
 
 ## Não lançado / Unreleased
 
+## v2026.12.0 — 2026-12-05
+
 ### Novidades / Added
 
+- **nodered**: close the lighting result per lamp and warn on failure
+- **mcp**: add collector recovery, flow proofs and restore linkage
+- **mcp**: record lighting trigger and deny Zigbee join window
+- **mcp**: add Eva coverage view and automation run evidence
+- **mcp**: read Zigbee lights by exact id in ha_states_read
+- **vault**: add Bitwarden credential broker for ChatGPT and Dots
+- **memory**: reconcile notes sharing changed evidence in one batch
+- **nodered**: cool the Raspberry Pi before the temperature warning
+- **mcp**: give Zigbee routers their own household status
+- **updates**: give Tailscale its own nightly stage
+- **host**: end agent CLI sessions idle for more than 24 hours
+- **mcp**: give Eva Zigbee2MQTT, coordinator and router status
+- **host**: give Home Assistant the firmware throttling bits
+- **mcp**: add a per-component household status read for Eva
+- **mcp**: judge backup freshness by producer cadence
+- **mcp**: classify the climate temperature link for Eva
+- **updates**: follow the newest Codex model of each category
+- **nodered**: separate storage run outcome from service liveness
 - **mcp**: tie an incident's event, task, outcome and check together
 - **mcp**: enrich passive incident and receipt evidence
 
-Correções / Fixes: 4.
+Correções / Fixes: 31.
+
+[Histórico completo / Full commit history](https://github.com/gabrafur/my_smart_home/compare/v2026.11.1...v2026.12.0)
 
 ## v2026.11.1 — 2026-11-30
 
