@@ -8583,6 +8583,18 @@
         "notification_hub_wire_in_f80d2f3e5783": {
           "x": 110,
           "y": 1780
+        },
+        "host_memory_guardian_result_late": {
+          "x": 2230,
+          "y": 1540
+        },
+        "host_memory_guardian_test_late": {
+          "x": 1625,
+          "y": 730
+        },
+        "host_memory_guardian_test_late_out": {
+          "x": 1885,
+          "y": 730
         }
       },
       "geometry_final": true

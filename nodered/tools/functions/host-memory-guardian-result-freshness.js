@@ -16,4 +16,11 @@ msg.guardian_result_fresh = !forceStale && (testMode || (
     Number.isFinite(maximumAgeSeconds) && maximumAgeSeconds > 0 &&
     Number.isFinite(ageMs) && ageMs >= -30000 && ageMs <= maximumAgeSeconds * 1000
 ));
+// A result that is overdue but younger than the alert age is "late": the worker
+// usually catches up after an SD card stall, which has its own notice.
+const alertAgeSeconds = Number(msg.guardian_stale_alert_seconds);
+const late = !msg.guardian_result_fresh && Number.isFinite(ageMs) && ageMs >= 0 &&
+    Number.isFinite(alertAgeSeconds) && alertAgeSeconds > maximumAgeSeconds && ageMs < alertAgeSeconds * 1000;
+msg.guardian_result_freshness = msg.guardian_result_fresh ? "fresh" : late ? "late" : "stale";
+if (late) node.status({ fill: "yellow", shape: "ring", text: "resultado atrasado há " + msg.guardian_result_age_seconds + " s; aviso só após " + alertAgeSeconds + " s" });
 return msg;

@@ -9,7 +9,8 @@ antes de remover temporários abandonados ou enviar qualquer sinal.
 No canvas, os intervalos ativos de solicitação (60 s), leitura (30 s), atrasos
 iniciais (75 s/90 s) e timeout das pontes (15 s) aparecem no grupo de
 parâmetros e fontes. Resultados com mais de 180 segundos são rejeitados como
-vencidos. Presença, validade, vigência, duplicidade, status do worker e
+vencidos; até 600 segundos ficam como "atrasados", sem aviso (veja "Avisos
+separados de memória, guardião e cartão SD"). Presença, validade, vigência, duplicidade, status do worker e
 produção/teste são decisões `switch` nomeadas. A assinatura
 do último resultado continua persistente para sobreviver ao restart do
 Node-RED, enquanto o replay usa uma chave isolada e volátil.
@@ -222,6 +223,36 @@ persistente (`sd_card_alert_state_v1`). Os botões `TESTE` usam estado próprio 
 memória e terminam no dry-run do hub; a regressão está em
 `nodered/tools/test-sd-card-alert-flow.mjs`.
 
+### Avisos separados de memória, guardião e cartão SD
+
+Em 05/12/2026 o cartão SD travou por cerca de 4 minutos. O guardião, que é quem
+mede o SD, ficou sem resultado. Às 05:03 (horário local) a casa recebeu
+"Memória do servidor exige atenção", embora a memória estivesse saudável
+(4,6 GiB livres). Desde então cada assunto tem seu próprio aviso:
+
+- **Memória do servidor exige atenção**: somente pressão real de memória sem
+  ação segura.
+- **Falha no guardião de memória do host**: worker falhou, limpeza parcial ou
+  resultado fora do contrato.
+- **Guardião de memória do host sem resultado**: o último resultado tem mais de
+  600 s. Entre 180 e 600 s o resultado fica "atrasado" (nó "Atrasado: aguardar
+  sem aviso"), não é avaliado e não notifica. A mensagem diz há quantos minutos
+  falta resultado, que isso não indica falta de memória e qual foi a última
+  memória livre lida. O primeiro resultado válido remove o aviso.
+- **Cartão SD do Raspberry Pi lento** (`raspberry_pi_cartao_sd_lento`): além
+  das duas leituras lentas seguidas, uma única leitura lenta logo depois de um
+  intervalo de mais de 180 s sem leituras cria o aviso na hora, com o texto "O
+  cartão SD travou: o guardião ficou N min sem conseguir medir…". O intervalo só
+  conta quando o mesmo runtime do Node-RED viu a leitura anterior
+  (`sd_card_alert_seen_v1`, `memoryOnly`). Assim, um restart do Node-RED, que
+  também interrompe as leituras, não vira trava do SD.
+
+O `TESTE 10: resultado atrasado (sem aviso)` replica um resultado de 5 minutos e
+termina no nó silencioso. A regressão de ponta a ponta está em
+`nodered/tools/test-operational-alerts.mjs` (atrasado, vencido, título e
+remoção) e em `nodered/tools/test-sd-card-alert-flow.mjs` (replay de 05/12,
+intervalo sem lentidão e restart).
+
 ## Testes seguros
 
 No grupo `TESTE — pedidos e resultados completos em dry-run`, execute na ordem:
@@ -234,7 +265,8 @@ No grupo `TESTE — pedidos e resultados completos em dry-run`, execute na ordem
 6. `TESTE 6: encerramento aprovado`;
 7. `TESTE 7: repetir encerramento`, que comprova a deduplicação;
 8. `TESTE 8: falha do worker`;
-9. `TESTE 9: resultado vencido`.
+9. `TESTE 9: resultado vencido`;
+10. `TESTE 10: resultado atrasado (sem aviso)`.
 
 Todos os caminhos terminam em `TESTE FINAL: sinais bloqueados`, com
 `simulated: true` e `dispatched: false`. Eles não criam marcador no host e não
@@ -251,7 +283,7 @@ O tab participa do observador global. O primeiro resultado após uma partida do
 Node-RED só é avaliado quando o `request_id` corresponde a um pedido aceito no
 ciclo atual; resultados anteriores ficam em espera e não viram falso
 `stale_result`. Falha do worker, limpeza parcial, ponte indisponível ou resultado
-vencido abre um incidente centralizado, e o primeiro resultado saudável encerra
+vencido há mais de 600 s abre um incidente centralizado, e o primeiro resultado saudável encerra
 explicitamente a notificação persistente. A recuperação de
 temporários registra `HOST_MEMORY_GUARDIAN_RECLAIMED`; o encerramento de uma
 sessão registra `HOST_MEMORY_GUARDIAN_TERMINATED` no log do Node-RED.

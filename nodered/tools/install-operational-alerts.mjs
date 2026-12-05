@@ -94,6 +94,8 @@ export function installOperationalAlerts(flows) {
       const resolved = entry('resolved', 'Saudável ou recuperado: encerrar aviso', 2, false, 'memory_recovered', 'A pressão de memória foi resolvida.');
       const failureIdentity = {
         subject: 'memory_guardian_failure',
+        // The guardian failing is not a memory problem: its own title keeps it apart from memory pressure.
+        title: 'Falha no guardião de memória do host',
         incident_key: 'host_memory_guardian_tab_host_memory_guardian_effect_error',
         persistent_incident_kind: 'node_error',
       };

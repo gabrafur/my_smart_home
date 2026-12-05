@@ -8,6 +8,7 @@ const byId = new Map(flows.map(n => [n.id, n]));
 const stores = { memory: new Map(), memoryOnly: new Map(), persistent: new Map() };
 const flow = { get: (k, s = 'memory') => stores[s].get(k), set: (k, v, s = 'memory') => stores[s].set(k, structuredClone(v)) };
 const observed = [];
+const memoryNotices = [];
 const node = { status() {}, warn() {}, log() {}, error(message) { throw Error(message); } };
 const invoke = (id, msg, ctx = flow, mock = node) => new Function('msg', 'flow', 'node', 'global', byId.get(id).func)(msg, ctx, mock, { get() {} });
 const get = (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj);
@@ -27,6 +28,7 @@ async function replay(start, input) {
     }
     if (n.type === 'function') {
       const result = invoke(id, msg);
+      if (id === 'operations_memory_lifecycle' && result) memoryNotices.push(result.alert);
       if (Array.isArray(result)) result.forEach((output, i) => (Array.isArray(output) ? output : [output]).forEach(v => send(i, v)));
       else send(0, result);
     } else if (n.type === 'change') {
@@ -77,6 +79,7 @@ const pressure = { _host_memory_guardian_test: true, payload: { status: 'pressur
 const beforePressure = observed.length;
 await replay('host_memory_guardian_result_in', structuredClone(pressure));
 assert.equal(observed.length, beforePressure + 1);
+assert.equal(memoryNotices.at(-1).title, 'TESTE — Memória do servidor exige atenção', 'memory pressure keeps the memory title');
 await replay('host_memory_guardian_result_in', { ...structuredClone(pressure), payload: { ...pressure.payload, request_id: 'next-poll' } });
 assert.equal(observed.length, beforePressure + 1, 'new poll is still the same pressure incident');
 await replay('host_memory_guardian_result_in', { ...pressure, payload: { ...pressure.payload, status: 'healthy', request_id: 'recovered' } });
@@ -84,6 +87,7 @@ assert.equal(observed.length, beforePressure + 3, 'recovery closes pressure and 
 const beforeFailure = observed.length;
 await replay('host_memory_guardian_result_in', { _host_memory_guardian_test: true, payload: { status: 'failed', reason: 'worker_unavailable', request_id: 'failed-1', checked_at: '2026-01-01T00:00:00Z', test_mode: true } });
 assert.equal(observed.length, beforeFailure + 1, 'guardian failure reaches shared dry-run');
+assert.equal(memoryNotices.at(-1).title, 'TESTE — Falha no guardião de memória do host', 'a guardian failure is not a memory notice');
 await replay('host_memory_guardian_result_in', { _host_memory_guardian_test: true, payload: { status: 'failed', reason: 'worker_unavailable', request_id: 'failed-2', checked_at: '2026-01-01T00:01:00Z', test_mode: true } });
 assert.equal(observed.length, beforeFailure + 1, 'same guardian failure is deduplicated across polls');
 await replay('host_memory_guardian_result_in', {
@@ -94,6 +98,26 @@ await replay('host_memory_guardian_result_in', {
   },
 });
 assert.equal(observed.length, beforeFailure + 2, 'guardian recovery closes the failure incident');
+// 05/12/2026: an SD card stall left the guardian 3 min without a result and it was announced as a memory problem.
+// An overdue result stays silent for 10 min, and then it says the guardian is without a result, not memory.
+const beforeOverdue = observed.length;
+const overdue = (requestId, ageSeconds) => ({ _host_memory_guardian_test: true, _host_memory_guardian_force_stale: true,
+  payload: { status: 'healthy', request_id: requestId, available_mib: 4617, test_mode: true,
+    checked_at: new Date(Date.now() - ageSeconds * 1000).toISOString().replace(/\.\d+Z$/, 'Z') } });
+await replay('host_memory_guardian_result_in', overdue('late-1', 190));
+await replay('host_memory_guardian_result_in', overdue('late-2', 540));
+assert.equal(observed.length, beforeOverdue, 'overdue result under 600 s never notifies');
+await replay('host_memory_guardian_result_in', overdue('overdue-1', 660));
+assert.equal(observed.length, beforeOverdue + 1, 'result missing for 10 min notifies once');
+const overdueAlert = JSON.stringify(memoryNotices.at(-1));
+assert.match(overdueAlert, /Guardião de memória do host sem resultado/);
+assert.match(overdueAlert, /sem resultado há 11 min/);
+assert.match(overdueAlert, /não indica falta de memória \(última leitura: 4617 MiB livres\)/);
+assert.doesNotMatch(overdueAlert, /Memória do servidor exige atenção/, 'guardian silence is not a memory notice');
+const recoveredAt = new Date(Date.UTC(2026, 0, 1, 0, 3)).toISOString();
+await replay('host_memory_guardian_result_in', { _host_memory_guardian_test: true,
+  payload: { status: 'healthy', request_id: 'overdue-recovered', checked_at: recoveredAt, test_mode: true } });
+assert.equal(observed.length, beforeOverdue + 2, 'the next result dismisses the overdue notice');
 assert.ok(observed.every(result => result?.simulated === true && result.dispatched === false && result.notification_sent === false));
 assert.equal(stores.persistent.size, 0, 'full dry-run never changes production state');
 assert.equal(stores.memoryOnly.get('global_observer_diagnostic_last_test').simulated, true);

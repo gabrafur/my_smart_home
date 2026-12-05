@@ -28,7 +28,7 @@ for (const node of flows.filter((entry) => entry.z === TAB && entry.type !== "gr
 
 const plain = (value) => value === undefined || value === null ? value : JSON.parse(JSON.stringify(value));
 const makeFlow = () => {
-  const stores = { memory: new Map(), persistent: new Map() };
+  const stores = { memory: new Map(), memoryOnly: new Map(), persistent: new Map() };
   return {
     stores,
     get: (key, store = "memory") => stores[store].get(key),
@@ -39,7 +39,7 @@ const run = (code, msg, flow = makeFlow()) => {
   const status = [];
   const warnings = [];
   const result = vm.runInNewContext(`(function(){${code}\n})()`, {
-    msg, flow, Math, Number, node: { status: (value) => status.push(value), warn: (value) => warnings.push(value) },
+    msg, flow, Math, Number, Date, node: { status: (value) => status.push(value), warn: (value) => warnings.push(value) },
   });
   return { result: plain(result), status: plain(status), warnings: plain(warnings) };
 };
@@ -89,6 +89,28 @@ const invalid = run(evaluate, { payload: "lixo sd_write_ms=9000" }, flow);
 assert.equal(invalid.result, null);
 assert.equal(invalid.status.at(-1).text, "sem leitura do guardião");
 assert.equal(run(evaluate, {}, flow).result, null);
+
+// 05/12/2026 replay: the guardian had no reading for 4 min (SD stall) and came back with a 1352 ms write.
+// One slow reading right after the gap is the stall itself and alerts at once, with its own wording.
+const stallReading = (time, writeMs, blocked) => `host-memory-guardian status=healthy available_mib=4617 sd_read_ms=11 sd_write_ms=${writeMs} sd_busy_percent=13 blocked_tasks=${blocked} request_id=s${time} checked_at=2026-12-05T08:${time}Z`;
+const stallFlow = makeFlow();
+const stallStep = (time, writeMs, blocked) => run(evaluate, { payload: stallReading(time, writeMs, blocked) }, stallFlow).result;
+assert.equal(stallStep("00:01", 157, 0), null);
+const stalled = stallStep("04:02", 1352, 0);
+assert.equal(stalled?.notification.operation, "create", "leitura lenta depois do buraco avisa na hora");
+assert.match(stalled.payload, /^O cartão SD travou: o guardião ficou 4 min sem conseguir medir e voltou com o disco lento \(escrita média de até 1352 ms/);
+assert.doesNotMatch(stalled.payload, /memória/i, "aviso do SD não fala de memória");
+// A gap followed by a normal reading is not an SD verdict.
+const quietFlow = makeFlow();
+run(evaluate, { payload: stallReading("00:01", 9, 0) }, quietFlow);
+assert.equal(run(evaluate, { payload: stallReading("06:01", 12, 0) }, quietFlow).result, null);
+assert.equal(quietFlow.stores.persistent.get("sd_card_alert_state_v1").slow, 0);
+// After a Node-RED restart the runtime did not see the previous reading: the gap is the restart, not a stall.
+const restarted = makeFlow();
+run(evaluate, { payload: stallReading("00:01", 9, 0) }, restarted);
+restarted.stores.memoryOnly.clear();
+assert.equal(run(evaluate, { payload: stallReading("05:01", 1500, 0) }, restarted).result, null, "restart não vira trava do SD");
+assert.equal(restarted.stores.persistent.get("sd_card_alert_state_v1").slow, 1);
 
 // TESTE uses its own memory-only state and reaches the hub with test_mode.
 const testFlow = makeFlow();

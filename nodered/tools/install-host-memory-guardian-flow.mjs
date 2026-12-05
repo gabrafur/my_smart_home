@@ -75,7 +75,7 @@ add({
 
 grouped(groups.input, {
   id: "host_memory_guardian_architecture", type: "comment", z: TAB, g: groups.input,
-  name: "Parâmetros: solicitar 60 s; ler 30 s; resultado válido por 180 s; temporários com idade mínima de 2 h.",
+  name: "Parâmetros: solicitar 60 s; ler 30 s; resultado válido por 180 s; falha só após 600 s sem resultado; temporários com idade mínima de 2 h.",
   info: "O Node-RED nunca recebe /proc, sudo, CAP_KILL ou PID namespace. O worker usa allowlist fechada para sessões remotas e temporários do repositório, valida proprietário, idade, uso ativo, symlinks, limites por ciclo, dois ciclos ociosos, revalidação e proteção de serviços essenciais.",
   x: 580, y: 60, wires: [],
 });
@@ -98,16 +98,17 @@ terminal("host_memory_guardian_invalid_request", groups.decision, "Rejeitar pedi
 linkOut("host_memory_guardian_request_dry_out", groups.decision, "Pedido TESTE → dry-run", "host_memory_guardian_dry_in", 2420, 60);
 linkOut("host_memory_guardian_request_host_out", groups.decision, "Produção → worker allowlisted", "host_memory_guardian_request_host_in", 2500, 100);
 
-linkIn("host_memory_guardian_result_in", groups.decision, "Receber resultado real ou sintético", ["host_memory_guardian_result_out", "host_memory_guardian_test_healthy_out", "host_memory_guardian_test_reclaimed_out", "host_memory_guardian_test_candidate_out", "host_memory_guardian_test_terminated_out", "host_memory_guardian_test_duplicate_out", "host_memory_guardian_test_result_out", "host_memory_guardian_test_stale_out"], "host_memory_guardian_parse_result", 1250, 285);
+linkIn("host_memory_guardian_result_in", groups.decision, "Receber resultado real ou sintético", ["host_memory_guardian_result_out", "host_memory_guardian_test_healthy_out", "host_memory_guardian_test_reclaimed_out", "host_memory_guardian_test_candidate_out", "host_memory_guardian_test_terminated_out", "host_memory_guardian_test_duplicate_out", "host_memory_guardian_test_result_out", "host_memory_guardian_test_stale_out", "host_memory_guardian_test_late_out"], "host_memory_guardian_parse_result", 1250, 285);
 fn("host_memory_guardian_parse_result", groups.decision, "Adaptar resposta estrutural", "host-memory-guardian-result-normalize.js", 1, 1510, 285, [["host_memory_guardian_result_presence"]]);
 sw("host_memory_guardian_result_presence", groups.decision, "Existe resultado novo para avaliar?", "guardian_result_present", "msg", [{ t: "true" }, { t: "else" }], 1800, 285, [["host_memory_guardian_result_protocol"], ["host_memory_guardian_no_result"]]);
 terminal("host_memory_guardian_no_result", groups.decision, "Sem resultado — encerrar ciclo", { fill: "grey", shape: "ring", text: "nenhum resultado novo" }, 2100, 240);
 sw("host_memory_guardian_result_protocol", groups.decision, "Resposta respeita o contrato?", "guardian_protocol_valid", "msg", [{ t: "true" }, { t: "else" }], 2100, 310, [["host_memory_guardian_result_age_policy"], ["host_memory_guardian_protocol_error_out"]]);
 linkOut("host_memory_guardian_protocol_error_out", groups.decision, "Contrato inválido → erro", "host_memory_guardian_protocol_error_in", 2350, 350);
 linkIn("host_memory_guardian_protocol_error_in", groups.decision, "Receber erro estrutural", "host_memory_guardian_protocol_error_out", "host_memory_guardian_mark_error", 3810, 315);
-change("host_memory_guardian_result_age_policy", groups.decision, "POLÍTICA: resultado com até 180 s", [{ t: "set", p: "guardian_max_age_seconds", pt: "msg", to: "180", tot: "num" }], 2380, 285, [["host_memory_guardian_result_freshness"]]);
+change("host_memory_guardian_result_age_policy", groups.decision, "POLÍTICA: válido até 180 s; avisar após 600 s", [{ t: "set", p: "guardian_max_age_seconds", pt: "msg", to: "180", tot: "num" }, { t: "set", p: "guardian_stale_alert_seconds", pt: "msg", to: "600", tot: "num" }], 2380, 285, [["host_memory_guardian_result_freshness"]]);
 fn("host_memory_guardian_result_freshness", groups.decision, "Classificar idade do resultado", "host-memory-guardian-result-freshness.js", 1, 2660, 285, [["host_memory_guardian_result_freshness_switch"]]);
-sw("host_memory_guardian_result_freshness_switch", groups.decision, "Resultado ainda está vigente?", "guardian_result_fresh", "msg", [{ t: "true" }, { t: "else" }], 2930, 285, [["host_memory_guardian_result_state"], ["host_memory_guardian_mark_stale"]]);
+sw("host_memory_guardian_result_freshness_switch", groups.decision, "Vigente, atrasado ou vencido?", "guardian_result_freshness", "msg", [{ t: "eq", v: "late", vt: "str" }, { t: "eq", v: "fresh", vt: "str" }, { t: "else" }], 2930, 285, [["host_memory_guardian_result_late"], ["host_memory_guardian_result_state"], ["host_memory_guardian_mark_stale"]]);
+terminal("host_memory_guardian_result_late", groups.decision, "Atrasado: aguardar sem aviso", { fill: "yellow", shape: "ring", text: "resultado atrasado; sem aviso" }, 3210, 220);
 change("host_memory_guardian_mark_stale", groups.decision, "Marcar resultado vencido", [{ t: "set", p: "payload.original_status", pt: "msg", to: "payload.status", tot: "msg" }, { t: "set", p: "payload.status", pt: "msg", to: "failed", tot: "str" }, { t: "set", p: "payload.reason", pt: "msg", to: "stale_result", tot: "str" }, { t: "set", p: "guardian_status", pt: "msg", to: "failed", tot: "str" }], 3210, 335, [["host_memory_guardian_result_state"]]);
 fn("host_memory_guardian_result_state", groups.decision, "Manter assinatura persistente", "host-memory-guardian-result-dedupe.js", 1, 3210, 285, [["host_memory_guardian_duplicate_switch"]]);
 sw("host_memory_guardian_duplicate_switch", groups.decision, "Assinatura já foi processada?", "guardian_duplicate", "msg", [{ t: "true" }, { t: "else" }], 3490, 285, [["host_memory_guardian_duplicate_mode"], ["host_memory_guardian_status_switch"]]);
@@ -147,7 +148,7 @@ terminal("host_memory_guardian_effect_invalid", groups.effect, "Rejeitar efeito 
 
 grouped(groups.test, {
   id: "host_memory_guardian_test_instructions", type: "comment", z: TAB, g: groups.test,
-  name: "Ordem: reset → pedido → saudável → temporários → candidato → encerramento → duplicata → falha → vencido.",
+  name: "Ordem: reset → pedido → saudável → temporários → candidato → encerramento → duplicata → falha → vencido → atrasado (sem aviso).",
   info: "Os resultados percorrem o adaptador, validação estrutural, vigência, estado persistente isolado, dedupe, classificação e gate de efeitos. Tudo termina com dispatched:false; o algoritmo do host mantém fixtures separadas.", x: 980, y: 620, wires: [],
 });
 inject("host_memory_guardian_test_reset", groups.test, "TESTE 1: reset", [{ p: "_host_memory_guardian_test", v: "true", vt: "bool" }], 180, 700, [["host_memory_guardian_reset_test"]]);
@@ -170,6 +171,9 @@ inject("host_memory_guardian_test_failed", groups.test, "TESTE 8: falha do worke
 linkOut("host_memory_guardian_test_result_out", groups.test, "Falha → decisões", "host_memory_guardian_result_in", 2150, 850);
 inject("host_memory_guardian_test_stale", groups.test, "TESTE 9: resultado vencido", [...resultProps({ status: "healthy", request_id: "test-stale", checked_at: "2020-01-01T00:00:00Z", available_mib: 4096, available_percent: 50, terminated: 0, test_mode: true }), { p: "_host_memory_guardian_force_stale", v: "true", vt: "bool" }], 1120, 930, [["host_memory_guardian_test_stale_out"]]);
 linkOut("host_memory_guardian_test_stale_out", groups.test, "Vencido → decisões", "host_memory_guardian_result_in", 1360, 930);
+// The checked_at of this replay is computed when clicked: 5 minutes old, inside the silent "late" window.
+inject("host_memory_guardian_test_late", groups.test, "TESTE 10: resultado atrasado (sem aviso)", [{ p: "payload", v: '{"status":"healthy","request_id":"test-late","checked_at":$fromMillis($millis() - 300000),"available_mib":4096,"available_percent":50,"terminated":0,"test_mode":true}', vt: "jsonata" }, { p: "_host_memory_guardian_test", v: "true", vt: "bool" }, { p: "_host_memory_guardian_force_stale", v: "true", vt: "bool" }], 1580, 930, [["host_memory_guardian_test_late_out"]]);
+linkOut("host_memory_guardian_test_late_out", groups.test, "Atrasado → decisões", "host_memory_guardian_result_in", 1820, 930);
 linkIn("host_memory_guardian_dry_in", groups.test, "Receber efeito TESTE", ["host_memory_guardian_dry_out", "host_memory_guardian_request_dry_out", "host_memory_guardian_duplicate_dry_out"], "host_memory_guardian_dry_run_terminal", 1990, 760);
 fn("host_memory_guardian_dry_run_terminal", groups.test, "TESTE FINAL: sinais e host bloqueados", "host-memory-guardian-dry-run.js", 0, 2260, 760, []);
 

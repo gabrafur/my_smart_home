@@ -5,6 +5,9 @@ const WRITE_MS_LIMIT = 500;
 const BLOCKED_LIMIT = 5;
 const RAISE_AFTER = 2;
 const CLEAR_AFTER = 3;
+// 05/12/2026: the guardian measures the SD card, so a stall first shows as missing readings. A slow reading
+// right after a gap longer than this, seen by the same Node-RED runtime, is the stall itself: alert at once.
+const STALL_GAP_SECONDS = 180;
 const NOTIFICATION_ID = "raspberry_pi_cartao_sd_lento";
 const testMode = msg.test_mode === true;
 const key = testMode ? "sd_card_alert_state_v1__test" : "sd_card_alert_state_v1";
@@ -30,6 +33,12 @@ if (!raw.startsWith("host-memory-guardian ") || !checkedAt) {
 const state = load() ?? { version: 1, active: false, slow: 0, normal: 0, last_checked_at: null };
 const prefix = testMode ? "TESTE: " : "";
 if (state.last_checked_at === checkedAt) return null;
+// A gap only counts when this runtime saw the previous reading: a Node-RED restart also stops the readings.
+const seenKey = "sd_card_alert_seen_v1" + (testMode ? "__test" : "");
+const seen = flow.get(seenKey, "memoryOnly");
+const gapMs = seen && seen === state.last_checked_at ? Date.parse(checkedAt) - Date.parse(seen) : NaN;
+const gapSeconds = Number.isFinite(gapMs) ? Math.round(gapMs / 1000) : null;
+flow.set(seenKey, checkedAt, "memoryOnly");
 state.last_checked_at = checkedAt;
 
 const writeMs = metric("sd_write_ms");
@@ -40,8 +49,10 @@ if (writeMs === null && blocked === null) {
     return null;
 }
 const slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;
+const stall = slow && gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;
 if (slow) {
-    state.slow += 1;
+    state.slow = stall ? Math.max(state.slow + 1, RAISE_AFTER) : state.slow + 1;
+    if (stall) state.stall_gap_seconds = Math.max(state.stall_gap_seconds ?? 0, gapSeconds);
     state.normal = 0;
     state.worst_write_ms = Math.max(state.worst_write_ms ?? 0, writeMs ?? 0);
     state.worst_blocked = Math.max(state.worst_blocked ?? 0, blocked ?? 0);
@@ -62,6 +73,7 @@ if (!state.active && state.slow >= RAISE_AFTER) {
 if (!state.active && !slow) {
     delete state.worst_write_ms;
     delete state.worst_blocked;
+    delete state.stall_gap_seconds;
 }
 save(state);
 
@@ -76,7 +88,10 @@ if (!operation) return null;
 const notification = { source: "alerta_cartao_sd", operation, delivery: "queued", notification_id: NOTIFICATION_ID, test_mode: testMode };
 if (operation === "create") {
     notification.title = "Cartão SD do Raspberry Pi lento";
-    msg.payload = "O cartão SD respondeu devagar em " + RAISE_AFTER + " leituras seguidas (escrita média de até " +
+    msg.payload = (state.stall_gap_seconds
+        ? "O cartão SD travou: o guardião ficou " + Math.round(state.stall_gap_seconds / 60) +
+            " min sem conseguir medir e voltou com o disco lento (escrita média de até "
+        : "O cartão SD respondeu devagar em " + RAISE_AFTER + " leituras seguidas (escrita média de até ") +
         state.worst_write_ms + " ms, " + state.worst_blocked + " processo(s) esperando o disco; desde " +
         checkedAt.replace("T", " ").replace("Z", "") + " UTC). A casa pode ficar lenta ou travar por alguns minutos. " +
         "Evite builds e validações pesadas agora. Se isso se repetir, é sinal para migrar o sistema para um SSD. " +
