@@ -157,6 +157,26 @@ class ItemsAndFolders(unittest.TestCase):
         self.assertEqual(len([i for i in self.env.state()['items'] if i['type'] == 5]), 1)
 
 
+class TestCleanup(unittest.TestCase):
+    def test_purge_only_removes_broker_created_test_items(self):
+        from helpers import seed_items
+        items = seed_items() + [{'id': 'owner-zz', 'type': 2, 'name': 'ZZ Teste Cofre Raspberry do dono',
+                                 'folderId': None, 'notes': None, 'revisionDate': 'r', 'fields': []}]
+        env = Env(items)
+        env.unlock()
+        env.call('login_create', name='ZZ Teste Cofre Raspberry login', username='t', uris=['https://t.example/'],
+                 folder='ZZ Teste Cofre Raspberry', request_id='t1')
+        env.call('ssh_key_create', name='ZZ Teste Cofre Raspberry ssh', folder='ZZ Teste Cofre Raspberry Infra',
+                 request_id='t2')
+        env.call('folder_ensure', name='Pessoal')
+        self.assertEqual(env.call('purge_test_items')['error'], 'unknown_tool')
+        reply = env.broker.admin({'verb': 'purge_test_items'})
+        self.assertEqual(reply['result'], {'deleted_items': 2, 'deleted_folders': 2})
+        state = env.state()
+        self.assertEqual(sorted(i['id'] for i in state['items']), ['item-alice', 'item-bob', 'item-note', 'owner-zz'])
+        self.assertEqual([f['name'] for f in state['folders']], ['Pessoal'])
+
+
 class Rotation(unittest.TestCase):
     def setUp(self):
         self.env = Env()

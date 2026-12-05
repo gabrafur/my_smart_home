@@ -87,6 +87,16 @@ def main(argv):
             if item['id'] == args[2]:
                 return out(True, item)
         return out(False, message='Not found.')
+    if cmd == 'delete':
+        table = 'items' if args[1] == 'item' else 'folders'
+        before = len(state[table])
+        state[table] = [r for r in state[table] if r['id'] != args[2]]
+        if args[1] == 'folder':
+            for item in state['items']:
+                if item.get('folderId') == args[2]:
+                    item['folderId'] = None
+        save(state)
+        return out(len(state[table]) < before, {'object': 'message'}, None if len(state[table]) < before else 'Not found.')
     if cmd in ('create', 'edit'):
         kind = args[1]
         obj = json.loads(base64.b64decode(args[-1]))

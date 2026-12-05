@@ -121,6 +121,9 @@ class Bw:
     def edit(self, session, kind, object_id, obj):
         return self._run(['edit', kind, object_id, encode(obj)], session)
 
+    def delete(self, session, kind, object_id, permanent=False):
+        self._run(['delete', kind, object_id] + (['--permanent'] if permanent else []), session)
+
     def generate(self, policy):
         if policy.get('passphrase'):
             args = ['generate', '--passphrase', '--words', str(policy['words']),

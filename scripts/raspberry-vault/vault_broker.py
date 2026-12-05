@@ -31,6 +31,7 @@ PENDING_FIELD = 'rotation_pending'
 PENDING_ID_FIELD = 'rotation_pending_id'
 SPECIAL_DEFAULT = '!@#$%^&*-_=+?'
 MAX_SEARCH = 25
+TEST_PREFIX = 'ZZ Teste Cofre Raspberry'
 MAX_MOVES = 200
 PLAN_TTL = 900
 
@@ -268,16 +269,19 @@ class Vault:
     # --- status / search -----------------------------------------------------
     def status(self):
         out = self.session.describe()
-        if self.session.key and not self.session.expired():
-            try:
-                out['bw'] = self.bw.status(self.session.key)['status']
-            except BwError as exc:
-                out['bw'] = exc.code
+        key = self.session.key if self.session.key and not self.session.expired() else None
+        cached = getattr(self, '_bw_status', None)
+        if cached and cached[0] == bool(key) and now() - cached[1] < 300:
+            out['bw'] = cached[2]
         else:
             try:
-                out['bw'] = self.bw.status()['status']
+                out['bw'] = self.bw.status(key)['status']
             except BwError as exc:
                 out['bw'] = exc.code
+            self._bw_status = (bool(key), now(), out['bw'])
+        states = [r.get('state') for r in self.ledger.data['rotations'].values()]
+        out['rotations'] = {s: states.count(s) for s in ('pending_saved', 'service_changed_unverified',
+                                                          'commit_failed_pending_preserved')}
         return out
 
     def search(self, query=None, folder=None, host=None, item_type=None):
@@ -610,6 +614,23 @@ class Vault:
             self.ledger.set_rotation(rid, state='aborted')
             return self.rotation_status(rid)
 
+    def purge_test_items(self):
+        """Owner-only cleanup: permanently delete items this broker created whose name has the
+        test prefix, then empty test-prefixed folders. Never reachable from the MCP frontend."""
+        with self.op_lock:
+            created = {r.get('item_id') for r in self.ledger.data['requests'].values()}
+            items = folders = 0
+            for item in self._call(self.bw.list_items, None):
+                if (item.get('name') or '').startswith(TEST_PREFIX) and item.get('id') in created:
+                    self._call(self.bw.delete, 'item', item['id'], True)
+                    items += 1
+            used = {i.get('folderId') for i in self._call(self.bw.list_items, None)}
+            for fid, name in self.folders().items():
+                if name.startswith(TEST_PREFIX) and fid not in used:
+                    self._call(self.bw.delete, 'folder', fid)
+                    folders += 1
+            return {'deleted_items': items, 'deleted_folders': folders}
+
     def secret_for(self, item_id, kind, rotation_id=None):
         item = self.item(item_id)
         login = item.get('login') or {}
@@ -871,6 +892,13 @@ class Broker:
                 password = None
             self.log(event='unlock', ok=True)
             return {'ok': True, 'result': self.session.describe()}
+        if verb == 'purge_test_items':
+            try:
+                result = self.vault.purge_test_items()
+            except OpError as exc:
+                return {'ok': False, 'error': exc.code}
+            self.log(event='purge_test_items', **result)
+            return {'ok': True, 'result': result}
         return {'ok': False, 'error': 'unknown_verb'}
 
     def tick(self):
