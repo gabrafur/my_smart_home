@@ -627,6 +627,32 @@ def judge_target(device, expected, issued, events):
     return row
 
 
+FLOW_OUTCOMES = ('target_failure', 'target_mismatch', 'all_confirmed', 'partial_evidence')
+FLOW_CLOSE_REASONS = ('all_targets_concluded', 'deadline', 'runtime_restarted')
+FLOW_TARGET_VERDICTS = ('confirmed', 'failed', 'mismatch', 'no_report')
+FLOW_NOTICES = ('none', 'failure_notice', 'duplicate_of_open_incident', 'dismissed_after_targets_confirmed')
+
+
+def flow_target_result(result, operation_id):
+    """Per-target result the flow closed for this operation (since 05/12/2026), projected on closed vocabularies."""
+    if type(result) is not dict or result.get('operation_id') != operation_id or result.get('outcome') not in FLOW_OUTCOMES \
+            or result.get('close_reason') not in FLOW_CLOSE_REASONS or type(result.get('targets')) is not list:
+        return None
+    rows = []
+    for row in result['targets'][:8]:
+        if type(row) is not dict or not re.fullmatch(r'[a-z0-9_]{1,64}', str(row.get('id'))) or row.get('verdict') not in FLOW_TARGET_VERDICTS:
+            return None
+        code = row.get('failure_code')
+        rows.append({'device': row['id'], 'verdict': row['verdict'],
+                     'reason': row.get('reason') if re.fullmatch(r'[a-z_]{1,64}', str(row.get('reason'))) else None,
+                     'failure_code': code if type(code) is str and re.fullmatch(r'[a-z_]{1,48}', code) else None})
+    closed = result.get('closed_at')
+    return {'outcome': result['outcome'], 'close_reason': result['close_reason'],
+            'closed_at': utc(closed / 1000) if type(closed) in (int, float) and closed > 0 else None,
+            'notice': result.get('notice') if result.get('notice') in FLOW_NOTICES else None,
+            'command_repeated': result.get('command_repeated') is True, 'targets': rows}
+
+
 def automation_runs(root, end, zone):
     flows = safe_source(root, TABS, 8 * 1024 * 1024, list)
     context = safe_source(root, EXTERIOR_CONTEXT, 262144)
@@ -634,8 +660,9 @@ def automation_runs(root, end, zone):
         return {'state': 'unknown', 'collection_error': 'automation_sources_unavailable', 'runs': []}
     targets = exterior_targets(flows)
     # The pending expectation is closed as soon as the flow concludes; the durable last-operation record
-    # (written with the command since 05/12/2026) survives it. The newer of the two is the last run.
-    candidates = [v for v in (context.get('external_last_operation_v1'), context.get('external_pending_v1'))
+    # (written with the command since 05/12/2026) and the per-lamp result the flow closed survive it. The newest is the last run.
+    candidates = [v for v in (context.get('external_last_operation_v1'), context.get('external_pending_v1'),
+                              context.get('external_operation_result_v1'))
                   if type(v) is dict and v.get('expected') in ('on', 'off') and type(v.get('issued_at')) in (int, float)]
     pending = max(candidates, key=lambda v: v['issued_at']) if candidates else None
     confirmation = context.get('external_confirmation_incident_v1')
@@ -658,7 +685,10 @@ def automation_runs(root, end, zone):
                      'incident_open': confirmation.get('incident_open') if type(confirmation.get('incident_open')) is bool else None,
                      'awaiting_fresh_report': confirmation.get('awaiting_fresh_report') if type(confirmation.get('awaiting_fresh_report')) is bool else None}
     verdicts = [r['verdict'] for r in rows]
-    if flow_view is None:
+    closed = flow_target_result(context.get('external_operation_result_v1'), pending.get('operation_id'))
+    if closed is not None:
+        flow_outcome = 'closed_' + closed['outcome']
+    elif flow_view is None:
         flow_outcome = 'not_recorded_for_this_operation'
     elif flow_view['failed'] is True:
         flow_outcome = 'failed'
@@ -669,7 +699,7 @@ def automation_runs(root, end, zone):
     else:
         flow_outcome = 'unknown'
     # Only a concluded success can disagree with a divergent device; an open expectation is not a success claim.
-    disagreement = flow_outcome == 'succeeded' and 'divergent' in verdicts
+    disagreement = flow_outcome in ('succeeded', 'closed_all_confirmed') and 'divergent' in verdicts
     trigger = pending.get('trigger')
     if trigger not in ('manual', 'sunset', 'sunrise', 'unrecorded'):
         trigger, trigger_reason = None, 'not_recorded_by_flow'
@@ -681,7 +711,7 @@ def automation_runs(root, end, zone):
            'trigger': trigger, 'trigger_reason': trigger_reason,
            'command_evidence': 'zigbee2mqtt_reaction_per_target_set_receipt_not_logged',
            'observation_complete': end >= issued + RUN_AFTER, 'targets': rows,
-           'flow_confirmation': flow_view, 'flow_outcome': flow_outcome,
+           'flow_confirmation': flow_view, 'flow_outcome': flow_outcome, 'flow_target_result': closed,
            'flow_confirmation_disagrees_with_device_evidence': disagreement}
     recent, clipped = target_events(root, set(targets), end - 86400, end, zone)
     last, unattributed = {}, []

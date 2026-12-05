@@ -101,12 +101,23 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   `inconclusive_awaiting_fresh_report` (a expectativa ficou aberta, o que não é sucesso),
   `not_recorded_for_this_operation` ou `unknown`. `flow_confirmation_disagrees_with_device_evidence`
   só fica verdadeiro quando o fluxo concluiu sucesso e algum alvo diverge.
+- Desde 05/12/2026 o próprio fluxo fecha um resultado por lâmpada (`external_operation_result_v1`)
+  e a leitura o projeta em `flow_target_result`, com vocabulário fechado: `outcome`
+  (`target_failure`, `target_mismatch`, `all_confirmed`, `partial_evidence`), `close_reason`
+  (`all_targets_concluded`, `deadline`, `runtime_restarted`), `closed_at`, `notice`
+  (`none`, `failure_notice`, `duplicate_of_open_incident`, `dismissed_after_targets_confirmed`),
+  `command_repeated` (sempre falso) e, por alvo, `verdict` (`confirmed`, `failed`, `mismatch`,
+  `no_report`), `reason` e `failure_code` (`nwk_no_route`, `mac_no_ack`, …). Com resultado fechado,
+  `flow_outcome` passa a `closed_<outcome>`; um `closed_all_confirmed` contrariado por um alvo
+  divergente acende `flow_confirmation_disagrees_with_device_evidence`. Resultado de outra operação
+  ou fora do vocabulário é ignorado.
 - `unattributed_state_changes_24h`: mudanças dos alvos fora da janela do comando (manual,
   outra automação ou o próprio aparelho), sem causa presumida.
 - Retenção: só a última operação. O fluxo apaga a expectativa (`external_pending_v1`) assim que
   conclui; desde 05/12/2026 o comando grava também `external_last_operation_v1` (operação,
   horário, estado esperado e gatilho), que a confirmação não lê nem apaga. A leitura usa o mais
-  recente dos dois. Execuções antigas não são reconstruídas.
+  recente entre esse registro, a expectativa e o resultado fechado (que guarda a operação mesmo
+  quando o comando é anterior ao registro durável). Execuções antigas não são reconstruídas.
 
 ### Teste funcional do MQTT (`mqtt_probe`, 05/12/2026)
 

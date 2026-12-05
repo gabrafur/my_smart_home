@@ -53,6 +53,10 @@ missed sunset can only be recovered by an explicit actionable notification.
 Each command waits at most 60 seconds for a strictly later readback; success,
 a valid divergence, or expiry closes the expectation, and late callbacks or
 manual changes never reopen old commands.
+Since 2026-12-05 the flow also closes a per-lamp result once per command (when
+every lamp answered, at the window deadline, or after a restart) from
+Zigbee2MQTT reports and logged radio failures, and sends one deduplicated
+notice naming the lamp and the cause; the command is never repeated.
 Full guide: [ILUMINACAO_EXTERNA_NODERED.md](ILUMINACAO_EXTERNA_NODERED.md).
 
 ### Hyundai/Kia vehicle integration

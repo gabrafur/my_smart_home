@@ -26,6 +26,35 @@ do fluxo lê. A Eva lê esses campos em
 lâmpada pelos logs do Zigbee2MQTT sem acionar nada. Regressão:
 `test-external-lighting-confirmation-lifecycle.mjs`.
 
+## Resultado por lâmpada e aviso de falha (05/12/2026)
+
+O grupo 4 do canvas fecha, uma única vez por operação, o diagnóstico de cada alvo
+(`external_operation_result_v1`). Fatos aceitos, só da operação vigente e dentro da sua
+janela de 60 s: relato de estado `zigbee2mqtt/<alvo>` (mensagens retidas são ignoradas) e
+`Publish 'set' 'state' to '<alvo>' failed` em `zigbee2mqtt/bridge/logging`, com a causa
+(`nwk_no_route`, `mac_no_ack`, `mac_channel_access_failure`, `delivery_failed`, `timeout`).
+Leituras frescas do Home Assistant gravadas pela confirmação completam os alvos sem relato
+Zigbee. Por alvo: `confirmed`, `failed`, `mismatch` ou `no_report`.
+
+O resultado fecha quando todos os alvos responderam (`all_targets_concluded`), no fim da
+janela (`deadline`, atraso agendado pelo comando aceito) ou, 30 s após um início do Node-RED,
+para operação de runtime anterior (`runtime_restarted`). Fechar apaga a expectativa
+pendente (`external_confirmation_expectation_v2` fica `closed_by_target_result`), então o
+fluxo não fica "aguardando confirmação" indefinidamente. Operações anteriores ao registro
+durável são fechadas a partir de `external_pending_v1`.
+
+Falha de rádio abre um aviso deduplicado (`external_lighting_target_failure`,
+`exterior_light_targets`) pelo canal central do observador global, com o alvo, a causa e os
+que confirmaram. O comando nunca é repetido (`command_repeated: false`). A mesma falha em
+operações seguintes não gera novo push; quando um comando posterior é confirmado pelos alvos
+que falharam, a notificação é dispensada, sem aviso persistente de "recuperado".
+
+Teste no canvas: `TESTE 1: reset`, `TESTE 8` (comando TESTE com o abajur preso no estado
+anterior) e `TESTE 9` (relatos sintéticos de três lâmpadas e falha `NWK_NO_ROUTE` do abajur).
+O resultado fica em chaves `__test` só em memória e o aviso termina no dry-run do observador.
+Regressão: `test-external-lighting-target-result.mjs`. A Eva lê o resultado em
+`automation_runs.flow_target_result`.
+
 ## Objetivo
 
 Controlar `switch.lampada_varanda`, `switch.lampadas_garagem` e

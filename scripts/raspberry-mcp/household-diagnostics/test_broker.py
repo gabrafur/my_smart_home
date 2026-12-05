@@ -198,6 +198,44 @@ class AutomationRunTest(DiagnosticsTest):
         self.assertEqual((run['operation_id'], run['trigger'], run['flow_outcome']), ('op1', 'sunrise', 'succeeded'))
         self.assertEqual({t['device']: t['verdict'] for t in run['targets']}['lamp_a'], 'confirmed')
 
+    def test_flow_closed_per_target_result_is_projected(self):
+        issued = self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')),
+                                 (3, "error: \tz2m: Publish 'set' 'state' to 'lamp_d' failed: 'Error: (Data request failed with error: 'NWK_NO_ROUTE')'")])
+        result = {'version': 1, 'operation_id': 'op1', 'issued_at': issued * 1000, 'expected': 'on', 'trigger': 'sunset',
+                  'closed_at': (issued + 4) * 1000, 'close_reason': 'all_targets_concluded', 'outcome': 'target_failure',
+                  'command_repeated': False, 'notice': 'failure_notice',
+                  'targets': [{'id': 'lamp_a', 'label': 'x', 'verdict': 'confirmed', 'reason': 'zigbee_reported_expected_state_after_command',
+                               'failure_code': None},
+                              {'id': 'lamp_d', 'label': 'y', 'verdict': 'failed', 'reason': 'command_failed_at_radio',
+                               'failure_code': 'nwk_no_route'}]}
+        self.write(b.EXTERIOR_CONTEXT, {'external_pending_v1': None, 'external_operation_result_v1': result,
+                                        'external_last_operation_v1': {'version': 1, 'operation_id': 'op1', 'issued_at': issued * 1000,
+                                                                       'expected': 'on', 'trigger': 'sunset'}})
+        run = self.run_view()['runs'][0]
+        self.assertEqual(run['flow_outcome'], 'closed_target_failure')
+        closed = run['flow_target_result']
+        self.assertEqual((closed['close_reason'], closed['notice'], closed['command_repeated'], closed['closed_at']),
+                         ('all_targets_concluded', 'failure_notice', False, b.utc(issued + 4)))
+        self.assertEqual(closed['targets'][1], {'device': 'lamp_d', 'verdict': 'failed', 'reason': 'command_failed_at_radio',
+                                                'failure_code': 'nwk_no_route'})
+        self.assertFalse(run['flow_confirmation_disagrees_with_device_evidence'])
+        # A closed success that a device contradicts is a disagreement; a result of another operation is ignored.
+        result.update(outcome='all_confirmed', notice='none')
+        self.write(b.EXTERIOR_CONTEXT, {'external_operation_result_v1': result,
+                                        'external_last_operation_v1': {'operation_id': 'op1', 'issued_at': issued * 1000, 'expected': 'on'}})
+        run = self.run_view()['runs'][0]
+        self.assertEqual((run['flow_outcome'], run['flow_confirmation_disagrees_with_device_evidence']), ('closed_all_confirmed', True))
+        # A command issued before the durable record existed survives only in the closed result.
+        self.write(b.EXTERIOR_CONTEXT, {'external_pending_v1': None, 'external_operation_result_v1': result})
+        run = self.run_view()['runs'][0]
+        self.assertEqual((run['operation_id'], run['trigger'], run['flow_outcome']), ('op1', 'sunset', 'closed_all_confirmed'))
+        for bad in ({**result, 'operation_id': 'other'}, {**result, 'outcome': '$(x)'},
+                    {**result, 'targets': [{'id': 'Lamp A!', 'verdict': 'confirmed'}]}):
+            self.write(b.EXTERIOR_CONTEXT, {'external_operation_result_v1': bad,
+                                            'external_last_operation_v1': {'operation_id': 'op1', 'issued_at': issued * 1000, 'expected': 'on'}})
+            run = self.run_view()['runs'][0]
+            self.assertEqual((run['flow_outcome'], run['flow_target_result']), ('not_recorded_for_this_operation', None))
+
     def test_reverted_state_and_unattributed_manual_change(self):
         self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')), (300, self.pub('lamp_a', 'OFF')),
                         (-5000, self.pub('lamp_b', 'OFF')), (-4000, self.pub('lamp_b', 'ON'))])

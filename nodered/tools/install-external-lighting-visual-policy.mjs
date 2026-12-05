@@ -69,7 +69,9 @@ sw("external_visual_zigbee_available", main.id, "Rede Zigbee está offline?",
   [["external_visual_command_blocked"], ["external_visual_command_allowed"]]);
 fn("external_visual_command_allowed", main.id, "Preparar confirmação pelo tempo visual",
   "external-lighting-command-allowed.js", 1, 1680, 120,
-  [["external_visual_command_mode"]]);
+  [["external_visual_command_mode", "external_confirmation_deadline_out"]]);
+linkOut("external_confirmation_deadline_out", main.id, "Comando aceito → prazo por lâmpada",
+  "external_confirmation_deadline_in", 2010, 150);
 fn("external_visual_command_blocked", main.id, "Bloquear e cancelar confirmação pendente",
   "external-lighting-command-blocked.js", 1, 1830, 80,
   [["external_visual_notification_mode", "ext_wait_confirm"]]);
@@ -214,9 +216,9 @@ fn("external_visual_policy_reject", policy.id, "Rejeitar sem substituir",
   "external-lighting-policy-reject.js", 0, 850, 790, []);
 
 const tests = group("external_visual_test_group", "3. TESTES — pipeline real até dry-run",
-  1220, 619, 1700, 302, "#4b93d1");
+  1220, 619, 1700, 342, "#4b93d1");
 grouped(tests.id, { id: "external_visual_test_note", type: "comment", z: TAB, g: tests.id,
-  name: "Ordem: reset; online; offline; mismatch; unknown; recovery. Sem MQTT, push ou Alexa.",
+  name: "Ordem: reset; online; offline; mismatch; unknown; recovery; 8 e depois 9 em até 60 s. Sem MQTT, push ou Alexa.",
   x: 2020, y: 660, wires: [] });
 grouped(tests.id, { id: "external_visual_test_reset", type: "inject", z: TAB, g: tests.id,
   name: "TESTE 1: reset", props: [{ p: "payload" }], repeat: "", crontab: "", once: false,
@@ -265,6 +267,60 @@ for (const [id, name, scenario, y] of [
   linkOut(id + "_out", tests.id, "Cenário TESTE → pipeline", "external_visual_test_command_in", 2850, y);
   required("external_visual_test_command_in").links.push(id + "_out");
 }
+grouped(tests.id, { id: "external_visual_test_route_failure", type: "inject", z: TAB, g: tests.id,
+  name: "TESTE 8: comando com falha de rota no abajur",
+  props: [{ p: "payload", v: "ON", vt: "str" }, { p: "expected_state", v: "on", vt: "str" },
+    { p: "_external_lighting_test", v: "true", vt: "bool" }, { p: "_external_test_zigbee_state", v: "online", vt: "str" },
+    { p: "_external_test_scenario", v: "route_failure", vt: "str" }],
+  repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
+  x: 2620, y: 900, wires: [["external_visual_test_route_failure_out"]] });
+linkOut("external_visual_test_route_failure_out", tests.id, "Cenário TESTE → pipeline", "external_visual_test_command_in", 2850, 900);
+required("external_visual_test_command_in").links.push("external_visual_test_route_failure_out");
+grouped(tests.id, { id: "external_visual_test_zigbee_evidence", type: "inject", z: TAB, g: tests.id,
+  name: "TESTE 9: evidência Zigbee sintética",
+  props: [{ p: "_external_lighting_test", v: "true", vt: "bool" }],
+  repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
+  x: 2020, y: 900, wires: [["external_visual_test_zigbee_evidence_out"]] });
+linkOut("external_visual_test_zigbee_evidence_out", tests.id, "Evidência TESTE → resultado por lâmpada",
+  "external_confirmation_test_evidence_in", 2290, 900);
+
+// 4. Per-target result: Zigbee2MQTT facts of the last command, closed once by all answers, deadline or restart.
+const targets = group("external_confirmation_target_group", "4. Resultado por lâmpada — Zigbee2MQTT, prazo e aviso",
+  64, 1079, 1300, 342, "#a4a4a4");
+grouped(targets.id, { id: "external_confirmation_target_note", type: "comment", z: TAB, g: targets.id,
+  name: "Fecha uma vez por comando; falha de rádio avisa sem repetir o comando.",
+  info: "Fatos do Zigbee2MQTT (relato de estado do alvo ou 'set' com falha no bridge/logging) só do último comando e dentro da janela de confirmação da política visual. O resultado fecha quando os quatro alvos respondem, no fim da janela ou no primeiro início após um restart. Falha de rádio abre um aviso deduplicado no canal central; um comando posterior confirmado pelos mesmos alvos o dispensa. Sem relato fica no_report, sem aviso.",
+  x: 640, y: 1120, wires: [] });
+for (const [id, name, topic, y] of [
+  ["external_confirmation_target_reports", "Relatos de estado dos dispositivos", "zigbee2mqtt/+", 1180],
+  ["external_confirmation_target_failures", "Falhas de comando do bridge", "zigbee2mqtt/bridge/logging", 1240],
+]) grouped(targets.id, { id, type: "mqtt in", z: TAB, g: targets.id, name, topic, qos: "0", datatype: "auto-detect",
+  broker: required("ext_zigbee_bridge_state_in").broker, nl: false, rap: true, rh: 0, inputs: 0, x: 250, y,
+  wires: [["external_confirmation_target_evidence"]] });
+linkIn("external_confirmation_test_evidence_in", targets.id, "Receber evidência TESTE",
+  ["external_visual_test_zigbee_evidence_out"], "external_confirmation_test_evidence", 150, 1300);
+fn("external_confirmation_test_evidence", targets.id, "TESTE: mensagens Zigbee2MQTT sintéticas",
+  "external-lighting-target-test-evidence.js", 1, 390, 1300, [["external_confirmation_target_evidence"]]);
+fn("external_confirmation_target_evidence", targets.id, "Registrar evidência do último comando",
+  "external-lighting-target-evidence.js", 1, 740, 1240, [["external_confirmation_target_close"]]);
+linkIn("external_confirmation_deadline_in", targets.id, "Receber comando aceito",
+  ["external_confirmation_deadline_out"], "external_confirmation_deadline", 150, 1360);
+fn("external_confirmation_deadline", targets.id, "Prazo = janela da política",
+  "external-lighting-target-deadline.js", 1, 390, 1360, [["external_confirmation_deadline_wait"]]);
+grouped(targets.id, { id: "external_confirmation_deadline_wait", type: "delay", z: TAB, g: targets.id,
+  name: "Aguardar o fim da janela", pauseType: "delayv", timeout: "60", timeoutUnits: "seconds", rate: "1",
+  nbRateUnits: "1", rateUnits: "second", randomFirst: "1", randomLast: "5", randomUnits: "seconds",
+  drop: false, allowrate: false, outputs: 1, x: 700, y: 1360, wires: [["external_confirmation_target_close"]] });
+grouped(targets.id, { id: "external_confirmation_restart_close", type: "inject", z: TAB, g: targets.id,
+  name: "Início: fechar operação anterior ao restart",
+  props: [{ p: "external_close_reason", v: "runtime_restarted", vt: "str" }], repeat: "", crontab: "",
+  once: true, onceDelay: "30", topic: "", x: 760, y: 1300, wires: [["external_confirmation_target_close"]] });
+fn("external_confirmation_target_close", targets.id, "Fechar resultado por lâmpada",
+  "external-lighting-target-close.js", 1, 1060, 1300, [["external_confirmation_target_alert_out"]]);
+linkOut("external_confirmation_target_alert_out", targets.id, "Falha por lâmpada → canal central",
+  "global_observer_alert_to_dispatch_in", 1290, 1300);
+incidentInput.links = [...new Set([...(incidentInput.links ?? []), "external_confirmation_target_alert_out"])];
+
 linkIn("external_visual_dry_in", tests.id, "Receber efeitos simulados",
   ["external_visual_command_dry_out", "external_visual_notification_dry_out", "external_visual_recovery_dry_out"],
   "external_visual_dry_terminal", 2470, 840);

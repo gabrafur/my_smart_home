@@ -972,7 +972,8 @@
             "external_confirmation_pending",
             "external_confirmation_read_states",
             "external_confirmation_observed_out",
-            "external_confirmation_observed_in"
+            "external_confirmation_observed_in",
+            "external_confirmation_deadline_out"
         ],
         "style": {
             "color": "#a4a4a4",
@@ -2917,7 +2918,7 @@
         "z": "ce258dec9814b96b"
     },
     {
-        "h": 262,
+        "h": 312,
         "id": "external_visual_test_group",
         "name": "3. TESTES — pipeline real até dry-run",
         "nodes": [
@@ -2936,7 +2937,11 @@
             "external_visual_test_mismatch",
             "external_visual_test_mismatch_out",
             "external_visual_test_unknown",
-            "external_visual_test_unknown_out"
+            "external_visual_test_unknown_out",
+            "external_visual_test_route_failure",
+            "external_visual_test_route_failure_out",
+            "external_visual_test_zigbee_evidence",
+            "external_visual_test_zigbee_evidence_out"
         ],
         "style": {
             "color": "#4b93d1",
@@ -11851,7 +11856,7 @@
     },
     {
         "finalize": "",
-        "func": "// Matching cached states are not a fresh command acknowledgement or a failure.\nconst testMode = msg._external_command?.test_mode === true || msg._external_lighting_test === true;\nconst expected = msg.expected_state || msg.payload?.expected_state;\nconst issuedAt = Number(msg.external_issued_at);\nconst now = Date.now();\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst pendingKey = 'external_pending_v1' + suffix;\nconst pending = flow.get(pendingKey, store);\nconst discard = reason => {\n    msg.external_confirmation = { operation_id: typeof msg.external_operation_id === 'string' ? msg.external_operation_id : null,\n        issued_at: Number.isFinite(issuedAt) ? issuedAt : null, observed_at: now,\n        status: 'unconfirmed', expectation_status: 'discarded', reason, devices: [],\n        coverage: ['current_command_expectation_only', 'not_device_failure_or_recovery'] };\n    return [null, null];\n};\nif (!pending) return discard('no_pending_expectation');\nconst epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');\nconst valid = pending.version === 2 && typeof pending.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) && ['on', 'off'].includes(pending.expected) &&\n    Number.isFinite(pending.issued_at) && Number.isFinite(pending.verify_after) && Number.isFinite(pending.expires_at) &&\n    pending.issued_at < pending.verify_after && pending.verify_after < pending.expires_at &&\n    pending.issued_at <= now && typeof epoch === 'string' && pending.runtime_epoch === epoch;\nconst close = (status, reason) => {\n    flow.set(pendingKey, null, store);\n    flow.set('external_confirmation_expectation_v2' + suffix, { version: 2,\n        operation_id: typeof pending.operation_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) ? pending.operation_id : null,\n        status, reason, closed_at: now }, store);\n};\nif (!valid) {\n    close('discarded', 'legacy_or_runtime_context_invalid');\n    return discard('legacy_or_runtime_context_invalid');\n}\nif (now >= pending.expires_at) {\n    close('expired', 'deadline_elapsed');\n    const result = discard('deadline_elapsed');\n    msg.external_confirmation.expectation_status = 'expired';\n    return result;\n}\nif (msg.external_operation_id !== pending.operation_id || expected !== pending.expected ||\n    issuedAt !== pending.issued_at || Number(msg.external_verify_after) !== pending.verify_after ||\n    Number(msg.external_expires_at) !== pending.expires_at) return discard('replaced_or_unbound_callback');\nif (now < pending.verify_after) return discard('settle_window_not_reached');\nconst labels = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem',\n    refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };\nconst observations = msg.payload?.observations ?? {};\nconst devices = Object.entries(labels).map(([id, label]) => {\n    const report = observations[id];\n    const state = ['on', 'off', 'unknown', 'unavailable'].includes(report?.state) ? report.state : 'unknown';\n    const at = Date.parse(report?.observed_at);\n    const reason = !report ? 'missing' : state === 'unavailable' ? 'unavailable' :\n        state === 'unknown' ? 'unknown' : !Number.isFinite(at) || at <= issuedAt || at > now || at >= pending.expires_at ? 'stale' :\n        state !== expected ? 'mismatch' : 'confirmed';\n    return { id, label, expected, state, observed_at: Number.isFinite(at) ? at : null, reason };\n});\nconst failed = devices.filter(d => d.reason !== 'confirmed');\nconst matching = devices.every(d => d.state === expected);\n// An unavailable/unknown/missing/stale report is inconclusive, not a failed light.\nconst actionable = failed.filter(d => d.reason === 'mismatch');\nconst expectationStatus = !failed.length ? 'confirmed' : actionable.length ? 'mismatch' : 'pending';\nmsg.external_confirmation = { operation_id: pending.operation_id, issued_at: issuedAt, observed_at: now, devices,\n    verify_after: pending.verify_after, expires_at: pending.expires_at, expectation_status: expectationStatus,\n    status: failed.length ? 'unconfirmed' : 'confirmed', matching_reported_states: matching,\n    coverage: ['ha_entity_report_after_command', 'not_physical_light_or_human_ack'] };\nconst key = testMode ? 'external_confirmation_incident_v1__test' : 'external_confirmation_incident_v1';\nconst previous = testMode ? flow.get(key) : flow.get(key, 'persistent');\nif (previous?.issued_at > issuedAt) return [null, null];\nif (expectationStatus !== 'pending') close(expectationStatus, expectationStatus === 'confirmed' ? 'fresh_reports_match' : 'fresh_mismatch');\nconst actionableSignature = actionable.map(d => `${d.id}:${d.reason}:${d.state}`).join('|');\n// Only a fresh on/off mismatch opens an incident. Migrate known mismatch\n// signatures, but never turn legacy unavailable/stale notices into recoveries.\nconst previousIncident = previous?.expected === expected && (previous?.version >= 3\n    ? previous.incident_open === true && previous.incident_kind === 'fresh_mismatch'\n    : previous?.failed === true && previous.signature?.split('|').some(item => /:mismatch:(on|off)$/.test(item)));\nconst signature = actionableSignature || (failed.length && previousIncident ? previous.signature : '');\nconst incidentOpen = actionable.length > 0 || failed.length > 0 && previousIncident === true;\nconst current = { operation_id: pending.operation_id, issued_at: issuedAt, expected, failed: actionable.length > 0, signature,\n    incident_open: incidentOpen, incident_kind: incidentOpen ? 'fresh_mismatch' : null,\n    awaiting_fresh_report: expectationStatus === 'pending', observed_at: now, version: 4 };\nif (testMode) flow.set(key, current); else flow.set(key, current, 'persistent');\n// Persistent lifecycle: startup alone never emits a recovery. A change of intention\n// supersedes the old incident instead of claiming its original command succeeded.\nif (matching && failed.length) return [null, null];\nconst recovered = !failed.length && previousIncident === true;\nconst duplicate = previous?.expected === expected && previous?.signature === signature &&\n    (actionable.length ? previousIncident === true : previous?.failed === current.failed);\nif (actionable.length && !duplicate || recovered) {\n    const intention = expected === 'on' ? 'ligar' : 'desligar';\n    const detail = actionable.map(d => `${d.label}: esperado ${expected}, encontrado ${d.state} (${d.reason})`).join('; ');\n    const guidance = 'Uma leitura válida posterior ao comando difere do esperado; verifique o dispositivo.';\n    const message = failed.length\n        ? `Iluminação externa: não foi possível confirmar ${intention}. ${detail}. ${guidance} O comando não foi repetido.`\n        : `Iluminação externa: novos estados de todos os destinos confirmam ${intention}. Isso confirma o estado informado pelos dispositivos, não a emissão de luz.`;\n    const alertMsg = { ...msg, _global_observer_test: testMode,\n        payload: { test_mode: testMode, observer_kind: 'external_lighting_confirmation',\n            incident_key: 'exterior_light', recovery: recovered, mobile_notification: true },\n        alert: { title: recovered ? 'Iluminação externa confirmada' : 'Iluminação externa com estado diferente', message } };\n    return [null, alertMsg];\n}\nif (failed.length || duplicate || msg.source === 'sunrise') return [null, null];\nif (testMode) return [null, { ...msg, _global_observer_test: true, payload: { test_mode: true, observer_kind: 'external_lighting_confirmation', simulated: true, dispatched: false } }];\nmsg.notify_text = msg.notify_success || 'O estado informado da iluminação externa foi confirmado';\nreturn [msg, null];",
+        "func": "// Matching cached states are not a fresh command acknowledgement or a failure.\nconst testMode = msg._external_command?.test_mode === true || msg._external_lighting_test === true;\nconst expected = msg.expected_state || msg.payload?.expected_state;\nconst issuedAt = Number(msg.external_issued_at);\nconst now = Date.now();\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst pendingKey = 'external_pending_v1' + suffix;\nconst pending = flow.get(pendingKey, store);\nconst discard = reason => {\n    msg.external_confirmation = { operation_id: typeof msg.external_operation_id === 'string' ? msg.external_operation_id : null,\n        issued_at: Number.isFinite(issuedAt) ? issuedAt : null, observed_at: now,\n        status: 'unconfirmed', expectation_status: 'discarded', reason, devices: [],\n        coverage: ['current_command_expectation_only', 'not_device_failure_or_recovery'] };\n    return [null, null];\n};\nif (!pending) return discard('no_pending_expectation');\nconst epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');\nconst valid = pending.version === 2 && typeof pending.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) && ['on', 'off'].includes(pending.expected) &&\n    Number.isFinite(pending.issued_at) && Number.isFinite(pending.verify_after) && Number.isFinite(pending.expires_at) &&\n    pending.issued_at < pending.verify_after && pending.verify_after < pending.expires_at &&\n    pending.issued_at <= now && typeof epoch === 'string' && pending.runtime_epoch === epoch;\nconst close = (status, reason) => {\n    flow.set(pendingKey, null, store);\n    flow.set('external_confirmation_expectation_v2' + suffix, { version: 2,\n        operation_id: typeof pending.operation_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) ? pending.operation_id : null,\n        status, reason, closed_at: now }, store);\n};\nif (!valid) {\n    close('discarded', 'legacy_or_runtime_context_invalid');\n    return discard('legacy_or_runtime_context_invalid');\n}\nif (now >= pending.expires_at) {\n    close('expired', 'deadline_elapsed');\n    const result = discard('deadline_elapsed');\n    msg.external_confirmation.expectation_status = 'expired';\n    return result;\n}\nif (msg.external_operation_id !== pending.operation_id || expected !== pending.expected ||\n    issuedAt !== pending.issued_at || Number(msg.external_verify_after) !== pending.verify_after ||\n    Number(msg.external_expires_at) !== pending.expires_at) return discard('replaced_or_unbound_callback');\nif (now < pending.verify_after) return discard('settle_window_not_reached');\nconst labels = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem',\n    refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };\nconst observations = msg.payload?.observations ?? {};\nconst devices = Object.entries(labels).map(([id, label]) => {\n    const report = observations[id];\n    const state = ['on', 'off', 'unknown', 'unavailable'].includes(report?.state) ? report.state : 'unknown';\n    const at = Date.parse(report?.observed_at);\n    const reason = !report ? 'missing' : state === 'unavailable' ? 'unavailable' :\n        state === 'unknown' ? 'unknown' : !Number.isFinite(at) || at <= issuedAt || at > now || at >= pending.expires_at ? 'stale' :\n        state !== expected ? 'mismatch' : 'confirmed';\n    return { id, label, expected, state, observed_at: Number.isFinite(at) ? at : null, reason };\n});\n// Per-target Home Assistant reading of this operation, consumed by the per-target result.\nflow.set('external_ha_observation_v1' + suffix, { version: 1, operation_id: pending.operation_id, observed_at: now,\n    devices: Object.fromEntries(devices.map(d => [d.id, d.reason])) }, store);\nconst failed = devices.filter(d => d.reason !== 'confirmed');\nconst matching = devices.every(d => d.state === expected);\n// An unavailable/unknown/missing/stale report is inconclusive, not a failed light.\nconst actionable = failed.filter(d => d.reason === 'mismatch');\nconst expectationStatus = !failed.length ? 'confirmed' : actionable.length ? 'mismatch' : 'pending';\nmsg.external_confirmation = { operation_id: pending.operation_id, issued_at: issuedAt, observed_at: now, devices,\n    verify_after: pending.verify_after, expires_at: pending.expires_at, expectation_status: expectationStatus,\n    status: failed.length ? 'unconfirmed' : 'confirmed', matching_reported_states: matching,\n    coverage: ['ha_entity_report_after_command', 'not_physical_light_or_human_ack'] };\nconst key = testMode ? 'external_confirmation_incident_v1__test' : 'external_confirmation_incident_v1';\nconst previous = testMode ? flow.get(key) : flow.get(key, 'persistent');\nif (previous?.issued_at > issuedAt) return [null, null];\nif (expectationStatus !== 'pending') close(expectationStatus, expectationStatus === 'confirmed' ? 'fresh_reports_match' : 'fresh_mismatch');\nconst actionableSignature = actionable.map(d => `${d.id}:${d.reason}:${d.state}`).join('|');\n// Only a fresh on/off mismatch opens an incident. Migrate known mismatch\n// signatures, but never turn legacy unavailable/stale notices into recoveries.\nconst previousIncident = previous?.expected === expected && (previous?.version >= 3\n    ? previous.incident_open === true && previous.incident_kind === 'fresh_mismatch'\n    : previous?.failed === true && previous.signature?.split('|').some(item => /:mismatch:(on|off)$/.test(item)));\nconst signature = actionableSignature || (failed.length && previousIncident ? previous.signature : '');\nconst incidentOpen = actionable.length > 0 || failed.length > 0 && previousIncident === true;\nconst current = { operation_id: pending.operation_id, issued_at: issuedAt, expected, failed: actionable.length > 0, signature,\n    incident_open: incidentOpen, incident_kind: incidentOpen ? 'fresh_mismatch' : null,\n    awaiting_fresh_report: expectationStatus === 'pending', observed_at: now, version: 4 };\nif (testMode) flow.set(key, current); else flow.set(key, current, 'persistent');\n// Persistent lifecycle: startup alone never emits a recovery. A change of intention\n// supersedes the old incident instead of claiming its original command succeeded.\nif (matching && failed.length) return [null, null];\nconst recovered = !failed.length && previousIncident === true;\nconst duplicate = previous?.expected === expected && previous?.signature === signature &&\n    (actionable.length ? previousIncident === true : previous?.failed === current.failed);\nif (actionable.length && !duplicate || recovered) {\n    const intention = expected === 'on' ? 'ligar' : 'desligar';\n    const detail = actionable.map(d => `${d.label}: esperado ${expected}, encontrado ${d.state} (${d.reason})`).join('; ');\n    const guidance = 'Uma leitura válida posterior ao comando difere do esperado; verifique o dispositivo.';\n    const message = failed.length\n        ? `Iluminação externa: não foi possível confirmar ${intention}. ${detail}. ${guidance} O comando não foi repetido.`\n        : `Iluminação externa: novos estados de todos os destinos confirmam ${intention}. Isso confirma o estado informado pelos dispositivos, não a emissão de luz.`;\n    const alertMsg = { ...msg, _global_observer_test: testMode,\n        payload: { test_mode: testMode, observer_kind: 'external_lighting_confirmation',\n            incident_key: 'exterior_light', recovery: recovered, mobile_notification: true },\n        alert: { title: recovered ? 'Iluminação externa confirmada' : 'Iluminação externa com estado diferente', message } };\n    return [null, alertMsg];\n}\nif (failed.length || duplicate || msg.source === 'sunrise') return [null, null];\nif (testMode) return [null, { ...msg, _global_observer_test: true, payload: { test_mode: true, observer_kind: 'external_lighting_confirmation', simulated: true, dispatched: false } }];\nmsg.notify_text = msg.notify_success || 'O estado informado da iluminação externa foi confirmado';\nreturn [msg, null];",
         "g": "external_lighting_full_flow_group",
         "id": "ext_build_alexa_message",
         "initialize": "",
@@ -12274,7 +12279,7 @@
     },
     {
         "finalize": "",
-        "func": "const data = msg._external_command;\nconst testMode = data.test_mode === true;\nconst settleSeconds = Number(data.policy.confirmation_settle_seconds);\nconst windowSeconds = Number(data.policy.confirmation_window_seconds);\nif (!Number.isInteger(settleSeconds) || settleSeconds < 1 || settleSeconds > 30 ||\n    !Number.isInteger(windowSeconds) || windowSeconds <= settleSeconds || windowSeconds > 300 ||\n    !['on', 'off'].includes(msg.expected_state) ||\n    typeof msg._msgid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(msg._msgid)) {\n    node.error('external_lighting_confirmation_policy_or_identity_missing', { _global_observer_test: testMode, payload: { test_mode: testMode } });\n    return null;\n}\nmsg.delay = settleSeconds * 1000;\nmsg.external_issued_at = Date.now();\nmsg.external_operation_id = msg._msgid;\nmsg.external_verify_after = msg.external_issued_at + msg.delay;\nmsg.external_expires_at = msg.external_issued_at + windowSeconds * 1000;\nmsg.external_confirmation_scope = testMode ? 'test' : 'production';\nconst epochKey = 'external_confirmation_epoch_v2' + (testMode ? '__test' : '');\nlet epoch = flow.get(epochKey, 'memoryOnly');\nif (typeof epoch !== 'string') {\n    epoch = `${msg.external_issued_at}:${msg.external_operation_id}`;\n    flow.set(epochKey, epoch, 'memoryOnly');\n}\n// The trigger is recorded so a reader can tell sunset/sunrise from a manual command; anything else is\n// kept as \"unrecorded\" instead of guessed. Test commands are always \"test\".\nconst TRIGGERS = ['manual', 'sunset', 'sunrise'];\nconst trigger = testMode ? 'test' : (TRIGGERS.includes(msg.source) ? msg.source : 'unrecorded');\nconst pending = { version: 2, expected: msg.expected_state, issued_at: msg.external_issued_at,\n    verify_after: msg.external_verify_after, expires_at: msg.external_expires_at,\n    operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger };\nif (testMode) flow.set('external_pending_v1__test', pending);\nelse flow.set('external_pending_v1', pending, 'persistent');\n// Durable record of the last command for read-only audits: confirmation closes the pending expectation,\n// this record stays until the next command and is never read by the confirmation lifecycle.\nconst lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,\n    expected: msg.expected_state, trigger };\nif (testMode) flow.set('external_last_operation_v1__test', lastOperation);\nelse flow.set('external_last_operation_v1', lastOperation, 'persistent');\ndelete msg.reset;\nreturn msg;",
+        "func": "const data = msg._external_command;\nconst testMode = data.test_mode === true;\nconst settleSeconds = Number(data.policy.confirmation_settle_seconds);\nconst windowSeconds = Number(data.policy.confirmation_window_seconds);\nif (!Number.isInteger(settleSeconds) || settleSeconds < 1 || settleSeconds > 30 ||\n    !Number.isInteger(windowSeconds) || windowSeconds <= settleSeconds || windowSeconds > 300 ||\n    !['on', 'off'].includes(msg.expected_state) ||\n    typeof msg._msgid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(msg._msgid)) {\n    node.error('external_lighting_confirmation_policy_or_identity_missing', { _global_observer_test: testMode, payload: { test_mode: testMode } });\n    return null;\n}\nmsg.delay = settleSeconds * 1000;\nmsg.external_issued_at = Date.now();\nmsg.external_operation_id = msg._msgid;\nmsg.external_verify_after = msg.external_issued_at + msg.delay;\nmsg.external_expires_at = msg.external_issued_at + windowSeconds * 1000;\nmsg.external_confirmation_scope = testMode ? 'test' : 'production';\nconst epochKey = 'external_confirmation_epoch_v2' + (testMode ? '__test' : '');\nlet epoch = flow.get(epochKey, 'memoryOnly');\nif (typeof epoch !== 'string') {\n    epoch = `${msg.external_issued_at}:${msg.external_operation_id}`;\n    flow.set(epochKey, epoch, 'memoryOnly');\n}\n// The trigger is recorded so a reader can tell sunset/sunrise from a manual command; anything else is\n// kept as \"unrecorded\" instead of guessed. Test commands are always \"test\".\nconst TRIGGERS = ['manual', 'sunset', 'sunrise'];\nconst trigger = testMode ? 'test' : (TRIGGERS.includes(msg.source) ? msg.source : 'unrecorded');\nconst pending = { version: 2, expected: msg.expected_state, issued_at: msg.external_issued_at,\n    verify_after: msg.external_verify_after, expires_at: msg.external_expires_at,\n    operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger };\nif (testMode) flow.set('external_pending_v1__test', pending);\nelse flow.set('external_pending_v1', pending, 'persistent');\n// Durable record of the last command for read-only audits: confirmation closes the pending expectation,\n// this record stays until the next command and is never read by the confirmation lifecycle.\n// expires_at and runtime_epoch let the per-target result close by its deadline or after a restart.\nconst lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,\n    expected: msg.expected_state, trigger, expires_at: msg.external_expires_at, runtime_epoch: epoch };\nif (testMode) flow.set('external_last_operation_v1__test', lastOperation);\nelse flow.set('external_last_operation_v1', lastOperation, 'persistent');\ndelete msg.reset;\nreturn msg;",
         "g": "external_lighting_full_flow_group",
         "id": "external_visual_command_allowed",
         "initialize": "",
@@ -12286,7 +12291,8 @@
         "type": "function",
         "wires": [
             [
-                "external_visual_command_mode"
+                "external_visual_command_mode",
+                "external_confirmation_deadline_out"
             ]
         ],
         "x": 1800,
@@ -12515,7 +12521,8 @@
         "links": [
             "external_visual_test_command_out",
             "external_visual_test_mismatch_out",
-            "external_visual_test_unknown_out"
+            "external_visual_test_unknown_out",
+            "external_visual_test_route_failure_out"
         ],
         "name": "Receber comandos TESTE",
         "type": "link in",
@@ -12723,7 +12730,7 @@
     {
         "g": "external_visual_test_group",
         "id": "external_visual_test_note",
-        "name": "Ordem: reset; online; offline; mismatch; unknown; recovery. Sem MQTT, push ou Alexa.",
+        "name": "Ordem: reset; online; offline; mismatch; unknown; recovery; 8 e depois 9 em até 60 s. Sem MQTT, push ou Alexa.",
         "type": "comment",
         "wires": [],
         "x": 2020,
@@ -12758,7 +12765,7 @@
     },
     {
         "finalize": "",
-        "func": "flow.set(\"external_lighting_zigbee_state__test\", null);\nflow.set(\"external_lighting_recovery_pending_v1__test\", null);\nflow.set(\"external_lighting_recovery_prompted_date_v1__test\", null);\nfor (const key of ['external_pending_v1__test', 'external_confirmation_incident_v1__test', 'external_confirmation_expectation_v2__test']) flow.set(key, null);\nflow.set('external_confirmation_epoch_v2__test', null, 'memoryOnly');\nflow.set(\"external_lighting_last_dry_run_v1\", { version: 1, reset: true, simulated: true, dispatched: false });\nreturn null;",
+        "func": "flow.set(\"external_lighting_zigbee_state__test\", null);\nflow.set(\"external_lighting_recovery_pending_v1__test\", null);\nflow.set(\"external_lighting_recovery_prompted_date_v1__test\", null);\nfor (const key of ['external_pending_v1__test', 'external_confirmation_incident_v1__test', 'external_confirmation_expectation_v2__test',\n    'external_last_operation_v1__test', 'external_target_evidence_v1__test', 'external_ha_observation_v1__test',\n    'external_operation_result_v1__test', 'external_target_incident_v1__test']) flow.set(key, null);\nflow.set('external_confirmation_epoch_v2__test', null, 'memoryOnly');\nflow.set(\"external_lighting_last_dry_run_v1\", { version: 1, reset: true, simulated: true, dispatched: false });\nreturn null;",
         "g": "external_visual_test_group",
         "id": "external_visual_test_reset_state",
         "initialize": "",
@@ -41693,6 +41700,7 @@
             "global_observer_integration_alert_out",
             "global_observer_maintenance_release_out",
             "global_observer_maintenance_test_alert_out",
+            "external_confirmation_target_alert_out",
             "external_confirmation_incident_out",
             "local_ai_rtx_alert_out",
             "zg_guard_alert_out",
@@ -83475,7 +83483,7 @@
     },
     {
         "finalize": "",
-        "func": "if (msg._external_command?.test_mode !== true) return null;\nconst expected = msg.expected_state;\nconst observedAt = new Date().toISOString();\nconst scenario = msg._external_test_scenario;\nconst scenarioState = scenario === 'mismatch' ? (expected === 'on' ? 'off' : 'on') : scenario === 'unknown' ? 'unknown' : null;\nconst ids = ['lampada_varanda', 'lampadas_garagem', 'refletores_jardim', 'abajour_sala_de_estar'];\nmsg.payload = { test_mode: true, observations: Object.fromEntries(ids.map(id => [id,\n    msg._external_test_observations?.[id] ?? { state: id === ids[0] && scenarioState ? scenarioState : expected, observed_at: observedAt }])) };\nmsg._external_lighting_test = true;\nreturn msg;",
+        "func": "if (msg._external_command?.test_mode !== true) return null;\nconst expected = msg.expected_state;\nconst observedAt = new Date().toISOString();\nconst scenario = msg._external_test_scenario;\nconst scenarioState = scenario === 'mismatch' ? (expected === 'on' ? 'off' : 'on') : scenario === 'unknown' ? 'unknown' : null;\n// route_failure: the abajur keeps a reading from before the command, as when its 'set' never reached it.\nconst before = new Date(Number(msg.external_issued_at) - 60000).toISOString();\nconst ids = ['lampada_varanda', 'lampadas_garagem', 'refletores_jardim', 'abajour_sala_de_estar'];\nmsg.payload = { test_mode: true, observations: Object.fromEntries(ids.map(id => [id,\n    msg._external_test_observations?.[id] ?? (scenario === 'route_failure' && id === ids[3] ? { state: expected === 'on' ? 'off' : 'on', observed_at: before }\n        : { state: id === ids[0] && scenarioState ? scenarioState : expected, observed_at: observedAt })])) };\nmsg._external_lighting_test = true;\nreturn msg;",
         "g": "external_lighting_full_flow_group",
         "id": "external_confirmation_test_observation",
         "initialize": "",
@@ -110225,5 +110233,390 @@
         "wires": [],
         "z": "daily_host_updates_tab",
         "g": "daily_update_coordinator_request_group"
+    },
+    {
+        "id": "external_confirmation_deadline_out",
+        "type": "link out",
+        "z": "ce258dec9814b96b",
+        "g": "external_lighting_full_flow_group",
+        "name": "Comando aceito → prazo por lâmpada",
+        "mode": "link",
+        "links": [
+            "external_confirmation_deadline_in"
+        ],
+        "x": 2010,
+        "y": 150,
+        "wires": []
+    },
+    {
+        "id": "external_visual_test_route_failure",
+        "type": "inject",
+        "z": "ce258dec9814b96b",
+        "g": "external_visual_test_group",
+        "name": "TESTE 8: comando com falha de rota no abajur",
+        "props": [
+            {
+                "p": "payload",
+                "v": "ON",
+                "vt": "str"
+            },
+            {
+                "p": "expected_state",
+                "v": "on",
+                "vt": "str"
+            },
+            {
+                "p": "_external_lighting_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_external_test_zigbee_state",
+                "v": "online",
+                "vt": "str"
+            },
+            {
+                "p": "_external_test_scenario",
+                "v": "route_failure",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 2620,
+        "y": 900,
+        "wires": [
+            [
+                "external_visual_test_route_failure_out"
+            ]
+        ]
+    },
+    {
+        "id": "external_visual_test_route_failure_out",
+        "type": "link out",
+        "z": "ce258dec9814b96b",
+        "g": "external_visual_test_group",
+        "name": "Cenário TESTE → pipeline",
+        "mode": "link",
+        "links": [
+            "external_visual_test_command_in"
+        ],
+        "x": 2850,
+        "y": 900,
+        "wires": []
+    },
+    {
+        "id": "external_visual_test_zigbee_evidence",
+        "type": "inject",
+        "z": "ce258dec9814b96b",
+        "g": "external_visual_test_group",
+        "name": "TESTE 9: evidência Zigbee sintética",
+        "props": [
+            {
+                "p": "_external_lighting_test",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 2020,
+        "y": 900,
+        "wires": [
+            [
+                "external_visual_test_zigbee_evidence_out"
+            ]
+        ]
+    },
+    {
+        "id": "external_visual_test_zigbee_evidence_out",
+        "type": "link out",
+        "z": "ce258dec9814b96b",
+        "g": "external_visual_test_group",
+        "name": "Evidência TESTE → resultado por lâmpada",
+        "mode": "link",
+        "links": [
+            "external_confirmation_test_evidence_in"
+        ],
+        "x": 2290,
+        "y": 900,
+        "wires": []
+    },
+    {
+        "id": "external_confirmation_target_group",
+        "type": "group",
+        "z": "ce258dec9814b96b",
+        "name": "4. Resultado por lâmpada — Zigbee2MQTT, prazo e aviso",
+        "style": {
+            "label": true,
+            "color": "#a4a4a4"
+        },
+        "nodes": [
+            "external_confirmation_target_note",
+            "external_confirmation_target_reports",
+            "external_confirmation_target_failures",
+            "external_confirmation_test_evidence_in",
+            "external_confirmation_test_evidence",
+            "external_confirmation_target_evidence",
+            "external_confirmation_deadline_in",
+            "external_confirmation_deadline",
+            "external_confirmation_deadline_wait",
+            "external_confirmation_restart_close",
+            "external_confirmation_target_close",
+            "external_confirmation_target_alert_out"
+        ],
+        "x": 64,
+        "y": 1079,
+        "w": 1300,
+        "h": 342
+    },
+    {
+        "id": "external_confirmation_target_note",
+        "type": "comment",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Fecha uma vez por comando; falha de rádio avisa sem repetir o comando.",
+        "info": "Fatos do Zigbee2MQTT (relato de estado do alvo ou 'set' com falha no bridge/logging) só do último comando e dentro da janela de confirmação da política visual. O resultado fecha quando os quatro alvos respondem, no fim da janela ou no primeiro início após um restart. Falha de rádio abre um aviso deduplicado no canal central; um comando posterior confirmado pelos mesmos alvos o dispensa. Sem relato fica no_report, sem aviso.",
+        "x": 640,
+        "y": 1120,
+        "wires": []
+    },
+    {
+        "id": "external_confirmation_target_reports",
+        "type": "mqtt in",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Relatos de estado dos dispositivos",
+        "topic": "zigbee2mqtt/+",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "721c47f31046b8bc",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 250,
+        "y": 1180,
+        "wires": [
+            [
+                "external_confirmation_target_evidence"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_target_failures",
+        "type": "mqtt in",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Falhas de comando do bridge",
+        "topic": "zigbee2mqtt/bridge/logging",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "721c47f31046b8bc",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 250,
+        "y": 1240,
+        "wires": [
+            [
+                "external_confirmation_target_evidence"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_test_evidence_in",
+        "type": "link in",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Receber evidência TESTE",
+        "links": [
+            "external_visual_test_zigbee_evidence_out"
+        ],
+        "x": 150,
+        "y": 1300,
+        "wires": [
+            [
+                "external_confirmation_test_evidence"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_test_evidence",
+        "type": "function",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "TESTE: mensagens Zigbee2MQTT sintéticas",
+        "func": "// TESTE: synthetic Zigbee2MQTT messages for the last TEST command, shaped like the bridge's real ones, so they\n// cross the same evidence and closing nodes. Three targets report the expected state; the abajur logs a route failure.\nconst last = flow.get('external_last_operation_v1__test');\nif (msg._external_lighting_test !== true || !last || !['on', 'off'].includes(last.expected)) {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'TESTE: rode antes o TESTE 8' });\n    return null;\n}\nconst state = last.expected.toUpperCase();\nconst reports = ['lampada_varanda', 'lampadas_garagem', 'refletores_jardim'].map(id =>\n    ({ _external_lighting_test: true, topic: `zigbee2mqtt/${id}`, payload: { state } }));\nconst failure = { _external_lighting_test: true, topic: 'zigbee2mqtt/bridge/logging', payload: { level: 'error',\n    message: `Publish 'set' 'state' to 'abajour_sala_de_estar' failed: 'Error: ZCL command 0x0000000000000000/1 genOnOff.${last.expected}({}) failed (Data request failed with error: 'NWK_NO_ROUTE')'` } };\nreturn [[...reports, failure]];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 390,
+        "y": 1300,
+        "wires": [
+            [
+                "external_confirmation_target_evidence"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_target_evidence",
+        "type": "function",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Registrar evidência do último comando",
+        "func": "// Zigbee2MQTT facts for the last command only, inside its confirmation window: a state report of a target or a\n// 'set' the bridge logged as failed. Retained messages and other devices are ignored; nothing is sent to a device.\nconst TARGETS = ['lampada_varanda', 'lampadas_garagem', 'refletores_jardim', 'abajour_sala_de_estar'];\nconst CODES = [['NWK_NO_ROUTE', 'nwk_no_route'], ['MAC_NO_ACK', 'mac_no_ack'], ['MAC_CHANNEL_ACCESS_FAILURE', 'mac_channel_access_failure'],\n    ['Delivery failed', 'delivery_failed'], ['Timeout', 'timeout']];\nconst testMode = msg._external_lighting_test === true;\nif (msg.retain === true) return null;\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst get = key => flow.get(key + suffix, store);\n// The durable last-operation record (since 05/12/2026) or, for commands issued before it existed, the pending\n// expectation: the newer of the two is the operation to judge.\nconst last = ['external_last_operation_v1', 'external_pending_v1'].map(get).filter(v => v && typeof v.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(v.operation_id) && ['on', 'off'].includes(v.expected) && Number.isFinite(v.issued_at))\n    .sort((a, b) => b.issued_at - a.issued_at)[0];\nif (!last) return null;\nconst expiresAt = Number.isFinite(last.expires_at) ? last.expires_at : last.issued_at + 60000;\nif (get('external_operation_result_v1')?.operation_id === last.operation_id) return null;\nconst now = Date.now();\nif (now < last.issued_at || now > expiresAt) return null;\nlet payload = msg.payload;\nif (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { return null; } }\nconst topic = String(msg.topic ?? '');\nlet target, fact;\nif (topic === 'zigbee2mqtt/bridge/logging') {\n    const text = String(payload?.message ?? '');\n    const failed = text.match(/Publish 'set' 'state' to '([A-Za-z0-9_-]{1,64})' failed/);\n    if (!failed || !['error', 'warning', 'warn'].includes(String(payload?.level ?? '').toLowerCase())) return null;\n    target = failed[1];\n    fact = { failure: CODES.find(([marker]) => text.includes(marker))?.[1] ?? 'command_failed_unclassified' };\n} else {\n    const device = topic.match(/^zigbee2mqtt\\/([A-Za-z0-9_-]{1,64})$/);\n    const state = typeof payload?.state === 'string' ? payload.state.toLowerCase() : null;\n    if (!device || !['on', 'off'].includes(state)) return null;\n    target = device[1];\n    fact = { reported: state };\n}\nif (!TARGETS.includes(target)) return null;\nlet evidence = get('external_target_evidence_v1');\nif (evidence?.operation_id !== last.operation_id) evidence = { version: 1, operation_id: last.operation_id, targets: {} };\nconst row = evidence.targets[target] ?? {};\nif (fact.reported && !row.reported) Object.assign(row, { reported: fact.reported, reported_at: now });\nif (fact.failure && !row.failure) Object.assign(row, { failure: fact.failure, failure_at: now });\nevidence.targets[target] = row;\nflow.set('external_target_evidence_v1' + suffix, evidence, store);\nnode.status({ fill: fact.failure ? 'red' : 'green', shape: 'dot', text: `${testMode ? 'TESTE: ' : ''}${target}: ${fact.failure ?? fact.reported}` });\n// Every target answered (report or radio failure): the result can close before the deadline.\nif (!TARGETS.every(id => evidence.targets[id]?.reported || evidence.targets[id]?.failure)) return null;\nreturn { _external_lighting_test: testMode, external_close_reason: 'all_targets_concluded', external_operation_id: last.operation_id };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 740,
+        "y": 1240,
+        "wires": [
+            [
+                "external_confirmation_target_close"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_deadline_in",
+        "type": "link in",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Receber comando aceito",
+        "links": [
+            "external_confirmation_deadline_out"
+        ],
+        "x": 150,
+        "y": 1360,
+        "wires": [
+            [
+                "external_confirmation_deadline"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_deadline",
+        "type": "function",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Prazo = janela da política",
+        "func": "// One deadline per accepted command, at the end of the confirmation window of the visual policy. It only closes\n// the per-target result; it never repeats the command.\nconst testMode = msg._external_command?.test_mode === true;\nconst id = msg.external_operation_id;\nconst end = Number(msg.external_expires_at);\nif (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id) || !Number.isFinite(end)) return null;\nreturn { _external_lighting_test: testMode, external_close_reason: 'deadline', external_operation_id: id,\n    delay: Math.max(0, end - Date.now()) };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 390,
+        "y": 1360,
+        "wires": [
+            [
+                "external_confirmation_deadline_wait"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_deadline_wait",
+        "type": "delay",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Aguardar o fim da janela",
+        "pauseType": "delayv",
+        "timeout": "60",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 700,
+        "y": 1360,
+        "wires": [
+            [
+                "external_confirmation_target_close"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_restart_close",
+        "type": "inject",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Início: fechar operação anterior ao restart",
+        "props": [
+            {
+                "p": "external_close_reason",
+                "v": "runtime_restarted",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "30",
+        "topic": "",
+        "x": 760,
+        "y": 1300,
+        "wires": [
+            [
+                "external_confirmation_target_close"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_target_close",
+        "type": "function",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Fechar resultado por lâmpada",
+        "func": "// Closes the per-target result of the last command exactly once: when every target answered, at the end of the\n// confirmation window, or on the first start after a restart that lost the live window. A radio failure opens one\n// deduplicated notice; a later command confirmed by those targets dismisses it. The command is never repeated.\nconst TARGETS = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem', refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };\nconst CAUSES = { nwk_no_route: 'sem rota na rede Zigbee', mac_no_ack: 'o aparelho não respondeu',\n    mac_channel_access_failure: 'canal de rádio ocupado', delivery_failed: 'entrega falhou', timeout: 'tempo esgotado',\n    command_failed_unclassified: 'falha não classificada' };\nconst testMode = msg._external_lighting_test === true;\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst get = key => flow.get(key + suffix, store);\nconst put = (key, value) => flow.set(key + suffix, value, store);\nconst reason = msg.external_close_reason;\nif (!['all_targets_concluded', 'deadline', 'runtime_restarted'].includes(reason)) return null;\n// The durable last-operation record (since 05/12/2026) or, for commands issued before it existed, the pending\n// expectation: the newer of the two is the operation to judge.\nconst last = ['external_last_operation_v1', 'external_pending_v1'].map(get).filter(v => v && typeof v.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(v.operation_id) && ['on', 'off'].includes(v.expected) && Number.isFinite(v.issued_at))\n    .sort((a, b) => b.issued_at - a.issued_at)[0];\nif (!last) return null;\nconst expiresAt = Number.isFinite(last.expires_at) ? last.expires_at : last.issued_at + 60000;\nif (get('external_operation_result_v1')?.operation_id === last.operation_id) return null;\nif (reason !== 'runtime_restarted' && msg.external_operation_id !== last.operation_id) return null;\nconst now = Date.now();\nif (reason === 'runtime_restarted') {\n    // A window still live in this runtime closes by its own deadline; records from before the restart close now.\n    const epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');\n    if (typeof epoch === 'string' && last.runtime_epoch === epoch && now < expiresAt) return null;\n}\nconst evidence = get('external_target_evidence_v1');\nconst zigbee = evidence?.operation_id === last.operation_id ? evidence.targets ?? {} : {};\nconst ha = get('external_ha_observation_v1');\nconst reports = ha?.operation_id === last.operation_id ? ha.devices ?? {} : {};\nconst targets = Object.entries(TARGETS).map(([id, label]) => {\n    const z = zigbee[id] ?? {};\n    const [verdict, why] = z.reported === last.expected ? ['confirmed', 'zigbee_reported_expected_state_after_command']\n        : z.failure ? ['failed', 'command_failed_at_radio']\n        : z.reported ? ['mismatch', 'zigbee_reported_opposite_state']\n        : reports[id] === 'confirmed' ? ['confirmed', 'home_assistant_fresh_report_matches']\n        : reports[id] === 'mismatch' ? ['mismatch', 'home_assistant_fresh_report_differs']\n        : ['no_report', 'no_zigbee_or_fresh_home_assistant_report_in_window'];\n    return { id, label, verdict, reason: why, failure_code: z.failure ?? null,\n        reported: z.reported ?? null, reported_at: z.reported_at ?? null, failure_at: z.failure_at ?? null };\n});\nconst failed = targets.filter(t => t.verdict === 'failed');\nconst outcome = failed.length ? 'target_failure' : targets.some(t => t.verdict === 'mismatch') ? 'target_mismatch'\n    : targets.every(t => t.verdict === 'confirmed') ? 'all_confirmed' : 'partial_evidence';\nconst pending = get('external_pending_v1');\nif (pending?.operation_id === last.operation_id) {\n    put('external_pending_v1', null);\n    put('external_confirmation_expectation_v2', { version: 2, operation_id: last.operation_id,\n        status: 'closed_by_target_result', reason, closed_at: now });\n}\nconst result = { version: 1, operation_id: last.operation_id, issued_at: last.issued_at, expected: last.expected,\n    trigger: last.trigger ?? null, closed_at: now, close_reason: reason, outcome, targets, command_repeated: false,\n    notice: 'none' };\nconst incident = get('external_target_incident_v1');\nconst signature = failed.map(t => `${t.id}:${t.failure_code}`).join('|');\nconst intention = last.expected === 'on' ? 'ligar' : 'desligar';\nlet alert = null;\nif (failed.length) {\n    const duplicate = incident?.open === true && incident.signature === signature && incident.expected === last.expected;\n    put('external_target_incident_v1', { version: 1, open: true, signature, expected: last.expected,\n        targets: failed.map(t => t.id), opened_at: duplicate ? incident.opened_at : now, last_operation_id: last.operation_id });\n    result.notice = duplicate ? 'duplicate_of_open_incident' : 'failure_notice';\n    if (!duplicate) {\n        const names = failed.map(t => `${t.label} (${CAUSES[t.failure_code] ?? CAUSES.command_failed_unclassified})`).join(', ');\n        const ok = targets.filter(t => t.verdict === 'confirmed').map(t => t.label);\n        alert = { title: (testMode ? 'TESTE — ' : '') + 'Iluminação externa: lâmpada sem confirmação',\n            message: `${testMode ? 'TESTE: ' : ''}Comando de ${intention}: ${names} não ${failed.length > 1 ? 'confirmaram' : 'confirmou'}` +\n                ` no rádio Zigbee.${ok.length ? ` Confirmaram: ${ok.join(', ')}.` : ''} O comando não foi repetido;` +\n                ' verifique o aparelho e a rota Zigbee.' };\n        alert = { _global_observer_test: testMode, observer_now: now,\n            payload: { test_mode: testMode, observer_kind: 'external_lighting_target_failure', incident_key: 'exterior_light_targets',\n                persistent_notification_operation: 'create', mobile_notification: true, recovery: false,\n                first_detected_at: new Date(now).toISOString(), policy_decided_at: new Date(now).toISOString(),\n                source_observed_at: new Date(Math.min(...failed.map(t => t.failure_at ?? now))).toISOString(),\n                source_time_kind: 'flow_receipt_of_bridge_log' },\n            alert };\n    }\n} else if (incident?.open === true && incident.targets?.length &&\n    incident.targets.every(id => targets.find(t => t.id === id)?.verdict === 'confirmed')) {\n    // Resolved condition: dismiss the notice, never a persistent \"recovered\" notice.\n    put('external_target_incident_v1', { ...incident, open: false, closed_at: now, closed_by_operation_id: last.operation_id });\n    result.notice = 'dismissed_after_targets_confirmed';\n    alert = { _global_observer_test: testMode, observer_now: now,\n        payload: { test_mode: testMode, observer_kind: 'domain_recovery', persistent_incident_kind: 'external_lighting_target_failure',\n            persistent_notification_operation: 'dismiss', mobile_notification: false, incident_key: 'exterior_light_targets',\n            resolution: 'later_command_confirmed_by_targets' },\n        alert: { title: 'Iluminação externa confirmada', message: 'Um comando posterior foi confirmado pelas lâmpadas que tinham falhado.' } };\n}\nput('external_operation_result_v1', result);\nnode.status({ fill: failed.length ? 'red' : outcome === 'all_confirmed' ? 'green' : 'yellow', shape: 'dot',\n    text: `${testMode ? 'TESTE: ' : ''}${outcome} (${reason})` });\nreturn alert;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 1300,
+        "wires": [
+            [
+                "external_confirmation_target_alert_out"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_target_alert_out",
+        "type": "link out",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Falha por lâmpada → canal central",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 1290,
+        "y": 1300,
+        "wires": []
     }
 ]

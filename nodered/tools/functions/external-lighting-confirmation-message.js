@@ -53,6 +53,9 @@ const devices = Object.entries(labels).map(([id, label]) => {
         state !== expected ? 'mismatch' : 'confirmed';
     return { id, label, expected, state, observed_at: Number.isFinite(at) ? at : null, reason };
 });
+// Per-target Home Assistant reading of this operation, consumed by the per-target result.
+flow.set('external_ha_observation_v1' + suffix, { version: 1, operation_id: pending.operation_id, observed_at: now,
+    devices: Object.fromEntries(devices.map(d => [d.id, d.reason])) }, store);
 const failed = devices.filter(d => d.reason !== 'confirmed');
 const matching = devices.every(d => d.state === expected);
 // An unavailable/unknown/missing/stale report is inconclusive, not a failed light.

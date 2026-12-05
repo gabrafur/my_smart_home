@@ -197,13 +197,15 @@
         "external_visual_test_recovery",
         "external_visual_test_sunrise",
         "external_visual_test_mismatch",
-        "external_visual_test_unknown"
+        "external_visual_test_unknown",
+        "external_visual_test_route_failure",
+        "external_visual_test_zigbee_evidence"
       ],
       "dry_run_terminal_ids": [
         "external_visual_dry_terminal"
       ],
       "automated_test": "test-external-lighting-alarm-flow.mjs",
-      "reason": "Comando aceito, Zigbee offline, recovery pós-pôr do sol e desligamento no amanhecer atravessam política, gates e confirmação canônicos; MQTT, push e Alexa terminam no dry-run. A candidata acrescenta confirmação vinculada à operação em janela finita, controles de divergência fresca/desconhecida e replay automatizado de expiração, substituição, timestamps e restart; testes não publicam comandos ou notificações."
+      "reason": "Comando aceito, Zigbee offline, recovery pós-pôr do sol e desligamento no amanhecer atravessam política, gates e confirmação canônicos; MQTT, push e Alexa terminam no dry-run. A candidata acrescenta confirmação vinculada à operação em janela finita, controles de divergência fresca/desconhecida e replay automatizado de expiração, substituição, timestamps e restart; testes não publicam comandos ou notificações. O resultado por lâmpada (falha de rota sintética no abajur, prazo e restart) atravessa evidência, fechamento e canal central até o dry-run, sem repetir comando."
     },
     "alarm_house_tab": {
       "strategy": "manual_full_dry_run",

@@ -32,8 +32,9 @@ if (testMode) flow.set('external_pending_v1__test', pending);
 else flow.set('external_pending_v1', pending, 'persistent');
 // Durable record of the last command for read-only audits: confirmation closes the pending expectation,
 // this record stays until the next command and is never read by the confirmation lifecycle.
+// expires_at and runtime_epoch let the per-target result close by its deadline or after a restart.
 const lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,
-    expected: msg.expected_state, trigger };
+    expected: msg.expected_state, trigger, expires_at: msg.external_expires_at, runtime_epoch: epoch };
 if (testMode) flow.set('external_last_operation_v1__test', lastOperation);
 else flow.set('external_last_operation_v1', lastOperation, 'persistent');
 delete msg.reset;
