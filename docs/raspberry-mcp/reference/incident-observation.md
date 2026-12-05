@@ -78,8 +78,10 @@ testar. A leitura só usa arquivos já gravados: o contexto persistente do Node-
 e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
 
 - A execução traz `operation_id`, `issued_at`, `expected` e `observation_complete` (falso
-  até 10 min depois do comando). `trigger` é `null` com `trigger_reason: not_recorded_by_flow`:
-  o fluxo não grava o gatilho, e a leitura não o deduz do horário.
+  até 10 min depois do comando). Desde 05/12/2026 o fluxo grava `trigger` (`sunset`, `sunrise`
+  ou `manual`) e a leitura devolve `trigger_reason: recorded_by_flow`. Execuções anteriores, ou
+  com origem fora dessa lista, ficam com `trigger: null` (`not_recorded_by_flow` ou
+  `flow_source_outside_known_triggers`); a leitura nunca deduz o gatilho do horário.
 - `command_evidence: zigbee2mqtt_reaction_per_target_set_receipt_not_logged`: o comando aparece
   pela reação do aparelho; o Zigbee2MQTT não registra cada `set` aceito.
 - Por alvo, `verdict`:
@@ -91,9 +93,11 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
     ligada não é atribuída ao fluxo), `previous_state_not_in_retained_logs` ou
     `no_zigbee2mqtt_record_for_target_in_window`.
   `previous_basis` lembra que o estado anterior pode ser um cache republicado.
-- `flow_confirmation` repete o que o fluxo concluiu (`failed`, `incident_open`,
-  `awaiting_fresh_report`). `flow_confirmation_disagrees_with_device_evidence` fica verdadeiro
-  quando o fluxo diz sucesso e algum alvo diverge.
+- `flow_confirmation` repete o que o fluxo registrou (`failed`, `incident_open`,
+  `awaiting_fresh_report`) e `flow_outcome` resume: `succeeded`, `failed`,
+  `inconclusive_awaiting_fresh_report` (a expectativa ficou aberta, o que não é sucesso),
+  `not_recorded_for_this_operation` ou `unknown`. `flow_confirmation_disagrees_with_device_evidence`
+  só fica verdadeiro quando o fluxo concluiu sucesso e algum alvo diverge.
 - `unattributed_state_changes_24h`: mudanças dos alvos fora da janela do comando (manual,
   outra automação ou o próprio aparelho), sem causa presumida.
 - Retenção: só a última operação persistida. A próxima execução natural é capturada quando o

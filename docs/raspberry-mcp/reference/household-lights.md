@@ -156,7 +156,10 @@ campos simples e conhecidos (`brightness_pct`, `temperature`, `hvac_mode`,
 Negado no código, não na política: `script.raspberry_desligar`,
 `script.raspberry_reiniciar`, qualquer entidade terminada em `_restart`/`_reboot`
 (a Eva não derruba o próprio Raspberry), e o relé do portão
-(`switch.rele_acionador_portao`) e seus scripts, que só o Node-RED aciona. O portão abre
+(`switch.rele_acionador_portao`) e seus scripts, que só o Node-RED aciona, e a janela de pareamento
+do Zigbee (`switch.zigbee2mqtt_bridge_permit_join`, decisão do proprietário em 05/12/2026: abri-la
+admite aparelhos desconhecidos na malha). Os demais switches do coordenador SMLIGHT, inclusive a
+atualização automática, continuam controláveis. O portão abre
 somente por `ha_action_run` (`portao_garagem`), com limite próprio. Administração do HA,
 `homeassistant.*`, `shell_command` e automações não estão no alcance.
 

@@ -654,13 +654,31 @@ def automation_runs(root, end, zone):
                      'incident_open': confirmation.get('incident_open') if type(confirmation.get('incident_open')) is bool else None,
                      'awaiting_fresh_report': confirmation.get('awaiting_fresh_report') if type(confirmation.get('awaiting_fresh_report')) is bool else None}
     verdicts = [r['verdict'] for r in rows]
-    disagreement = bool(flow_view and flow_view['failed'] is False and 'divergent' in verdicts)
+    if flow_view is None:
+        flow_outcome = 'not_recorded_for_this_operation'
+    elif flow_view['failed'] is True:
+        flow_outcome = 'failed'
+    elif flow_view['awaiting_fresh_report'] is True:
+        flow_outcome = 'inconclusive_awaiting_fresh_report'
+    elif flow_view['failed'] is False:
+        flow_outcome = 'succeeded'
+    else:
+        flow_outcome = 'unknown'
+    # Only a concluded success can disagree with a divergent device; an open expectation is not a success claim.
+    disagreement = flow_outcome == 'succeeded' and 'divergent' in verdicts
+    trigger = pending.get('trigger')
+    if trigger not in ('manual', 'sunset', 'sunrise', 'unrecorded'):
+        trigger, trigger_reason = None, 'not_recorded_by_flow'
+    else:
+        trigger_reason = 'recorded_by_flow' if trigger != 'unrecorded' else 'flow_source_outside_known_triggers'
+        trigger = None if trigger == 'unrecorded' else trigger
     run = {'operation_id': pending.get('operation_id') if type(pending.get('operation_id')) is str and re.fullmatch(r'[A-Za-z0-9_-]{1,64}', pending['operation_id']) else None,
            'issued_at': utc(issued), 'expected': pending['expected'],
-           'trigger': None, 'trigger_reason': 'not_recorded_by_flow',
+           'trigger': trigger, 'trigger_reason': trigger_reason,
            'command_evidence': 'zigbee2mqtt_reaction_per_target_set_receipt_not_logged',
            'observation_complete': end >= issued + RUN_AFTER, 'targets': rows,
-           'flow_confirmation': flow_view, 'flow_confirmation_disagrees_with_device_evidence': disagreement}
+           'flow_confirmation': flow_view, 'flow_outcome': flow_outcome,
+           'flow_confirmation_disagrees_with_device_evidence': disagreement}
     recent, clipped = target_events(root, set(targets), end - 86400, end, zone)
     last, unattributed = {}, []
     for event in recent:

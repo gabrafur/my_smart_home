@@ -132,16 +132,16 @@ class DiagnosticsTest(unittest.TestCase):
 class AutomationRunTest(DiagnosticsTest):
     """Exterior lighting: deployed targets, last persisted operation, Zigbee2MQTT evidence per target (UTC logs)."""
 
-    def setup_run(self, lines, expected='on', confirmation_failed=False):
+    def setup_run(self, lines, expected='on', confirmation_failed=False, awaiting=True, trigger=None):
         node = {'id': b.EXTERIOR_TARGETS_NODE, 'z': b.EXTERIOR_TAB, 'type': 'api-current-state',
                 'outputProperties': [{'value': '$entities("switch.lamp_a").state & $entities("switch.lamp_b").state'
                                                ' & $entities("switch.lamp_c").state & $entities("switch.lamp_d").state'}]}
         self.write(b.TABS, [node])
         issued = NOW - 900
         self.write(b.EXTERIOR_CONTEXT, {'external_pending_v1': {'version': 2, 'expected': expected, 'issued_at': issued * 1000,
-                                                                'operation_id': 'op1'},
+                                                                'operation_id': 'op1', **({'trigger': trigger} if trigger else {})},
                                         'external_confirmation_incident_v1': {'operation_id': 'op1', 'failed': confirmation_failed,
-                                                                              'incident_open': False, 'awaiting_fresh_report': True}})
+                                                                              'incident_open': False, 'awaiting_fresh_report': awaiting}})
         fmt = lambda t: b.dt.datetime.fromtimestamp(t, b.dt.timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
         body = ''.join('[%s] %s\n' % (fmt(issued + offset), text) for offset, text in lines)
         self.write('zigbee2mqtt/log/2027-01-15.00-00-00/log.log', body)
@@ -167,8 +167,25 @@ class AutomationRunTest(DiagnosticsTest):
         self.assertEqual(verdict['lamp_c'], ('divergent', 'command_failed_at_radio'))
         self.assertEqual(verdict['lamp_d'], ('insufficient_evidence', 'no_zigbee2mqtt_record_for_target_in_window'))
         self.assertEqual((run['trigger'], run['trigger_reason']), (None, 'not_recorded_by_flow'))
-        self.assertTrue(run['flow_confirmation_disagrees_with_device_evidence'])
+        # The flow had not concluded (still awaiting a fresh report): that is not a success claim to disagree with.
+        self.assertEqual(run['flow_outcome'], 'inconclusive_awaiting_fresh_report')
+        self.assertFalse(run['flow_confirmation_disagrees_with_device_evidence'])
         self.assertEqual(out['targets_source'], 'deployed_flow_confirmation_node')
+
+    def test_recorded_trigger_and_concluded_success_against_divergent_device(self):
+        lines = [(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'OFF'))]
+        self.setup_run(lines, awaiting=False, trigger='sunset')
+        run = self.run_view()['runs'][0]
+        self.assertEqual((run['trigger'], run['trigger_reason'], run['flow_outcome']), ('sunset', 'recorded_by_flow', 'succeeded'))
+        self.assertTrue(run['flow_confirmation_disagrees_with_device_evidence'])
+        self.setup_run(lines, awaiting=False, trigger='unrecorded')
+        run = self.run_view()['runs'][0]
+        self.assertEqual((run['trigger'], run['trigger_reason']), (None, 'flow_source_outside_known_triggers'))
+        self.setup_run(lines, awaiting=False, trigger='$(reboot)')
+        self.assertEqual(self.run_view()['runs'][0]['trigger_reason'], 'not_recorded_by_flow')
+        self.setup_run(lines, confirmation_failed=True, awaiting=False, trigger='manual')
+        run = self.run_view()['runs'][0]
+        self.assertEqual((run['flow_outcome'], run['flow_confirmation_disagrees_with_device_evidence']), ('failed', False))
 
     def test_reverted_state_and_unattributed_manual_change(self):
         self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')), (300, self.pub('lamp_a', 'OFF')),

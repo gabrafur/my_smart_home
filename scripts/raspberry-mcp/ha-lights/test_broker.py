@@ -230,7 +230,7 @@ class HouseTests(unittest.TestCase):
         self.clock = Clock()
         self.ha = HouseHA({'media_player.example_living_room_tv': 'idle', 'light.sala': 'off', 'lock.porta': 'locked',
                            'switch.rele_acionador_portao': 'off', 'script.raspberry_desligar': 'off',
-                           'button.zigbee2mqtt_bridge_restart': 'unknown', 'sensor.temp': '20'})
+                           'button.zigbee2mqtt_bridge_restart': 'unknown', 'switch.zigbee2mqtt_bridge_permit_join': 'off', 'sensor.temp': '20'})
 
     def run_req(self, req, policy=POLICY):
         return b.handle(req, policy, self.ha, self.ledger, self.clock, self.clock.sleep)
@@ -265,6 +265,7 @@ class HouseTests(unittest.TestCase):
 
     def test_denied_entities_unknown_services_domains_and_data_refused(self):
         for req in (hreq('switch', 'turn_on', 'switch.rele_acionador_portao'), hreq('script', 'turn_on', 'script.raspberry_desligar'),
+                    hreq('switch', 'turn_on', 'switch.zigbee2mqtt_bridge_permit_join'),
                     hreq('button', 'press', 'button.zigbee2mqtt_bridge_restart'), hreq('light', 'reload', 'light.sala'),
                     hreq('sensor', 'turn_on', 'sensor.temp'), hreq('light', 'turn_on', 'switch.x'),
                     hreq('light', 'turn_on', 'light.sala', {'entity_id': 'x'}), hreq('light', 'turn_on', 'light.sala', {'brightness': {'a': 1}}),
@@ -286,6 +287,7 @@ class HouseTests(unittest.TestCase):
         self.assertNotIn('switch.rele_acionador_portao', ids)
         self.assertNotIn('sensor.temp', ids)
         self.assertNotIn('button.zigbee2mqtt_bridge_restart', ids)
+        self.assertNotIn('switch.zigbee2mqtt_bridge_permit_join', ids)
 
     def test_entities_read_reports_the_measured_temperature_of_every_thermostat(self):
         self.ha.states.update({'climate.escritorio': 'cool', 'climate.quarto': 'off'})

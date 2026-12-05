@@ -22,9 +22,9 @@ function harness() {
     const validate = build('external-lighting-policy-validate');
     const blocked = build('external-lighting-command-blocked');
     const policy = { version: 1, complete: true, confirmation_settle_seconds: 5, confirmation_window_seconds: 60, recovery_ttl_hours: 12 };
-    function command(id = 'synthetic-command-a', expected = 'on', testMode = true) {
+    function command(id = 'synthetic-command-a', expected = 'on', testMode = true, source = undefined) {
         const msg = { _msgid: id, expected_state: expected, _external_lighting_test: testMode,
-            _external_command: { test_mode: testMode, policy } };
+            _external_command: { test_mode: testMode, policy }, source };
         assert.equal(allowed(msg, node, flow, global), msg);
         return msg;
     }
@@ -169,4 +169,16 @@ test('a blocked command cancels only its matching production or test expectation
     h.blocked(production); assert.equal(production.external_confirmation_scope, 'production');
     assert.equal(h.flow.get('external_pending_v1', 'persistent'), null);
     assert.equal(h.flow.get('external_confirmation_expectation_v2', 'persistent').status, 'cancelled');
+});
+
+test('the persisted operation records its trigger without guessing', () => {
+    const h = harness();
+    for (const [source, expected] of [['sunset', 'sunset'], ['sunrise', 'sunrise'], ['manual', 'manual'],
+        ['state_reconciliation', 'unrecorded'], [undefined, 'unrecorded']]) {
+        h.command('synthetic-' + expected + '-' + String(source), 'on', false, source);
+        assert.equal(h.flow.get('external_pending_v1', 'persistent').trigger, expected);
+    }
+    h.command('synthetic-test-sunset', 'on', true, 'sunset');
+    assert.equal(h.flow.get('external_pending_v1__test').trigger, 'test');
+    assert.equal(h.flow.get('external_pending_v1', 'persistent').trigger, 'unrecorded');
 });

@@ -21,9 +21,13 @@ if (typeof epoch !== 'string') {
     epoch = `${msg.external_issued_at}:${msg.external_operation_id}`;
     flow.set(epochKey, epoch, 'memoryOnly');
 }
+// The trigger is recorded so a reader can tell sunset/sunrise from a manual command; anything else is
+// kept as "unrecorded" instead of guessed. Test commands are always "test".
+const TRIGGERS = ['manual', 'sunset', 'sunrise'];
+const trigger = testMode ? 'test' : (TRIGGERS.includes(msg.source) ? msg.source : 'unrecorded');
 const pending = { version: 2, expected: msg.expected_state, issued_at: msg.external_issued_at,
     verify_after: msg.external_verify_after, expires_at: msg.external_expires_at,
-    operation_id: msg.external_operation_id, runtime_epoch: epoch };
+    operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger };
 if (testMode) flow.set('external_pending_v1__test', pending);
 else flow.set('external_pending_v1', pending, 'persistent');
 delete msg.reset;

@@ -15,6 +15,14 @@ são verificáveis pelos testes de lifecycle; publicar arquivos não comprova de
 A implantação precisa de releitura da API, e o funcionamento residencial exige
 observação natural, sem acionar equipamentos apenas para produzir evidência.
 
+A expectativa persistida (`external_pending_v1`) grava também `trigger`: `sunset`,
+`sunrise` ou `manual`, a partir de `msg.source`; outra origem vira `unrecorded` e um
+comando de teste vira `test` (05/12/2026). A Eva lê esse campo em
+`infrastructure_read view=automation_runs`
+([observação de incidentes](raspberry-mcp/reference/incident-observation.md)), que julga cada
+lâmpada pelos logs do Zigbee2MQTT sem acionar nada. Regressão:
+`test-external-lighting-confirmation-lifecycle.mjs`.
+
 ## Objetivo
 
 Controlar `switch.lampada_varanda`, `switch.lampadas_garagem` e
