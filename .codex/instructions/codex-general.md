@@ -75,6 +75,9 @@ Em tarefas interativas, trabalhe e publique direto na `main`, sem pull requests.
 
 Publique via `python3 scripts/git-publication-evidence.py publish`, depois
 `observe` sem reenviar; CI vermelho em `main` se corrige antes de publicar.
+Antes do commit, rode `node scripts/affected-tests.mjs --run`: executa, um por
+vez, os testes de qualquer área que leem os arquivos alterados (em 05/12 dois
+pushes foram recusados por testes de outra área que liam `AGENTS.md`).
 
 ## Commit message policy
 

@@ -230,6 +230,24 @@ test("terminal results are retained in a bounded history that a later run cannot
   assert.equal(minimum().length, 1);
   assert.match(minimum()[0], / 1500 .*request_id=request-low /);
 
+  // Slow readings are counted per day; healthy readings never write the trend file.
+  const storage = path.join(trigger, "daily-storage.log");
+  assert.ok(!fs.existsSync(storage), "healthy readings add no writes");
+  const reading = (writeMs, blocked) => `console.log('memory-guardian status=healthy available_mib=4096 terminated=0 sd_write_ms=${writeMs} blocked_tasks=${blocked}');\n`;
+  assert.equal(run("request-slow-1", reading(1500, 2)), 0);
+  assert.equal(run("request-fast", reading(20, 0)), 0);
+  assert.equal(run("request-slow-2", reading(300, 9)), 0);
+  let days = fs.readFileSync(storage, "utf8").trim().split("\n");
+  assert.equal(days.length, 1);
+  assert.match(days[0], /^\d{4}-\d\d-\d\d slow=2 stalls=0 worst_write_ms=1500 worst_blocked=9$/);
+  // A slow reading after a gap of more than 180 s counts as a stall.
+  const lines = fs.readFileSync(path.join(trigger, "result-history.log"), "utf8").trim().split("\n");
+  const last = lines.at(-1).replace(/checked_at=\S+/, `checked_at=${new Date(Date.now() - 600000).toISOString().replace(/\.\d+Z$/, "Z")}`);
+  fs.writeFileSync(path.join(trigger, "result-history.log"), `${[...lines.slice(0, -1), last].join("\n")}\n`);
+  assert.equal(run("request-stall", reading(2500, 1)), 0);
+  days = fs.readFileSync(storage, "utf8").trim().split("\n");
+  assert.match(days[0], / slow=3 stalls=1 worst_write_ms=2500 worst_blocked=9$/);
+
   // A history that cannot be written never changes the reported outcome.
   fs.rmSync(path.join(trigger, "result-history.log"));
   fs.mkdirSync(path.join(trigger, "result-history.log"));

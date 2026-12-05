@@ -21,7 +21,13 @@
     "log_warn_bytes": 5242880,
     "stale_marker_minutes": 120,
     "dirty_worktree_warn_hours": 24,
-    "nodered_admin_drift_max_age_hours": 3
+    "nodered_admin_drift_max_age_hours": 3,
+    "power_min_current_ma": 5000,
+    "storage_stalls_7d_warn": 1,
+    "storage_slow_7d_warn": 30,
+    "zigbee_weak_lqi": 50,
+    "zigbee_map_max_age_hours": 6,
+    "headroom_warn_percent": 80
   },
   "dedupe": {
     "remind_after_hours": 168,
@@ -72,5 +78,13 @@
         ]
       }
     }
+  },
+  "weekly_digest": {
+    "enabled": true,
+    "notification_id": "maintenance_weekly_digest",
+    "weekday": 0,
+    "from_hour_local": 9,
+    "time_zone": "America/Sao_Paulo",
+    "max_items": 10
   }
 }

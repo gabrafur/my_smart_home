@@ -49,7 +49,8 @@ const healthy = () => [
   source("ci.public", { latest_conclusion: "success", latest_commit: "abc1234", consecutive_failures: 0, failing_since_commit: null, failing_since: null }),
 ];
 
-const replace = (evidence, id, data, error = null) => evidence.map((item) => (item.id === id ? source(id, data, error) : item));
+const replace = (evidence, id, data, error = null) => (evidence.some((item) => item.id === id)
+  ? evidence.map((item) => (item.id === id ? source(id, data, error) : item)) : [...evidence, source(id, data, error)]);
 
 function fixtureRepo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "proactive-review-"));
@@ -62,6 +63,7 @@ function fixtureRepo() {
 const fixturePolicy = (fixture, change = () => {}) => {
   const value = policy();
   value.notification.spool_dir = fixture.spool;
+  value.weekly_digest.enabled = false; // only the weekly digest test turns it on
   change(value);
   return value;
 };
@@ -677,4 +679,117 @@ test("ci source counts consecutive failures of the public validation only", () =
   const source = SOURCES.find((item) => item.id === "ci.public");
   assert.deepEqual(source.collect(createContext({ policy: policy(), run })), { latest_conclusion: "failure", latest_commit: "9999999",
     consecutive_failures: 2, failing_since_commit: "1111111", failing_since: "2026-11-17T01:08:00Z" });
+});
+
+test("hardware source reads power data, the volt alarm and only recent kernel counts", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hw-"));
+  const power = path.join(dir, "proc/device-tree/chosen/power");
+  fs.mkdirSync(power, { recursive: true });
+  const u32 = (value) => { const buffer = Buffer.alloc(4); buffer.writeUInt32BE(value); return buffer; };
+  fs.writeFileSync(path.join(power, "max_current"), u32(900));
+  fs.writeFileSync(path.join(power, "usb_max_current_enable"), u32(0));
+  for (const [entry, name] of [["hwmon0", "cpu_thermal"], ["hwmon3", "rpi_volt"]]) {
+    fs.mkdirSync(path.join(dir, "sys/class/hwmon", entry), { recursive: true });
+    fs.writeFileSync(path.join(dir, "sys/class/hwmon", entry, "name"), `${name}\n`);
+  }
+  fs.writeFileSync(path.join(dir, "sys/class/hwmon/hwmon3/in0_lcrit_alarm"), "1\n");
+  const at = (hours) => new Date(NOW - hours * HOUR).toISOString().replace(/\.(\d{3})Z$/, ",$1000+00:00");
+  const dmesg = [
+    `${at(1)} hwmon hwmon3: Undervoltage detected!`,
+    `${at(2)} blk_update_request: I/O error, dev sda, sector 42 PRIVATE_SENTINEL`,
+    `${at(3)} usb 1-1: reset high-speed USB device number 2 using xhci-hcd`,
+    `${at(30)} mmc0: timeout waiting for hardware interrupt`,
+    "not a timestamped line",
+  ].join("\n");
+  const source = SOURCES.find((item) => item.id === "host.hardware");
+  const data = source.collect(createContext({ policy: policy(), now: NOW, procRoot: path.join(dir, "proc"), sysRoot: path.join(dir, "sys"),
+    run: (command) => { assert.equal(command, "dmesg"); return { status: 0, stdout: dmesg }; } }));
+  assert.deepEqual(data, { max_current_ma: 900, usb_max_current_enable: 0, usb_over_current_detected: null, sd_overcurrent: null,
+    undervoltage_alarm: true, kernel_24h: { undervoltage: 1, over_current: 0, storage_io_error: 1, usb_reset: 1 } });
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE_SENTINEL|sda/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("hardware findings separate power faults, a limited supply and disk errors", () => {
+  const hw = (change) => replace(healthy(), "host.hardware", { max_current_ma: 5000, usb_max_current_enable: 0, usb_over_current_detected: 0,
+    sd_overcurrent: 0, undervoltage_alarm: false, kernel_24h: { undervoltage: 0, over_current: 0, storage_io_error: 0, usb_reset: 0 }, ...change });
+  assert.deepEqual(evaluate(hw({}), policy()), []);
+  const limited = evaluate(hw({ max_current_ma: 900 }), policy());
+  assert.deepEqual(limited.map((f) => [f.key, f.priority]), [["host.power_supply_limited", "P2"]]);
+  assert.match(limited[0].title, /900 mA/);
+  const faults = evaluate(hw({ undervoltage_alarm: true, kernel_24h: { undervoltage: 2, over_current: 0, storage_io_error: 3, usb_reset: 0 } }), policy());
+  assert.deepEqual(faults.map((f) => [f.key, f.priority]), [["host.power_faults", "P1"], ["host.storage_kernel_errors", "P1"]]);
+  const resets = evaluate(hw({ kernel_24h: { undervoltage: 0, over_current: 0, storage_io_error: 0, usb_reset: 4 } }), policy());
+  assert.deepEqual(resets.map((f) => [f.key, f.priority]), [["host.storage_kernel_errors", "P2"]]);
+});
+
+test("slowness trend sums the guardian daily counters and flags stalls", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "trend-"));
+  const state = path.join(dir, ".local-state/host-memory-guardian");
+  const source = SOURCES.find((item) => item.id === "storage.slowness_trend");
+  const ctx = createContext({ policy: policy(), repoRoot: dir, now: NOW });
+  assert.throws(() => source.collect(ctx), /guardian_history_missing/);
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, "result-history.log"), "x\n");
+  assert.deepEqual(source.collect(ctx).last_7d, { slow: 0, stalls: 0, worst_write_ms: 0 });
+  fs.writeFileSync(path.join(state, "daily-storage.log"), [
+    "2025-12-29 slow=4 stalls=0 worst_write_ms=700 worst_blocked=2",
+    "2026-01-05 slow=9 stalls=1 worst_write_ms=2500 worst_blocked=8",
+    "2026-01-10 slow=30 stalls=0 worst_write_ms=900 worst_blocked=1",
+    "garbage line",
+  ].join("\n"));
+  const data = source.collect(ctx);
+  assert.deepEqual(data.last_7d, { slow: 39, stalls: 1, worst_write_ms: 2500 });
+  assert.deepEqual(data.previous_7d, { slow: 4, stalls: 0, worst_write_ms: 700 });
+  const found = evaluate(replace(healthy(), "storage.slowness_trend", data), policy());
+  assert.deepEqual(found.map((f) => [f.key, f.priority]), [["storage.slowness_trend", "P2"]]);
+  assert.match(found[0].title, /39 vez\(es\) em 7 dias, 1 trava\(s\) \(semana anterior: 4, piorando\)/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("weak Zigbee links leave out devices already reported offline", () => {
+  const evidence = replace(replace(healthy(), "zigbee.link_quality", {
+    devices: [{ name: "ir", samples: 4, average_lqi: 37, minimum_lqi: 30 }, { name: "porch", samples: 9, average_lqi: 120, minimum_lqi: 99 },
+      { name: "lamp", samples: 2, average_lqi: 20, minimum_lqi: 10 }],
+    without_link: ["lamp", "garden"], map_age_hours: 9,
+  }), "zigbee.devices_offline", { devices: [{ name: "lamp", mains: true, silent_minutes: 900 }] });
+  const found = evaluate(evidence, policy());
+  const weak = found.find((f) => f.key === "zigbee.weak_links");
+  assert.equal(weak.title, "Sinal Zigbee fraco: ir (média 37), garden (sem rota no mapa)");
+  assert.ok(found.some((f) => f.key === "zigbee.route_map_stale"));
+  assert.ok(found.some((f) => f.key === "zigbee.devices_offline"));
+});
+
+test("limits headroom warns at the policy percentage", () => {
+  const items = [{ id: "AGENTS.md", used: 3000, limit: 32768, percent: 9.2, test: "t" }, { id: "tab/fn", used: 1700, limit: 2000, percent: 85, test: "t" }];
+  const found = evaluate(replace(healthy(), "repo.limits_headroom", { items }), policy());
+  assert.deepEqual(found.map((f) => [f.key, f.priority]), [["repo.limits_headroom", "P3"]]);
+  assert.match(found[0].title, /tab\/fn \(85%\)/);
+  assert.doesNotMatch(found[0].title, /AGENTS/);
+});
+
+test("weekly digest goes out once on Sunday morning with open items and near misses", async () => {
+  const fixture = fixtureRepo();
+  try {
+    const value = fixturePolicy(fixture, (item) => { item.weekly_digest.enabled = true; });
+    const sent = [];
+    const send = async (servicePath, body) => { sent.push([servicePath, body]); return 200; };
+    const sunday = Date.parse("2026-01-11T12:23:00Z"); // 09:23 in São Paulo
+    assert.equal(review.weeklyDigestKey(emptyLedger(), value, Date.parse("2026-01-11T11:00:00Z")), null, "08:00 local is too early");
+    assert.equal(review.weeklyDigestKey(emptyLedger(), value, Date.parse("2026-01-10T12:23:00Z")), null, "Saturday");
+    assert.equal(review.weeklyDigestKey(emptyLedger(), value, sunday), "2026-01-11");
+    // Saturday: a weak link opens and a failed unit appears; Sunday: the unit is gone (near miss).
+    const failed = replace(replace(healthy(), "host.failed_units", { failed_count: 1, families: { x: 1 } }), "repo.limits_headroom",
+      { items: [{ id: "tab/fn", used: 1900, limit: 2000, percent: 95, test: "t" }] });
+    const saturday = await patchedRun(fixture, failed, sunday - 20 * HOUR, { policy: value, send });
+    assert.equal(saturday.weekly_digest.state, "not_due");
+    const first = await patchedRun(fixture, replace(healthy(), "repo.limits_headroom", { items: [{ id: "tab/fn", used: 1900, limit: 2000, percent: 95, test: "t" }] }),
+      sunday, { policy: value, send });
+    assert.deepEqual(first.weekly_digest, { state: "published", open: 1, near_misses: 1 });
+    const notice = sent.find(([, body]) => body.notification_id === "maintenance_weekly_digest")[1];
+    assert.match(notice.message, /Pendências abertas[\s\S]*Perto do limite de publicação: tab\/fn \(95%\) \(nova nesta semana\)/);
+    assert.match(notice.message, /Quase problemas da semana[\s\S]*unidade\(s\) systemd/);
+    const again = await patchedRun(fixture, healthy(), sunday + 6 * HOUR, { policy: value, send });
+    assert.equal(again.weekly_digest.state, "not_due", "only once per Sunday");
+  } finally { fixture.cleanup(); }
 });

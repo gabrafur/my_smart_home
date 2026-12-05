@@ -123,6 +123,32 @@ aborta e segura todas as atualizações de imagem até ele ser arquivado e limpo
 `main` falhou, com o primeiro commit da sequência vermelha e quantas execuções
 falharam. Como as publicações vão direto para `main`, esse é o aviso de regressão.
 
+Fontes preventivas acrescentadas em 05/12/2026, para achar o problema antes da
+falha (o aviso de memória de 05/12 era, na verdade, uma trava do cartão SD, e a
+fonte negociava só 900 mA havia semanas sem ninguém saber):
+
+- `host.hardware` lê da device-tree a corrente negociada pela fonte
+  (`max_current`) e os sinais de sobrecorrente, o alarme de subtensão do sensor
+  `rpi_volt` e, do log do kernel das últimas 24 h, apenas contagens por
+  categoria (subtensão, sobrecorrente, erro de disco, reinício ou desconexão
+  USB). Abre P1 `host.power_faults` em subtensão ou sobrecorrente, P2
+  `host.power_supply_limited` quando a fonte negocia menos que
+  `power_min_current_ma` (5000, a fonte oficial de 27 W), e
+  `host.storage_kernel_errors` (P1 com erro de disco, P2 só com USB).
+- `storage.slowness_trend` soma o `daily-storage.log` do guardião de memória
+  (`docs/HOST_MEMORY_GUARDIAN.md`): P2 `storage.slowness_trend` com alguma trava
+  em 7 dias, P3 com `storage_slow_7d_warn` leituras lentas, comparando com a
+  semana anterior.
+- `zigbee.link_quality` lê do recorder a média de 24 h do mapa de rotas por
+  módulo. Abre P3 `zigbee.weak_links` para média abaixo de `zigbee_weak_lqi` ou
+  módulo sem rota no mapa, deixando de fora quem já está em
+  `zigbee.devices_offline`, e P3 `zigbee.route_map_stale` quando o mapa passa de
+  `zigbee_map_max_age_hours`.
+- `repo.limits_headroom` usa `scripts/limits-headroom.mjs`, que mede o
+  `AGENTS.md` (32 KiB) e a maior função de cada aba Node-RED com teto de
+  tamanho nos testes. Abre P3 `repo.limits_headroom` a partir de
+  `headroom_warn_percent` (80%), antes que um push urgente seja recusado.
+
 Leituras de arquivo usam somente o final do arquivo, até o limite de bytes da
 política. Textos passam por remoção de credenciais, endereços, e-mails e
 valores opacos antes de qualquer saída. Fonte que falha vira erro de coleta
@@ -141,6 +167,7 @@ achado cuja fonte falhou permanece aberto em vez de ser dado como resolvido.
 | `history` | Quantidade de execuções e eventos mantidos |
 | `notification` | Canal (`private_spool` ou `home_assistant`), diretório da fila, ID estável e quantidade de itens |
 | `owner_escalation` | Prioridades, prazo sem solução e ID do aviso ao proprietário |
+| `weekly_digest` | Dia da semana, hora local, fuso, ID e itens do resumo semanal |
 | `auto_actions` | Catálogo de ações automáticas e seus limites |
 
 Um achado é anunciado quando é novo, reaberto, agravado (prioridade maior ou
@@ -161,6 +188,17 @@ próprio. O mesmo conjunto escalonado não é repetido; a recuperação ou o
 desligamento da regra retiram o aviso. Alertas de segurança e de intervenção
 produzidos por outros fluxos não passam por esta política e continuam nos
 canais deles.
+
+## Resumo semanal
+
+P2 e P3 não chegam sozinhos ao proprietário. Uma vez por semana, na primeira
+execução depois de `weekly_digest.from_hour_local` no dia `weekday` (domingo,
+9 h de Brasília; com a agenda de 6 em 6 horas em UTC, a execução das 09:23),
+a revisão publica a notificação persistente `maintenance_weekly_digest` com as
+pendências abertas (marcando as novas da semana) e os quase problemas: achados
+que apareceram e foram resolvidos nos últimos 7 dias. O mesmo ID é substituído
+na semana seguinte e retirado quando não há nada a relatar. Uma falha de
+publicação é tentada de novo na próxima execução do mesmo dia.
 
 ## Acompanhamento
 

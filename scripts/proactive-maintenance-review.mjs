@@ -20,6 +20,8 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { measureHeadroom } from "./limits-headroom.mjs";
+
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.dirname(scriptDir);
 export const DEFAULT_POLICY_PATH = path.join(scriptDir, "proactive-maintenance-review.policy.json");
@@ -63,6 +65,16 @@ export function validatePolicy(policy) {
   if (!Array.isArray(escalation.priorities) || escalation.priorities.some((item) => !PRIORITIES.includes(item))) fail("owner_escalation.priorities");
   positive(escalation.unresolved_after_hours, "owner_escalation.unresolved_after_hours", 8760);
   positive(escalation.max_items, "owner_escalation.max_items", 20);
+  const weekly = policy.weekly_digest;
+  if (weekly) {
+    if (typeof weekly.enabled !== "boolean") fail("weekly_digest.enabled");
+    if (!/^[a-z][a-z0-9_]{2,63}$/.test(weekly.notification_id ?? "") || weekly.notification_id.startsWith("eva_private_") ||
+      [policy.notification.notification_id, escalation.notification_id].includes(weekly.notification_id)) fail("weekly_digest.notification_id");
+    if (!Number.isInteger(weekly.weekday) || weekly.weekday < 0 || weekly.weekday > 6) fail("weekly_digest.weekday");
+    if (!Number.isInteger(weekly.from_hour_local) || weekly.from_hour_local < 0 || weekly.from_hour_local > 23) fail("weekly_digest.from_hour_local");
+    try { if (typeof weekly.time_zone !== "string") throw new Error(); new Intl.DateTimeFormat("en-US", { timeZone: weekly.time_zone }); } catch { fail("weekly_digest.time_zone"); }
+    positive(weekly.max_items, "weekly_digest.max_items", 30);
+  }
   const rotate = policy.auto_actions?.catalog?.rotate_worker_log;
   if (rotate) {
     if (!Array.isArray(rotate.paths) || rotate.paths.some((item) =>
@@ -508,15 +520,115 @@ export const SOURCES = [
       return { markers };
     },
   },
+  {
+    id: "host.hardware",
+    origin: "device-tree power data, the rpi_volt under-voltage alarm and kernel messages of the last 24 h (counts only)",
+    collect(ctx) {
+      // 05/12/2026: the power supply negotiated only 900 mA for weeks and nothing said so.
+      // Kernel lines are reduced to counts per category; no device text leaves here.
+      const power = (name) => {
+        try {
+          const bytes = fs.readFileSync(ctx.procPath(path.join("device-tree", "chosen", "power", name)));
+          return bytes.length === 4 ? bytes.readUInt32BE(0) : null;
+        } catch { return null; }
+      };
+      let undervoltageAlarm = null;
+      const hwmon = path.join(ctx.sysRoot, "class", "hwmon");
+      for (const entry of fs.existsSync(hwmon) ? fs.readdirSync(hwmon) : []) {
+        try {
+          if (fs.readFileSync(path.join(hwmon, entry, "name"), "utf8").trim() !== "rpi_volt") continue;
+          undervoltageAlarm = fs.readFileSync(path.join(hwmon, entry, "in0_lcrit_alarm"), "utf8").trim() === "1";
+        } catch { /* sensor without the alarm file */ }
+      }
+      const since = ctx.now - 24 * 3600000;
+      const kernel = Object.fromEntries(Object.keys(KERNEL_EVENTS).map((name) => [name, 0]));
+      for (const line of runCommand(ctx, "dmesg", ["--time-format", "iso"]).split("\n")) {
+        const at = Date.parse(line.split(" ", 1)[0].replace(/,(\d{3})\d*/, ".$1"));
+        if (!Number.isFinite(at) || at < since) continue;
+        for (const [name, pattern] of Object.entries(KERNEL_EVENTS)) if (pattern.test(line)) kernel[name] += 1;
+      }
+      return {
+        max_current_ma: power("max_current"), usb_max_current_enable: power("usb_max_current_enable"),
+        usb_over_current_detected: power("usb_over_current_detected"), sd_overcurrent: power("sd_overcurrent"),
+        undervoltage_alarm: undervoltageAlarm, kernel_24h: kernel,
+      };
+    },
+  },
+  {
+    id: "storage.slowness_trend",
+    origin: "daily slow-disk counters kept by the host memory guardian (daily-storage.log, last 14 days)",
+    collect(ctx) {
+      const dir = path.join(ctx.repoRoot, ".local-state", "host-memory-guardian");
+      // The counters file exists only after a slow reading; a running guardian is what makes its absence healthy.
+      if (!fs.existsSync(path.join(dir, "result-history.log"))) throw new Error("guardian_history_missing");
+      const file = path.join(dir, "daily-storage.log");
+      const days = fs.existsSync(file) ? boundedTail(file, 8192).text.split("\n").map((line) =>
+        line.match(/^(\d{4}-\d\d-\d\d) slow=(\d+) stalls=(\d+) worst_write_ms=(\d+) worst_blocked=(\d+)$/)).filter(Boolean)
+        .map((m) => ({ day: m[1], slow: Number(m[2]), stalls: Number(m[3]), worst_write_ms: Number(m[4]), worst_blocked: Number(m[5]) })) : [];
+      const sum = (from, to) => {
+        const range = days.filter((d) => {
+          const age = (ctx.now - Date.parse(`${d.day}T00:00:00Z`)) / 86400000;
+          return age >= from && age < to;
+        });
+        return { slow: range.reduce((n, d) => n + d.slow, 0), stalls: range.reduce((n, d) => n + d.stalls, 0),
+          worst_write_ms: Math.max(0, ...range.map((d) => d.worst_write_ms)) };
+      };
+      return { last_7d: sum(-1, 7), previous_7d: sum(7, 14), tracked_days: days.length };
+    },
+  },
+  {
+    id: "zigbee.link_quality",
+    origin: "Zigbee route map sensors in the Home Assistant recorder (link quality per device over 24 h, read-only)",
+    collect(ctx) {
+      // Weak links fail first when a router is switched off at the wall; seeing them early
+      // gives time to move a router instead of discovering it when a light stops answering.
+      const db = path.join(ctx.repoRoot, "homeassistant", "home-assistant_v2.db");
+      const since = Math.floor((ctx.now - 24 * 3600000) / 1000);
+      const rows = runCommand(ctx, "sqlite3", ["-readonly", db,
+        "select substr(m.entity_id,24)||'|'||count(*)||'|'||round(avg(cast(s.state as real)))||'|'||min(cast(s.state as real)) " +
+        "from states s join states_meta m on m.metadata_id=s.metadata_id where m.entity_id like 'sensor.zigbee_coverage_%' " +
+        `and s.last_updated_ts > ${since} and s.state glob '[0-9]*' group by m.entity_id;`]);
+      const devices = rows.split("\n").map((line) => line.match(/^([a-z0-9_]+)\|(\d+)\|([0-9.]+)\|([0-9.]+)$/)).filter(Boolean)
+        .map((m) => ({ name: m[1], samples: Number(m[2]), average_lqi: Number(m[3]), minimum_lqi: Number(m[4]) }));
+      const latest = runCommand(ctx, "sqlite3", ["-readonly", db,
+        "select a.shared_attrs from states_meta m join states s on s.state_id=(select state_id from states where metadata_id=m.metadata_id " +
+        "order by last_updated_ts desc limit 1) join state_attributes a on a.attributes_id=s.attributes_id where m.entity_id='sensor.zigbee_coverage';"]).trim();
+      let withoutLink = [];
+      let scannedAt = null;
+      try {
+        const attrs = JSON.parse(latest);
+        withoutLink = String(attrs.devices_without_link ?? "").split(/[,\s]+/).filter((name) => /^[a-z0-9_]+$/.test(name));
+        scannedAt = typeof attrs.scanned_at === "string" ? attrs.scanned_at : null;
+      } catch { /* map not published yet */ }
+      return { devices, without_link: withoutLink, map_age_hours: scannedAt ? Math.round((ctx.now - Date.parse(scannedAt)) / 360000) / 10 : null };
+    },
+  },
+  {
+    id: "repo.limits_headroom",
+    origin: "size of the files bounded by publication checks (AGENTS.md, Node-RED functions of size-limited tabs)",
+    collect(ctx) {
+      const items = measureHeadroom(ctx.repoRoot);
+      if (!items.length) throw new Error("limited_files_missing");
+      return { items };
+    },
+  },
 ];
 
-export function createContext({ policy, repoRoot = REPO_ROOT, now = Date.now(), run = spawnSync, procRoot = "/proc", home = os.homedir(),
+// Kernel message categories counted by host.hardware. Only the counts are kept.
+export const KERNEL_EVENTS = {
+  undervoltage: /under-?voltage/i,
+  over_current: /over-?current/i,
+  storage_io_error: /I\/O error|EXT4-fs error|mmc\d+: (?:timeout|error|card stuck)/i,
+  usb_reset: /usb \S+: reset |uas_eh_\w+|USB disconnect/i,
+};
+
+export function createContext({ policy, repoRoot = REPO_ROOT, now = Date.now(), run = spawnSync, procRoot = "/proc", sysRoot = "/sys", home = os.homedir(),
   cgroupControllersPath = "/sys/fs/cgroup/cgroup.controllers",
   clientPolicyPath = "/usr/local/lib/raspberry-task-terminal-observer/client-policy.json",
   metadataReaderPath = "/usr/local/lib/raspberry-nodered-runtime-metadata/reader.py",
   dockerBinaryPath = "/usr/bin/docker" } = {}) {
   return {
-    policy, repoRoot, now, run, cgroupControllersPath, clientPolicyPath, metadataReaderPath, dockerBinaryPath,
+    policy, repoRoot, now, run, sysRoot, cgroupControllersPath, clientPolicyPath, metadataReaderPath, dockerBinaryPath,
     procPath: (name) => path.join(procRoot, name),
     resolvePath: (value) => (value.startsWith("~/") ? path.join(home, value.slice(2)) : value),
   };
@@ -880,6 +992,90 @@ export function evaluate(evidence, policy) {
       benefit: "Destrava a fila do worker sem repetir um efeito de resultado incerto.",
       proposed_action: "Consultar a mesma operação e o recibo antes de qualquer nova tentativa.",
       bucket: markers.map((m) => m.trigger).sort().join(","), evidence: ["workers.stale_markers"],
+    });
+  }
+
+  const hardware = data("host.hardware");
+  if (hardware) {
+    const k = hardware.kernel_24h ?? {};
+    if (hardware.undervoltage_alarm || k.undervoltage > 0 || k.over_current > 0 || hardware.usb_over_current_detected > 0 || hardware.sd_overcurrent > 0) {
+      add({
+        key: "host.power_faults", priority: "P1", risk: "baixo",
+        title: `Raspberry com falha de alimentação: ${[hardware.undervoltage_alarm && "subtensão agora", k.undervoltage > 0 && `${k.undervoltage} aviso(s) de subtensão em 24 h`,
+          (k.over_current > 0 || hardware.usb_over_current_detected > 0 || hardware.sd_overcurrent > 0) && "sobrecorrente em USB ou no cartão"].filter(Boolean).join(", ")}`,
+        benefit: "Subtensão corrompe o cartão ou o SSD e trava a casa sem aviso; descobrir antes evita perder o sistema.",
+        proposed_action: "Usar a fonte oficial de 27 W direto na tomada, sem extensão, e tirar do USB o que puxa muita corrente; não é preciso reiniciar.",
+        bucket: [hardware.undervoltage_alarm, k.undervoltage > 0, k.over_current > 0].join(","), evidence: ["host.hardware"],
+      });
+    }
+    if (Number.isFinite(hardware.max_current_ma) && hardware.max_current_ma < t.power_min_current_ma) {
+      add({
+        key: "host.power_supply_limited", priority: "P2", risk: "baixo",
+        title: `Fonte do Raspberry negocia só ${hardware.max_current_ma} mA (USB limitado a 600 mA)`,
+        benefit: "Com a fonte oficial de 27 W (5 A) as portas USB entregam 1,6 A; sem ela, um SSD USB pode desligar no meio de uma escrita.",
+        proposed_action: "Trocar pela fonte oficial de 27 W e conferir que max_current passou a 5000; não ligar o SSD antes disso.",
+        bucket: String(hardware.max_current_ma), evidence: ["host.hardware"],
+      });
+    }
+    if (k.storage_io_error > 0 || k.usb_reset > 0) {
+      add({
+        key: "host.storage_kernel_errors", priority: k.storage_io_error > 0 ? "P1" : "P2", risk: "baixo",
+        title: `Kernel registrou em 24 h: ${[k.storage_io_error > 0 && `${k.storage_io_error} erro(s) de leitura ou escrita no disco`, k.usb_reset > 0 && `${k.usb_reset} reinício(s) ou desconexão(ões) USB`].filter(Boolean).join(" e ")}`,
+        benefit: "Erros de disco e quedas USB costumam aparecer dias antes de uma falha completa do cartão, do SSD ou do adaptador Zigbee.",
+        proposed_action: "Conferir o backup mais recente e o dispositivo indicado no log do kernel; se repetir, planejar a troca do disco ou do cabo.",
+        bucket: [k.storage_io_error > 0, k.usb_reset > 0].join(","), evidence: ["host.hardware"],
+      });
+    }
+  }
+
+  const trend = data("storage.slowness_trend");
+  if (trend && (trend.last_7d.stalls >= t.storage_stalls_7d_warn || trend.last_7d.slow >= t.storage_slow_7d_warn)) {
+    const stalls = trend.last_7d.stalls >= t.storage_stalls_7d_warn;
+    const rising = trend.last_7d.slow > trend.previous_7d.slow;
+    add({
+      key: "storage.slowness_trend", priority: stalls ? "P2" : "P3", risk: "baixo",
+      title: `Disco do sistema lento ${trend.last_7d.slow} vez(es) em 7 dias${stalls ? `, ${trend.last_7d.stalls} trava(s)` : ""} (semana anterior: ${trend.previous_7d.slow}${rising ? ", piorando" : ""})`,
+      benefit: "A tendência mostra o desgaste do cartão antes de uma trava longa da casa.",
+      proposed_action: "Seguir com a troca do cartão pelo SSD USB (skill ssd-usb-migration) e, até lá, evitar trabalhos pesados de disco durante o dia.",
+      bucket: stalls ? "stalls" : "slow", evidence: ["storage.slowness_trend"],
+      detail: { ...trend.last_7d, previous_slow: trend.previous_7d.slow },
+    });
+  }
+
+  const links = data("zigbee.link_quality");
+  if (links) {
+    const offline = new Set((data("zigbee.devices_offline")?.devices ?? [])
+      .filter((item) => item.silent_minutes === null || item.silent_minutes > (item.mains ? 45 : 36 * 60)).map((item) => item.name));
+    const weak = links.devices.filter((item) => item.average_lqi < t.zigbee_weak_lqi && !offline.has(item.name));
+    const noRoute = links.without_link.filter((name) => !offline.has(name));
+    if (weak.length || noRoute.length) {
+      add({
+        key: "zigbee.weak_links", priority: "P3", risk: "baixo",
+        title: `Sinal Zigbee fraco: ${[...weak.map((item) => `${item.name} (média ${item.average_lqi})`), ...noRoute.map((name) => `${name} (sem rota no mapa)`)].join(", ")}`,
+        benefit: "Módulos com sinal fraco são os primeiros a cair quando um roteador é desligado no interruptor; dá tempo de reforçar a malha antes.",
+        proposed_action: "Manter ligados os roteadores próximos (lâmpadas e tomadas Zigbee) ou aproximar um roteador; não acionar portão nem fechaduras para testar.",
+        bucket: [...weak.map((item) => item.name), ...noRoute].sort().join(","), evidence: ["zigbee.link_quality", "zigbee.devices_offline"],
+      });
+    }
+    if (links.map_age_hours !== null && links.map_age_hours > t.zigbee_map_max_age_hours) {
+      add({
+        key: "zigbee.route_map_stale", priority: "P3", risk: "baixo",
+        title: `Mapa de rotas Zigbee sem atualização há ${links.map_age_hours} h`,
+        benefit: "Sem o mapa, sinal fraco e módulos sem rota deixam de ser vistos.",
+        proposed_action: "Conferir a aba monitoramento_zigbee do Node-RED e o Zigbee2MQTT; não reiniciar o coordenador para testar.",
+        evidence: ["zigbee.link_quality"],
+      });
+    }
+  }
+
+  const headroom = (data("repo.limits_headroom")?.items ?? []).filter((item) => item.percent >= t.headroom_warn_percent);
+  if (headroom.length) {
+    add({
+      key: "repo.limits_headroom", priority: "P3", risk: "baixo",
+      title: `Perto do limite de publicação: ${headroom.map((item) => `${item.id} (${item.percent}%)`).join(", ")}`,
+      benefit: "Enxugar antes evita que uma correção urgente seja recusada pelos testes de pré-publicação.",
+      proposed_action: "Na próxima mudança desses arquivos, mover lógica para nós visuais ou dividir a função; conferir com node scripts/limits-headroom.mjs.",
+      bucket: headroom.map((item) => item.id).sort().join(","), evidence: ["repo.limits_headroom"],
     });
   }
 
@@ -1248,6 +1444,66 @@ async function publishEscalation(ledger, policy, now, send) {
   }
 }
 
+// --------------------------------------------------------- weekly digest --
+// 05/12/2026: P2 and P3 items (weak Zigbee links, a power supply below spec,
+// limits close to refusing a publish, disk slowness) never reach the owner on
+// their own. Once a week, on the first run after the configured local hour,
+// the owner gets one Home Assistant notice with what is open and what showed
+// up and went away during the week (the near misses). The same notification
+// id is replaced every week and withdrawn when there is nothing to report.
+
+function localParts(now, timeZone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(now)).map((part) => [part.type, part.value]));
+  return { weekday: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday), hour: Number(parts.hour),
+    day: `${parts.year}-${parts.month}-${parts.day}` };
+}
+
+export function weeklyDigestKey(ledger, policy, now) {
+  const rule = policy.weekly_digest;
+  if (!rule?.enabled) return null;
+  const local = localParts(now, rule.time_zone);
+  if (local.weekday !== rule.weekday || local.hour < rule.from_hour_local) return null;
+  return ledger.weekly_digest?.last_key === local.day ? null : local.day;
+}
+
+export function renderWeeklyDigest(ledger, policy, now) {
+  const since = now - 7 * 86400000;
+  const max = policy.weekly_digest.max_items;
+  const open = openRecommendations(ledger);
+  const resolved = new Set(ledger.events.filter((event) => event.type === "resolved" && Date.parse(event.at) >= since).map((event) => event.id));
+  const nearMisses = [...resolved].map((id) => ledger.recommendations[id]).filter((record) => record?.status === "resolved")
+    .sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority));
+  const lines = [
+    `Semana do servidor: ${open.length} pendência(s) aberta(s) e ${nearMisses.length} problema(s) que apareceram e já se resolveram.`,
+    open.length ? "**Pendências abertas**" : null,
+    ...open.slice(0, max).map((r) => `- **${r.priority}** ${r.title}${Date.parse(r.first_seen_at) >= since ? " (nova nesta semana)" : ""}\n  Ação proposta: ${r.proposed_action}`),
+    open.length > max ? `… e mais ${open.length - max}.` : null,
+    nearMisses.length ? "**Quase problemas da semana (já resolvidos)**" : null,
+    ...nearMisses.slice(0, max).map((r) => `- **${r.priority}** ${r.title}`),
+    nearMisses.length > max ? `… e mais ${nearMisses.length - max}.` : null,
+    "Itens P1 sem solução há mais de 24 h também chegam em aviso próprio; este resumo é substituído no próximo domingo.",
+  ];
+  return { title: "Manutenção do servidor: resumo da semana", message: redact(lines.filter(Boolean).join("\n")),
+    open: open.length, near_misses: nearMisses.length };
+}
+
+async function publishWeeklyDigest(ledger, policy, now, send) {
+  const key = weeklyDigestKey(ledger, policy, now);
+  if (!key) return { state: "not_due" };
+  const { title, message, open, near_misses: nearMisses } = renderWeeklyDigest(ledger, policy, now);
+  const id = policy.weekly_digest.notification_id;
+  try {
+    if (open + nearMisses === 0) await send("/api/services/persistent_notification/dismiss", { notification_id: id });
+    else await send("/api/services/persistent_notification/create", { notification_id: id, title, message });
+    ledger.weekly_digest = { last_key: key, published_at: iso(now), open, near_misses: nearMisses };
+    return { state: open + nearMisses === 0 ? "nothing_to_report" : "published", open, near_misses: nearMisses };
+  } catch (error) {
+    // last_key stays unchanged, so the next run of the same day retries once more.
+    return { state: "publication_failed", reason: redact(error.code ?? error.message).slice(0, 120) };
+  }
+}
+
 // ------------------------------------------------------------------ run --
 
 export async function runReview({ policy = loadPolicy(), stateDir = DEFAULT_STATE_DIR, ctx, now = Date.now(), dryRun = false,
@@ -1268,24 +1524,26 @@ export async function runReview({ policy = loadPolicy(), stateDir = DEFAULT_STAT
     const announcements = reconcile(ledger, findings, evidence, policy, now);
     let publication = { state: "not_requested" };
     let escalation = { state: "not_requested" };
+    let weekly = { state: "not_requested" };
     if (publishNotification && policy.notification.enabled) {
       const tokenFile = path.join(context.repoRoot, ".local-secrets/ha-long-lived-token.txt");
       const deliver = send ?? ((servicePath, body) => haRequest(servicePath, body, { tokenFile }));
       publication = await publish(ledger, policy, now, deliver);
       escalation = await publishEscalation(ledger, policy, now, deliver);
+      weekly = await publishWeeklyDigest(ledger, policy, now, deliver);
     }
     ledger.runs.push({
       at: iso(now), duration_ms: Date.now() - started, sources: evidence.length,
       collection_errors: evidence.filter((item) => item.collection_error).map((item) => item.id),
       findings: findings.length, announcements: announcements.length, actions: actions.map((a) => `${a.action}:${a.state}`),
-      publication: publication.state, channel: publication.channel ?? null, owner_escalation: escalation.state,
+      publication: publication.state, channel: publication.channel ?? null, owner_escalation: escalation.state, weekly_digest: weekly.state,
       previous_run_at: last?.at ?? null,
     });
     if (ledger.runs.length > policy.history.max_runs) ledger.runs.splice(0, ledger.runs.length - policy.history.max_runs);
     writeLedger(stateDir, ledger, revision);
     fs.writeFileSync(path.join(stateDir, "latest-evidence.json"), `${JSON.stringify({ observed_at: iso(now), evidence }, null, 1)}\n`, { mode: 0o600 });
     return { state: "completed", ledger_revision: ledger.revision, findings: findings.length, announcements, actions, publication,
-      owner_escalation: escalation,
+      owner_escalation: escalation, weekly_digest: weekly,
       open: openRecommendations(ledger).map((r) => ({ id: r.id, priority: r.priority, status: r.status, title: r.title })) };
   });
 }

@@ -38,7 +38,7 @@ regras normativas atuais; \`.codex/memories/\` contém conhecimento recuperável
 sob demanda, a partir de \`MEMORY.md\` e \`.codex/memories/projeto/indice.md\`.`;
 const memoryRoot = ".codex/memories";
 const canonicalIndex = `${memoryRoot}/projeto/indice.md`;
-const maxAgentInstructionBytes = 32 * 1024;
+export const maxAgentInstructionBytes = 32 * 1024;
 const publicAgentFiles = new Set([
   ".agents/skills/desktop-browser-maintenance/SKILL.md",
   ".agents/skills/prompt-improver/SKILL.md",
