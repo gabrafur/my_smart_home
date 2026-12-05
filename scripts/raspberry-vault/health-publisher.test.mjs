@@ -13,13 +13,14 @@ test("unlocked vault with active units yields a sanitized report", async () => {
   const report = await collectVaultHealth({
     now: fixedNow,
     run: runner({ "raspberry-vault-broker.service": { active: "active", enabled: "enabled" },
-      "raspberry-vault-tunnel.service": { active: "active", enabled: "enabled" } }),
+      "raspberry-vault-tunnel.service": { active: "active", enabled: "enabled" },
+      "raspberry-vault-edge.service": { active: "active", enabled: "enabled" } }),
     query: async () => ({ ok: true, result: { unlocked: true, bw: "unlocked", unlocked_at: "x", idle_lock_at: "y",
       rotations: { pending_saved: 1, service_changed_unverified: 0, commit_failed_pending_preserved: 2 }, extra: "drop" } }),
   });
   assert.deepEqual(report, {
     schema_version: 1, checked_at: "2026-12-05T12:00:00.000Z",
-    broker: { unit: "active", enabled: true }, tunnel: { unit: "active", enabled: true },
+    broker: { unit: "active", enabled: true }, tunnel: { unit: "active", enabled: true }, edge: { unit: "active", enabled: true },
     vault: { reachable: true, state: "unlocked", reason: null, locked_by: null },
     rotations: { pending_saved: 1, service_changed_unverified: 0, commit_failed_pending_preserved: 2 },
   });
@@ -44,6 +45,7 @@ test("inactive broker is reported without querying the socket", async () => {
   assert.equal(queried, false);
   assert.equal(report.broker.unit, "failed");
   assert.equal(report.tunnel.enabled, false);
+  assert.equal(report.edge.enabled, false);
   assert.equal(report.vault.state, "unknown");
 });
 

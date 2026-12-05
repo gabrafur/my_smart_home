@@ -28,6 +28,7 @@ const report = {
     received_at: Number(msg.vault_now ?? Date.now()),
     broker: unit(payload.broker),
     tunnel: unit(payload.tunnel),
+    edge: unit(payload.edge),  // Claude connector; absent in older reports = disabled
     vault: {
         reachable: payload.vault.reachable === true,
         state: VAULT.includes(payload.vault.state) ? payload.vault.state : "unknown",

@@ -46,9 +46,9 @@ for (const invalid of [{ ...defaults, failure_confirm_s: 0 }, { ...defaults, rep
   assert.equal(call(f.policy_validate, { payload: invalid }, store).policy_valid, false);
 }
 
-const report = (now, { broker = "active", vault = "unlocked", tunnel = { unit: "inactive", enabled: false }, failed = 0, lockedBy } = {}) => ({
+const report = (now, { broker = "active", vault = "unlocked", tunnel = { unit: "inactive", enabled: false }, edge = { unit: "inactive", enabled: false }, failed = 0, lockedBy } = {}) => ({
   _vault_test: true, vault_now: now, payload: {
-    schema_version: 1, checked_at: new Date(now).toISOString(), broker: { unit: broker, enabled: true }, tunnel,
+    schema_version: 1, checked_at: new Date(now).toISOString(), broker: { unit: broker, enabled: true }, tunnel, edge,
     vault: { reachable: broker === "active", state: broker === "active" ? vault : "unknown", reason: null, locked_by: lockedBy, item: "drop" },
     rotations: broker === "active" ? { pending_saved: 0, service_changed_unverified: 0, commit_failed_pending_preserved: failed } : null,
   },
@@ -148,6 +148,15 @@ call(f.report_ingest, report(350000, { tunnel: { unit: "failed", enabled: true }
 evaluate(store, 350000);
 assert.deepEqual(titles(evaluate(store, 471000)), ["TESTE — Túnel do cofre fora do ar"]);
 
+// The Claude connector only matters once enabled; it alerts and recovers on its own.
+call(f.report_ingest, report(480000, { tunnel: { unit: "failed", enabled: true }, edge: { unit: "failed", enabled: true } }), store);
+evaluate(store, 480000);
+assert.deepEqual(titles(evaluate(store, 601000)), ["TESTE — Conector do cofre no Claude fora do ar"]);
+assert.equal(evaluate(store, 601000).publications.find((p) => p.topic.endsWith("/attributes")).payload.includes('"claude_edge":"failed"'), true);
+call(f.report_ingest, report(610000, { tunnel: { unit: "failed", enabled: true }, edge: { unit: "active", enabled: true } }), store);
+evaluate(store, 610000);
+assert.deepEqual(titles(evaluate(store, 680000)), ["TESTE — Conector do cofre no Claude restabelecido"]);
+
 // A silent publisher raises the stale notice after stale + confirmation.
 const stale = context();
 call(f.policy_store, call(f.policy_validate, { payload: defaults }, stale), stale);
@@ -186,4 +195,4 @@ for (const node of flows.filter((entry) => entry.z === TAB && entry.type === "fu
   assert.ok(node.func.length < 3000, `JavaScript residual grande: ${node.id} (${node.func.length})`);
   assert.doesNotMatch(node.func, /password|privateKey|BW_SESSION/i, `função não pode tocar segredo: ${node.id}`);
 }
-console.log("Vault visual flow: policy, baseline, broker, lock change, rotation, tunnel, stale, recovery, dedupe and dry-run passed.");
+console.log("Vault visual flow: policy, baseline, broker, lock change, rotation, tunnel, Claude edge, stale, recovery, dedupe and dry-run passed.");

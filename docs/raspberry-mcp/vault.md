@@ -230,8 +230,8 @@ Assistant, removido quando a condição se resolve.
 - **Fonte:** `scripts/raspberry-vault/health-publisher.mjs`, executado a cada minuto pelo
   cron do usuário (instalado com `scripts/raspberry-vault/install-health-publisher-cron.sh`).
   O script lê `systemctl` e o verbo `status` do `admin.sock` e publica, retained, no tópico
-  MQTT nodered/infrastructure/vault/host-health. O relatório tem só fatos: estado das duas
-  unidades, cofre `unlocked`/`locked`/`session_expired`/`unauthenticated` e contagem de
+  MQTT nodered/infrastructure/vault/host-health. O relatório tem só fatos: estado das três
+  unidades (broker, túnel do ChatGPT e edge do Claude), cofre `unlocked`/`locked`/`session_expired`/`unauthenticated` e contagem de
   rotações. Nenhum item, conta, URL ou segredo chega ao Node-RED.
 - **Avisos:**
 
@@ -239,12 +239,13 @@ Assistant, removido quando a condição se resolve.
   | --- | --- | --- |
   | Serviço do cofre parado | 120 s confirmados | 60 s estável |
   | Túnel do cofre parado (só quando habilitado) | 120 s confirmados | 60 s estável |
+  | Conector do cofre no Claude parado (só quando habilitado) | 120 s confirmados | 60 s estável |
   | Publicador sem atualizar | relatório com mais de 180 s, mais 120 s | 60 s estável |
   | Rotação que não salvou a senha nova | na hora, e de novo se a contagem subir | na hora |
   | Cofre travado depois de ter sido destravado | na hora, e de novo se o motivo mudar | destrave avisa no celular |
 
   O bloqueio só avisa depois do primeiro destrave visto pelo monitor; um cofre que
-  nunca foi destravado não gera aviso. O aviso diz quem travou (Home Assistant, Eva ou
+  nunca foi destravado não gera aviso. O aviso diz quem travou (Home Assistant, Eva, Claude ou
   terminal) e como desfazer: pausa volta pelo botão "Destravar cofre de senhas"; trava
   completa, ou reinício sem sessão guardada, só com `raspberry-vault unlock`. O aviso de
   destrave serve também de alerta: se não foi você, use "Travar cofre de senhas" ou
@@ -252,7 +253,7 @@ Assistant, removido quando a condição se resolve.
   o bloqueio, que fica só no aviso persistente.
 - **Estado no Home Assistant:** `sensor.raspberry_vault_state` (diagnóstico), com
   `unlocked`, `locked`, `session_expired`, `unauthenticated`, `broker_down` ou `stale`, e o
-  atributo `locked_by`. Os dois botões ficam na categoria de configuração do mesmo dispositivo.
+  atributos `locked_by`, `tunnel` e `claude_edge`. Os dois botões ficam na categoria de configuração do mesmo dispositivo.
 - **Tempos e testes:** os quatro tempos ficam no grupo de política da aba (limites
   validados). O grupo TESTE percorre falha, bloqueio, destrave e retorno até o terminal
   dry-run, sem enviar nada; `nodered/tools/test-vault-monitor-flow.mjs` cobre o mesmo

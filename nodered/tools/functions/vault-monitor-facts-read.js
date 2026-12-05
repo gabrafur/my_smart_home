@@ -14,6 +14,8 @@ const conditions = [{ key: "report", failing: !fresh, reason: "telemetry_stale",
 if (fresh) {
     conditions.push({ key: "broker", failing: report.broker.unit !== "active", reason: report.broker.unit, confirm_s: confirm, recovery_s: recover, remind: true });
     conditions.push({ key: "tunnel", failing: report.tunnel.enabled && report.tunnel.unit !== "active", reason: report.tunnel.unit, confirm_s: confirm, recovery_s: recover, remind: true });
+    const edge = report.edge ?? { unit: "unknown", enabled: false };
+    conditions.push({ key: "edge", failing: edge.enabled && edge.unit !== "active", reason: edge.unit, confirm_s: confirm, recovery_s: recover, remind: true });
     if (report.rotations) {
         const failed = report.rotations.commit_failed_pending_preserved;
         conditions.push({ key: "rotation", failing: failed > 0, reason: String(failed), confirm_s: 0, recovery_s: 0, remind: true });
