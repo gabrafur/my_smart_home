@@ -17,7 +17,10 @@ observação natural, sem acionar equipamentos apenas para produzir evidência.
 
 A expectativa persistida (`external_pending_v1`) grava também `trigger`: `sunset`,
 `sunrise` ou `manual`, a partir de `msg.source`; outra origem vira `unrecorded` e um
-comando de teste vira `test` (05/12/2026). A Eva lê esse campo em
+comando de teste vira `test` (05/12/2026). Como a confirmação apaga a expectativa ao
+concluir, o comando grava também `external_last_operation_v1` (teste em
+`external_last_operation_v1__test`, só em memória), um registro de auditoria que nenhuma decisão
+do fluxo lê. A Eva lê esses campos em
 `infrastructure_read view=automation_runs`
 ([observação de incidentes](raspberry-mcp/reference/incident-observation.md)), que julga cada
 lâmpada pelos logs do Zigbee2MQTT sem acionar nada. Regressão:

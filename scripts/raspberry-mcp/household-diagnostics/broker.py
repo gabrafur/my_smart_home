@@ -633,7 +633,11 @@ def automation_runs(root, end, zone):
     if flows is None or context is None:
         return {'state': 'unknown', 'collection_error': 'automation_sources_unavailable', 'runs': []}
     targets = exterior_targets(flows)
-    pending = context.get('external_pending_v1')
+    # The pending expectation is closed as soon as the flow concludes; the durable last-operation record
+    # (written with the command since 05/12/2026) survives it. The newer of the two is the last run.
+    candidates = [v for v in (context.get('external_last_operation_v1'), context.get('external_pending_v1'))
+                  if type(v) is dict and v.get('expected') in ('on', 'off') and type(v.get('issued_at')) in (int, float)]
+    pending = max(candidates, key=lambda v: v['issued_at']) if candidates else None
     confirmation = context.get('external_confirmation_incident_v1')
     base = {'automation': 'iluminacao_externa', 'targets': targets,
             'targets_source': 'deployed_flow_confirmation_node', 'retention': 'last_persisted_operation_only',
@@ -641,7 +645,7 @@ def automation_runs(root, end, zone):
                          'zigbee2mqtt_does_not_log_received_set_at_info', 'no_device_command_or_readback']}
     if not targets:
         return dict(base, state='unknown', collection_error='automation_targets_unavailable', runs=[])
-    if type(pending) is not dict or pending.get('expected') not in ('on', 'off') or type(pending.get('issued_at')) not in (int, float):
+    if pending is None:
         return dict(base, state='empty', collection_error=None, runs=[], reason='no_persisted_operation')
     issued = pending['issued_at'] / 1000
     if not 0 < issued <= end:

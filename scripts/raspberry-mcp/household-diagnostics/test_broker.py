@@ -187,6 +187,17 @@ class AutomationRunTest(DiagnosticsTest):
         run = self.run_view()['runs'][0]
         self.assertEqual((run['flow_outcome'], run['flow_confirmation_disagrees_with_device_evidence']), ('failed', False))
 
+    def test_concluded_run_is_read_from_the_durable_last_operation(self):
+        issued = self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON'))], awaiting=False)
+        self.write(b.EXTERIOR_CONTEXT, {'external_pending_v1': None,
+                                        'external_last_operation_v1': {'version': 1, 'operation_id': 'op1', 'issued_at': issued * 1000,
+                                                                       'expected': 'on', 'trigger': 'sunrise'},
+                                        'external_confirmation_incident_v1': {'operation_id': 'op1', 'failed': False,
+                                                                              'incident_open': False, 'awaiting_fresh_report': False}})
+        run = self.run_view()['runs'][0]
+        self.assertEqual((run['operation_id'], run['trigger'], run['flow_outcome']), ('op1', 'sunrise', 'succeeded'))
+        self.assertEqual({t['device']: t['verdict'] for t in run['targets']}['lamp_a'], 'confirmed')
+
     def test_reverted_state_and_unattributed_manual_change(self):
         self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')), (300, self.pub('lamp_a', 'OFF')),
                         (-5000, self.pub('lamp_b', 'OFF')), (-4000, self.pub('lamp_b', 'ON'))])

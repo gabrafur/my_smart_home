@@ -182,3 +182,14 @@ test('the persisted operation records its trigger without guessing', () => {
     assert.equal(h.flow.get('external_pending_v1__test').trigger, 'test');
     assert.equal(h.flow.get('external_pending_v1', 'persistent').trigger, 'unrecorded');
 });
+
+test('the last operation record survives a confirmed expectation and keeps test separate', () => {
+    const h = harness(); const msg = h.command('synthetic-sunrise', 'off', false, 'sunrise'); h.advance(6000);
+    h.confirm(h.observations(msg));
+    assert.equal(h.flow.get('external_pending_v1', 'persistent'), null);
+    assert.deepEqual(plain(h.flow.get('external_last_operation_v1', 'persistent')),
+        { version: 1, operation_id: 'synthetic-sunrise', issued_at: msg.external_issued_at, expected: 'off', trigger: 'sunrise' });
+    h.command('synthetic-test', 'on', true, 'sunset');
+    assert.equal(h.flow.get('external_last_operation_v1__test').trigger, 'test');
+    assert.equal(h.flow.get('external_last_operation_v1', 'persistent').operation_id, 'synthetic-sunrise');
+});

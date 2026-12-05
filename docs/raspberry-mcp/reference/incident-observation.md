@@ -100,8 +100,10 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   só fica verdadeiro quando o fluxo concluiu sucesso e algum alvo diverge.
 - `unattributed_state_changes_24h`: mudanças dos alvos fora da janela do comando (manual,
   outra automação ou o próprio aparelho), sem causa presumida.
-- Retenção: só a última operação persistida. A próxima execução natural é capturada quando o
-  fluxo grava o novo `pending`; execuções antigas não são reconstruídas.
+- Retenção: só a última operação. O fluxo apaga a expectativa (`external_pending_v1`) assim que
+  conclui; desde 05/12/2026 o comando grava também `external_last_operation_v1` (operação,
+  horário, estado esperado e gatilho), que a confirmação não lê nem apaga. A leitura usa o mais
+  recente dos dois. Execuções antigas não são reconstruídas.
 
 ## Estado da residência por componente
 

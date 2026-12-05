@@ -30,5 +30,11 @@ const pending = { version: 2, expected: msg.expected_state, issued_at: msg.exter
     operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger };
 if (testMode) flow.set('external_pending_v1__test', pending);
 else flow.set('external_pending_v1', pending, 'persistent');
+// Durable record of the last command for read-only audits: confirmation closes the pending expectation,
+// this record stays until the next command and is never read by the confirmation lifecycle.
+const lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,
+    expected: msg.expected_state, trigger };
+if (testMode) flow.set('external_last_operation_v1__test', lastOperation);
+else flow.set('external_last_operation_v1', lastOperation, 'persistent');
 delete msg.reset;
 return msg;

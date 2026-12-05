@@ -1,4 +1,4 @@
-"""Root operator: automation_runs reads the recorded trigger and no longer calls an open expectation a success
+"""Root operator: automation_runs reads the recorded trigger, the durable last-operation record, and no longer calls an open expectation a success
 (verbs: prepare, apply, verify, rollback).
 
 Compare-and-swap on the exact installed household-diagnostics broker; the before-image is kept beside this
@@ -11,8 +11,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SOURCE = Path('/mnt/data/docker/scripts/raspberry-mcp/household-diagnostics/broker.py')
 TARGET = Path('/usr/local/lib/raspberry-household-diagnostics/broker.py')
-BEFORE = '67f79056f64df5dd3de112df039838db44110010a2f536f11f91252572371670'
-AFTER = 'aa4d15625e1164e3662680f9bcdb20a64680756d1fe071281d68a2cdd7309347'
+BEFORE = 'aa4d15625e1164e3662680f9bcdb20a64680756d1fe071281d68a2cdd7309347'
+AFTER = 'b7c184377b7c988f1a9119354089168e4cead028a1df1d1591340a8ad65f1c59'
 SAVED = HERE / 'BEFORE-broker.py'
 
 
