@@ -419,3 +419,23 @@ test('offsite backup reports whether the last isolated restore test used the lat
   const down = await offsite(view => { if (view === 'restore_linkage') throw Error('down'); return {}; });
   assert.ok(down.reasons.includes('restore_linkage_diagnostics_broker_unavailable'));
 });
+
+test('zigbee proof requires the bridge to come back after it went down, not the on state from before the outage', async () => {
+  const now = Date.parse('2026-01-10T12:00:00Z'), s = now / 1000;
+  const at = sec => new Date(sec * 1000).toISOString();
+  const row = (ts, state) => ({ts, at: at(ts), state});
+  const records = {state: 'observed', flows: {zigbee_monitor: {state: 'observed', phase: 'online', outage_ts: s - 3000, recovery_ts: s - 2900}}};
+  let transitions = [row(s - 3600, 'on'), row(s - 3010, 'off')];
+  const route = makeInfrastructureRoute(async () => ({}), () => {}, {clock: () => now,
+    flowEvidence: async () => ({state: 'observed', evidence: {zigbee_outage: {state: 'observed', transitions},
+      zigbee_recovery: {state: 'observed', transitions}}}),
+    diagnose: async view => view === 'critical_flow_records' ? records : {}});
+  const zigbee = async () => (await route({jsonrpc: '2.0', id: 9, method: 'tools/call', params: {name: 'infrastructure_read',
+    arguments: {host: 'raspberry', view: 'flow_proofs'}}})).result.structuredContent.proofs.find(p => p.flow === 'zigbee_monitor');
+  const before = await zigbee();
+  assert.deepEqual([before.verdict, before.reason], ['insufficient_evidence', 'bridge_recovery_after_outage_not_retained_near_flow_recovery']);
+  transitions = [...transitions, row(s - 2905, 'on')];
+  const after = await zigbee();
+  assert.deepEqual([after.verdict, after.reason, after.bridge_up_at], ['confirmed', 'bridge_outage_and_recovery_match_flow', at(s - 2905)]);
+  assert.ok(Date.parse(after.bridge_up_at) > Date.parse(after.bridge_down_at));
+});

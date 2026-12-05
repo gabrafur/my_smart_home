@@ -558,9 +558,11 @@ export function proveFlows(records, evidence, now) {
     else {
       const down = windowOf('zigbee_outage').transitions.find(r => r.ts >= zigbee.outage_ts - 900 && r.ts <= zigbee.outage_ts + 120 && ['off', 'unavailable'].includes(r.state));
       const upRows = windowOf('zigbee_recovery')?.transitions ?? [];
-      const up = zigbee.recovery_ts ? upRows.find(r => r.ts >= zigbee.recovery_ts - 900 && r.ts <= zigbee.recovery_ts + 120 && r.state === 'on') : null;
+      // The return must follow the disconnection: in a short outage the recovery window also holds the 'on' from before it.
+      const up = zigbee.recovery_ts && down ? upRows.find(r => r.ts > down.ts && r.ts >= zigbee.recovery_ts - 900
+        && r.ts <= zigbee.recovery_ts + 120 && r.state === 'on') : null;
       if (down && (up || !zigbee.recovery_ts)) out.push(verdict(base, 'confirmed', zigbee.recovery_ts ? 'bridge_outage_and_recovery_match_flow' : 'bridge_outage_matches_open_incident', {bridge_down_at: down.at, bridge_up_at: up?.at ?? null}));
-      else if (down) out.push(verdict(base, 'insufficient_evidence', 'bridge_recovery_not_retained_near_flow_recovery', {bridge_down_at: down.at}));
+      else if (down) out.push(verdict(base, 'insufficient_evidence', 'bridge_recovery_after_outage_not_retained_near_flow_recovery', {bridge_down_at: down.at}));
       else out.push(verdict(base, 'divergent', 'flow_recorded_outage_without_bridge_disconnection', {}));
     }
   }

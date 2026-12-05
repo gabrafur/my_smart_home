@@ -31,7 +31,7 @@ FILES = {
     'states-route.mjs': (APP / 'states-route.mjs', 'ha-states/states-route.mjs',
                          '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'e39385d42fc477f5d4b0b9a485af69fe3f0379d3c2ac136a3d36d20f1368931c', 0o644),
     'infrastructure-observation.mjs': (APP / 'infrastructure-observation.mjs',
-        'ha-states/infrastructure-observation.mjs', None, '40454065ff65dd0c4e086d3a9e13a0459747f1f211a5f97be12f2de4fdb507bb', 0o644),
+        'ha-states/infrastructure-observation.mjs', None, '678bed6aa71a14bfb02392e7584b0db12394a4ae0d4009f47a84e60764db7637', 0o644),
     'recorder-dry-run.mjs': (APP / 'recorder-dry-run.mjs',
         'ha-states/recorder-dry-run.mjs', None, '24b2386a8700dff1b9930bb921efd9ae4d585ae5b763ecd029654a56ad7f5ffc', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',

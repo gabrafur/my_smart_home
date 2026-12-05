@@ -133,7 +133,7 @@ Zigbee2MQTT -900/+120 s), com vocabulário fechado.
 | --- | --- | --- |
 | Alarme | O painel termina a janela no estado decidido | Estado já igual antes da decisão é `panel_already_in_desired_state`; mudou depois é não atribuído |
 | Portão | O relé liga entre -2 s e +10 s do pulso e desliga em seguida | Sem sensor de posição, a abertura do portão não é provável (`not_observable_no_position_sensor`) |
-| Monitor Zigbee | A ponte cai na janela da queda e volta perto da recuperação | Proximidade no tempo não é causa (`time_proximity_is_not_causation`) |
+| Monitor Zigbee | A ponte cai na janela da queda e volta, depois dessa queda, perto da recuperação | Proximidade no tempo não é causa (`time_proximity_is_not_causation`) |
 
 Âncora mais velha que os 7 dias do Recorder vira `insufficient_evidence` com
 `decision_older_than_recorder_window_7d`. Nada é acionado para testar; a prova
