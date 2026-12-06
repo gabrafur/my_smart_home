@@ -49,9 +49,11 @@ TOOLS = [
     tool('vault_status', 'Vault lock state and session expiry times.', read_only=True),
     tool('vault_lock', 'Lock the vault now. Use only when the owner asks to lock it. There is no unlock tool: '
          'the owner unlocks from Home Assistant or the Raspberry terminal.'),
-    tool('vault_search', 'Find vault items by text, folder, host or type. Returns metadata only.',
-         {'query': S, 'folder': S, 'host': S,
-          'type': {'type': 'string', 'enum': ['login', 'secure_note', 'card', 'identity', 'ssh_key']}},
+    tool('vault_search', 'Find vault items by text, folder, host or type. Use folder_state=unfiled for items without a folder. '
+         'Pass next_cursor alone to continue the same observation. Items contain only id, name and type.',
+         {'query': S, 'folder': S, 'host': S, 'folder_state': {'enum': ['unfiled'], 'type': 'string'}, 'cursor': S,
+          'type': {'type': 'string', 'enum': ['login', 'secure_note', 'card', 'identity', 'ssh_key',
+                                             'bank_account', 'drivers_license', 'passport', 'other']}},
          read_only=True),
     tool('vault_folder_list', 'List folder names.', read_only=True),
     tool('vault_folder_ensure', 'Create a folder if it does not exist.', {'name': S}, ['name']),
@@ -147,6 +149,8 @@ def handle(msg, path=SOCKET):
             reply = {'ok': False, 'error': 'broker_unavailable'}
         body = reply.get('result') if reply.get('ok') else {'error': reply.get('error'),
                                                            'details': reply.get('details') or {}}
+        if name == 'vault_search' and not reply.get('ok'):
+            body.update(complete=False, observed_at=None)
         result = {'content': [{'type': 'text', 'text': json.dumps(body, ensure_ascii=False)}],
                   'structuredContent': body if isinstance(body, dict) else {'value': body},
                   'isError': not reply.get('ok')}

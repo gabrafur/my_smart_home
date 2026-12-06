@@ -26,7 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bw_cli import Bw, BwError  # noqa: E402
 import cdp_browser  # noqa: E402
 
-ITEM_TYPES = {1: 'login', 2: 'secure_note', 3: 'card', 4: 'identity', 5: 'ssh_key'}
+ITEM_TYPES = {1: 'login', 2: 'secure_note', 3: 'card', 4: 'identity', 5: 'ssh_key',
+              6: 'bank_account', 7: 'drivers_license', 8: 'passport'}
 ALLOWED_HOSTS_FIELD = 'vault_broker_allowed_hosts'
 PENDING_FIELD = 'rotation_pending'
 PENDING_ID_FIELD = 'rotation_pending_id'
@@ -228,6 +229,7 @@ class Session:
     """idle/absolute of 0 disable the automatic lock (owner decision of 05/12/2026)."""
 
     def __init__(self, idle, absolute):
+        self.generation = 0
         self.idle, self.absolute = idle, absolute
         self.key = None
         self.unlocked_at = self.last_used = 0
@@ -238,11 +240,13 @@ class Session:
 
     def set(self, key):
         with self.lock:
+            self.generation += 1
             self.key, self.unlocked_at, self.last_used, self.expired_reason = key, now(), now(), None
             self.locked_by, self.resumable = None, False
 
     def clear(self, reason=None, by=None, resumable=False):
         with self.lock:
+            self.generation += 1
             self.key = None
             self.expired_reason = reason
             self.locked_by, self.resumable = by, resumable
@@ -281,6 +285,7 @@ class Session:
 class Vault:
     def __init__(self, bw, ledger, session):
         self.bw, self.ledger, self.session = bw, ledger, session
+        self.search_snapshots = []
         self.plans = {}
         self.op_lock = threading.RLock()
 
@@ -357,24 +362,77 @@ class Vault:
                                                           'commit_failed_pending_preserved')}
         return out
 
-    def search(self, query=None, folder=None, host=None, item_type=None):
-        q = need_str(query, 'query', 120).lower() if query else None
-        folders = self.folders()
-        out = []
-        for item in self._call(self.bw.list_items, None):
-            m = self.meta(item, folders)
-            if folder is not None and m['folder'] != folder:
+    def search(self, query=None, folder=None, host=None, item_type=None, folder_state=None,
+               cursor=None, caller=None):
+        filters = (query, folder, host, item_type, folder_state)
+        if folder_state not in (None, 'unfiled') or (folder_state and folder is not None):
+            raise OpError('invalid_argument', field='folder_state')
+        if item_type is not None and item_type not in (*ITEM_TYPES.values(), 'other'):
+            raise OpError('invalid_argument', field='type')
+        with self.op_lock:
+            self.session.use()
+            session_id = self.session.generation
+            self.search_snapshots = [s for s in self.search_snapshots
+                                     if s['expires'] > time.monotonic() and s['session'] == session_id]
+            offset = 0
+            if cursor is not None:
+                need_str(cursor, 'cursor', 100)
+                for snap in self.search_snapshots:
+                    if snap['caller'] == caller and cursor in snap['offsets']:
+                        if any(f is not None for f in filters) and filters != snap['filters']:
+                            raise OpError('cursor_filter_mismatch')
+                        offset = snap['offsets'][cursor]
+                        break
+                else:
+                    raise OpError('cursor_expired')
+            else:
+                rows = self._search_rows(query, folder, host, item_type, folder_state)
+                if self.session.generation != session_id:
+                    raise OpError('session_expired')
+                cursors = {i: secrets.token_urlsafe(24) for i in range(MAX_SEARCH, len(rows), MAX_SEARCH)}
+                snap = dict(rows=rows, observed_at=iso(now()), session=session_id, caller=caller,
+                            expires=time.monotonic() + 900, filters=filters, cursors=cursors,
+                            offsets={token: i for i, token in cursors.items()})
+                if cursors:
+                    self.search_snapshots = self.search_snapshots[-15:] + [snap]
+            rows = snap['rows']
+            end = offset + MAX_SEARCH
+            return {'items': rows[offset:end], 'count': len(rows), 'truncated': end < len(rows),
+                    'next_cursor': snap['cursors'].get(end), 'complete': True, 'observed_at': snap['observed_at']}
+
+    def _search_rows(self, query, folder, host, item_type, folder_state):
+        q = need_str(query, 'query', 120).casefold() if query is not None else None
+        if host is not None:
+            need_str(host, 'host', 253)
+        self._call(self.bw.sync, True)
+        folders = self.folders() if folder is not None or (q and not folder_state) else {}
+        if folder is not None and folder not in folders.values():
+            raise OpError('folder_not_found')
+        rows, seen = [], set()
+        for item in self._call(self.bw.list_items):
+            if (not isinstance(item, dict) or not isinstance(item.get('id'), str) or not item['id']
+                    or item['id'] in seen or not isinstance(item.get('name'), str)
+                    or type(item.get('type')) is not int):
+                raise OpError('bw_invalid_response')
+            seen.add(item['id'])
+            kind = ITEM_TYPES.get(item['type'], 'other')
+            fid = item.get('folderId')
+            if folder_state and fid is not None:
                 continue
-            if item_type and m['type'] != item_type:
+            if item_type and item_type != kind:
                 continue
-            if host and not host_matches(host, m.get('hosts') or []):
+            folder_name = folders.get(fid)
+            if folder is not None and folder_name != folder:
                 continue
-            hay = ' '.join(str(v) for v in (m['name'], m.get('username'), m['folder'], *(m.get('hosts') or [])))
-            if q and q not in hay.lower():
+            hosts = allowed_hosts(item) if host or q else []
+            if host and not host_matches(host, hosts):
                 continue
-            out.append(m)
-        out.sort(key=lambda m: (m['name'] or '').lower())
-        return {'count': len(out), 'items': out[:MAX_SEARCH], 'truncated': len(out) > MAX_SEARCH}
+            if q:
+                username = (item.get('login') or {}).get('username')
+                if not any(q in v.casefold() for v in [item['name'], username, folder_name, *hosts] if v):
+                    continue
+            rows.append({'id': item['id'], 'type': kind, 'name': item['name']})
+        return sorted(rows, key=lambda row: (row['name'].casefold(), row['id']))
 
     def resolve_login(self, item_id, expected_username=None, expected_host=None):
         item = self.item(item_id)
@@ -958,7 +1016,8 @@ class Browsers:
 
 TOOLS = {
     'status': lambda b, a: b.vault.status(),
-    'search': lambda b, a: b.vault.search(a.get('query'), a.get('folder'), a.get('host'), a.get('type')),
+    'search': lambda b, a: b.vault.search(a.get('query'), a.get('folder'), a.get('host'), a.get('type'),
+                                          a.get('folder_state'), a.get('cursor'), a['_caller']),
     'folder_list': lambda b, a: b.vault.folder_list(),
     'folder_ensure': lambda b, a: b.vault.folder_ensure(a.get('name')),
     'folder_rename': lambda b, a: b.vault.folder_rename(a.get('current_name'), a.get('new_name')),

@@ -54,6 +54,21 @@ do Raspberry.
 
 Não há ferramenta de exclusão, de leitura de senha, de TOTP ou de exportação.
 
+### Itens sem pasta
+
+Use `vault_search({"folder_state":"unfiled"})` para listar os itens ativos com
+`folderId` ausente ou nulo. O filtro opcional `type` aceita `login`, `secure_note`,
+`card`, `identity`, `ssh_key`, `bank_account`, `drivers_license`, `passport` e `other`. O argumento `folder` procura o nome literal
+e devolve `folder_not_found` quando a pasta não existe.
+
+A primeira chamada sincroniza e lê o catálogo completo. Cada item contém apenas
+`id`, `name` e `type`. O resultado traz o total exato em `count`, o instante UTC
+em `observed_at` e até 25 itens ordenados por nome e ID. `complete: true` indica
+cobertura integral do recorte. Enquanto houver `next_cursor`, envie esse valor
+como `cursor` para continuar a mesma observação. O broker mantém em memória até
+16 observações paginadas por até 15 minutos. Em caso de `cursor_expired`, recomece
+pelos filtros. Falhas retornam código de erro e `complete: false`, sem total ou itens.
+
 ### Regras que o broker impõe
 
 - **Conta e destino:** `browser_open` exige que o host da URL pertença ao item e aceita

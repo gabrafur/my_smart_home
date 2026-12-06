@@ -91,15 +91,17 @@ class Bw:
     def lock(self):
         self._run(['lock'])
 
-    def sync(self, session):
-        self._run(['sync'], session)
+    def sync(self, session, force=False):
+        self._run(['sync'] + (['--force'] if force else []), session)
 
     # --- reads -------------------------------------------------------------
     @staticmethod
     def _list(data):
-        if isinstance(data, dict) and isinstance(data.get('data'), list):
+        if isinstance(data, dict) and not data.get('continuationToken') and isinstance(data.get('data'), list):
             return data['data']
-        return data if isinstance(data, list) else []
+        if isinstance(data, list):
+            return data
+        raise BwError('bw_invalid_response')
 
     def list_items(self, session, search=None):
         args = ['list', 'items'] + (['--search', search] if search else [])

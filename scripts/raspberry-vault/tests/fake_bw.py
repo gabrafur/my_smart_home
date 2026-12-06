@@ -75,6 +75,8 @@ def main(argv):
     if not unlocked:
         return out(False, message='Vault is locked.', raw=raw)
     if cmd == 'sync':
+        if inject('sync'):
+            return out(False, message='Simulated sync failure.')
         return out(True, {'object': 'message'})
     if cmd == 'list':
         rows = state[args[1]]

@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from helpers import Env, MASTER, SECRET_MARKERS, vault_broker
 from pathlib import Path
@@ -191,9 +192,60 @@ class SearchAndBinding(unittest.TestCase):
         reply = self.env.call('search', host='service.example')
         self.assertEqual(reply['result']['count'], 2)
         self.assertEqual(leaks(reply), [])
-        alice = next(i for i in reply['result']['items'] if i['username'] == 'alice')
-        self.assertTrue(alice['has_totp'])
-        self.assertEqual(alice['field_names'], ['custom'])
+        self.assertTrue(all(set(i) == {'id', 'name', 'type'} for i in reply['result']['items']))
+
+    def test_unfiled_snapshot(self):
+        env = self.env
+        state = env.state()
+        folders = [{'id': 'f1', 'name': 'Sem pasta'}, {'id': 'f2', 'name': 'Outra'}]
+        items = [dict(id=str(i), type=1+i%9, name='Mesmo', notes='private',
+                      **({'folderId': None} if i%2 else {})) for i in reversed(range(57))]
+        filed = [dict(id=f['id'], name='Mesmo', type=1, folderId=f['id']) for f in folders]
+        def store(rows):
+            Path(env.store).write_text(json.dumps(dict(state, items=rows, folders=folders)))
+        def search(**args):
+            return env.call('search', **args)['result']
+
+        store(filed)
+        empty = search(folder_state='unfiled')
+        self.assertEqual((empty['items'], empty['count'], empty['complete']), ([], 0, True))
+        self.assertIsNotNone(empty['observed_at'])
+        self.assertIsNone(empty['next_cursor'])
+        self.assertEqual(search(folder='Sem pasta')['items'][0]['id'], 'f1')
+        self.assertEqual(env.call('search', folder='ausente')['error'], 'folder_not_found')
+        store(items + filed)
+        for t, kind in {**vault_broker.ITEM_TYPES, 9: 'other'}.items():
+            rows = search(folder_state='unfiled', type=kind)['items']
+            self.assertEqual({r['id'] for r in rows}, {i['id'] for i in items if i['type'] == t})
+        page = search(folder_state='unfiled')
+        observed = page['observed_at']
+        cursor = page['next_cursor']
+        self.assertEqual(len(page['items']), 25)
+        self.assertEqual(env.call('search', type='login', cursor=cursor)['error'], 'cursor_filter_mismatch')
+        store(filed)  # changes after observation cannot shift the next pages
+        received = []
+        while True:
+            self.assertEqual((page['observed_at'], page['count'], page['complete']), (observed, 57, True))
+            for row in page['items']:
+                self.assertEqual(set(row), {'id', 'name', 'type'})
+                received.append(row['id'])
+            if not page['next_cursor']:
+                break
+            page = search(cursor=page['next_cursor'])
+        self.assertEqual(received, sorted(i['id'] for i in items))
+        with patch.object(vault_broker.time, 'monotonic', return_value=time.monotonic()+901):
+            self.assertEqual(env.call('search', cursor=cursor)['error'], 'cursor_expired')
+        self.assertFalse(any(c[0] in ('edit', 'create', 'delete') for c in env.state()['calls']))
+
+    def test_read_failures_have_no_count_or_items(self):
+        self.env.fail_next('sync', [True])
+        self.assertEqual(self.env.call('search', folder_state='unfiled')['error'], 'bw_failed')
+        bw = self.env.broker.vault.bw
+        for malformed in (None, {}, {'data': None}, {'data': [], 'continuationToken': 'more'}, [None]):
+            with patch.object(bw, '_run', return_value=malformed):
+                reply = self.env.call('search', folder_state='unfiled')
+                self.assertEqual(reply['error'], 'bw_invalid_response')
+                self.assertNotIn('result', reply)
 
     def test_ambiguous_account_and_wrong_destination(self):
         v = self.env.broker.vault
