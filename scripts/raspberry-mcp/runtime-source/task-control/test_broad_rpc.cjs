@@ -10,10 +10,20 @@ assert.equal(JSON.stringify(m.technicalReview(JSON.stringify({component_technica
 assert.throws(()=>m.validate({mode:'observe',profile:'eva_broad',thread_id:'aaaaaaaa-0000-0000-0000-000000000000',operation_id:'a'.repeat(32),turn_id:'bbbbbbbb-0000-0000-0000-000000000000'}));
 (async()=>{
  const id='bbbbbbbb-0000-0000-0000-000000000000',project='aaaaaaaa-0000-0000-0000-000000000000';
- const thread={id,projectId:project,cwd:'/mnt/data/docker',ephemeral:false,modelProvider:'openai',status:'idle'};
+ const thread={id,projectId:project,cwd:'/mnt/data/docker',ephemeral:false,modelProvider:'openai',status:'idle',
+  sessionId:'cccccccc-0000-0000-0000-000000000000'};
  let calls=[];
- const rpc=async(name,args)=>{calls.push(name);if(name==='thread/read')return {thread};if(name==='thread/resume'){assert.equal(args.approvalPolicy,'on-request');assert.equal(args.approvalsReviewer,'user');return {...native,thread};}throw Error(name);};
- await m.ready(rpc,id,'broad',project);assert.deepEqual(calls,['thread/read','thread/resume','thread/read']);
- calls=[];await assert.rejects(()=>m.ready(async(name,args)=>{const r=await rpc(name,args);return calls.length===3?{thread:{...thread,status:'active'}}:r;},id,'broad',project),/thread_profile_changed/);
- console.log('broad RPC assertions passed; exact resume and second independent readback verified');
+ const rpc=async(name,args)=>{
+  calls.push(name);
+  if(name==='project/read')return {project:{id:project,name:'Raspberry — Eva',roots:[{path:native.cwd}]}};
+  if(name==='thread/read')return {thread};
+  if(name==='thread/resume'){
+   assert.deepEqual({...args},{threadId:id,excludeTurns:true});
+   return {...native,runtimeWorkspaceRoots:[native.cwd],thread};
+  }
+  throw Error(name);
+ };
+ await m.ready(rpc,id,'broad',project);
+ assert.deepEqual(calls,['project/read','thread/read','thread/resume','project/read','thread/read']);
+ calls=[];await assert.rejects(()=>m.ready(async(name,args)=>{const r=await rpc(name,args);return calls.length===5?{thread:{...thread,status:'active'}}:r;},id,'broad',project),/thread_not_ready/);
 })().catch(e=>{console.error(e);process.exitCode=1;});

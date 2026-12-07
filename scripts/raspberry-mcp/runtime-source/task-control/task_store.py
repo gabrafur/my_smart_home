@@ -19,6 +19,9 @@ UUID = re.compile(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}')
 WORKSPACE_PREFIX = 'workspace:'
 MAX_WORKSPACE_REFERENCES = 64
 HISTORY_RESULT='{"history_archive":true}'
+PROFILE_REFUSALS = ('thread_not_ready', 'thread_profile_changed', 'thread_profile_unconfirmed',
+                    'project_binding_unconfirmed')
+PRE_DISPATCH_REFUSALS = (*PROFILE_REFUSALS, 'task_admission_changed', 'task_admission_revoked')
 
 
 def need(value, reason):
@@ -29,6 +32,11 @@ def need(value, reason):
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True,
                          ensure_ascii=False).encode()).hexdigest()
+
+
+def no_dispatch(reason):
+    return {'operation_state': 'not_dispatched', 'send_called': False, 'execution_proven': False,
+            'reason': reason, 'automatic_retry': False}
 
 
 INCIDENT_PREFIX = 'incident_binding_v1:'
@@ -211,8 +219,7 @@ def creation_observation(value, thread):
     fields = {'state', 'thread_id'}
     if value['state'] == 'present_not_ready':
         fields.add('reason')
-        need(value.get('reason') in ('thread_not_ready', 'thread_profile_changed', 'resume_unconfirmed',
-                                     'project_binding_unconfirmed'),
+        need(value.get('reason') in (*PROFILE_REFUSALS, 'resume_unconfirmed'),
              'creation_readiness_unconfirmed')
     if value['state'] == 'missing_before_first_send':
         fields |= {'read_code', 'resume_code'}
@@ -418,7 +425,11 @@ class Store:
             need(previous['operation']==operation and previous['thread']==thread and previous['grant_sha256']==grant_sha256 and previous['mode']==mode,'profile_transition_identity_conflict')
             return dict(previous)
         if thread is not None:
-            need(not self.db.execute("SELECT 1 FROM profile_transitions WHERE thread=? AND state IN ('intent','uncertain')",(thread,)).fetchone(),'broad_profile_uncertain_observe_same_operation')
+            pending = self.db.execute("SELECT operation,mode,state FROM profile_transitions "
+                                      "WHERE thread=? AND state IN ('intent','uncertain')", (thread,))
+            need(all(row['mode'] == 'send_preflight' and row['state'] == 'uncertain' and
+                     self.reconciled_preflight_refusal(row['operation'], thread) for row in pending),
+                 'broad_profile_uncertain_observe_same_operation')
         need(self.db.execute("SELECT count(*)FROM profile_transitions WHERE state!='archived'").fetchone()[0]<256,'profile_receipt_capacity_preserve_history')
         def write():
             now=self.clock();self.db.execute('INSERT INTO profile_transitions VALUES(?,?,?,?,?,?,?,?,?)',(identity,operation,thread,grant_sha256,mode,'intent',None,now,now))
@@ -437,6 +448,13 @@ class Store:
             self.db.execute('UPDATE profile_transitions SET state=?,receipt=?,updated=?WHERE id=?',(state,body,self.clock(),identity))
         self.transaction(finish)
 
+    def reconciled_preflight_refusal(self, operation, thread):
+        send = self.row('sends', operation)
+        if not send or send['state'] != 'not_dispatched' or send['turn'] is not None or not send['reconciled']:
+            return False
+        task = self.row('tasks', send['task'])
+        result = json.loads(send['result'])
+        return bool(task and task['thread'] == thread and result == no_dispatch(result.get('reason')))
 
     def close(self):
         self.db.close()
@@ -712,8 +730,7 @@ class Store:
             invoke({'mode': 'send_preflight', 'thread_id': task['thread'], **rpc_binding})
         except Exception as error:
             reason = str(error) if isinstance(error, ValueError) and re.fullmatch('[a-z_]{1,60}', str(error)) else 'preflight_unconfirmed'
-            result = {'operation_state': 'not_dispatched', 'send_called': False,
-                      'execution_proven': False, 'reason': reason, 'automatic_retry': False}
+            result = no_dispatch(reason)
             def refused():
                 now = self.clock()
                 self.db.execute('INSERT INTO sends VALUES(?,?,?,?,?,?,?,?,0)',
@@ -742,18 +759,22 @@ class Store:
             if binding:
                 self.audit(op, INCIDENT_PREFIX + binding[0] + ':' + binding[1])
         self.transaction(intent)
+        refusal = None
         try:
             reply = invoke({'mode': 'send', 'thread_id': task['thread'],
                             'operation_id': op, 'text': q['text'], **rpc_binding})
-            need(reply.get('operation_state') == 'accepted' and
-                 isinstance(reply.get('turn_id'), str) and
-                 UUID.fullmatch(reply['turn_id']), 'send_unconfirmed')
-            state, turn = 'accepted', reply['turn_id']
+            if rpc_binding and reply.get('reason') in PRE_DISPATCH_REFUSALS and reply == no_dispatch(reply['reason']):
+                state, turn, refusal = 'not_dispatched', None, json.dumps(reply, sort_keys=True)
+            else:
+                need(reply.get('operation_state') == 'accepted' and
+                     isinstance(reply.get('turn_id'), str) and
+                     UUID.fullmatch(reply['turn_id']), 'send_unconfirmed')
+                state, turn = 'accepted', reply['turn_id']
         except Exception:
             state, turn = 'send_unknown', None
         def finish():
-            self.db.execute('UPDATE sends SET state=?,turn=?,updated=? WHERE id=?',
-                            (state, turn, self.clock(), op))
+            self.db.execute('UPDATE sends SET state=?,turn=?,updated=?,result=? WHERE id=?',
+                            (state, turn, self.clock(), refusal, op))
             self.db.execute('UPDATE tasks SET reconciled=1 WHERE id=?', (task['id'],))
             self.audit(op, state)
         self.transaction(finish)

@@ -17,7 +17,7 @@ import struct
 import subprocess
 import time
 
-from task_store import Store, BUSY, need, fingerprint
+from task_store import Store, BUSY, PRE_DISPATCH_REFUSALS, need, fingerprint, no_dispatch
 
 ROOT = Path('/usr/local/lib/raspberry-task-control')
 STATE = Path('/var/lib/raspberry-mcp-operations/task-control')
@@ -210,7 +210,7 @@ def task_policy(old, observation=False):
         return p, {**legacy, '_v2': True, '_v2_peer_unconfirmed': True}
     # The peer proof is Root-owned and bound to the current boot, socket inode
     # and SO_PEERCRED PID. A new boot/socket requires a fresh Root proof.
-    legacy = {**legacy, '_v2': True, 'boot_id': boot,
+    legacy = {**legacy, '_v2': True, 'boot_id': boot, 'task_policy_sha256': proof['policy_sha256'],
               'socket_identity': proof['socket_identity'],
               'peer_pid': proof['peer_pid']}
     return p, legacy
@@ -357,7 +357,8 @@ def rpc(q, legacy, old):
         current, current_peer = task_policy(old)
         need(current_peer.get('_v2') == legacy.get('_v2') and
              current_peer.get('socket_identity') == legacy.get('socket_identity') and
-             current_peer.get('peer_pid') == legacy.get('peer_pid'),
+             current_peer.get('peer_pid') == legacy.get('peer_pid') and
+             current_peer.get('task_policy_sha256') == legacy.get('task_policy_sha256'),
              'task_admission_changed')
         need(current['enabled'] is True, 'root_task_admission_disabled')
         if q.get('profile')=='eva_broad':broad_grant(current,active=True)
@@ -376,6 +377,7 @@ def rpc(q, legacy, old):
                   'capture_output': True, 'timeout': 15, 'env': env}
         if peer is not None:
             env['TASK_PEER_FD'] = str(peer.fileno())
+            env['TASK_POLICY_SHA256'] = legacy['task_policy_sha256']
             kwargs['pass_fds'] = (peer.fileno(),)
         p = subprocess.run(['/usr/bin/node', '--jitless', '--no-expose-wasm',
                             '--max-old-space-size=24', str(ROOT / 'task_rpc.cjs')],
@@ -383,7 +385,7 @@ def rpc(q, legacy, old):
     need(len(p.stdout) <= 16384, 'task_response_limit')
     reply = json.loads(p.stdout)
     reason = reply.get('error') if reply.get('error') in (
-        'thread_not_ready', 'thread_profile_changed', 'project_binding_unconfirmed',
+        *PRE_DISPATCH_REFUSALS,
         'creation_project_unconfirmed', 'invalid_metadata_scope',
         'workspace_thread_not_loaded', 'workspace_thread_metadata_unconfirmed',
         'workspace_thread_out_of_project', 'workspace_provider_unconfirmed', 'workspace_thread_not_ready',
@@ -442,11 +444,31 @@ def bind_profile(q, db, p, payload=None):
     if q['mode'] in ('create_preflight', 'create'):
         task = payload if payload and 'task_key' in payload else None
     elif q.get('thread_id'):
-        row = db.db.execute('SELECT task_key FROM tasks WHERE thread=?',
+        row = db.db.execute('SELECT id,task_key FROM tasks WHERE thread=?',
                             (q['thread_id'],)).fetchone()
         task = dict(row) if row else None
     if not task:
         return q
+    if (q.get('project_binding_required') is True and
+            q['mode'] in ('creation_probe', 'send_preflight', 'send') and
+            not task['task_key'].startswith(('eva-admin-', 'workspace:'))):
+        created = db.db.execute("SELECT * FROM profile_transitions WHERE operation=? AND mode='create'",
+                                (task['id'],)).fetchall()
+        if not created:
+            # A task created under the restricted profile cannot acquire a
+            # broad profile because a grant was subsequently installed.
+            return q
+        grant = broad_grant(p, active=True)
+        need(grant and len(created) == 1 and created[0]['grant_sha256'] == fingerprint(grant),
+             'task_profile_authorization_changed')
+        record = created[0]
+        if record['state'] == 'archived':
+            record = db.history_profile(record['id'])
+        if q['mode'] != 'creation_probe':
+            proof = json.loads(record['receipt']) if record['state'] == 'confirmed' else {}
+            need(proof.get('thread_id') == q['thread_id'] and proof.get('broad_profile_verified') is True,
+                 'creation_profile_unconfirmed')
+        return {**q, 'profile': 'eva_broad'}
     if not task['task_key'].startswith(('eva-admin-','workspace:')) and broad_grant(p) is not None:
         grant=broad_grant(p,active=True)
         if q['mode']in ('workspace_message_preflight','workspace_message'):
@@ -474,7 +496,8 @@ def bind_profile(q, db, p, payload=None):
 
 def profile_rpc(q,db,p,payload,legacy,old):
     bound=bind_profile(q,db,p,payload)
-    if bound.get('profile')!='eva_broad'or bound['mode']=='create_preflight':return rpc(bound,legacy,old)
+    if bound.get('profile')!='eva_broad' or bound['mode'] in ('create_preflight','creation_probe','send_preflight'):
+        return rpc(bound,legacy,old)
     operation=payload.get('operation_id')or payload.get('task_id')
     need(type(operation)is str and re.fullmatch('[a-f0-9]{32}',operation),'broad_profile_operation_required')
     grant=broad_grant(p,active=True);grant_sha=fingerprint(grant)
@@ -485,8 +508,12 @@ def profile_rpc(q,db,p,payload,legacy,old):
         return json.loads(previous['receipt'])
     try:
         reply=rpc(bound,legacy,old)
-        confirmed=reply.get('broad_profile_verified')is True
+        refused = (bound['mode'] == 'send' and reply.get('reason') in PRE_DISPATCH_REFUSALS
+                   and reply == no_dispatch(reply['reason']))
+        confirmed=reply.get('broad_profile_verified')is True or refused
         db.finish_profile_transition(transition,'confirmed'if confirmed else'uncertain',reply)
+        if bound['mode'] == 'create' and isinstance(reply.get('thread_id'), str):
+            return reply  # Store retains this identity even if readiness is uncertain.
         need(confirmed,'broad_profile_readback_unconfirmed')
         return reply
     except Exception:

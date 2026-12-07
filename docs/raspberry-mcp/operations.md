@@ -541,8 +541,17 @@ não ampliar sua allowlist para ler uma tarefa recém-criada.
   recibos; observar/reconciliar a identidade existente. Não repetir efeitos.
 - `not_dispatched`: recusa anterior à chamada de envio; continua exigindo
   tratamento do recibo e do bloqueio. Não equivale a execução bem-sucedida.
-- `thread_profile_changed`: o perfil real não corresponde ao perfil autorizado
-  daquela identidade. Não promover uma tarefa comum para conseguir enviar.
+- `thread_profile_changed`: a sessão efetiva apresentou uma diferença frente
+  ao perfil autorizado para a criação. Preserve a recusa e a identidade da tarefa.
+- `thread_profile_unconfirmed`: falta informação sobre o perfil efetivo ou a
+  leitura corresponde a outra sessão da mesma thread. O pré-envio confere o
+  projeto e a sessão com `thread/read` e `thread/resume` sem overrides de
+  configuração. O vínculo persistido confirma a atribuição no momento em que foi
+  gravada. Cada envio exige uma prova atual de prontidão e autorização.
+- Um pré-envio histórico que deixou a transição do perfil como incerta só deixa
+  de bloquear uma nova operação se o recibo da mesma thread comprovar que
+  o envio não foi chamado e estiver reconciliado. Um envio com resposta
+  incerta continua exigindo consulta pelo mesmo ID.
 - Falha de coleta: conservar `unknown`; ausência de dados não prova recuperação.
 - Catálogo local diferente do catálogo do chatbot: diagnosticar publicação do
   conector. Reinstalar o servidor ou repetir inferência não resolve esse fato.

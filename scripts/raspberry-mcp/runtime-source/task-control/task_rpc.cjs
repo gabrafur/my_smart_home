@@ -71,6 +71,18 @@ function broadProfile(r){
 }
 function selectedProfile(q){return q.profile==='eva_broad'?'broad':q.profile==='eva_admin';}
 function verifiedProfile(r,profile){return profile==='broad'?broadProfile(r):profile?adminProfile(r):fixedProfile(r);}
+function requireCurrentProfile(r,profile){
+ const expected={cwd:PROJECT,modelProvider:'openai',approvalPolicy:profile==='broad'?'on-request':'never'};
+ if(profile==='broad')expected.approvalsReviewer='user';
+ const sandbox=profile?'dangerFullAccess':'workspaceWrite';
+ need(Object.entries(expected).every(([key,value])=>r?.[key]==null||r[key]===value)&&
+  (r?.sandbox?.type==null||r.sandbox.type===sandbox),'thread_profile_changed');
+ need(Object.keys(expected).every(key=>r?.[key]!=null)&&typeof r?.sandbox?.type==='string'&&
+  (profile||typeof r.sandbox.networkAccess==='boolean')&&Array.isArray(r.runtimeWorkspaceRoots)&&
+  (profile!=='broad'||typeof r.model==='string'&&r.model.length>0),'thread_profile_unconfirmed');
+ need(verifiedProfile(r,profile)&&r.runtimeWorkspaceRoots.length===1&&r.runtimeWorkspaceRoots[0]===PROJECT,
+  'thread_profile_changed');
+}
 function profileParams(admin){if(admin==='broad')return {cwd:PROJECT,approvalPolicy:'on-request',approvalsReviewer:'user',sandbox:'danger-full-access',runtimeWorkspaceRoots:[PROJECT]};return admin
  ? {cwd:PROJECT,approvalPolicy:'never',sandbox:'danger-full-access'}
  : {cwd:PROJECT,approvalPolicy:'never',permissions:':workspace',runtimeWorkspaceRoots:[PROJECT],config:{'sandbox_workspace_write.network_access':false}};}
@@ -110,23 +122,51 @@ function prompt(q){
  'Referencie os artefatos sanitizados em summary; não exporte IDs privados, notificações ou logs.';
 }
 async function ready(rpc,id,admin=false,expectedProjectId=null){
- const beforeReply=await rpc('thread/read',{threadId:id,includeTurns:false});
- if(expectedProjectId!==null)need(beforeReply?.thread?.projectId===expectedProjectId,'project_binding_unconfirmed');
- const before=old.metadata(beforeReply.thread,id);
+ if(expectedProjectId!==null)await requireEvaProject(rpc);
+ const beforeThread=expectedProjectId===null
+  ? (await rpc('thread/read',{threadId:id,includeTurns:false})).thread
+  : await readTaskThread(rpc,id,expectedProjectId);
+ const before=old.metadata(beforeThread,id);
  need(['idle','notLoaded'].includes(before.status),'thread_not_ready');
- // Restore only the original restricted adapter profile. A plain resume uses
- // daemon defaults, which can differ from the profile approved at creation.
- const r=await rpc('thread/resume',{threadId:id,excludeTurns:true,...profileParams(admin)});
- if(expectedProjectId!==null)need(r?.thread?.projectId===expectedProjectId,'project_binding_unconfirmed');
- need(verifiedProfile(r,admin),'thread_profile_changed');
+ // Registered project tasks rejoin the native runtime without configuration
+ // overrides. Overrides can silently reload an idle thread with a new profile.
+ let r;
+ try{
+  r=await rpc('thread/resume',{threadId:id,excludeTurns:true,
+   ...(expectedProjectId===null?profileParams(admin):{})});
+ }catch(error){
+  if(expectedProjectId!==null)throw new Error('thread_profile_unconfirmed');
+  throw error;
+ }
+ if(expectedProjectId!==null)requireTaskThread(r?.thread,id,expectedProjectId);
+ else need(verifiedProfile(r,admin),'thread_profile_changed');
  const t=old.metadata(r.thread,id);
  need(t.cwd_is_project&&t.status==='idle'&&t.can_accept_direct_input,'thread_not_ready');
- if(admin==='broad'){
-  const after=await rpc('thread/read',{threadId:id,includeTurns:false});
-  const observed=old.metadata(after?.thread,id);
-  need(after?.thread?.id===id&&after.thread.projectId===TARGET_PROJECT_ID&&after.thread.cwd===PROJECT&&after.thread.ephemeral===false&&after.thread.modelProvider==='openai'&&observed.status==='idle'&&observed.can_accept_direct_input,'thread_profile_changed');
+ if(expectedProjectId!==null){
+  await requireEvaProject(rpc);
+  const after=await readTaskThread(rpc,id,expectedProjectId);
+  const session=r.thread.sessionId;
+  need(typeof session==='string'&&UUID.test(session)&&after.sessionId===session&&
+   (before.status==='notLoaded'||beforeThread.sessionId===session),'thread_profile_unconfirmed');
+  requireCurrentProfile(r,admin);
+  const observed=old.metadata(after,id);
+  need(observed.status==='idle'&&observed.can_accept_direct_input,'thread_not_ready');
  }
  return t;
+}
+async function readTaskThread(rpc,id,projectId){
+ let thread;
+ try{thread=(await rpc('thread/read',{threadId:id,includeTurns:false}))?.thread;}
+ catch{throw new Error('thread_profile_unconfirmed');}
+ requireTaskThread(thread,id,projectId);
+ return thread;
+}
+function requireTaskThread(thread,id,projectId){
+ need(thread?.id!=null&&thread.cwd!=null&&typeof thread.ephemeral==='boolean','thread_profile_unconfirmed');
+ need(thread?.id===id&&thread.cwd===PROJECT&&thread.ephemeral===false,'thread_profile_changed');
+ need(thread.projectId===projectId,'project_binding_unconfirmed');
+ need(thread.modelProvider!=null,'thread_profile_unconfirmed');
+ need(thread.modelProvider==='openai','thread_profile_changed');
 }
 async function workspaceMetadata(rpc,id){
  let reply;
@@ -287,9 +327,9 @@ async function probeCreation(rpc,id,admin=false,projectRequired=false){
      after.ephemeral===false&&typeof after.path==='string'&&after.path.length>0,
      projectRequired?'project_binding_unconfirmed':'thread_profile_changed');
     if(projectRequired)await requireEvaProject(rpc);
-    return {state:'durable_ready',thread_id:id,...(admin==='broad'?{broad_profile_verified:true}:{})};
+    return {state:'durable_ready',thread_id:id};
    }catch(e){return {state:'present_not_ready',thread_id:id,
-    reason:['thread_not_ready','thread_profile_changed','project_binding_unconfirmed'].includes(e?.message)?e.message:'resume_unconfirmed'};}
+    reason:['thread_not_ready','thread_profile_changed','thread_profile_unconfirmed','project_binding_unconfirmed'].includes(e?.message)?e.message:'resume_unconfirmed'};}
   }
   return {state:'unconfirmed',thread_id:id};
  }catch(e){readMissing=exactMissing(e,'thread/read',id);}
@@ -298,7 +338,7 @@ async function probeCreation(rpc,id,admin=false,projectRequired=false){
  catch(e){if(exactMissing(e,'thread/resume',id))return {state:'missing_before_first_send',thread_id:id,read_code:-32600,resume_code:-32600};}
  return {state:'unconfirmed',thread_id:id};
 }
-async function run(q,rpc,onCreation=()=>{}){
+async function run(q,rpc,onCreation=()=>{},verifyAdmission=()=>{}){
  validate(q);
  if(q.mode==='workspace_message_preflight'){
   const plan=await workspaceReady(rpc,q.thread_id);
@@ -400,12 +440,46 @@ async function run(q,rpc,onCreation=()=>{}){
   return result;
  }
  const projectRequired=q.project_binding_required===true;
- await ready(rpc,q.thread_id,selectedProfile(q),projectRequired?TARGET_PROJECT_ID:null);await quota(rpc);
+ const check=()=>ready(rpc,q.thread_id,selectedProfile(q),projectRequired?TARGET_PROJECT_ID:null);
+ try{
+  await check();await quota(rpc);
+  if(q.mode==='send'){
+   await check();
+   if(projectRequired)verifyAdmission();
+  }
+ }catch(error){
+  if(q.mode==='send'&&projectRequired&&preDispatchRefusals.has(error?.message))
+   return {operation_state:'not_dispatched',reason:error.message,send_called:false,execution_proven:false,automatic_retry:false};
+  throw error;
+ }
  if(q.mode==='send_preflight')return {included_quota_confirmed:true,...(q.profile==='eva_broad'?{broad_profile_verified:true}:{})};
- await ready(rpc,q.thread_id,selectedProfile(q),projectRequired?TARGET_PROJECT_ID:null);
  const r=await rpc('turn/start',{threadId:q.thread_id,clientUserMessageId:q.operation_id,input:[{type:'text',text:prompt(q)}]});
  need(UUID.test(r?.turn?.id),'turn_acceptance_unconfirmed');
  return {operation_state:'accepted',turn_id:r.turn.id,...(q.profile==='eva_broad'?{broad_profile_verified:true}:{})};
+}
+const preDispatchRefusals=new Set(['thread_not_ready','thread_profile_changed','thread_profile_unconfirmed',
+ 'project_binding_unconfirmed','task_admission_changed','task_admission_revoked']);
+const rpcErrors=new Set([...preDispatchRefusals,'creation_project_unconfirmed','invalid_metadata_scope',
+ 'workspace_thread_not_loaded','workspace_thread_metadata_unconfirmed','workspace_thread_out_of_project',
+ 'workspace_provider_unconfirmed','workspace_thread_not_ready','workspace_active_turn_unconfirmed','workspace_thread_state_changed']);
+function safeError(error){return rpcErrors.has(error?.message)?error.message:'task_rpc_unconfirmed';}
+function verifySealedAdmission(){
+ const fs=require('node:fs');
+ const {createHash}=require('node:crypto');
+ const expected=process.env.TASK_POLICY_SHA256;
+ try{
+  const policy=expected===undefined?'policy.json':'task-policy-v2.json';
+  const raw=fs.readFileSync('/usr/local/lib/raspberry-task-control/'+policy);
+  need(expected===undefined||createHash('sha256').update(raw).digest('hex')===expected,'task_admission_changed');
+  const scope=JSON.parse(raw);
+  need(scope.enabled===true&&(expected!==undefined||Date.now()/1000<scope.expires_at),'task_admission_changed');
+ }catch{throw new Error('task_admission_changed');}
+ try{fs.lstatSync('/var/lib/raspberry-mcp-operations/task-control/revoked');}
+ catch(error){
+  if(error?.code==='ENOENT')return;
+  throw new Error('task_admission_changed');
+ }
+ throw new Error('task_admission_revoked');
 }
 async function connect(q){
  return new Promise((resolve,reject)=>{
@@ -444,8 +518,8 @@ async function connect(q){
    }}}catch{finish(new Error('invalid_response'));}});
   ws.on('error',()=>finish(new Error('connection_failed')));
   ws.on('close',()=>{if(!closed)finish(new Error('connection_closed'));});
-  ws.on('open',async()=>{try{await rpc('initialize',{clientInfo:{name:'raspberry_proactive_tasks',version:'0.2.0'},capabilities:{experimentalApi:true}});ws.send(JSON.stringify({jsonrpc:'2.0',method:'initialized',params:{}}));finish(null,await run(q,rpc,receipt=>{creationReceipt=receipt;}));}catch(e){finish(new Error(['thread_not_ready','thread_profile_changed','project_binding_unconfirmed','creation_project_unconfirmed','invalid_metadata_scope','workspace_thread_not_loaded','workspace_thread_metadata_unconfirmed','workspace_thread_out_of_project','workspace_provider_unconfirmed','workspace_thread_not_ready','workspace_active_turn_unconfirmed','workspace_thread_state_changed'].includes(e?.message)?e.message:'task_rpc_unconfirmed'));}});
+  ws.on('open',async()=>{try{await rpc('initialize',{clientInfo:{name:'raspberry_proactive_tasks',version:'0.2.0'},capabilities:{experimentalApi:true}});ws.send(JSON.stringify({jsonrpc:'2.0',method:'initialized',params:{}}));finish(null,await run(q,rpc,receipt=>{creationReceipt=receipt;},verifySealedAdmission));}catch(e){finish(new Error(safeError(e)));}});
  });
 }
 module.exports={validate,run,prompt,technicalReview,fixedProfile,adminProfile,broadProfile,profileParams,workspaceReady,workspaceContext,requireEvaProject};
-if(require.main===module){let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',s=>{input+=s;if(input.length>16384)process.exit(1);});process.stdin.on('end',async()=>{try{const q=JSON.parse(input);validate(q);console.log(JSON.stringify({ok:true,result:await connect(q)}));}catch(e){console.log(JSON.stringify({ok:false,error:['thread_not_ready','thread_profile_changed','project_binding_unconfirmed','creation_project_unconfirmed','invalid_metadata_scope','workspace_thread_not_loaded','workspace_thread_metadata_unconfirmed','workspace_thread_out_of_project','workspace_provider_unconfirmed','workspace_thread_not_ready','workspace_active_turn_unconfirmed','workspace_thread_state_changed'].includes(e?.message)?e.message:'task_rpc_unconfirmed',automatic_retry:false}));process.exitCode=1;}});}
+if(require.main===module){let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',s=>{input+=s;if(input.length>16384)process.exit(1);});process.stdin.on('end',async()=>{try{const q=JSON.parse(input);validate(q);console.log(JSON.stringify({ok:true,result:await connect(q)}));}catch(e){console.log(JSON.stringify({ok:false,error:safeError(e),automatic_retry:false}));process.exitCode=1;}});}

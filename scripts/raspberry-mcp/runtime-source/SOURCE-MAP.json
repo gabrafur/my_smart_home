@@ -8,8 +8,8 @@
   "files": {
     "task-control/task_control.py": {
       "source": "/usr/local/lib/raspberry-task-control/task_control.py",
-      "source_sha256": "de57e93c460747f54a7af398ff5b5aa739bdf79502dde0d6295603d60f0ba348",
-      "export_sha256": "8d4469e6e06babbd25ccce66cfef6b9f21d77ca62505e146917191be2c2a3f78",
+      "source_sha256": "3467fd0fbaa75fb764875e39200109c1d06d305cc3e11ef7e49347824e127349",
+      "export_sha256": "4a0cc1f7d5e6d1ef80a31bb8954674757b8ee8e9849806b7712c29b7f45596f6",
       "normalizations": [
         "private_identity_project_and_owner_approval_bindings_replaced_with_markers"
       ],
@@ -17,14 +17,14 @@
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
       ],
-      "source_observed_at": "2026-11-25T11:13:27Z"
+      "source_observed_at": "2026-12-07T13:01:59Z"
     },
     "task-control/task_store.py": {
       "source": "/usr/local/lib/raspberry-task-control/task_store.py",
-      "source_sha256": "ea32bf99adb2a516810327d9681815045c366f87d34972e0d9436fb277157174",
-      "export_sha256": "c9b300d32de3875255fe6760f53dd5b6565c3e44ea4100ac8f31cde9eaeb9807",
+      "source_sha256": "82b93516f614fad9d03deeef2185b52683f8a549b31d01c7fc85224546f0c4fd",
+      "export_sha256": "cafdd4153d9dcc7df3fa11d070fe9e29ecbaf72008ad7966bd5bdd5571e6daf7",
       "normalizations": [],
-      "source_observed_at": "2026-11-16T00:44:43Z",
+      "source_observed_at": "2026-12-07T13:01:59Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
@@ -32,12 +32,12 @@
     },
     "task-control/task_rpc.cjs": {
       "source": "/usr/local/lib/raspberry-task-control/task_rpc.cjs",
-      "source_sha256": "5cd78bf797a71009de359b11b2a4d42084c4d9cff1ee56071983c533625f160d",
-      "export_sha256": "70b12607ac990053140dce97f01aa20558ae7f9f29682a739ee182c653fcf6a6",
+      "source_sha256": "655e51c467bf8e977fd87eeca596c216aa46f7adc7b4109e2601908809644c3e",
+      "export_sha256": "4aeac0d183be1f82f06233bfcc57fc55bf44d6b27ffeeb810ad9a5a2734633e7",
       "normalizations": [
         "private_identity_project_and_owner_approval_bindings_replaced_with_markers"
       ],
-      "source_observed_at": "2026-11-16T00:44:43Z",
+      "source_observed_at": "2026-12-07T13:01:59Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"

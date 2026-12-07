@@ -44,4 +44,84 @@ class Broad(unittest.TestCase):
   with patch.object(c,'rpc',return_value={'broad_profile_verified':True}):c.profile_rpc(self.q,self.s,self.p,self.payload,{},{})
   self.g['revoked']=True
   with self.assertRaisesRegex(ValueError,'revoked'):c.profile_rpc(self.q,self.s,self.p,self.payload,{},{})
+
+ def bound_creation(self):
+  self.s.db.execute('INSERT INTO creation_results VALUES(?,?)',('binding:'+self.t,json.dumps({
+   'binding':'eva_project_v1','project_id':'fake-eva','project_name':'Raspberry — Eva',
+   'project_root':'/mnt/data/docker','verified':1,'verified_at':1})))
+  transition='c'*32
+  self.s.begin_profile_transition(transition,self.t,None,fingerprint(self.g),'create')
+  self.s.finish_profile_transition(transition,'confirmed',{'thread_id':self.thread,'broad_profile_verified':True})
+  return self.q | {'project_binding_required':True}
+
+ def test_registered_profile_requires_original_grant(self):
+  request=self.bound_creation()
+  self.assertEqual(c.bind_profile(request,self.s,self.p,self.payload)['profile'],'eva_broad')
+  with self.assertRaisesRegex(ValueError,'task_profile_authorization_changed'):
+   c.bind_profile(request,self.s,{'schema':'raspberry-task-policy-v2'},self.payload)
+
+ def test_restricted_registration_cannot_be_promoted(self):
+  request=self.q | {'project_binding_required':True}
+  self.assertEqual(c.bind_profile(request,self.s,self.p,self.payload),request)
+
+ def test_revoked_grant_refuses_before_any_rpc(self):
+  self.bound_creation()
+  self.g['revoked']=True
+  incoming={**self.payload,'text':'Read the synthetic service state.'}
+  with patch.object(c,'rpc') as native:
+   row=self.s.send(incoming,lambda q:c.profile_rpc(q,self.s,self.p,incoming,{},{}),
+      lambda *_:None,lambda:None)
+   native.assert_not_called()
+  self.assertEqual(row['state'],'not_dispatched')
+  self.assertEqual(json.loads(row['result'])['reason'],'broad_task_profile_revoked')
+
+ def test_historical_preflight_refusal_requires_reconciliation_before_new_send(self):
+  request=self.bound_creation()
+  original='1'*32
+  preflight='2'*32
+  self.s.begin_profile_transition(preflight,original,self.thread,fingerprint(self.g),'send_preflight')
+  self.s.finish_profile_transition(preflight,'uncertain',None)
+  result=c.no_dispatch('thread_profile_changed')
+  self.s.db.execute('INSERT INTO sends VALUES(?,?,?,?,?,?,?,?,?)',
+   (original,self.t,'0'*64,'not_dispatched',None,1,1,json.dumps(result),0))
+  with patch.object(c,'rpc') as native:
+   with self.assertRaisesRegex(ValueError,'broad_profile_uncertain_observe_same_operation'):
+    c.profile_rpc(request,self.s,self.p,self.payload,{},{})
+   native.assert_not_called()
+  self.s.reconcile(original,fingerprint(result))
+  with patch.object(c,'rpc',return_value={'broad_profile_verified':True,'turn_id':self.thread}) as native:
+   c.profile_rpc(request,self.s,self.p,self.payload,{},{})
+   self.assertEqual(native.call_count,1)
+  self.assertEqual(self.s.row('sends',original)['state'],'not_dispatched')
+  self.assertEqual(self.s.db.execute('SELECT state FROM profile_transitions WHERE id=?',(preflight,)).fetchone()[0],
+                   'uncertain')
+
+ def test_lost_ack_is_observed_through_same_operation_without_dispatch_retry(self):
+  self.bound_creation()
+  incoming={**self.payload,'text':'Read the synthetic service state.'}
+  dispatches=[]
+  def native(req,*_):
+   if req['mode']=='send_preflight':return {'broad_profile_verified':True}
+   self.assertEqual(req['mode'],'send')
+   dispatches.append(req['operation_id'])
+   raise TimeoutError('synthetic acknowledgement lost')
+  def invoke(q):return c.profile_rpc(q,self.s,self.p,incoming,{},{})
+  with patch.object(c,'rpc',side_effect=native):
+   result=self.s.send(incoming,invoke,lambda *_:None,lambda:None)
+   self.assertEqual(result['state'],'send_unknown')
+   self.assertEqual(self.s.observe(incoming['operation_id'],invoke)['state'],'send_unknown')
+  self.assertEqual(dispatches,[incoming['operation_id']])
+
+ def test_final_profile_check_persists_zero_dispatch_refusal(self):
+  self.bound_creation()
+  incoming={**self.payload,'text':'Read the synthetic service state.'}
+  refusal=c.no_dispatch('thread_profile_unconfirmed')
+  with patch.object(c,'rpc',side_effect=[{'broad_profile_verified':True},refusal]) as native:
+   result=self.s.send(incoming,lambda q:c.profile_rpc(q,self.s,self.p,incoming,{},{}),
+      lambda *_:None,lambda:None)
+  self.assertEqual([call.args[0]['mode'] for call in native.call_args_list],['send_preflight','send'])
+  self.assertEqual(result['state'],'not_dispatched')
+  self.assertEqual(json.loads(result['result']),refusal)
+  self.assertIsNone(result['turn'])
+
 if __name__=='__main__':unittest.main()
