@@ -96,11 +96,18 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
     ligada não é atribuída ao fluxo), `previous_state_not_in_retained_logs` ou
     `no_zigbee2mqtt_record_for_target_in_window`.
   `previous_basis` lembra que o estado anterior pode ser um cache republicado.
-- `flow_confirmation` repete o que o fluxo registrou (`failed`, `incident_open`,
-  `awaiting_fresh_report`) e `flow_outcome` resume: `succeeded`, `failed`,
+- Enquanto a operação não tiver resultado por alvo, `flow_confirmation` reflete a captura
+  da confirmação do Home Assistant (`failed`, `incident_open`, `awaiting_fresh_report`).
+  `failed` e `incident_open` descrevem a política de divergência de estado informado ao Home Assistant.
+  Nesse caso, `flow_outcome` pode ser `succeeded`, `failed`,
   `inconclusive_awaiting_fresh_report` (a expectativa ficou aberta, o que não é sucesso),
   `not_recorded_for_this_operation` ou `unknown`. `flow_confirmation_disagrees_with_device_evidence`
   só fica verdadeiro quando o fluxo concluiu sucesso e algum alvo diverge.
+- `flow_confirmation_snapshot` conserva a captura da mesma operação, com `source`,
+  `scope: home_assistant_confirmation`, `observed_at` do produtor e `age_seconds` na leitura.
+  Se o registro antigo não tiver um horário válido, os dois campos de tempo ficam nulos.
+  `role` é `outcome_fallback` enquanto a captura é a fonte do resumo e `historical` quando
+  há resultado fechado. Nesse último caso `flow_confirmation` fica nulo.
 - Desde 05/12/2026 o próprio fluxo fecha um resultado por lâmpada (`external_operation_result_v1`)
   e a leitura o projeta em `flow_target_result`, com vocabulário fechado: `outcome`
   (`target_failure`, `target_mismatch`, `all_confirmed`, `partial_evidence`), `close_reason`
@@ -108,7 +115,9 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   (`none`, `failure_notice`, `duplicate_of_open_incident`, `dismissed_after_targets_confirmed`),
   `command_repeated` (sempre falso) e, por alvo, `verdict` (`confirmed`, `failed`, `mismatch`,
   `no_report`), `reason` e `failure_code` (`nwk_no_route`, `mac_no_ack`, …). Com resultado fechado,
-  `flow_outcome` passa a `closed_<outcome>`; um `closed_all_confirmed` contrariado por um alvo
+  `flow_outcome` passa a `closed_<outcome>`. `flow_outcome_source` identifica a fonte usada
+  (`external_operation_result_v1`, `external_confirmation_incident_v1` ou nulo sem registro).
+  Um `closed_all_confirmed` contrariado por um alvo
   divergente acende `flow_confirmation_disagrees_with_device_evidence`. Resultado de outra operação
   ou fora do vocabulário é ignorado.
 - `unattributed_state_changes_24h`: mudanças dos alvos fora da janela do comando (manual,

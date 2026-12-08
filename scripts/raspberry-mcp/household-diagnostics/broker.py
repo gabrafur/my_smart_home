@@ -659,13 +659,15 @@ def automation_runs(root, end, zone):
     if flows is None or context is None:
         return {'state': 'unknown', 'collection_error': 'automation_sources_unavailable', 'runs': []}
     targets = exterior_targets(flows)
+    confirmation_source = 'external_confirmation_incident_v1'
+    result_source = 'external_operation_result_v1'
+    confirmation = context.get(confirmation_source)
+    result = context.get(result_source)
     # The pending expectation is closed as soon as the flow concludes; the durable last-operation record
     # (written with the command since 05/12/2026) and the per-lamp result the flow closed survive it. The newest is the last run.
-    candidates = [v for v in (context.get('external_last_operation_v1'), context.get('external_pending_v1'),
-                              context.get('external_operation_result_v1'))
+    candidates = [v for v in (context.get('external_last_operation_v1'), context.get('external_pending_v1'), result)
                   if type(v) is dict and v.get('expected') in ('on', 'off') and type(v.get('issued_at')) in (int, float)]
     pending = max(candidates, key=lambda v: v['issued_at']) if candidates else None
-    confirmation = context.get('external_confirmation_incident_v1')
     base = {'automation': 'iluminacao_externa', 'targets': targets,
             'targets_source': 'deployed_flow_confirmation_node', 'retention': 'last_persisted_operation_only',
             'coverage': ['nodered_persistent_context', 'deployed_flows_file', 'zigbee2mqtt_rotated_logs',
@@ -679,15 +681,27 @@ def automation_runs(root, end, zone):
         return dict(base, state='unknown', collection_error='operation_time_invalid', runs=[])
     events, partial = target_events(root, set(targets), issued - RUN_BEFORE, min(end, issued + RUN_AFTER), zone)
     rows = [judge_target(device, pending['expected'], issued, events) for device in targets]
-    flow_view = None
+    closed = flow_target_result(result, pending.get('operation_id'))
+    flow_view, confirmation_snapshot = None, None
     if type(confirmation) is dict and confirmation.get('operation_id') == pending.get('operation_id'):
         flow_view = {'failed': confirmation.get('failed') if type(confirmation.get('failed')) is bool else None,
                      'incident_open': confirmation.get('incident_open') if type(confirmation.get('incident_open')) is bool else None,
                      'awaiting_fresh_report': confirmation.get('awaiting_fresh_report') if type(confirmation.get('awaiting_fresh_report')) is bool else None}
+        observed = epoch_ms(confirmation.get('observed_at'), end)
+        if observed is not None and observed < issued:
+            observed = None
+        confirmation_snapshot = {
+            'source': confirmation_source, 'scope': 'home_assistant_confirmation',
+            'role': 'historical' if closed is not None else 'outcome_fallback',
+            'observed_at': utc(observed) if observed is not None else None,
+            'age_seconds': round(end - observed) if observed is not None else None,
+            **flow_view,
+        }
     verdicts = [r['verdict'] for r in rows]
-    closed = flow_target_result(context.get('external_operation_result_v1'), pending.get('operation_id'))
+    outcome_source = confirmation_source if flow_view is not None else None
     if closed is not None:
         flow_outcome = 'closed_' + closed['outcome']
+        outcome_source = result_source
     elif flow_view is None:
         flow_outcome = 'not_recorded_for_this_operation'
     elif flow_view['failed'] is True:
@@ -711,7 +725,9 @@ def automation_runs(root, end, zone):
            'trigger': trigger, 'trigger_reason': trigger_reason,
            'command_evidence': 'zigbee2mqtt_reaction_per_target_set_receipt_not_logged',
            'observation_complete': end >= issued + RUN_AFTER, 'targets': rows,
-           'flow_confirmation': flow_view, 'flow_outcome': flow_outcome, 'flow_target_result': closed,
+           'flow_confirmation': flow_view if closed is None else None,
+           'flow_confirmation_snapshot': confirmation_snapshot,
+           'flow_outcome': flow_outcome, 'flow_outcome_source': outcome_source, 'flow_target_result': closed,
            'flow_confirmation_disagrees_with_device_evidence': disagreement}
     recent, clipped = target_events(root, set(targets), end - 86400, end, zone)
     last, unattributed = {}, []

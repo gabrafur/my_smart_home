@@ -16,10 +16,12 @@ function validate(q){
   workspace_message_preflight:['mode','thread_id'],
   workspace_message:['mode','thread_id','operation_id','text','delivery_mode','expected_turn_id'],
   workspace_message_observe:['mode','thread_id','operation_id','turn_id','delivery_mode','expected_turn_id','reply_boundary','known_ack']};
- const allowed=new Set([...(fields[q.mode]||[]),...(q.mode==='create'?['project_binding_required']:[]),...(['creation_probe','send_preflight','send'].includes(q.mode)?['project_binding_required']:[])]);
+ const allowed=new Set([...(fields[q.mode]||[]),...(['create','creation_probe','send_preflight','send'].includes(q.mode)?['project_binding_required']:[]),
+  ...(['send_preflight','send'].includes(q.mode)?['registered_resume']:[])]);
  const keys=Object.keys(q).filter(k=>k!=='profile'&&k!=='broad_active_turn');
  need(fields[q.mode]&&fields[q.mode].every(k=>keys.includes(k))&&keys.every(k=>allowed.has(k)),'request_scope_refused');
  if('project_binding_required'in q)need(q.project_binding_required===true&&['create','creation_probe','send_preflight','send'].includes(q.mode),'project_binding_unconfirmed');
+ if('registered_resume'in q)need(q.registered_resume===true&&q.project_binding_required===true,'project_binding_unconfirmed');
  if('profile'in q)need(q.profile==='eva_admin'&&['create_preflight','create','creation_probe','send_preflight','send'].includes(q.mode)||q.profile==='eva_broad'&&['create_preflight','create','creation_probe','send_preflight','send','workspace_message_preflight','workspace_message'].includes(q.mode),'admin_profile_refused');
  if('broad_active_turn'in q)need(q.profile==='eva_broad'&&['workspace_message_preflight','workspace_message'].includes(q.mode)&&(q.broad_active_turn===null||UUID.test(q.broad_active_turn)),'broad_active_turn_binding');
  if('thread_id'in q)need(UUID.test(q.thread_id),'invalid_thread');
@@ -45,6 +47,14 @@ function technicalReview(text){
  }catch{return null;}
 }
 async function quota(rpc){old.quota(await rpc('account/read',{refreshToken:false}),await rpc('account/rateLimits/read',{}));}
+async function registeredAccount(rpc){
+ const account=await rpc('account/read',{refreshToken:false});
+ try{old.quota(account,await rpc('account/rateLimits/read',{}));}
+ catch{throw new Error('registered_account_unconfirmed');}
+ const identity=account?.account?.email;
+ need(typeof identity==='string'&&identity.length>0&&identity.length<=320,'registered_account_unconfirmed');
+ return identity; // Compare in this request only. Never retain or return the identity in a receipt.
+}
 function fixedProfile(r){
  const s=r?.sandbox,roots=s?.writableRoots===undefined?[]:s.writableRoots;
  return r?.cwd===PROJECT&&r.approvalPolicy==='never'&&r.modelProvider==='openai'&&
@@ -121,15 +131,17 @@ function prompt(q){
  'summary (até 1200 caracteres) e next_step (até 300 caracteres). '+
  'Referencie os artefatos sanitizados em summary; não exporte IDs privados, notificações ou logs.';
 }
-async function ready(rpc,id,admin=false,expectedProjectId=null){
+async function ready(rpc,id,admin=false,expectedProjectId=null,resumeChecks=null){
  if(expectedProjectId!==null)await requireEvaProject(rpc);
  const beforeThread=expectedProjectId===null
   ? (await rpc('thread/read',{threadId:id,includeTurns:false})).thread
   : await readTaskThread(rpc,id,expectedProjectId);
  const before=old.metadata(beforeThread,id);
  need(['idle','notLoaded'].includes(before.status),'thread_not_ready');
+ if(resumeChecks)needStoredTask(beforeThread,before);
  // Registered project tasks rejoin the native runtime without configuration
  // overrides. Overrides can silently reload an idle thread with a new profile.
+ if(resumeChecks)resumeChecks.before();
  let r;
  try{
   r=await rpc('thread/resume',{threadId:id,excludeTurns:true,
@@ -143,12 +155,13 @@ async function ready(rpc,id,admin=false,expectedProjectId=null){
  const t=old.metadata(r.thread,id);
  need(t.cwd_is_project&&t.status==='idle'&&t.can_accept_direct_input,'thread_not_ready');
  if(expectedProjectId!==null){
+  requireCurrentProfile(r,admin);
+  if(resumeChecks)await resumeChecks.after();
   await requireEvaProject(rpc);
   const after=await readTaskThread(rpc,id,expectedProjectId);
   const session=r.thread.sessionId;
   need(typeof session==='string'&&UUID.test(session)&&after.sessionId===session&&
    (before.status==='notLoaded'||beforeThread.sessionId===session),'thread_profile_unconfirmed');
-  requireCurrentProfile(r,admin);
   const observed=old.metadata(after,id);
   need(observed.status==='idle'&&observed.can_accept_direct_input,'thread_not_ready');
  }
@@ -160,6 +173,16 @@ async function readTaskThread(rpc,id,projectId){
  catch{throw new Error('thread_profile_unconfirmed');}
  requireTaskThread(thread,id,projectId);
  return thread;
+}
+async function registeredSendPreflight(rpc,id){
+ await requireEvaProject(rpc);
+ const thread=await readTaskThread(rpc,id,TARGET_PROJECT_ID);
+ needStoredTask(thread,old.metadata(thread,id));
+ await registeredAccount(rpc);
+}
+function needStoredTask(thread,metadata){
+ need(metadata.status==='notLoaded'||metadata.status==='idle'&&metadata.can_accept_direct_input,'thread_not_ready');
+ need(typeof thread.path==='string'&&thread.path.length>0,'thread_profile_unconfirmed');
 }
 function requireTaskThread(thread,id,projectId){
  need(thread?.id!=null&&thread.cwd!=null&&typeof thread.ephemeral==='boolean','thread_profile_unconfirmed');
@@ -440,12 +463,24 @@ async function run(q,rpc,onCreation=()=>{},verifyAdmission=()=>{}){
   return result;
  }
  const projectRequired=q.project_binding_required===true;
- const check=()=>ready(rpc,q.thread_id,selectedProfile(q),projectRequired?TARGET_PROJECT_ID:null);
+ const profile=selectedProfile(q);
  try{
-  await check();await quota(rpc);
-  if(q.mode==='send'){
-   await check();
-   if(projectRequired)verifyAdmission();
+  if(!q.registered_resume){
+   const check=()=>ready(rpc,q.thread_id,profile,projectRequired?TARGET_PROJECT_ID:null);
+   await check();await quota(rpc);
+   if(q.mode==='send'){
+    await check();
+    if(projectRequired)verifyAdmission();
+   }
+  }else if(q.mode==='send_preflight'){
+   await registeredSendPreflight(rpc,q.thread_id);
+  }else{
+   const account=await registeredAccount(rpc);
+   await ready(rpc,q.thread_id,profile,TARGET_PROJECT_ID,{
+    before:verifyAdmission,
+    after:async()=>need(await registeredAccount(rpc)===account,'registered_account_changed'),
+   });
+   verifyAdmission();
   }
  }catch(error){
   if(q.mode==='send'&&projectRequired&&preDispatchRefusals.has(error?.message))
@@ -458,7 +493,8 @@ async function run(q,rpc,onCreation=()=>{},verifyAdmission=()=>{}){
  return {operation_state:'accepted',turn_id:r.turn.id,...(q.profile==='eva_broad'?{broad_profile_verified:true}:{})};
 }
 const preDispatchRefusals=new Set(['thread_not_ready','thread_profile_changed','thread_profile_unconfirmed',
- 'project_binding_unconfirmed','task_admission_changed','task_admission_revoked']);
+ 'project_binding_unconfirmed','task_admission_changed','task_admission_revoked',
+ 'registered_account_unconfirmed','registered_account_changed']);
 const rpcErrors=new Set([...preDispatchRefusals,'creation_project_unconfirmed','invalid_metadata_scope',
  'workspace_thread_not_loaded','workspace_thread_metadata_unconfirmed','workspace_thread_out_of_project',
  'workspace_provider_unconfirmed','workspace_thread_not_ready','workspace_active_turn_unconfirmed','workspace_thread_state_changed']);

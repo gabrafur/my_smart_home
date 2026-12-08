@@ -342,6 +342,7 @@ def collect(args,tasks,invoke,now=None,admission_closed=False,administrative_clo
             row['adapter_send_admission']='closed'
             row['can_accept_input']=False
             row['resume_supported']=False
+        row['resume_scope']='registered_task_id_with_fresh_admission' if row['resume_supported'] else None
         if row.get('workspace_message_reference') is True:
             observation=by_id.get(row['thread_id'],{})
             ready=bool(not observation.get('collection_error') and observation.get('cwd_is_project') is True
@@ -377,6 +378,7 @@ def collect(args,tasks,invoke,now=None,admission_closed=False,administrative_clo
         'active_delivery':'turn_steer_with_recorded_expectedTurnId_CAS',
         'idle_delivery':'turn_start_without_configuration_overrides',
         'notLoaded_delivery':'blocked_no_resume_profile_proof',
+        'notLoaded_delivery_scope':'workspace_reference_only',
         'provider_required':'raw_modelProvider_openai_and_current_included_ChatGPT_account',
         'provider_unknown':'blocked_no_paid_fallback','unknown_outcome':'observe_same_operation_never_replay',
         'receiver_turn_completed_is_reply':False,'existing_profiles_preserved':True,

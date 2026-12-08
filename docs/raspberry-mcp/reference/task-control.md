@@ -41,6 +41,23 @@ iniciar um turno. A **listagem** usa exclusivamente `thread/read` e
 `thread/turns/list` com `itemsView=notLoaded`, sem resume, criação, nomeação,
 envio ou leitura de itens/histórico bruto.
 
+Em `codex_task_send`, use o `task_id` do registro criado pelo adaptador. A
+política `blocked_no_resume_profile_proof` descreve a rota de referência de
+workspace, identificada pelo UUID nativo compactado sem um registro
+correspondente. As referências de workspace continuam sem retomada. O campo
+`resume_scope` da tarefa registrada identifica o caminho que exige admissão nova.
+
+Para uma tarefa com vínculo de projeto comprovado, a checagem preliminar lê
+identidade durável, projeto e disponibilidade de conta e cota. Depois que a
+intenção de envio está registrada, o adaptador verifica a admissão selada e
+faz uma única chamada `thread/resume` com o ID exato e `excludeTurns: true`.
+A retomada não fornece configuração. Antes de chamar `turn/start`, confere o
+perfil efetivo, provedor, conta e cota, projeto, sessão ociosa e, novamente,
+admissão. Estado `notLoaded` admite esse caminho quando há metadados nativos
+da thread persistida. Falta de metadados ou perda de resposta continua fechando
+o envio. O recibo de envio e o de criação vinculam tarefa, thread e turno sem
+divulgar a conta.
+
 `codex_task_status` distingue criação confirmada, envio ausente do registro,
 envio aceito, turno `inProgress`, resultados `completed`/`failed`/`interrupted`
 e incerteza. `notLoaded` é apenas um estado de carregamento do daemon.

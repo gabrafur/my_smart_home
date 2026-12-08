@@ -169,6 +169,10 @@ class AutomationRunTest(DiagnosticsTest):
         self.assertEqual((run['trigger'], run['trigger_reason']), (None, 'not_recorded_by_flow'))
         # The flow had not concluded (still awaiting a fresh report): that is not a success claim to disagree with.
         self.assertEqual(run['flow_outcome'], 'inconclusive_awaiting_fresh_report')
+        self.assertEqual(run['flow_outcome_source'], 'external_confirmation_incident_v1')
+        self.assertEqual(run['flow_confirmation'], {'failed': False, 'incident_open': False, 'awaiting_fresh_report': True})
+        snapshot = run['flow_confirmation_snapshot']
+        self.assertEqual((snapshot['role'], snapshot['observed_at'], snapshot['age_seconds']), ('outcome_fallback', None, None))
         self.assertFalse(run['flow_confirmation_disagrees_with_device_evidence'])
         self.assertEqual(out['targets_source'], 'deployed_flow_confirmation_node')
 
@@ -235,6 +239,47 @@ class AutomationRunTest(DiagnosticsTest):
                                             'external_last_operation_v1': {'operation_id': 'op1', 'issued_at': issued * 1000, 'expected': 'on'}})
             run = self.run_view()['runs'][0]
             self.assertEqual((run['flow_outcome'], run['flow_target_result']), ('not_recorded_for_this_operation', None))
+
+    def test_closed_radio_failure_keeps_earlier_ha_confirmation_as_history(self):
+        issued = self.setup_run([(2, self.pub('lamp_a', 'ON')), (3, self.pub('lamp_b', 'ON')), (4, self.pub('lamp_c', 'ON')),
+                                 (42, "error: \tz2m: Publish 'set' 'state' to 'lamp_d' failed: NWK_NO_ROUTE")])
+        operation = {'operation_id': 'op1', 'issued_at': issued * 1000, 'expected': 'on', 'trigger': 'sunset'}
+        flags = {'failed': False, 'incident_open': False, 'awaiting_fresh_report': True}
+        confirmation = {**flags, 'operation_id': 'op1', 'observed_at': (issued + 5) * 1000}
+        result = {**operation, 'closed_at': (issued + 42) * 1000, 'close_reason': 'all_targets_concluded',
+                  'outcome': 'target_failure', 'notice': 'failure_notice', 'command_repeated': False,
+                  'targets': [{'id': lamp, 'verdict': 'confirmed'} for lamp in ('lamp_a', 'lamp_b', 'lamp_c')] +
+                             [{'id': 'lamp_d', 'verdict': 'failed', 'failure_code': 'nwk_no_route'}]}
+        context = {'external_pending_v1': None, 'external_last_operation_v1': operation,
+                   'external_confirmation_incident_v1': confirmation, 'external_operation_result_v1': result}
+        self.write(b.EXTERIOR_CONTEXT, context)
+        run = self.run_view()['runs'][0]
+        self.assertEqual(run['flow_outcome'], 'closed_target_failure')
+        self.assertIsNone(run['flow_confirmation'])
+        self.assertEqual(run['flow_outcome_source'], 'external_operation_result_v1')
+        self.assertEqual(run['flow_confirmation_snapshot'], {
+            'source': 'external_confirmation_incident_v1', 'scope': 'home_assistant_confirmation', 'role': 'historical',
+            'observed_at': b.utc(issued + 5), 'age_seconds': NOW - (issued + 5), **flags,
+        })
+        closed = run['flow_target_result']
+        self.assertEqual(closed['closed_at'], b.utc(issued + 42))
+        self.assertEqual([t['verdict'] for t in closed['targets']], ['confirmed', 'confirmed', 'confirmed', 'failed'])
+        self.assertEqual(closed['targets'][-1]['failure_code'], 'nwk_no_route')
+        self.assertFalse(closed['command_repeated'])
+        self.assertFalse(run['flow_confirmation_disagrees_with_device_evidence'])
+
+        for observed_at in ((issued - 1) * 1000, (NOW + 1) * 1000, 'invalid'):
+            with self.subTest(observed_at=observed_at):
+                confirmation['observed_at'] = observed_at
+                self.write(b.EXTERIOR_CONTEXT, context)
+                snapshot = self.run_view()['runs'][0]['flow_confirmation_snapshot']
+                self.assertEqual((snapshot['observed_at'], snapshot['age_seconds']), (None, None))
+
+        confirmation['operation_id'] = 'other'
+        self.write(b.EXTERIOR_CONTEXT, context)
+        run = self.run_view()['runs'][0]
+        self.assertIsNone(run['flow_confirmation_snapshot'])
+        self.assertEqual(run['flow_outcome'], 'closed_target_failure')
 
     def test_reverted_state_and_unattributed_manual_change(self):
         self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')), (300, self.pub('lamp_a', 'OFF')),

@@ -37,7 +37,7 @@ FILES = {
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
                   '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '5602ca51e28630807655e52c15e30c2f0294d8263a020820fb6b38d041ce7425', 0o644),
     'diagnostics-broker.py': (DIAGNOSTICS / 'broker.py',
-        'household-diagnostics/broker.py', None, '9d95ea267fcce80e526bdab66a8511a6a677599f60297d06d23ae04851b84dd4', 0o644),
+        'household-diagnostics/broker.py', None, 'd102e792995dff5e71ed9869a5f18974c28db6212d418ea64f02a94612b2f87c', 0o644),
     'raspberry-household-diagnostics.socket': (UNITS / DIAGNOSTICS_UNIT,
         'household-diagnostics/raspberry-household-diagnostics.socket', None, '46a66ce1794f47917d8300028b7007dc8e405839b7ad340dd5a160d0df43faa3', 0o644),
     'raspberry-household-diagnostics@.service': (UNITS / 'raspberry-household-diagnostics@.service',

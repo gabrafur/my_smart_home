@@ -21,7 +21,8 @@ MAX_WORKSPACE_REFERENCES = 64
 HISTORY_RESULT='{"history_archive":true}'
 PROFILE_REFUSALS = ('thread_not_ready', 'thread_profile_changed', 'thread_profile_unconfirmed',
                     'project_binding_unconfirmed')
-PRE_DISPATCH_REFUSALS = (*PROFILE_REFUSALS, 'task_admission_changed', 'task_admission_revoked')
+PRE_DISPATCH_REFUSALS = (*PROFILE_REFUSALS, 'task_admission_changed', 'task_admission_revoked',
+                        'registered_account_unconfirmed', 'registered_account_changed')
 
 
 def need(value, reason):
@@ -725,7 +726,9 @@ class Store:
         # Admission checks root policy expiry, budget including legacy sends,
         # resources and spacing. The caller cannot supply a policy or expiry.
         admission(count, latest)
-        rpc_binding = {'project_binding_required': True} if self._binding_row(task['id']) else {}
+        project_binding = self._binding_row(task['id'])
+        need(project_binding is None or project_binding['verified'] == 1, 'project_binding_unconfirmed')
+        rpc_binding = {'project_binding_required': True, 'registered_resume': True} if project_binding is not None else {}
         try:
             invoke({'mode': 'send_preflight', 'thread_id': task['thread'], **rpc_binding})
         except Exception as error:

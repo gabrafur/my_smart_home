@@ -120,6 +120,7 @@ class Broad(unittest.TestCase):
    result=self.s.send(incoming,lambda q:c.profile_rpc(q,self.s,self.p,incoming,{},{}),
       lambda *_:None,lambda:None)
   self.assertEqual([call.args[0]['mode'] for call in native.call_args_list],['send_preflight','send'])
+  self.assertTrue(all(call.args[0]['registered_resume'] is True for call in native.call_args_list))
   self.assertEqual(result['state'],'not_dispatched')
   self.assertEqual(json.loads(result['result']),refusal)
   self.assertIsNone(result['turn'])

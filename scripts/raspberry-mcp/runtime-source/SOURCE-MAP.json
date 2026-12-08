@@ -21,10 +21,10 @@
     },
     "task-control/task_store.py": {
       "source": "/usr/local/lib/raspberry-task-control/task_store.py",
-      "source_sha256": "82b93516f614fad9d03deeef2185b52683f8a549b31d01c7fc85224546f0c4fd",
-      "export_sha256": "cafdd4153d9dcc7df3fa11d070fe9e29ecbaf72008ad7966bd5bdd5571e6daf7",
+      "source_sha256": "af4555112d0734a6969b4bf18416567f528f441819d2f78064f421d54a612edb",
+      "export_sha256": "24f961e74c47b0a6ece5e91dcf6f0936f5f06b2a43d4c9fc327defd347498fc2",
       "normalizations": [],
-      "source_observed_at": "2026-12-07T13:01:59Z",
+      "source_observed_at": "2026-12-08T10:18:39Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
@@ -32,12 +32,12 @@
     },
     "task-control/task_rpc.cjs": {
       "source": "/usr/local/lib/raspberry-task-control/task_rpc.cjs",
-      "source_sha256": "655e51c467bf8e977fd87eeca596c216aa46f7adc7b4109e2601908809644c3e",
-      "export_sha256": "4aeac0d183be1f82f06233bfcc57fc55bf44d6b27ffeeb810ad9a5a2734633e7",
+      "source_sha256": "aa4189cda308e78c37450b107abe9e4cef2f8a029a923ccd88d57f4083a12f54",
+      "export_sha256": "f688eff01f8a293c5c1b05cff57744b11199996f615db4af9a0fbfbaeadb7978",
       "normalizations": [
         "private_identity_project_and_owner_approval_bindings_replaced_with_markers"
       ],
-      "source_observed_at": "2026-12-07T13:01:59Z",
+      "source_observed_at": "2026-12-08T10:18:39Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
@@ -45,8 +45,8 @@
     },
     "task-control/task_list.py": {
       "source": "/usr/local/lib/raspberry-task-control/task_list.py",
-      "source_sha256": "09cc0d2c66b9ec899978c91d26f700820974f3eb73d558e1c0a76ff87e5744e8",
-      "export_sha256": "b4462f93b1a4032c08728364c6eea35f2f56ca6e0790ab5ce64befc0b553592c",
+      "source_sha256": "26f3d1db5eb9da2530da35a2a2f6fbd4789103209eee357e35fb022335ed6bb0",
+      "export_sha256": "ca55b7f97eae5b3f792a10a11804f523969abf958335f3338e0dbf19a22dde2a",
       "normalizations": [
         "private_identity_project_and_owner_approval_bindings_replaced_with_markers"
       ],
@@ -54,7 +54,7 @@
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
       ],
-      "source_observed_at": "2026-11-25T11:13:27Z"
+      "source_observed_at": "2026-12-08T10:18:39Z"
     },
     "task-control/task-broker.py": {
       "source": "/usr/local/lib/raspberry-task-control/task-broker.py",
