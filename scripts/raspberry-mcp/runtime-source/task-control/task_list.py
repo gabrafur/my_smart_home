@@ -12,6 +12,8 @@ import sqlite3
 import subprocess
 import time
 
+from task_store import resume_projection
+
 REFERENCES = {
  '${AUTHORIZED_THREAD_ID_1}': 'principal',
  '${AUTHORIZED_THREAD_ID_2}': 'backup',
@@ -57,8 +59,16 @@ def read_database(path,tasks,queries,incident_tasks=False):
     with registry_snapshot(path, tasks) as db:
         result=[list(map(dict,db.execute(sql))) for sql in queries]
         if incident_tasks:
-            from task_store import incident_task_projection
+            from task_store import incident_task_projection, read_project_binding, pending_send_reason
             result.append({row['id']:incident_task_projection(db,row['id']) for row in result[0][:MAX_TASKS]})
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for row in result[0][:MAX_TASKS]:
+                binding = read_project_binding(db, row['id']) if 'creation_results' in tables else None
+                row['pending_send_reason'] = pending_send_reason(db, row['id'])
+                row['binding_verified'] = bool(binding and binding['verified'] == 1)
+                row['broad_enrolled'] = ('profile_transitions' in tables and db.execute(
+                    "SELECT 1 FROM profile_transitions WHERE operation=? AND mode='create' LIMIT 1",
+                    (row['id'],)).fetchone() is not None)
         return result
 
 def find_incident(args, tasks):
@@ -128,6 +138,8 @@ def registry(tasks,now):
               'title_source':'adapter_operation_alias_not_daemon_title','origin':'adapter_created',
               'task_id':task['id'],'task_key':task['task_key'],
               'incident_binding':bindings[task['id']],
+              'pending_send_reason':task['pending_send_reason'],
+              'binding_verified':task['binding_verified'],'broad_enrolled':task['broad_enrolled'],
               'creation_operation_id':task['id'],'adapter_creation_state':task['state'],
               'task_reconciled':bool(task['reconciled']),
               'created_at':task['created'] if valid_time(task['created'],now) else None,
@@ -227,7 +239,7 @@ def project(raw,observation,now):
       'state':status,'daemon_can_accept_input':daemon_ready,
       'can_accept_input':daemon_ready and admission!='closed',
       'adapter_send_admission':admission,
-      'resume_supported':bool(raw.get('origin')=='adapter_created' and raw.get('adapter_creation_state')=='created' and admission!='closed'),
+      'resume_supported':False,
       'fresh_scope_budget_quota_check_required':True,
       'latest_operation_id':latest['id'] if latest else None,
       'latest_operation_state':latest['state'] if latest else None,
@@ -295,7 +307,7 @@ def page(rows,args,registry_hash,errors,truncated,now):
       'mutation_performed':False,'assistant_dispatches':0}
 
 def collect(args,tasks,invoke,now=None,admission_closed=False,administrative_closed=None,legacy_send_closed=None,
-            workspace_communication_closed=True,communication_policy=None):
+            workspace_communication_closed=True,communication_policy=None,broad_closed=False,admission_reason=None):
     validate(args);now=time.time() if now is None else now
     raw,errors,truncated=registry(tasks,now)
     registry_hash=digest(raw)
@@ -323,7 +335,13 @@ def collect(args,tasks,invoke,now=None,admission_closed=False,administrative_clo
         if row['origin']=='adapter_created':
             key=row.get('task_key')
             scope='administrative' if isinstance(key,str) and key.startswith('eva-admin-') else 'workspace' if isinstance(key,str) else 'unknown'
-            closed=admission_closed or (administrative_closed if scope=='administrative' else scope=='unknown')
+            broad_blocked=row.pop('broad_enrolled',False) and broad_closed
+            closed=admission_closed or broad_blocked or (administrative_closed if scope=='administrative' else scope=='unknown')
+            pending=row.pop('pending_send_reason',None)
+            reason=((admission_reason or 'task_admission_closed') if admission_closed else 'broad_task_profile_revoked' if broad_blocked
+                    else 'administrative_admission_closed' if closed else pending)
+            row.update(resume_projection(row['adapter_creation_state'],row.pop('binding_verified',False),
+                                         by_id.get(row['thread_id'],{}),reason))
         elif row['origin']=='workspace_reference':
             scope='existing_workspace_communication'
             closed=admission_closed or workspace_communication_closed
@@ -342,7 +360,8 @@ def collect(args,tasks,invoke,now=None,admission_closed=False,administrative_clo
             row['adapter_send_admission']='closed'
             row['can_accept_input']=False
             row['resume_supported']=False
-        row['resume_scope']='registered_task_id_with_fresh_admission' if row['resume_supported'] else None
+        if row['origin']!='adapter_created':
+            row.update(resume_scope=None,resume_tool=None,resume_reason='reference_resume_not_admitted')
         if row.get('workspace_message_reference') is True:
             observation=by_id.get(row['thread_id'],{})
             ready=bool(not observation.get('collection_error') and observation.get('cwd_is_project') is True

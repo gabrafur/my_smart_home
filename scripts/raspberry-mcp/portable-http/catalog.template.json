@@ -961,7 +961,7 @@
     },
     {
       "name": "codex_task_send",
-      "description": "Send bounded task instructions to an adapter-created task only. Shared serial gate with legacy sends; aggregate 48 sends per24h, 60s spacing and included subscription only. Same operation_id never replays uncertain input. Does not extend access or authorize household effects.",
+      "description": "For an adapter-created task use the task_id from creation. If notLoaded and the registered resume route is offered, codex_task_send performs fresh admission, resumes that same thread, then starts one turn. No separate resume call. If blocked, report the reason and do not create another task. Only separately approved workspace references use the compact thread UUID: active steers, idle starts, notLoaded is refused. Serial gates, 48 sends/24h, 60s spacing, Root policy and interface confirmations apply. On timeout or uncertain delivery call codex_task_status(kind=turn) with the same operation_id before any retry. Never replay uncertain input.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1100,7 +1100,7 @@
     },
     {
       "name": "codex_task_list",
-      "description": "Read sanitized metadata for the two authorized existing Raspberry references and adapter-created threads. Partial coverage, stable checked pagination, recent activity ordering and separate latest-created/latest-executed identities. No global native history, private titles or invented opening links. notLoaded is not completion.",
+      "description": "List authorized references and registered tasks. can_accept_input describes current readiness. For a registered notLoaded task, resume_tool names the conditional route using the creation task_id; resume_reason reports a blocker or fresh_preflight_required. Listing does not resume or send. Partial inventory; receiver completion does not prove execution.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

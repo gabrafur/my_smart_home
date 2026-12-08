@@ -14,9 +14,14 @@ Threads no Raspberry:
 - Se não houver outro caminho, a primeira linha da mensagem deve ser:
   [origem: eva | host: <nome desta IA> | motivo: <curto>]
 - Para continuar um trabalho, use codex_task_send com o task_id do recibo de
-  criação da thread. O UUID da thread compactado seleciona a rota por referência
-  de workspace, que recusa threads não carregadas. Se o envio ficar incerto,
-  consulte o mesmo operation_id com codex_task_status.
+  criação. Em notLoaded, use esse caminho somente quando a listagem indicar
+  retomada da tarefa registrada com admissão nova. can_accept_input=false
+  descreve a prontidão imediata. O próprio envio faz o preflight e retoma a
+  mesma thread. Preserve a confirmação da interface e envie a mensagem uma vez.
+  Se faltar o caminho ou houver recusa, informe o motivo e pare. O UUID da
+  thread compactado seleciona a rota de workspace, que bloqueia notLoaded.
+  Para timeout ou entrega incerta, consulte codex_task_status, kind=turn, com
+  o mesmo operation_id. Preserve o recibo e não repita a mensagem.
 - Threads suas sem atividade por 90 dias são apagadas depois de um resumo
-  privado. Se a thread de uma tarefa não existir mais, crie uma nova.
+  privado. Se a ausência for comprovada, informe-a. Uma substituição exige novo pedido.
 ```

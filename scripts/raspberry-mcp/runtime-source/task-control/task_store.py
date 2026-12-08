@@ -22,12 +22,71 @@ HISTORY_RESULT='{"history_archive":true}'
 PROFILE_REFUSALS = ('thread_not_ready', 'thread_profile_changed', 'thread_profile_unconfirmed',
                     'project_binding_unconfirmed')
 PRE_DISPATCH_REFUSALS = (*PROFILE_REFUSALS, 'task_admission_changed', 'task_admission_revoked',
-                        'registered_account_unconfirmed', 'registered_account_changed')
+                        'registered_account_unconfirmed', 'registered_account_changed',
+                        'registered_thread_metadata_unconfirmed', 'thread_not_found', 'thread_busy',
+                        'registered_resume_refused', 'registered_resume_unconfirmed')
 
 
 def need(value, reason):
     if not value:
         raise ValueError(reason)
+
+
+def read_project_binding(db, op):
+    raw = db.execute('SELECT result FROM creation_results WHERE id=?',
+                          ('binding:' + op,)).fetchone()
+    if not raw:
+        snapshot=history_read(db,'tasks',op)
+        saved=next((r for r in snapshot['creation']if r['id']=='binding:'+op),None)if snapshot else None
+        if saved is None:return None
+        raw=(saved['result'],)
+    value = json.loads(raw[0])
+    need(isinstance(value, dict) and value.get('binding') == 'eva_project_v1'
+         and isinstance(value.get('project_id'), str)
+         and isinstance(value.get('project_name'), str)
+         and isinstance(value.get('project_root'), str)
+         and value.get('verified') in (0, 1)
+         and (value.get('verified_at') is None or type(value.get('verified_at')) in (int, float)),
+         'task_project_binding_schema')
+    return value
+
+def pending_send_reason(db, task_id):
+    rows = db.execute('SELECT state FROM sends WHERE task=? AND reconciled=0', (task_id,))
+    states = {row[0] for row in rows}
+    if states & {'send_unknown', 'send_intent', 'outcome_unknown'}:
+        return 'observe_same_operation_id'
+    if states & {'accepted', 'inProgress'}:
+        return 'thread_busy'
+    return 'result_requires_central_reconciliation' if states else None
+
+
+def resume_projection(creation_state, verified, observation, closed_reason=None):
+    """Advertise the registered send preflight only with observable prerequisites."""
+    reason = closed_reason
+    if reason is None:
+        if creation_state == 'creation_lost_before_send':
+            reason = 'thread_not_found'
+        elif creation_state != 'created':
+            reason = 'creation_not_ready'
+        elif not verified:
+            reason = 'project_binding_unconfirmed'
+        elif observation.get('collection_error') == 'thread_not_found':
+            reason = 'thread_not_found'
+        elif observation.get('collection_error') or observation.get('durable') is not True:
+            reason = 'registered_thread_metadata_unconfirmed'
+        elif observation.get('project_matches') is not True:
+            reason = 'project_binding_unconfirmed'
+        elif observation.get('model_provider') != 'openai':
+            reason = 'thread_profile_unconfirmed'
+        elif observation.get('status') == 'active':
+            reason = 'thread_busy'
+        elif observation.get('status') != 'notLoaded' and not (
+                observation.get('status') == 'idle' and observation.get('can_accept_direct_input') is True):
+            reason = 'thread_not_ready'
+    return {'resume_supported': reason is None,
+            'resume_scope': 'registered_task_id_with_fresh_admission' if reason is None else None,
+            'resume_tool': 'codex_task_send' if reason is None else None,
+            'resume_reason': reason or 'fresh_preflight_required'}
 
 
 def fingerprint(value):
@@ -489,22 +548,7 @@ class Store:
         return result
 
     def _binding_row(self, op):
-        raw = self.db.execute('SELECT result FROM creation_results WHERE id=?',
-                              ('binding:' + op,)).fetchone()
-        if not raw:
-            snapshot=history_read(self.db,'tasks',op)
-            saved=next((r for r in snapshot['creation']if r['id']=='binding:'+op),None)if snapshot else None
-            if saved is None:return None
-            raw=(saved['result'],)
-        value = json.loads(raw[0])
-        need(isinstance(value, dict) and value.get('binding') == 'eva_project_v1'
-             and isinstance(value.get('project_id'), str)
-             and isinstance(value.get('project_name'), str)
-             and isinstance(value.get('project_root'), str)
-             and value.get('verified') in (0, 1)
-             and (value.get('verified_at') is None or type(value.get('verified_at')) in (int, float)),
-             'task_project_binding_schema')
-        return value
+        return read_project_binding(self.db, op)
 
     def project_binding_proof(self, op):
         row = self._binding_row(op)

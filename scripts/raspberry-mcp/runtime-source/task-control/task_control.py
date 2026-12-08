@@ -17,7 +17,7 @@ import struct
 import subprocess
 import time
 
-from task_store import Store, BUSY, PRE_DISPATCH_REFUSALS, need, fingerprint, no_dispatch
+from task_store import Store, BUSY, PRE_DISPATCH_REFUSALS, need, fingerprint, no_dispatch, resume_projection, pending_send_reason
 
 ROOT = Path('/usr/local/lib/raspberry-task-control')
 STATE = Path('/var/lib/raspberry-mcp-operations/task-control')
@@ -525,6 +525,10 @@ def communication_state(policy, legacy, revoked, now):
     """Project admission causes without treating an unknown peer as expiry."""
     if policy.get('workspace_thread_communication') is not True:
         return 'not_approved'
+    return task_admission_state(policy, legacy, revoked, now)
+
+
+def task_admission_state(policy, legacy, revoked, now):
     if revoked:
         return 'closed_revoked'
     if policy.get('enabled') is not True:
@@ -548,9 +552,9 @@ def handle(name, args, old):
         import task_list
         with locked(read_only=True):
             return task_list.find_incident(args, __import__(__name__))
-    admission_closed = bool(legacy.get('_v2_peer_unconfirmed') or
-                            (legacy.get('_observation_only') and not legacy.get('_v2')) or not p['enabled'] or
-                            (STATE / 'revoked').exists())
+    revoked = (STATE / 'revoked').exists()
+    admission_reason = task_admission_state(p, legacy, revoked, time.time())
+    admission_closed = admission_reason != 'fresh_preflight_required'
     delegation = p.get('admin_delegation')
     administrative_closed = bool(admission_closed or delegation != ADMIN_DELEGATION or
         delegation.get('enabled') is not True or time.time() >= delegation['expires_at'])
@@ -558,13 +562,16 @@ def handle(name, args, old):
     with locked(read_only=name == 'codex_task_list'):
         if name == 'codex_task_list':
             import task_list
+            grant=broad_grant(p)
             communication_enabled=p.get('workspace_thread_communication') is True
             communication_state_value=communication_state(p, legacy,
-                (STATE/'revoked').exists(), time.time())
+                revoked, time.time())
             # No Store constructor, DDL, receipt writes, resume or inference.
             return task_list.collect(args, __import__(__name__), lambda q: rpc(q, legacy, old),
                                      admission_closed=admission_closed,
                                      administrative_closed=administrative_closed,
+                                     broad_closed=not grant or not grant['enabled'] or grant['revoked'],
+                                     admission_reason=admission_reason,
                                      legacy_send_closed=legacy_send_closed,
                                      workspace_communication_closed=bool(admission_closed or
                                          not communication_enabled),
@@ -620,7 +627,10 @@ def handle(name, args, old):
                         task_record['task_key'].startswith(ADMIN_DELEGATION['task_key_prefix']) and
                         administrative_closed)
                     row['send_admission'] = 'closed' if profile_closed or row.get('state') in ('cancelled_before_first_send','creation_lost_before_send') else 'fresh_preflight_required'
-                    row['resume_supported'] = bool(row['send_admission'] != 'closed' and row.get('state') == 'created')
+                    reason = (admission_reason if admission_closed else 'broad_task_profile_revoked' if broad_closed
+                              else 'administrative_admission_closed' if profile_closed else pending_send_reason(db.db, args['operation_id']))
+                    row.update(resume_projection(row.get('state'), (row.get('project_binding_proof') or {}).get('verified'),
+                                                 row.get('current_thread_observation',{}), reason))
                     row['interface_confirmation'] = 'client_policy_required_for_create_send_and_revoke'
                     row['notLoaded_is_terminal'] = False
                     row['observation_without_admission'] = profile_closed

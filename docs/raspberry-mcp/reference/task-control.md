@@ -58,6 +58,59 @@ da thread persistida. Falta de metadados ou perda de resposta continua fechando
 o envio. O recibo de envio e o de criação vinculam tarefa, thread e turno sem
 divulgar a conta.
 
+### Retomada de uma tarefa registrada pela Eva
+
+No projeto Raspberry — Eva, `can_accept_input=false` descreve a prontidão
+imediata da thread. A listagem e o status de criação indicam separadamente se
+`codex_task_send` pode tentar retomá-la. O catálogo anterior descrevia a
+recusa de referências de workspace sem deixar esse escopo claro. O descritor
+atual identifica o envio pelo `task_id` do recibo de criação.
+
+| Evidência | Resposta da Eva |
+| --- | --- |
+| Registro verificado, metadados duráveis, `notLoaded`, `resume_tool=codex_task_send`, `resume_reason=fresh_preflight_required` | Solicitar o envio com o `task_id` da criação e confirmar pela interface. A admissão final ocorre no broker. |
+| Referência de workspace descarregada ou vínculo sem prova | Informar o motivo e manter a conversa existente. |
+| `thread_busy` | Aguardar o turno em curso. |
+| `thread_not_found` | Informar a ausência confirmada para a identidade exata. |
+| `registered_thread_metadata_unconfirmed` | A existência não pôde ser comprovada. Não testar a existência por retomada. |
+| `registered_resume_refused` | O daemon recusou a retomada antes do envio. Registrar a recusa. |
+| `registered_resume_unconfirmed`, timeout ou entrega incerta | Observar `codex_task_status(kind=turn)` com o mesmo `operation_id`. Preservar o recibo e o bloqueio de replay. |
+
+**Preparação e publicação.** No checkout de revisão, como usuário sem
+privilégios, execute `python3 -B scripts/raspberry-mcp/registered-resume/prepare.py`.
+Ele compara as cinco fontes com as bases registradas em `SOURCE-MAP.json` e
+confere os hashes dos cinco arquivos nativos. Uma instalação já aplicada devolve
+`installed: true`. Uma mistura de versões requer inspeção do recibo. A opção `--output <diretório-novo>`
+materializa os cinco arquivos em staging privado fora do repositório.
+Os quatro módulos de tarefas preservam os bindings da instalação. No frontend
+são substituídas somente as descrições de lista e envio.
+
+Na publicação aprovada, um operador prepara sob `/root` um diretório novo
+Root0700. Copia para ele as cinco fontes renderizadas, o `SOURCE-MAP.json` e
+`scripts/raspberry-mcp/registered-resume/activate.py`, todos Root0600. No
+diretório selado, executa `python3 -I -S -B activate.py plan`, depois `apply`
+uma vez e `verify`. O plano inclui beforeimages, política de tarefas, inscrição
+do mesmo peer, dependências de reparo e de componente e o pin da unidade
+guard. A troca usa a trava diária e as do broker e do atestador. O systemd
+recarrega a definição da unidade sem reiniciar serviços. A prova nativa
+confere o mesmo peer e a nova política. O instalador histórico desta página
+pertence a outra versão.
+
+**Aceite no ChatGPT.** Atualizar o catálogo do conector de projetos e serviços
+na Eva e conferir os dois descritores com a nova sessão. Na tarefa dedicada
+de teste, guardar o contador de turnos e observar `notLoaded` por inatividade.
+Conferir a rota registrada na listagem, enviar uma mensagem inofensiva uma
+vez, observar o mesmo ID e reconciliar o hash terminal. Conferir a mesma
+tarefa, thread e projeto, uma criação e incremento de exatamente um turno.
+Registrar separadamente a resposta sanitizada, quando disponível.
+
+**Reversão.** No mesmo diretório Root, `python3 -I -S -B activate.py rollback` confere por CAS os hashes
+instalados e restaura as fontes, a política e as referências anteriores em conjunto.
+O atestador revalida o peer para restaurar a prova original. Depois, execute `verify`. Reabrir o catálogo do
+cliente e verificar a descrição anterior. Os recibos de teste ficam no ledger.
+Em caso de retorno incerto da publicação ou reversão, observar a operação
+original antes de qualquer outra tentativa.
+
 `codex_task_status` distingue criação confirmada, envio ausente do registro,
 envio aceito, turno `inProgress`, resultados `completed`/`failed`/`interrupted`
 e incerteza. `notLoaded` é apenas um estado de carregamento do daemon.

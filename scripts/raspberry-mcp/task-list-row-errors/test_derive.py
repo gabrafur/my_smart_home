@@ -1,9 +1,12 @@
 """Synthetic tests; they use the exported public source and no live policy."""
 import hashlib
+import importlib.util
 import json
+import sys
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import derive
 
@@ -21,7 +24,11 @@ def prior_export():
 
 def load(body):
     module = types.ModuleType('patched_task_list')
-    exec(compile(body, 'task_list.py', 'exec'), module.__dict__)
+    spec = importlib.util.spec_from_file_location('task_store', EXPORT.with_name('task_store.py'))
+    store = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(store)
+    with patch.dict(sys.modules, task_store=store):
+        exec(compile(body, 'task_list.py', 'exec'), module.__dict__)
     return module
 
 

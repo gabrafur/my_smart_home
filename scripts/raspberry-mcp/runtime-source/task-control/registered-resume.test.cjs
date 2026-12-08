@@ -47,7 +47,7 @@ function fixture(options = {}) {
       case 'project/read':
         return {project: {id: projectId, name: 'Raspberry — Eva', roots: [{path: cwd}]}};
       case 'thread/read':
-        if (options.missing) throw Object.assign(Error('thread not loaded: ' + threadId), {code: -32600});
+        if (options.unreadable) throw Object.assign(Error('thread not loaded: ' + threadId), {code: -32600});
         return {thread: thread(options.active ? 'active' : resumed ? 'idle' : 'notLoaded', {
           sessionId: resumed && options.sessionChanged ? turnId : sessionId,
           projectId: options.projectChanged ? turnId : projectId,
@@ -55,6 +55,8 @@ function fixture(options = {}) {
       case 'thread/resume':
         assert.deepEqual({...args}, {threadId, excludeTurns: true});
         resumed = true;
+        if (options.gone) throw Object.assign(Error('no rollout found for thread id ' + threadId), {code: -32600});
+        if (options.denied) throw Object.assign(Error('private refusal details'), {code: -32600});
         if (options.resumeLost) throw Error('connection_closed');
         return {thread: thread('idle'), cwd, runtimeWorkspaceRoots: [cwd], modelProvider: 'openai', model: 'fixture',
           approvalPolicy: options.profileChanged ? 'never' : 'on-request', approvalsReviewer: 'user',
@@ -89,11 +91,13 @@ test('registered send resumes the persisted identity once between admission chec
 });
 
 for (const [options, reason, resumes] of [
-  [{missing: true}, 'thread_profile_unconfirmed', 0],
-  [{active: true}, 'thread_not_ready', 0],
+  [{unreadable: true}, 'registered_thread_metadata_unconfirmed', 0],
+  [{active: true}, 'thread_busy', 0],
   [{projectChanged: true}, 'project_binding_unconfirmed', 0],
   [{revokedAt: 1}, 'task_admission_revoked', 0],
-  [{resumeLost: true}, 'thread_profile_unconfirmed', 1],
+  [{resumeLost: true}, 'registered_resume_unconfirmed', 1],
+  [{denied: true}, 'registered_resume_refused', 1],
+  [{gone: true}, 'thread_not_found', 1],
   [{accountChanged: true}, 'registered_account_changed', 1],
   [{noQuota: true}, 'registered_account_unconfirmed', 1],
   [{sessionChanged: true}, 'thread_profile_unconfirmed', 1],
@@ -110,3 +114,31 @@ for (const [options, reason, resumes] of [
     assert.ok(!f.trace.includes('turn/start'));
   });
 }
+
+
+test('unloaded task without registered resume proof cannot change the native profile', async () => {
+  const f = fixture();
+  const q = {...binding, mode: 'send_preflight'};
+  delete q.registered_resume;
+  await assert.rejects(f.invoke(q), /project_binding_unconfirmed/);
+  assert.ok(!f.trace.includes('thread/resume'));
+});
+
+test('live route source and portable catalog offer the same registered resume contract', () => {
+  const frontend = fs.readFileSync(__dirname + '/../frontend/task-server.mjs', 'utf8');
+  const declarations = frontend.slice(frontend.indexOf('const id='), frontend.indexOf('export function makeTaskRoute'));
+  const descriptors = vm.runInNewContext(declarations.replace('export const descriptors=', 'const descriptors=') + '\ndescriptors');
+  const portable = JSON.parse(fs.readFileSync(__dirname + '/../../portable-http/catalog.template.json')).tools;
+  for (const name of ['codex_task_list', 'codex_task_send']) {
+    const descriptor = descriptors.find(entry => entry.name === name);
+    const equivalent = portable.find(entry => entry.name === name);
+    assert.equal(descriptor.description, equivalent.description);
+    assert.match(descriptor.description, /notLoaded/);
+  }
+  const send = descriptors.find(entry => entry.name === 'codex_task_send');
+  assert.match(send.description, /task_id from creation/);
+  assert.match(send.description, /same operation_id/);
+  assert.equal(send.annotations.destructiveHint, true);
+  assert.equal(send.inputSchema.additionalProperties, false);
+  assert.deepEqual([...send.inputSchema.required].sort(), ['host', 'operation_id', 'task_id', 'text']);
+});

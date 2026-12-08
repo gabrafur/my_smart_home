@@ -159,13 +159,42 @@ immutable SQLite receipt, separate from signed event data. Missing history,
 removals, reconnect snapshots and uncertain clock ordering remain unknown;
 wall-clock differences do not establish continuous 24-hour coverage.
 
-[Codex tasks and authorized threads](reference/task-control.md) documents the
-prepared `codex_threads_list` extension, strict input schemas, read-only
-pagination, partial host coverage and creation reconciliation. A durable thread
-with an incompatible permission profile remains blocked for sending. The
-installer preserves the current lease and authorized IDs; deployment and real
-MCP client validation are still required. Native titles, private history and
-unvalidated opening links are withheld.
+### Resuming an existing Eva task
+
+In the **Raspberry — Eva** project, use `codex_task_list` or the creation
+receipt from `codex_task_status`. A registered task can report `notLoaded` and
+`can_accept_input=false` after inactivity. If `resume_tool=codex_task_send`
+and `resume_reason=fresh_preflight_required`, submit once with the **creation
+task_id** and a new, recorded send operation ID. Confirm in the client as
+required. The broker verifies admission, resumes the original thread, checks
+its project, account, quota and effective profile, and starts one turn.
+A compact native thread UUID selects a separate workspace-reference route
+that refuses unloaded threads.
+
+If the task is busy, observe its current turn. Report missing metadata, an
+unverified project, a confirmed missing thread or a refused resume using the
+returned reason. Preserve the existing task. On timeout or uncertain delivery,
+observe `codex_task_status(kind=turn)` with the original operation ID. Record
+the terminal receipt, then reconcile its exact hash. To verify continuity in
+ChatGPT, compare thread, task, project and turn count before and after one
+harmless send on a dedicated test task. A visible tool name alone does not
+prove delivery.
+
+**Deployment and rollback.** Run
+`python3 -B scripts/raspberry-mcp/registered-resume/prepare.py` as the
+unprivileged operator to verify source hashes. Use `--output` with a new
+private staging directory outside the checkout. Place the five rendered files,
+the source map and `activate.py` in a new root-owned directory directly under
+`/root` (directory mode 0700, files 0600). From this sealed directory run
+`python3 -I -S -B activate.py plan`, then `apply` once and `verify`.
+The operator transaction takes the daily maintenance and broker locks,
+preserves permission grants and quota limits, repins dependencies and verifies
+the same live peer. It reloads systemd unit definitions without restarting
+services. To revert, use `rollback` and `verify` in the same directory.
+If a write is uncertain, inspect the original receipt before any further
+action. The test ledger survives rollback. The
+[Portuguese operator guide](reference/task-control.md#retomada-de-uma-tarefa-registrada-pela-eva)
+includes the receipt states and the ChatGPT acceptance procedure.
 
 [Eva's threads](../EVA_THREADS.md) keeps the threads Eva creates in the
 "Raspberry — Eva" Codex project, separated by recorded origin (broker registry,
