@@ -8,7 +8,7 @@
   "files": {
     "task-control/task_control.py": {
       "source": "/usr/local/lib/raspberry-task-control/task_control.py",
-      "source_sha256": "3467fd0fbaa75fb764875e39200109c1d06d305cc3e11ef7e49347824e127349",
+      "source_sha256": "7c0b611cb0d2a2af8679bcf3850c22a8940ec55c250758742795b712213448f5",
       "export_sha256": "725ad9ee3d7fbea6decd4585505d90b6ca9b5d33605b5303dca7d6ba006c85db",
       "normalizations": [
         "private_identity_project_and_owner_approval_bindings_replaced_with_markers",
@@ -18,41 +18,41 @@
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
       ],
-      "source_observed_at": "2026-12-07T13:01:59Z",
+      "source_observed_at": "2026-12-08T22:29:08Z",
       "prepared_native_sha256": "7c0b611cb0d2a2af8679bcf3850c22a8940ec55c250758742795b712213448f5"
     },
     "task-control/task_store.py": {
       "source": "/usr/local/lib/raspberry-task-control/task_store.py",
-      "source_sha256": "af4555112d0734a6969b4bf18416567f528f441819d2f78064f421d54a612edb",
-      "export_sha256": "28486978a2c7c3863ac306692389293fd24bc4d52768af8becd32ea4b8c581f7",
+      "source_sha256": "2a97ffca6c8d43b36821ce712f967bcd1a4e3f77ca3312ccda025e1a5094445e",
+      "export_sha256": "6d1e681142d50897dcbd7dfeec091d1f0c5f714bc8904c1cba7b0a85e65852fd",
       "normalizations": [
         "registered_resume_reviewed_delta_from_recorded_source"
       ],
-      "source_observed_at": "2026-12-08T10:18:39Z",
+      "source_observed_at": "2026-12-08T22:29:08Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
       ],
-      "prepared_native_sha256": "2a97ffca6c8d43b36821ce712f967bcd1a4e3f77ca3312ccda025e1a5094445e"
+      "prepared_native_sha256": "96229690a0b91186556b1ce335f5d9fcf26f2b19870709a6954d3c887e791292"
     },
     "task-control/task_rpc.cjs": {
       "source": "/usr/local/lib/raspberry-task-control/task_rpc.cjs",
-      "source_sha256": "aa4189cda308e78c37450b107abe9e4cef2f8a029a923ccd88d57f4083a12f54",
-      "export_sha256": "77cdef40a3e0b5fe73cc17c1368d135291673e90e76bdae0decc4768d6a38e57",
+      "source_sha256": "9d6bcbbd5e73977d9faaeb7b6480a7e7c98e60f6bd760154963258bddc0169d4",
+      "export_sha256": "79b1ab406ee26f728bd457ec2c8fcc666be7dfa8b9af80db0a1303a33288b960",
       "normalizations": [
         "private_identity_project_and_owner_approval_bindings_replaced_with_markers",
         "registered_resume_reviewed_delta_from_recorded_source"
       ],
-      "source_observed_at": "2026-12-08T10:18:39Z",
+      "source_observed_at": "2026-12-08T22:29:08Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
       ],
-      "prepared_native_sha256": "9d6bcbbd5e73977d9faaeb7b6480a7e7c98e60f6bd760154963258bddc0169d4"
+      "prepared_native_sha256": "1d54ec24d540ddaddc066d31e4daab09e6312bf9004dc6b33e6acf33b9f6968a"
     },
     "task-control/task_list.py": {
       "source": "/usr/local/lib/raspberry-task-control/task_list.py",
-      "source_sha256": "26f3d1db5eb9da2530da35a2a2f6fbd4789103209eee357e35fb022335ed6bb0",
+      "source_sha256": "9cc88f60cb64f249daa9b5fa5654c74ba06b5144122295c5a9ca4f3a0bb96b33",
       "export_sha256": "02403188a1698f27bff3ea5118bcec6aa1ef6b2a1d72177b91b1389eca4a739f",
       "normalizations": [
         "private_identity_project_and_owner_approval_bindings_replaced_with_markers",
@@ -62,7 +62,7 @@
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"
       ],
-      "source_observed_at": "2026-12-08T10:18:39Z",
+      "source_observed_at": "2026-12-08T22:29:08Z",
       "prepared_native_sha256": "9cc88f60cb64f249daa9b5fa5654c74ba06b5144122295c5a9ca4f3a0bb96b33"
     },
     "task-control/task-broker.py": {
@@ -153,12 +153,12 @@
     },
     "frontend/task-server.mjs": {
       "source": "/var/lib/raspberry-mcp/root/app/task-server.mjs",
-      "source_sha256": "8321e54f7097b5c779d920a2d9c2e83afc2d9fa5566d5cfe0b1a80ed1518aff4",
+      "source_sha256": "0bff411e86f165ae6b3862b70aa4e0dc0850dad181cb3e43359e530c438b9df9",
       "export_sha256": "d7e7b9faf12f87693c236abb5530c2369135d2ac440587ec2e2f538dda813bfc",
       "normalizations": [
         "registered_resume_reviewed_delta_from_recorded_source"
       ],
-      "source_observed_at": "2026-12-08T21:24:17Z",
+      "source_observed_at": "2026-12-08T22:29:08Z",
       "source_observation_coverage": [
         "installed_source_bytes_only",
         "not_assistant_execution_or_household_functional_recovery_proof"

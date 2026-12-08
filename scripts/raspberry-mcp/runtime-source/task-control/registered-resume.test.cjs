@@ -3,6 +3,15 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
+const tmp = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'eva-history-'));
+const stored = tmp + '/history';
+const alias = tmp + '/alias';
+const other = tmp + '/other';
+fs.writeFileSync(stored, '');
+fs.symlinkSync(stored, alias);
+fs.writeFileSync(other, '');
+test.after(() => fs.rmSync(tmp, {recursive: true, force: true}));
+
 const projectId = 'aaaaaaaa-0000-0000-0000-000000000000';
 const threadId = 'bbbbbbbb-0000-0000-0000-000000000000';
 const sessionId = 'cccccccc-0000-0000-0000-000000000000';
@@ -33,7 +42,7 @@ function fixture(options = {}) {
   let resumed = false;
   let admissionCount = 0;
   function thread(status, changes = {}) {
-    return {id: threadId, projectId, cwd, ephemeral: false, modelProvider: 'openai', path: 'fixture-only',
+    return {id: threadId, projectId, cwd, ephemeral: false, modelProvider: 'openai', path: stored,
       sessionId, status: {type: status}, canAcceptDirectInput: status === 'idle', ...changes};
   }
   async function rpc(method, args) {
@@ -58,7 +67,7 @@ function fixture(options = {}) {
         if (options.gone) throw Object.assign(Error('no rollout found for thread id ' + threadId), {code: -32600});
         if (options.denied) throw Object.assign(Error('private refusal details'), {code: -32600});
         if (options.resumeLost) throw Error('connection_closed');
-        return {thread: thread('idle'), cwd, runtimeWorkspaceRoots: [cwd], modelProvider: 'openai', model: 'fixture',
+        return {thread: thread('idle', {path: options.resumePath ?? stored}), cwd, runtimeWorkspaceRoots: [cwd], modelProvider: 'openai', model: 'fixture',
           approvalPolicy: options.profileChanged ? 'never' : 'on-request', approvalsReviewer: 'user',
           sandbox: {type: 'dangerFullAccess'}};
       case 'turn/start':
@@ -76,6 +85,12 @@ function fixture(options = {}) {
   }
   return {trace, invoke: (q = request) => run(q, rpc, () => {}, verifyAdmission)};
 }
+
+test('a cold resume through a storage alias retains the same history', async () => {
+  const f = fixture({resumePath: alias});
+  assert.equal((await f.invoke()).operation_state, 'accepted');
+  assert.equal(f.trace.filter(item => item === 'turn/start').length, 1);
+});
 
 test('registered send resumes the persisted identity once between admission checks', async () => {
   const f = fixture();
@@ -101,6 +116,8 @@ for (const [options, reason, resumes] of [
   [{accountChanged: true}, 'registered_account_changed', 1],
   [{noQuota: true}, 'registered_account_unconfirmed', 1],
   [{sessionChanged: true}, 'thread_profile_unconfirmed', 1],
+  [{resumePath: other}, 'registered_history_changed', 1],
+  [{resumePath: tmp + '/absent'}, 'registered_history_unconfirmed', 1],
   [{profileChanged: true}, 'thread_profile_changed', 1],
   [{revokedAt: 2}, 'task_admission_revoked', 1],
 ]) {

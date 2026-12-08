@@ -73,8 +73,11 @@ atual identifica o envio pelo `task_id` do recibo de criação.
 | `thread_busy` | Aguardar o turno em curso. |
 | `thread_not_found` | Informar a ausência confirmada para a identidade exata. |
 | `registered_thread_metadata_unconfirmed` | A existência não pôde ser comprovada. Não testar a existência por retomada. |
+| `registered_history_changed` ou `registered_history_unconfirmed` | A ponte encontrou outro arquivo de histórico ou não conseguiu identificá-lo. Preservar o recibo de recusa. |
 | `registered_resume_refused` | O daemon recusou a retomada antes do envio. Registrar a recusa. |
 | `registered_resume_unconfirmed`, timeout ou entrega incerta | Observar `codex_task_status(kind=turn)` com o mesmo `operation_id`. Preservar o recibo e o bloqueio de replay. |
+
+A ponte verifica o histórico antes e depois da retomada pelo nome canônico, dispositivo e inode do arquivo regular. Caminhos equivalentes pelo diretório de perfil apontam para o mesmo arquivo. A verificação usa apenas metadados do sistema de arquivos.
 
 **Preparação e publicação.** No checkout de revisão, como usuário sem
 privilégios, execute `python3 -B scripts/raspberry-mcp/registered-resume/prepare.py`.

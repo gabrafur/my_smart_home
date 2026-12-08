@@ -161,6 +161,8 @@ wall-clock differences do not establish continuous 24-hour coverage.
 
 ### Resuming an existing Eva task
 
+The bridge checks the canonical filename, device and inode of the regular history file before and after resume. The daemon can use a profile-directory alias for that file. A different file returns `registered_history_changed`. Missing file identity returns `registered_history_unconfirmed`. Both stop dispatch before the turn starts.
+
 In the **Raspberry — Eva** project, use `codex_task_list` or the creation
 receipt from `codex_task_status`. A registered task can report `notLoaded` and
 `can_accept_input=false` after inactivity. If `resume_tool=codex_task_send`

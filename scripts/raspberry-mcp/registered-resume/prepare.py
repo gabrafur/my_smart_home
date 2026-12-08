@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCES = ROOT / 'scripts/raspberry-mcp/runtime-source'
-BASE = '8d862e38ca054561ca4e97e0a31dfc93b3694484'
+BASE = '176d04a961942158cc499634e5ec333911beb7ae'
 MODULES = ('task-control/task_control.py', 'task-control/task_list.py',
            'task-control/task_store.py', 'task-control/task_rpc.cjs', 'frontend/task-server.mjs')
 
@@ -51,7 +51,8 @@ def main():
         if digest(candidate) != spec['export_sha256']:
             raise ValueError('export_changed: ' + name)
         already_installed = digest(live) == spec['prepared_native_sha256']
-        installed.append(already_installed)
+        if spec['source_sha256'] != spec['prepared_native_sha256']:
+            installed.append(already_installed)
         if not already_installed and digest(live) != spec['source_sha256']:
             raise ValueError('baseline_changed: ' + name)
         result = live if already_installed else render(name, live, candidate)

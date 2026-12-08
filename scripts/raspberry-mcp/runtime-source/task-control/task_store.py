@@ -24,7 +24,8 @@ PROFILE_REFUSALS = ('thread_not_ready', 'thread_profile_changed', 'thread_profil
 PRE_DISPATCH_REFUSALS = (*PROFILE_REFUSALS, 'task_admission_changed', 'task_admission_revoked',
                         'registered_account_unconfirmed', 'registered_account_changed',
                         'registered_thread_metadata_unconfirmed', 'thread_not_found', 'thread_busy',
-                        'registered_resume_refused', 'registered_resume_unconfirmed')
+                        'registered_resume_refused', 'registered_resume_unconfirmed',
+                        'registered_history_changed', 'registered_history_unconfirmed')
 
 
 def need(value, reason):

@@ -131,6 +131,24 @@ function prompt(q){
  'summary (até 1200 caracteres) e next_step (até 300 caracteres). '+
  'Referencie os artefatos sanitizados em summary; não exporte IDs privados, notificações ou logs.';
 }
+// Compare the file the daemon identified, without opening its history. Cold
+// resume can return the configured home alias while thread/read uses storage's
+// canonical path. Preserve both the canonical filename and the inode.
+function historyIdentity(path){
+ const fs=require('node:fs');
+ try{
+  if(typeof path!=='string'||!require('node:path').isAbsolute(path))throw Error();
+  const canonical=fs.realpathSync.native(path);
+  const stat=fs.statSync(canonical,{bigint:true});
+  if(!stat.isFile())throw Error();
+  return {canonical,dev:stat.dev,ino:stat.ino};
+ }catch{throw new Error('registered_history_unconfirmed');}
+}
+function verifyHistory(expected,path){
+ const actual=historyIdentity(path);
+ need(actual.canonical===expected.canonical&&actual.dev===expected.dev&&actual.ino===expected.ino,
+  'registered_history_changed');
+}
 async function ready(rpc,id,admin=false,expectedProjectId=null,resumeChecks=null,allowUnloaded=true){
  if(expectedProjectId!==null)await requireEvaProject(rpc);
  const beforeThread=expectedProjectId===null
@@ -141,6 +159,7 @@ async function ready(rpc,id,admin=false,expectedProjectId=null,resumeChecks=null
  need(['idle','notLoaded'].includes(before.status),'thread_not_ready');
  if(before.status==='notLoaded'&&!allowUnloaded)throw new Error('project_binding_unconfirmed');
  if(resumeChecks)needStoredTask(beforeThread,before);
+ const history=resumeChecks?historyIdentity(beforeThread.path):null;
  // Registered project tasks rejoin the native runtime without configuration
  // overrides. Overrides can silently reload an idle thread with a new profile.
  if(resumeChecks)resumeChecks.before();
@@ -166,7 +185,7 @@ async function ready(rpc,id,admin=false,expectedProjectId=null,resumeChecks=null
   if(resumeChecks)await resumeChecks.after();
   await requireEvaProject(rpc);
   const after=await readTaskThread(rpc,id,expectedProjectId);
-  if(resumeChecks)need(after.path===beforeThread.path&&r.thread.path===after.path,'thread_profile_changed');
+  if(history){verifyHistory(history,r.thread.path);verifyHistory(history,after.path);}
   const session=r.thread.sessionId;
   need(typeof session==='string'&&UUID.test(session)&&after.sessionId===session&&
    (before.status==='notLoaded'||beforeThread.sessionId===session),'thread_profile_unconfirmed');
@@ -509,7 +528,8 @@ async function run(q,rpc,onCreation=()=>{},verifyAdmission=()=>{}){
 const preDispatchRefusals=new Set(['thread_not_ready','thread_profile_changed','thread_profile_unconfirmed',
  'project_binding_unconfirmed','task_admission_changed','task_admission_revoked',
  'registered_account_unconfirmed','registered_account_changed','registered_thread_metadata_unconfirmed',
- 'thread_not_found','thread_busy','registered_resume_refused','registered_resume_unconfirmed']);
+ 'thread_not_found','thread_busy','registered_resume_refused','registered_resume_unconfirmed',
+ 'registered_history_changed','registered_history_unconfirmed']);
 const rpcErrors=new Set([...preDispatchRefusals,'creation_project_unconfirmed','invalid_metadata_scope',
  'workspace_thread_not_loaded','workspace_thread_metadata_unconfirmed','workspace_thread_out_of_project',
  'workspace_provider_unconfirmed','workspace_thread_not_ready','workspace_active_turn_unconfirmed','workspace_thread_state_changed']);
