@@ -1,0 +1,24 @@
+{
+  "base_commit": "ea2290c9f29a9d2ad655e121356f8346bef83f69",
+  "files": {
+    "homeassistant/custom_components/icloud/native_bridge.py": {
+      "after_sha256": "e5df0aa18ee10899b30952897e0bb4e5a2f337a38a04934fb2590a793d366e9e",
+      "before_sha256": "de7949980e77054e48f33faf48ed40dd8bcc247c2fa06871b3a69d505348c3e4"
+    },
+    "homeassistant/tests/test_icloud_waiting_repair.py": {
+      "after_sha256": "e17222867b9ecc3ebb45c04ba06b62428737447a784ef10496c302b406b99b5c",
+      "before_sha256": null
+    }
+  },
+  "mcp_preview_patch_sha256": "4e449ecb9ce2533b0f09414dbc6334800e1256f0e68d229059e2844c281bd780",
+  "patch_sha256": "c992dfdcf41a67d5f31d86214b54d62a4eafba01b6ce2cde64f1d82cb2bdd7cc",
+  "reverse_patch_sha256": "0e8cf2cfdbc8d9fe3308a2b2f558a38f52c4c30168edbee395b90b1fd88e7ce1",
+  "runtime_files": [
+    "homeassistant/custom_components/icloud/native_bridge.py"
+  ],
+  "schema_version": 1,
+  "scope": "offline_review_only",
+  "test_files": [
+    "homeassistant/tests/test_icloud_waiting_repair.py"
+  ]
+}

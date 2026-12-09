@@ -69,6 +69,16 @@ Reauthentication finishes only after reload reaches `entry_ready`. This proves
 local readiness, not recent synchronization with Apple. Sessions and tokens
 remain managed by the library's storage.
 
+## Manual repair for a shared entry
+
+The [reauthentication candidate](../scripts/raspberry-mcp/icloud-waiting-repair-candidate/manifest.json) addresses an entry that reaches `waiting_for_user` with `delivery_unknown` and has no accessible repair form. Once the fix is loaded, Home Assistant offers one form per loaded iCloud entry, including when two presence profiles share the account. Opening the form makes no login, code or location request. Canceling keeps the entry blocked. Subsequent refreshes of that loaded entry leave the form closed.
+
+The repository package is a candidate for enrollment. Before release, verify the base, file hashes and reverse patch against the manifest. The executor must admit the current container and image and recognize the proof format emitted by the adapter. Run `validate_icloud_deployment` against the enrolled revision and obtain interface confirmation to apply it. If the pinned container has been replaced, inspection fails before baseline comparison. The MCP diagnostic patch reports this as `sealed_container_inspection_failed`.
+
+For acceptance, open the entry repair under **Settings → Devices & services**, confirm there is one form for the account, and cancel. Verify that the entry stays blocked. After manual reauthentication, compare each profile’s original Find My position timestamp with its previous value. Observe iCloud selection when the mobile app naturally becomes ineligible. An entity update timestamp alone cannot establish that a new position was received.
+
+To roll back, verify the candidate file hashes and use the recovery bound to the same release through the approved route. Restore the adapter file, preserve the three authentication stores, then verify the original hash and the loaded-code proof. The test belongs to the source tree. The package installs no scheduled jobs and leaves the daily image compatibility preflight in place.
+
 ## Compatibility and maintenance
 
 Compatibility is reviewed for Home Assistant Core 2026.10.1 and 2026.10.4 with pyicloud 2.7.0, Core 2026.11.0 to 2026.11.3 with pyicloud 2026.10.1 and Core 2026.12.0 with pyicloud 2026.11.1. The overlay manifest accepts `pyicloud>=2026.10.1,<=2026.11.1` so Home Assistant never reinstalls an older pyicloud inside a reviewed image; the preflight still requires the exact pair per Core.

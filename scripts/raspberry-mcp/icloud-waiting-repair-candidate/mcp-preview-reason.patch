@@ -1,0 +1,35 @@
+--- a/raspberry-mcp-deploy/fixed_runtime.py
++++ b/raspberry-mcp-deploy/fixed_runtime.py
+@@ -71,6 +71,8 @@
+                  stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=budget,
+                  close_fds=True,env={'PATH':'/usr/bin:/bin','HOME':'/nonexistent','LANG':'C'})
+         except (subprocess.TimeoutExpired,OSError):raise TimeoutError('fixed_docker_outcome_unknown') from None
++        if kind=='inspect' and p.returncode:
++            raise ValueError('sealed_container_inspection_failed')
+         if p.returncode or len(p.stdout)>16384:raise ValueError('fixed_docker_failed')
+         return p.stdout
+     def inspect(self):
+--- a/raspberry-mcp-deploy/deploy_daemon.py
++++ b/raspberry-mcp-deploy/deploy_daemon.py
+@@ -106,6 +106,10 @@
+         except BlockingIOError:response={'error':'maintenance_busy'}
+         except ValueError as error:
+             safe={'operation_not_found','worker_busy','candidate_reconciliation_required','release_revision_changed','unresolved_operation'}
++            if str(error)=='sealed_container_inspection_failed':
++                # Only a read-only preview can establish rejection before effects.
++                if isinstance(row,dict) and row.get('action')=='preview':
++                    safe.add('sealed_container_inspection_failed')
+             response={'error':str(error) if str(error) in safe else 'request_rejected'}
+         except Exception:response={'error':'operation_state_unavailable'}
+         try:conn.sendall(json.dumps(response,separators=(',',':')).encode()+b'\n')
+--- a/raspberry-mcp/mcp_deploy_client.py
++++ b/raspberry-mcp/mcp_deploy_client.py
+@@ -86,6 +86,8 @@
+         status='failed';category='root_precondition_rejected'
+     elif row.get('phase'):
+         category='root_'+row['phase']
++    elif operation==PREVIEW and row.get('error')=='sealed_container_inspection_failed':
++        status='failed';category='root_request_rejected_before_effect'
+     elif dispatch and row.get('error') in ('activation_not_enabled','peer_not_authorized','request_rejected','unresolved_operation','maintenance_busy','operation_not_found','candidate_reconciliation_required'):
+         status='failed';category='root_request_rejected_before_effect'
+     value={'category':category,'root_operation_id':target,'automatic_retry':False,'root_result':row}
