@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from release_integrity import PROGRAM, proposal
 from icloud_candidate import CANDIDATE_REVISION, registration_status
 
 HERE = Path(__file__).resolve().parent
@@ -60,6 +61,7 @@ def prepare(folder, container_id):
             if os.path.lexists(LIB/name):
                 raise ValueError('new_package_target_already_exists')
             before[name] = None
+        (stage/'integrity-review.json').write_text(json.dumps(proposal(PROGRAM, before, after), indent=2)+'\n')
         (stage/'review.json').write_text(json.dumps({'scope':'preview_only','before':before,
             'after':after,'activation_enabled':False},indent=2)+'\n')
         stage.rename(folder)
