@@ -155,7 +155,9 @@ caminhos de autoria interativa listados em `scripts/git-backup-scope.conf`
 e são publicados pelo próprio autor. Mudanças encontradas ali saem apenas da
 preparação do commit: o conteúdo em disco não é alterado, nada é descartado e
 o backup do restante continua. O log registra `development_paths_deferred` e
-os caminhos deixados.
+os caminhos deixados. Os testes de contexto de chegada e localização canônica
+ficam com o autor para serem publicados junto com as referências de memória
+que verificam seus hashes. O backup continua incluindo `nodered/flows.json`.
 
 | Regra | Efeito |
 | --- | --- |

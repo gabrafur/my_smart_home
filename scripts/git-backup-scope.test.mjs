@@ -15,7 +15,7 @@ function fixture({ scope = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "git-backup-scope-test-"));
   const repo = path.join(root, "repo");
   const remote = path.join(root, "remote.git");
-  for (const dir of ["scripts", "docs", "nodered", ".codex/memories"]) fs.mkdirSync(path.join(repo, dir), { recursive: true });
+  for (const dir of ["scripts", "docs", "nodered/tools", ".codex/memories"]) fs.mkdirSync(path.join(repo, dir), { recursive: true });
   fs.copyFileSync(path.join(scriptsDir, "git-backup.sh"), path.join(repo, "scripts", "git-backup.sh"));
   if (scope) fs.copyFileSync(path.join(scriptsDir, "git-backup-scope.conf"), path.join(repo, "scripts", "git-backup-scope.conf"));
   fs.writeFileSync(path.join(repo, "scripts", "security-scan.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -28,6 +28,7 @@ function fixture({ scope = true } = {}) {
   git("remote", "add", "origin", remote);
   write(".gitignore", ".git-backup.log\n.git-backup.lock\n");
   write("nodered/flows.json", "[]\n");
+  for (const file of locationTests) write(file, "// stable location regression\n");
   write("docs/guide.md", "stable\n");
   write("docs/old-name.md", "to be renamed\n");
   write(".codex/memories/topic.md", "record\n");
@@ -47,11 +48,17 @@ function fixture({ scope = true } = {}) {
     cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
+const locationTests = [
+  "nodered/tools/test-arrival-context-flow.mjs",
+  "nodered/tools/test-canonical-location-flow.mjs",
+];
+
 function unfinishedWork(f) {
   f.write("docs/guide.md", "BROKEN half-written\n");
   f.write("scripts/wip.mjs", "// not ready\n");
   f.write(".codex/memories/topic.md", "record being revised\n");
   f.write("README.md", "readme draft\n");
+  for (const file of locationTests) f.write(file, "// revised with versioned evidence\n");
   f.git("mv", "docs/old-name.md", "docs/new-name.md");
 }
 
@@ -76,7 +83,11 @@ test("runtime state is published while unfinished interactive work stays with it
     for (const expected of [" M docs/guide.md", " M .codex/memories/topic.md", " M README.md", "?? scripts/wip.mjs", "?? docs/new-name.md", " D docs/old-name.md"]) {
       assert.ok(status.split("\n").includes(expected), `${expected} missing from:\n${status}`);
     }
-    assert.match(f.log(), /backup left 6 development path\(s\) to their author reason=development_paths_deferred/);
+    for (const file of locationTests) {
+      assert.equal(f.read(file), "// revised with versioned evidence\n");
+      assert.equal(f.git("show", "HEAD:" + file).stdout, "// stable location regression\n");
+    }
+    assert.match(f.log(), /backup left 8 development path\(s\) to their author reason=development_paths_deferred/);
     assert.match(f.log(), /deferred=docs\/guide\.md/);
     assert.match(f.log(), /backup finished: pushed/);
   } finally { f.cleanup(); }
@@ -142,8 +153,9 @@ test("the versioned scope only defers known author paths and keeps worker-writte
     .filter((line) => line && !line.startsWith("#")).map((line) => line.split(" "));
   assert.ok(rules.every((rule) => rule.length === 2 && ["defer", "keep"].includes(rule[0])));
   const deferred = rules.filter(([kind]) => kind === "defer").map(([, value]) => value);
+  const runtimeRules = deferred.filter((value) => !locationTests.includes(value));
   for (const runtime of ["homeassistant/", "nodered/", "zigbee2mqtt/", "appdaemon/", "mosquitto/", "docker-compose.yml"]) {
-    assert.ok(!deferred.some((value) => runtime.startsWith(value) || value.startsWith(runtime)), `${runtime} must stay in the backup`);
+    assert.ok(!runtimeRules.some((value) => runtime.startsWith(value) || value.startsWith(runtime)), `${runtime} must stay in the backup`);
   }
   for (const [, value] of rules.filter(([kind]) => kind === "keep")) {
     assert.ok(deferred.some((prefix) => value.startsWith(prefix)), `${value} is only meaningful inside a deferred prefix`);

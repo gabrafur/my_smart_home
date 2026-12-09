@@ -9,6 +9,10 @@ The canonical, detailed documentation is in Portuguese; this page summarizes it.
 
 ## Capabilities and limits
 
+The [nightly Git backup](reference/git-and-workers.md) leaves the arrival-context
+and canonical-location regression tests with their author, who publishes them
+with their updated evidence hashes. Runtime flow changes remain in scope.
+
 The [closed Node-RED reader binding catalogue](reference/nodered-reader-binding.md)
 can preview and replace one derived container return peer for the diagnostics
 reader, or restore its own previous value. It preserves fixed targets,
