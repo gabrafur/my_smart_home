@@ -1,0 +1,204 @@
+--- a/raspberry-mcp/mcp_deploy_client.py
++++ b/raspberry-mcp/mcp_deploy_client.py
+@@ -1,11 +1,12 @@
+ """Unprivileged fixed-socket client; no Docker, sudo or request paths."""
+ import hashlib,json,os,pathlib,re,socket,stat,struct
++import icloud_candidate as candidate
+ SOCKET='/run/raspberry-mcp-deploy.sock'
+ CONTRACT='/usr/local/lib/raspberry-mcp-deploy/release/activation.json'
+ DEPLOY='deploy_icloud_manual_auth'
+ CONTAIN='contain_icloud_manual_auth'
+ PREVIEW='validate_icloud_deployment'
+-OPERATIONS=(DEPLOY,CONTAIN,PREVIEW)
++OPERATIONS=(DEPLOY,CONTAIN,PREVIEW,candidate.REGISTER)
+
+ def release():
+     path=pathlib.Path(CONTRACT)
+@@ -27,6 +28,12 @@
+     for key,n in (('idempotency_key',32),('expected_revision',64),('target_operation_id',32)):
+         if key in args and (not isinstance(args[key],str) or not re.fullmatch('[a-f0-9]{'+str(n)+'}',args[key])):
+             raise ValueError('invalid_deployment_parameters')
++    if args['operation']==candidate.REGISTER:
++        if args['expected_revision']!=candidate.CANDIDATE_REVISION:
++            raise ValueError('candidate_revision_changed')
++        return
++    if args['operation']==PREVIEW and args['expected_revision']==candidate.CANDIDATE_REVISION:
++        return
+     _,revision=release()
+     if revision!=args['expected_revision']:raise ValueError('deployment_release_changed')
+
+@@ -53,29 +60,37 @@
+     finally:sock.close()
+
+ def capabilities():
++    registration={'operation':candidate.REGISTER,'expected_revision':candidate.CANDIDATE_REVISION,
++                  'scope':'review_only','artifacts_verified':candidate.registration_status() is not None}
+     try:
+         contract,revision=release()
+         return {'operations':list(OPERATIONS),'expected_revision':revision,
+                 'target':'icloud_on_fixed_homeassistant','files':sorted(contract['candidate']['files']),
+                 'deployment_requires_separately_approved_activation':True,
+-                'preview_operation':PREVIEW,'containment_requires_target_operation_id':True}
++                'registration':registration,'preview_operation':PREVIEW,'containment_requires_target_operation_id':True}
+     except (OSError,ValueError):
+-        return {'operations':[],'deployment':'unavailable_unapproved_release'}
++        return {'operations':[candidate.REGISTER,PREVIEW],'registration':registration,'deployment':'unavailable_unapproved_release'}
+
+ def observe(store,key,request,*,dispatch=False):
+     operation=request['operation']
+     target=request.get('target_operation_id',key)
++    expected=request['expected_revision']
++    if expected==candidate.CANDIDATE_REVISION and operation in (candidate.REGISTER,PREVIEW):
++        expected=candidate.observe_proposal(store,key,operation,release)
++        if expected is None:return
+     action=({DEPLOY:'deploy',CONTAIN:'contain',PREVIEW:'preview'}[operation]
+             if dispatch or operation==PREVIEW else 'status')
+     if dispatch:
+         store.db.execute("UPDATE jobs SET result=? WHERE id=? AND status='running'",
+             (json.dumps({'category':'root_dispatch_intent','root_operation_id':target,'automatic_retry':False}),key))
+-    try:row=rpc(action,target,request['expected_revision'])
++    try:row=rpc(action,target,expected)
+     except (OSError,ValueError,PermissionError):
+         row={'error':'root_outcome_unknown'}
+     status='running';category='root_outcome_unknown'
+     if 'preview' in row and operation==PREVIEW:
+-        status='succeeded';category='deployment_preflight_observed'
++        failure=candidate.preflight_failure(row['preview'],expected)
++        status='failed' if failure else 'succeeded'
++        category=failure or 'deployment_preflight_observed'
+     elif row.get('phase')=='verified':
+         status='failed' if operation==CONTAIN else 'succeeded'
+         category='containment_not_applied_candidate_verified' if operation==CONTAIN else 'loaded_code_and_guard_verified'
+@@ -86,6 +101,8 @@
+         status='failed';category='root_precondition_rejected'
+     elif row.get('phase'):
+         category='root_'+row['phase']
++    elif operation==PREVIEW and row.get('error') in candidate.REVIEW_ERRORS:
++        status='failed';category='root_request_rejected_before_effect'
+     elif dispatch and row.get('error') in ('activation_not_enabled','peer_not_authorized','request_rejected','unresolved_operation','maintenance_busy','operation_not_found','candidate_reconciliation_required'):
+         status='failed';category='root_request_rejected_before_effect'
+     value={'category':category,'root_operation_id':target,'automatic_retry':False,'root_result':row}
+--- a/raspberry-mcp/durable_jobs.py
++++ b/raspberry-mcp/durable_jobs.py
+@@ -180,8 +180,10 @@
+                 'result':json.loads(result) if result else None,'effects':['job_metadata_only'] if operation==OPERATION else ['job_metadata','exclusive_managed_snapshot']}
+         if operation in deployment.OPERATIONS:
+             output['coverage']=['persisted_dispatch_and_root_observation','no_effect_on_status_lookup']
+-            output['effects']=['job_metadata_only'] if operation==deployment.PREVIEW else ['approved_icloud_release','homeassistant_only_stop_start']
++            output['effects']=['job_metadata_only'] if operation in (deployment.PREVIEW,deployment.candidate.REGISTER) else ['approved_icloud_release','homeassistant_only_stop_start']
+             output['safe_to_repeat']='same_idempotency_key_returns_existing_job_never_replay_unknown_effect'
++        if operation==deployment.candidate.REGISTER:
++            output['coverage']=['fixed_candidate_hashes','review_only']
+         if operation==git_recovery.OPERATION:
+             output['coverage']=['durable_single_git_incident','approved_public_tree_and_remote_hash','not_offsite_or_retention','no_git_effect_on_status_lookup']
+             output['effects']=['job_metadata','separately_approved_git_commit_push_only']
+--- a/raspberry-mcp-deploy/deploy_daemon.py
++++ b/raspberry-mcp-deploy/deploy_daemon.py
+@@ -81,10 +81,13 @@
+         self.stopping.set();self.thread.join(timeout=2)
+         if self.thread.is_alive():raise RuntimeError('operation_still_running')
+
++import review_preview
++
+ class Server:
+     def __init__(self,api,peer_uid=policy.PROMOTER_UID):
+         self.api=api;self.peer_uid=peer_uid
+     def handle(self,conn):
++        row=None
+         response={'error':'request_rejected'}
+         conn.settimeout(2)
+         try:
+@@ -99,13 +102,20 @@
+             if data.count(b'\n')!=1 or not data.endswith(b'\n'):raise ValueError('multiple_requests')
+             row=json.loads(data,object_pairs_hook=unique_object)
+             # The only fixture override is constructor-owned, never in JSON.
+-            policy.request(policy.PROMOTER_UID,row,self.api.engine.revision,self.api.engine.manifest.get('correction'))
+-            response=self.api.dispatch(row)
++            review_only=(isinstance(row,dict) and row.get('action')=='preview'
++                         and row.get('approved_revision')==review_preview.REVISION)
++            expected=review_preview.REVISION if review_only else self.api.engine.revision
++            policy.request(policy.PROMOTER_UID,row,expected,self.api.engine.manifest.get('correction'))
++            response={'preview':review_preview.preview(self.api.engine)} if review_only else self.api.dispatch(row)
+         except PermissionError as error:
+             response={'error':'activation_not_enabled' if str(error)=='activation_not_enabled' else 'peer_not_authorized'}
+         except BlockingIOError:response={'error':'maintenance_busy'}
+         except ValueError as error:
+             safe={'operation_not_found','worker_busy','candidate_reconciliation_required','release_revision_changed','unresolved_operation'}
++            if str(error) in review_preview.REVIEW_ERRORS:
++                # Only a read-only preview can establish rejection before effects.
++                if isinstance(row,dict) and row.get('action')=='preview':
++                    safe.add(str(error))
+             response={'error':str(error) if str(error) in safe else 'request_rejected'}
+         except Exception:response={'error':'operation_state_unavailable'}
+         try:conn.sendall(json.dumps(response,separators=(',',':')).encode()+b'\n')
+--- a/raspberry-mcp-deploy/fixed_runtime.py
++++ b/raspberry-mcp-deploy/fixed_runtime.py
+@@ -71,6 +71,8 @@
+                  stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=budget,
+                  close_fds=True,env={'PATH':'/usr/bin:/bin','HOME':'/nonexistent','LANG':'C'})
+         except (subprocess.TimeoutExpired,OSError):raise TimeoutError('fixed_docker_outcome_unknown') from None
++        if kind=='inspect' and p.returncode:
++            raise ValueError('sealed_container_inspection_failed')
+         if p.returncode or len(p.stdout)>16384:raise ValueError('fixed_docker_failed')
+         return p.stdout
+     def inspect(self):
+@@ -93,7 +95,10 @@
+         try:
+             row=json.loads(public_file(PROOF,limit=8192))
+             expected=spec['prior_proof']
+-            return (set(row)==PROOF_FIELDS and row.get('schema_version')==1
++            version=expected.get('proof_schema_version',1)
++            if type(version) is not int or version not in (1,2):return False
++            fields=PROOF_FIELDS if version==1 else PROOF_FIELDS|{'published_at','native_contract'}
++            return (set(row)==fields and type(row.get('schema_version')) is int and row['schema_version']==version
+                 and row.get('source')=='homeassistant.main_process.icloud'
+                 and row.get('operation_id')==spec['predecessor_operation_id']
+                 and all(row.get(k)==expected[k] for k in ('release_revision','loaded_code_sha256')))
+--- a/raspberry-mcp-deploy/privilege_contract.py
++++ b/raspberry-mcp-deploy/privilege_contract.py
+@@ -62,8 +62,16 @@
+  return None
+ try:
+  row=json.loads(read_regular('/config/.mcp-icloud-proof.json',8192))
+- if not isinstance(row,dict) or set(row)!=fields:raise ValueError()
+- if type(row['schema_version']) is not int or row['schema_version']!=1:raise ValueError()
++ if not isinstance(row,dict) or type(row.get('schema_version')) is not int:raise ValueError()
++ version=row['schema_version']
++ if version not in (1,2):raise ValueError()
++ if set(row)!=(fields if version==1 else fields|{'published_at','native_contract'}):raise ValueError()
++ if version==2:
++  # Only activation metadata crosses this boundary. Preserve the observation clock.
++  del row['native_contract']
++  if not isinstance(row['published_at'],str) or len(row['published_at'])>40:raise ValueError()
++  publication=datetime.datetime.fromisoformat(row['published_at'])
++  if publication.tzinfo is None:raise ValueError()
+  if row['source']!='homeassistant.main_process.icloud':raise ValueError()
+  for k,n in (('operation_id',32),('release_revision',64),('loaded_code_sha256',64)):
+   if not isinstance(row[k],str) or not re.fullmatch('[a-f0-9]{'+str(n)+'}',row[k]):raise ValueError()
+--- a/raspberry-mcp-deploy/proof_contract.py
++++ b/raspberry-mcp-deploy/proof_contract.py
+@@ -12,8 +12,11 @@
+     for field,size in (('operation_id',32),('release_revision',64),('loaded_code_sha256',64)):
+         if not isinstance(expected.get(field),str) or not re.fullmatch('[a-f0-9]{'+str(size)+'}',expected[field]):
+             return fail('invalid_expected_contract')
+-    if not isinstance(row,dict) or set(row)!=FIELDS:return fail('invalid_proof_shape')
+-    if type(row['schema_version']) is not int or row['schema_version']!=1 or row['source']!='homeassistant.main_process.icloud':return fail('invalid_proof_source')
++    version=expected.get('proof_schema_version',1)
++    if type(version) is not int or version not in (1,2):return fail('invalid_expected_contract')
++    fields=FIELDS if version==1 else FIELDS|{'published_at'}
++    if not isinstance(row,dict) or set(row)!=fields:return fail('invalid_proof_shape')
++    if type(row['schema_version']) is not int or row['schema_version']!=version or row['source']!='homeassistant.main_process.icloud':return fail('invalid_proof_source')
+     if not isinstance(row['coverage'],list) or any(not isinstance(x,str) for x in row['coverage']):
+         return fail('invalid_proof_shape')
+     for field in ('operation_id','release_revision','loaded_code_sha256'):
+@@ -26,6 +29,10 @@
+         timestamp=datetime.datetime.fromisoformat(row['observed_at'])
+         after=datetime.datetime.fromisoformat(expected['not_before'])
+         current=now or datetime.datetime.now(datetime.timezone.utc)
++        if version==2:
++            publication=datetime.datetime.fromisoformat(row['published_at'])
++            if publication.tzinfo is None or publication>current or not 0<=(publication-timestamp).total_seconds()<=60:
++                return fail('invalid_publication_time')
+         if timestamp.tzinfo is None or after.tzinfo is None or timestamp<after or not 0<=(current-timestamp).total_seconds()<=90:
+             return fail('stale_proof')
+     except (KeyError,ValueError,TypeError):return fail('invalid_proof_time')

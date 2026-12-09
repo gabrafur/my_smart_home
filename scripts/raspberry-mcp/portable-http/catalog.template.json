@@ -522,7 +522,7 @@
     },
     {
       "name": "operation_submit",
-      "description": "Queue fixed syntax validation, managed documentation repair, or a separately installed and approved iCloud release. validate_icloud_deployment observes preconditions; deploy_icloud_manual_auth changes only the sealed iCloud files and stops/starts the fixed Home Assistant container; contain_icloud_manual_auth suspends iCloud without restoring unsafe authentication and requires target_operation_id. No free paths, commands, containers or credentials. Use the same idempotency key after response loss and operation_status to observe; never repeat unknown effects with another key. recover_git_backup_once is inert until a separately approved incident/tree plan is armed. Fixed Git-only worker; preserves scanner/hooks; never replays uncertain outcomes.",
+      "description": "Queue fixed syntax validation, managed documentation repair, or a separately installed and approved iCloud release. register_icloud_candidate records the fixed source, patch and rollback for review. validate_icloud_deployment checks the registered preview or sealed activation contract and reports the first blocking precondition; deploy_icloud_manual_auth changes only the sealed iCloud files and stops/starts the fixed Home Assistant container; contain_icloud_manual_auth suspends iCloud without restoring unsafe authentication and requires target_operation_id. No free paths, commands, containers or credentials. Use the same idempotency key after response loss and operation_status to observe; never repeat unknown effects with another key. recover_git_backup_once is inert until a separately approved incident/tree plan is armed. Fixed Git-only worker; preserves scanner/hooks; never replays uncertain outcomes.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -538,6 +538,7 @@
             "enum": [
               "validate_mcp_python_sources",
               "repair_mcp_docs_snapshot",
+              "register_icloud_candidate",
               "validate_icloud_deployment",
               "deploy_icloud_manual_auth",
               "contain_icloud_manual_auth",

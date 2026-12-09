@@ -1,0 +1,9 @@
+{
+  "app/durable-server.mjs": "84688fadfb0becd2ff38185518d1b41c965f56c09202e67d9d17132783b08af8",
+  "raspberry-mcp-deploy/deploy_daemon.py": "ef5c2dfbc87c9622dc917379c4b1b541a7d856eead3f125262521f8a646e3cc3",
+  "raspberry-mcp-deploy/fixed_runtime.py": "0e0395bb2f1248d88e2a44469ebcaa8044d2e70215ee7bca1703e86c82dbf2a7",
+  "raspberry-mcp-deploy/privilege_contract.py": "5e46ee27b18d467bb5b27350deb5e90889af785710f2562398012b4cca9e81ed",
+  "raspberry-mcp-deploy/proof_contract.py": "1d32417ed61f4c8b4b7f8eb34d3b1583d9b3b99b07142a8df5c2817a50482393",
+  "raspberry-mcp/durable_jobs.py": "b2ee28c9c4a838c357123cac283a878c8cbbf7ccad9619d7a29d54dcb26e4f21",
+  "raspberry-mcp/mcp_deploy_client.py": "145e4070852dc6a902f6b2bda7b14de48709f5e9a7c13a41e337318274b14fcf"
+}
