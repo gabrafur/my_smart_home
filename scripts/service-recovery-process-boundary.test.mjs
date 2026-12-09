@@ -25,10 +25,12 @@ test('recovery boundary enforces native memory and process creation limits', () 
       assert.ok(fs.statSync(provided).isFile());
       binary = provided;
     } else {
+      // Compilation uses idle I/O priority during backup validation on the Pi.
       const compiled = spawnSync('cc', ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-static',
-        source, '-o', binary], {encoding: 'utf8', timeout: 15000});
+        source, '-o', binary], {encoding: 'utf8', timeout: 60000});
+      assert.ifError(compiled.error);
       assert.equal(compiled.status, 0,
-        'a C compiler or an explicitly source-bound native test binary is required: ' + (compiled.stderr ?? compiled.error?.code ?? ''));
+        'native test binary compilation failed: ' + (compiled.stderr.trim() || compiled.signal || compiled.status));
     }
     const python = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], {encoding: 'utf8', timeout: 5000});
     assert.equal(python.status, 0);
