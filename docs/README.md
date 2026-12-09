@@ -63,6 +63,7 @@ placeholders.
 - [Alertas Codex canônicos](CODEX_ALERTAS_NODERED.md) — nível e entrega dos alertas de uso do Codex
 - [Guia visual dos canvases](node-red/CANVAS_STYLE_GUIDE.md) e [inventário da migração visual](NODERED_VISUAL_MIGRATION_INVENTORY.md)
 - [Reautenticação manual do iCloud](ICLOUD_MANUAL_AUTH.md) · [English](ICLOUD_MANUAL_AUTH.en.md)
+- [Reparo e aceite da entrada iCloud compartilhada](ICLOUD_WAITING_REPAIR.md) · [English](ICLOUD_WAITING_REPAIR.en.md)
 
 ## Funcionalidades
 

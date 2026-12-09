@@ -85,6 +85,7 @@
     {"path": "docs/RASPBERRY_MCP_OPERATIONS_PROPOSAL.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
 
     { "id": "icloud-manual-auth", "area": "operations", "strategy": "full pair", "pt": "docs/ICLOUD_MANUAL_AUTH.md", "en": "docs/ICLOUD_MANUAL_AUTH.en.md" },
+    { "id": "icloud-waiting-repair", "area": "operations", "strategy": "full pair", "pt": "docs/ICLOUD_WAITING_REPAIR.md", "en": "docs/ICLOUD_WAITING_REPAIR.en.md" },
     { "id": "root-readme", "area": "overview", "strategy": "full pair", "pt": "README.pt-BR.md", "en": "README.md" },
     { "id": "changelog", "area": "overview", "strategy": "full pair", "format": "bilingual-single-file", "path": "docs/CHANGELOG.md", "languages": ["pt-BR", "en"] },
     { "id": "alarm-house", "area": "features", "strategy": "full pair", "pt": "docs/ALARME_CASA_NODERED.md", "en": "docs/ALARME_CASA_NODERED.en.md" },
