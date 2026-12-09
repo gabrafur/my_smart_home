@@ -1,0 +1,64 @@
+--- a/fixed_installer.py
++++ b/fixed_installer.py
+@@ -170,6 +170,31 @@
+     return value
+
+
++ICLOUD_REVIEW_KIND = 'icloud_candidate_review_v1'
++# Reviewed inventory binds all eleven slots, both hashes per slot, and order.
++ICLOUD_REVIEW_FILES = '2e7c7462177fdd20485571e0cb50100d9a5fc83a8fddec9649da4b8f01f33611'
++
++
++def validate_catalogue_record(p):
++    """Validate an enrollment record without granting installation authority."""
++    if not isinstance(p, dict) or p.get('kind') != ICLOUD_REVIEW_KIND:
++        return validate_package(p)
++    fields = {'package_id', 'manifest_sha256', 'kind', 'files', 'expires_at',
++              'maximum_bytes', 'required_gate', 'legacy_manifest_sha256'}
++    need(set(p) == fields, 'package_schema_refused')
++    need(p['required_gate'] == 'root_native_installation_v1', 'native_gate_required')
++    need(p['legacy_manifest_sha256'] is None, 'unexpected_legacy_binding')
++    need(type(p['expires_at']) in (int, float) and math.isfinite(p['expires_at']),
++         'package_clock_refused')
++    need(type(p['maximum_bytes']) is int and p['maximum_bytes'] == 65211, 'package_limit_refused')
++    need(type(p['files']) is list and len(p['files']) == 11, 'package_files_refused')
++    need(digest(canonical(p['files'])) == ICLOUD_REVIEW_FILES, 'icloud_review_inventory_changed')
++    need(p['package_id'] == ICLOUD_REVIEW_FILES[:32], 'icloud_review_id_changed')
++    manifest = {key: p[key] for key in ('package_id', 'kind', 'files', 'expires_at')}
++    need(p['manifest_sha256'] == digest(canonical(manifest)), 'package_digest_refused')
++    return p
++
++
+ def validate_package(p):
+     fields = {'package_id', 'manifest_sha256', 'kind', 'files', 'expires_at',
+               'maximum_bytes', 'required_gate', 'legacy_manifest_sha256'}
+@@ -379,14 +404,14 @@
+
+ class FixedInstaller:
+     def __init__(self, packages, backend, clock=time.time):
+-        self.packages = {identifier(k): validate_package(v) for k, v in packages.items()}
++        self.packages = {identifier(k): validate_catalogue_record(v) for k, v in packages.items()}
+         need(all(k == p['package_id'] for k, p in self.packages.items()), 'registry_id_mismatch')
+         self.fs, self.clock = backend, clock
+
+     def package(self, package_id):
+         identifier(package_id)
+         need(package_id in self.packages, 'package_not_enrolled')
+-        return self.packages[package_id]
++        return validate_package(self.packages[package_id])
+
+     def status(self, operation_id):
+         row = self.fs.journal(identifier(operation_id))
+--- a/package_enrollment.py
++++ b/package_enrollment.py
+@@ -272,8 +272,8 @@
+             need(not os.path.lexists('/var/lib/raspberry-maintenance-install/client-lifecycle/revoke-fence.json')and sc_global_open(owner,enrollment)and approval[SC_GRANT]==enrollment.get(SC_GRANT)==owner.get(SC_GRANT),'package_standing_cross_binding')
+         with native.NativeLocks(enrollment['native']['locks']):
+             if argv==['preflight']:
+-                p,_,_,_=preflight(capsule,approval,io,engine.validate_package)
++                p,_,_,_=preflight(capsule,approval,io,engine.validate_catalogue_record)
+                 return {'state':'owner_enrollment_preflight_passed_not_published','package_id':p['package_id'],'mutations':0}
+-            return enroll(capsule,approval,io,engine.validate_package)
++            return enroll(capsule,approval,io,engine.validate_catalogue_record)
+     except Exception:
+         return {'state':'blocked_before_enrollment_or_uncertain_observe_receipt','reason':'operator_Root_package_enrollment_unavailable','automatic_retry':False}
