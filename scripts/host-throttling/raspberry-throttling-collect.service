@@ -1,5 +1,5 @@
 [Unit]
-Description=Write the Raspberry firmware throttling bits for Home Assistant
+Description=Write the Raspberry throttling bits, PMIC readings and system disk kernel events for Home Assistant
 
 [Service]
 Type=oneshot
@@ -9,6 +9,8 @@ SupplementaryGroups=video
 PrivateDevices=no
 DevicePolicy=closed
 DeviceAllow=/dev/vcio rw
+# Kernel ring buffer, read-only (dmesg_restrict=0): system disk resets, timeouts and I/O errors.
+DeviceAllow=/dev/kmsg r
 ReadWritePaths=/mnt/data/docker/homeassistant/.throttling-status
 ReadOnlyPaths=/usr/local/lib/raspberry-throttling
 UMask=0022
