@@ -8,7 +8,7 @@ services:
 
   portainer:
     logging: *default-logging
-    image: portainer/portainer-ce@sha256:18616fff2998f8ca0e8ebe7f028658ae1682859cf43f212f81a849c1093ad639
+    image: portainer/portainer-ce@sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a
     container_name: portainer
     mem_limit: 512m
     restart: always
