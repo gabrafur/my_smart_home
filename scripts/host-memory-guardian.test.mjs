@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 
 import {
   evaluateSnapshot,
@@ -18,6 +19,8 @@ import {
   formatResult,
   parseDiskStats,
   storageMetrics,
+  parseRootMount,
+  resolveSystemDisk,
   agentSessionKind,
   evaluateIdleAgentSessions,
   readAgentSessionActivity,
@@ -358,6 +361,85 @@ test("records SD latency, busy time and blocked tasks between runs", () => {
   assert.match(result, / sd_read_ms=2 sd_write_ms=3000 sd_busy_percent=80 blocked_tasks=12$/);
   assert.match(formatResult({ status: "healthy" }, { availableKiB: 1024, totalKiB: 2048 }),
     / sd_write_ms=unknown sd_busy_percent=unknown blocked_tasks=unknown$/);
+  // The SSD counters are read by name; a device the line does not hold stays unknown.
+  assert.deepEqual(parseDiskStats("   8       0 sda 7 0 0 70 3 0 0 30 0 90 0 0 0 0 0", "sda"),
+    { reads: 7, readMs: 70, writes: 3, writeMs: 30, inFlight: 0, ioMs: 90 });
+  assert.equal(parseDiskStats(line(1, 1, 1, 1, 1), "sda"), null);
+});
+
+function systemDiskFixture(t, { mountinfo, target, partition = true }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "guardian-disk-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const procRoot = path.join(root, "proc");
+  const sysRoot = path.join(root, "sys");
+  fs.mkdirSync(path.join(procRoot, "self"), { recursive: true });
+  if (mountinfo != null) fs.writeFileSync(path.join(procRoot, "self", "mountinfo"), mountinfo);
+  fs.mkdirSync(path.join(sysRoot, "dev", "block"), { recursive: true });
+  if (target) {
+    const real = path.join(sysRoot, target);
+    fs.mkdirSync(real, { recursive: true });
+    if (partition) fs.writeFileSync(path.join(real, "partition"), "2\n");
+    fs.symlinkSync(real, path.join(sysRoot, "dev", "block", "8:2"));
+  }
+  return { procRoot, sysRoot };
+}
+
+const ROOT_ON_8_2 = "22 1 8:2 / / rw,noatime shared:1 - ext4 /dev/root rw\n" +
+  "23 22 0:21 / /proc rw,nosuid - proc proc rw\n";
+
+test("the system disk is the parent of the partition holding the running root", (t) => {
+  const usb = systemDiskFixture(t, { mountinfo: ROOT_ON_8_2,
+    target: "devices/platform/axi/1f00200000.usb/xhci-hcd.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block/sda/sda2" });
+  assert.deepEqual(resolveSystemDisk(usb), { device: "sda", kind: "usb", error: null });
+  const sd = systemDiskFixture(t, { mountinfo: ROOT_ON_8_2,
+    target: "devices/platform/soc/1000fff000.mmc/mmc_host/mmc0/mmc0:aaaa/block/mmcblk0/mmcblk0p2" });
+  assert.deepEqual(resolveSystemDisk(sd), { device: "mmcblk0", kind: "sd_card", error: null });
+  const nvme = systemDiskFixture(t, { mountinfo: ROOT_ON_8_2,
+    target: "devices/platform/axi/1000110000.pcie/pci0000:00/nvme/nvme0/nvme0n1/nvme0n1p2" });
+  assert.equal(resolveSystemDisk(nvme).kind, "nvme");
+  // A root that is a whole disk (no partition file) is the disk itself.
+  const whole = systemDiskFixture(t, { mountinfo: ROOT_ON_8_2, partition: false,
+    target: "devices/platform/axi/usb2/2-1/host0/block/sdb" });
+  assert.deepEqual(resolveSystemDisk(whole), { device: "sdb", kind: "usb", error: null });
+  // An over-mount of "/" wins over the first entry.
+  assert.equal(parseRootMount("1 0 179:2 / / rw - ext4 a rw\n2 1 8:2 / / rw - ext4 b rw\n"), "8:2");
+});
+
+test("an unidentified system disk reports its concrete cause instead of a number", (t) => {
+  assert.equal(resolveSystemDisk(systemDiskFixture(t, { mountinfo: null })).error, "root_mount_unreadable");
+  assert.equal(resolveSystemDisk(systemDiskFixture(t, { mountinfo: "23 22 0:21 / /proc rw - proc proc rw\n" })).error,
+    "root_mount_not_found");
+  assert.deepEqual(resolveSystemDisk(systemDiskFixture(t, { mountinfo: ROOT_ON_8_2 })),
+    { device: null, kind: null, error: "root_block_device_unresolved" });
+  const line = formatResult({ status: "healthy" }, { availableKiB: 1024, totalKiB: 2048 }, 0, {},
+    { sdReadMs: null, sdWriteMs: null, sdBusyPercent: null, blockedTasks: 0, device: null, kind: null,
+      error: "root_block_device_unresolved" });
+  assert.match(line, / sd_write_ms=unknown sd_busy_percent=unknown blocked_tasks=0 storage_device=unknown storage_kind=unknown storage_error=root_block_device_unresolved$/);
+  const ssd = formatResult({ status: "healthy" }, { availableKiB: 1024, totalKiB: 2048 }, 0, {},
+    { sdReadMs: 1, sdWriteMs: 4, sdBusyPercent: 2, blockedTasks: 0, device: "sda", kind: "usb", error: null });
+  assert.match(ssd, / sd_write_ms=4 sd_busy_percent=2 blocked_tasks=0 storage_device=sda storage_kind=usb$/);
+});
+
+test("a run after the SSD cutover never subtracts SD card counters", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "guardian-cutover-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { procRoot } = systemDiskFixture(t, { mountinfo: ROOT_ON_8_2,
+    target: "devices/platform/axi/usb2/2-1/host0/block/sda/sda2" });
+  fs.writeFileSync(path.join(procRoot, "diskstats"), "   8       2 sda 900 0 0 900 900 0 0 900 0 900 0 0 0 0 0\n" +
+    "   8       0 sda 900000 0 0 900 900 0 0 900000 0 900 0 0 0 0 0\n");
+  fs.writeFileSync(path.join(procRoot, "meminfo"), "MemTotal: 8000000 kB\nMemAvailable: 6000000 kB\n");
+  fs.writeFileSync(path.join(procRoot, "uptime"), "100.0 100.0\n");
+  const stateFile = path.join(root, "state.json");
+  // Legacy state: SD card counters without a device name, one minute old.
+  fs.writeFileSync(stateFile, JSON.stringify({ version: 1, observations: {},
+    disk: { reads: 1, readMs: 1, writes: 1, writeMs: 1, inFlight: 0, ioMs: 1 }, diskAt: Date.now() - 60_000 }));
+  const sysRoot = path.join(path.dirname(procRoot), "sys");
+  const run = spawnSync(process.execPath, [new URL("./host-memory-guardian.mjs", import.meta.url).pathname,
+    "--dry-run", "--state-file", stateFile, "--proc-root", procRoot, "--sys-root", sysRoot, "--temporary-root", root],
+    { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, / sd_read_ms=unknown sd_write_ms=unknown sd_busy_percent=unknown .* storage_device=sda storage_kind=usb$/m);
+  assert.equal(JSON.parse(fs.readFileSync(stateFile, "utf8")).disk.device, "sda");
 });
 
 // Idle agent sessions (Claude Code CLI and Codex CLI): synthetic /proc with fd links, cgroup and file mtimes only.

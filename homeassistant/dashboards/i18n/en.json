@@ -112,7 +112,6 @@
     "Docker — total agregado, não somar com os subconjuntos": "Docker — aggregate total, do not add to the subsets",
     "Eficiência de cache · local": "Cache efficiency · local",
     "Entenda os dados": "Understanding the data",
-    "Erro vcgencmd": "vcgencmd error",
     "Escritório": "Office",
     "Espaço livre · 30 dias": "Free space · 30 days",
     "Estado": "Status",
@@ -296,7 +295,6 @@
     "Waterfall — hoje · UTC": "Waterfall — today · UTC",
     "Waterfall — total preservado": "Waterfall — preserved total",
     "km/L estimados": "Estimated km/L",
-    "vcgencmd disponível": "vcgencmd available",
     "Última conclusão (UTC)": "Last completion (UTC)",
     "Última decisão automática": "Last automatic decision",
     "Última execução da limpeza": "Last cleanup run",
@@ -323,7 +321,16 @@
     "Última tentativa": "Latest attempt",
     "Falhas consecutivas": "Consecutive failures",
     "Última verificação bem-sucedida": "Latest successful check",
-    "Severidade calculada": "Computed severity"
+    "Severidade calculada": "Computed severity",
+    "Fonte do Raspberry abaixo de 5 A": "Raspberry power supply below 5 A",
+    "Disco do sistema não identificado": "System disk not identified",
+    "Disco do sistema": "System disk",
+    "Leitura coletada": "Reading collected",
+    "Fonte da leitura de throttling": "Throttling reading source",
+    "Fonte negociada": "Negotiated supply current",
+    "Fonte abaixo de 5 A": "Supply below 5 A",
+    "Subtensão desde o boot": "Undervoltage since boot",
+    "Sobrecorrente USB desde o boot": "USB over-current since boot"
   },
   "keep": [
     "Alexa Media",
@@ -881,6 +888,38 @@
     [
       "Cálculos e classificações: **Node-RED**. Períodos de contagem: **UTC**; horários de leitura e execução: hora local.",
       "Calculations and classifications: **Node-RED**. Counting periods: **UTC**; reading and run times: local time."
+    ],
+    [
+      "**Mídia do sistema não identificada:**",
+      "**System media not identified:**"
+    ],
+    [
+      "**Mídia do sistema indisponível:** a coleta do servidor não respondeu.",
+      "**System media unavailable:** the server collector did not answer."
+    ],
+    [
+      "**Mídia do sistema:**",
+      "**System media:**"
+    ],
+    [
+      "'cartão SD'",
+      "'SD card'"
+    ],
+    [
+      "'SSD USB'",
+      "'USB SSD'"
+    ],
+    [
+      "'disco USB'",
+      "'USB disk'"
+    ],
+    [
+      "'SSD NVMe'",
+      "'NVMe SSD'"
+    ],
+    [
+      "'outro disco'",
+      "'other disk'"
     ]
   ]
 }

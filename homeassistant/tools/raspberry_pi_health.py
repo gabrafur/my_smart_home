@@ -6,6 +6,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -31,6 +32,11 @@ THROTTLING_STATUS_PATH = Path(
     os.environ.get("PI_THROTTLING_STATUS_PATH", str(CONFIG_PATH / ".throttling-status" / "status.json"))
 )
 THROTTLING_STATUS_MAX_AGE_SECONDS = 300
+# 10/12/2026: the system moved from the SD card to a USB SSD (rollback boots the SD card again).
+# /config lives on the root filesystem, so the disk behind its mount is the system disk.
+MOUNTINFO_PATH = Path(os.environ.get("PI_HEALTH_MOUNTINFO", "/proc/self/mountinfo"))
+# Firmware power negotiation: 5000 mA with the official 27 W supply; less limits the USB ports to 600 mA.
+POWER_FULL_MA = 5000
 
 
 def first_existing(path: Path) -> Path:
@@ -202,6 +208,76 @@ def disk_metrics() -> dict:
         "disk_inodes_total": inode_total or None,
         "disk_inodes_free": inode_free if inode_total else None,
         "disk_inodes_used_percent": round((inode_used / inode_total) * 100, 1) if inode_total else None,
+    }
+
+
+def _disk_media(device: str, disk: Path) -> str:
+    if re.fullmatch(r"mmcblk\d+", device):
+        return "sd_card"
+    if re.fullmatch(r"nvme\d+n\d+", device):
+        return "nvme_ssd"
+    if re.search(r"/usb\d+/", str(disk)):
+        return "usb_ssd" if read_int(disk / "queue" / "rotational") == 0 else "usb_disk"
+    return "other"
+
+
+def system_disk_metrics() -> dict:
+    """Name and media of the disk that holds /config (the running root filesystem)."""
+    metrics = {"system_disk_status": "unidentified", "system_disk_reason": None, "system_disk_device": None,
+               "system_disk_media": None, "system_disk_model": None}
+    try:
+        mountinfo = MOUNTINFO_PATH.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        metrics["system_disk_reason"] = "mountinfo_unreadable"
+        return metrics
+    major_minor = None
+    for line in mountinfo.splitlines():
+        fields = line.split(" ")
+        if len(fields) >= 10 and fields[4] == str(CONFIG_PATH) and re.fullmatch(r"\d+:\d+", fields[2]):
+            major_minor = fields[2]
+    if major_minor is None:
+        metrics["system_disk_reason"] = "config_mount_not_found"
+        return metrics
+    link = SYS_ROOT / "dev" / "block" / major_minor
+    real = Path(os.path.realpath(link))
+    if not real.exists() or real == link:
+        metrics["system_disk_reason"] = "block_device_unresolved"
+        return metrics
+    disk = real.parent if (real / "partition").exists() else real
+    device = disk.name
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", device):
+        metrics["system_disk_reason"] = "block_device_unresolved"
+        return metrics
+    model = read_text(disk / "device" / "model") or read_text(disk / "device" / "name")
+    model = re.sub(r"[^A-Za-z0-9 ._-]", "", model or "").strip()[:40] or None
+    metrics.update(system_disk_status="identified", system_disk_device=device,
+                   system_disk_media=_disk_media(device, disk), system_disk_model=model)
+    return metrics
+
+
+def _device_tree_u32(name: str) -> int | None:
+    try:
+        raw = (SYS_ROOT / "firmware" / "devicetree" / "base" / "chosen" / "power" / name).read_bytes()
+    except OSError:
+        return None
+    return int.from_bytes(raw[:4], "big") if len(raw) >= 4 else None
+
+
+def power_supply_metrics() -> dict:
+    """Current the firmware negotiated with the supply, and the over-current flags (device tree)."""
+    current = _device_tree_u32("max_current")
+    if current is None:
+        status, reason = "unknown", "device_tree_power_unavailable"
+    elif current >= POWER_FULL_MA:
+        status, reason = "full", None
+    else:
+        status, reason = "limited", "supply_below_5a_usb_ports_limited_to_600ma"
+    return {
+        "power_supply_max_current_ma": current,
+        "power_supply_status": status,
+        "power_supply_reason": reason,
+        "usb_over_current_detected": _device_tree_u32("usb_over_current_detected"),
+        "sd_overcurrent_detected": _device_tree_u32("sd_overcurrent"),
     }
 
 
@@ -560,6 +636,13 @@ def health_from(metrics: dict) -> tuple[str, list[str]]:
         warning = True
         issues.append("Raspberry Pi throttling/power event occurred since boot")
 
+    if metrics.get("power_supply_status") == "limited":
+        warning = True
+        issues.append(f"power supply negotiated {metrics.get('power_supply_max_current_ma')} mA (below 5000)")
+    if metrics.get("usb_over_current_detected") or metrics.get("sd_overcurrent_detected"):
+        warning = True
+        issues.append("over-current detected on USB or SD card since boot")
+
     if metrics.get("network_operstate") not in (None, "up", "unknown"):
         warning = True
         issues.append(f"network {metrics.get('network_interface')} is {metrics.get('network_operstate')}")
@@ -587,6 +670,8 @@ def main() -> int:
     metrics.update(load_metrics())
     metrics.update(memory_metrics())
     metrics.update(disk_metrics())
+    metrics.update(system_disk_metrics())
+    metrics.update(power_supply_metrics())
     metrics.update(storage_maintenance_metrics())
     metrics.update(network_metrics(previous, now))
     metrics.update(throttling_metrics())

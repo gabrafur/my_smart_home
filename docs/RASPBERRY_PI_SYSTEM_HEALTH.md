@@ -399,7 +399,24 @@ ocorreu.
 - Frequencia de CPU por `/sys`, quando disponivel
 - RAM total/usada/disponivel por `/proc/meminfo`
 - Swap total/usada, quando existir
-- Armazenamento usado/livre no volume `/config`
+- Armazenamento usado/livre no volume `/config` (`statvfs`), que fica no sistema
+  de arquivos raiz e por isso acompanha o disco em uso
+- Disco do sistema (desde 10/12/2026): o disco por trás do mount `/config` no
+  `mountinfo` do contêiner, resolvido em `/host/sys/dev/block`. Publica
+  `system_disk_media` (`usb_ssd`, `usb_disk`, `sd_card`, `nvme_ssd`, `other`),
+  `system_disk_device`, `system_disk_model` e, quando não identifica,
+  `system_disk_status=unidentified` com `system_disk_reason`
+  (`mountinfo_unreadable`, `config_mount_not_found`, `block_device_unresolved`).
+  Entidade `sensor.raspberry_pi_system_disk` (estado = código da mídia ou
+  `unidentified`; atributos `device`, `model`, `reason`, `collected_at`)
+- Alimentação negociada pelo firmware: `max_current` em
+  `/host/sys/firmware/devicetree/base/chosen/power/` (limite negociado em mA, não
+  uma medição). `power_supply_status` vale `full` (5000 mA, fonte oficial de
+  27 W), `limited` (abaixo disso: portas USB limitadas a 600 mA, o SSD USB não
+  deve ser usado) ou `unknown` (`device_tree_power_unavailable`). Também
+  `usb_over_current_detected` e `sd_overcurrent_detected`. Entidades
+  `sensor.raspberry_pi_power_supply_current` (mA) e
+  `binary_sensor.raspberry_pi_power_supply_limited`
 - Uptime e ultimo boot por `/proc/uptime`
 - Interface de rede padrao, estado do link, IP e trafego RX/TX
 - `vcgencmd get_throttled`, quando o runtime e o device de firmware estiverem disponiveis no container
@@ -415,6 +432,7 @@ Os limites foram ajustados para Raspberry Pi 5:
 - Swap: warning `>= 25% por 10 min`; critical `>= 50% por 5 min`
 - Armazenamento: warning `>= 70% por 5 min`; high `>= 80%` no Node-RED; critical `>= 90% por 2 min`
 - Hardware: warning se houve evento de undervoltage/throttling desde o boot; critical se a condicao estiver ativa
+- Alimentacao: warning se a fonte negociou menos de 5000 mA ou se houve sobrecorrente em USB ou no cartao desde o boot
 
 Os alertas disparam em transicao para problema e as recuperacoes disparam quando voltam ao normal. Isso evita spam enquanto a condicao permanece ativa.
 Na recuperacao, o Home Assistant remove a notificacao persistente do alerta e nao cria outra: o aviso de "recuperado" vai somente aos celulares (regra do proprietario: resolvido nao fica no HA).

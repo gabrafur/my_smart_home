@@ -47,7 +47,13 @@ views:
             visibility:
               - condition: state
                 entity: sensor.raspberry_pi_health
-                state: ok
+                state: normal
+              - condition: state_not
+                entity: binary_sensor.raspberry_pi_power_supply_limited
+                state: "on"
+              - condition: state_not
+                entity: sensor.raspberry_pi_system_disk
+                state: unidentified
               - condition: state
                 entity: binary_sensor.internet_connection
                 state: "on"
@@ -81,7 +87,31 @@ views:
             visibility:
               - condition: state_not
                 entity: sensor.raspberry_pi_health
-                state: ok
+                state: normal
+          - type: tile
+            entity: binary_sensor.raspberry_pi_power_supply_limited
+            name: Raspberry power supply below 5 A
+            icon: mdi:power-plug-off
+            grid_options:
+              columns: 12
+            tap_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_power_supply_limited
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk
+            name: System disk not identified
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_system_disk
+                state: unidentified
           - type: tile
             entity: binary_sensor.internet_connection
             name: Internet down
@@ -177,7 +207,7 @@ views:
             name: Memory
           - type: tile
             entity: sensor.raspberry_pi_storage_usage
-            name: Disk
+            name: System disk
           - type: tile
             entity: sensor.raspberry_pi_uptime
             name: Up for
@@ -490,10 +520,18 @@ views:
                 name: Consecutive failures
               - entity: sensor.raspberry_pi_storage_health_last_run
                 name: Latest successful check
+          - type: markdown
+            text_only: true
+            content: "{% set disk = 'sensor.raspberry_pi_system_disk' %} {% set media = states(disk) %} {% set labels = {'sd_card': 'SD card', 'usb_ssd': 'USB SSD', 'usb_disk': 'USB disk', 'nvme_ssd': 'NVMe SSD', 'other': 'other disk'} %} {% if media in labels %}**System media:** {{ labels[media] }} · `{{ state_attr(disk, 'device') }}`{% if state_attr(disk, 'model') %} · {{ state_attr(disk, 'model') }}{% endif %} {% elif media == 'unidentified' %}**System media not identified:** `{{ state_attr(disk, 'reason') }}` {% else %}**System media unavailable:** the server collector did not answer.{% endif %}"
           - type: entities
             title: Storage
             show_header_toggle: false
             entities:
+              - type: attribute
+                entity: sensor.raspberry_pi_system_disk
+                attribute: collected_at
+                name: Reading collected
+                format: relative
               - entity: sensor.raspberry_pi_storage_usage
                 name: Usage
               - entity: sensor.raspberry_pi_storage_used
@@ -678,16 +716,24 @@ views:
                 name: vcgencmd get_throttled
               - type: attribute
                 entity: sensor.raspberry_pi_metrics_raw
-                attribute: vcgencmd_available
-                name: vcgencmd available
-              - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: vcgencmd_error
-                name: vcgencmd error
+                attribute: throttling_source
+                name: Throttling reading source
+              - entity: sensor.raspberry_pi_power_supply_current
+                name: Negotiated supply current
+              - entity: binary_sensor.raspberry_pi_power_supply_limited
+                name: Supply below 5 A
               - type: attribute
                 entity: sensor.raspberry_pi_metrics_raw
                 attribute: under_voltage_now
                 name: Undervoltage now
+              - type: attribute
+                entity: sensor.raspberry_pi_metrics_raw
+                attribute: under_voltage_occurred
+                name: Undervoltage since boot
+              - type: attribute
+                entity: sensor.raspberry_pi_power_supply_current
+                attribute: usb_over_current_detected
+                name: USB over-current since boot
               - type: attribute
                 entity: sensor.raspberry_pi_metrics_raw
                 attribute: throttled_now

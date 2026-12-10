@@ -229,10 +229,67 @@ def git_validations(root):
         return d.evidence(source, None, error=cause(error), coverage=coverage)
 
 
+STORAGE_KINDS = {'sd_card', 'usb', 'nvme', 'other'}
+STORAGE_ERRORS = {'root_mount_unreadable', 'root_mount_not_found', 'root_block_device_unresolved',
+                  'diskstats_device_missing'}
+
+
+def resolve_system_disk(proc_root=Path('/proc'), sys_root=Path('/sys')):
+    """(device, kind, usb_port, error) of the disk holding the running root filesystem.
+
+    10/12/2026: the system moved from the SD card to a USB SSD and a rollback boots the SD card
+    again, so the device is resolved on every call instead of being fixed to mmcblk0."""
+    unresolved = lambda error: (None, None, None, error)
+    try:
+        text = (proc_root / 'self' / 'mountinfo').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return unresolved('root_mount_unreadable')
+    major_minor = None
+    for line in text.splitlines():
+        fields = line.split(' ')
+        if len(fields) >= 10 and fields[4] == '/' and re.fullmatch(r'\d+:\d+', fields[2]):
+            major_minor = fields[2]
+    if major_minor is None:
+        return unresolved('root_mount_not_found')
+    try:
+        real = (sys_root / 'dev' / 'block' / major_minor).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return unresolved('root_block_device_unresolved')
+    disk = real.parent if (real / 'partition').exists() else real
+    device = disk.name
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', device):
+        return unresolved('root_block_device_unresolved')
+    if re.fullmatch(r'mmcblk\d+', device):
+        kind = 'sd_card'
+    elif re.fullmatch(r'nvme\d+n\d+', device):
+        kind = 'nvme'
+    elif re.search(r'/usb\d+/', str(disk)):
+        kind = 'usb'
+    else:
+        kind = 'other'
+    port = None
+    if kind == 'usb':
+        port = next((parent.name for parent in disk.parents if (parent / 'idVendor').exists()), None)
+        port = port if port and re.fullmatch(r'\d+-[\d.]+', port) else None
+    return device, kind, port, None
+
+
+def guardian_disk_fields(fields):
+    device = fields.get('storage_device', '')
+    kind = fields.get('storage_kind', '')
+    error = fields.get('storage_error', '')
+    return {'device': device if re.fullmatch(r'[A-Za-z0-9_-]{1,32}', device) and device != 'unknown' else None,
+            'kind': kind if kind in STORAGE_KINDS else None,
+            'storage_error': error if error in STORAGE_ERRORS else None}
+
+
 def sd_latency(path):
-    source = 'host_memory_guardian.sd_diskstats_history'
+    """Latency of the system disk measured by the guardian; the sd_* names are kept for consumers."""
+    source = 'host_memory_guardian.system_disk_diskstats_history'
     coverage = ['last_120_samples_in_retained_guardian_history', 'interval_mean_completed_io_ms',
-                'gaps_and_unknown_metrics_are_not_zero', 'no_storage_benchmark']
+                'gaps_and_unknown_metrics_are_not_zero', 'no_storage_benchmark',
+                'sd_fields_measure_the_disk_of_the_running_root',
+                'device_null_on_samples_before_2026_12_10_which_measured_the_sd_card']
     now = time.time()
     try:
         rows = []
@@ -247,6 +304,7 @@ def sd_latency(path):
             for key, upper in (('sd_read_ms', 900000), ('sd_write_ms', 900000), ('sd_busy_percent', 100)):
                 value = fields.get(key, '')
                 row[key] = int(value) if re.fullmatch(r'\d{1,6}', value) and int(value) <= upper else None
+            row.update(guardian_disk_fields(fields))
             rows.append(row)
         rows.sort(key=lambda row: row['at'])
         return d.evidence(source, rows[-120:], error=None if rows else 'no_retained_samples',
@@ -255,27 +313,55 @@ def sd_latency(path):
         return d.evidence(source, None, error=cause(error), coverage=coverage)
 
 
-def sd_kernel_errors(run=bounded_command):
-    source = 'kernel_ring_buffer.mmcblk0'
-    coverage = ['retained_current_boot_kernel_ring_only', 'fixed_sd_device_and_error_patterns',
-                'empty_samples_do_not_exclude_rotated_messages']
+def system_disk(latency, disk):
+    """Disk of the running root as this broker resolves it, beside the guardian's latest sample."""
+    source = 'proc_self_mountinfo_and_sysfs_block'
+    coverage = ['running_root_filesystem_only', 'device_name_and_media_kind_only',
+                'no_serials_or_partition_ids', 'guardian_fields_from_latest_retained_sample']
+    device, kind, _port, error = disk
+    rows = latency.get('data') or []
+    latest = rows[-1] if rows else {}
+    data = {'device': device, 'kind': kind,
+            'guardian_device': latest.get('device'), 'guardian_kind': latest.get('kind'),
+            'guardian_storage_error': latest.get('storage_error'), 'guardian_sample_at': latest.get('at'),
+            'agrees_with_guardian': (device == latest.get('device')) if device and latest.get('device') else None}
+    return d.evidence(source, data, error=error, coverage=coverage)
+
+
+def sd_kernel_errors(run=bounded_command, disk=None):
+    """Recognized kernel errors of the system disk (name kept for consumers)."""
+    source = 'kernel_ring_buffer.system_disk'
+    coverage = ['retained_current_boot_kernel_ring_only', 'fixed_system_disk_and_error_patterns',
+                'usb_link_lines_of_the_disk_port_when_usb', 'empty_samples_do_not_exclude_rotated_messages']
+    device, kind, port, error = resolve_system_disk() if disk is None else disk
+    if error:
+        return d.evidence(source, None, error=error, coverage=coverage)
+    patterns = [r'\b' + re.escape(device) + r'(?:p?\d+)?\b']
+    if kind == 'sd_card':
+        patterns.append(r'\bmmc' + device[len('mmcblk'):] + r':')
+    if port:
+        patterns.append(r'\busb ' + re.escape(port) + r':')
+    matcher = re.compile('|'.join(patterns))
     events = []
     try:
         raw = run(['/usr/bin/dmesg', '--kernel', '--level=emerg,alert,crit,err,warn',
                    '--time-format=iso'], limit=131072, timeout=2)
         for line in raw.splitlines():
             match = re.fullmatch(r'(\S+)\s+(.*)', line)
-            if match is None or not re.search(r'\bmmcblk0(?:p\d+)?\b|\bmmc0:', match[2]):
+            if match is None or not matcher.search(match[2]):
                 continue
             reason = next((code for pattern, code in (
                 (r'I/O error|error -5\b|uncorrectable', 'io_error'),
                 (r'time[ -]?out|timed out|error -110\b', 'timeout'),
                 (r'\bCRC\b|error -84\b', 'crc_error'),
+                (r'\breset\b.*\bUSB device\b|uas_eh', 'usb_reset'),
+                (r'\boffline\b', 'device_offline'),
             ) if re.search(pattern, match[2], re.I)), None)
             if reason:
                 stamp = dt.datetime.fromisoformat(match[1])
                 if stamp.tzinfo is not None:
-                    events.append({'at': stamp.astimezone(dt.timezone.utc).isoformat(), 'error': reason})
+                    events.append({'at': stamp.astimezone(dt.timezone.utc).isoformat(), 'error': reason,
+                                   'device': device})
         return d.evidence(source, events[-32:], coverage=coverage)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return d.evidence(source, None, error=cause(error), coverage=coverage)
@@ -442,12 +528,14 @@ def logs(args,run=bounded_command,now=None):
 
 def host():
     result=d.host_diagnostics()
+    disk = resolve_system_disk()
     result['sd_latency'] = sd_latency(ROOT / '.local-state/host-memory-guardian/result-history.log')
-    result['sd_kernel_errors'] = sd_kernel_errors()
+    result['system_disk'] = system_disk(result['sd_latency'], disk)
+    result['sd_kernel_errors'] = sd_kernel_errors(disk=disk)
     if result['throttling']['collection_error']:
         result['throttling']['collection_error']='device_unavailable_to_unprivileged_private_devices_broker'
         result['throttling']['coverage']+=['vcio_gencmd_requires_device_access','no_permission_escalation_attempted']
-    return {'host':'raspberry','schema_version':'1.1.0','observed_at':d.utc(),'age_seconds':0,'source':'fixed_host_collectors',
+    return {'host':'raspberry','schema_version':'1.2.0','observed_at':d.utc(),'age_seconds':0,'source':'fixed_host_collectors',
             'collection_error':None,'coverage':['per_measurement_errors_in_evidence'],'evidence':result}
 
 def handle(name,args):

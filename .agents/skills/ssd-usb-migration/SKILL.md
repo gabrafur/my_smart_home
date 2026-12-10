@@ -106,10 +106,22 @@ SD card exactly as before.
 
 ## After the migration
 
-The storage monitoring watches `mmcblk0` (`STORAGE_DEVICE` in
-`scripts/host-memory-guardian.mjs` and the kernel ring buffer check in
-`scripts/raspberry-mcp/maintenance_evidence.py`). Once the house runs from the
-SSD, the SD card metrics read `unknown`. Point them at the root disk, rename the
-"Cartão SD do Raspberry Pi lento" notice to the system disk, update the tests
-and `docs/HOST_MEMORY_GUARDIAN.md`, and record the new hardware in project
-memory.
+Since 10/12/2026 the storage monitoring follows the disk behind `/` on its own:
+`scripts/host-memory-guardian.mjs` and `scripts/raspberry-mcp/maintenance_evidence.py`
+resolve it from `/proc/self/mountinfo` and `/sys/dev/block`, the guardian line
+ends with `storage_device=` and `storage_kind=`, and the Node-RED notice is
+titled "Disco do sistema do Raspberry Pi lento" (same notification id). Home
+Assistant shows the active media in `sensor.raspberry_pi_system_disk`. No code
+change is needed for the cutover or a rollback. After the cutover, check that
+these all name the SSD, and record the new hardware in project memory.
+
+## Lessons from the 10/12/2026 preparation
+
+- With the `uas` driver, udev reports `ID_BUS=ata`, not `usb`. Pin the disk by
+  serial, model, sector count, USB vendor:product and a `/usb` sysfs path.
+- The root disk uses `mq-deadline`, which ignores `IOSchedulingClass=idle`.
+  Throttle the copy with `rsync --bwlimit` (25 MB/s kept the house responsive)
+  and `MemoryHigh=` on the unit.
+- `rpi-eeprom-config --apply <file>` without an image flashes the newest
+  EEPROM image in the firmware directory, so the cutover can also upgrade the
+  bootloader. Tell the owner the version change before the window.

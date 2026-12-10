@@ -110445,19 +110445,20 @@
             "sd_card_alert_test_reset",
             "sd_card_alert_test_slow",
             "sd_card_alert_test_normal",
+            "sd_card_alert_test_unidentified",
             "sd_card_alert_test_out"
         ],
         "x": 64,
         "y": 240,
         "w": 620,
-        "h": 200
+        "h": 250
     },
     {
         "id": "sd_card_alert_tab",
         "type": "tab",
         "label": "alerta_cartao_sd",
         "disabled": false,
-        "info": "Regra do proprietário (23/11/2026): as travas de 22/11 vieram do cartão SD. O guardião de memória registra a latência média de escrita (sd_write_ms) e os processos esperando o disco (blocked_tasks). Duas leituras seguidas com escrita acima de 500 ms ou mais de 5 processos em espera criam um aviso persistente no HA; três leituras normais o removem. TESTE termina no dry-run do hub.",
+        "info": "Regra do proprietário (23/11/2026): as travas de 22/11 vieram do cartão SD. Desde 10/12/2026 o sistema roda pelo SSD USB e o guardião de memória mede o disco que sustenta a raiz em execução (storage_device, storage_kind), seja o SSD ou o cartão SD num rollback; os campos sd_write_ms e blocked_tasks mantêm o nome. Duas leituras seguidas com escrita acima de 500 ms ou mais de 5 processos em espera criam o aviso persistente 'Disco do sistema do Raspberry Pi lento' no HA; três leituras normais o removem. Disco não identificado aparece no status com a causa (storage_error), sem aviso. TESTE termina no dry-run do hub.",
         "env": []
     },
     {
@@ -110572,7 +110573,7 @@
         "z": "sd_card_alert_tab",
         "g": "sd_card_alert_decision_group",
         "name": "Duas lentas avisam, três normais removem",
-        "func": "// Owner policy (23/11/2026): the SD card stalls of 22/11 froze the house for\n// minutes. Alert when the guardian sees slow writes or tasks blocked on disk in\n// two consecutive readings, and remove the alert after three normal readings.\nconst WRITE_MS_LIMIT = 500;\nconst BLOCKED_LIMIT = 5;\nconst RAISE_AFTER = 2;\nconst CLEAR_AFTER = 3;\n// 05/12/2026: the guardian measures the SD card, so a stall first shows as missing readings. A slow reading\n// right after a gap longer than this, seen by the same Node-RED runtime, is the stall itself: alert at once.\nconst STALL_GAP_SECONDS = 180;\nconst NOTIFICATION_ID = \"raspberry_pi_cartao_sd_lento\";\nconst testMode = msg.test_mode === true;\nconst key = testMode ? \"sd_card_alert_state_v1__test\" : \"sd_card_alert_state_v1\";\nconst load = () => (testMode ? flow.get(key) : flow.get(key, \"persistent\"));\nconst save = (value) => (testMode ? flow.set(key, value) : flow.set(key, value, \"persistent\"));\n\nif (testMode && msg.sd_card_alert_reset === true) {\n    save(undefined);\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: estado zerado\" });\n    return null;\n}\nconst raw = typeof msg.payload === \"string\" ? msg.payload.replace(/[\\r\\n]+/g, \" \").trim().slice(0, 800) : \"\";\nconst field = (name) => raw.match(new RegExp(\"(?:^| )\" + name + \"=([^ ]+)\"))?.[1];\nconst metric = (name) => {\n    const value = field(name);\n    return /^[0-9]+(\\.[0-9]+)?$/.test(value ?? \"\") ? Number(value) : null;\n};\nconst checkedAt = field(\"checked_at\");\nif (!raw.startsWith(\"host-memory-guardian \") || !checkedAt) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"sem leitura do guardião\" });\n    return null;\n}\nconst state = load() ?? { version: 1, active: false, slow: 0, normal: 0, last_checked_at: null };\nconst prefix = testMode ? \"TESTE: \" : \"\";\nif (state.last_checked_at === checkedAt) return null;\n// A gap only counts when this runtime saw the previous reading: a Node-RED restart also stops the readings.\nconst seenKey = \"sd_card_alert_seen_v1\" + (testMode ? \"__test\" : \"\");\nconst seen = flow.get(seenKey, \"memoryOnly\");\nconst gapMs = seen && seen === state.last_checked_at ? Date.parse(checkedAt) - Date.parse(seen) : NaN;\nconst gapSeconds = Number.isFinite(gapMs) ? Math.round(gapMs / 1000) : null;\nflow.set(seenKey, checkedAt, \"memoryOnly\");\nstate.last_checked_at = checkedAt;\n\nconst writeMs = metric(\"sd_write_ms\");\nconst blocked = metric(\"blocked_tasks\");\nif (writeMs === null && blocked === null) {\n    save(state);\n    node.status({ fill: \"grey\", shape: \"ring\", text: prefix + \"métricas do SD indisponíveis\" });\n    return null;\n}\nconst slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;\nconst stall = slow && gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;\nif (slow) {\n    state.slow = stall ? Math.max(state.slow + 1, RAISE_AFTER) : state.slow + 1;\n    if (stall) state.stall_gap_seconds = Math.max(state.stall_gap_seconds ?? 0, gapSeconds);\n    state.normal = 0;\n    state.worst_write_ms = Math.max(state.worst_write_ms ?? 0, writeMs ?? 0);\n    state.worst_blocked = Math.max(state.worst_blocked ?? 0, blocked ?? 0);\n} else {\n    state.normal += 1;\n    state.slow = 0;\n}\n\nlet operation = null;\nif (!state.active && state.slow >= RAISE_AFTER) {\n    state.active = true;\n    state.since = checkedAt;\n    operation = \"create\";\n} else if (state.active && state.normal >= CLEAR_AFTER) {\n    state.active = false;\n    operation = \"dismiss\";\n}\nif (!state.active && !slow) {\n    delete state.worst_write_ms;\n    delete state.worst_blocked;\n    delete state.stall_gap_seconds;\n}\nsave(state);\n\nconst reading = \"escrita \" + (writeMs ?? \"?\") + \" ms · \" + (blocked ?? \"?\") + \" em espera\";\nnode.status({\n    fill: state.active ? \"red\" : slow ? \"yellow\" : \"green\",\n    shape: state.active ? \"ring\" : \"dot\",\n    text: prefix + (state.active ? \"SD lento\" : slow ? \"pico isolado\" : \"SD normal\") + \" · \" + reading\n});\nif (!operation) return null;\n\nconst notification = { source: \"alerta_cartao_sd\", operation, delivery: \"queued\", notification_id: NOTIFICATION_ID, test_mode: testMode };\nif (operation === \"create\") {\n    notification.title = \"Cartão SD do Raspberry Pi lento\";\n    msg.payload = (state.stall_gap_seconds\n        ? \"O cartão SD travou: o guardião ficou \" + Math.round(state.stall_gap_seconds / 60) +\n            \" min sem conseguir medir e voltou com o disco lento (escrita média de até \"\n        : \"O cartão SD respondeu devagar em \" + RAISE_AFTER + \" leituras seguidas (escrita média de até \") +\n        state.worst_write_ms + \" ms, \" + state.worst_blocked + \" processo(s) esperando o disco; desde \" +\n        checkedAt.replace(\"T\", \" \").replace(\"Z\", \"\") + \" UTC). A casa pode ficar lenta ou travar por alguns minutos. \" +\n        \"Evite builds e validações pesadas agora. Se isso se repetir, é sinal para migrar o sistema para um SSD. \" +\n        \"Este aviso some sozinho depois de \" + CLEAR_AFTER + \" leituras normais.\";\n} else {\n    msg.payload = \"\";\n}\nmsg.topic = NOTIFICATION_ID;\nmsg.notification = notification;\nmsg._sd_card_alert = { operation, test_mode: testMode, checked_at: checkedAt };\nreturn msg;",
+        "func": "// Owner policy (23/11/2026): the SD card stalls of 22/11 froze the house for\n// minutes. Alert when the guardian sees slow writes or tasks blocked on disk in\n// two consecutive readings, and remove the alert after three normal readings.\nconst WRITE_MS_LIMIT = 500;\nconst BLOCKED_LIMIT = 5;\nconst RAISE_AFTER = 2;\nconst CLEAR_AFTER = 3;\n// 05/12/2026: the guardian measures the SD card, so a stall first shows as missing readings. A slow reading\n// right after a gap longer than this, seen by the same Node-RED runtime, is the stall itself: alert at once.\nconst STALL_GAP_SECONDS = 180;\n// 10/12/2026: the system moved to a USB SSD and a rollback boots the SD card again. The guardian\n// measures the disk of the running root and names it (storage_device, storage_kind); the sd_* field\n// names, this notification id, the state key and the source stay as they were for dedupe and history.\nconst NOTIFICATION_ID = \"raspberry_pi_cartao_sd_lento\";\nconst MEDIA = { sd_card: \"cartão SD\", usb: \"SSD USB\", nvme: \"SSD NVMe\", other: \"disco\" };\nconst ADVICE = {\n    sd_card: \"Se isso se repetir, é sinal para voltar a rodar o sistema pelo SSD.\",\n    usb: \"Se isso se repetir, confira o cabo e o case USB do SSD, a fonte e os erros de disco no diagnóstico do servidor.\",\n};\nconst testMode = msg.test_mode === true;\nconst key = testMode ? \"sd_card_alert_state_v1__test\" : \"sd_card_alert_state_v1\";\nconst load = () => (testMode ? flow.get(key) : flow.get(key, \"persistent\"));\nconst save = (value) => (testMode ? flow.set(key, value) : flow.set(key, value, \"persistent\"));\n\nif (testMode && msg.sd_card_alert_reset === true) {\n    save(undefined);\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: estado zerado\" });\n    return null;\n}\nconst raw = typeof msg.payload === \"string\" ? msg.payload.replace(/[\\r\\n]+/g, \" \").trim().slice(0, 800) : \"\";\nconst field = (name) => raw.match(new RegExp(\"(?:^| )\" + name + \"=([^ ]+)\"))?.[1];\nconst metric = (name) => {\n    const value = field(name);\n    return /^[0-9]+(\\.[0-9]+)?$/.test(value ?? \"\") ? Number(value) : null;\n};\nconst checkedAt = field(\"checked_at\");\n// Lines without storage_device come from the guardian before 10/12/2026, which measured the SD card.\nconst device = field(\"storage_device\") ?? \"mmcblk0\";\nconst kind = field(\"storage_kind\") ?? (field(\"storage_device\") ? \"unknown\" : \"sd_card\");\nconst storageError = field(\"storage_error\");\nconst media = MEDIA[kind] ?? \"disco do sistema\";\nconst diskName = media + (/^[A-Za-z0-9_-]{1,32}$/.test(device) && device !== \"unknown\" ? \" \" + device : \"\");\nif (!raw.startsWith(\"host-memory-guardian \") || !checkedAt) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"sem leitura do guardião\" });\n    return null;\n}\nconst state = load() ?? { version: 1, active: false, slow: 0, normal: 0, last_checked_at: null };\nconst prefix = testMode ? \"TESTE: \" : \"\";\nif (state.last_checked_at === checkedAt) return null;\n// A gap only counts when this runtime saw the previous reading: a Node-RED restart also stops the readings.\nconst seenKey = \"sd_card_alert_seen_v1\" + (testMode ? \"__test\" : \"\");\nconst seen = flow.get(seenKey, \"memoryOnly\");\nconst gapMs = seen && seen === state.last_checked_at ? Date.parse(checkedAt) - Date.parse(seen) : NaN;\nconst gapSeconds = Number.isFinite(gapMs) ? Math.round(gapMs / 1000) : null;\nflow.set(seenKey, checkedAt, \"memoryOnly\");\nstate.last_checked_at = checkedAt;\n\nconst writeMs = metric(\"sd_write_ms\");\nconst blocked = metric(\"blocked_tasks\");\nif (writeMs === null && blocked === null) {\n    save(state);\n    node.status({ fill: \"grey\", shape: \"ring\", text: prefix + \"métricas do disco indisponíveis\" +\n        (storageError ? \": \" + storageError : \"\") });\n    return null;\n}\nconst slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;\nconst stall = slow && gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;\nif (slow) {\n    state.slow = stall ? Math.max(state.slow + 1, RAISE_AFTER) : state.slow + 1;\n    if (stall) state.stall_gap_seconds = Math.max(state.stall_gap_seconds ?? 0, gapSeconds);\n    state.normal = 0;\n    state.worst_write_ms = Math.max(state.worst_write_ms ?? 0, writeMs ?? 0);\n    state.worst_blocked = Math.max(state.worst_blocked ?? 0, blocked ?? 0);\n    state.disk = diskName;\n    state.kind = kind;\n} else {\n    state.normal += 1;\n    state.slow = 0;\n}\n\nlet operation = null;\nif (!state.active && state.slow >= RAISE_AFTER) {\n    state.active = true;\n    state.since = checkedAt;\n    operation = \"create\";\n} else if (state.active && state.normal >= CLEAR_AFTER) {\n    state.active = false;\n    operation = \"dismiss\";\n}\nif (!state.active && !slow) {\n    delete state.worst_write_ms;\n    delete state.worst_blocked;\n    delete state.stall_gap_seconds;\n    delete state.disk;\n    delete state.kind;\n}\nsave(state);\n\nconst reading = \"escrita \" + (writeMs ?? \"?\") + \" ms · \" + (blocked ?? \"?\") + \" em espera\";\nnode.status({\n    fill: state.active ? \"red\" : slow ? \"yellow\" : \"green\",\n    shape: state.active ? \"ring\" : \"dot\",\n    text: prefix + diskName + (state.active ? \" lento\" : slow ? \" · pico isolado\" : \" normal\") + \" · \" + reading\n});\nif (!operation) return null;\n\nconst notification = { source: \"alerta_cartao_sd\", operation, delivery: \"queued\", notification_id: NOTIFICATION_ID, test_mode: testMode };\nif (operation === \"create\") {\n    notification.title = \"Disco do sistema do Raspberry Pi lento\";\n    const disk = \"O disco do sistema (\" + (state.disk ?? diskName) + \")\";\n    msg.payload = (state.stall_gap_seconds\n        ? disk + \" travou: o guardião ficou \" + Math.round(state.stall_gap_seconds / 60) +\n            \" min sem conseguir medir e voltou com o disco lento (escrita média de até \"\n        : disk + \" respondeu devagar em \" + RAISE_AFTER + \" leituras seguidas (escrita média de até \") +\n        state.worst_write_ms + \" ms, \" + state.worst_blocked + \" processo(s) esperando o disco; desde \" +\n        checkedAt.replace(\"T\", \" \").replace(\"Z\", \"\") + \" UTC). A casa pode ficar lenta ou travar por alguns minutos. \" +\n        \"Evite builds e validações pesadas agora. \" + (ADVICE[state.kind ?? kind] ?? \"\") +\n        (ADVICE[state.kind ?? kind] ? \" \" : \"\") +\n        \"Este aviso some sozinho depois de \" + CLEAR_AFTER + \" leituras normais.\";\n} else {\n    msg.payload = \"\";\n}\nmsg.topic = NOTIFICATION_ID;\nmsg.notification = notification;\nmsg._sd_card_alert = { operation, test_mode: testMode, checked_at: checkedAt };\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -110715,7 +110716,7 @@
             },
             {
                 "p": "payload",
-                "v": "\"host-memory-guardian status=healthy sd_write_ms=1500 sd_busy_percent=90 blocked_tasks=8 checked_at=\" & $now()",
+                "v": "\"host-memory-guardian status=healthy storage_device=sda storage_kind=usb sd_write_ms=1500 sd_busy_percent=90 blocked_tasks=8 checked_at=\" & $now()",
                 "vt": "jsonata"
             }
         ],
@@ -110746,7 +110747,7 @@
             },
             {
                 "p": "payload",
-                "v": "\"host-memory-guardian status=healthy sd_write_ms=10 sd_busy_percent=90 blocked_tasks=0 checked_at=\" & $now()",
+                "v": "\"host-memory-guardian status=healthy storage_device=sda storage_kind=usb sd_write_ms=10 sd_busy_percent=90 blocked_tasks=0 checked_at=\" & $now()",
                 "vt": "jsonata"
             }
         ],
@@ -110757,6 +110758,37 @@
         "topic": "",
         "x": 250,
         "y": 390,
+        "wires": [
+            [
+                "sd_card_alert_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_test_unidentified",
+        "type": "inject",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_test_group",
+        "name": "TESTE 4: disco não identificado (só status)",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "\"host-memory-guardian status=healthy storage_device=unknown storage_kind=unknown storage_error=root_block_device_unresolved sd_write_ms=unknown sd_busy_percent=90 blocked_tasks=unknown checked_at=\" & $now()",
+                "vt": "jsonata"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 440,
         "wires": [
             [
                 "sd_card_alert_test_out"

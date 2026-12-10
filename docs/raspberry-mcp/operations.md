@@ -274,7 +274,7 @@ validade e o escopo do leitor legado e da administração do Node-RED continuam
 sujeitos às respectivas políticas. Uma conexão existente pode manter a versão
 antiga do frontend até se reconectar.
 
-### Validações Git e observação passiva do cartão SD
+### Validações Git e observação passiva do disco do sistema
 
 `backup_results.data.git.validation_receipts` retorna até oito validações
 terminais do trecho retido do log do backup. Cada entrada inclui ID de ciclo,
@@ -283,11 +283,25 @@ etapa, horário, teste e alvo quando reconhecidos, e código de saída do
 Campos sem evidência permanecem nulos. Compare a hora final com o recibo da
 etapa Core e seu estado de prontidão antes de atribuir a falha a um serviço.
 
+`host_diagnostics.evidence.system_disk` (schema 1.2.0) diz qual disco está por
+trás do `/`: lido de `/proc/self/mountinfo` e `/sys/dev/block`, com
+`device`, `kind` (`sd_card`, `usb`, `nvme`, `other`), a causa em `error`
+quando não identifica (`root_mount_unreadable`, `root_mount_not_found`,
+`root_block_device_unresolved`) e `agrees_with_guardian`, que compara com o
+disco da última linha do guardião. Desde 10/12/2026 o esperado é o SSD USB; um
+`sd_card` indica que a casa voltou a rodar pelo cartão (rollback).
+
 `host_diagnostics.evidence.sd_latency` expõe até 120 leituras passivas do
 guardião, com médias de leitura e escrita por intervalo e percentual de
-ocupação. `sd_kernel_errors` expõe até 32 erros reconhecidos do dispositivo
-fixo no buffer atual do kernel. Mensagens rotacionadas ficam fora da cobertura.
-Nenhuma das duas leituras escreve no cartão para medir desempenho.
+ocupação do disco do sistema. O nome do campo foi mantido por
+compatibilidade; cada leitura traz `device`, `kind` e, se houver,
+`storage_error`. Linhas antigas, sem esses campos, são do cartão SD.
+`sd_kernel_errors` expõe até 32 erros reconhecidos do disco do sistema no
+buffer atual do kernel (`io_error`, `timeout`, `crc_error`, `usb_reset`,
+`device_offline`), incluindo as mensagens da porta USB do SSD; se o disco não
+for identificado, a causa vem em `collection_error`. Mensagens rotacionadas
+ficam fora da cobertura. Nenhuma das leituras escreve no disco para medir
+desempenho.
 
 ## Manutenção de armazenamento
 

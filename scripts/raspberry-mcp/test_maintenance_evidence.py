@@ -47,16 +47,72 @@ make[1]: *** [Makefile:254: validate-scripts] Error 1
   with patch.object(e.time, 'time', return_value=self.now):
    rows = e.sd_latency(path)['data']
   self.assertEqual(rows, [{'at': '2026-10-19T13:59:00+00:00', 'sd_read_ms': 0,
-                          'sd_write_ms': None, 'sd_busy_percent': None}])
+                          'sd_write_ms': None, 'sd_busy_percent': None,
+                          'device': None, 'kind': None, 'storage_error': None}])
   sample = ('2026-10-19T13:59:00+00:00 I/O error on dev mmcblk0p2 PRIVATE\n'
             '2026-10-19T13:59:01+00:00 mmc1: timeout on different device\n')
-  self.assertEqual(e.sd_kernel_errors(run=lambda *_args, **_kwargs: sample)['data'],
-                   [{'at': '2026-10-19T13:59:00+00:00', 'error': 'io_error'}])
+  sd = ('mmcblk0', 'sd_card', None, None)
+  self.assertEqual(e.sd_kernel_errors(run=lambda *_args, **_kwargs: sample, disk=sd)['data'],
+                   [{'at': '2026-10-19T13:59:00+00:00', 'error': 'io_error', 'device': 'mmcblk0'}])
   def refused(*args, **kwargs):
    raise PermissionError()
-  unavailable = e.sd_kernel_errors(run=refused)
+  unavailable = e.sd_kernel_errors(run=refused, disk=sd)
   self.assertIsNone(unavailable['data'])
   self.assertEqual(unavailable['collection_error'], 'source_permission_denied')
+
+ def fake_disk(self, target, mountinfo='22 1 8:2 / / rw,noatime shared:1 - ext4 /dev/root rw\n', partition=True):
+  proc=self.root/'proc';sys_root=self.root/'sys'
+  (proc/'self').mkdir(parents=True,exist_ok=True)
+  if mountinfo is not None:(proc/'self'/'mountinfo').write_text(mountinfo)
+  (sys_root/'dev'/'block').mkdir(parents=True,exist_ok=True)
+  if target:
+   real=sys_root/target;real.mkdir(parents=True)
+   if partition:(real/'partition').write_text('2\n')
+   (sys_root/'dev'/'block'/'8:2').symlink_to(real)
+  return proc,sys_root
+ def test_system_disk_follows_the_running_root_on_the_usb_ssd(self):
+  usb='devices/platform/axi/1f00200000.usb/xhci-hcd.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block/sda/sda2'
+  proc,sys_root=self.fake_disk(usb)
+  (sys_root/'devices/platform/axi/1f00200000.usb/xhci-hcd.0/usb2/2-1/idVendor').write_text('0bda\n')
+  disk=e.resolve_system_disk(proc,sys_root)
+  self.assertEqual(disk,('sda','usb','2-1',None))
+  sample=('2026-10-19T13:59:00+00:00 usb 2-1: reset SuperSpeed USB device number 2 using xhci-hcd\n'
+          '2026-10-19T13:59:01+00:00 sd 0:0:0:0: [sda] tag#3 uas_eh_abort_handler 0 uas-tag 1 inflight: CMD\n'
+          '2026-10-19T13:59:02+00:00 I/O error, dev sda, sector 2048 op 0x1:(WRITE)\n'
+          '2026-10-19T13:59:03+00:00 usb 4-1: reset SuperSpeed USB device number 2 using xhci-hcd\n'
+          '2026-10-19T13:59:04+00:00 I/O error, dev mmcblk0, sector 8 rollback card no longer the system disk\n')
+  rows=e.sd_kernel_errors(run=lambda *_a,**_k:sample,disk=disk)
+  self.assertEqual(rows['source'],'kernel_ring_buffer.system_disk')
+  self.assertEqual([(r['error'],r['device']) for r in rows['data']],
+                   [('usb_reset','sda'),('usb_reset','sda'),('io_error','sda')])
+  history=self.root/'history.log'
+  history.write_text('host-memory-guardian checked_at=2026-10-19T13:59:00Z sd_read_ms=1 sd_write_ms=4 '
+                     'sd_busy_percent=2 blocked_tasks=0 storage_device=sda storage_kind=usb request_id=x\n')
+  with patch.object(e.time,'time',return_value=self.now):
+   latency=e.sd_latency(history)
+  self.assertEqual((latency['data'][-1]['device'],latency['data'][-1]['kind']),('sda','usb'))
+  view=e.system_disk(latency,disk)
+  self.assertIsNone(view['collection_error'])
+  self.assertEqual(view['data']['device'],'sda');self.assertTrue(view['data']['agrees_with_guardian'])
+ def test_unidentified_system_disk_reports_the_cause(self):
+  proc,sys_root=self.fake_disk(None)
+  disk=e.resolve_system_disk(proc,sys_root)
+  self.assertEqual(disk,(None,None,None,'root_block_device_unresolved'))
+  errors=e.sd_kernel_errors(run=lambda *_a,**_k:self.fail('dmesg must not run'),disk=disk)
+  self.assertIsNone(errors['data']);self.assertEqual(errors['collection_error'],'root_block_device_unresolved')
+  self.assertEqual(e.resolve_system_disk(self.root/'missing',sys_root)[3],'root_mount_unreadable')
+  (proc/'self'/'mountinfo').write_text('23 22 0:21 / /proc rw - proc proc rw\n')
+  self.assertEqual(e.resolve_system_disk(proc,sys_root)[3],'root_mount_not_found')
+  history=self.root/'history.log'
+  history.write_text('host-memory-guardian checked_at=2026-10-19T13:59:00Z sd_write_ms=unknown storage_device=unknown '
+                     'storage_kind=unknown storage_error=root_block_device_unresolved request_id=x\n'
+                     'host-memory-guardian checked_at=2026-10-19T13:59:30Z storage_device=../x storage_error=PRIVATE\n')
+  with patch.object(e.time,'time',return_value=self.now):
+   latency=e.sd_latency(history)
+  self.assertEqual(latency['data'][0]['storage_error'],'root_block_device_unresolved')
+  self.assertEqual((latency['data'][1]['device'],latency['data'][1]['storage_error']),(None,None))
+  view=e.system_disk(latency,disk)
+  self.assertEqual(view['collection_error'],'root_block_device_unresolved');self.assertIsNone(view['data']['agrees_with_guardian'])
  def test_local_icloud_guard_has_closed_diagnostic(self):
   raw=('2026-10-19T13:59:00Z custom_components.icloud.native_bridge.ManualActionRequired: waiting_for_user\n')
   rows=e.summarize_logs('homeassistant',raw,self.now-3600,self.now)['events']

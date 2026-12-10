@@ -219,6 +219,33 @@ ciclo, um reinício do host ou um intervalo acima de 15 minutos registram
 reconstruir uma trava depois: uma linha ausente marca o minuto em que o próprio
 guardião não conseguiu rodar, e a linha seguinte mostra a latência acumulada.
 
+#### Disco do sistema (desde 10/12/2026)
+
+O sistema pode rodar pelo cartão SD ou pelo SSD NVMe num case USB (troca
+preparada em 10/12/2026; um rollback volta ao cartão). Desde 10/12/2026 o
+guardião não fixa mais `mmcblk0`: a cada
+ciclo ele lê `/proc/self/mountinfo`, pega o `maj:min` do `/` em vigor,
+resolve `/sys/dev/block/<maj:min>` e, se for uma partição, usa o disco pai. Os
+contadores desse disco saem de `/proc/diskstats`. A linha de resultado mantém
+os nomes `sd_read_ms`, `sd_write_ms` e `sd_busy_percent` para os consumidores
+existentes (aviso do Node-RED, `daily-storage.log`, MCP), mas eles medem o
+disco do sistema, e o fim da linha diz qual é:
+
+- `storage_device=sda storage_kind=usb` no SSD USB;
+- `storage_device=mmcblk0 storage_kind=sd_card` no cartão SD;
+- `storage_kind=nvme` ou `other` para outros discos;
+- `storage_device=unknown storage_kind=unknown storage_error=<causa>` quando a
+  identificação falha. As causas são `root_mount_unreadable`,
+  `root_mount_not_found`, `root_block_device_unresolved` e
+  `diskstats_device_missing`. As métricas ficam `unknown`, nunca zero.
+
+O `state.json` grava o nome do disco junto com os contadores. Contadores de
+outro disco (antes da troca ou depois de um rollback) nunca são subtraídos: a
+primeira leitura depois da troca sai `unknown`, e a seguinte já mede o disco
+novo. Estados antigos, sem nome, são tratados como do `mmcblk0`. Para conferir
+no host: `findmnt -no SOURCE /` e `lsblk -o NAME,TRAN,MODEL` devem apontar o
+mesmo disco da última linha do `result-history.log`.
+
 A aba `alerta_cartao_sd` do Node-RED lê a mesma linha a cada 30 s e avalia cada
 leitura nova uma vez. Duas leituras seguidas com `sd_write_ms` acima de 500 ou
 `blocked_tasks` acima de 5 criam o aviso persistente
@@ -230,7 +257,7 @@ persistente (`sd_card_alert_state_v1`). Os botões `TESTE` usam estado próprio 
 memória e terminam no dry-run do hub; a regressão está em
 `nodered/tools/test-sd-card-alert-flow.mjs`.
 
-### Avisos separados de memória, guardião e cartão SD
+### Avisos separados de memória, guardião e disco do sistema
 
 Em 05/12/2026 o cartão SD travou por cerca de 4 minutos. O guardião, que é quem
 mede o SD, ficou sem resultado. Às 05:03 (horário local) a casa recebeu
@@ -246,13 +273,23 @@ mede o SD, ficou sem resultado. Às 05:03 (horário local) a casa recebeu
   sem aviso"), não é avaliado e não notifica. A mensagem diz há quantos minutos
   falta resultado, que isso não indica falta de memória e qual foi a última
   memória livre lida. O primeiro resultado válido remove o aviso.
-- **Cartão SD do Raspberry Pi lento** (`raspberry_pi_cartao_sd_lento`): além
+- **Disco do sistema do Raspberry Pi lento** (`raspberry_pi_cartao_sd_lento`,
+  título "Cartão SD do Raspberry Pi lento" até 10/12/2026): além
   das duas leituras lentas seguidas, uma única leitura lenta logo depois de um
   intervalo de mais de 180 s sem leituras cria o aviso na hora, com o texto "O
-  cartão SD travou: o guardião ficou N min sem conseguir medir…". O intervalo só
-  conta quando o mesmo runtime do Node-RED viu a leitura anterior
-  (`sd_card_alert_seen_v1`, `memoryOnly`). Assim, um restart do Node-RED, que
-  também interrompe as leituras, não vira trava do SD.
+  disco do sistema (SSD USB sda) travou: o guardião ficou N min sem conseguir
+  medir…". O intervalo só conta quando o mesmo runtime do Node-RED viu a
+  leitura anterior (`sd_card_alert_seen_v1`, `memoryOnly`). Assim, um restart do
+  Node-RED, que também interrompe as leituras, não vira trava do disco. O texto
+  nomeia a mídia e o dispositivo da leitura (`storage_kind`, `storage_device`;
+  linhas sem esses campos vêm do guardião anterior e valem como cartão SD) e
+  traz uma ação para a mídia: no SSD USB, conferir cabo, case, fonte e erros de
+  disco no diagnóstico do servidor; no cartão SD, voltar a rodar pelo SSD. O id
+  da notificação, a chave de estado, a origem `alerta_cartao_sd`, os limites e a
+  histerese não mudaram, então um aviso ativo durante a troca de disco continua
+  sendo um só e some com três leituras normais do disco novo. Disco não
+  identificado não gera aviso: o status do nó mostra "métricas do disco
+  indisponíveis: <storage_error>". O `TESTE 4` reproduz esse caso em dry-run.
 
 O `TESTE 10: resultado atrasado (sem aviso)` replica um resultado de 5 minutos e
 termina no nó silencioso. A regressão de ponta a ponta está em

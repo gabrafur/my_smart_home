@@ -8,7 +8,15 @@ const CLEAR_AFTER = 3;
 // 05/12/2026: the guardian measures the SD card, so a stall first shows as missing readings. A slow reading
 // right after a gap longer than this, seen by the same Node-RED runtime, is the stall itself: alert at once.
 const STALL_GAP_SECONDS = 180;
+// 10/12/2026: the system moved to a USB SSD and a rollback boots the SD card again. The guardian
+// measures the disk of the running root and names it (storage_device, storage_kind); the sd_* field
+// names, this notification id, the state key and the source stay as they were for dedupe and history.
 const NOTIFICATION_ID = "raspberry_pi_cartao_sd_lento";
+const MEDIA = { sd_card: "cartão SD", usb: "SSD USB", nvme: "SSD NVMe", other: "disco" };
+const ADVICE = {
+    sd_card: "Se isso se repetir, é sinal para voltar a rodar o sistema pelo SSD.",
+    usb: "Se isso se repetir, confira o cabo e o case USB do SSD, a fonte e os erros de disco no diagnóstico do servidor.",
+};
 const testMode = msg.test_mode === true;
 const key = testMode ? "sd_card_alert_state_v1__test" : "sd_card_alert_state_v1";
 const load = () => (testMode ? flow.get(key) : flow.get(key, "persistent"));
@@ -26,6 +34,12 @@ const metric = (name) => {
     return /^[0-9]+(\.[0-9]+)?$/.test(value ?? "") ? Number(value) : null;
 };
 const checkedAt = field("checked_at");
+// Lines without storage_device come from the guardian before 10/12/2026, which measured the SD card.
+const device = field("storage_device") ?? "mmcblk0";
+const kind = field("storage_kind") ?? (field("storage_device") ? "unknown" : "sd_card");
+const storageError = field("storage_error");
+const media = MEDIA[kind] ?? "disco do sistema";
+const diskName = media + (/^[A-Za-z0-9_-]{1,32}$/.test(device) && device !== "unknown" ? " " + device : "");
 if (!raw.startsWith("host-memory-guardian ") || !checkedAt) {
     node.status({ fill: "grey", shape: "ring", text: "sem leitura do guardião" });
     return null;
@@ -45,7 +59,8 @@ const writeMs = metric("sd_write_ms");
 const blocked = metric("blocked_tasks");
 if (writeMs === null && blocked === null) {
     save(state);
-    node.status({ fill: "grey", shape: "ring", text: prefix + "métricas do SD indisponíveis" });
+    node.status({ fill: "grey", shape: "ring", text: prefix + "métricas do disco indisponíveis" +
+        (storageError ? ": " + storageError : "") });
     return null;
 }
 const slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;
@@ -56,6 +71,8 @@ if (slow) {
     state.normal = 0;
     state.worst_write_ms = Math.max(state.worst_write_ms ?? 0, writeMs ?? 0);
     state.worst_blocked = Math.max(state.worst_blocked ?? 0, blocked ?? 0);
+    state.disk = diskName;
+    state.kind = kind;
 } else {
     state.normal += 1;
     state.slow = 0;
@@ -74,6 +91,8 @@ if (!state.active && !slow) {
     delete state.worst_write_ms;
     delete state.worst_blocked;
     delete state.stall_gap_seconds;
+    delete state.disk;
+    delete state.kind;
 }
 save(state);
 
@@ -81,20 +100,22 @@ const reading = "escrita " + (writeMs ?? "?") + " ms · " + (blocked ?? "?") + "
 node.status({
     fill: state.active ? "red" : slow ? "yellow" : "green",
     shape: state.active ? "ring" : "dot",
-    text: prefix + (state.active ? "SD lento" : slow ? "pico isolado" : "SD normal") + " · " + reading
+    text: prefix + diskName + (state.active ? " lento" : slow ? " · pico isolado" : " normal") + " · " + reading
 });
 if (!operation) return null;
 
 const notification = { source: "alerta_cartao_sd", operation, delivery: "queued", notification_id: NOTIFICATION_ID, test_mode: testMode };
 if (operation === "create") {
-    notification.title = "Cartão SD do Raspberry Pi lento";
+    notification.title = "Disco do sistema do Raspberry Pi lento";
+    const disk = "O disco do sistema (" + (state.disk ?? diskName) + ")";
     msg.payload = (state.stall_gap_seconds
-        ? "O cartão SD travou: o guardião ficou " + Math.round(state.stall_gap_seconds / 60) +
+        ? disk + " travou: o guardião ficou " + Math.round(state.stall_gap_seconds / 60) +
             " min sem conseguir medir e voltou com o disco lento (escrita média de até "
-        : "O cartão SD respondeu devagar em " + RAISE_AFTER + " leituras seguidas (escrita média de até ") +
+        : disk + " respondeu devagar em " + RAISE_AFTER + " leituras seguidas (escrita média de até ") +
         state.worst_write_ms + " ms, " + state.worst_blocked + " processo(s) esperando o disco; desde " +
         checkedAt.replace("T", " ").replace("Z", "") + " UTC). A casa pode ficar lenta ou travar por alguns minutos. " +
-        "Evite builds e validações pesadas agora. Se isso se repetir, é sinal para migrar o sistema para um SSD. " +
+        "Evite builds e validações pesadas agora. " + (ADVICE[state.kind ?? kind] ?? "") +
+        (ADVICE[state.kind ?? kind] ? " " : "") +
         "Este aviso some sozinho depois de " + CLEAR_AFTER + " leituras normais.";
 } else {
     msg.payload = "";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Visual alert for SD card stalls, fed by the host memory guardian readings.
+// Visual alert for system disk stalls (SD card or USB SSD), fed by the host memory guardian readings.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,7 +32,7 @@ const group = (id, name, x, y, w, h, color, fill) => add({
 const groups = {
   policy: group("sd_card_alert_policy_group", "0. Política: 2 leituras lentas avisam, 3 normais removem", 64, 20, 620, 180, "#2563eb", "#dbeafe"),
   decision: group("sd_card_alert_decision_group", "1. Avaliar leitura do guardião e avisar pelo hub", 720, 20, 1720, 180, "#0f766e", "#ccfbf1"),
-  test: group("sd_card_alert_test_group", "2. Teste manual — dry-run do hub", 64, 240, 620, 200, "#0891b2", "#cffafe"),
+  test: group("sd_card_alert_test_group", "2. Teste manual — dry-run do hub", 64, 240, 620, 250, "#0891b2", "#cffafe"),
 };
 const grouped = (groupId, node) => {
   add(node); nodes.find((entry) => entry.id === groupId).nodes.push(node.id); return node.id;
@@ -54,7 +54,7 @@ const linkIn = (id, g, name, origins, destination, x, y) => grouped(g, {
 
 add({
   id: TAB, type: "tab", label: "alerta_cartao_sd", disabled: false,
-  info: "Regra do proprietário (23/11/2026): as travas de 22/11 vieram do cartão SD. O guardião de memória registra a latência média de escrita (sd_write_ms) e os processos esperando o disco (blocked_tasks). Duas leituras seguidas com escrita acima de 500 ms ou mais de 5 processos em espera criam um aviso persistente no HA; três leituras normais o removem. TESTE termina no dry-run do hub.",
+  info: "Regra do proprietário (23/11/2026): as travas de 22/11 vieram do cartão SD. Desde 10/12/2026 o sistema roda pelo SSD USB e o guardião de memória mede o disco que sustenta a raiz em execução (storage_device, storage_kind), seja o SSD ou o cartão SD num rollback; os campos sd_write_ms e blocked_tasks mantêm o nome. Duas leituras seguidas com escrita acima de 500 ms ou mais de 5 processos em espera criam o aviso persistente 'Disco do sistema do Raspberry Pi lento' no HA; três leituras normais o removem. Disco não identificado aparece no status com a causa (storage_error), sem aviso. TESTE termina no dry-run do hub.",
   env: [],
 });
 
@@ -91,7 +91,8 @@ grouped(groups.decision, {
 fn("sd_card_alert_result", groups.decision, "Resultado visível do aviso", "sd-card-alert-result.js", 0, 2040, 60, []);
 fn("sd_card_alert_dry_run_terminal", groups.decision, "TESTE FINAL: nada enviado ao HA", "sd-card-alert-dry-run.js", 0, 2040, 130, []);
 
-const line = (writeMs, blocked) => `"host-memory-guardian status=healthy sd_write_ms=${writeMs} sd_busy_percent=90 blocked_tasks=${blocked} checked_at=" & $now()`;
+const line = (writeMs, blocked, disk = "storage_device=sda storage_kind=usb") =>
+  `"host-memory-guardian status=healthy ${disk} sd_write_ms=${writeMs} sd_busy_percent=90 blocked_tasks=${blocked} checked_at=" & $now()`;
 inject("sd_card_alert_test_reset", groups.test, "TESTE 1: zerar estado de teste", [
   { p: "test_mode", v: "true", vt: "bool" },
   { p: "sd_card_alert_reset", v: "true", vt: "bool" },
@@ -104,8 +105,12 @@ inject("sd_card_alert_test_normal", groups.test, "TESTE 3: leitura normal (3× r
   { p: "test_mode", v: "true", vt: "bool" },
   { p: "payload", v: line(10, 0), vt: "jsonata" },
 ], 250, 390, [["sd_card_alert_test_out"]]);
+inject("sd_card_alert_test_unidentified", groups.test, "TESTE 4: disco não identificado (só status)", [
+  { p: "test_mode", v: "true", vt: "bool" },
+  { p: "payload", v: line("unknown", "unknown", "storage_device=unknown storage_kind=unknown storage_error=root_block_device_unresolved"), vt: "jsonata" },
+], 250, 440, [["sd_card_alert_test_out"]]);
 linkOut("sd_card_alert_test_out", groups.test, "Leitura TESTE → avaliação real", "sd_card_alert_test_in", 560, 340);
 
 next.push(...nodes);
 fs.writeFileSync(outputPath, `${JSON.stringify(next, null, 4)}\n`);
-console.log(`Alerta do cartão SD instalado em ${outputPath}`);
+console.log(`Alerta do disco do sistema instalado em ${outputPath}`);

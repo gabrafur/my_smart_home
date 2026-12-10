@@ -53,6 +53,16 @@ command_line:
         - disk_inodes_total
         - disk_inodes_free
         - disk_inodes_used_percent
+        - system_disk_status
+        - system_disk_reason
+        - system_disk_device
+        - system_disk_media
+        - system_disk_model
+        - power_supply_max_current_ma
+        - power_supply_status
+        - power_supply_reason
+        - usb_over_current_detected
+        - sd_overcurrent_detected
         - storage_maintenance_filesystem_total_bytes
         - storage_maintenance_filesystem_used_bytes
         - storage_maintenance_filesystem_free_bytes
@@ -142,7 +152,8 @@ template:
             states('binary_sensor.raspberry_pi_memory_warning'),
             states('binary_sensor.raspberry_pi_swap_warning'),
             states('binary_sensor.raspberry_pi_storage_warning'),
-            states('binary_sensor.raspberry_pi_hardware_warning')
+            states('binary_sensor.raspberry_pi_hardware_warning'),
+            states('binary_sensor.raspberry_pi_power_supply_limited')
           ] %}
           {% if 'on' in critical %}
             critical
@@ -609,6 +620,37 @@ template:
           {% set value = state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_hex') %}
           {{ value if value not in [none, '', 'unknown', 'unavailable'] else 'not_supported' }}
 
+      # 10/12/2026 (SSD migration): media of the disk holding /config, the running root filesystem.
+      # State codes come from raspberry_pi_health.py: sd_card, usb_ssd, usb_disk, nvme_ssd, other,
+      # or unidentified with the concrete reason attribute.
+      - name: Raspberry Pi System Disk
+        unique_id: raspberry_pi_system_disk
+        icon: >-
+          {{ 'mdi:sd' if this.state == 'sd_card' else 'mdi:harddisk-remove' if this.state == 'unidentified' else 'mdi:harddisk' }}
+        state: >-
+          {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+          {{ state_attr(raw, 'system_disk_media') if state_attr(raw, 'system_disk_status') == 'identified' else 'unidentified' }}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_status') in ['identified', 'unidentified'] }}"
+        attributes:
+          device: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_device') }}"
+          model: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_model') }}"
+          reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_reason') }}"
+          collected_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'collected_at') }}"
+
+      - name: Raspberry Pi Power Supply Current
+        unique_id: raspberry_pi_power_supply_current
+        icon: mdi:power-plug
+        device_class: current
+        unit_of_measurement: "mA"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_max_current_ma') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_max_current_ma') is number }}"
+        attributes:
+          status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') }}"
+          reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_reason') }}"
+          usb_over_current_detected: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'usb_over_current_detected') }}"
+          sd_overcurrent_detected: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'sd_overcurrent_detected') }}"
+
   - binary_sensor:
       - name: Raspberry Pi Temperature Warning
         unique_id: raspberry_pi_temperature_warning
@@ -829,6 +871,18 @@ template:
           current_value: "{{ states('sensor.raspberry_pi_throttled_hex') }}"
           threshold: "Any active undervoltage/throttling bit for 1 min"
           recommended_action: "Check the USB-C power supply, cable, fan and case airflow immediately."
+
+      - name: Raspberry Pi Power Supply Limited
+        unique_id: raspberry_pi_power_supply_limited
+        device_class: problem
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') == 'limited' }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') in ['full', 'limited', 'unknown'] }}"
+        attributes:
+          severity: warning
+          metric: Power supply negotiation
+          current_value: "{{ states('sensor.raspberry_pi_power_supply_current') }} mA"
+          threshold: "Below 5000 mA: the USB ports are limited to 600 mA and the USB SSD must not be used"
+          recommended_action: "Use the official 27 W USB-C supply and cable."
 
       - name: Raspberry Pi Network Link
         unique_id: raspberry_pi_network_link

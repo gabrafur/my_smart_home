@@ -255,7 +255,46 @@ export function parseProcStat(text) {
 // the SD card answered writes after seconds and every task needing it waited
 // in state D. Record per-minute disk latency and blocked tasks so the next
 // incident has history even when the volatile journal has rotated.
+// 10/12/2026: the system moved from the SD card to a USB SSD, and a rollback boots the SD card
+// again. The guardian measures whichever disk holds the running root filesystem; the sd_* result
+// fields keep their names for the existing consumers. STORAGE_DEVICE stays the owner of disk
+// counters saved before the device was recorded in the state file.
 export const STORAGE_DEVICE = "mmcblk0";
+
+export function parseRootMount(mountinfo) {
+  let majorMinor = null;
+  for (const line of String(mountinfo ?? "").split("\n")) {
+    const fields = line.trim().split(" ");
+    // The last entry for "/" is the one in effect when something was mounted over it.
+    if (fields.length >= 10 && fields[4] === "/" && /^\d+:\d+$/.test(fields[2])) majorMinor = fields[2];
+  }
+  return majorMinor;
+}
+
+export function storageKind(device, sysPath) {
+  if (/^mmcblk\d+$/.test(device)) return "sd_card";
+  if (/^nvme\d+n\d+$/.test(device)) return "nvme";
+  if (/\/usb\d+\//.test(sysPath)) return "usb";
+  return "other";
+}
+
+export function resolveSystemDisk({ procRoot = "/proc", sysRoot = "/sys" } = {}) {
+  const unresolved = (error) => ({ device: null, kind: null, error });
+  const mountinfo = readText(path.join(procRoot, "self", "mountinfo"));
+  if (mountinfo == null) return unresolved("root_mount_unreadable");
+  const majorMinor = parseRootMount(mountinfo);
+  if (!majorMinor) return unresolved("root_mount_not_found");
+  let real;
+  try {
+    real = fs.realpathSync(path.join(sysRoot, "dev", "block", majorMinor));
+  } catch {
+    return unresolved("root_block_device_unresolved");
+  }
+  const disk = fs.existsSync(path.join(real, "partition")) ? path.dirname(real) : real;
+  const device = path.basename(disk);
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(device)) return unresolved("root_block_device_unresolved");
+  return { device, kind: storageKind(device, disk), error: null };
+}
 
 export function parseDiskStats(text, device = STORAGE_DEVICE) {
   for (const line of String(text ?? "").split("\n")) {
@@ -783,6 +822,8 @@ export function formatResult(decision, snapshot, terminated = 0, temporary = {},
     `sd_write_ms=${metric(storage.sdWriteMs)}`,
     `sd_busy_percent=${metric(storage.sdBusyPercent)}`,
     `blocked_tasks=${metric(storage.blockedTasks)}`,
+    ...("device" in storage ? [`storage_device=${metric(storage.device)}`, `storage_kind=${metric(storage.kind)}`] : []),
+    ...(storage.error ? [`storage_error=${storage.error}`] : []),
   ];
   return fields.join(" ");
 }
@@ -793,19 +834,21 @@ function parseArgs(argv) {
     scenario: null,
     stateFile: null,
     procRoot: "/proc",
+    sysRoot: "/sys",
     temporaryRoot: null,
     temporaryPrefixFile: null,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--dry-run") options.dryRun = true;
-    else if (["--scenario", "--state-file", "--proc-root", "--temporary-root", "--temporary-prefix-file"].includes(argument)) {
+    else if (["--scenario", "--state-file", "--proc-root", "--sys-root", "--temporary-root", "--temporary-prefix-file"].includes(argument)) {
       const value = argv[index + 1];
       if (!value) throw new Error(`missing_value_for_${argument.slice(2)}`);
       const key = {
         "--scenario": "scenario",
         "--state-file": "stateFile",
         "--proc-root": "procRoot",
+        "--sys-root": "sysRoot",
         "--temporary-root": "temporaryRoot",
         "--temporary-prefix-file": "temporaryPrefixFile",
       }[argument];
@@ -897,12 +940,22 @@ async function main() {
   } else if (options.dryRun && temporary.selectedCount > 0 && result.decision.status === "healthy") {
     result.decision = { ...result.decision, status: "would_reclaim" };
   }
-  const disk = options.scenario ? null : parseDiskStats(readText(path.join(options.procRoot, "diskstats")));
+  const systemDisk = options.scenario ? null : resolveSystemDisk({ procRoot: options.procRoot, sysRoot: options.sysRoot });
+  const disk = systemDisk?.device
+    ? parseDiskStats(readText(path.join(options.procRoot, "diskstats")), systemDisk.device)
+    : null;
+  // Counters of another disk (before the SSD cutover or a rollback) are never subtracted.
+  const previousDisk = (previousState.disk?.device ?? STORAGE_DEVICE) === systemDisk?.device ? previousState.disk : null;
   const storage = {
-    ...storageMetrics(disk, previousState.disk, nowMs - Number(previousState.diskAt ?? 0)),
+    ...storageMetrics(disk, previousDisk, nowMs - Number(previousState.diskAt ?? 0)),
     blockedTasks: options.scenario ? null : snapshot.processes.filter((entry) => entry.state === "D").length,
+    ...(systemDisk ? {
+      device: systemDisk.device,
+      kind: systemDisk.kind,
+      error: systemDisk.error ?? (disk ? null : "diskstats_device_missing"),
+    } : {}),
   };
-  saveState(stateFile, disk ? { ...result.state, disk, diskAt: nowMs } : result.state);
+  saveState(stateFile, disk ? { ...result.state, disk: { ...disk, device: systemDisk.device }, diskAt: nowMs } : result.state);
   console.log(formatResult(result.decision, snapshot, result.terminated, temporary, storage));
 }
 

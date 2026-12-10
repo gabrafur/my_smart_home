@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SD card stall alert: two slow guardian readings create, three normal ones dismiss.
+// System disk stall alert (SD card or USB SSD): two slow guardian readings create, three normal ones dismiss.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const flowPath = path.resolve(here, "..", "flows.json");
+const flowPath = process.env.SD_ALERT_FLOWS ?? path.resolve(here, "..", "flows.json");
 const flows = JSON.parse(fs.readFileSync(flowPath, "utf8"));
 const byId = new Map(flows.map((node) => [node.id, node]));
 const TAB = "sd_card_alert_tab";
@@ -47,7 +47,7 @@ const evaluate = byId.get("sd_card_alert_evaluate").func;
 let minute = 0;
 const reading = (writeMs, blocked) => {
   minute += 1;
-  return `host-memory-guardian status=healthy available_mib=4000 sd_read_ms=1 sd_write_ms=${writeMs} sd_busy_percent=50 blocked_tasks=${blocked} request_id=r${minute} checked_at=2026-11-23T10:${String(minute).padStart(2, "0")}:00Z`;
+  return `host-memory-guardian status=healthy available_mib=4000 sd_read_ms=1 sd_write_ms=${writeMs} sd_busy_percent=50 blocked_tasks=${blocked} storage_device=sda storage_kind=usb request_id=r${minute} checked_at=2026-11-23T10:${String(minute).padStart(2, "0")}:00Z`;
 };
 
 // Production: isolated spikes (seen several times per hour) never alert.
@@ -61,9 +61,12 @@ const created = step(40, 9).result;
 assert.equal(created.notification.operation, "create");
 assert.deepEqual(created.notification, {
   source: "alerta_cartao_sd", operation: "create", delivery: "queued",
-  notification_id: "raspberry_pi_cartao_sd_lento", test_mode: false, title: "Cartão SD do Raspberry Pi lento",
+  notification_id: "raspberry_pi_cartao_sd_lento", test_mode: false, title: "Disco do sistema do Raspberry Pi lento",
 });
+assert.match(created.payload, /^O disco do sistema \(SSD USB sda\) respondeu devagar em 2 leituras seguidas/);
 assert.match(created.payload, /até 900 ms, 9 processo\(s\)/);
+assert.match(created.payload, /confira o cabo e o case USB do SSD/);
+assert.doesNotMatch(created.payload, /cartão SD|migrar/, "aviso do SSD não fala do cartão");
 assert.match(created.payload, /some sozinho depois de 3 leituras normais/);
 assert.equal(flow.stores.persistent.get("sd_card_alert_state_v1").active, true);
 assert.equal(step(2000, 0).result, null, "aviso ativo não se repete");
@@ -98,7 +101,8 @@ const stallStep = (time, writeMs, blocked) => run(evaluate, { payload: stallRead
 assert.equal(stallStep("00:01", 157, 0), null);
 const stalled = stallStep("04:02", 1352, 0);
 assert.equal(stalled?.notification.operation, "create", "leitura lenta depois do buraco avisa na hora");
-assert.match(stalled.payload, /^O cartão SD travou: o guardião ficou 4 min sem conseguir medir e voltou com o disco lento \(escrita média de até 1352 ms/);
+// Lines without storage_device are from the guardian before 10/12/2026, which measured the SD card.
+assert.match(stalled.payload, /^O disco do sistema \(cartão SD mmcblk0\) travou: o guardião ficou 4 min sem conseguir medir e voltou com o disco lento \(escrita média de até 1352 ms/);
 assert.doesNotMatch(stalled.payload, /memória/i, "aviso do SD não fala de memória");
 // A gap followed by a normal reading is not an SD verdict.
 const quietFlow = makeFlow();
@@ -111,6 +115,32 @@ run(evaluate, { payload: stallReading("00:01", 9, 0) }, restarted);
 restarted.stores.memoryOnly.clear();
 assert.equal(run(evaluate, { payload: stallReading("05:01", 1500, 0) }, restarted).result, null, "restart não vira trava do SD");
 assert.equal(restarted.stores.persistent.get("sd_card_alert_state_v1").slow, 1);
+
+// Rollback to the SD card: the same notice names the card and advises going back to the SSD.
+const rollbackFlow = makeFlow();
+const sdLine = (n, writeMs) => `host-memory-guardian status=healthy sd_write_ms=${writeMs} blocked_tasks=0 storage_device=mmcblk0 storage_kind=sd_card checked_at=2026-12-11T10:0${n}:00Z`;
+run(evaluate, { payload: sdLine(1, 900) }, rollbackFlow);
+const sdCreated = run(evaluate, { payload: sdLine(2, 950) }, rollbackFlow).result;
+assert.equal(sdCreated.notification.notification_id, "raspberry_pi_cartao_sd_lento");
+assert.match(sdCreated.payload, /^O disco do sistema \(cartão SD mmcblk0\) respondeu devagar/);
+assert.match(sdCreated.payload, /voltar a rodar o sistema pelo SSD/);
+// The cutover changes the disk while the notice is active: it keeps one notice and closes after three normal SSD readings.
+const cutover = (n, writeMs) => `host-memory-guardian status=healthy sd_write_ms=${writeMs} blocked_tasks=0 storage_device=sda storage_kind=usb checked_at=2026-12-11T10:1${n}:00Z`;
+// The first reading after the reboot has no write average yet, but blocked_tasks=0 is measured and counts as normal.
+assert.equal(run(evaluate, { payload: cutover(0, "unknown") }, rollbackFlow).result, null);
+assert.equal(run(evaluate, { payload: cutover(1, 5) }, rollbackFlow).result, null);
+assert.equal(run(evaluate, { payload: cutover(2, 4) }, rollbackFlow).result.notification.operation, "dismiss");
+assert.equal(run(evaluate, { payload: cutover(3, 6) }, rollbackFlow).result, null, "recuperação fecha uma vez só");
+assert.equal(rollbackFlow.stores.persistent.get("sd_card_alert_state_v1").disk, undefined, "recuperação limpa o disco do incidente");
+
+// An unidentified disk shows its concrete cause in the node status and never alerts.
+const unknownFlow = makeFlow();
+const unknownLine = (n) => `host-memory-guardian status=healthy sd_write_ms=unknown blocked_tasks=unknown storage_device=unknown storage_kind=unknown storage_error=root_block_device_unresolved checked_at=2026-12-11T11:0${n}:00Z`;
+for (const n of [1, 2, 3]) {
+  const outcome = run(evaluate, { payload: unknownLine(n) }, unknownFlow);
+  assert.equal(outcome.result, null);
+  assert.equal(outcome.status.at(-1).text, "métricas do disco indisponíveis: root_block_device_unresolved");
+}
 
 // TESTE uses its own memory-only state and reaches the hub with test_mode.
 const testFlow = makeFlow();
@@ -128,11 +158,13 @@ assert.equal(run(evaluate, { sd_card_alert_reset: true, payload: reading(10, 0) 
 assert.ok(testFlow.stores.persistent.get("sd_card_alert_state_v1"), "produção não é zerada pelo reset");
 
 // The manual test injects are TESTE, and their JSONata lines are slow and normal readings.
-for (const id of ["sd_card_alert_test_reset", "sd_card_alert_test_slow", "sd_card_alert_test_normal"]) {
+for (const id of ["sd_card_alert_test_reset", "sd_card_alert_test_slow", "sd_card_alert_test_normal", "sd_card_alert_test_unidentified"]) {
   assert.ok(byId.get(id).props.some((prop) => prop.p === "test_mode" && prop.v === "true" && prop.vt === "bool"), `${id} sem test_mode`);
 }
 assert.match(byId.get("sd_card_alert_test_slow").props.find((prop) => prop.p === "payload").v, /sd_write_ms=1500 .*blocked_tasks=8 checked_at=" & \$now\(\)$/);
 assert.match(byId.get("sd_card_alert_test_normal").props.find((prop) => prop.p === "payload").v, /sd_write_ms=10 .*blocked_tasks=0 checked_at=" & \$now\(\)$/);
+assert.match(byId.get("sd_card_alert_test_slow").props.find((prop) => prop.p === "payload").v, /storage_device=sda storage_kind=usb /);
+assert.match(byId.get("sd_card_alert_test_unidentified").props.find((prop) => prop.p === "payload").v, /storage_error=root_block_device_unresolved /);
 
 const result = byId.get("sd_card_alert_result").func;
 const ok = run(result, { _sd_card_alert: { operation: "create" }, notification_delivery: { status: "accepted" } });
