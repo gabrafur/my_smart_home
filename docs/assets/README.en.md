@@ -30,10 +30,10 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" \
 The diagram separates the public repository, private runtime state, physical
 devices, optional cloud services, backup/restore, and the agent/Local-AI
 boundary. Core and optional modules remain visually distinct inside those
-boundaries. It also shows the dashboards, the global observer with its
-notification hubs, the nightly chain (Git backup → off-site backup → updates),
-and the Projects and Services and Vault MCPs, each with its own Claude OAuth
-connector and ChatGPT and Codex tunnel.
+boundaries. It also shows the dashboards, owner alerts and Eva’s private queue,
+the verified off-site backup required for nightly updates, and the Projects and
+Services and Vault MCPs. Each MCP has its own Claude OAuth connector and tunnel
+for ChatGPT and Codex.
 
 The source uses the `elk` layout (bundled with Mermaid CLI 11.12.0) and a
 neutral line colour so the transparent SVG stays legible in GitHub's light and

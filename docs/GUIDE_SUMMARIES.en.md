@@ -144,14 +144,21 @@ Full guide: [VPN_HEALTH_NOTIFICATIONS.md](VPN_HEALTH_NOTIFICATIONS.md).
 ### Raspberry Pi system health
 
 A collector publishes CPU temperature, load, and frequency, memory and swap,
-disk, network, uptime, firmware throttling, and storage-health metrics to Home Assistant, shown on the Sistema dashboard's
-Server tab with explicit severity levels. A Node-RED tab drives emergency
-cooling. The guide documents the reference host (Raspberry Pi 5, Debian 13,
+disk, network, uptime, and firmware throttling to the Sistema dashboard's
+Server tab. Storage capacity and I/O follow the active system disk, whether
+it is an SD card or an SSD. The dashboard also shows the negotiated power
+supply limit, power-management chip (PMIC) readings, and kernel events for
+the active disk. Missing or stale disk and power readings remain unknown.
+A Node-RED tab drives cooling as the CPU warms up. The guide documents the
+reference host (Raspberry Pi 5, Debian 13,
 Home Assistant Core in Docker with host networking, no Supervisor) and the
 known limits of each metric. Storage Health shows "service running"
 (`binary_sensor.nodered_runtime`, from the Node-RED LWT) apart from the latest
 run outcome (`sensor.raspberry_pi_storage_health_run`), which Home Assistant
 marks unavailable through `expire_after` when the flow stops producing.
+The reference host sends an authenticated outbound heartbeat to Healthchecks.
+An accepted heartbeat confirms delivery to the provider. The outage and recovery
+rules and independent alert delivery still need verification.
 Full guide: [RASPBERRY_PI_SYSTEM_HEALTH.md](RASPBERRY_PI_SYSTEM_HEALTH.md).
 
 ### Codex usage alerts

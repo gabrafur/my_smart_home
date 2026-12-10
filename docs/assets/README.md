@@ -31,10 +31,10 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" \
 O diagrama separa repositório público, runtime privado, dispositivos físicos,
 serviços cloud opcionais, backup/restore e a fronteira de agentes/Local AI.
 Core e módulos opcionais continuam visualmente distintos nessas fronteiras.
-Também mostra os painéis, o observador global com os hubs de notificação, a
-cadeia noturna (backup Git → backup externo → updates) e os MCPs de projetos e
-serviços e do cofre, cada um com seu conector OAuth para o Claude e seu túnel
-para o ChatGPT e o Codex.
+Também mostra os painéis, os alertas do proprietário e a fila privada da Eva,
+o backup externo verificado que libera as atualizações noturnas e os MCPs de
+projetos e serviços e do cofre. Cada MCP tem seu conector OAuth para o Claude
+e seu túnel para o ChatGPT e o Codex.
 
 A fonte usa o layout `elk` (incluído no Mermaid CLI 11.12.0) e cor de linha
 neutra para que o SVG transparente fique legível nos temas claro e escuro do

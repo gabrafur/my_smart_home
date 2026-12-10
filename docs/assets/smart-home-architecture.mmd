@@ -12,7 +12,7 @@ flowchart TB
   subgraph PHYSICAL[PHYSICAL DEVICES / RESIDENCE]
     direction TB
     DEV[Local devices and sensors]
-    PHONE[Residents' phones · Alexa]
+    OWNER[Owner · phone and Home Assistant panel]
   end
 
   subgraph CLOUD[OPTIONAL CLOUD SERVICES]
@@ -32,7 +32,7 @@ flowchart TB
     AD[AppDaemon]
     DASH[Dashboards · Casa · Sistema · pt-BR/en]
     OBS[Global observer and notification hubs]
-    OPS[Daily chain · Git backup → off-site → updates]
+    OPS[Daily chain · Git backup → verified off-site backup → updates]
     CODE[Compose · config · flows · tests · docs · synthetic fixtures]
   end
 
@@ -49,6 +49,7 @@ flowchart TB
     direction TB
     BIND[Private bindings and secrets]
     STATE[Device registries and runtime state]
+    EVA_QUEUE[Private maintenance queue for Eva]
   end
 
   subgraph RECOVERY[BACKUP / RESTORE]
@@ -68,12 +69,14 @@ flowchart TB
   HA --> DASH
   NR --> OBS
   NR --> OPS
-  OBS -. deduplicated alerts .-> PHONE
+  OBS -. owner alerts and 24 h escalation .-> OWNER
+  OBS -. software faults Eva can fix .-> EVA_QUEUE
   CLAUDE -. read-only OAuth connector .-> MCP
   CHATGPT -. projects and services tunnel .-> MCP
   CLAUDE -. separate OAuth connector .-> VAULT
   CHATGPT -. vault tunnel .-> VAULT
   MCP -. scoped calls with readback .-> HA
+  MCP -. reads .-> EVA_QUEUE
   VAULT -. Bitwarden client and local browser .-> VAULT_NET
   HA <--> BRIDGE
   BRIDGE <--> RTX
@@ -95,11 +98,11 @@ flowchart TB
 
   class MQTT,HA,NR core;
   class Z2M,AD optional;
-  class BIND,STATE private;
+  class BIND,STATE,EVA_QUEUE private;
   class BUNDLE,VERIFY,OPS recovery;
   class CLOUDAPI,CLAUDE,CHATGPT,VAULT_NET external;
   class BRIDGE,MCP,VAULT,RTX,POLICY boundary;
-  class DEV,PHONE,OBS,DASH,CODE public;
+  class DEV,OWNER,OBS,DASH,CODE public;
 
   style PHYSICAL fill:#0f1b2b,stroke:#7bb8ef,color:#e6edf3
   style CLOUD fill:#24182a,stroke:#e9a8f0,color:#e6edf3

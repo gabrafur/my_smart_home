@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc">
   <title id="title">Smart home platform overview</title>
-  <desc id="desc">Inputs flow into a Home Assistant, MQTT and Node-RED core; Node-RED decides and drives dashboards, alerts and a nightly backup and update chain. Private state stays outside Git and is restored from an encrypted bundle. AI clients have separate connectors for the Projects and Services MCP, which provides scoped household tools, and the Vault MCP, which uses Bitwarden to fill credentials locally on the Raspberry.</desc>
+  <desc id="desc">Inputs flow into a Home Assistant, MQTT and Node-RED core. Node-RED drives dashboards and owner alerts, and sends software faults Eva can fix to her private queue. Faults still active after 24 hours escalate to the owner. Nightly updates require a verified off-site backup. Private state stays outside Git and is restored from an encrypted bundle. AI clients have separate connectors for the Projects and Services MCP, which provides scoped household tools, and the Vault MCP, which uses Bitwarden to fill credentials locally on the Raspberry.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#9fb3c8"/>
@@ -119,14 +119,14 @@
   <text x="312" y="574" class="s">viewer's profile language</text>
   <rect x="528" y="490" width="216" height="98" rx="12" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
   <text x="544" y="518" class="t">Alerts</text>
-  <text x="544" y="540" class="s">deduplicated incidents to</text>
-  <text x="544" y="557" class="s">phones, Alexa and HA via</text>
-  <text x="544" y="574" class="s">notification hubs</text>
+  <text x="544" y="540" class="s">Owner alerts via hubs</text>
+  <text x="544" y="557" class="s">Private fault queue for Eva</text>
+  <text x="544" y="574" class="s">Open faults escalate at 24 h</text>
   <rect x="760" y="490" width="224" height="98" rx="12" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
   <text x="776" y="518" class="t">Nightly chain</text>
-  <text x="776" y="540" class="s">Git backup → verified off-site</text>
-  <text x="776" y="557" class="s">backup → updates; a failure</text>
-  <text x="776" y="574" class="s">holds every later stage</text>
+  <text x="776" y="540" class="s">Git backup → off-site backup</text>
+  <text x="776" y="557" class="s">Updates require a verified</text>
+  <text x="776" y="574" class="s">off-site backup</text>
   <path class="edge" d="M700 440 C700 466 470 462 470 486"/>
   <path class="edge" d="M870 440 C870 466 636 462 636 486"/>
   <path class="edge" d="M894 440 V486"/>

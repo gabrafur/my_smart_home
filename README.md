@@ -50,10 +50,10 @@ enough discipline; here it is the default and is enforced by tooling and CI.
 | --- | --- | --- | --- |
 | Where decisions live | spread across automations, scripts, templates, and dashboard cards | one owner per domain: producers report facts, a Node-RED tab decides, dashboards only display | [who decides what](#who-decides-what) |
 | Testing an automation | trigger the real device, or trust the YAML check | every tab has a synthetic `test_mode` that crosses the same gates and ends at a dry-run terminal; CI rejects a tab without a declared test strategy | [manual-test policy](nodered/tools/manual-test-policy.json), [strategy](docs/TESTING_STRATEGY.en.md) |
-| Silent failures | an automation that errors stays quiet unless you read the log | a global observer catches errors and lost connections in every tab, deduplicates them, and alerts the phone; Home Assistant watches Node-RED itself | [global failures](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md) |
+| Silent failures | an automation that errors stays quiet unless you read the log | a global observer deduplicates failures. Eva gets a private queue for faults she can resolve. The owner gets household alerts, requests for action, and Eva's unresolved alerts after 24 hours. Home Assistant watches Node-RED itself | [alert audience](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md#alert-audience) |
 | Stale or unknown state | the last known value is often treated as the truth | producers classify freshness; `unknown` or stale data never authorizes an effect (arrival, alarm, resume after a power loss) | [resume after a power loss](docs/GUIDE_SUMMARIES.en.md#resume-after-a-power-loss), [arrival disarm](docs/GUIDE_SUMMARIES.en.md#alarm-disarm-on-arrival) |
 | Device identity | entity IDs hard-coded in every automation | logical roles resolved by private bindings; a missing role fails closed, which is what makes a fork portable | [bindings schema](bindings/public-bindings.schema.json), [privacy model](docs/PRIVACY_MODEL.en.md) |
-| Updates | update entities and HACS update in place | a nightly chain backs up first, then updates each surface in its own subflow; vendored integrations are audited against upstream; a failure holds later stages | [updates and rollback](docs/CONTAINERS.en.md#updates-and-rollback) |
+| Updates | update entities and HACS update in place | the nightly chain requires a verified backup before the update subflows. Vendored integrations are audited against upstream | [updates and rollback](docs/CONTAINERS.en.md#updates-and-rollback) |
 | Backup and restore | a full snapshot restored as a whole | a manifest of private state, read-only plan and verify, human-approved apply with rollback | [restore contract](docs/RESTORE_CONTRACT.en.md) |
 | Configuration as code | often edited in the UI, Git optional | everything versioned; one command validates configuration, flows, layout, docs, and privacy locally and in CI | [Makefile](Makefile), [CI](.github/workflows/public-validation.yml) |
 | Sharing the setup | publishing a config risks leaking the household | public/private boundary with scanners that never echo a finding | [boundary](docs/PUBLIC_PRIVATE_BOUNDARY.en.md) |
@@ -68,12 +68,16 @@ capabilities degrade safely when their module or hardware is absent.
 | --- | --- | --- |
 | Security and access | house alarm, alarm disarm on arrival, garage gate as a single bounded pulse (position never inferred), arrival-context security lighting | [alarm](docs/ALARME_CASA_NODERED.en.md), [arrival disarm](docs/GUIDE_SUMMARIES.en.md#alarm-disarm-on-arrival), [gate](docs/PORTAO_GARAGEM_BOTAO_PULSO.en.md), [security lighting](docs/GUIDE_SUMMARIES.en.md#arrival-context-and-security-lighting) |
 | Presence and vehicle | person location, arrival context, resident notifications, Hyundai/Kia vehicle integration with a staged update pipeline | [vehicle](docs/GUIDE_SUMMARIES.en.md#hyundaikia-vehicle-integration), [vehicle updates](docs/GUIDE_SUMMARIES.en.md#vehicle-integration-safe-update-runbook), [iCloud re-auth](docs/ICLOUD_MANUAL_AUTH.en.md) |
-| Lighting and energy | exterior lighting, power controls, TV Wake-on-LAN, Raspberry Pi cooling | [exterior lighting](docs/GUIDE_SUMMARIES.en.md#exterior-lighting), [power](docs/GUIDE_SUMMARIES.en.md#power-control), [Wake-on-LAN](docs/GUIDE_SUMMARIES.en.md#tv-wake-on-lan) |
+| Lighting and energy | exterior lighting with per-lamp confirmation and deduplicated failure alerts, power controls, TV Wake-on-LAN, Raspberry Pi cooling | [exterior lighting](docs/GUIDE_SUMMARIES.en.md#exterior-lighting), [power](docs/GUIDE_SUMMARIES.en.md#power-control), [Wake-on-LAN](docs/GUIDE_SUMMARIES.en.md#tv-wake-on-lan) |
 | Dashboards | **Casa** (default, everyone) and admin-only **Sistema**, vehicle, map, and chat; each dashboard follows the viewer's profile language (Portuguese source, generated English copy) | [dashboards](docs/GUIDE_SUMMARIES.en.md#dashboards) |
-| Observability | global Node-RED failure observer, mobile/Alexa/persistent notification hubs, Zigbee/Tuya/Internet/VPN monitors, Zigbee coordinator recovery, storage and host health, memory guardian, controlled resume after a power loss | [infrastructure](docs/ZIGBEE_HEALTH_NOTIFICATIONS.en.md), [global failures](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md), [hubs](docs/GUIDE_SUMMARIES.en.md#notification-hubs), [VPN](docs/GUIDE_SUMMARIES.en.md#vpn-health), [host](docs/GUIDE_SUMMARIES.en.md#raspberry-pi-system-health), [startup](docs/GUIDE_SUMMARIES.en.md#resume-after-a-power-loss) |
-| Operations | nightly chain: Git backup → verified off-site backup → updates (host, Home Assistant Core, containers, vendored integrations, firmware); recorder retention; weekly agent documentation review | [Git backup](docs/GUIDE_SUMMARIES.en.md#daily-git-backup), [containers and updates](docs/CONTAINERS.en.md#updates-and-rollback), [recorder](docs/GUIDE_SUMMARIES.en.md#recorder-retention), [weekly review](docs/WEEKLY_DOCUMENTATION_REVIEW.en.md) |
+| Observability | Node-RED failure routing, mobile/Alexa/persistent notification hubs, Zigbee coverage per device and coordinator recovery, Tuya/Internet/VPN monitors, active system disk and I/O, power supply and PMIC telemetry, memory guardian, controlled recovery after power loss | [infrastructure](docs/ZIGBEE_HEALTH_NOTIFICATIONS.en.md), [global failures](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md), [hubs](docs/GUIDE_SUMMARIES.en.md#notification-hubs), [VPN](docs/GUIDE_SUMMARIES.en.md#vpn-health), [host](docs/GUIDE_SUMMARIES.en.md#raspberry-pi-system-health), [startup](docs/GUIDE_SUMMARIES.en.md#resume-after-a-power-loss) |
+| Operations | nightly Git and verified off-site backups before updates, with dedicated stages for Tailscale and the Vault's Bitwarden CLI when enabled. Recorder retention and weekly agent documentation review | [Git backup](docs/GUIDE_SUMMARIES.en.md#daily-git-backup), [update stages](#nightly-operations-chain), [recorder](docs/GUIDE_SUMMARIES.en.md#recorder-retention), [weekly review](docs/WEEKLY_DOCUMENTATION_REVIEW.en.md) |
 | AI assistants (optional) | Home Assistant agent chat (Claude Code/Codex), two Raspberry MCPs for home operations and the Bitwarden vault, and Local AI on an RTX GPU | [agent bridge](docs/GUIDE_SUMMARIES.en.md#agent-chat-inside-home-assistant), [Raspberry MCPs](#raspberry-mcps), [Local AI](docs/GUIDE_SUMMARIES.en.md#local-ai-on-an-rtx-gpu) |
 | Recovery | manifest-driven backup/restore: read-only plan/verify, human-approved apply with rollback | [restore contract](docs/RESTORE_CONTRACT.en.md) |
+
+The reference host sends an authenticated external heartbeat. The provider's
+outage and recovery rules and independent alert delivery still need verification.
+See [Raspberry Pi system health](docs/GUIDE_SUMMARIES.en.md#raspberry-pi-system-health).
 
 ## How it works
 
@@ -93,8 +97,10 @@ confirmation. See the [Mermaid source and reproduction](docs/assets/README.en.md
 - **Raspberry Projects and Services** (`Raspberry: projetos e serviços`)
   provides diagnostics for the host and its services, plus household and
   maintenance operations allowed by local policy. Household actions use an
-  allowlist, rate limits, confirmation, and readback. The Claude connector
-  exposes a read-only diagnostics catalog. [MCP guide](docs/raspberry-mcp/README.en.md) ·
+  allowlist, rate limits, confirmation, and readback. Incident records link
+  notifications to maintenance tasks, outcomes, and recovery checks. The
+  Claude connector exposes a read-only diagnostics catalog.
+  [MCP guide](docs/raspberry-mcp/README.en.md) ·
   [Claude connector summary](docs/GUIDE_SUMMARIES.en.md#raspberry-mcp-architecture-remote-connector-and-live-state)
 - **Raspberry Vault** (`Raspberry: cofre`) uses the owner's existing Bitwarden
   vault for browser sign-ins, password rotation, and item organization.
@@ -128,7 +134,9 @@ flowchart LR
   G -->|test_mode| T[Dry-run terminal: simulated, not dispatched]
   G --> H[Notification hubs]
   NR -. errors and unavailability .-> O[Global observer]
-  O --> H
+  O -->|owner alerts| H
+  O -->|technical faults Eva can resolve| Q[Eva's private queue]
+  Q -. still active after 24 h .-> H
   C[Dashboards] -. read canonical state .-> G
 ```
 
@@ -145,15 +153,20 @@ flowchart LR
     C3[Other containers]
     C4[Vendored integrations: audit vs upstream]
     C5[Device firmware]
+    C6[Tailscale]
+    C7[Bitwarden CLI for the Vault]
   end
   A -. failure blocks .-> X[Later stages held and alerted]
   B -. failure blocks .-> X
 ```
 
-Updates never reboot the host, and vendored integrations are never updated
-blindly: each one is compared with upstream, its local deltas reapplied and
-tested. The schedule follows the Node-RED container's `TZ`, and a fresh
-clone does not enable this chain.
+The chain keeps the host running and compares vendored integrations with
+upstream before reapplying and testing local changes. The Tailscale stage
+checks that the daemon is running and preserved its Serve/Funnel configuration.
+It rolls back if verification fails. Optional stages require the corresponding
+service to be enabled. The schedule follows the Node-RED container's `TZ`, and a
+fresh clone leaves the chain disabled. [Container updates](docs/CONTAINERS.en.md#updates-and-rollback) ·
+[Tailscale checks](docs/GUIDE_SUMMARIES.en.md#vpn-health)
 
 ## Try it in five minutes
 
@@ -320,8 +333,7 @@ policy belongs in the Git-ignored `.local-secrets/` directory. When updating an
 older installation, copy and verify its former tracked policy **before** pulling
 the version that removes it. The recorded restore drills checked archive
 structure, checksums, and selected database integrity; they did not start
-restored services. An independent outside-host availability monitor is
-proposed, not deployed.
+restored services.
 
 ## Security and privacy
 

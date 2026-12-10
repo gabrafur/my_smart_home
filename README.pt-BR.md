@@ -50,10 +50,10 @@ disciplina; aqui é o padrão e é garantido por ferramentas e CI.
 | --- | --- | --- | --- |
 | Onde ficam as decisões | espalhadas entre automações, scripts, templates e cards | um dono por domínio: produtores informam fatos, uma aba do Node-RED decide, painéis só exibem | [quem decide o quê](#quem-decide-o-quê) |
 | Testar uma automação | acionar o dispositivo real ou confiar no check do YAML | toda aba tem um `test_mode` sintético que passa pelos mesmos gates e termina num terminal dry-run; o CI rejeita aba sem estratégia de teste declarada | [política de testes manuais](nodered/tools/manual-test-policy.json), [estratégia](docs/ESTRATEGIA_DE_TESTES.md) |
-| Falhas silenciosas | automação com erro fica quieta, a menos que alguém leia o log | um observador global captura erros e conexões perdidas de todas as abas, deduplica e avisa no celular; o Home Assistant vigia o próprio Node-RED | [falhas globais](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) |
+| Falhas silenciosas | automação com erro fica quieta, a menos que alguém leia o log | um observador global deduplica falhas. A Eva recebe numa fila privada as falhas que pode corrigir. O proprietário recebe alertas da casa, pedidos de ação e alertas da Eva que persistem por 24 horas. O Home Assistant monitora o próprio Node-RED | [público do alerta](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#público-do-alerta) |
 | Estado stale ou desconhecido | o último valor conhecido costuma ser tratado como verdade | produtores classificam o frescor; `unknown` ou dado velho nunca autoriza efeito (chegada, alarme, retomada após falta de energia) | [retomada após falta de energia](docs/NODERED_STARTUP_RECOVERY.md), [desarme na chegada](docs/ALARME_DESARME_CHEGADA_NODERED.md) |
 | Identidade dos dispositivos | entity IDs fixos em cada automação | papéis lógicos resolvidos por bindings privados; papel ausente falha fechado, o que torna o fork portável | [schema de bindings](bindings/public-bindings.schema.json), [modelo de privacidade](docs/PRIVACY_MODEL.md) |
-| Atualizações | entidades de update e HACS atualizam no lugar | uma cadeia noturna faz backup antes e atualiza cada superfície num subfluxo próprio; integrações vendorizadas são auditadas contra o upstream; falha segura as etapas seguintes | [updates e rollback](docs/CONTAINERS.md#atualização-e-rollback) |
+| Atualizações | entidades de update e HACS atualizam no lugar | a cadeia noturna exige backup verificado antes dos subfluxos de atualização. As integrações vendorizadas são auditadas contra o upstream | [updates e rollback](docs/CONTAINERS.md#atualização-e-rollback) |
 | Backup e restore | snapshot completo restaurado inteiro | manifesto do estado privado, plano e verificação somente leitura, aplicação aprovada por humano com rollback | [contrato de restore](docs/RESTORE_CONTRACT.md) |
 | Configuração como código | muitas vezes editada na UI, Git opcional | tudo versionado; um comando valida configuração, flows, layout, docs e privacidade localmente e no CI | [Makefile](Makefile), [CI](.github/workflows/public-validation.yml) |
 | Compartilhar a instalação | publicar a configuração arrisca expor a casa | fronteira público/privado com scanners que nunca ecoam o achado | [fronteira](docs/PUBLIC_PRIVATE_BOUNDARY.md) |
@@ -68,12 +68,16 @@ As funções opcionais degradam com segurança se o módulo ou hardware estiver 
 | --- | --- | --- |
 | Segurança e acesso | alarme da casa, desarme na chegada, portão da garagem como pulso único e limitado (sem inferir posição), iluminação de segurança por contexto de chegada | [alarme](docs/ALARME_CASA_NODERED.md), [desarme na chegada](docs/ALARME_DESARME_CHEGADA_NODERED.md), [portão](docs/PORTAO_GARAGEM_BOTAO_PULSO.md), [iluminação de segurança](docs/ILUMINACAO_SEGURANCA_NODERED.md) |
 | Presença e veículo | localização de pessoas, contexto de chegada, notificações de moradores, integração Hyundai/Kia com pipeline de atualização em etapas | [veículo](docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md), [atualização do veículo](docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md), [reautenticação iCloud](docs/ICLOUD_MANUAL_AUTH.md) |
-| Iluminação e energia | iluminação externa, controle de energia, Wake-on-LAN da TV, resfriamento do Raspberry Pi | [iluminação externa](docs/ILUMINACAO_EXTERNA_NODERED.md), [energia](docs/CONTROLE_ENERGIA_HOME_ASSISTANT.md), [Wake-on-LAN](docs/WAKE_ON_LAN_TV_SALA.md) |
+| Iluminação e energia | iluminação externa com confirmação por lâmpada e avisos de falha deduplicados, controle de energia, Wake-on-LAN da TV, resfriamento do Raspberry Pi | [iluminação externa](docs/ILUMINACAO_EXTERNA_NODERED.md), [energia](docs/CONTROLE_ENERGIA_HOME_ASSISTANT.md), [Wake-on-LAN](docs/WAKE_ON_LAN_TV_SALA.md) |
 | Painéis | **Casa** (padrão, todos) e **Sistema** (só administradores), veículo, mapa e chat; cada painel segue o idioma do perfil de quem vê (fonte em português, cópia em inglês gerada) | [painéis](docs/DASHBOARDS.md) |
-| Observabilidade | observador global de falhas do Node-RED, hubs de notificação (celular, Alexa, persistente), monitores de Zigbee/Tuya/Internet/VPN, recuperação do coordenador Zigbee, saúde de storage e host, guardião de memória, retomada controlada após falta de energia | [infraestrutura](docs/ZIGBEE_HEALTH_NOTIFICATIONS.md), [falhas globais](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md), [hubs](docs/NODERED_NOTIFICATION_HUBS.md), [VPN](docs/VPN_HEALTH_NOTIFICATIONS.md), [host](docs/RASPBERRY_PI_SYSTEM_HEALTH.md), [retomada](docs/NODERED_STARTUP_RECOVERY.md) |
-| Operação | cadeia noturna: backup Git → backup externo verificado → updates (host, Home Assistant Core, containers, integrações vendorizadas, firmware); retenção do Recorder; revisão semanal da documentação por agente | [backup Git](docs/GIT_BACKUP_NODERED.md), [containers e updates](docs/CONTAINERS.md), [Recorder](docs/RECORDER_RETENTION_NODERED.md), [revisão semanal](docs/REVISAO_DOCUMENTACAO_SEMANAL.md) |
+| Observabilidade | encaminhamento de falhas do Node-RED, hubs de notificação (celular, Alexa, persistente), cobertura Zigbee por dispositivo e recuperação do coordenador, monitores de Tuya/Internet/VPN, disco em uso e I/O, telemetria da fonte e do PMIC, guardião de memória, retomada controlada após falta de energia | [infraestrutura](docs/ZIGBEE_HEALTH_NOTIFICATIONS.md), [falhas globais](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md), [hubs](docs/NODERED_NOTIFICATION_HUBS.md), [VPN](docs/VPN_HEALTH_NOTIFICATIONS.md), [host](docs/RASPBERRY_PI_SYSTEM_HEALTH.md), [retomada](docs/NODERED_STARTUP_RECOVERY.md) |
+| Operação | backup Git e backup externo verificado antes dos updates noturnos, com etapas próprias para Tailscale e Bitwarden CLI do cofre quando habilitados. Retenção do Recorder e revisão semanal da documentação por agente | [backup Git](docs/GIT_BACKUP_NODERED.md), [etapas de atualização](#cadeia-noturna-de-operação), [Recorder](docs/RECORDER_RETENTION_NODERED.md), [revisão semanal](docs/REVISAO_DOCUMENTACAO_SEMANAL.md) |
 | Assistentes de IA (opcional) | chat com agentes no Home Assistant (Claude Code/Codex), dois MCPs do Raspberry para operação da casa e cofre Bitwarden, além de Local AI numa GPU RTX | [bridge de agentes](docs/CHAT_CLAUDE_CODE_HA.md), [MCPs do Raspberry](#mcps-do-raspberry), [Local AI](docs/LOCAL_AI_RTX_4070.md) |
 | Recuperação | backup/restore por manifesto: plan/verify somente leitura, apply com aprovação humana e rollback | [contrato de restore](docs/RESTORE_CONTRACT.md) |
+
+O host de referência envia um heartbeat externo autenticado. As regras de queda
+e recuperação e a entrega independente de alertas pelo provedor ainda precisam
+ser verificadas. Veja o [monitoramento do Raspberry Pi](docs/RASPBERRY_PI_SYSTEM_HEALTH.md#heartbeat-externo-ativo).
 
 ## Como funciona
 
@@ -94,8 +98,9 @@ no Git; um bundle privado criptografado só é aplicado depois de `plan`,
 - **Raspberry: projetos e serviços** oferece diagnósticos do host e dos
   serviços, além de operações residenciais e de manutenção autorizadas pela
   política local. Ações residenciais passam por lista de permissões, limites
-  de frequência, confirmação e verificação do estado após o comando. O
-  conector do Claude expõe um catálogo de diagnósticos somente leitura.
+  de frequência, confirmação e verificação do estado após o comando. O registro
+  de incidentes liga o alerta à tarefa, ao resultado e à verificação de
+  recuperação. O conector do Claude expõe diagnósticos somente para leitura.
   [Guia do MCP](docs/raspberry-mcp/README.md) ·
   [Conector do Claude](docs/raspberry-mcp/remote-connector.md)
 - **Raspberry: cofre** usa o Bitwarden já existente para fazer login no
@@ -131,7 +136,9 @@ flowchart LR
   G -->|test_mode| T[Terminal dry-run: simulado, não enviado]
   G --> H[Hubs de notificação]
   NR -. erros e indisponibilidade .-> O[Observador global]
-  O --> H
+  O -->|alertas ao proprietário| H
+  O -->|falhas técnicas que a Eva pode corrigir| Q[Fila privada da Eva]
+  Q -. ainda ativa após 24 h .-> H
   C[Painéis] -. leem o estado canônico .-> G
 ```
 
@@ -148,15 +155,20 @@ flowchart LR
     C3[Demais containers]
     C4[Integrações vendorizadas: auditoria contra upstream]
     C5[Firmware de equipamentos]
+    C6[Tailscale]
+    C7[Bitwarden CLI do cofre]
   end
   A -. falha bloqueia .-> X[Etapas seguintes retidas e alertadas]
   B -. falha bloqueia .-> X
 ```
 
-Updates nunca reiniciam o host, e integrações vendorizadas nunca são
-atualizadas às cegas: cada uma é comparada ao upstream e tem seus deltas
-locais reaplicados e testados. O horário segue o `TZ` do container Node-RED,
-e um clone novo não ativa essa cadeia.
+A cadeia mantém o host em execução e compara integrações vendorizadas com o
+upstream antes de reaplicar e testar os ajustes locais. A etapa do Tailscale
+confere se o daemon voltou e preservou a configuração do Serve/Funnel.
+A atualização é revertida se a verificação falhar. As etapas opcionais exigem
+o serviço correspondente habilitado. O horário segue o `TZ` do container Node-RED e a cadeia vem
+desativada num clone novo. [Atualização dos containers](docs/CONTAINERS.md#atualização-e-rollback) ·
+[Verificações do Tailscale](docs/VPN_HEALTH_NOTIFICATIONS.md#atualização-noturna-do-tailscale)
 
 ## Teste em 5 minutos
 
@@ -324,8 +336,7 @@ instalação fica em `.local-secrets/`, ignorada pelo Git. Ao atualizar uma
 instalação antiga, copie e confira a política **antes** do `git pull` que
 remove o arquivo versionado. Os ensaios registrados verificaram estrutura do
 arquivo, checksums e parte da integridade do banco; não iniciaram serviços
-restaurados. Um monitor de disponibilidade independente e externo ao host foi
-proposto, mas não instalado.
+restaurados.
 
 ## Segurança e privacidade
 
