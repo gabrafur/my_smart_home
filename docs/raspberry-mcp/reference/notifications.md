@@ -387,7 +387,11 @@ A [revisão proativa](proactive-review.md) usa a fila. Cinco famílias técnicas
 do Node-RED também chegam a ela pelo
 [transporte de incidentes técnicos privados](private-notice-transport.md), em
 modo `shadow`: continuam também nos canais anteriores até a substituição ser
-comprovada. Os demais avisos técnicos permanecem nos canais anteriores.
+comprovada. Falhas de código do Node-RED que a Eva corrige pelo MCP usam o
+papel `nodered_technical_fault` pela regra de
+[público do alerta](../../NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#público-do-alerta),
+com escalada ao proprietário após 24 h. Os demais avisos técnicos permanecem
+nos canais anteriores.
 
 Cada linha informa a origem medida na fronteira do coletor: `source` é
 `private_operational_spool` para avisos da fila privada e

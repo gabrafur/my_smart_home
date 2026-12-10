@@ -97,6 +97,15 @@ independente do runtime observado.
 - Todo tab novo ou materialmente alterado deve manter replay automatizado de
   falha e indisponibilidade até o terminal dry-run compartilhado, sem produzir
   efeitos residenciais.
+- Todo alerta novo ou alterado declara seu público pela regra de
+  [público do alerta](../../docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#público-do-alerta):
+  somente a Eva quando ela corrige pelo MCP, sem ação do proprietário e sem
+  função da casa perdida; proprietário em qualquer outro caso ou na dúvida.
+  Declare `observer_alert.audience` (`"eva"` ou `"owner"`) no produtor; a
+  escalada ao proprietário após 24 h é obrigatória. Uma aba técnica nova entra
+  na lista do monitor só se nenhuma falha de código dela exigir o proprietário.
+  Pedidos à Eva vão pela fila privada, nunca por notificação persistente do
+  Home Assistant.
 - O inject canônico `TESTE 5: enviar push real` do tab
   `observabilidade_global` é opcional. Use-o somente quando o usuário pedir
   confirmação ponta a ponta ou quando a própria rota de entrega de notificações

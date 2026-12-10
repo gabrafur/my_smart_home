@@ -6,6 +6,12 @@ e leitura do relatório do host. Demais incidentes preservam seus destinos.
 Não se deduz audiência privada de `mobile_notification=false`, que também pode
 representar recuperação ou condição esperada de outro domínio.
 
+O monitor global usa também o papel `nodered_technical_fault` para falhas de
+código que a Eva corrige pelo MCP, conforme o
+[público do alerta](../../NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#público-do-alerta).
+Esse papel não tem alias no coletor: a retirada remove o arquivo da fila em vez
+de gravar um marcador.
+
 A classificação segue ao monitor global. Produção gera uma revisão fechada na
 outbox de `/data`; um consumidor host, sem rede nem acesso a dispositivos,
 transporta essa revisão para a fila privada existente. Em `exclusive`, o aviso não é criado no Home Assistant nem enviado ao celular;

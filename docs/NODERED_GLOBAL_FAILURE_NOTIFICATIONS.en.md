@@ -91,6 +91,49 @@ returned to the caller, but it does not create another push or persistent
 notification about the channel itself. `unknown` and `checking` are not treated
 as confirmation of an outage and keep the delivery alert.
 
+## Alert audience
+
+Every alert has one audience: the owner (Home Assistant panel and phone) or
+Eva only (private queue read through the MCP, nothing in Home Assistant). The
+rule applies to every new or changed alert:
+
+| Situation | Audience |
+| --- | --- |
+| Software fault Eva fixes through the MCP (Codex task or maintenance tool), with no owner action and no household function lost | Eva only |
+| Needs the owner: account, password, 2FA, power, physical swap, purchase, or decision | Owner |
+| Important to understand what is happening at home: device, security, presence, power, Internet, lost function | Owner |
+| In doubt | Owner |
+| Eva alert still active 24 h later | Owner, with the escalation sentence |
+
+The monitor applies the rule in `global_observer_error_alert`:
+
+1. The producer declares `observer_alert.audience` (`"eva"` or `"owner"`);
+   any other value is refused.
+2. Without a declaration, an alert carrying the producer's diagnosis
+   (`title` and `message`) belongs to the owner.
+3. Without a diagnosis, a code execution error (class `erro de execução`) in a
+   technical tab belongs to Eva. Technical tabs: `daily_host_updates_tab`,
+   `host_memory_guardian_tab`, `local_ai_rtx_recovery_tab`,
+   `weekly_docs_review_tab`, `codex_alertas_tab`, `storage_health_tab`,
+   `recorder_retention_tab`, and `git_backup_tab`. Interruptions, timeouts,
+   and unavailability keep the owner path, which already knows the
+   maintenance window.
+4. Everything else belongs to the owner.
+
+An Eva alert uses the private role `nodered_technical_fault`: no push, no
+persistent notification, and the tab, node, class, and start time in the text.
+Each reminder creates a new revision in the queue. If the same error still
+occurs 24 h after it was first recorded, the reminder goes to the owner on both
+channels. In the nightly update, the Codex CLI stage with services ready, the
+Codex models, and Eva's entity exposure declare `audience: "eva"`; Core,
+containers, DietPi, and the other stages stay with the owner. iCloud errors
+(`ICLOUD_SERVICE_NOT_ACTIVATED`) need the owner's account and stay with the
+owner.
+
+To ask Eva for something outside an alert, publish a notice in the private
+queue ([private operational notices](raspberry-mcp/reference/notifications.md#avisos-operacionais-privados));
+never create a Home Assistant persistent notification for her.
+
 ## Detailed cause history
 
 The private history in `/data/failure-history/`, inside Node-RED, is the
