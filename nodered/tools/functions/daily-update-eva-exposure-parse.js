@@ -42,6 +42,8 @@ msg.payload = result;
 if (TEST_MODE) return msg;
 if (failed) {
     msg.observer_alert = {
+        // Audience rule: Eva's own read list stays as it was; she fixes the review via the MCP.
+        audience: "eva",
         title: "Atualização noturna: exposição para a Eva falhou",
         message: "A revisão noturna das entidades que a Eva pode ler não terminou. Motivo informado: " + (reason ?? "não informado") +
             ". A lista que a Eva já lê continua a mesma. O que fazer: abra a aba atualizacoes_diarias do Node-RED e confira o resultado."

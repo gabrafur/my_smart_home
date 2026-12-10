@@ -280,6 +280,8 @@ if (failed) {
     msg.observer_alert = {
         // Services confirmed ready: not urgent, the phone push may wait for the morning.
         push_timing: readiness === "ok" ? "morning" : "now",
+        // Audience rule: only the assistant tooling stage, with services ready, is Eva's to fix.
+        audience: "${expectedStage}" === "codex-cli" && readiness === "ok" ? "eva" : "owner",
         title: "Atualização noturna: etapa ${label} falhou",
         message: "A etapa ${label} da atualização noturna " + (status === "unavailable" ? "não pôde ser executada" : "terminou com falha") +
             (failureStage ? " em “" + failureStage + "”" : "") + ". Motivo informado: " + (reason ?? "não informado") +

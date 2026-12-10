@@ -188,7 +188,7 @@ def effect_inventory(before, after, diff):
 # Exactly reviewed Node-RED builtins; no npm resolution, alias or caller module.
 # Function bytes are pinned as well as identity, so a later func-only patch cannot
 # reuse a filesystem capability for a different program.
-EVA_PRIVATE_BUILTINS = {'global_observer_eva_private_export': {'func_sha256': '09304a22a27b238311ff4275b8d87082fc07ca4360f0af30ce52da02c327bc8a', 'libs': [{'var': 'fs', 'module': 'fs'}, {'var': 'crypto', 'module': 'crypto'}], 'outputs': 0}, 'global_observer_eva_private_status': {'func_sha256': 'aca1791556f118de16ed12b7ebec380e0f2db041491d0de40712f021dcb9401d', 'libs': [{'var': 'fs', 'module': 'fs'}], 'outputs': 2}}
+EVA_PRIVATE_BUILTINS = {'global_observer_eva_private_export': {'func_sha256': 'bca1d3072a27ad0f56eec6d816a591f7dc5aaa9a72fc027887361892e7defb65', 'libs': [{'var': 'fs', 'module': 'fs'}, {'var': 'crypto', 'module': 'crypto'}], 'outputs': 0}, 'global_observer_eva_private_status': {'func_sha256': 'e234e880342199d497e9f46fadf225cda5c9f4e413a76986dc85922529b1b8cb', 'libs': [{'var': 'fs', 'module': 'fs'}], 'outputs': 2}}
 
 
 def admitted_private_builtins(node):

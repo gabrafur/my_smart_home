@@ -45,6 +45,8 @@ msg.payload = result;
 if (TEST_MODE) return msg;
 if (failed) {
     msg.observer_alert = {
+        // Audience rule: assistant tooling with the models in use unchanged; Eva fixes it via the MCP.
+        audience: "eva",
         title: "Atualização noturna: modelos do Codex falharam",
         message: "A consulta noturna do modelo mais novo de cada categoria do Codex não terminou. Motivo informado: " + (result.reason ?? "não informado") +
             ". Os modelos em uso continuam os mesmos. O que fazer: abra a aba atualizacoes_diarias do Node-RED e confira o resultado."

@@ -229,7 +229,11 @@ function nodeError(flow, now, message, observerAlert) {
   assert.ok(deliver(flow, lighting, at(500)).outputs[0]);
   const unclassified = nodeError(flow, at(500), "TypeError: cannot read properties of undefined");
   assert.equal(unclassified.payload.failure_class, "erro de execução");
-  assert.ok(deliver(flow, unclassified, at(500)).outputs[0], "erro não transitório continua imediato");
+  // A code fault in a technical tab is Eva's (audience rule): private queue only, never the phone or HA.
+  const routed = deliver(flow, unclassified, at(500)).outputs;
+  assert.equal(routed[0], null, "falha de código técnica não acorda o morador");
+  assert.equal(routed[1], null);
+  assert.equal(routed[3].payload.incident_key, "nodered_technical_fault");
   // Light daytime stages are not read at all.
   assert.doesNotMatch(node("global_observer_maintenance_read").func, /"tailscale"|"codex-models"|"eva-exposure"/);
 }

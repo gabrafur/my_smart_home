@@ -4,7 +4,9 @@ Fixed Node-RED outbox -> installed private spool. Persistent intent precedes
 output, same intent is recovered after interruption, then exact receipt is acked.
 """
 import datetime, time, sys, fcntl, hashlib, json, os, pathlib, stat
-ROLES = ('native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','delivery_test')
+ROLES = ('native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','nodered_technical_fault','delivery_test')
+# The collector aliases only the first five; a role without an alias owns no HA identity, so withdrawing it removes the file.
+ALIASED = ROLES[:5]
 OUTBOX = pathlib.Path('/mnt/data/docker/nodered/.eva-notice-outbox')
 RECEIPTS = pathlib.Path('/mnt/data/docker/nodered/.eva-notice-receipts')
 SPOOL = pathlib.Path('/var/lib/raspberry-eva-notices/spool')
@@ -67,7 +69,7 @@ def validate_event(role, e):
 
 def effective_content(role,event):
     if event['content'] is not None:return event['content']
-    if role=='delivery_test':return None
+    if role not in ALIASED:return None
     # A durable ownership tombstone prevents old HA frames resurrecting the alias.
     return encoded({'schema_version':1,'notification_id':target_for(role).stem,'operation':'dismiss','title':'Private incident withdrawn','message':'','created_at':event['enqueued_at']})
 

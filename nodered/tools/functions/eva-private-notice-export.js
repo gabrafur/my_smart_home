@@ -1,5 +1,5 @@
 // Protocol-only adapter. Routing decisions are supplied by the canonical canvas.
-const roles = new Set(['native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','delivery_test']);
+const roles = new Set(['native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','nodered_technical_fault','delivery_test']);
 const p = msg.payload ?? {};
 const deliveryTest=msg._eva_private_delivery_test===true&&p.incident_key==='delivery_test'&&p.notification_delivery_under_test===true;
 if (p.incident_key==='delivery_test'&&!deliveryTest)throw Error('eva_delivery_test_contract');

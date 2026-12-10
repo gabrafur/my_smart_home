@@ -15,4 +15,35 @@ msg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : 
         `Onde olhar: aba “${data.flow_label}” do Node-RED, nesse nó. ` +
         `O mesmo erro só será avisado de novo daqui a ${data.policy.reminder_hours} horas.`
 };
+// Audience rule (docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md, "Público do alerta").
+// Eva only: a software fault she can repair through the MCP, with no owner action and
+// no household function lost. Everything else, or any doubt, reaches the owner.
+// A producer decides with observer_alert.audience ("eva" | "owner"); without it a
+// diagnosed alert belongs to the owner, and an undiagnosed code fault is Eva's only
+// inside the technical tabs below. Still failing 24 h later, it reaches the owner.
+const EVA_TECHNICAL_TABS = new Set(["daily_host_updates_tab", "host_memory_guardian_tab",
+    "local_ai_rtx_recovery_tab", "weekly_docs_review_tab", "codex_alertas_tab",
+    "storage_health_tab", "recorder_retention_tab", "git_backup_tab"]);
+// Interruptions and unavailability keep their maintenance-aware owner route.
+const EVA_CODE_FAULTS = new Set(["erro de execução"]);
+const EVA_ESCALATION_MS = 24 * 3600000;
+if (![undefined, "eva", "owner"].includes(tailored.audience)) throw Error("observer_alert_audience_invalid");
+const evaFixable = tailored.audience === "eva" || (tailored.audience === undefined &&
+    !msg.payload.producer_diagnosis && EVA_TECHNICAL_TABS.has(data.flow_id) &&
+    EVA_CODE_FAULTS.has(data.classification));
+if (evaFixable) {
+    const firstSeen = Number(data.state?.errors?.[data.key]?.first_seen_at ?? data.now);
+    const since = new Date(Number.isFinite(firstSeen) ? firstSeen : data.now).toISOString();
+    if (data.now - firstSeen >= EVA_ESCALATION_MS) {
+        msg.payload.audience_escalated = true;
+        msg.alert.message = (msg.alert.message + ` A Eva recebe este erro desde ${since} e ele continua.`).slice(0, 700);
+    } else {
+        Object.assign(msg.payload, { notification_audience: "eva_private", incident_key: "nodered_technical_fault",
+            shadow_fallback: false, mobile_notification: false, persistent_notification_operation: "create" });
+        msg._eva_policy = { delivery_mode: "exclusive", audit_retention_days: 30, transport_confirm_ms: 120000 };
+        msg.alert = { title: msg.alert.title, message: (msg.alert.message +
+            ` Para a Eva corrigir pelo MCP: aba ${data.flow_id}, nó ${data.source_id} (${data.source_name}), ` +
+            `classe ${data.classification}, visto desde ${since}. Sem aviso ao proprietário enquanto não passar de 24 h.`).slice(0, 1500) };
+    }
+}
 return msg;

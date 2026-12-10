@@ -57,5 +57,8 @@ class Transport(unittest.TestCase):
   m.validate_event(self.role,e);self.assertEqual(m.effective_content(self.role,e),e['content'])
   e['content']=None;self.assertIsNone(m.effective_content(self.role,e))
   self.assertIsNotNone(m.effective_content(m.ROLES[0],e))
+  # A role without a collector alias owns no HA identity: withdrawal removes the file.
+  self.assertIn('nodered_technical_fault',m.ROLES);self.assertNotIn('nodered_technical_fault',m.ALIASED)
+  self.assertIsNone(m.effective_content('nodered_technical_fault',e))
 if __name__=='__main__':unittest.main()
 

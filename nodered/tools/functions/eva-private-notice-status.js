@@ -1,4 +1,4 @@
-const roles=['native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','delivery_test'];
+const roles=['native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','nodered_technical_fault','delivery_test'];
 const read=(name,uid)=>{let fd;try{fd=fs.openSync(name,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);}catch(e){if(e.code==='ENOENT')return null;throw e;}
  try{const s=fs.fstatSync(fd);if(!s.isFile()||s.nlink!==1||s.uid!==uid||(s.mode&0o027)||s.size>1048576)throw Error('eva_status_identity');return JSON.parse(fs.readFileSync(fd,'utf8'));}finally{fs.closeSync(fd);}};
 const now=Date.now();let pending=null,deliveryAck=null;

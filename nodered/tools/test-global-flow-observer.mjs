@@ -982,4 +982,45 @@ for (const recover of [true, false]) {
   assert.equal(pending._observer_event.expected_pending, true);
   assert.equal(pending._observer_event.kind, "error", "missing service is not a disconnected HA");
 }
+// Audience rule: Eva-only for software faults she repairs through the MCP; owner otherwise.
+{
+  const audienceStore = memory();
+  const codeFault = (flowId, extra = {}) => ({
+    _global_observer_test: true, observer_now: 1_000_000,
+    _global_observer: { flow_id: flowId, flow_label: "aba " + flowId },
+    error: { message: "TypeError: cannot read properties of undefined", source: { id: "parse_" + flowId, type: "function", name: "Normalizar" } },
+    ...extra,
+  });
+  const eva = runIngest(codeFault("daily_host_updates_tab"), audienceStore);
+  assert.equal(eva.payload.notification_audience, "eva_private");
+  assert.equal(eva.payload.incident_key, "nodered_technical_fault");
+  assert.equal(eva.payload.shadow_fallback, false);
+  assert.equal(eva.payload.mobile_notification, false);
+  assert.equal(eva.payload.persistent_notification_operation, "create");
+  assert.equal(eva._eva_policy.delivery_mode, "exclusive");
+  assert.match(eva.alert.message, /Para a Eva corrigir pelo MCP: aba daily_host_updates_tab, nó parse_daily_host_updates_tab/);
+  const live = (m) => { const c = structuredClone(m); delete c._global_observer_test; c.payload.test_mode = false; return c; };
+  const [mobile, persistent, , privateOut] = execute(code.guard, live(eva), memory());
+  assert.equal(mobile, null, "Eva-only fault never reaches the phone");
+  assert.equal(persistent, null, "Eva-only fault never reaches the HA panel");
+  assert.equal(privateOut.payload.incident_key, "nodered_technical_fault");
+
+  const later = codeFault("daily_host_updates_tab", { observer_now: 1_000_000 + 24 * 3600000 });
+  const escalated = runIngest(later, audienceStore);
+  assert.equal(escalated.payload.notification_audience, undefined, "still failing after 24 h reaches the owner");
+  assert.equal(escalated.payload.audience_escalated, true);
+  assert.match(escalated.alert.message, /A Eva recebe este erro desde/);
+  const [escMobile, escPersistent] = execute(code.guard, live(escalated), memory());
+  assert.ok(escMobile && escPersistent, "escalation keeps phone and HA panel");
+
+  const household = runIngest(codeFault("localizacao_pessoas_tab"), audienceStore);
+  assert.equal(household.payload.notification_audience, undefined, "household tab stays with the owner");
+  const diagnosed = runIngest(codeFault("git_backup_tab", { observer_alert: { title: "Backup falhou", message: "Chave recusada." } }), audienceStore);
+  assert.equal(diagnosed.payload.notification_audience, undefined, "a producer diagnosis without audience stays with the owner");
+  const declared = runIngest(codeFault("localizacao_pessoas_tab", { error: { message: "TypeError: x", source: { id: "other", type: "function", name: "Outro" } }, observer_alert: { audience: "eva", title: "Ferramenta", message: "Falha interna." } }), audienceStore);
+  assert.equal(declared.payload.notification_audience, "eva_private", "explicit producer audience wins");
+  const outage = runIngest(codeFault("storage_health_tab", { error: { message: "bridge unavailable", source: { id: "sh", type: "function", name: "Ponte" } } }), audienceStore);
+  assert.equal(outage.payload.notification_audience, undefined, "unavailability is not a code fault");
+  assert.throws(() => runIngest(codeFault("git_backup_tab", { error: { message: "TypeError: y", source: { id: "z", type: "function", name: "Z" } }, observer_alert: { audience: "everyone" } }), audienceStore), /observer_alert_audience_invalid/);
+}
 console.log("Global flow observer: topology and incident lifecycle scenarios passed.");
