@@ -11,14 +11,16 @@
 
 A self-hosted, event-driven home-automation platform operated as versioned
 infrastructure. Home Assistant, Node-RED, and MQTT form the core; optional
-modules add Zigbee, AppDaemon, Matter, observability, an AI-assistant server
-(MCP), and agent-assisted maintenance — without mixing public code with
-household state.
+modules add Zigbee, AppDaemon, Matter, observability, and agent-assisted
+maintenance. Two optional Model Context Protocol (MCP) servers on the
+Raspberry Pi give assistants scoped access to home operations and Bitwarden.
+Household state stays private.
 
-![How the platform fits together: inputs, core, outputs, private state, recovery, and the AI boundary](docs/assets/smart-home-overview.svg)
+![Platform overview with the automation core, private state, recovery, and two MCPs: Projects and Services, and Vault](docs/assets/smart-home-overview.svg)
 
 [What it adds to Home Assistant](#what-this-adds-to-home-assistant) ·
 [What it does](#what-it-does) · [How it works](#how-it-works) ·
+[Raspberry MCPs](#raspberry-mcps) ·
 [Try it in five minutes](#try-it-in-five-minutes) ·
 [Fork it for your home](#fork-it-for-your-home) ·
 [Documentation](docs/README.en.md) ·
@@ -55,12 +57,12 @@ enough discipline; here it is the default and is enforced by tooling and CI.
 | Backup and restore | a full snapshot restored as a whole | a manifest of private state, read-only plan and verify, human-approved apply with rollback | [restore contract](docs/RESTORE_CONTRACT.en.md) |
 | Configuration as code | often edited in the UI, Git optional | everything versioned; one command validates configuration, flows, layout, docs, and privacy locally and in CI | [Makefile](Makefile), [CI](.github/workflows/public-validation.yml) |
 | Sharing the setup | publishing a config risks leaking the household | public/private boundary with scanners that never echo a finding | [boundary](docs/PUBLIC_PRIVATE_BOUNDARY.en.md) |
-| AI assistants | Assist or an LLM agent over exposed entities | an MCP server whose authority comes from a root-owned policy: allow-listed actions, rate limits, confirmation by readback, no shell tool | [MCP summary](docs/raspberry-mcp/README.en.md) |
+| AI assistants | Assist or an LLM agent over exposed entities | one MCP for diagnostics and policy-scoped operations, and a separate MCP for Bitwarden workflows | [Raspberry MCPs](#raspberry-mcps) |
 
 ## What it does
 
-Each capability lives in a Node-RED tab or a Home Assistant package, has its
-own guide, and degrades safely when its module or hardware is absent.
+Home automations live in Node-RED tabs or Home Assistant packages. Optional
+capabilities degrade safely when their module or hardware is absent.
 
 | Area | Capabilities | Guides |
 | --- | --- | --- |
@@ -70,7 +72,7 @@ own guide, and degrades safely when its module or hardware is absent.
 | Dashboards | **Casa** (default, everyone) and admin-only **Sistema**, vehicle, map, and chat; each dashboard follows the viewer's profile language (Portuguese source, generated English copy) | [dashboards](docs/GUIDE_SUMMARIES.en.md#dashboards) |
 | Observability | global Node-RED failure observer, mobile/Alexa/persistent notification hubs, Zigbee/Tuya/Internet/VPN monitors, Zigbee coordinator recovery, storage and host health, memory guardian, controlled resume after a power loss | [infrastructure](docs/ZIGBEE_HEALTH_NOTIFICATIONS.en.md), [global failures](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md), [hubs](docs/GUIDE_SUMMARIES.en.md#notification-hubs), [VPN](docs/GUIDE_SUMMARIES.en.md#vpn-health), [host](docs/GUIDE_SUMMARIES.en.md#raspberry-pi-system-health), [startup](docs/GUIDE_SUMMARIES.en.md#resume-after-a-power-loss) |
 | Operations | nightly chain: Git backup → verified off-site backup → updates (host, Home Assistant Core, containers, vendored integrations, firmware); recorder retention; weekly agent documentation review | [Git backup](docs/GUIDE_SUMMARIES.en.md#daily-git-backup), [containers and updates](docs/CONTAINERS.en.md#updates-and-rollback), [recorder](docs/GUIDE_SUMMARIES.en.md#recorder-retention), [weekly review](docs/WEEKLY_DOCUMENTATION_REVIEW.en.md) |
-| AI assistants (optional) | Home Assistant agent chat (Claude Code/Codex); a Raspberry **MCP server** reachable by Claude through an OAuth edge, with read-only health tools and allow-listed household actions that confirm by readback; optional Local AI on an RTX GPU | [agent bridge](docs/GUIDE_SUMMARIES.en.md#agent-chat-inside-home-assistant), [MCP](docs/raspberry-mcp/README.en.md), [remote connector](docs/GUIDE_SUMMARIES.en.md#raspberry-mcp-architecture-remote-connector-and-live-state), [Local AI](docs/GUIDE_SUMMARIES.en.md#local-ai-on-an-rtx-gpu) |
+| AI assistants (optional) | Home Assistant agent chat (Claude Code/Codex), two Raspberry MCPs for home operations and the Bitwarden vault, and Local AI on an RTX GPU | [agent bridge](docs/GUIDE_SUMMARIES.en.md#agent-chat-inside-home-assistant), [Raspberry MCPs](#raspberry-mcps), [Local AI](docs/GUIDE_SUMMARIES.en.md#local-ai-on-an-rtx-gpu) |
 | Recovery | manifest-driven backup/restore: read-only plan/verify, human-approved apply with rollback | [restore contract](docs/RESTORE_CONTRACT.en.md) |
 
 ## How it works
@@ -78,13 +80,31 @@ own guide, and degrades safely when its module or hardware is absent.
 ### Architecture
 
 The public core is Home Assistant ↔ MQTT ↔ Node-RED. Zigbee2MQTT, AppDaemon,
-cloud-backed integrations, the agent bridge, and the MCP server are optional.
+cloud-backed integrations, the agent bridge, and both Raspberry MCPs are optional.
 The overview above keeps physical devices, private runtime, backup/restore, and
 the agent boundary distinct; the
 [detailed architecture diagram](docs/assets/smart-home-architecture.svg) shows
 every dependency arrow. Bindings and physical state never enter
 Git; an encrypted private bundle is applied only after plan, verify, and human
 confirmation. See the [Mermaid source and reproduction](docs/assets/README.en.md).
+
+### Raspberry MCPs
+
+- **Raspberry Projects and Services** (`Raspberry: projetos e serviços`)
+  provides diagnostics for the host and its services, plus household and
+  maintenance operations allowed by local policy. Household actions use an
+  allowlist, rate limits, confirmation, and readback. The Claude connector
+  exposes a read-only diagnostics catalog. [MCP guide](docs/raspberry-mcp/README.en.md) ·
+  [Claude connector summary](docs/GUIDE_SUMMARIES.en.md#raspberry-mcp-architecture-remote-connector-and-live-state)
+- **Raspberry Vault** (`Raspberry: cofre`) uses the owner's existing Bitwarden
+  vault for browser sign-ins, password rotation, and item organization.
+  Credentials go directly from the vault into the isolated browser on the
+  Raspberry Pi. Passwords, one-time codes, private keys, and cookies stay
+  outside the assistant's tool responses.
+  [Vault overview](docs/raspberry-mcp/README.en.md#capabilities-and-limits)
+
+Each MCP has a separate tool catalog and its own outbound OpenAI tunnel for
+ChatGPT. The two Claude connectors use separate OAuth gateways and sign-ins.
 
 ### Who decides what
 
@@ -228,8 +248,8 @@ roles, and everything that identifies a house lives in Git-ignored files.
    `homeassistant/dashboards/` (Portuguese source plus an English catalogue,
    regenerated by `node scripts/dashboard-i18n.mjs`); tunable thresholds sit in
    named parameter groups inside each Node-RED tab; cloud integrations
-   (vehicle, alarm, Alexa, iCloud), the RTX Local AI, and the Raspberry MCP are
-   optional and can be left out.
+   (vehicle, alarm, Alexa, iCloud), RTX Local AI, and both Raspberry MCPs are
+   optional.
 6. **Start the core**, then add module profiles:
 
    ```bash
@@ -259,7 +279,7 @@ What stays private in your fork: `.env`, `.local-secrets/`,
 | Recoverable flows | [`flows.json`](nodered/flows.json), [canvas style guide](docs/GUIDE_SUMMARIES.en.md#node-red-canvas-style-guide-and-migration-inventory), [visual migration inventory](docs/GUIDE_SUMMARIES.en.md#node-red-canvas-style-guide-and-migration-inventory), [replays](nodered/tools/test-security-recovery-flow.mjs), [adversarial cases](nodered/tools/test-security-recovery-adversarial.mjs) | restarts, event order, and invalid state fail safely |
 | Testable flows | [manual-test policy](nodered/tools/manual-test-policy.json), [global observer replay](nodered/tools/test-global-flow-observer.mjs) | every tab declares how it is tested without a real occurrence or physical effect |
 | Observability | [monitoring](docs/ZIGBEE_HEALTH_NOTIFICATIONS.en.md), [VPN health](docs/GUIDE_SUMMARIES.en.md#vpn-health), [global Node-RED failures](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md), [Codex alerts](docs/GUIDE_SUMMARIES.en.md#codex-usage-alerts), [host health](docs/GUIDE_SUMMARIES.en.md#raspberry-pi-system-health), [runtime tests](nodered/tools/test-infrastructure-monitoring-runtime.mjs) | outage, recovery, and deduplication are testable states, not only logs |
-| Bounded AI tools | [MCP architecture](docs/GUIDE_SUMMARIES.en.md#raspberry-mcp-architecture-remote-connector-and-live-state), [household actions](docs/raspberry-mcp/reference/household-lights.en.md), [live state](docs/GUIDE_SUMMARIES.en.md#raspberry-mcp-architecture-remote-connector-and-live-state) | assistants act through allow-lists, rate limits, confirmation, and readback, never raw admin access |
+| Bounded AI tools | [Projects and Services architecture and live state](docs/GUIDE_SUMMARIES.en.md#raspberry-mcp-architecture-remote-connector-and-live-state), [household actions](docs/raspberry-mcp/reference/household-lights.en.md), [Vault overview](docs/raspberry-mcp/README.en.md#capabilities-and-limits) | local policy limits household operations, and the isolated vault broker handles credential use |
 | Operational policies | [recorder retention](docs/GUIDE_SUMMARIES.en.md#recorder-retention), [weekly review](docs/WEEKLY_DOCUMENTATION_REVIEW.en.md), [restore contract](docs/RESTORE_CONTRACT.en.md) | schedules, thresholds, and recovery ownership stay versioned and reviewable |
 | Public/private boundary | [schema](bindings/public-bindings.schema.json), [model](docs/PRIVACY_MODEL.en.md), [scanner](scripts/privacy-check.mjs) | logic remains reviewable without exposing topology or physical identities |
 | Disaster recovery | [manifest](restore/private-state-manifest.yaml), [implementation](scripts/restore.mjs), [tests](scripts/restore.test.mjs) | verify is read-only; apply validates its destination and prepares rollback |
@@ -285,7 +305,8 @@ implementation walkthrough.
 | Core | Home Assistant, Node-RED, and Mosquitto after private setup | optional modules are never inferred or enabled |
 | Integrations | only with the selected module, binding, secret, and hardware | absence degrades safely; registries are not migrated |
 | Restore | read-only plan/verify | apply needs a destination, explicit token, and human presence |
-| MCP assistant tools | read-only health tools; household actions only for allow-listed services, with connector confirmation, rate limits, and readback | host shutdown/reboot, Home Assistant administration, and the raw gate relay are denied in code |
+| Projects and Services MCP | diagnostics and operations admitted by local policy, with readback for household actions | the household action allowlist excludes host shutdown or reboot, Home Assistant administration, and the raw gate relay |
+| Vault MCP | Bitwarden workflows mediated by the isolated broker and browser | household tools and credential export are outside its scope |
 | Agents/Local AI | optional, allowed to process bounded public context | no secrets, production approval, security decision, or destructive authority |
 
 ## Restore
@@ -316,7 +337,9 @@ nodered/         Flows, settings, layout tools, and runtime replays
 bindings/        Public schema and synthetic example
 modules/         Core/optional feature graph
 restore/         Private-state manifest and schema
-scripts/         Bootstrap, demo, restore, scanners, validation, MCP server sources
+scripts/         Bootstrap, demo, restore, scanners, and validation
+  raspberry-mcp/    Projects and Services MCP
+  raspberry-vault/  Vault MCP
 ia-bridge/       Optional Home Assistant agent bridge
 docs/            Operations, architecture, cases, bilingual portfolio
 .codex/memories/ Sanitized public agent memory

@@ -9,8 +9,8 @@ Editable sources are versioned beside their renders.
 
 - source and render: `smart-home-overview.svg`, hand-authored (no generator);
 - main image of the root READMEs: inputs, core, outputs, private state,
-  backup/restore, and the AI boundary in layers, on its own background so it
-  stays legible in light and dark themes;
+  backup/restore, and the AI boundary with both MCPs. Its background keeps it
+  legible in light and dark themes;
 - edit the SVG directly, keeping coordinates from overlapping, and check the
   result in a browser; the weekly documentation review may also update it.
 
@@ -32,7 +32,8 @@ devices, optional cloud services, backup/restore, and the agent/Local-AI
 boundary. Core and optional modules remain visually distinct inside those
 boundaries. It also shows the dashboards, the global observer with its
 notification hubs, the nightly chain (Git backup → off-site backup → updates),
-and the MCP server with the OAuth edge used by AI clients.
+and the Projects and Services and Vault MCPs, each with its own Claude OAuth
+connector and ChatGPT and Codex tunnel.
 
 The source uses the `elk` layout (bundled with Mermaid CLI 11.12.0) and a
 neutral line colour so the transparent SVG stays legible in GitHub's light and

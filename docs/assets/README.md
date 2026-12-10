@@ -9,8 +9,8 @@ residência. As fontes editáveis são versionadas ao lado dos renders.
 
 - fonte e render: `smart-home-overview.svg`, escrito à mão (sem gerador);
 - imagem principal dos READMEs da raiz: entradas, core, saídas, estado
-  privado, backup/restore e fronteira de IA em camadas, com fundo próprio para
-  ficar legível nos temas claro e escuro;
+  privado, backup/restore e fronteira de IA com os dois MCPs. O fundo próprio
+  mantém a leitura nos temas claro e escuro;
 - edite o SVG diretamente, mantendo coordenadas que não se sobreponham, e
   confira o resultado num navegador; a revisão semanal da documentação também
   pode atualizá-lo.
@@ -32,8 +32,9 @@ O diagrama separa repositório público, runtime privado, dispositivos físicos,
 serviços cloud opcionais, backup/restore e a fronteira de agentes/Local AI.
 Core e módulos opcionais continuam visualmente distintos nessas fronteiras.
 Também mostra os painéis, o observador global com os hubs de notificação, a
-cadeia noturna (backup Git → backup externo → updates) e o servidor MCP com
-edge OAuth usado por clientes de IA.
+cadeia noturna (backup Git → backup externo → updates) e os MCPs de projetos e
+serviços e do cofre, cada um com seu conector OAuth para o Claude e seu túnel
+para o ChatGPT e o Codex.
 
 A fonte usa o layout `elk` (incluído no Mermaid CLI 11.12.0) e cor de linha
 neutra para que o SVG transparente fique legível nos temas claro e escuro do

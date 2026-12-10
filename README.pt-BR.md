@@ -12,13 +12,15 @@
 Plataforma de automação residencial self-hosted, orientada a eventos e
 operada como infraestrutura versionada. Home Assistant, Node-RED e MQTT formam
 o core; módulos opcionais adicionam Zigbee, AppDaemon, Matter,
-observabilidade, um servidor para assistentes de IA (MCP) e manutenção
-assistida por agentes — sem misturar código público com estado da residência.
+observabilidade e manutenção assistida por agentes. Dois servidores opcionais
+do Model Context Protocol (MCP) no Raspberry Pi dão aos assistentes acesso
+limitado à operação da casa e ao Bitwarden. O estado da residência fica privado.
 
-![Como a plataforma se encaixa: entradas, core, saídas, estado privado, recuperação e fronteira de IA](docs/assets/smart-home-overview.svg)
+![Visão geral da plataforma com o core de automação, o estado privado, a recuperação e dois MCPs: projetos e serviços e cofre](docs/assets/smart-home-overview.svg)
 
 [O que acrescenta ao Home Assistant](#o-que-isto-acrescenta-ao-home-assistant) ·
 [O que faz](#o-que-faz) · [Como funciona](#como-funciona) ·
+[MCPs do Raspberry](#mcps-do-raspberry) ·
 [Teste em 5 minutos](#teste-em-5-minutos) ·
 [Faça um fork para a sua casa](#faça-um-fork-para-a-sua-casa) ·
 [Documentação](docs/README.md) ·
@@ -55,12 +57,12 @@ disciplina; aqui é o padrão e é garantido por ferramentas e CI.
 | Backup e restore | snapshot completo restaurado inteiro | manifesto do estado privado, plano e verificação somente leitura, aplicação aprovada por humano com rollback | [contrato de restore](docs/RESTORE_CONTRACT.md) |
 | Configuração como código | muitas vezes editada na UI, Git opcional | tudo versionado; um comando valida configuração, flows, layout, docs e privacidade localmente e no CI | [Makefile](Makefile), [CI](.github/workflows/public-validation.yml) |
 | Compartilhar a instalação | publicar a configuração arrisca expor a casa | fronteira público/privado com scanners que nunca ecoam o achado | [fronteira](docs/PUBLIC_PRIVATE_BOUNDARY.md) |
-| Assistentes de IA | Assist ou agente LLM sobre entidades expostas | servidor MCP cuja autoridade vem de uma política do root: ações em allowlist, limite de taxa, confirmação por leitura de volta, sem ferramenta de shell | [MCP](docs/raspberry-mcp/README.md) |
+| Assistentes de IA | Assist ou agente LLM sobre entidades expostas | um MCP para diagnósticos e operações autorizadas por política e outro para fluxos do Bitwarden | [MCPs do Raspberry](#mcps-do-raspberry) |
 
 ## O que faz
 
-Cada capacidade vive num tab do Node-RED ou num pacote do Home Assistant, tem
-guia próprio e degrada com segurança quando o módulo ou o hardware não existe.
+As automações da casa ficam em abas do Node-RED ou pacotes do Home Assistant.
+As funções opcionais degradam com segurança se o módulo ou hardware estiver ausente.
 
 | Área | Capacidades | Guias |
 | --- | --- | --- |
@@ -70,7 +72,7 @@ guia próprio e degrada com segurança quando o módulo ou o hardware não exist
 | Painéis | **Casa** (padrão, todos) e **Sistema** (só administradores), veículo, mapa e chat; cada painel segue o idioma do perfil de quem vê (fonte em português, cópia em inglês gerada) | [painéis](docs/DASHBOARDS.md) |
 | Observabilidade | observador global de falhas do Node-RED, hubs de notificação (celular, Alexa, persistente), monitores de Zigbee/Tuya/Internet/VPN, recuperação do coordenador Zigbee, saúde de storage e host, guardião de memória, retomada controlada após falta de energia | [infraestrutura](docs/ZIGBEE_HEALTH_NOTIFICATIONS.md), [falhas globais](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md), [hubs](docs/NODERED_NOTIFICATION_HUBS.md), [VPN](docs/VPN_HEALTH_NOTIFICATIONS.md), [host](docs/RASPBERRY_PI_SYSTEM_HEALTH.md), [retomada](docs/NODERED_STARTUP_RECOVERY.md) |
 | Operação | cadeia noturna: backup Git → backup externo verificado → updates (host, Home Assistant Core, containers, integrações vendorizadas, firmware); retenção do Recorder; revisão semanal da documentação por agente | [backup Git](docs/GIT_BACKUP_NODERED.md), [containers e updates](docs/CONTAINERS.md), [Recorder](docs/RECORDER_RETENTION_NODERED.md), [revisão semanal](docs/REVISAO_DOCUMENTACAO_SEMANAL.md) |
-| Assistentes de IA (opcional) | chat com agentes no Home Assistant (Claude Code/Codex); **servidor MCP** do Raspberry acessível ao Claude por um edge OAuth, com ferramentas de saúde somente leitura e ações residenciais em allowlist confirmadas por leitura de volta; Local AI opcional numa GPU RTX | [bridge de agentes](docs/CHAT_CLAUDE_CODE_HA.md), [MCP](docs/raspberry-mcp/README.md), [conector remoto](docs/raspberry-mcp/remote-connector.md), [Local AI](docs/LOCAL_AI_RTX_4070.md) |
+| Assistentes de IA (opcional) | chat com agentes no Home Assistant (Claude Code/Codex), dois MCPs do Raspberry para operação da casa e cofre Bitwarden, além de Local AI numa GPU RTX | [bridge de agentes](docs/CHAT_CLAUDE_CODE_HA.md), [MCPs do Raspberry](#mcps-do-raspberry), [Local AI](docs/LOCAL_AI_RTX_4070.md) |
 | Recuperação | backup/restore por manifesto: plan/verify somente leitura, apply com aprovação humana e rollback | [contrato de restore](docs/RESTORE_CONTRACT.md) |
 
 ## Como funciona
@@ -78,7 +80,7 @@ guia próprio e degrada com segurança quando o módulo ou o hardware não exist
 ### Arquitetura
 
 O core público é Home Assistant ↔ MQTT ↔ Node-RED. Zigbee2MQTT, AppDaemon,
-integrações cloud, o bridge de agentes e o servidor MCP são opcionais. A
+integrações cloud, o bridge de agentes e os dois MCPs do Raspberry são opcionais. A
 visão geral acima mantém dispositivos físicos, runtime privado, backup/restore
 e a fronteira de agentes separados; o
 [diagrama detalhado de arquitetura](docs/assets/smart-home-architecture.svg)
@@ -86,6 +88,25 @@ mostra cada dependência. Bindings e estado físico nunca entram
 no Git; um bundle privado criptografado só é aplicado depois de `plan`,
 `verify` e confirmação humana. Veja a
 [fonte Mermaid e reprodução](docs/assets/README.md).
+
+### MCPs do Raspberry
+
+- **Raspberry: projetos e serviços** oferece diagnósticos do host e dos
+  serviços, além de operações residenciais e de manutenção autorizadas pela
+  política local. Ações residenciais passam por lista de permissões, limites
+  de frequência, confirmação e verificação do estado após o comando. O
+  conector do Claude expõe um catálogo de diagnósticos somente leitura.
+  [Guia do MCP](docs/raspberry-mcp/README.md) ·
+  [Conector do Claude](docs/raspberry-mcp/remote-connector.md)
+- **Raspberry: cofre** usa o Bitwarden já existente para fazer login no
+  navegador, trocar senhas e organizar itens. As credenciais vão direto do
+  cofre para o navegador isolado no Raspberry Pi. Senhas, códigos de uso
+  único, chaves privadas e cookies ficam fora das respostas ao assistente.
+  [Guia do cofre](docs/raspberry-mcp/vault.md)
+
+Cada MCP tem um catálogo próprio de ferramentas e um túnel de saída da OpenAI
+para o ChatGPT. Os dois conectores do Claude têm gateways OAuth e logins
+separados.
 
 ### Quem decide o quê
 
@@ -230,8 +251,8 @@ e tudo que identifica uma casa fica em arquivos ignorados pelo Git.
    `homeassistant/dashboards/` (fonte em português mais um catálogo em inglês,
    regenerado por `node scripts/dashboard-i18n.mjs`); limites ajustáveis ficam
    em grupos nomeados de parâmetros dentro de cada tab do Node-RED; integrações
-   cloud (veículo, alarme, Alexa, iCloud), a Local AI com RTX e o MCP do
-   Raspberry são opcionais e podem ficar de fora.
+   cloud (veículo, alarme, Alexa, iCloud), a Local AI com RTX e os dois MCPs do
+   Raspberry são opcionais.
 6. **Suba o core** e depois acrescente perfis de módulos:
 
    ```bash
@@ -261,7 +282,7 @@ O que continua privado no seu fork: `.env`, `.local-secrets/`,
 | Flows com recovery | [`flows.json`](nodered/flows.json), [guia visual dos canvases](docs/node-red/CANVAS_STYLE_GUIDE.md), [inventário da migração visual](docs/NODERED_VISUAL_MIGRATION_INVENTORY.md), [replays](nodered/tools/test-security-recovery-flow.mjs), [casos adversariais](nodered/tools/test-security-recovery-adversarial.mjs) | restart, ordem de eventos e estado inválido falham de forma segura |
 | Flows testáveis | [política de teste manual](nodered/tools/manual-test-policy.json), [replay do observador global](nodered/tools/test-global-flow-observer.mjs) | todo tab declara como é testado sem ocorrência real nem efeito físico |
 | Observabilidade | [monitoramento](docs/ZIGBEE_HEALTH_NOTIFICATIONS.md), [saúde das VPNs](docs/VPN_HEALTH_NOTIFICATIONS.md), [falhas globais do Node-RED](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md), [alertas Codex](docs/CODEX_ALERTAS_NODERED.md), [saúde do host](docs/RASPBERRY_PI_SYSTEM_HEALTH.md), [testes de runtime](nodered/tools/test-infrastructure-monitoring-runtime.mjs) | falha, recuperação e deduplicação são estados testáveis, não só logs |
-| Ferramentas de IA limitadas | [arquitetura do MCP](docs/raspberry-mcp/architecture.md), [ações da casa](docs/raspberry-mcp/reference/household-lights.md), [estado ao vivo](docs/raspberry-mcp/reference/home-assistant-states.md) | assistentes agem por allowlist, limite de taxa, confirmação e leitura de volta, nunca com acesso administrativo bruto |
+| Ferramentas de IA limitadas | [arquitetura de projetos e serviços](docs/raspberry-mcp/architecture.md), [ações da casa](docs/raspberry-mcp/reference/household-lights.md), [estado ao vivo](docs/raspberry-mcp/reference/home-assistant-states.md), [isolamento do cofre](docs/raspberry-mcp/vault.md#separação-de-permissões) | a política local limita as operações da casa, e o broker isolado do cofre controla o uso de credenciais |
 | Políticas operacionais | [retenção do Recorder](docs/RECORDER_RETENTION_NODERED.md), [revisão semanal](docs/REVISAO_DOCUMENTACAO_SEMANAL.md), [contrato de restore](docs/RESTORE_CONTRACT.md) | agendas, limites e responsabilidade pela recuperação ficam versionados e revisáveis |
 | Fronteira pública/privada | [schema](bindings/public-bindings.schema.json), [modelo](docs/PRIVACY_MODEL.md), [scanner](scripts/privacy-check.mjs) | permite revisar lógica sem expor topologia ou identidades físicas |
 | Disaster recovery | [manifesto](restore/private-state-manifest.yaml), [implementação](scripts/restore.mjs), [testes](scripts/restore.test.mjs) | verify é somente leitura; apply valida destino e prepara rollback |
@@ -288,7 +309,8 @@ confiabilidade/privacidade e uma inspeção de 15 minutos da implementação.
 | Core | Home Assistant, Node-RED e Mosquitto após configuração privada | módulos opcionais não são ativados por inferência |
 | Integrações | somente quando módulo, binding, secret e hardware são fornecidos | ausência degrada com segurança; não migra registry |
 | Restore | plan/verify somente leitura | apply exige destino, confirmação explícita e presença humana |
-| Ferramentas MCP de assistentes | ferramentas de saúde somente leitura; ações residenciais só em serviços da allowlist, com confirmação no conector, limite de taxa e leitura de volta | desligar/reiniciar o host, administrar o Home Assistant e acionar o relé bruto do portão são negados no código |
+| MCP de projetos e serviços | diagnósticos e operações autorizadas pela política local, com verificação do estado após ações residenciais | a lista de ações da casa exclui desligar ou reiniciar o host, administrar o Home Assistant e acionar o relé bruto do portão |
+| MCP do cofre | fluxos do Bitwarden mediados pelo broker e pelo navegador isolados | ferramentas da casa e exportação de credenciais ficam fora do seu escopo |
 | Agentes/Local AI | opcionais, com contexto público permitido | não recebem segredos nem aprovam produção, segurança ou ações destrutivas |
 
 ## Restore
@@ -319,7 +341,9 @@ nodered/         Flows, settings, ferramentas de layout e replays de runtime
 bindings/        Schema público e exemplo sintético
 modules/         Grafo de features core/opcionais
 restore/         Manifesto e schema do estado privado
-scripts/         Bootstrap, demo, restore, scanners, validação e fontes do servidor MCP
+scripts/         Bootstrap, demo, restore, scanners e validação
+  raspberry-mcp/    MCP de projetos e serviços
+  raspberry-vault/  MCP do cofre
 ia-bridge/       Bridge opcional de agentes no Home Assistant
 docs/            Operação, arquitetura, cases e portfólio bilíngue
 .codex/memories/ Memória pública sanitizada dos agentes

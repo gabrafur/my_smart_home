@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc">
   <title id="title">Smart home platform overview</title>
-  <desc id="desc">Inputs flow into a Home Assistant, MQTT and Node-RED core; Node-RED decides and drives dashboards, alerts and a nightly backup and update chain. Private state stays outside Git and is restored from an encrypted bundle. AI clients reach Home Assistant only through a scoped MCP server.</desc>
+  <desc id="desc">Inputs flow into a Home Assistant, MQTT and Node-RED core; Node-RED decides and drives dashboards, alerts and a nightly backup and update chain. Private state stays outside Git and is restored from an encrypted bundle. AI clients have separate connectors for the Projects and Services MCP, which provides scoped household tools, and the Vault MCP, which uses Bitwarden to fill credentials locally on the Raspberry.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#9fb3c8"/>
@@ -93,17 +93,22 @@
   <path class="edge dash" d="M608 206 C608 244 700 240 700 280"/>
 
   <!-- MCP boundary -->
-  <rect x="1000" y="134" width="248" height="168" rx="12" fill="#161d33" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="1016" y="160" class="band">AGENT BOUNDARY</text>
-  <text x="1016" y="186" class="t">Raspberry MCP server</text>
-  <text x="1016" y="207" class="s">OAuth edge · allow-listed tools</text>
-  <text x="1016" y="225" class="s">confirmation · rate limits</text>
-  <text x="1016" y="243" class="s">readback, no retry</text>
-  <text x="1016" y="268" class="s">Denied in code: host reboot,</text>
-  <text x="1016" y="286" class="s">HA admin, raw gate relay</text>
-  <path class="edge" d="M972 170 H996"/>
-  <path class="edge dash" d="M1000 284 C930 250 800 250 762 280"/>
-  <text x="872" y="234" class="lbl">scoped calls</text>
+  <rect x="1000" y="134" width="248" height="228" rx="12" fill="#161d33" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="1016" y="157" class="band">AGENT BOUNDARY · MCP</text>
+  <rect x="1016" y="168" width="216" height="74" rx="10" fill="#24334f"/>
+  <text x="1032" y="191" class="t">Raspberry: vault</text>
+  <text x="1032" y="212" class="s">Bitwarden · scoped browser</text>
+  <text x="1032" y="229" class="s">Fills credentials locally</text>
+  <rect x="1016" y="252" width="216" height="86" rx="10" fill="#24334f"/>
+  <text x="1032" y="273" class="t">Raspberry: projects</text>
+  <text x="1032" y="290" class="t">and services</text>
+  <text x="1032" y="311" class="s">Diagnostics · allow-listed tools</text>
+  <text x="1032" y="328" class="s">Confirms actions by readback</text>
+  <text x="1016" y="353" class="s">Own OAuth edges and tunnels</text>
+  <path class="edge" d="M972 160 H992 Q996 160 996 164 V184 Q996 188 1000 188 H1012"/>
+  <path class="edge" d="M972 189 H982 Q986 189 986 193 V265 Q986 269 990 269 H1012"/>
+  <path class="edge dash" d="M1016 316 H1000 Q994 316 994 310 V282 Q994 276 988 276 H790 Q770 276 762 280"/>
+  <text x="872" y="265" class="lbl">scoped calls</text>
 
   <!-- OUTPUTS row -->
   <text x="296" y="478" class="band">WHAT YOU GET</text>

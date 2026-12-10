@@ -18,7 +18,9 @@ flowchart TB
   subgraph CLOUD[OPTIONAL CLOUD SERVICES]
     direction TB
     CLOUDAPI[Vehicle · voice · alarm APIs]
-    AICLIENT[AI clients · Claude · ChatGPT · Codex]
+    CLAUDE[Claude]
+    CHATGPT[ChatGPT · Codex]
+    VAULT_NET[Bitwarden · public HTTPS sites]
   end
 
   subgraph PUBLIC[PUBLIC REPOSITORY / REVIEWABLE PLATFORM]
@@ -36,7 +38,8 @@ flowchart TB
 
   subgraph AGENT[AGENT / LOCAL-AI BOUNDARY]
     direction TB
-    MCP[Raspberry MCP · scoped tools · OAuth edge]
+    MCP[Raspberry: projects and services<br/>Host diagnostics · allow-listed tools]
+    VAULT[Raspberry: vault<br/>Bitwarden · local credential handling]
     BRIDGE[Optional agent bridge]
     RTX[Optional Local AI / RTX]
     POLICY[Bounded public context · no secrets · no final authority]
@@ -66,11 +69,14 @@ flowchart TB
   NR --> OBS
   NR --> OPS
   OBS -. deduplicated alerts .-> PHONE
-  AICLIENT -. OAuth / tunnel .-> MCP
-  MCP -. allow-listed calls with readback .-> HA
+  CLAUDE -. read-only OAuth connector .-> MCP
+  CHATGPT -. projects and services tunnel .-> MCP
+  CLAUDE -. separate OAuth connector .-> VAULT
+  CHATGPT -. vault tunnel .-> VAULT
+  MCP -. scoped calls with readback .-> HA
+  VAULT -. Bitwarden client and local browser .-> VAULT_NET
   HA <--> BRIDGE
   BRIDGE <--> RTX
-  POLICY --- MCP
   POLICY --- BRIDGE
   BIND -. read-only .-> HA
   BIND -. read-only .-> NR
@@ -91,8 +97,8 @@ flowchart TB
   class Z2M,AD optional;
   class BIND,STATE private;
   class BUNDLE,VERIFY,OPS recovery;
-  class CLOUDAPI,AICLIENT external;
-  class BRIDGE,MCP,RTX,POLICY boundary;
+  class CLOUDAPI,CLAUDE,CHATGPT,VAULT_NET external;
+  class BRIDGE,MCP,VAULT,RTX,POLICY boundary;
   class DEV,PHONE,OBS,DASH,CODE public;
 
   style PHYSICAL fill:#0f1b2b,stroke:#7bb8ef,color:#e6edf3
