@@ -104,6 +104,30 @@ SD card exactly as before.
   value and reboot with the SD card inserted. Anything written after the
   cutover exists only on the SSD; say so before doing it.
 
+Planned return to the SD card (not rehearsed yet; needs a window, the owner's
+authorization and the owner at the Pi, because the SD card is out of the slot):
+
+1. Read-only first: `rpi-eeprom-config` shows `BOOT_ORDER=0xf14` (USB, then
+   SD). The value before the cutover was `0xf461` (SD, NVMe, USB). Confirm the
+   SD card is the labelled rollback copy and still has its own PARTUUIDs in
+   `cmdline.txt` and `/etc/fstab`.
+2. Preserve what was written since the cutover. With the owner, insert the SD
+   card while the house runs on the SSD, mount its root partition read-write
+   under a temporary path, then in the window stop the stack and copy only the
+   data trees that changed (`/mnt/data/docker` without `.git` objects already on
+   the remote, and the Home Assistant database) with `rsync -aHAX --bwlimit`.
+   Never copy the SSD's `/etc/fstab`, `cmdline.txt` or boot partition over the
+   SD card's. `sync`, unmount, and keep the SSD untouched as the copy of record.
+   If the owner prefers not to copy, say which days of history and backups exist
+   only on the SSD.
+3. Set `BOOT_ORDER=0xf461` with `rpi-eeprom-config --apply` and an explicit
+   config file (the same EEPROM image, no upgrade), power off, unplug the SSD,
+   power on.
+4. Verify as in Stage 4 with the roles swapped: `/` on `mmcblk0`,
+   `sensor.raspberry_pi_system_disk` = `sd_card`, guardian line
+   `storage_kind=sd_card`, no new error notices. The storage trend and the slow
+   disk counters restart on their own for the SD card.
+
 ## After the migration
 
 Since 10/12/2026 the storage monitoring follows the disk behind `/` on its own:
@@ -125,3 +149,25 @@ these all name the SSD, and record the new hardware in project memory.
 - `rpi-eeprom-config --apply <file>` without an image flashes the newest
   EEPROM image in the firmware directory, so the cutover can also upgrade the
   bootloader. Tell the owner the version change before the window.
+
+## Lessons from the first day on the SSD (10/12/2026)
+
+- A boot unit ordered `Before=` a socket must not keep the default
+  `After=basic.target`: sockets start before `basic.target`, so systemd closes an
+  ordering cycle and drops the socket jobs at boot. The daily maintenance lock
+  unit now uses `DefaultDependencies=no`. Run `systemd-analyze verify
+  graphical.target` for any unit change that touches socket ordering.
+- Storage history and the slow disk alert must follow the disk identity. A
+  trend that mixed SD and SSD samples showed a false −52.8 pp; the slow disk
+  counters could add an SD reading to an SSD one. Both now restart on a disk
+  change and keep the old history.
+- The maintenance snapshot keeps the old filesystem size until its next run, so
+  any share derived from it must divide by the current filesystem size.
+- The SCSI `ioerr_cnt` of the SSD counts every command the device rejected,
+  including unsupported queries from diagnostic tools. It read 5 on the first
+  day with no I/O error, reset or timeout in the kernel log for the disk or its
+  USB port. Treat it as a disk fault only when it grows together with kernel
+  errors (`binary_sensor.raspberry_pi_system_disk_errors`).
+- PMIC telemetry (`vcgencmd pmic_read_adc`) needs `/dev/vcio`; the root
+  collector `raspberry-throttling-collect` reads it and the kernel log, and Home
+  Assistant reads its status file. There is no input current, so no input power.

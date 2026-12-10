@@ -252,7 +252,13 @@ leitura nova uma vez. Duas leituras seguidas com `sd_write_ms` acima de 500 ou
 `raspberry_pi_cartao_sd_lento` no Home Assistant, pelo hub; três leituras
 normais seguidas o removem. Picos isolados, que aparecem algumas vezes por hora
 (no histórico de 23/11, 9 de 200 leituras e nunca duas seguidas), não avisam.
-Leituras `unknown` não somam nem zeram a contagem. O estado fica no contexto
+Leituras `unknown` não somam nem zeram a contagem. Desde 10/12/2026 uma
+leitura parcial (sem lentidão e com alguma métrica ausente) também não conta como
+normal: o status do nó diz "<disco> · leitura parcial, sem contar como normal".
+Uma leitura parcial que já mostra lentidão continua contando como lenta. O
+estado guarda o disco (`previous_disk_id`, `<storage_kind>:<storage_device>`):
+quando o disco muda, as contagens de lentas e normais recomeçam, então uma
+leitura lenta do cartão SD nunca se soma a uma do SSD. O estado fica no contexto
 persistente (`sd_card_alert_state_v1`). Os botões `TESTE` usam estado próprio em
 memória e terminam no dry-run do hub; a regressão está em
 `nodered/tools/test-sd-card-alert-flow.mjs`.

@@ -125,6 +125,18 @@ minutos. `Raspberry Storage Last Maintenance` e
 host, agendada a cada seis horas ou iniciada pelo painel/fluxo diário. As duas
 noções não são unificadas porque uma coleta bem-sucedida não prova que houve
 limpeza. Os IDs e tópicos anteriores são preservados para não perder histórico.
+
+Desde 10/12/2026 o histórico de ocupação é vinculado ao disco do sistema
+(`sensor.raspberry_pi_system_disk`: mídia, dispositivo, modelo e capacidade). O
+registro `storage_health_disk_v1` guarda o disco atual, desde quando ele mede e o
+disco anterior. As amostras ficam marcadas com o disco; crescimento de 24 h e 7
+dias, cobertura e categorias só usam amostras do disco atual, a partir da troca.
+O histórico anterior fica preservado até a retenção. Assim a troca do cartão SD
+(62,5 GB) pelo SSD (500 GB) não aparece mais como queda de −52,8 pontos, e um
+retorno ao SD ou outro disco com o mesmo nome de dispositivo recomeça a medição.
+Os atributos `history_disk`, `history_since`, `history_previous_disk`,
+`history_previous_until` e `history_reason` (`disk_unidentified`,
+`insufficient_coverage_on_current_disk`) explicam o que a tendência cobre.
 Os estados de manutenção vêm dos atributos autoritativos
 `storage_maintenance_last_at` e `storage_maintenance_last_reclaimed_bytes` do
 arquivo de métricas do host. O fluxo os republica em cada leitura e depois da
@@ -417,6 +429,36 @@ ocorreu.
   `usb_over_current_detected` e `sd_overcurrent_detected`. Entidades
   `sensor.raspberry_pi_power_supply_current` (mA) e
   `binary_sensor.raspberry_pi_power_supply_limited`
+- Desempenho do disco do sistema (desde 10/12/2026), pela diferença de
+  `/proc/diskstats` entre duas coletas do mesmo disco e do mesmo boot: taxas de
+  leitura e escrita, IOPS, latência média por operação concluída e % ocupado
+  (`sensor.raspberry_pi_system_disk_*`). `system_disk_io_status` vale `ok`,
+  `warming_up` (`first_sample`, `boot_or_disk_changed`, `counter_reset`,
+  `sample_gap` acima de 300 s), `failed` (`diskstats_device_missing`) ou
+  `unsupported` (`device_unidentified`); fora de `ok` as métricas ficam
+  indisponíveis, nunca zero. No SSD USB também a velocidade negociada do link
+  (Mbit/s) e os contadores SCSI `ioerr_cnt`/`iotmo_cnt`, que contam todo comando
+  recusado pelo dispositivo, inclusive consultas não suportadas de ferramentas
+  de diagnóstico; sozinhos não indicam erro de mídia
+- PMIC e eventos do kernel, lidos de `/run/raspberry-throttling/status.json`
+  (coletor root `raspberry-throttling-collect`, schema 2). PMIC:
+  `input_voltage_v` (EXT5V), `pmic_temperature_c` (sensor do próprio PMIC, não a
+  CPU) e as correntes e tensões dos rails internos. `pmic_rails_power_w` só
+  existe quando todos os rails têm tensão e corrente do mesmo ponto e é a soma
+  dos rails internos, não a potência de entrada (não há corrente de entrada).
+  Eventos do kernel desde o boot, filtrados pelo disco do sistema e pela porta
+  USB dele: resets USB, desconexões, erros de I/O, timeouts e subtensão, cada um
+  com `*_last_seconds_ago`. Cada seção tem status `ok`, `missing`, `stale`,
+  `failed` ou `unsupported` com a razão; PSI não é coletado: o kernel do Raspberry
+  Pi OS é compilado com `CONFIG_PSI=y` e `CONFIG_PSI_DEFAULT_DISABLED=y`, então
+  `/proc/pressure` não existe. Habilitar exige `psi=1` em `cmdline.txt` e um
+  reboot numa janela autorizada pelo dono
+- Percentual do Recorder (`sensor.raspberry_pi_recorder_storage_usage`): tamanho
+  lógico do banco no snapshot de manutenção dividido pelo tamanho atual do
+  sistema de arquivos de `/config`. Até 10/12/2026 dividia pelo tamanho gravado no
+  snapshot, que depois da troca era o do cartão SD. Atributos `snapshot_status`
+  (`current`, `other_disk`, `stale` acima de 7 h, `missing`), `snapshot_reason`
+  e `snapshot_at`; com snapshot vencido ou ausente o percentual fica indisponível
 - Uptime e ultimo boot por `/proc/uptime`
 - Interface de rede padrao, estado do link, IP e trafego RX/TX
 - `vcgencmd get_throttled`, quando o runtime e o device de firmware estiverem disponiveis no container
@@ -432,7 +474,27 @@ Os limites foram ajustados para Raspberry Pi 5:
 - Swap: warning `>= 25% por 10 min`; critical `>= 50% por 5 min`
 - Armazenamento: warning `>= 70% por 5 min`; high `>= 80%` no Node-RED; critical `>= 90% por 2 min`
 - Hardware: warning se houve evento de undervoltage/throttling desde o boot; critical se a condicao estiver ativa
-- Alimentacao: warning se a fonte negociou menos de 5000 mA ou se houve sobrecorrente em USB ou no cartao desde o boot
+- Alimentacao: warning se a fonte negociou menos de 5000 mA por 2 min
+  (`binary_sensor.raspberry_pi_power_supply_limited`; leitura `unknown` deixa o
+  sensor indisponível, nunca encerra o incidente) e warning se houve sobrecorrente
+  USB desde o boot (`binary_sensor.raspberry_pi_usb_overcurrent`, aderente até o
+  próximo boot, sem recuperação)
+- Disco do sistema: critical se houve erro de I/O, timeout ou desconexão na
+  última hora, ou dois ou mais resets USB com o último na última hora
+  (`binary_sensor.raspberry_pi_system_disk_errors`; indisponível quando a fonte
+  do kernel não está `ok`)
+- PMIC: warning `>= 85 °C por 5 min` (`binary_sensor.raspberry_pi_pmic_temperature_warning`)
+- Dados indisponíveis: sem a coleta bruta o `sensor.raspberry_pi_health` continua
+  `critical` (nada está sendo monitorado), mas o atributo `classification_reason`
+  vale `metrics_unavailable` em vez de `thresholds`, para não confundir com um
+  problema de hardware
+
+Todos esses sensores seguem a mesma rota das outras métricas: as automações
+`raspberry_pi_health_problem_notification` e `raspberry_pi_health_recovery_notification`
+(aviso persistente com id por entidade e push aos dois celulares). No painel
+Sistema, os medidores usam os mesmos limites publicados pelo produtor; o de
+armazenamento não tem cores locais, porque a classificação vem da política do
+Node-RED (`sensor.raspberry_pi_raspberry_storage_status`).
 
 Os alertas disparam em transicao para problema e as recuperacoes disparam quando voltam ao normal. Isso evita spam enquanto a condicao permanece ativa.
 Na recuperacao, o Home Assistant remove a notificacao persistente do alerta e nao cria outra: o aviso de "recuperado" vai somente aos celulares (regra do proprietario: resolvido nao fica no HA).
