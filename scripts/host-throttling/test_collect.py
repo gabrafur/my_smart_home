@@ -12,15 +12,15 @@ spec = importlib.util.spec_from_file_location("collect", HERE / "collect.py")
 collect = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(collect)
 
-# Shape of a real Raspberry Pi 5 reading (10/12/2026), shortened.
-ADC = """ 3V7_WL_SW_A current(0)=0.00780744A
-   3V3_SYS_A current(1)=0.14150990A
-  VDD_CORE_A current(7)=2.56291000A
-   3V3_SYS_V volt(9)=3.33137600V
-  VDD_CORE_V volt(15)=0.88053640V
-      HDMI_V volt(23)=5.12416000V
-     EXT5V_V volt(24)=5.11210000V
-      BATT_V volt(25)=0.00000000V
+# Shape of a real Raspberry Pi 5 reading (10/12/2026), shortened; vcgencmd prints 8 decimals.
+ADC = """ 3V7_WL_SW_A current(0)=0.0078A
+   3V3_SYS_A current(1)=0.1415A
+  VDD_CORE_A current(7)=2.56291A
+   3V3_SYS_V volt(9)=3.3313V
+  VDD_CORE_V volt(15)=0.88054V
+      HDMI_V volt(23)=5.1241V
+     EXT5V_V volt(24)=5.1121V
+      BATT_V volt(25)=0.0000V
 """
 
 
