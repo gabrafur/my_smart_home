@@ -204,7 +204,7 @@ views:
               navigation_path: /painel-sistema/servidor
           - type: tile
             entity: sensor.raspberry_pi_cpu_temperature
-            name: Temperatura
+            name: Temperatura da CPU
           - type: tile
             entity: sensor.raspberry_pi_load_5m
             name: Carga (5 min)
@@ -214,6 +214,12 @@ views:
           - type: tile
             entity: sensor.raspberry_pi_storage_usage
             name: Disco do sistema
+          - type: tile
+            entity: sensor.raspberry_pi_input_voltage
+            name: Tensão de entrada
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_busy
+            name: Disco ocupado
           - type: tile
             entity: sensor.raspberry_pi_uptime
             name: Ligado há
@@ -423,9 +429,11 @@ views:
             columns: 3
             square: false
             cards:
+              # Gauge colours below mirror the producer thresholds published as attributes of
+              # sensor.raspberry_pi_health (temperature/cpu/memory limits) and the swap/load binaries.
               - type: gauge
                 entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperatura
+                name: Temperatura da CPU
                 min: 30
                 max: 90
                 severity: { green: 0, yellow: 75, red: 82 }
@@ -447,12 +455,13 @@ views:
                 min: 0
                 max: 100
                 severity: { green: 0, yellow: 25, red: 50 }
+              # No local colour thresholds: the producer (Node-RED storage policy, 70/80/90 %) classifies
+              # the disk in sensor.raspberry_pi_raspberry_storage_status, shown in the Armazenamento card.
               - type: gauge
                 entity: sensor.raspberry_pi_storage_usage
                 name: Armazenamento
                 min: 0
                 max: 100
-                severity: { green: 0, yellow: 80, red: 90 }
               - type: gauge
                 entity: sensor.raspberry_pi_load_5m
                 name: Load 5m
@@ -751,6 +760,54 @@ views:
                 attribute: soft_temperature_limit_now
                 name: Limite térmico agora
           - type: entities
+            title: Disco do sistema
+            show_header_toggle: false
+            entities:
+              - entity: sensor.raspberry_pi_system_disk
+                name: Mídia em uso
+              - entity: sensor.raspberry_pi_system_disk_telemetry
+                name: Leitura das métricas
+              - entity: sensor.raspberry_pi_system_disk_usb_link_speed
+                name: Velocidade do link USB (negociada)
+              - entity: sensor.raspberry_pi_system_disk_read_rate
+                name: Leitura
+              - entity: sensor.raspberry_pi_system_disk_write_rate
+                name: Escrita
+              - entity: sensor.raspberry_pi_system_disk_read_iops
+                name: Operações de leitura
+              - entity: sensor.raspberry_pi_system_disk_write_iops
+                name: Operações de escrita
+              - entity: sensor.raspberry_pi_system_disk_read_latency
+                name: Latência média de leitura
+              - entity: sensor.raspberry_pi_system_disk_write_latency
+                name: Latência média de escrita
+              - entity: sensor.raspberry_pi_system_disk_busy
+                name: Tempo ocupado
+              - entity: sensor.raspberry_pi_system_disk_usb_resets
+                name: Resets USB desde o boot
+              - entity: sensor.raspberry_pi_system_disk_usb_disconnects
+                name: Desconexões USB desde o boot
+              - entity: sensor.raspberry_pi_system_disk_timeouts
+                name: Timeouts desde o boot
+              - entity: sensor.raspberry_pi_system_disk_io_errors
+                name: Erros de I/O desde o boot
+          - type: entities
+            title: Alimentação (PMIC)
+            show_header_toggle: false
+            entities:
+              - entity: sensor.raspberry_pi_pmic_telemetry
+                name: Leitura do PMIC
+              - entity: sensor.raspberry_pi_input_voltage
+                name: Tensão de entrada (EXT5V)
+              - entity: sensor.raspberry_pi_pmic_temperature
+                name: Temperatura do PMIC
+              - entity: sensor.raspberry_pi_cpu_temperature
+                name: Temperatura da CPU
+              - entity: sensor.raspberry_pi_pmic_rails_power
+                name: Potência dos trilhos do PMIC
+              - entity: sensor.raspberry_pi_power_supply_current
+                name: Fonte negociada
+          - type: entities
             title: Rede
             show_header_toggle: false
             entities:
@@ -783,7 +840,7 @@ views:
               - entity: sensor.raspberry_pi_cpu_usage
                 name: CPU
               - entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperatura
+                name: Temperatura da CPU
               - entity: sensor.raspberry_pi_load_5m
                 name: Load 5m
           - type: history-graph
@@ -794,6 +851,26 @@ views:
                 name: Memória
               - entity: sensor.raspberry_pi_swap_usage
                 name: Swap
+          - type: history-graph
+            title: Disco do sistema · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.raspberry_pi_system_disk_write_rate
+                name: Escrita
+              - entity: sensor.raspberry_pi_system_disk_read_rate
+                name: Leitura
+              - entity: sensor.raspberry_pi_system_disk_busy
+                name: Tempo ocupado
+          - type: history-graph
+            title: Alimentação e temperaturas · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.raspberry_pi_input_voltage
+                name: Tensão de entrada (EXT5V)
+              - entity: sensor.raspberry_pi_pmic_temperature
+                name: Temperatura do PMIC
+              - entity: sensor.raspberry_pi_cpu_temperature
+                name: Temperatura da CPU
 
       - type: grid
         cards:

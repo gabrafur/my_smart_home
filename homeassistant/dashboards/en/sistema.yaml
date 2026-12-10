@@ -198,7 +198,7 @@ views:
               navigation_path: /painel-sistema/servidor
           - type: tile
             entity: sensor.raspberry_pi_cpu_temperature
-            name: Temperature
+            name: CPU temperature
           - type: tile
             entity: sensor.raspberry_pi_load_5m
             name: Load (5 min)
@@ -208,6 +208,12 @@ views:
           - type: tile
             entity: sensor.raspberry_pi_storage_usage
             name: System disk
+          - type: tile
+            entity: sensor.raspberry_pi_input_voltage
+            name: Input voltage
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_busy
+            name: Disk busy
           - type: tile
             entity: sensor.raspberry_pi_uptime
             name: Up for
@@ -413,7 +419,7 @@ views:
             cards:
               - type: gauge
                 entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperature
+                name: CPU temperature
                 min: 30
                 max: 90
                 severity:
@@ -452,10 +458,6 @@ views:
                 name: Storage
                 min: 0
                 max: 100
-                severity:
-                  green: 0
-                  yellow: 80
-                  red: 90
               - type: gauge
                 entity: sensor.raspberry_pi_load_5m
                 name: Load 5m
@@ -743,6 +745,54 @@ views:
                 attribute: soft_temperature_limit_now
                 name: Thermal limit now
           - type: entities
+            title: System disk
+            show_header_toggle: false
+            entities:
+              - entity: sensor.raspberry_pi_system_disk
+                name: Media in use
+              - entity: sensor.raspberry_pi_system_disk_telemetry
+                name: Metrics reading
+              - entity: sensor.raspberry_pi_system_disk_usb_link_speed
+                name: USB link speed (negotiated)
+              - entity: sensor.raspberry_pi_system_disk_read_rate
+                name: Read
+              - entity: sensor.raspberry_pi_system_disk_write_rate
+                name: Write
+              - entity: sensor.raspberry_pi_system_disk_read_iops
+                name: Read operations
+              - entity: sensor.raspberry_pi_system_disk_write_iops
+                name: Write operations
+              - entity: sensor.raspberry_pi_system_disk_read_latency
+                name: Average read latency
+              - entity: sensor.raspberry_pi_system_disk_write_latency
+                name: Average write latency
+              - entity: sensor.raspberry_pi_system_disk_busy
+                name: Busy time
+              - entity: sensor.raspberry_pi_system_disk_usb_resets
+                name: USB resets since boot
+              - entity: sensor.raspberry_pi_system_disk_usb_disconnects
+                name: USB disconnects since boot
+              - entity: sensor.raspberry_pi_system_disk_timeouts
+                name: Timeouts since boot
+              - entity: sensor.raspberry_pi_system_disk_io_errors
+                name: I/O errors since boot
+          - type: entities
+            title: Power (PMIC)
+            show_header_toggle: false
+            entities:
+              - entity: sensor.raspberry_pi_pmic_telemetry
+                name: PMIC reading
+              - entity: sensor.raspberry_pi_input_voltage
+                name: Input voltage (EXT5V)
+              - entity: sensor.raspberry_pi_pmic_temperature
+                name: PMIC temperature
+              - entity: sensor.raspberry_pi_cpu_temperature
+                name: CPU temperature
+              - entity: sensor.raspberry_pi_pmic_rails_power
+                name: PMIC rails power
+              - entity: sensor.raspberry_pi_power_supply_current
+                name: Negotiated supply current
+          - type: entities
             title: Network
             show_header_toggle: false
             entities:
@@ -774,7 +824,7 @@ views:
               - entity: sensor.raspberry_pi_cpu_usage
                 name: CPU
               - entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperature
+                name: CPU temperature
               - entity: sensor.raspberry_pi_load_5m
                 name: Load 5m
           - type: history-graph
@@ -785,6 +835,26 @@ views:
                 name: Memory
               - entity: sensor.raspberry_pi_swap_usage
                 name: Swap
+          - type: history-graph
+            title: System disk · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.raspberry_pi_system_disk_write_rate
+                name: Write
+              - entity: sensor.raspberry_pi_system_disk_read_rate
+                name: Read
+              - entity: sensor.raspberry_pi_system_disk_busy
+                name: Busy time
+          - type: history-graph
+            title: Power and temperatures · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.raspberry_pi_input_voltage
+                name: Input voltage (EXT5V)
+              - entity: sensor.raspberry_pi_pmic_temperature
+                name: PMIC temperature
+              - entity: sensor.raspberry_pi_cpu_temperature
+                name: CPU temperature
       - type: grid
         cards:
           - type: heading

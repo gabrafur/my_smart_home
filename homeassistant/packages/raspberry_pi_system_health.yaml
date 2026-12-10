@@ -63,6 +63,41 @@ command_line:
         - power_supply_reason
         - usb_over_current_detected
         - sd_overcurrent_detected
+        # 10/12/2026: PMIC, system disk kernel events (host collector) and system disk I/O (diskstats).
+        - pmic_status
+        - pmic_reason
+        - input_voltage_v
+        - pmic_temperature_c
+        - pmic_temperature_reason
+        - pmic_rails
+        - pmic_rails_power_w
+        - kernel_storage_status
+        - kernel_storage_reason
+        - kernel_storage_complete
+        - system_disk_usb_resets
+        - system_disk_usb_resets_last_seconds_ago
+        - system_disk_usb_disconnects
+        - system_disk_usb_disconnects_last_seconds_ago
+        - system_disk_timeouts
+        - system_disk_timeouts_last_seconds_ago
+        - system_disk_io_errors
+        - system_disk_io_errors_last_seconds_ago
+        - undervoltage_kernel_events
+        - undervoltage_kernel_events_last_seconds_ago
+        - system_disk_io_status
+        - system_disk_io_reason
+        - system_disk_sample_seconds
+        - system_disk_read_bytes_per_s
+        - system_disk_write_bytes_per_s
+        - system_disk_read_iops
+        - system_disk_write_iops
+        - system_disk_read_latency_ms
+        - system_disk_write_latency_ms
+        - system_disk_busy_percent
+        - system_disk_usb_speed_mbps
+        - system_disk_usb_version
+        - system_disk_scsi_error_commands
+        - system_disk_scsi_timeouts
         - storage_maintenance_filesystem_total_bytes
         - storage_maintenance_filesystem_used_bytes
         - storage_maintenance_filesystem_free_bytes
@@ -101,6 +136,10 @@ command_line:
         - storage_maintenance_last_at
         - storage_maintenance_phase2_last_at
         - storage_maintenance_last_result
+        - storage_maintenance_snapshot_status
+        - storage_maintenance_snapshot_reason
+        - storage_maintenance_snapshot_at
+        - storage_maintenance_recorder_percent
         - network_interface
         - network_operstate
         - network_ip
@@ -143,7 +182,8 @@ template:
             states('binary_sensor.raspberry_pi_memory_critical'),
             states('binary_sensor.raspberry_pi_swap_critical'),
             states('binary_sensor.raspberry_pi_storage_critical'),
-            states('binary_sensor.raspberry_pi_hardware_critical')
+            states('binary_sensor.raspberry_pi_hardware_critical'),
+            states('binary_sensor.raspberry_pi_system_disk_errors')
           ] %}
           {% set warning = [
             states('binary_sensor.raspberry_pi_temperature_warning'),
@@ -153,7 +193,9 @@ template:
             states('binary_sensor.raspberry_pi_swap_warning'),
             states('binary_sensor.raspberry_pi_storage_warning'),
             states('binary_sensor.raspberry_pi_hardware_warning'),
-            states('binary_sensor.raspberry_pi_power_supply_limited')
+            states('binary_sensor.raspberry_pi_power_supply_limited'),
+            states('binary_sensor.raspberry_pi_usb_overcurrent'),
+            states('binary_sensor.raspberry_pi_pmic_temperature_warning')
           ] %}
           {% if 'on' in critical %}
             critical
@@ -171,6 +213,8 @@ template:
           hostname: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'hostname') }}"
           collected_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'collected_at') }}"
           issues: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'issues') }}"
+          classification_reason: >-
+            {{ 'metrics_unavailable' if states('sensor.raspberry_pi_metrics_raw') in ['unavailable', 'unknown'] else 'thresholds' }}
           temperature_warning_limit_c: 75
           temperature_critical_limit_c: 82
           cpu_warning_limit_percent: 85
@@ -481,14 +525,14 @@ template:
         icon: mdi:database-percent-outline
         unit_of_measurement: "%"
         state_class: measurement
-        state: >-
-          {% set recorder = state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_home_assistant_recorder_logical_bytes') %}
-          {% set total = state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_filesystem_total_bytes') %}
-          {{ ((recorder / total) * 100) | round(2) if recorder is number and total is number and total > 0 else none }}
-        availability: >-
-          {% set recorder = state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_home_assistant_recorder_logical_bytes') %}
-          {% set total = state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_filesystem_total_bytes') %}
-          {{ recorder is number and total is number and total > 0 }}
+        # 10/12/2026: share of the current filesystem (raspberry_pi_health.py), never of the size
+        # recorded in a maintenance snapshot of another disk; unavailable when the snapshot is stale.
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_recorder_percent') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_recorder_percent') is number }}"
+        attributes:
+          snapshot_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_snapshot_status') }}"
+          snapshot_reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_snapshot_reason') }}"
+          snapshot_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_snapshot_at') }}"
 
       - name: Raspberry Pi Storage Maintenance Home Assistant Backups
         unique_id: raspberry_pi_storage_maintenance_home_assistant_backups
@@ -650,6 +694,187 @@ template:
           reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_reason') }}"
           usb_over_current_detected: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'usb_over_current_detected') }}"
           sd_overcurrent_detected: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'sd_overcurrent_detected') }}"
+
+      # 10/12/2026: telemetry of the USB SSD and the power path. Each status sensor separates
+      # ok, missing (no source), stale, failed and unsupported; numeric sensors are unavailable
+      # unless their source is ok. Thresholds, duration and alerts belong to Node-RED.
+      - name: Raspberry Pi PMIC Telemetry
+        unique_id: raspberry_pi_pmic_telemetry
+        icon: mdi:flash-triangle-outline
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_status') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_status') in ['ok', 'missing', 'stale', 'failed', 'unsupported'] }}"
+        attributes:
+          reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_reason') }}"
+          temperature_reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_temperature_reason') }}"
+          source: "vcgencmd pmic_read_adc e measure_temp pmic (coletor do host, 1 min)"
+
+      - name: Raspberry Pi System Disk Telemetry
+        unique_id: raspberry_pi_system_disk_telemetry
+        icon: mdi:harddisk
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_io_status') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_io_status') in ['ok', 'warming_up', 'failed', 'unsupported'] }}"
+        attributes:
+          reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_io_reason') }}"
+          sample_seconds: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_sample_seconds') }}"
+          kernel_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_status') }}"
+          kernel_reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_reason') }}"
+          kernel_log_complete: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_complete') }}"
+          usb_version: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_version') }}"
+          scsi_error_commands: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_scsi_error_commands') }}"
+          scsi_timeouts: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_scsi_timeouts') }}"
+
+      - name: Raspberry Pi Input Voltage
+        unique_id: raspberry_pi_input_voltage
+        icon: mdi:sine-wave
+        device_class: voltage
+        unit_of_measurement: "V"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'input_voltage_v') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'input_voltage_v') is number }}"
+        attributes:
+          source: "PMIC EXT5V_V (entrada de 5 V da placa)"
+
+      - name: Raspberry Pi PMIC Temperature
+        unique_id: raspberry_pi_pmic_temperature
+        icon: mdi:thermometer-lines
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_temperature_c') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_temperature_c') is number }}"
+        attributes:
+          sensor: "PMIC (não é a CPU nem o SSD)"
+
+      - name: Raspberry Pi PMIC Rails Power
+        unique_id: raspberry_pi_pmic_rails_power
+        icon: mdi:flash
+        device_class: power
+        unit_of_measurement: "W"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_rails_power_w') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_rails_power_w') is number }}"
+        attributes:
+          rails: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_rails') }}"
+          scope: "soma dos trilhos do PMIC; sem USB, SSD, ventoinha nem perdas; não é a potência de entrada"
+
+      - name: Raspberry Pi System Disk Read Rate
+        unique_id: raspberry_pi_system_disk_read_rate
+        icon: mdi:download
+        device_class: data_rate
+        unit_of_measurement: "kB/s"
+        state_class: measurement
+        state: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_read_bytes_per_s') / 1000) | round(1) }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_read_bytes_per_s') is number }}"
+
+      - name: Raspberry Pi System Disk Write Rate
+        unique_id: raspberry_pi_system_disk_write_rate
+        icon: mdi:upload
+        device_class: data_rate
+        unit_of_measurement: "kB/s"
+        state_class: measurement
+        state: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_write_bytes_per_s') / 1000) | round(1) }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_write_bytes_per_s') is number }}"
+
+      - name: Raspberry Pi System Disk Read IOPS
+        unique_id: raspberry_pi_system_disk_read_iops
+        icon: mdi:swap-vertical
+        unit_of_measurement: "op/s"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_read_iops') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_read_iops') is number }}"
+
+      - name: Raspberry Pi System Disk Write IOPS
+        unique_id: raspberry_pi_system_disk_write_iops
+        icon: mdi:swap-vertical
+        unit_of_measurement: "op/s"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_write_iops') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_write_iops') is number }}"
+
+      - name: Raspberry Pi System Disk Read Latency
+        unique_id: raspberry_pi_system_disk_read_latency
+        icon: mdi:timer-outline
+        device_class: duration
+        unit_of_measurement: "ms"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_read_latency_ms') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_read_latency_ms') is number }}"
+
+      - name: Raspberry Pi System Disk Write Latency
+        unique_id: raspberry_pi_system_disk_write_latency
+        icon: mdi:timer-outline
+        device_class: duration
+        unit_of_measurement: "ms"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_write_latency_ms') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_write_latency_ms') is number }}"
+
+      - name: Raspberry Pi System Disk Busy
+        unique_id: raspberry_pi_system_disk_busy
+        icon: mdi:gauge
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_busy_percent') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_busy_percent') is number }}"
+
+      - name: Raspberry Pi System Disk USB Link Speed
+        unique_id: raspberry_pi_system_disk_usb_link_speed
+        icon: mdi:usb
+        device_class: data_rate
+        unit_of_measurement: "Mbit/s"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_speed_mbps') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_speed_mbps') is number }}"
+        attributes:
+          label: "velocidade negociada do link USB (não é a vazão medida)"
+
+      - name: Raspberry Pi System Disk USB Resets
+        unique_id: raspberry_pi_system_disk_usb_resets
+        icon: mdi:alert-circle-outline
+        unit_of_measurement: "eventos"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_resets') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_resets') is number }}"
+        attributes:
+          scope: "desde o boot (log do kernel)"
+          last_seconds_ago: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_resets_last_seconds_ago') }}"
+          kernel_log_complete: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_complete') }}"
+
+      - name: Raspberry Pi System Disk IO Errors
+        unique_id: raspberry_pi_system_disk_io_errors
+        icon: mdi:alert-circle-outline
+        unit_of_measurement: "eventos"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_io_errors') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_io_errors') is number }}"
+        attributes:
+          scope: "desde o boot (log do kernel)"
+          last_seconds_ago: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_io_errors_last_seconds_ago') }}"
+          kernel_log_complete: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_complete') }}"
+
+      - name: Raspberry Pi System Disk Timeouts
+        unique_id: raspberry_pi_system_disk_timeouts
+        icon: mdi:alert-circle-outline
+        unit_of_measurement: "eventos"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_timeouts') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_timeouts') is number }}"
+        attributes:
+          scope: "desde o boot (log do kernel)"
+          last_seconds_ago: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_timeouts_last_seconds_ago') }}"
+          kernel_log_complete: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_complete') }}"
+
+      - name: Raspberry Pi System Disk USB Disconnects
+        unique_id: raspberry_pi_system_disk_usb_disconnects
+        icon: mdi:alert-circle-outline
+        unit_of_measurement: "eventos"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_disconnects') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_disconnects') is number }}"
+        attributes:
+          scope: "desde o boot (log do kernel)"
+          last_seconds_ago: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_disconnects_last_seconds_ago') }}"
+          kernel_log_complete: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_complete') }}"
 
   - binary_sensor:
       - name: Raspberry Pi Temperature Warning
@@ -872,17 +1097,78 @@ template:
           threshold: "Any active undervoltage/throttling bit for 1 min"
           recommended_action: "Check the USB-C power supply, cable, fan and case airflow immediately."
 
+      # 10/12/2026: "unknown" (device tree unreadable) is unavailable, never a recovery; routed by
+      # raspberry_pi_health_problem_notification and its recovery like the other hardware alerts.
       - name: Raspberry Pi Power Supply Limited
         unique_id: raspberry_pi_power_supply_limited
         device_class: problem
         state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') == 'limited' }}"
-        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') in ['full', 'limited', 'unknown'] }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') in ['full', 'limited'] }}"
+        delay_on:
+          minutes: 2
+        delay_off:
+          minutes: 2
         attributes:
           severity: warning
-          metric: Power supply negotiation
+          metric: Fonte negociada pelo firmware
           current_value: "{{ states('sensor.raspberry_pi_power_supply_current') }} mA"
-          threshold: "Below 5000 mA: the USB ports are limited to 600 mA and the USB SSD must not be used"
-          recommended_action: "Use the official 27 W USB-C supply and cable."
+          threshold: "Abaixo de 5000 mA for 2 min"
+          recommended_action: "Use a fonte oficial de 27 W e o cabo dela: abaixo de 5 A as portas USB ficam limitadas a 600 mA e o SSD pode desligar."
+
+      - name: Raspberry Pi USB Overcurrent
+        unique_id: raspberry_pi_usb_overcurrent
+        device_class: problem
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'usb_over_current_detected') | int(0) > 0 }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'usb_over_current_detected') is number }}"
+        attributes:
+          severity: warning
+          metric: Sobrecorrente USB registrada pelo firmware
+          current_value: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'usb_over_current_detected') }}"
+          threshold: "Qualquer registro desde o boot (limpa no próximo boot)"
+          recommended_action: "Confira o consumo dos dispositivos USB e o cabo do case do SSD; use a fonte oficial de 27 W."
+
+      # Kernel log of the system disk (host collector). Errors, timeouts or a disconnect in the last
+      # hour, or at least two USB resets since boot with the last one in the last hour. Unavailable
+      # when the kernel source is not ok, so missing data never closes the incident.
+      - name: Raspberry Pi System Disk Errors
+        unique_id: raspberry_pi_system_disk_errors
+        device_class: problem
+        state: >-
+          {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+          {% set recent = namespace(on=false) %}
+          {% for key in ['system_disk_io_errors', 'system_disk_timeouts', 'system_disk_usb_disconnects'] %}
+            {% set ago = state_attr(raw, key ~ '_last_seconds_ago') %}
+            {% if ago is number and ago <= 3600 %}{% set recent.on = true %}{% endif %}
+          {% endfor %}
+          {% set resets = state_attr(raw, 'system_disk_usb_resets') %}
+          {% set reset_ago = state_attr(raw, 'system_disk_usb_resets_last_seconds_ago') %}
+          {{ recent.on or (resets is number and resets >= 2 and reset_ago is number and reset_ago <= 3600) }}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_status') == 'ok' }}"
+        attributes:
+          severity: critical
+          metric: Erros do disco do sistema no kernel
+          current_value: >-
+            {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+            I/O {{ state_attr(raw, 'system_disk_io_errors') }}, timeouts {{ state_attr(raw, 'system_disk_timeouts') }},
+            desconexões {{ state_attr(raw, 'system_disk_usb_disconnects') }}, resets USB {{ state_attr(raw, 'system_disk_usb_resets') }} desde o boot
+          threshold: "Erro, timeout ou desconexão na última hora, ou 2+ resets USB com o último na última hora"
+          recommended_action: "Evite carga pesada; confira cabo, case e porta USB 3 do SSD e a fonte. Se repetir, planeje o retorno ao cartão SD."
+
+      - name: Raspberry Pi PMIC Temperature Warning
+        unique_id: raspberry_pi_pmic_temperature_warning
+        device_class: problem
+        state: "{{ states('sensor.raspberry_pi_pmic_temperature') | float(0) >= 85 }}"
+        availability: "{{ states('sensor.raspberry_pi_pmic_temperature') not in ['unknown', 'unavailable'] }}"
+        delay_on:
+          minutes: 5
+        delay_off:
+          minutes: 5
+        attributes:
+          severity: warning
+          metric: Temperatura do PMIC
+          current_value: "{{ states('sensor.raspberry_pi_pmic_temperature') }} °C"
+          threshold: ">= 85 °C for 5 min"
+          recommended_action: "Confira a ventoinha e a ventilação do case e a carga do sistema."
 
       - name: Raspberry Pi Network Link
         unique_id: raspberry_pi_network_link
@@ -911,6 +1197,10 @@ automation:
           - binary_sensor.raspberry_pi_swap_critical
           - binary_sensor.raspberry_pi_hardware_warning
           - binary_sensor.raspberry_pi_hardware_critical
+          - binary_sensor.raspberry_pi_power_supply_limited
+          - binary_sensor.raspberry_pi_usb_overcurrent
+          - binary_sensor.raspberry_pi_system_disk_errors
+          - binary_sensor.raspberry_pi_pmic_temperature_warning
         to: "on"
       # A template reload can restore an already active swap warning from unavailable.
       - trigger: state
@@ -976,6 +1266,9 @@ automation:
           - binary_sensor.raspberry_pi_swap_warning
           - binary_sensor.raspberry_pi_swap_critical
           - binary_sensor.raspberry_pi_hardware_critical
+          - binary_sensor.raspberry_pi_power_supply_limited
+          - binary_sensor.raspberry_pi_system_disk_errors
+          - binary_sensor.raspberry_pi_pmic_temperature_warning
         from: "on"
         to: "off"
     actions:

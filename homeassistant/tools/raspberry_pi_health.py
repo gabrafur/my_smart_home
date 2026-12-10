@@ -11,6 +11,7 @@ import socket
 import struct
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 
@@ -32,6 +33,10 @@ THROTTLING_STATUS_PATH = Path(
     os.environ.get("PI_THROTTLING_STATUS_PATH", str(CONFIG_PATH / ".throttling-status" / "status.json"))
 )
 THROTTLING_STATUS_MAX_AGE_SECONDS = 300
+# Since 10/12/2026 the same host file (schema 2) also carries "pmic" and "kernel_storage" sections.
+HOST_STATUS_MAX_BYTES = 16384
+# Disk counters further apart than this (or across a boot or a disk change) give no rate.
+SYSTEM_DISK_IO_MAX_GAP_SECONDS = 300
 # 10/12/2026: the system moved from the SD card to a USB SSD (rollback boots the SD card again).
 # /config lives on the root filesystem, so the disk behind its mount is the system disk.
 MOUNTINFO_PATH = Path(os.environ.get("PI_HEALTH_MOUNTINFO", "/proc/self/mountinfo"))
@@ -255,6 +260,85 @@ def system_disk_metrics() -> dict:
     return metrics
 
 
+def _hex_counter(path: Path) -> int | None:
+    text = read_text(path)
+    try:
+        return int(text, 16) if text else None
+    except ValueError:
+        return None
+
+
+def system_disk_io_metrics(previous: dict, now: float, device: str | None) -> dict:
+    """Throughput, IOPS, latency and busy time of the system disk from /proc/diskstats.
+
+    The first interval, an interval after a boot or a disk change, a counter that went back and a
+    gap above SYSTEM_DISK_IO_MAX_GAP_SECONDS give no rate (status warming_up with the reason).
+    Also the negotiated USB link speed and the SCSI error and timeout command counters since the
+    device appeared (the error count includes commands the USB bridge does not support).
+    """
+    rates = ("system_disk_read_bytes_per_s", "system_disk_write_bytes_per_s", "system_disk_read_iops",
+             "system_disk_write_iops", "system_disk_read_latency_ms", "system_disk_write_latency_ms",
+             "system_disk_busy_percent")
+    metrics: dict = {key: None for key in rates}
+    metrics.update(system_disk_io_status="unsupported", system_disk_io_reason="device_unidentified",
+                   system_disk_sample_seconds=None, system_disk_usb_speed_mbps=None, system_disk_usb_version=None,
+                   system_disk_scsi_error_commands=None, system_disk_scsi_timeouts=None)
+    if not device:
+        previous.pop("system_disk_io", None)
+        return metrics
+    disk = Path(os.path.realpath(first_existing(SYS_ROOT / "block" / device)))
+    for part in reversed(disk.parts):
+        if re.fullmatch(r"\d+-[\d.]+", part):
+            usb = Path(*disk.parts[:disk.parts.index(part) + 1])
+            speed = read_int(usb / "speed")
+            metrics.update(system_disk_usb_speed_mbps=speed, system_disk_usb_version=read_text(usb / "version"))
+            break
+    metrics.update(system_disk_scsi_error_commands=_hex_counter(disk / "device" / "ioerr_cnt"),
+                   system_disk_scsi_timeouts=_hex_counter(disk / "device" / "iotmo_cnt"))
+    counters = None
+    for line in (read_text(PROC_ROOT / "diskstats", "") or "").splitlines():
+        fields = line.split()
+        if len(fields) >= 14 and fields[2] == device:
+            try:
+                counters = [int(value) for value in fields[3:14]]
+            except ValueError:
+                counters = None
+            break
+    if counters is None:
+        metrics.update(system_disk_io_status="failed", system_disk_io_reason="diskstats_device_missing")
+        previous.pop("system_disk_io", None)
+        return metrics
+    boot_id = read_text(PROC_ROOT / "sys" / "kernel" / "random" / "boot_id")
+    sample = {"device": device, "boot_id": boot_id, "time": now, "counters": counters}
+    last = previous.get("system_disk_io")
+    previous["system_disk_io"] = sample
+    reason = None
+    if not isinstance(last, dict) or not isinstance(last.get("counters"), list) or len(last["counters"]) != 11:
+        reason = "first_sample"
+    elif last.get("device") != device or last.get("boot_id") != boot_id:
+        reason = "boot_or_disk_changed"
+    elif any(new < old for new, old in zip(counters, last["counters"])):
+        reason = "counter_reset"
+    elif not 5 <= now - float(last.get("time", 0)) <= SYSTEM_DISK_IO_MAX_GAP_SECONDS:
+        reason = "sample_gap"
+    if reason:
+        metrics.update(system_disk_io_status="warming_up", system_disk_io_reason=reason)
+        return metrics
+    elapsed = now - float(last["time"])
+    delta = [new - old for new, old in zip(counters, last["counters"])]
+    reads, read_sectors, read_ms, writes, write_sectors, write_ms, io_ms = (
+        delta[0], delta[2], delta[3], delta[4], delta[6], delta[7], delta[9])
+    metrics.update(
+        system_disk_io_status="ok", system_disk_io_reason=None, system_disk_sample_seconds=round(elapsed, 1),
+        system_disk_read_bytes_per_s=round(read_sectors * 512 / elapsed),
+        system_disk_write_bytes_per_s=round(write_sectors * 512 / elapsed),
+        system_disk_read_iops=round(reads / elapsed, 1), system_disk_write_iops=round(writes / elapsed, 1),
+        system_disk_read_latency_ms=round(read_ms / reads, 2) if reads else None,
+        system_disk_write_latency_ms=round(write_ms / writes, 2) if writes else None,
+        system_disk_busy_percent=round(min(100.0, io_ms / (elapsed * 10)), 1))
+    return metrics
+
+
 def _device_tree_u32(name: str) -> int | None:
     try:
         raw = (SYS_ROOT / "firmware" / "devicetree" / "base" / "chosen" / "power" / name).read_bytes()
@@ -389,6 +473,53 @@ def storage_maintenance_metrics() -> dict:
     return metrics
 
 
+# The host storage maintenance writes its snapshot every 6 hours; one more hour of tolerance.
+STORAGE_SNAPSHOT_MAX_AGE_SECONDS = 7 * 3600
+
+
+def storage_snapshot_metrics(metrics: dict, now: float) -> dict:
+    """Classify the maintenance snapshot against the filesystem behind /config now.
+
+    10/12/2026: after the move to the USB SSD the snapshot kept the SD card's filesystem size until
+    the next maintenance, and the Recorder share was divided by it. The share now uses the current
+    filesystem size; the snapshot is "other_disk" while its size differs by more than 1 %, "stale"
+    when older than STORAGE_SNAPSHOT_MAX_AGE_SECONDS, "missing" without a file. The Recorder share
+    is published only from a fresh snapshot, with the reason otherwise.
+    """
+    result = {"storage_maintenance_snapshot_status": "missing", "storage_maintenance_snapshot_reason": "snapshot_missing",
+              "storage_maintenance_snapshot_at": None, "storage_maintenance_recorder_percent": None}
+    try:
+        stat = STORAGE_MAINTENANCE_STATUS_PATH.stat()
+        payload = json.loads(STORAGE_MAINTENANCE_STATUS_PATH.read_text(encoding="utf-8"))
+        current = os.statvfs(CONFIG_PATH)
+    except (OSError, ValueError):
+        return result
+    observed = None
+    measurement = payload.get("docker_measurement") if isinstance(payload, dict) else None
+    if isinstance(measurement, dict) and isinstance(measurement.get("observed_at"), str):
+        try:
+            observed = datetime.fromisoformat(measurement["observed_at"].replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            observed = None
+    observed = observed if observed is not None else stat.st_mtime
+    result["storage_maintenance_snapshot_at"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(observed))
+    total_now = current.f_frsize * current.f_blocks
+    snapshot_total = metrics.get("storage_maintenance_filesystem_total_bytes")
+    recorder = metrics.get("storage_maintenance_home_assistant_recorder_logical_bytes")
+    if not 0 <= now - observed <= STORAGE_SNAPSHOT_MAX_AGE_SECONDS:
+        result.update(storage_maintenance_snapshot_status="stale", storage_maintenance_snapshot_reason="snapshot_older_than_7h")
+        return result
+    if isinstance(snapshot_total, (int, float)) and total_now and abs(snapshot_total - total_now) > total_now * 0.01:
+        result.update(storage_maintenance_snapshot_status="other_disk",
+                      storage_maintenance_snapshot_reason="snapshot_filesystem_size_differs")
+    else:
+        result.update(storage_maintenance_snapshot_status="current", storage_maintenance_snapshot_reason=None)
+    if isinstance(recorder, (int, float)) and total_now:
+        # Logical file size of the database: the same on any disk, so the share uses today's filesystem.
+        result["storage_maintenance_recorder_percent"] = round(recorder / total_now * 100, 2)
+    return result
+
+
 def load_metrics() -> dict:
     text = read_text(PROC_ROOT / "loadavg")
     if not text:
@@ -516,11 +647,11 @@ def run_command(command: list[str]) -> dict[str, str | bool | int | None]:
     }
 
 
-def host_throttling_status(now: float | None = None) -> tuple[str | None, str]:
-    """Return (raw hex, reason) from the host collector file; raw is None unless it is fresh and well formed."""
+def host_status(now: float | None = None) -> tuple[dict | None, str]:
+    """Return (data, reason) from the host collector file; data is None unless it is fresh and well formed."""
     now = time.time() if now is None else now
     try:
-        if THROTTLING_STATUS_PATH.stat().st_size > 4096:
+        if THROTTLING_STATUS_PATH.stat().st_size > HOST_STATUS_MAX_BYTES:
             return None, "host_status_too_large"
         data = json.loads(THROTTLING_STATUS_PATH.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -537,7 +668,87 @@ def host_throttling_status(now: float | None = None) -> tuple[str | None, str]:
         return None, "host_status_invalid"
     if not isinstance(collected, (int, float)) or not 0 <= now - collected <= THROTTLING_STATUS_MAX_AGE_SECONDS:
         return None, "host_status_stale"
-    return raw, "host_collector"
+    return data, "host_collector"
+
+
+def host_throttling_status(now: float | None = None) -> tuple[str | None, str]:
+    """Return (raw hex, reason) from the host collector file; raw is None unless it is fresh and well formed."""
+    data, reason = host_status(now)
+    return (data["throttled_hex"], reason) if data else (None, reason)
+
+
+def _host_section(name: str, now: float | None) -> tuple[dict | None, str, str | None]:
+    """(section, status, reason). Status: ok, missing (no host source), stale, failed or unsupported."""
+    data, reason = host_status(now)
+    if data is None:
+        return None, "stale" if reason == "host_status_stale" else "missing", reason
+    part = data.get(name)
+    if not isinstance(part, dict):
+        return None, "missing", "host_section_absent"
+    status = part.get("status")
+    if status != "ok":
+        detail = part.get("reason")
+        return None, status if status in ("failed", "unsupported") else "failed", str(detail)[:60] if detail else None
+    return part, "ok", None
+
+
+def _number(value, low: float, high: float) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and low <= value <= high else None
+
+
+def pmic_metrics(now: float | None = None) -> dict:
+    """PMIC readings: input voltage (EXT5V), PMIC temperature and per-rail current, voltage and power.
+
+    The PMIC measures no input current, so there is no input power. A rail's power comes from that
+    rail's own voltage and current; their sum covers the PMIC rails only (not USB devices or the fan).
+    """
+    part, status, reason = _host_section("pmic", now)
+    metrics = {"pmic_status": status, "pmic_reason": reason, "input_voltage_v": None, "pmic_temperature_c": None,
+               "pmic_temperature_reason": None, "pmic_rails": None, "pmic_rails_power_w": None}
+    if part is None:
+        return metrics
+    rails: dict[str, dict] = {}
+    complete = True
+    for name, rail in (part.get("rails") or {}).items():
+        if not re.fullmatch(r"[A-Z0-9_]{1,16}", str(name)) or not isinstance(rail, dict):
+            continue
+        current, voltage = _number(rail.get("current_a"), 0, 20), _number(rail.get("voltage_v"), 0, 6)
+        rails[name] = {"a": current, "v": voltage,
+                       "w": round(current * voltage, 3) if current is not None and voltage is not None else None}
+        complete = complete and rails[name]["w"] is not None
+    metrics.update(input_voltage_v=_number(part.get("ext5v_v"), 0, 6),
+                   pmic_temperature_c=_number(part.get("temperature_c"), -40, 150),
+                   pmic_temperature_reason=part.get("temperature_reason"), pmic_rails=rails or None,
+                   pmic_rails_power_w=round(sum(r["w"] for r in rails.values()), 2) if rails and complete else None)
+    return metrics
+
+
+KERNEL_EVENTS = {"usb_reset": "system_disk_usb_resets", "usb_disconnect": "system_disk_usb_disconnects",
+                 "timeout": "system_disk_timeouts", "io_error": "system_disk_io_errors",
+                 "undervoltage": "undervoltage_kernel_events"}
+
+
+def kernel_storage_metrics(now: float | None = None) -> dict:
+    """Since-boot counts of system disk kernel events and seconds since the last one (host collector)."""
+    now = time.time() if now is None else now
+    part, status, reason = _host_section("kernel_storage", now)
+    metrics: dict = {"kernel_storage_status": status, "kernel_storage_reason": reason,
+                     "kernel_storage_complete": None}
+    for key in KERNEL_EVENTS.values():
+        metrics[key] = None
+        metrics[key + "_last_seconds_ago"] = None
+    if part is None:
+        return metrics
+    data, _ = host_status(now)
+    file_age = max(0.0, now - float(data["collected_at"]))
+    counts, last = part.get("counts") or {}, part.get("last_seconds_ago") or {}
+    for source, key in KERNEL_EVENTS.items():
+        count = counts.get(source)
+        metrics[key] = count if isinstance(count, int) and count >= 0 else None
+        ago = last.get(source)
+        metrics[key + "_last_seconds_ago"] = round(ago + file_age) if isinstance(ago, (int, float)) and ago >= 0 else None
+    metrics["kernel_storage_complete"] = part.get("complete") is True
+    return metrics
 
 
 def throttling_metrics(now: float | None = None) -> dict:
@@ -673,8 +884,12 @@ def main() -> int:
     metrics.update(system_disk_metrics())
     metrics.update(power_supply_metrics())
     metrics.update(storage_maintenance_metrics())
+    metrics.update(storage_snapshot_metrics(metrics, now))
     metrics.update(network_metrics(previous, now))
     metrics.update(throttling_metrics())
+    metrics.update(pmic_metrics(now))
+    metrics.update(kernel_storage_metrics(now))
+    metrics.update(system_disk_io_metrics(previous, now, metrics.get("system_disk_device")))
     metrics.update(uptime_metrics())
     metrics["cpu_usage_percent"] = cpu_percent(previous, now)
     health, issues = health_from(metrics)
