@@ -414,6 +414,15 @@ views:
             entities:
               - entity: sensor.raspberry_pi_health
                 name: Saúde geral
+              # 10/12/2026: "incomplete" when a canonical source was not read; the producer names them.
+              - type: attribute
+                entity: sensor.raspberry_pi_health
+                attribute: classification_reason
+                name: Base da classificação
+              - type: attribute
+                entity: sensor.raspberry_pi_health
+                attribute: missing_sources
+                name: Fontes sem leitura
               - entity: sensor.raspberry_pi_uptime
                 name: Uptime
               - entity: sensor.raspberry_pi_last_boot
@@ -429,32 +438,28 @@ views:
             columns: 3
             square: false
             cards:
-              # Gauge colours below mirror the producer thresholds published as attributes of
-              # sensor.raspberry_pi_health (temperature/cpu/memory limits) and the swap/load binaries.
+              # 10/12/2026: no local colour thresholds. The producer classifies each metric in its warning and
+              # critical binary sensors and in sensor.raspberry_pi_health; a gauge only shows the value.
               - type: gauge
                 entity: sensor.raspberry_pi_cpu_temperature
                 name: Temperatura da CPU
                 min: 30
                 max: 90
-                severity: { green: 0, yellow: 75, red: 82 }
               - type: gauge
                 entity: sensor.raspberry_pi_cpu_usage
                 name: CPU
                 min: 0
                 max: 100
-                severity: { green: 0, yellow: 85, red: 95 }
               - type: gauge
                 entity: sensor.raspberry_pi_memory_usage
                 name: Memória
                 min: 0
                 max: 100
-                severity: { green: 0, yellow: 80, red: 90 }
               - type: gauge
                 entity: sensor.raspberry_pi_swap_usage
                 name: Swap
                 min: 0
                 max: 100
-                severity: { green: 0, yellow: 25, red: 50 }
               # No local colour thresholds: the producer (Node-RED storage policy, 70/80/90 %) classifies
               # the disk in sensor.raspberry_pi_raspberry_storage_status, shown in the Armazenamento card.
               - type: gauge
@@ -467,7 +472,6 @@ views:
                 name: Load 5m
                 min: 0
                 max: 16
-                severity: { green: 0, yellow: 4.8, red: 8 }
           - type: grid
             title: Ações manuais
             columns: 2
@@ -554,6 +558,15 @@ views:
                 name: Livre
               - entity: sensor.raspberry_pi_recorder_storage_usage
                 name: Recorder no armazenamento
+              # Origem do numerador (live_database ou snapshot) e estado do snapshot da manutenção.
+              - type: attribute
+                entity: sensor.raspberry_pi_recorder_storage_usage
+                attribute: numerator_source
+                name: Origem do tamanho do Recorder
+              - type: attribute
+                entity: sensor.raspberry_pi_recorder_storage_usage
+                attribute: snapshot_status
+                name: Snapshot da manutenção
               - entity: sensor.raspberry_pi_storage_inodes_usage
                 name: Inodes usados
               - entity: sensor.raspberry_pi_raspberry_storage_status
@@ -564,6 +577,10 @@ views:
                 name: Crescimento em 7 dias
               - entity: sensor.raspberry_pi_storage_history_coverage
                 name: Histórico disponível para tendências
+              - type: attribute
+                entity: sensor.raspberry_pi_raspberry_storage_status
+                attribute: history_reason
+                name: Motivo da cobertura das tendências
               - entity: sensor.raspberry_pi_raspberry_storage_last_maintenance
                 name: Última limpeza segura
               - entity: sensor.raspberry_pi_raspberry_storage_last_reclaimed
@@ -735,6 +752,11 @@ views:
                 entity: sensor.raspberry_pi_metrics_raw
                 attribute: throttling_source
                 name: Fonte da leitura de throttling
+              # ok ou o motivo (host_status_stale, _missing...): sem leitura, os bits ficam desconhecidos.
+              - type: attribute
+                entity: sensor.raspberry_pi_metrics_raw
+                attribute: throttling_status
+                name: Estado da leitura de throttling
               - entity: sensor.raspberry_pi_power_supply_current
                 name: Fonte negociada
               - entity: binary_sensor.raspberry_pi_power_supply_limited

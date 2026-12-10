@@ -454,11 +454,13 @@ ocorreu.
   `/proc/pressure` não existe. Habilitar exige `psi=1` em `cmdline.txt` e um
   reboot numa janela autorizada pelo dono
 - Percentual do Recorder (`sensor.raspberry_pi_recorder_storage_usage`): tamanho
-  lógico do banco no snapshot de manutenção dividido pelo tamanho atual do
-  sistema de arquivos de `/config`. Até 10/12/2026 dividia pelo tamanho gravado no
-  snapshot, que depois da troca era o do cartão SD. Atributos `snapshot_status`
-  (`current`, `other_disk`, `stale` acima de 7 h, `missing`), `snapshot_reason`
-  e `snapshot_at`; com snapshot vencido ou ausente o percentual fica indisponível
+  lógico do banco dividido pelo tamanho atual do sistema de arquivos de `/config`.
+  Desde 10/12/2026 o numerador é o arquivo vivo `home-assistant_v2.db`
+  (`numerator_source: live_database`); só sem ele vem de um snapshot de manutenção
+  `current` (`snapshot`). O snapshot tirado ainda no cartão SD não é mais usado
+  como numerador. Atributos `snapshot_status` (`current`, `other_disk`, `stale`
+  acima de 7 h, `missing`), `snapshot_reason` e `snapshot_at` descrevem o
+  snapshot; sem nenhuma das duas fontes o percentual fica indisponível
 - Uptime e ultimo boot por `/proc/uptime`
 - Interface de rede padrao, estado do link, IP e trafego RX/TX
 - `vcgencmd get_throttled`, quando o runtime e o device de firmware estiverem disponiveis no container
@@ -475,26 +477,41 @@ Os limites foram ajustados para Raspberry Pi 5:
 - Armazenamento: warning `>= 70% por 5 min`; high `>= 80%` no Node-RED; critical `>= 90% por 2 min`
 - Hardware: warning se houve evento de undervoltage/throttling desde o boot; critical se a condicao estiver ativa
 - Alimentacao: warning se a fonte negociou menos de 5000 mA por 2 min
-  (`binary_sensor.raspberry_pi_power_supply_limited`; leitura `unknown` deixa o
-  sensor indisponível, nunca encerra o incidente) e warning se houve sobrecorrente
+  (`binary_sensor.raspberry_pi_power_supply_limited`; leitura `unknown` mantém o
+  último estado confirmado, nunca encerra o incidente) e warning se houve sobrecorrente
   USB desde o boot (`binary_sensor.raspberry_pi_usb_overcurrent`, aderente até o
   próximo boot, sem recuperação)
 - Disco do sistema: critical se houve erro de I/O, timeout ou desconexão na
   última hora, ou dois ou mais resets USB com o último na última hora
-  (`binary_sensor.raspberry_pi_system_disk_errors`; indisponível quando a fonte
-  do kernel não está `ok`)
+  (`binary_sensor.raspberry_pi_system_disk_errors`; quando a fonte do kernel não
+  está `ok`, mantém o último estado confirmado)
 - PMIC: warning `>= 85 °C por 5 min` (`binary_sensor.raspberry_pi_pmic_temperature_warning`)
 - Dados indisponíveis: sem a coleta bruta o `sensor.raspberry_pi_health` continua
   `critical` (nada está sendo monitorado), mas o atributo `classification_reason`
   vale `metrics_unavailable` em vez de `thresholds`, para não confundir com um
   problema de hardware
+- Dados parciais (desde 10/12/2026): `normal` exige as fontes de disco
+  (`system_disk_status` identified, `system_disk_io_status` ok), fonte de
+  alimentação (`power_supply_status` full ou limited), PMIC, kernel e throttling
+  lidos. Faltando alguma, sem limite estourado, o estado é `incomplete`,
+  `classification_reason` vale `partial_metrics` e `missing_sources` lista cada
+  fonte com o status canônico (por exemplo `throttling:host_status_stale`). A
+  lista vem da macro `custom_templates/raspberry_health.jinja`
+- Leitura vencida ou ausente: os alertas de hardware, fonte, disco e PMIC mantêm
+  o último estado confirmado enquanto a fonte não é lida (incidente aberto
+  continua aberto; sem estado anterior, ficam indisponíveis). Assim a passagem
+  `on → indisponível → on` não repete o aviso, e `on → indisponível → off` não
+  vira recuperação: a recuperação só sai de `on → off` com leitura fresca
 
 Todos esses sensores seguem a mesma rota das outras métricas: as automações
 `raspberry_pi_health_problem_notification` e `raspberry_pi_health_recovery_notification`
 (aviso persistente com id por entidade e push aos dois celulares). No painel
-Sistema, os medidores usam os mesmos limites publicados pelo produtor; o de
-armazenamento não tem cores locais, porque a classificação vem da política do
-Node-RED (`sensor.raspberry_pi_raspberry_storage_status`).
+Sistema, desde 10/12/2026 os medidores não têm cores locais: a classificação
+vem dos sensores do produtor e de `sensor.raspberry_pi_health` (armazenamento:
+política do Node-RED em `sensor.raspberry_pi_raspberry_storage_status`). O painel
+mostra `classification_reason`, `missing_sources`, `throttling_status`, a origem
+do numerador do Recorder e o motivo da cobertura das tendências
+(`history_reason`); a regressão fica em `homeassistant/tests/test_system_disk_telemetry.py`.
 
 Os alertas disparam em transicao para problema e as recuperacoes disparam quando voltam ao normal. Isso evita spam enquanto a condicao permanece ativa.
 Na recuperacao, o Home Assistant remove a notificacao persistente do alerta e nao cria outra: o aviso de "recuperado" vai somente aos celulares (regra do proprietario: resolvido nao fica no HA).
@@ -563,7 +580,9 @@ o arquivo `status.json` em `.throttling-status/` do diretorio do Home Assistant 
 arquivo se tiver ate 5 minutos; o atributo `throttling_source` diz qual
 (`vcgencmd`, `host_collector`, ou o motivo: `host_status_missing`, `host_status_stale`,
 `host_status_invalid`, `host_status_unreadable`). Sem fonte valida o sensor continua
-`not_supported`. Instalacao: `scripts/host-throttling/install.py` (operador Root, `rollback`).
+`not_supported`. Desde 10/12/2026 `throttling_status` vale `ok` ou esse motivo, e sem
+leitura válida todos os bits `*_now` e `*_occurred` ficam nulos, nunca `false`:
+condição não lida não é recuperação. Instalacao: `scripts/host-throttling/install.py` (operador Root, `rollback`).
 
 ### Raspberry Pi offline
 
@@ -573,7 +592,18 @@ Para alerta real de indisponibilidade do Raspberry Pi, use um monitor externo,
 por exemplo roteador, Uptime Kuma, outro Home Assistant ou outro host pingando
 `IP_DO_HOST`.
 
-#### Proposta de monitor externo (não instalado)
+#### Heartbeat externo (ativo)
+
+Há um heartbeat de saída autenticado para o Healthchecks
+(`raspberry-host-heartbeat.timer`, uma tentativa por minuto; emissor e contrato em
+`scripts/raspberry-mcp/runtime-source/host-heartbeat/README.md`). HTTP 200 com `OK`
+comprova só o aceite pelo provedor. A regra de ausência, a recuperação e o canal de
+aviso independente ficam na conta do provedor e não são legíveis daqui: conferi-los
+exige acesso de leitura à conta, autorizado pelo responsável. Em 10/12/2026 o lado
+local estava ativo (última execução com sucesso) e essa conferência continuava
+pendente. A proposta abaixo segue como referência para um monitor na rede local.
+
+#### Proposta de monitor na rede local (não instalado)
 
 Antes de ativar, definir com o responsável um host sempre ligado independente
 do Raspberry, o alcance de sua rede e um canal de notificação que não dependa

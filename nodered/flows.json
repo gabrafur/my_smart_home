@@ -110375,441 +110375,6 @@
         "wires": []
     },
     {
-        "id": "sd_card_alert_policy_group",
-        "type": "group",
-        "z": "sd_card_alert_tab",
-        "name": "0. Política: 2 leituras lentas avisam, 3 normais removem",
-        "style": {
-            "label": true,
-            "label-position": "nw",
-            "color": "#1f2937",
-            "stroke": "#2563eb",
-            "stroke-opacity": "1",
-            "fill": "#dbeafe",
-            "fill-opacity": "0.35"
-        },
-        "nodes": [
-            "sd_card_alert_policy_note",
-            "sd_card_alert_tick",
-            "sd_card_alert_tick_out"
-        ],
-        "x": 64,
-        "y": 20,
-        "w": 620,
-        "h": 180
-    },
-    {
-        "id": "sd_card_alert_decision_group",
-        "type": "group",
-        "z": "sd_card_alert_tab",
-        "name": "1. Avaliar leitura do guardião e avisar pelo hub",
-        "style": {
-            "label": true,
-            "label-position": "nw",
-            "color": "#1f2937",
-            "stroke": "#0f766e",
-            "stroke-opacity": "1",
-            "fill": "#ccfbf1",
-            "fill-opacity": "0.35"
-        },
-        "nodes": [
-            "sd_card_alert_tick_in",
-            "sd_card_alert_read",
-            "sd_card_alert_test_in",
-            "sd_card_alert_evaluate",
-            "sd_card_alert_hub_call",
-            "sd_card_alert_mode",
-            "sd_card_alert_result",
-            "sd_card_alert_dry_run_terminal"
-        ],
-        "x": 720,
-        "y": 20,
-        "w": 1720,
-        "h": 180
-    },
-    {
-        "id": "sd_card_alert_test_group",
-        "type": "group",
-        "z": "sd_card_alert_tab",
-        "name": "2. Teste manual — dry-run do hub",
-        "style": {
-            "label": true,
-            "label-position": "nw",
-            "color": "#1f2937",
-            "stroke": "#0891b2",
-            "stroke-opacity": "1",
-            "fill": "#cffafe",
-            "fill-opacity": "0.35"
-        },
-        "nodes": [
-            "sd_card_alert_test_reset",
-            "sd_card_alert_test_slow",
-            "sd_card_alert_test_normal",
-            "sd_card_alert_test_unidentified",
-            "sd_card_alert_test_out"
-        ],
-        "x": 64,
-        "y": 240,
-        "w": 620,
-        "h": 250
-    },
-    {
-        "id": "sd_card_alert_tab",
-        "type": "tab",
-        "label": "alerta_cartao_sd",
-        "disabled": false,
-        "info": "Regra do proprietário (23/11/2026): as travas de 22/11 vieram do cartão SD. Desde 10/12/2026 o sistema roda pelo SSD USB e o guardião de memória mede o disco que sustenta a raiz em execução (storage_device, storage_kind), seja o SSD ou o cartão SD num rollback; os campos sd_write_ms e blocked_tasks mantêm o nome. Duas leituras seguidas com escrita acima de 500 ms ou mais de 5 processos em espera criam o aviso persistente 'Disco do sistema do Raspberry Pi lento' no HA; três leituras normais o removem. Disco não identificado aparece no status com a causa (storage_error), sem aviso. TESTE termina no dry-run do hub.",
-        "env": []
-    },
-    {
-        "id": "sd_card_alert_policy_note",
-        "type": "comment",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_policy_group",
-        "name": "Limites: escrita > 500 ms ou > 5 processos em espera.",
-        "info": "Picos isolados acontecem algumas vezes por hora e não avisam. Os limites e a histerese ficam em tools/functions/sd-card-alert-evaluate.js.",
-        "x": 360,
-        "y": 60,
-        "wires": []
-    },
-    {
-        "id": "sd_card_alert_tick",
-        "type": "inject",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_policy_group",
-        "name": "Agenda visível — ler a cada 30 s",
-        "props": [
-            {
-                "p": "payload"
-            }
-        ],
-        "repeat": "30",
-        "crontab": "",
-        "once": true,
-        "onceDelay": "100",
-        "topic": "",
-        "x": 230,
-        "y": 130,
-        "wires": [
-            [
-                "sd_card_alert_tick_out"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_tick_out",
-        "type": "link out",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_policy_group",
-        "name": "Agenda → leitura do guardião",
-        "mode": "link",
-        "links": [
-            "sd_card_alert_tick_in"
-        ],
-        "x": 560,
-        "y": 130,
-        "wires": []
-    },
-    {
-        "id": "sd_card_alert_tick_in",
-        "type": "link in",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "Receber agenda",
-        "links": [
-            "sd_card_alert_tick_out"
-        ],
-        "x": 770,
-        "y": 80,
-        "wires": [
-            [
-                "sd_card_alert_read"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_read",
-        "type": "exec",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "FONTE: última leitura do guardião (timeout 15 s)",
-        "command": "/opt/read-host-memory-guardian-result.sh",
-        "addpay": "",
-        "append": "",
-        "useSpawn": "false",
-        "timer": "15",
-        "winHide": false,
-        "oldrc": false,
-        "x": 1010,
-        "y": 80,
-        "wires": [
-            [
-                "sd_card_alert_evaluate"
-            ],
-            [],
-            []
-        ]
-    },
-    {
-        "id": "sd_card_alert_test_in",
-        "type": "link in",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "Receber leitura TESTE",
-        "links": [
-            "sd_card_alert_test_out"
-        ],
-        "x": 1010,
-        "y": 150,
-        "wires": [
-            [
-                "sd_card_alert_evaluate"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_evaluate",
-        "type": "function",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "Duas lentas avisam, três normais removem",
-        "func": "// Owner policy (23/11/2026): the SD card stalls of 22/11 froze the house for\n// minutes. Alert when the guardian sees slow writes or tasks blocked on disk in\n// two consecutive readings, and remove the alert after three normal readings.\nconst WRITE_MS_LIMIT = 500;\nconst BLOCKED_LIMIT = 5;\nconst RAISE_AFTER = 2;\nconst CLEAR_AFTER = 3;\n// 05/12/2026: the guardian measures the SD card, so a stall first shows as missing readings. A slow reading\n// right after a gap longer than this, seen by the same Node-RED runtime, is the stall itself: alert at once.\nconst STALL_GAP_SECONDS = 180;\n// 10/12/2026: the system moved to a USB SSD and a rollback boots the SD card again. The guardian\n// measures the disk of the running root and names it (storage_device, storage_kind); the sd_* field\n// names, this notification id, the state key and the source stay as they were for dedupe and history.\nconst NOTIFICATION_ID = \"raspberry_pi_cartao_sd_lento\";\nconst MEDIA = { sd_card: \"cartão SD\", usb: \"SSD USB\", nvme: \"SSD NVMe\", other: \"disco\" };\nconst ADVICE = {\n    sd_card: \"Se isso se repetir, é sinal para voltar a rodar o sistema pelo SSD.\",\n    usb: \"Se isso se repetir, confira o cabo e o case USB do SSD, a fonte e os erros de disco no diagnóstico do servidor.\",\n};\nconst testMode = msg.test_mode === true;\nconst key = testMode ? \"sd_card_alert_state_v1__test\" : \"sd_card_alert_state_v1\";\nconst load = () => (testMode ? flow.get(key) : flow.get(key, \"persistent\"));\nconst save = (value) => (testMode ? flow.set(key, value) : flow.set(key, value, \"persistent\"));\n\nif (testMode && msg.sd_card_alert_reset === true) {\n    save(undefined);\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: estado zerado\" });\n    return null;\n}\nconst raw = typeof msg.payload === \"string\" ? msg.payload.replace(/[\\r\\n]+/g, \" \").trim().slice(0, 800) : \"\";\nconst field = (name) => raw.match(new RegExp(\"(?:^| )\" + name + \"=([^ ]+)\"))?.[1];\nconst metric = (name) => {\n    const value = field(name);\n    return /^[0-9]+(\\.[0-9]+)?$/.test(value ?? \"\") ? Number(value) : null;\n};\nconst checkedAt = field(\"checked_at\");\n// Lines without storage_device come from the guardian before 10/12/2026, which measured the SD card.\nconst device = field(\"storage_device\") ?? \"mmcblk0\";\nconst kind = field(\"storage_kind\") ?? (field(\"storage_device\") ? \"unknown\" : \"sd_card\");\nconst storageError = field(\"storage_error\");\nconst media = MEDIA[kind] ?? \"disco do sistema\";\nconst diskName = media + (/^[A-Za-z0-9_-]{1,32}$/.test(device) && device !== \"unknown\" ? \" \" + device : \"\");\nif (!raw.startsWith(\"host-memory-guardian \") || !checkedAt) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"sem leitura do guardião\" });\n    return null;\n}\nconst state = load() ?? { version: 1, active: false, slow: 0, normal: 0, last_checked_at: null };\nconst prefix = testMode ? \"TESTE: \" : \"\";\nif (state.last_checked_at === checkedAt) return null;\n// A gap only counts when this runtime saw the previous reading: a Node-RED restart also stops the readings.\nconst seenKey = \"sd_card_alert_seen_v1\" + (testMode ? \"__test\" : \"\");\nconst seen = flow.get(seenKey, \"memoryOnly\");\nconst gapMs = seen && seen === state.last_checked_at ? Date.parse(checkedAt) - Date.parse(seen) : NaN;\nconst gapSeconds = Number.isFinite(gapMs) ? Math.round(gapMs / 1000) : null;\nflow.set(seenKey, checkedAt, \"memoryOnly\");\nstate.last_checked_at = checkedAt;\n\nconst writeMs = metric(\"sd_write_ms\");\nconst blocked = metric(\"blocked_tasks\");\nif (writeMs === null && blocked === null) {\n    save(state);\n    node.status({ fill: \"grey\", shape: \"ring\", text: prefix + \"métricas do disco indisponíveis\" +\n        (storageError ? \": \" + storageError : \"\") });\n    return null;\n}\n// 10/12/2026: readings of different disks never add up. A disk change restarts both counts; an\n// active notice stays one notice and clears after CLEAR_AFTER normal readings of the new disk.\nconst diskId = kind + \":\" + device;\nif (state.disk_id && state.disk_id !== diskId) {\n    state.slow = 0;\n    state.normal = 0;\n    state.previous_disk_id = state.disk_id;\n}\nstate.disk_id = diskId;\nconst slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;\n// A reading is normal only with both metrics present: a missing latency is not evidence of health.\nconst partial = !slow && (writeMs === null || blocked === null);\nconst stall = slow && gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;\nif (partial) {\n    save(state);\n    node.status({ fill: \"grey\", shape: \"ring\", text: prefix + diskName + \" · leitura parcial, sem contar como normal\" });\n    return null;\n}\nif (slow) {\n    state.slow = stall ? Math.max(state.slow + 1, RAISE_AFTER) : state.slow + 1;\n    if (stall) state.stall_gap_seconds = Math.max(state.stall_gap_seconds ?? 0, gapSeconds);\n    state.normal = 0;\n    state.worst_write_ms = Math.max(state.worst_write_ms ?? 0, writeMs ?? 0);\n    state.worst_blocked = Math.max(state.worst_blocked ?? 0, blocked ?? 0);\n    state.disk = diskName;\n    state.kind = kind;\n} else {\n    state.normal += 1;\n    state.slow = 0;\n}\n\nlet operation = null;\nif (!state.active && state.slow >= RAISE_AFTER) {\n    state.active = true;\n    state.since = checkedAt;\n    operation = \"create\";\n} else if (state.active && state.normal >= CLEAR_AFTER) {\n    state.active = false;\n    operation = \"dismiss\";\n}\nif (!state.active && !slow) {\n    delete state.worst_write_ms;\n    delete state.worst_blocked;\n    delete state.stall_gap_seconds;\n    delete state.disk;\n    delete state.kind;\n}\nsave(state);\n\nconst reading = \"escrita \" + (writeMs ?? \"?\") + \" ms · \" + (blocked ?? \"?\") + \" em espera\";\nnode.status({\n    fill: state.active ? \"red\" : slow ? \"yellow\" : \"green\",\n    shape: state.active ? \"ring\" : \"dot\",\n    text: prefix + diskName + (state.active ? \" lento\" : slow ? \" · pico isolado\" : \" normal\") + \" · \" + reading\n});\nif (!operation) return null;\n\nconst notification = { source: \"alerta_cartao_sd\", operation, delivery: \"queued\", notification_id: NOTIFICATION_ID, test_mode: testMode };\nif (operation === \"create\") {\n    notification.title = \"Disco do sistema do Raspberry Pi lento\";\n    const disk = \"O disco do sistema (\" + (state.disk ?? diskName) + \")\";\n    msg.payload = (state.stall_gap_seconds\n        ? disk + \" travou: o guardião ficou \" + Math.round(state.stall_gap_seconds / 60) +\n            \" min sem conseguir medir e voltou com o disco lento (escrita média de até \"\n        : disk + \" respondeu devagar em \" + RAISE_AFTER + \" leituras seguidas (escrita média de até \") +\n        state.worst_write_ms + \" ms, \" + state.worst_blocked + \" processo(s) esperando o disco; desde \" +\n        checkedAt.replace(\"T\", \" \").replace(\"Z\", \"\") + \" UTC). A casa pode ficar lenta ou travar por alguns minutos. \" +\n        \"Evite builds e validações pesadas agora. \" + (ADVICE[state.kind ?? kind] ?? \"\") +\n        (ADVICE[state.kind ?? kind] ? \" \" : \"\") +\n        \"Este aviso some sozinho depois de \" + CLEAR_AFTER + \" leituras normais.\";\n} else {\n    msg.payload = \"\";\n}\nmsg.topic = NOTIFICATION_ID;\nmsg.notification = notification;\nmsg._sd_card_alert = { operation, test_mode: testMode, checked_at: checkedAt };\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 1300,
-        "y": 80,
-        "wires": [
-            [
-                "sd_card_alert_hub_call"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_hub_call",
-        "type": "link call",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "Hub HA → criar ou remover aviso",
-        "links": [
-            "notification_hub_persistent_in"
-        ],
-        "linkType": "static",
-        "timeout": "30",
-        "x": 1560,
-        "y": 80,
-        "wires": [
-            [
-                "sd_card_alert_mode"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_mode",
-        "type": "switch",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "Aviso real ou TESTE?",
-        "property": "_sd_card_alert.test_mode",
-        "propertyType": "msg",
-        "rules": [
-            {
-                "t": "true"
-            },
-            {
-                "t": "else"
-            }
-        ],
-        "checkall": "true",
-        "repair": false,
-        "outputs": 2,
-        "x": 1790,
-        "y": 80,
-        "wires": [
-            [
-                "sd_card_alert_dry_run_terminal"
-            ],
-            [
-                "sd_card_alert_result"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_result",
-        "type": "function",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "Resultado visível do aviso",
-        "func": "const alert = msg._sd_card_alert ?? {};\nconst status = msg.notification_delivery?.status ?? \"unknown\";\nconst accepted = status === \"accepted\";\nnode.status({\n    fill: accepted ? \"green\" : \"red\",\n    shape: accepted ? \"dot\" : \"ring\",\n    text: (alert.operation === \"dismiss\" ? \"aviso removido\" : \"aviso criado\") + \" → \" + status\n});\nif (!accepted) node.warn({ sd_card_alert: alert.operation ?? null, delivery_status: status });\nreturn null;",
-        "outputs": 0,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 2040,
-        "y": 60,
-        "wires": []
-    },
-    {
-        "id": "sd_card_alert_dry_run_terminal",
-        "type": "function",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_decision_group",
-        "name": "TESTE FINAL: nada enviado ao HA",
-        "func": "const alert = msg._sd_card_alert ?? {};\nmsg.sd_card_alert_dry_run = {\n    simulated: true,\n    dispatched: false,\n    operation: alert.operation ?? null,\n    hub_status: msg.notification_delivery?.status ?? \"unknown\"\n};\nnode.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: \" + (alert.operation ?? \"?\") + \" simulado, nada enviado\" });\nreturn null;",
-        "outputs": 0,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 2040,
-        "y": 130,
-        "wires": []
-    },
-    {
-        "id": "sd_card_alert_test_reset",
-        "type": "inject",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_test_group",
-        "name": "TESTE 1: zerar estado de teste",
-        "props": [
-            {
-                "p": "test_mode",
-                "v": "true",
-                "vt": "bool"
-            },
-            {
-                "p": "sd_card_alert_reset",
-                "v": "true",
-                "vt": "bool"
-            }
-        ],
-        "repeat": "",
-        "crontab": "",
-        "once": false,
-        "onceDelay": 0.1,
-        "topic": "",
-        "x": 250,
-        "y": 290,
-        "wires": [
-            [
-                "sd_card_alert_test_out"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_test_slow",
-        "type": "inject",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_test_group",
-        "name": "TESTE 2: leitura lenta (2× cria)",
-        "props": [
-            {
-                "p": "test_mode",
-                "v": "true",
-                "vt": "bool"
-            },
-            {
-                "p": "payload",
-                "v": "\"host-memory-guardian status=healthy storage_device=sda storage_kind=usb sd_write_ms=1500 sd_busy_percent=90 blocked_tasks=8 checked_at=\" & $now()",
-                "vt": "jsonata"
-            }
-        ],
-        "repeat": "",
-        "crontab": "",
-        "once": false,
-        "onceDelay": 0.1,
-        "topic": "",
-        "x": 250,
-        "y": 340,
-        "wires": [
-            [
-                "sd_card_alert_test_out"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_test_normal",
-        "type": "inject",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_test_group",
-        "name": "TESTE 3: leitura normal (3× remove)",
-        "props": [
-            {
-                "p": "test_mode",
-                "v": "true",
-                "vt": "bool"
-            },
-            {
-                "p": "payload",
-                "v": "\"host-memory-guardian status=healthy storage_device=sda storage_kind=usb sd_write_ms=10 sd_busy_percent=90 blocked_tasks=0 checked_at=\" & $now()",
-                "vt": "jsonata"
-            }
-        ],
-        "repeat": "",
-        "crontab": "",
-        "once": false,
-        "onceDelay": 0.1,
-        "topic": "",
-        "x": 250,
-        "y": 390,
-        "wires": [
-            [
-                "sd_card_alert_test_out"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_test_unidentified",
-        "type": "inject",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_test_group",
-        "name": "TESTE 4: disco não identificado (só status)",
-        "props": [
-            {
-                "p": "test_mode",
-                "v": "true",
-                "vt": "bool"
-            },
-            {
-                "p": "payload",
-                "v": "\"host-memory-guardian status=healthy storage_device=unknown storage_kind=unknown storage_error=root_block_device_unresolved sd_write_ms=unknown sd_busy_percent=90 blocked_tasks=unknown checked_at=\" & $now()",
-                "vt": "jsonata"
-            }
-        ],
-        "repeat": "",
-        "crontab": "",
-        "once": false,
-        "onceDelay": 0.1,
-        "topic": "",
-        "x": 250,
-        "y": 440,
-        "wires": [
-            [
-                "sd_card_alert_test_out"
-            ]
-        ]
-    },
-    {
-        "id": "sd_card_alert_test_out",
-        "type": "link out",
-        "z": "sd_card_alert_tab",
-        "g": "sd_card_alert_test_group",
-        "name": "Leitura TESTE → avaliação real",
-        "mode": "link",
-        "links": [
-            "sd_card_alert_test_in"
-        ],
-        "x": 560,
-        "y": 340,
-        "wires": []
-    },
-    {
         "id": "operations_memory_pressure",
         "type": "change",
         "z": "host_memory_guardian_tab",
@@ -113397,5 +112962,440 @@
                 "vault_monitor_tick_out"
             ]
         ]
+    },
+    {
+        "id": "sd_card_alert_policy_group",
+        "type": "group",
+        "z": "sd_card_alert_tab",
+        "name": "0. Política: 2 leituras lentas avisam, 3 normais removem",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#2563eb",
+            "stroke-opacity": "1",
+            "fill": "#dbeafe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "sd_card_alert_policy_note",
+            "sd_card_alert_tick",
+            "sd_card_alert_tick_out"
+        ],
+        "x": 64,
+        "y": 20,
+        "w": 620,
+        "h": 180
+    },
+    {
+        "id": "sd_card_alert_decision_group",
+        "type": "group",
+        "z": "sd_card_alert_tab",
+        "name": "1. Avaliar leitura do guardião e avisar pelo hub",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e",
+            "stroke-opacity": "1",
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "sd_card_alert_tick_in",
+            "sd_card_alert_read",
+            "sd_card_alert_test_in",
+            "sd_card_alert_evaluate",
+            "sd_card_alert_hub_call",
+            "sd_card_alert_mode",
+            "sd_card_alert_result",
+            "sd_card_alert_dry_run_terminal"
+        ],
+        "x": 720,
+        "y": 20,
+        "w": 1720,
+        "h": 180
+    },
+    {
+        "id": "sd_card_alert_test_group",
+        "type": "group",
+        "z": "sd_card_alert_tab",
+        "name": "2. Teste manual — dry-run do hub",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0891b2",
+            "stroke-opacity": "1",
+            "fill": "#cffafe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "sd_card_alert_test_reset",
+            "sd_card_alert_test_slow",
+            "sd_card_alert_test_normal",
+            "sd_card_alert_test_unidentified",
+            "sd_card_alert_test_out"
+        ],
+        "x": 64,
+        "y": 240,
+        "w": 620,
+        "h": 250
+    },
+    {
+        "id": "sd_card_alert_tab",
+        "type": "tab",
+        "label": "alerta_cartao_sd",
+        "disabled": false,
+        "info": "Regra do proprietário (23/11/2026): as travas de 22/11 vieram do cartão SD. Desde 10/12/2026 o sistema roda pelo SSD USB e o guardião de memória mede o disco que sustenta a raiz em execução (storage_device, storage_kind), seja o SSD ou o cartão SD num rollback; os campos sd_write_ms e blocked_tasks mantêm o nome. Duas leituras seguidas com escrita acima de 500 ms ou mais de 5 processos em espera criam o aviso persistente 'Disco do sistema do Raspberry Pi lento' no HA; três leituras normais o removem. Disco não identificado aparece no status com a causa (storage_error), sem aviso. TESTE termina no dry-run do hub.",
+        "env": []
+    },
+    {
+        "id": "sd_card_alert_policy_note",
+        "type": "comment",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_policy_group",
+        "name": "Limites: escrita > 500 ms ou > 5 processos em espera.",
+        "info": "Picos isolados acontecem algumas vezes por hora e não avisam. Os limites e a histerese ficam em tools/functions/sd-card-alert-evaluate.js.",
+        "x": 360,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "sd_card_alert_tick",
+        "type": "inject",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_policy_group",
+        "name": "Agenda visível — ler a cada 30 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "30",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "100",
+        "topic": "",
+        "x": 230,
+        "y": 130,
+        "wires": [
+            [
+                "sd_card_alert_tick_out"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_tick_out",
+        "type": "link out",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_policy_group",
+        "name": "Agenda → leitura do guardião",
+        "mode": "link",
+        "links": [
+            "sd_card_alert_tick_in"
+        ],
+        "x": 560,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "sd_card_alert_tick_in",
+        "type": "link in",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "Receber agenda",
+        "links": [
+            "sd_card_alert_tick_out"
+        ],
+        "x": 770,
+        "y": 80,
+        "wires": [
+            [
+                "sd_card_alert_read"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_read",
+        "type": "exec",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "FONTE: última leitura do guardião (timeout 15 s)",
+        "command": "/opt/read-host-memory-guardian-result.sh",
+        "addpay": "",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "15",
+        "winHide": false,
+        "oldrc": false,
+        "x": 1010,
+        "y": 80,
+        "wires": [
+            [
+                "sd_card_alert_evaluate"
+            ],
+            [],
+            []
+        ]
+    },
+    {
+        "id": "sd_card_alert_test_in",
+        "type": "link in",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "Receber leitura TESTE",
+        "links": [
+            "sd_card_alert_test_out"
+        ],
+        "x": 1010,
+        "y": 150,
+        "wires": [
+            [
+                "sd_card_alert_evaluate"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_evaluate",
+        "type": "function",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "Duas lentas avisam, três normais removem",
+        "func": "// Owner policy (23/11/2026): the SD card stalls of 22/11 froze the house for\n// minutes. Alert when the guardian sees slow writes or tasks blocked on disk in\n// two consecutive readings, and remove the alert after three normal readings.\nconst WRITE_MS_LIMIT = 500;\nconst BLOCKED_LIMIT = 5;\nconst RAISE_AFTER = 2;\nconst CLEAR_AFTER = 3;\n// 05/12/2026: the guardian measures the SD card, so a stall first shows as missing readings. A slow reading\n// right after a gap longer than this, seen by the same Node-RED runtime, is the stall itself: alert at once.\nconst STALL_GAP_SECONDS = 180;\n// 10/12/2026: the system moved to a USB SSD and a rollback boots the SD card again. The guardian\n// measures the disk of the running root and names it (storage_device, storage_kind); the sd_* field\n// names, this notification id, the state key and the source stay as they were for dedupe and history.\nconst NOTIFICATION_ID = \"raspberry_pi_cartao_sd_lento\";\nconst MEDIA = { sd_card: \"cartão SD\", usb: \"SSD USB\", nvme: \"SSD NVMe\", other: \"disco\" };\nconst ADVICE = {\n    sd_card: \"Se isso se repetir, é sinal para voltar a rodar o sistema pelo SSD.\",\n    usb: \"Se isso se repetir, confira o cabo e o case USB do SSD, a fonte e os erros de disco no diagnóstico do servidor.\",\n};\nconst testMode = msg.test_mode === true;\nconst key = testMode ? \"sd_card_alert_state_v1__test\" : \"sd_card_alert_state_v1\";\nconst load = () => (testMode ? flow.get(key) : flow.get(key, \"persistent\"));\nconst save = (value) => (testMode ? flow.set(key, value) : flow.set(key, value, \"persistent\"));\n\nif (testMode && msg.sd_card_alert_reset === true) {\n    save(undefined);\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: estado zerado\" });\n    return null;\n}\nconst raw = typeof msg.payload === \"string\" ? msg.payload.replace(/[\\r\\n]+/g, \" \").trim().slice(0, 800) : \"\";\nconst field = (name) => raw.match(new RegExp(\"(?:^| )\" + name + \"=([^ ]+)\"))?.[1];\nconst metric = (name) => {\n    const value = field(name);\n    return /^[0-9]+(\\.[0-9]+)?$/.test(value ?? \"\") ? Number(value) : null;\n};\nconst checkedAt = field(\"checked_at\");\n// Lines without storage_device come from the guardian before 10/12/2026, which measured the SD card.\nconst device = field(\"storage_device\") ?? \"mmcblk0\";\nconst kind = field(\"storage_kind\") ?? (field(\"storage_device\") ? \"unknown\" : \"sd_card\");\nconst storageError = field(\"storage_error\");\n// 10/12/2026: why the guardian has no latency for this reading (first sample, media or boot change,\n// gap, counter reset). Only a continuous baseline, or a line from before the field, may be a stall.\nconst baseline = field(\"storage_baseline\") ?? null;\nconst BASELINE_TEXT = { first_sample: \"primeira amostra\", media_changed: \"troca de mídia\", boot_changed: \"novo boot\",\n    gap: \"lacuna entre leituras\", counter_reset: \"contadores zerados\" };\nconst media = MEDIA[kind] ?? \"disco do sistema\";\nconst diskName = media + (/^[A-Za-z0-9_-]{1,32}$/.test(device) && device !== \"unknown\" ? \" \" + device : \"\");\nif (!raw.startsWith(\"host-memory-guardian \") || !checkedAt) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"sem leitura do guardião\" });\n    return null;\n}\nconst state = load() ?? { version: 1, active: false, slow: 0, normal: 0, last_checked_at: null };\nconst prefix = testMode ? \"TESTE: \" : \"\";\nif (state.last_checked_at === checkedAt) return null;\n// A gap only counts when this runtime saw the previous reading: a Node-RED restart also stops the readings.\nconst seenKey = \"sd_card_alert_seen_v1\" + (testMode ? \"__test\" : \"\");\nconst seen = flow.get(seenKey, \"memoryOnly\");\nconst gapMs = seen && seen === state.last_checked_at ? Date.parse(checkedAt) - Date.parse(seen) : NaN;\nconst gapSeconds = Number.isFinite(gapMs) ? Math.round(gapMs / 1000) : null;\nflow.set(seenKey, checkedAt, \"memoryOnly\");\nstate.last_checked_at = checkedAt;\n\nconst writeMs = metric(\"sd_write_ms\");\nconst blocked = metric(\"blocked_tasks\");\nif (writeMs === null && blocked === null) {\n    save(state);\n    node.status({ fill: \"grey\", shape: \"ring\", text: prefix + \"métricas do disco indisponíveis\" +\n        (storageError ? \": \" + storageError : BASELINE_TEXT[baseline] ? \": \" + BASELINE_TEXT[baseline] : \"\") });\n    return null;\n}\n// 10/12/2026: readings of different disks never add up. A disk change restarts both counts; an\n// active notice stays one notice and clears after CLEAR_AFTER normal readings of the new disk.\nconst diskId = kind + \":\" + device;\nconst diskChanged = Boolean(state.disk_id && state.disk_id !== diskId);\nif (diskChanged) {\n    state.slow = 0;\n    state.normal = 0;\n    state.previous_disk_id = state.disk_id;\n}\nstate.disk_id = diskId;\nconst slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;\n// A reading is normal only with both metrics present: a missing latency is not evidence of health.\nconst partial = !slow && (writeMs === null || blocked === null);\n// The silence before a disk change belongs to the old disk: it never counts as a stall of the new one.\nconst stall = slow && !diskChanged && (baseline === null || baseline === \"continuous\") &&\n    gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;\nif (partial) {\n    save(state);\n    node.status({ fill: \"grey\", shape: \"ring\", text: prefix + diskName + \" · leitura parcial\" +\n        (BASELINE_TEXT[baseline] ? \" (\" + BASELINE_TEXT[baseline] + \")\" : \"\") + \", sem contar como normal\" });\n    return null;\n}\nif (slow) {\n    state.slow = stall ? Math.max(state.slow + 1, RAISE_AFTER) : state.slow + 1;\n    if (stall) state.stall_gap_seconds = Math.max(state.stall_gap_seconds ?? 0, gapSeconds);\n    state.normal = 0;\n    state.worst_write_ms = Math.max(state.worst_write_ms ?? 0, writeMs ?? 0);\n    state.worst_blocked = Math.max(state.worst_blocked ?? 0, blocked ?? 0);\n    state.disk = diskName;\n    state.kind = kind;\n} else {\n    state.normal += 1;\n    state.slow = 0;\n}\n\nlet operation = null;\nif (!state.active && state.slow >= RAISE_AFTER) {\n    state.active = true;\n    state.since = checkedAt;\n    operation = \"create\";\n} else if (state.active && state.normal >= CLEAR_AFTER) {\n    state.active = false;\n    operation = \"dismiss\";\n}\nif (!state.active && !slow) {\n    delete state.worst_write_ms;\n    delete state.worst_blocked;\n    delete state.stall_gap_seconds;\n    delete state.disk;\n    delete state.kind;\n}\nsave(state);\n\nconst reading = \"escrita \" + (writeMs ?? \"?\") + \" ms · \" + (blocked ?? \"?\") + \" em espera\";\nnode.status({\n    fill: state.active ? \"red\" : slow ? \"yellow\" : \"green\",\n    shape: state.active ? \"ring\" : \"dot\",\n    text: prefix + diskName + (state.active ? \" lento\" : slow ? \" · pico isolado\" : \" normal\") + \" · \" + reading\n});\nif (!operation) return null;\n\nconst notification = { source: \"alerta_cartao_sd\", operation, delivery: \"queued\", notification_id: NOTIFICATION_ID, test_mode: testMode };\nif (operation === \"create\") {\n    notification.title = \"Disco do sistema do Raspberry Pi lento\";\n    const disk = \"O disco do sistema (\" + (state.disk ?? diskName) + \")\";\n    msg.payload = (state.stall_gap_seconds\n        ? disk + \" travou: o guardião ficou \" + Math.round(state.stall_gap_seconds / 60) +\n            \" min sem conseguir medir e voltou com o disco lento (escrita média de até \"\n        : disk + \" respondeu devagar em \" + RAISE_AFTER + \" leituras seguidas (escrita média de até \") +\n        state.worst_write_ms + \" ms, \" + state.worst_blocked + \" processo(s) esperando o disco; desde \" +\n        checkedAt.replace(\"T\", \" \").replace(\"Z\", \"\") + \" UTC). A casa pode ficar lenta ou travar por alguns minutos. \" +\n        \"Evite builds e validações pesadas agora. \" + (ADVICE[state.kind ?? kind] ?? \"\") +\n        (ADVICE[state.kind ?? kind] ? \" \" : \"\") +\n        \"Este aviso some sozinho depois de \" + CLEAR_AFTER + \" leituras normais.\";\n} else {\n    msg.payload = \"\";\n}\nmsg.topic = NOTIFICATION_ID;\nmsg.notification = notification;\nmsg._sd_card_alert = { operation, test_mode: testMode, checked_at: checkedAt };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1300,
+        "y": 80,
+        "wires": [
+            [
+                "sd_card_alert_hub_call"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_hub_call",
+        "type": "link call",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "Hub HA → criar ou remover aviso",
+        "links": [
+            "notification_hub_persistent_in"
+        ],
+        "linkType": "static",
+        "timeout": "30",
+        "x": 1560,
+        "y": 80,
+        "wires": [
+            [
+                "sd_card_alert_mode"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_mode",
+        "type": "switch",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "Aviso real ou TESTE?",
+        "property": "_sd_card_alert.test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1790,
+        "y": 80,
+        "wires": [
+            [
+                "sd_card_alert_dry_run_terminal"
+            ],
+            [
+                "sd_card_alert_result"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_result",
+        "type": "function",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "Resultado visível do aviso",
+        "func": "const alert = msg._sd_card_alert ?? {};\nconst status = msg.notification_delivery?.status ?? \"unknown\";\nconst accepted = status === \"accepted\";\nnode.status({\n    fill: accepted ? \"green\" : \"red\",\n    shape: accepted ? \"dot\" : \"ring\",\n    text: (alert.operation === \"dismiss\" ? \"aviso removido\" : \"aviso criado\") + \" → \" + status\n});\nif (!accepted) node.warn({ sd_card_alert: alert.operation ?? null, delivery_status: status });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2040,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "sd_card_alert_dry_run_terminal",
+        "type": "function",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_decision_group",
+        "name": "TESTE FINAL: nada enviado ao HA",
+        "func": "const alert = msg._sd_card_alert ?? {};\nmsg.sd_card_alert_dry_run = {\n    simulated: true,\n    dispatched: false,\n    operation: alert.operation ?? null,\n    hub_status: msg.notification_delivery?.status ?? \"unknown\"\n};\nnode.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: \" + (alert.operation ?? \"?\") + \" simulado, nada enviado\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2040,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "sd_card_alert_test_reset",
+        "type": "inject",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_test_group",
+        "name": "TESTE 1: zerar estado de teste",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "sd_card_alert_reset",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 290,
+        "wires": [
+            [
+                "sd_card_alert_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_test_slow",
+        "type": "inject",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_test_group",
+        "name": "TESTE 2: leitura lenta (2× cria)",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "\"host-memory-guardian status=healthy storage_device=sda storage_kind=usb sd_write_ms=1500 sd_busy_percent=90 blocked_tasks=8 checked_at=\" & $now()",
+                "vt": "jsonata"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 340,
+        "wires": [
+            [
+                "sd_card_alert_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_test_normal",
+        "type": "inject",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_test_group",
+        "name": "TESTE 3: leitura normal (3× remove)",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "\"host-memory-guardian status=healthy storage_device=sda storage_kind=usb sd_write_ms=10 sd_busy_percent=90 blocked_tasks=0 checked_at=\" & $now()",
+                "vt": "jsonata"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 390,
+        "wires": [
+            [
+                "sd_card_alert_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_test_unidentified",
+        "type": "inject",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_test_group",
+        "name": "TESTE 4: disco não identificado (só status)",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "\"host-memory-guardian status=healthy storage_device=unknown storage_kind=unknown storage_error=root_block_device_unresolved sd_write_ms=unknown sd_busy_percent=90 blocked_tasks=unknown checked_at=\" & $now()",
+                "vt": "jsonata"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 440,
+        "wires": [
+            [
+                "sd_card_alert_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "sd_card_alert_test_out",
+        "type": "link out",
+        "z": "sd_card_alert_tab",
+        "g": "sd_card_alert_test_group",
+        "name": "Leitura TESTE → avaliação real",
+        "mode": "link",
+        "links": [
+            "sd_card_alert_test_in"
+        ],
+        "x": 560,
+        "y": 340,
+        "wires": []
     }
 ]

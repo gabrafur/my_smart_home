@@ -354,7 +354,13 @@
     "Fonte negociada": "Negotiated supply current",
     "Fonte abaixo de 5 A": "Supply below 5 A",
     "Subtensão desde o boot": "Undervoltage since boot",
-    "Sobrecorrente USB desde o boot": "USB over-current since boot"
+    "Sobrecorrente USB desde o boot": "USB over-current since boot",
+    "Base da classificação": "Classification basis",
+    "Fontes sem leitura": "Sources not read",
+    "Origem do tamanho do Recorder": "Recorder size source",
+    "Snapshot da manutenção": "Maintenance snapshot",
+    "Motivo da cobertura das tendências": "Trend coverage reason",
+    "Estado da leitura de throttling": "Throttling reading status"
   },
   "keep": [
     "Alexa Media",

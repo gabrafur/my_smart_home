@@ -1,0 +1,19 @@
+{# 10/12/2026: canonical sources the Raspberry health summary needs before it may say "normal".
+   Returns a JSON list of "source:status" for each source whose canonical status is not good;
+   an empty list when every source was read. Consumed by sensor.raspberry_pi_health. #}
+{% macro missing_sources() -%}
+{%- set raw = 'sensor.raspberry_pi_metrics_raw' -%}
+{%- set checks = [
+  ['system_disk', state_attr(raw, 'system_disk_status'), ['identified']],
+  ['system_disk_io', state_attr(raw, 'system_disk_io_status'), ['ok']],
+  ['power_supply', state_attr(raw, 'power_supply_status'), ['full', 'limited']],
+  ['pmic', state_attr(raw, 'pmic_status'), ['ok']],
+  ['kernel_storage', state_attr(raw, 'kernel_storage_status'), ['ok']],
+  ['throttling', state_attr(raw, 'throttling_status'), ['ok']]
+] -%}
+{%- set ns = namespace(out=[]) -%}
+{%- for name, status, good in checks if status not in good -%}
+{%- set ns.out = ns.out + [name ~ ':' ~ (status or 'unavailable')] -%}
+{%- endfor -%}
+{{ (ns.out if states(raw) not in ['unavailable', 'unknown'] else []) | to_json }}
+{%- endmacro %}

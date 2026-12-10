@@ -38,6 +38,11 @@ const checkedAt = field("checked_at");
 const device = field("storage_device") ?? "mmcblk0";
 const kind = field("storage_kind") ?? (field("storage_device") ? "unknown" : "sd_card");
 const storageError = field("storage_error");
+// 10/12/2026: why the guardian has no latency for this reading (first sample, media or boot change,
+// gap, counter reset). Only a continuous baseline, or a line from before the field, may be a stall.
+const baseline = field("storage_baseline") ?? null;
+const BASELINE_TEXT = { first_sample: "primeira amostra", media_changed: "troca de mídia", boot_changed: "novo boot",
+    gap: "lacuna entre leituras", counter_reset: "contadores zerados" };
 const media = MEDIA[kind] ?? "disco do sistema";
 const diskName = media + (/^[A-Za-z0-9_-]{1,32}$/.test(device) && device !== "unknown" ? " " + device : "");
 if (!raw.startsWith("host-memory-guardian ") || !checkedAt) {
@@ -60,13 +65,14 @@ const blocked = metric("blocked_tasks");
 if (writeMs === null && blocked === null) {
     save(state);
     node.status({ fill: "grey", shape: "ring", text: prefix + "métricas do disco indisponíveis" +
-        (storageError ? ": " + storageError : "") });
+        (storageError ? ": " + storageError : BASELINE_TEXT[baseline] ? ": " + BASELINE_TEXT[baseline] : "") });
     return null;
 }
 // 10/12/2026: readings of different disks never add up. A disk change restarts both counts; an
 // active notice stays one notice and clears after CLEAR_AFTER normal readings of the new disk.
 const diskId = kind + ":" + device;
-if (state.disk_id && state.disk_id !== diskId) {
+const diskChanged = Boolean(state.disk_id && state.disk_id !== diskId);
+if (diskChanged) {
     state.slow = 0;
     state.normal = 0;
     state.previous_disk_id = state.disk_id;
@@ -75,10 +81,13 @@ state.disk_id = diskId;
 const slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;
 // A reading is normal only with both metrics present: a missing latency is not evidence of health.
 const partial = !slow && (writeMs === null || blocked === null);
-const stall = slow && gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;
+// The silence before a disk change belongs to the old disk: it never counts as a stall of the new one.
+const stall = slow && !diskChanged && (baseline === null || baseline === "continuous") &&
+    gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;
 if (partial) {
     save(state);
-    node.status({ fill: "grey", shape: "ring", text: prefix + diskName + " · leitura parcial, sem contar como normal" });
+    node.status({ fill: "grey", shape: "ring", text: prefix + diskName + " · leitura parcial" +
+        (BASELINE_TEXT[baseline] ? " (" + BASELINE_TEXT[baseline] + ")" : "") + ", sem contar como normal" });
     return null;
 }
 if (slow) {

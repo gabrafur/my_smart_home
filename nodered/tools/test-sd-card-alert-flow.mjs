@@ -151,6 +151,35 @@ const crossCreated = run(evaluate, { payload: line(3, "sda", "usb", "unknown", 9
 assert.equal(crossCreated?.notification.operation, "create", "duas leituras lentas do mesmo disco avisam");
 assert.match(crossCreated.payload, /SSD USB sda/);
 
+// 10/12/2026: the silence before a disk change belongs to the old disk. The same runtime sees the SD
+// card, more than three minutes without readings, then a slow first SSD reading: no stall, one slow reading.
+const swapFlow = makeFlow();
+const swapLine = (time, device, kind, writeMs, blocked, baseline) => `host-memory-guardian status=healthy sd_write_ms=${writeMs} blocked_tasks=${blocked} storage_device=${device} storage_kind=${kind}` +
+  (baseline ? ` storage_baseline=${baseline}` : "") + ` checked_at=2026-12-13T10:${time}Z`;
+assert.equal(run(evaluate, { payload: swapLine("00:00", "mmcblk0", "sd_card", 9, 0, "continuous") }, swapFlow).result, null);
+assert.equal(run(evaluate, { payload: swapLine("05:00", "sda", "usb", 900, 0, "continuous") }, swapFlow).result, null,
+  "intervalo anterior à troca não vira travamento do disco novo");
+assert.equal(swapFlow.stores.persistent.get("sd_card_alert_state_v1").slow, 1);
+// Same disk, but the guardian's baseline is not continuous (reboot, media change, gap, reset): no stall.
+for (const baseline of ["boot_changed", "media_changed", "gap", "counter_reset", "first_sample"]) {
+  const quiet = makeFlow();
+  run(evaluate, { payload: swapLine("00:00", "sda", "usb", 9, 0, "continuous") }, quiet);
+  const outcome = run(evaluate, { payload: swapLine("04:00", "sda", "usb", "unknown", 9, baseline) }, quiet);
+  assert.equal(outcome.result, null, `${baseline} depois do buraco não é travamento`);
+  assert.equal(quiet.stores.persistent.get("sd_card_alert_state_v1").slow, 1);
+}
+// A partial reading names the guardian's cause and does not count as normal.
+const causeFlow = makeFlow();
+const causePartial = run(evaluate, { payload: swapLine("00:00", "sda", "usb", "unknown", 0, "boot_changed") }, causeFlow);
+assert.equal(causePartial.status.at(-1).text, "SSD USB sda · leitura parcial (novo boot), sem contar como normal");
+const causeEmpty = run(evaluate, { payload: swapLine("01:00", "sda", "usb", "unknown", "unknown", "first_sample") }, causeFlow);
+assert.equal(causeEmpty.status.at(-1).text, "métricas do disco indisponíveis: primeira amostra");
+// With a continuous baseline the 05/12 stall still alerts at once.
+const realStall = makeFlow();
+run(evaluate, { payload: swapLine("00:00", "sda", "usb", 9, 0, "continuous") }, realStall);
+assert.equal(run(evaluate, { payload: swapLine("04:30", "sda", "usb", 1500, 0, "continuous") }, realStall).result?.notification.operation,
+  "create", "travamento real do mesmo disco continua avisando");
+
 // An unidentified disk shows its concrete cause in the node status and never alerts.
 const unknownFlow = makeFlow();
 const unknownLine = (n) => `host-memory-guardian status=healthy sd_write_ms=unknown blocked_tasks=unknown storage_device=unknown storage_kind=unknown storage_error=root_block_device_unresolved checked_at=2026-12-11T11:0${n}:00Z`;

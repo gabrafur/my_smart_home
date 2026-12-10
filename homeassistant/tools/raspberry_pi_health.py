@@ -23,6 +23,7 @@ OS_RELEASE_PATHS = (
     Path("/etc/os-release"),
 )
 CONFIG_PATH = Path(os.environ.get("PI_HEALTH_CONFIG_PATH", "/config"))
+RECORDER_DB_PATH = CONFIG_PATH / "home-assistant_v2.db"
 STORAGE_MAINTENANCE_STATUS_PATH = Path(
     os.environ.get("PI_STORAGE_MAINTENANCE_STATUS_PATH", str(CONFIG_PATH / "storage-maintenance-status.json"))
 )
@@ -485,13 +486,36 @@ def storage_snapshot_metrics(metrics: dict, now: float) -> dict:
     filesystem size; the snapshot is "other_disk" while its size differs by more than 1 %, "stale"
     when older than STORAGE_SNAPSHOT_MAX_AGE_SECONDS, "missing" without a file. The Recorder share
     is published only from a fresh snapshot, with the reason otherwise.
+
+    The snapshot's Recorder size was still the SD card's file until the next maintenance. The share
+    now reads the live database file when it can ("live_database"); only without it does the
+    numerator come from a current snapshot ("snapshot"). storage_maintenance_recorder_percent_source
+    names the origin, and is null when no share is published.
     """
     result = {"storage_maintenance_snapshot_status": "missing", "storage_maintenance_snapshot_reason": "snapshot_missing",
-              "storage_maintenance_snapshot_at": None, "storage_maintenance_recorder_percent": None}
+              "storage_maintenance_snapshot_at": None, "storage_maintenance_recorder_percent": None,
+              "storage_maintenance_recorder_percent_source": None}
+    try:
+        current = os.statvfs(CONFIG_PATH)
+    except OSError:
+        return result
+    total_now = current.f_frsize * current.f_blocks
+    try:
+        live = RECORDER_DB_PATH.stat().st_size
+    except OSError:
+        live = None
+
+    def share(numerator, source):
+        if isinstance(numerator, (int, float)) and total_now:
+            # Logical file size of the database: the same on any disk, so the share uses today's filesystem.
+            result.update(storage_maintenance_recorder_percent=round(numerator / total_now * 100, 2),
+                          storage_maintenance_recorder_percent_source=source)
+
+    if live is not None:
+        share(live, "live_database")
     try:
         stat = STORAGE_MAINTENANCE_STATUS_PATH.stat()
         payload = json.loads(STORAGE_MAINTENANCE_STATUS_PATH.read_text(encoding="utf-8"))
-        current = os.statvfs(CONFIG_PATH)
     except (OSError, ValueError):
         return result
     observed = None
@@ -503,7 +527,6 @@ def storage_snapshot_metrics(metrics: dict, now: float) -> dict:
             observed = None
     observed = observed if observed is not None else stat.st_mtime
     result["storage_maintenance_snapshot_at"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(observed))
-    total_now = current.f_frsize * current.f_blocks
     snapshot_total = metrics.get("storage_maintenance_filesystem_total_bytes")
     recorder = metrics.get("storage_maintenance_home_assistant_recorder_logical_bytes")
     if not 0 <= now - observed <= STORAGE_SNAPSHOT_MAX_AGE_SECONDS:
@@ -514,9 +537,8 @@ def storage_snapshot_metrics(metrics: dict, now: float) -> dict:
                       storage_maintenance_snapshot_reason="snapshot_filesystem_size_differs")
     else:
         result.update(storage_maintenance_snapshot_status="current", storage_maintenance_snapshot_reason=None)
-    if isinstance(recorder, (int, float)) and total_now:
-        # Logical file size of the database: the same on any disk, so the share uses today's filesystem.
-        result["storage_maintenance_recorder_percent"] = round(recorder / total_now * 100, 2)
+        if live is None:
+            share(recorder, "snapshot")
     return result
 
 
@@ -757,6 +779,10 @@ def throttling_metrics(now: float | None = None) -> dict:
         "vcgencmd_available": bool(result["ok"]),
         "vcgencmd_error": None if result["ok"] else str(result["stderr"] or result["stdout"] or "unavailable"),
         "throttling_source": None,
+        # 10/12/2026: ok (fresh reading) or the host reader's reason (host_status_stale, _missing,
+        # _invalid...). Without a fresh reading every bit is null, never false: an unread condition
+        # is not a recovery, and the HA alerts keep their last confirmed state.
+        "throttling_status": None,
         "throttled_hex": None,
         "throttled_value": None,
         "under_voltage_now": False,
@@ -768,6 +794,7 @@ def throttling_metrics(now: float | None = None) -> dict:
         "throttling_occurred": False,
         "soft_temperature_limit_occurred": False,
     }
+    unread = {key: None for key in metrics if key.endswith(("_now", "_occurred"))}
     if result["ok"] and "=" in str(result["stdout"]):
         raw = str(result["stdout"]).split("=", 1)[1].strip()
         metrics["throttling_source"] = "vcgencmd"
@@ -775,11 +802,14 @@ def throttling_metrics(now: float | None = None) -> dict:
         raw, source = host_throttling_status(now)
         metrics["throttling_source"] = source
         if raw is None:
+            metrics.update(unread, throttling_status=source)
             return metrics
     try:
         value = int(raw, 16)
     except ValueError:
+        metrics.update(unread, throttling_status="throttled_hex_invalid")
         return metrics
+    metrics["throttling_status"] = "ok"
 
     metrics.update(
         {
@@ -840,6 +870,8 @@ def health_from(metrics: dict) -> tuple[str, list[str]]:
             warning = True
             issues.append(f"load warning ({load_5m})")
 
+    if metrics.get("throttling_status") not in (None, "ok"):
+        issues.append(f"throttling reading unavailable ({metrics['throttling_status']})")
     if metrics.get("under_voltage_now") or metrics.get("throttled_now") or metrics.get("soft_temperature_limit_now"):
         critical = True
         issues.append("active Raspberry Pi throttling/power condition")

@@ -402,6 +402,14 @@ views:
             entities:
               - entity: sensor.raspberry_pi_health
                 name: Overall health
+              - type: attribute
+                entity: sensor.raspberry_pi_health
+                attribute: classification_reason
+                name: Classification basis
+              - type: attribute
+                entity: sensor.raspberry_pi_health
+                attribute: missing_sources
+                name: Sources not read
               - entity: sensor.raspberry_pi_uptime
                 name: Uptime
               - entity: sensor.raspberry_pi_last_boot
@@ -422,37 +430,21 @@ views:
                 name: CPU temperature
                 min: 30
                 max: 90
-                severity:
-                  green: 0
-                  yellow: 75
-                  red: 82
               - type: gauge
                 entity: sensor.raspberry_pi_cpu_usage
                 name: CPU
                 min: 0
                 max: 100
-                severity:
-                  green: 0
-                  yellow: 85
-                  red: 95
               - type: gauge
                 entity: sensor.raspberry_pi_memory_usage
                 name: Memory
                 min: 0
                 max: 100
-                severity:
-                  green: 0
-                  yellow: 80
-                  red: 90
               - type: gauge
                 entity: sensor.raspberry_pi_swap_usage
                 name: Swap
                 min: 0
                 max: 100
-                severity:
-                  green: 0
-                  yellow: 25
-                  red: 50
               - type: gauge
                 entity: sensor.raspberry_pi_storage_usage
                 name: Storage
@@ -463,10 +455,6 @@ views:
                 name: Load 5m
                 min: 0
                 max: 16
-                severity:
-                  green: 0
-                  yellow: 4.8
-                  red: 8
           - type: grid
             title: Manual actions
             columns: 2
@@ -542,6 +530,14 @@ views:
                 name: Free
               - entity: sensor.raspberry_pi_recorder_storage_usage
                 name: Recorder share of storage
+              - type: attribute
+                entity: sensor.raspberry_pi_recorder_storage_usage
+                attribute: numerator_source
+                name: Recorder size source
+              - type: attribute
+                entity: sensor.raspberry_pi_recorder_storage_usage
+                attribute: snapshot_status
+                name: Maintenance snapshot
               - entity: sensor.raspberry_pi_storage_inodes_usage
                 name: Inodes used
               - entity: sensor.raspberry_pi_raspberry_storage_status
@@ -552,6 +548,10 @@ views:
                 name: Growth in 7 days
               - entity: sensor.raspberry_pi_storage_history_coverage
                 name: History available for trends
+              - type: attribute
+                entity: sensor.raspberry_pi_raspberry_storage_status
+                attribute: history_reason
+                name: Trend coverage reason
               - entity: sensor.raspberry_pi_raspberry_storage_last_maintenance
                 name: Last safe cleanup
               - entity: sensor.raspberry_pi_raspberry_storage_last_reclaimed
@@ -720,6 +720,10 @@ views:
                 entity: sensor.raspberry_pi_metrics_raw
                 attribute: throttling_source
                 name: Throttling reading source
+              - type: attribute
+                entity: sensor.raspberry_pi_metrics_raw
+                attribute: throttling_status
+                name: Throttling reading status
               - entity: sensor.raspberry_pi_power_supply_current
                 name: Negotiated supply current
               - entity: binary_sensor.raspberry_pi_power_supply_limited

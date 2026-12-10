@@ -172,7 +172,9 @@ class StorageSnapshot(unittest.TestCase):
         total = 4096 * 250_000_000  # 1.024 TB filesystem behind /config now
         self.statvfs = type("V", (), {"f_frsize": 4096, "f_blocks": 250_000_000})()
         self.total = total
+        self.database = Path(self.tmp.name) / "home-assistant_v2.db"
         self.patches = [patch.object(HEALTH, "STORAGE_MAINTENANCE_STATUS_PATH", self.status),
+                        patch.object(HEALTH, "RECORDER_DB_PATH", self.database),
                         patch.object(HEALTH.os, "statvfs", lambda _path: self.statvfs)]
         for item in self.patches:
             item.start()
@@ -195,13 +197,31 @@ class StorageSnapshot(unittest.TestCase):
         self.assertEqual(out["storage_maintenance_snapshot_status"], "current")
         self.assertIsNone(out["storage_maintenance_snapshot_reason"])
         self.assertEqual(out["storage_maintenance_recorder_percent"], 1.0)
+        self.assertEqual(out["storage_maintenance_recorder_percent_source"], "snapshot")
 
-    def test_snapshot_from_the_sd_card_is_other_disk_and_share_uses_ssd(self):
+    def test_snapshot_from_the_sd_card_is_other_disk_and_its_numerator_is_not_used(self):
         self.write("1970-01-24T02:33:20Z")
         out = HEALTH.storage_snapshot_metrics(self.metrics(62_500_000_000), NOW)
         self.assertEqual(out["storage_maintenance_snapshot_status"], "other_disk")
         self.assertEqual(out["storage_maintenance_snapshot_reason"], "snapshot_filesystem_size_differs")
-        self.assertEqual(out["storage_maintenance_recorder_percent"], 1.0)
+        self.assertIsNone(out["storage_maintenance_recorder_percent"])
+        self.assertIsNone(out["storage_maintenance_recorder_percent_source"])
+
+    def test_live_database_is_the_numerator_whatever_the_snapshot(self):
+        with open(self.database, "wb") as handle:
+            handle.truncate(2_048_000_000)  # sparse: 0.2 % of the filesystem
+        for observed, total, status in (("1970-01-24T02:33:20Z", 62_500_000_000, "other_disk"),
+                                        ("1970-01-23T10:00:00Z", self.total, "stale"),
+                                        (None, self.total, "missing")):
+            with self.subTest(status=status):
+                if observed is None:
+                    self.status.unlink(missing_ok=True)
+                else:
+                    self.write(observed)
+                out = HEALTH.storage_snapshot_metrics(self.metrics(total), NOW)
+                self.assertEqual(out["storage_maintenance_snapshot_status"], status)
+                self.assertEqual(out["storage_maintenance_recorder_percent"], 0.2)
+                self.assertEqual(out["storage_maintenance_recorder_percent_source"], "live_database")
 
     def test_stale_snapshot_publishes_no_share(self):
         self.write("1970-01-23T10:00:00Z")  # more than 7 h before NOW
@@ -214,6 +234,110 @@ class StorageSnapshot(unittest.TestCase):
         self.assertEqual(out["storage_maintenance_snapshot_status"], "missing")
         self.assertIsNone(out["storage_maintenance_recorder_percent"])
         self.assertIsNone(out["storage_maintenance_snapshot_at"])
+
+
+class ThrottlingReading(unittest.TestCase):
+    """An unread throttling source is uncertainty, never a recovery (10/12/2026)."""
+
+    def run_with(self, payload):
+        with tempfile.TemporaryDirectory() as directory:
+            status = Path(directory) / "status.json"
+            if payload is not None:
+                status.write_text(json.dumps(payload))
+            failed = {"ok": False, "stdout": "", "stderr": "no /dev/vcio"}
+            with patch.object(HEALTH, "THROTTLING_STATUS_PATH", status), patch.object(HEALTH, "run_command", lambda _cmd: failed):
+                return HEALTH.throttling_metrics(NOW)
+
+    def test_fresh_reading_is_ok_with_booleans(self):
+        out = self.run_with({"throttled_hex": "0x50005", "collected_at": NOW - 30})
+        self.assertEqual(out["throttling_status"], "ok")
+        self.assertIs(out["under_voltage_now"], True)
+        self.assertIs(out["frequency_capped_now"], False)
+
+    def test_stale_missing_and_invalid_readings_leave_every_bit_unknown(self):
+        for payload, status in (({"throttled_hex": "0x0", "collected_at": NOW - 3600}, "host_status_stale"),
+                                (None, "host_status_missing"),
+                                ({"throttled_hex": "zz", "collected_at": NOW}, "host_status_invalid")):
+            with self.subTest(status=status):
+                out = self.run_with(payload)
+                self.assertEqual(out["throttling_status"], status)
+                bits = {k: v for k, v in out.items() if k.endswith(("_now", "_occurred"))}
+                self.assertEqual(len(bits), 8)
+                self.assertTrue(all(value is None for value in bits.values()), bits)
+
+
+PACKAGE = (Path(__file__).parents[1] / "packages" / "raspberry_pi_system_health.yaml").read_text(encoding="utf-8")
+MACRO = (Path(__file__).parents[1] / "custom_templates" / "raspberry_health.jinja").read_text(encoding="utf-8")
+
+
+def entity_block(unique_id):
+    start = PACKAGE.index("unique_id: " + unique_id + "\n")
+    end = PACKAGE.find("\n      - name:", start)
+    return PACKAGE[start:end if end > 0 else len(PACKAGE)]
+
+
+class AlertContract(unittest.TestCase):
+    """Unread sources keep the last confirmed alert state; "normal" needs every source read."""
+
+    def test_unread_source_keeps_last_confirmed_state(self):
+        for unique_id in ("raspberry_pi_hardware_warning", "raspberry_pi_hardware_critical",
+                          "raspberry_pi_power_supply_limited", "raspberry_pi_system_disk_errors",
+                          "raspberry_pi_pmic_temperature_warning"):
+            with self.subTest(entity=unique_id):
+                block = entity_block(unique_id)
+                self.assertIn("this.state == 'on'", block)
+                self.assertIn("this.state in ['on', 'off']", block)
+
+    def test_recovery_is_only_a_confirmed_on_to_off(self):
+        recovery = PACKAGE[PACKAGE.index("id: raspberry_pi_health_recovery_notification"):]
+        self.assertIn('from: "on"\n        to: "off"', recovery[:2500])
+
+    def test_health_summary_is_incomplete_without_canonical_sources(self):
+        block = entity_block("raspberry_pi_health")
+        self.assertIn("import missing_sources", block)
+        self.assertIn("incomplete", block)
+        self.assertIn("partial_metrics", block)
+        for source, good in (("system_disk_status", "identified"), ("system_disk_io_status", "ok"),
+                             ("power_supply_status", "'full', 'limited'"), ("pmic_status", "ok"),
+                             ("kernel_storage_status", "ok"), ("throttling_status", "ok")):
+            self.assertIn(source, MACRO)
+            self.assertIn(good, MACRO)
+
+    def test_missing_sources_macro_renders(self):
+        try:
+            import jinja2
+        except ImportError:
+            self.skipTest("jinja2 unavailable")
+        attributes = {"system_disk_status": "identified", "system_disk_io_status": "first_sample",
+                      "power_supply_status": "full", "pmic_status": "ok", "kernel_storage_status": "ok",
+                      "throttling_status": "host_status_stale"}
+        env = jinja2.Environment(loader=jinja2.DictLoader({"raspberry_health.jinja": MACRO}))
+        env.globals.update(state_attr=lambda _e, key: attributes.get(key), states=lambda _e: "ok")
+        env.filters["to_json"] = lambda value: json.dumps(value)
+        out = env.from_string("{% from 'raspberry_health.jinja' import missing_sources %}{{ missing_sources() }}").render()
+        self.assertEqual(json.loads(out), ["system_disk_io:first_sample", "throttling:host_status_stale"])
+        attributes.update(system_disk_io_status="ok", throttling_status="ok")
+        self.assertEqual(json.loads(env.from_string("{% from 'raspberry_health.jinja' import missing_sources %}{{ missing_sources() }}").render()), [])
+
+
+class SistemaDashboardContract(unittest.TestCase):
+    """The Sistema dashboard shows canonical states; it never classifies Raspberry metrics itself."""
+
+    def test_raspberry_gauges_have_no_local_thresholds(self):
+        for name in ("sistema.yaml", "en/sistema.yaml"):
+            text = (Path(__file__).parents[1] / "dashboards" / name).read_text(encoding="utf-8")
+            for entity in ("raspberry_pi_cpu_temperature", "raspberry_pi_cpu_usage", "raspberry_pi_memory_usage",
+                           "raspberry_pi_swap_usage", "raspberry_pi_storage_usage", "raspberry_pi_load_5m"):
+                with self.subTest(dashboard=name, entity=entity):
+                    start = text.index("entity: sensor." + entity + "\n                name:")
+                    card = text[start:text.find("- type:", start)]
+                    self.assertNotIn("severity", card)
+
+    def test_canonical_reasons_are_shown(self):
+        text = (Path(__file__).parents[1] / "dashboards" / "sistema.yaml").read_text(encoding="utf-8")
+        for attribute in ("classification_reason", "missing_sources", "throttling_status", "numerator_source",
+                          "snapshot_status", "history_reason"):
+            self.assertIn("attribute: " + attribute, text)
 
 
 if __name__ == "__main__":

@@ -308,6 +308,31 @@ export function parseDiskStats(text, device = STORAGE_DEVICE) {
   return null;
 }
 
+// 10/12/2026: a counter baseline belongs to one boot and one medium. The reason says why a
+// reading has no latency: first_sample (no usable baseline, including state saved before this
+// field), media_changed (another disk or medium on the same name), boot_changed (counters
+// restarted with the kernel), gap (more than 15 min or a clock step), counter_reset (a counter
+// went backwards). Only "continuous" yields latency and busy time.
+export const STORAGE_BASELINE_MAX_MS = 15 * 60 * 1000;
+export function storageBaseline(current, previous, elapsedMs, identity) {
+  if (!current) return "first_sample";
+  if (!previous || !previous.media || !previous.boot) return "first_sample";
+  if (previous.media !== identity?.media) return "media_changed";
+  if (previous.boot !== identity?.boot) return "boot_changed";
+  if (!(elapsedMs > 0) || elapsedMs > STORAGE_BASELINE_MAX_MS) return "gap";
+  if (["reads", "writes", "readMs", "writeMs", "ioMs"].some((name) => current[name] < previous[name])) return "counter_reset";
+  return "continuous";
+}
+
+export function storageIdentity(device, { procRoot = "/proc", sysRoot = "/sys" } = {}) {
+  const clean = (value) => String(value ?? "").trim().replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48) || "unknown";
+  const block = path.join(sysRoot, "block", device);
+  return {
+    media: [device, clean(readText(path.join(block, "device", "model"))), clean(readText(path.join(block, "size")))].join(":"),
+    boot: clean(readText(path.join(procRoot, "sys", "kernel", "random", "boot_id"))),
+  };
+}
+
 export function storageMetrics(current, previous, elapsedMs) {
   const empty = { sdReadMs: null, sdWriteMs: null, sdBusyPercent: null };
   if (!current || !previous || !(elapsedMs > 0) || elapsedMs > 15 * 60 * 1000) return empty;
@@ -823,6 +848,7 @@ export function formatResult(decision, snapshot, terminated = 0, temporary = {},
     `sd_busy_percent=${metric(storage.sdBusyPercent)}`,
     `blocked_tasks=${metric(storage.blockedTasks)}`,
     ...("device" in storage ? [`storage_device=${metric(storage.device)}`, `storage_kind=${metric(storage.kind)}`] : []),
+    ...(storage.baseline ? [`storage_baseline=${storage.baseline}`] : []),
     ...(storage.error ? [`storage_error=${storage.error}`] : []),
   ];
   return fields.join(" ");
@@ -944,10 +970,13 @@ async function main() {
   const disk = systemDisk?.device
     ? parseDiskStats(readText(path.join(options.procRoot, "diskstats")), systemDisk.device)
     : null;
-  // Counters of another disk (before the SSD cutover or a rollback) are never subtracted.
-  const previousDisk = (previousState.disk?.device ?? STORAGE_DEVICE) === systemDisk?.device ? previousState.disk : null;
+  // Counters of another disk, medium or boot are never subtracted (storageBaseline).
+  const identity = systemDisk?.device ? storageIdentity(systemDisk.device, { procRoot: options.procRoot, sysRoot: options.sysRoot }) : null;
+  const elapsedMs = nowMs - Number(previousState.diskAt ?? 0);
+  const baseline = systemDisk?.device ? storageBaseline(disk, previousState.disk, elapsedMs, identity) : null;
   const storage = {
-    ...storageMetrics(disk, previousDisk, nowMs - Number(previousState.diskAt ?? 0)),
+    ...(baseline === "continuous" ? storageMetrics(disk, previousState.disk, elapsedMs) : storageMetrics(null, null, 0)),
+    ...(baseline ? { baseline } : {}),
     blockedTasks: options.scenario ? null : snapshot.processes.filter((entry) => entry.state === "D").length,
     ...(systemDisk ? {
       device: systemDisk.device,
@@ -955,7 +984,7 @@ async function main() {
       error: systemDisk.error ?? (disk ? null : "diskstats_device_missing"),
     } : {}),
   };
-  saveState(stateFile, disk ? { ...result.state, disk: { ...disk, device: systemDisk.device }, diskAt: nowMs } : result.state);
+  saveState(stateFile, disk ? { ...result.state, disk: { ...disk, device: systemDisk.device, ...identity }, diskAt: nowMs } : result.state);
   console.log(formatResult(result.decision, snapshot, result.terminated, temporary, storage));
 }
 

@@ -19,6 +19,8 @@ import {
   formatResult,
   parseDiskStats,
   storageMetrics,
+  storageBaseline,
+  storageIdentity,
   parseRootMount,
   resolveSystemDisk,
   agentSessionKind,
@@ -367,6 +369,37 @@ test("records SD latency, busy time and blocked tasks between runs", () => {
   assert.equal(parseDiskStats(line(1, 1, 1, 1, 1), "sda"), null);
 });
 
+test("storage baseline belongs to one boot and one medium, with a cause", (t) => {
+  const counters = (n) => ({ reads: n, readMs: n, writes: n, writeMs: n, inFlight: 0, ioMs: n });
+  const id = { media: "sda:SNV3S500G:976773168", boot: "boot-b" };
+  const prev = { ...counters(100), device: "sda", ...id };
+  assert.equal(storageBaseline(counters(200), prev, 60_000, id), "continuous");
+  assert.equal(storageBaseline(null, prev, 60_000, id), "first_sample");
+  assert.equal(storageBaseline(counters(200), null, 60_000, id), "first_sample");
+  // State saved before 10/12/2026 has no boot or medium: no baseline can be trusted.
+  assert.equal(storageBaseline(counters(200), { ...counters(100), device: "sda" }, 60_000, id), "first_sample");
+  assert.equal(storageBaseline(counters(200), { ...prev, media: "mmcblk0:SD:124735488" }, 60_000, id), "media_changed");
+  // Another medium on the same device name (case swapped) is a media change too.
+  assert.equal(storageBaseline(counters(200), { ...prev, media: "sda:OTHER:976773168" }, 60_000, id), "media_changed");
+  // A reboot whose new counters already passed the old ones is still a new boot, never a rate.
+  assert.equal(storageBaseline(counters(500), { ...prev, boot: "boot-a" }, 60_000, id), "boot_changed");
+  assert.equal(storageBaseline(counters(200), prev, 16 * 60_000, id), "gap");
+  assert.equal(storageBaseline(counters(200), prev, -5, id), "gap");
+  assert.equal(storageBaseline(counters(50), prev, 60_000, id), "counter_reset");
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "guardian-identity-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "proc/sys/kernel/random"), { recursive: true });
+  fs.writeFileSync(path.join(root, "proc/sys/kernel/random/boot_id"), "5dc5074b-3ed2\n");
+  fs.mkdirSync(path.join(root, "sys/block/sda/device"), { recursive: true });
+  fs.writeFileSync(path.join(root, "sys/block/sda/device/model"), "SNV3S500G       \n");
+  fs.writeFileSync(path.join(root, "sys/block/sda/size"), "976773168\n");
+  assert.deepEqual(storageIdentity("sda", { procRoot: path.join(root, "proc"), sysRoot: path.join(root, "sys") }),
+    { media: "sda:SNV3S500G:976773168", boot: "5dc5074b-3ed2" });
+  assert.match(formatResult({ status: "healthy" }, { availableKiB: 1024, totalKiB: 2048 }, 0, {},
+    { device: "sda", kind: "usb", baseline: "boot_changed" }), / storage_device=sda storage_kind=usb storage_baseline=boot_changed$/);
+});
+
 function systemDiskFixture(t, { mountinfo, target, partition = true }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "guardian-disk-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -438,8 +471,12 @@ test("a run after the SSD cutover never subtracts SD card counters", (t) => {
     "--dry-run", "--state-file", stateFile, "--proc-root", procRoot, "--sys-root", sysRoot, "--temporary-root", root],
     { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, / sd_read_ms=unknown sd_write_ms=unknown sd_busy_percent=unknown .* storage_device=sda storage_kind=usb$/m);
-  assert.equal(JSON.parse(fs.readFileSync(stateFile, "utf8")).disk.device, "sda");
+  assert.match(run.stdout, / sd_read_ms=unknown sd_write_ms=unknown sd_busy_percent=unknown .* storage_device=sda storage_kind=usb storage_baseline=first_sample$/m);
+  const saved = JSON.parse(fs.readFileSync(stateFile, "utf8")).disk;
+  assert.equal(saved.device, "sda");
+  // The new baseline carries its boot and medium, so the next run can prove continuity.
+  assert.match(saved.media, /^sda:/);
+  assert.equal(typeof saved.boot, "string");
 });
 
 // Idle agent sessions (Claude Code CLI and Codex CLI): synthetic /proc with fd links, cgroup and file mtimes only.

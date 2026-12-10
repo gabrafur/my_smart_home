@@ -105,14 +105,18 @@ SD card exactly as before.
   cutover exists only on the SSD; say so before doing it.
 
 Planned return to the SD card (not rehearsed yet; needs a window, the owner's
-authorization and the owner at the Pi, because the SD card is out of the slot):
+authorization and the owner at the Pi to power-cycle or unplug the SSD if the
+SD card does not come back):
 
 1. Read-only first: `rpi-eeprom-config` shows `BOOT_ORDER=0xf14` (USB, then
-   SD). The value before the cutover was `0xf461` (SD, NVMe, USB). Confirm the
-   SD card is the labelled rollback copy and still has its own PARTUUIDs in
-   `cmdline.txt` and `/etc/fstab`.
-2. Preserve what was written since the cutover. With the owner, insert the SD
-   card while the house runs on the SSD, mount its root partition read-write
+   SD). The original order, recorded before the cutover, is `0xf461` (SD, NVMe,
+   USB). Check where the SD card is: on 10/12/2026, after the cutover, it was
+   still in the slot and unmounted (`lsblk` lists `mmcblk0` and its two
+   partitions with no mount point). If it was removed since, the owner inserts
+   it. Confirm it is the labelled rollback copy and still has its own PARTUUIDs
+   in `cmdline.txt` and `/etc/fstab`.
+2. Preserve what was written since the cutover. With the SD card in the slot
+   while the house runs on the SSD, mount its root partition read-write
    under a temporary path, then in the window stop the stack and copy only the
    data trees that changed (`/mnt/data/docker` without `.git` objects already on
    the remote, and the Home Assistant database) with `rsync -aHAX --bwlimit`.
@@ -168,6 +172,16 @@ these all name the SSD, and record the new hardware in project memory.
   day with no I/O error, reset or timeout in the kernel log for the disk or its
   USB port. Treat it as a disk fault only when it grows together with kernel
   errors (`binary_sensor.raspberry_pi_system_disk_errors`).
+- The enclosure (Realtek bridge) passes NVMe SMART through: `smartctl -d sntrealtek`
+  as root reads health, temperature, wear (`percentage_used`), spare and media
+  errors. Without root the plain `smartctl` recognises the route and is refused;
+  use the reviewed root read, never a write or self-test. First read on
+  10/12/2026: passed, 41 °C, 0 % used, 100 % spare, 0 media errors.
+- The memory guardian ties its counter baseline to the boot (`boot_id`) and the
+  medium (device, model, size). The line ends with `storage_baseline=`
+  (`continuous`, `first_sample`, `media_changed`, `boot_changed`, `gap`,
+  `counter_reset`); without `continuous` there is no latency, and the slow disk
+  alert never counts the silence before a disk change as a stall.
 - PMIC telemetry (`vcgencmd pmic_read_adc`) needs `/dev/vcio`; the root
   collector `raspberry-throttling-collect` reads it and the kernel log, and Home
   Assistant reads its status file. There is no input current, so no input power.

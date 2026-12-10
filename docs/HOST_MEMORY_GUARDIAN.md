@@ -239,10 +239,21 @@ disco do sistema, e o fim da linha diz qual é:
   `root_mount_not_found`, `root_block_device_unresolved` e
   `diskstats_device_missing`. As métricas ficam `unknown`, nunca zero.
 
-O `state.json` grava o nome do disco junto com os contadores. Contadores de
-outro disco (antes da troca ou depois de um rollback) nunca são subtraídos: a
-primeira leitura depois da troca sai `unknown`, e a seguinte já mede o disco
-novo. Estados antigos, sem nome, são tratados como do `mmcblk0`. Para conferir
+O `state.json` grava os contadores com o disco, a mídia (`<disco>:<modelo>:<setores>`)
+e o `boot_id` do kernel. Desde 10/12/2026 só uma base contínua (mesma mídia,
+mesmo boot, até 15 min e nenhum contador menor) gera latência; nos outros casos
+as métricas saem `unknown` e a linha diz o motivo em `storage_baseline=`:
+
+- `continuous`: base válida, há latência;
+- `first_sample`: sem base utilizável, inclusive estado gravado antes do campo;
+- `media_changed`: outro disco, ou outra mídia com o mesmo nome (case trocado);
+- `boot_changed`: novo boot, mesmo que os contadores já tenham passado os antigos;
+- `gap`: mais de 15 min entre leituras ou relógio voltando;
+- `counter_reset`: algum contador diminuiu.
+
+Contadores de outro disco (antes da troca ou depois de um rollback) nunca são
+subtraídos: a primeira leitura depois da troca sai `unknown`, e a seguinte já
+mede o disco novo. Para conferir
 no host: `findmnt -no SOURCE /` e `lsblk -o NAME,TRAN,MODEL` devem apontar o
 mesmo disco da última linha do `result-history.log`.
 
@@ -258,7 +269,11 @@ normal: o status do nó diz "<disco> · leitura parcial, sem contar como normal"
 Uma leitura parcial que já mostra lentidão continua contando como lenta. O
 estado guarda o disco (`previous_disk_id`, `<storage_kind>:<storage_device>`):
 quando o disco muda, as contagens de lentas e normais recomeçam, então uma
-leitura lenta do cartão SD nunca se soma a uma do SSD. O estado fica no contexto
+leitura lenta do cartão SD nunca se soma a uma do SSD. O intervalo sem leituras
+antes de uma troca pertence ao disco antigo: a lentidão logo depois dele só
+conta como travamento se o disco for o mesmo e `storage_baseline` for
+`continuous` (ou ausente, em linhas antigas). Com outro motivo, o status do nó
+o mostra, por exemplo "leitura parcial (novo boot)". O estado fica no contexto
 persistente (`sd_card_alert_state_v1`). Os botões `TESTE` usam estado próprio em
 memória e terminam no dry-run do hub; a regressão está em
 `nodered/tools/test-sd-card-alert-flow.mjs`.

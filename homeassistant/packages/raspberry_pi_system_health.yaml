@@ -137,6 +137,7 @@ command_line:
         - storage_maintenance_phase2_last_at
         - storage_maintenance_last_result
         - storage_maintenance_snapshot_status
+        - storage_maintenance_recorder_percent_source
         - storage_maintenance_snapshot_reason
         - storage_maintenance_snapshot_at
         - storage_maintenance_recorder_percent
@@ -150,6 +151,7 @@ command_line:
         - vcgencmd_available
         - vcgencmd_error
         - throttling_source
+        - throttling_status
         - throttled_hex
         - throttled_value
         - under_voltage_now
@@ -172,9 +174,11 @@ template:
         icon: >-
           {% if this.state == 'critical' %}mdi:alert-octagon
           {% elif this.state == 'warning' %}mdi:alert
+          {% elif this.state == 'incomplete' %}mdi:help-circle-outline
           {% else %}mdi:heart-pulse
           {% endif %}
         state: >-
+          {% from 'raspberry_health.jinja' import missing_sources %}
           {% set critical = [
             states('binary_sensor.raspberry_pi_temperature_critical'),
             states('binary_sensor.raspberry_pi_cpu_critical'),
@@ -203,6 +207,8 @@ template:
             warning
           {% elif states('sensor.raspberry_pi_metrics_raw') in ['unavailable', 'unknown'] %}
             critical
+          {% elif (missing_sources() | from_json) | length > 0 %}
+            incomplete
           {% else %}
             normal
           {% endif %}
@@ -213,8 +219,16 @@ template:
           hostname: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'hostname') }}"
           collected_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'collected_at') }}"
           issues: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'issues') }}"
+          # 10/12/2026: "normal" needs the disk, power and kernel sources read; otherwise the state is
+          # "incomplete" and missing_sources names each source with its canonical status.
+          missing_sources: >-
+            {% from 'raspberry_health.jinja' import missing_sources %}
+            {{ missing_sources() | from_json }}
           classification_reason: >-
-            {{ 'metrics_unavailable' if states('sensor.raspberry_pi_metrics_raw') in ['unavailable', 'unknown'] else 'thresholds' }}
+            {% from 'raspberry_health.jinja' import missing_sources %}
+            {% if states('sensor.raspberry_pi_metrics_raw') in ['unavailable', 'unknown'] %}metrics_unavailable
+            {% elif (missing_sources() | from_json) | length > 0 %}partial_metrics
+            {% else %}thresholds{% endif %}
           temperature_warning_limit_c: 75
           temperature_critical_limit_c: 82
           cpu_warning_limit_percent: 85
@@ -533,6 +547,8 @@ template:
           snapshot_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_snapshot_status') }}"
           snapshot_reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_snapshot_reason') }}"
           snapshot_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_snapshot_at') }}"
+          # live_database: numerator read from the database file now; snapshot: from a current snapshot.
+          numerator_source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_recorder_percent_source') }}"
 
       - name: Raspberry Pi Storage Maintenance Home Assistant Backups
         unique_id: raspberry_pi_storage_maintenance_home_assistant_backups
@@ -1064,11 +1080,18 @@ template:
       - name: Raspberry Pi Hardware Warning
         unique_id: raspberry_pi_hardware_warning
         device_class: problem
+        # 10/12/2026: without a fresh throttling reading the last confirmed state is kept (an open
+        # incident stays open, no false recovery or repeat); with none yet the entity is unavailable.
         state: >-
+          {% if state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') != 'ok' %}
+            {{ this.state == 'on' }}
+          {% else %}
           {{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_occurred') == true
              or state_attr('sensor.raspberry_pi_metrics_raw', 'frequency_capped_occurred') == true
              or state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_occurred') == true
              or state_attr('sensor.raspberry_pi_metrics_raw', 'soft_temperature_limit_occurred') == true }}
+          {% endif %}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') == 'ok' or this.state in ['on', 'off'] }}"
         delay_on:
           minutes: 1
         attributes:
@@ -1076,16 +1099,22 @@ template:
           metric: Raspberry Pi throttling history
           current_value: "{{ states('sensor.raspberry_pi_throttled_hex') }}"
           threshold: "Any undervoltage/throttling bit occurred since boot"
+          reading_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') or 'unavailable' }}"
           recommended_action: "Inspect power supply and cooling. Sticky vcgencmd bits clear after reboot."
 
       - name: Raspberry Pi Hardware Critical
         unique_id: raspberry_pi_hardware_critical
         device_class: problem
         state: >-
+          {% if state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') != 'ok' %}
+            {{ this.state == 'on' }}
+          {% else %}
           {{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_now') == true
              or state_attr('sensor.raspberry_pi_metrics_raw', 'frequency_capped_now') == true
              or state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_now') == true
              or state_attr('sensor.raspberry_pi_metrics_raw', 'soft_temperature_limit_now') == true }}
+          {% endif %}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') == 'ok' or this.state in ['on', 'off'] }}"
         delay_on:
           minutes: 1
         delay_off:
@@ -1095,6 +1124,7 @@ template:
           metric: Raspberry Pi active throttling/power condition
           current_value: "{{ states('sensor.raspberry_pi_throttled_hex') }}"
           threshold: "Any active undervoltage/throttling bit for 1 min"
+          reading_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') or 'unavailable' }}"
           recommended_action: "Check the USB-C power supply, cable, fan and case airflow immediately."
 
       # 10/12/2026: "unknown" (device tree unreadable) is unavailable, never a recovery; routed by
@@ -1102,8 +1132,11 @@ template:
       - name: Raspberry Pi Power Supply Limited
         unique_id: raspberry_pi_power_supply_limited
         device_class: problem
-        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') == 'limited' }}"
-        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') in ['full', 'limited'] }}"
+        # An unread source keeps the last confirmed state (same rule as the throttling alerts).
+        state: >-
+          {% set status = state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') %}
+          {{ status == 'limited' if status in ['full', 'limited'] else this.state == 'on' }}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'power_supply_status') in ['full', 'limited'] or this.state in ['on', 'off'] }}"
         delay_on:
           minutes: 2
         delay_off:
@@ -1128,13 +1161,16 @@ template:
           recommended_action: "Confira o consumo dos dispositivos USB e o cabo do case do SSD; use a fonte oficial de 27 W."
 
       # Kernel log of the system disk (host collector). Errors, timeouts or a disconnect in the last
-      # hour, or at least two USB resets since boot with the last one in the last hour. Unavailable
-      # when the kernel source is not ok, so missing data never closes the incident.
+      # hour, or at least two USB resets since boot with the last one in the last hour. When the kernel
+      # source is not ok the last confirmed state is kept, so missing data never closes the incident.
       - name: Raspberry Pi System Disk Errors
         unique_id: raspberry_pi_system_disk_errors
         device_class: problem
         state: >-
           {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+          {% if state_attr(raw, 'kernel_storage_status') != 'ok' %}
+            {{ this.state == 'on' }}
+          {% else %}
           {% set recent = namespace(on=false) %}
           {% for key in ['system_disk_io_errors', 'system_disk_timeouts', 'system_disk_usb_disconnects'] %}
             {% set ago = state_attr(raw, key ~ '_last_seconds_ago') %}
@@ -1143,7 +1179,8 @@ template:
           {% set resets = state_attr(raw, 'system_disk_usb_resets') %}
           {% set reset_ago = state_attr(raw, 'system_disk_usb_resets_last_seconds_ago') %}
           {{ recent.on or (resets is number and resets >= 2 and reset_ago is number and reset_ago <= 3600) }}
-        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_status') == 'ok' }}"
+          {% endif %}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_status') == 'ok' or this.state in ['on', 'off'] }}"
         attributes:
           severity: critical
           metric: Erros do disco do sistema no kernel
@@ -1157,8 +1194,10 @@ template:
       - name: Raspberry Pi PMIC Temperature Warning
         unique_id: raspberry_pi_pmic_temperature_warning
         device_class: problem
-        state: "{{ states('sensor.raspberry_pi_pmic_temperature') | float(0) >= 85 }}"
-        availability: "{{ states('sensor.raspberry_pi_pmic_temperature') not in ['unknown', 'unavailable'] }}"
+        state: >-
+          {% set value = states('sensor.raspberry_pi_pmic_temperature') %}
+          {{ value | float(0) >= 85 if value not in ['unknown', 'unavailable'] else this.state == 'on' }}
+        availability: "{{ states('sensor.raspberry_pi_pmic_temperature') not in ['unknown', 'unavailable'] or this.state in ['on', 'off'] }}"
         delay_on:
           minutes: 5
         delay_off:
