@@ -1,7 +1,15 @@
 [Unit]
 Description=Protect the existing daily maintenance lock from hardlinks
-After=local-fs.target systemd-tmpfiles-setup.service
+# The administrative sockets are ordered after this unit and sockets start
+# before basic.target, so the default After=basic.target would close an
+# ordering cycle and systemd would drop the socket jobs at boot. Keep the
+# other default dependencies explicitly.
+DefaultDependencies=no
+Requires=sysinit.target
+After=sysinit.target local-fs.target systemd-tmpfiles-setup.service
 Before=cron.service raspberry-nodered-admin.socket raspberry-admin-executor.socket
+Conflicts=shutdown.target
+Before=shutdown.target
 RequiresMountsFor=/mnt/data/docker
 
 [Service]

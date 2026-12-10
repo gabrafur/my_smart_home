@@ -90,6 +90,12 @@ habilite a unidade antes dos consumidores. O helper confere o pin da política
 Node-RED e mantém o inode e a contenção existentes. Em Linux com
 `open_tree` e `move_mount`, o bind impede hardlinks para nomes irmãos pelo
 caminho operacional. Se a identidade divergir, a unidade falha fechada.
+Como os sockets administrativos vêm depois dela e todo socket sobe antes de
+`basic.target`, a unidade usa `DefaultDependencies=no` e declara as dependências
+padrão restantes (`sysinit.target`, `shutdown.target`). Sem isso o
+`After=basic.target` implícito fecha um ciclo de ordenação e o systemd descarta
+os jobs dos sockets no boot. Confira com `systemd-analyze verify graphical.target`
+antes de instalar uma versão nova.
 Confira o mountpoint e as leituras administrativas após a instalação.
 
 ## Instalar em outro cliente de IA
