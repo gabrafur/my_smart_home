@@ -126,12 +126,30 @@ assert.match(sdCreated.payload, /^O disco do sistema \(cartão SD mmcblk0\) resp
 assert.match(sdCreated.payload, /voltar a rodar o sistema pelo SSD/);
 // The cutover changes the disk while the notice is active: it keeps one notice and closes after three normal SSD readings.
 const cutover = (n, writeMs) => `host-memory-guardian status=healthy sd_write_ms=${writeMs} blocked_tasks=0 storage_device=sda storage_kind=usb checked_at=2026-12-11T10:1${n}:00Z`;
-// The first reading after the reboot has no write average yet, but blocked_tasks=0 is measured and counts as normal.
-assert.equal(run(evaluate, { payload: cutover(0, "unknown") }, rollbackFlow).result, null);
+// 10/12/2026: the first reading after the reboot has no write average yet. A missing latency is not
+// evidence of health: the partial reading neither counts as normal nor resets anything.
+const partial = run(evaluate, { payload: cutover(0, "unknown") }, rollbackFlow);
+assert.equal(partial.result, null);
+assert.equal(partial.status.at(-1).text, "SSD USB sda · leitura parcial, sem contar como normal");
+assert.equal(rollbackFlow.stores.persistent.get("sd_card_alert_state_v1").normal, 0, "leitura parcial não soma recuperação");
+assert.equal(rollbackFlow.stores.persistent.get("sd_card_alert_state_v1").previous_disk_id, "sd_card:mmcblk0");
 assert.equal(run(evaluate, { payload: cutover(1, 5) }, rollbackFlow).result, null);
-assert.equal(run(evaluate, { payload: cutover(2, 4) }, rollbackFlow).result.notification.operation, "dismiss");
-assert.equal(run(evaluate, { payload: cutover(3, 6) }, rollbackFlow).result, null, "recuperação fecha uma vez só");
+assert.equal(run(evaluate, { payload: cutover(2, 4) }, rollbackFlow).result, null);
+assert.equal(run(evaluate, { payload: cutover(3, 6) }, rollbackFlow).result.notification.operation, "dismiss",
+  "três leituras completas do disco novo removem o aviso");
+assert.equal(run(evaluate, { payload: cutover(4, 6) }, rollbackFlow).result, null, "recuperação fecha uma vez só");
 assert.equal(rollbackFlow.stores.persistent.get("sd_card_alert_state_v1").disk, undefined, "recuperação limpa o disco do incidente");
+
+// Slow readings of different disks never add up: one slow SD reading plus one slow SSD reading is
+// not "two in a row"; a slow partial reading (blocked tasks without latency) still counts as slow.
+const crossFlow = makeFlow();
+const line = (n, device, kind, writeMs, blocked) => `host-memory-guardian status=healthy sd_write_ms=${writeMs} blocked_tasks=${blocked} storage_device=${device} storage_kind=${kind} checked_at=2026-12-12T10:0${n}:00Z`;
+assert.equal(run(evaluate, { payload: line(1, "mmcblk0", "sd_card", 900, 0) }, crossFlow).result, null);
+assert.equal(run(evaluate, { payload: line(2, "sda", "usb", 900, 0) }, crossFlow).result, null, "lentidão não cruza mídias");
+assert.equal(crossFlow.stores.persistent.get("sd_card_alert_state_v1").slow, 1);
+const crossCreated = run(evaluate, { payload: line(3, "sda", "usb", "unknown", 9) }, crossFlow).result;
+assert.equal(crossCreated?.notification.operation, "create", "duas leituras lentas do mesmo disco avisam");
+assert.match(crossCreated.payload, /SSD USB sda/);
 
 // An unidentified disk shows its concrete cause in the node status and never alerts.
 const unknownFlow = makeFlow();

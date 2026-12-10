@@ -63,8 +63,24 @@ if (writeMs === null && blocked === null) {
         (storageError ? ": " + storageError : "") });
     return null;
 }
+// 10/12/2026: readings of different disks never add up. A disk change restarts both counts; an
+// active notice stays one notice and clears after CLEAR_AFTER normal readings of the new disk.
+const diskId = kind + ":" + device;
+if (state.disk_id && state.disk_id !== diskId) {
+    state.slow = 0;
+    state.normal = 0;
+    state.previous_disk_id = state.disk_id;
+}
+state.disk_id = diskId;
 const slow = (writeMs ?? 0) > WRITE_MS_LIMIT || (blocked ?? 0) > BLOCKED_LIMIT;
+// A reading is normal only with both metrics present: a missing latency is not evidence of health.
+const partial = !slow && (writeMs === null || blocked === null);
 const stall = slow && gapSeconds !== null && gapSeconds > STALL_GAP_SECONDS;
+if (partial) {
+    save(state);
+    node.status({ fill: "grey", shape: "ring", text: prefix + diskName + " · leitura parcial, sem contar como normal" });
+    return null;
+}
 if (slow) {
     state.slow = stall ? Math.max(state.slow + 1, RAISE_AFTER) : state.slow + 1;
     if (stall) state.stall_gap_seconds = Math.max(state.stall_gap_seconds ?? 0, gapSeconds);

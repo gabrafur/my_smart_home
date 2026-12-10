@@ -44,8 +44,9 @@ const defaults = { warning_pct: 70, high_pct: 80, critical_pct: 90, hysteresis_p
   collection_retry_delay_s: 60, collection_max_retries: 3, metric_max_age_s: 300,
   run_stale_after_min: 35 };
 const NOW = Date.parse("2026-08-13T12:00:00Z");
-const metric = (used, free = 20, categories = undefined) => ({
-  used_percent: used, used_gb: 30, free_gb: free, inode_used_percent: 13, filesystem: "/",
+const SSD = { media: "usb_ssd", device: "sda", model: "NV3", changed_at: "2026-01-01T00:00:00Z" };
+const metric = (used, free = 20, categories = undefined, disk = SSD) => ({
+  used_percent: used, used_gb: 30, free_gb: free, inode_used_percent: 13, filesystem: "/", disk,
   collected_at: new Date(NOW).toISOString(), maintenance_last_at: "1970-01-01T00:05:00Z",
   maintenance_reclaimed_bytes: 157286400, categories,
 });
@@ -147,6 +148,90 @@ assert.equal(flow.stores.persistent.get("storage_health_state_v1").growth24h, 9)
 assert.equal(flow.stores.persistent.get("storage_health_state_v1").growth7d, 14);
 assert.equal(flow.stores.persistent.get("storage_health_state_v1").historyCoverageHours, 168);
 assert.equal(result[0].find((message) => message.topic.endsWith("/history_coverage_hours")).payload, "168");
+
+// Media identity (10/12/2026, SD card -> USB SSD; a rollback returns to the SD card).
+{
+  const SD = { media: "sd_card", device: "mmcblk0", model: "SD64G", changed_at: "2026-01-01T00:00:00Z" };
+  const NEW_SSD = { media: "usb_ssd", device: "sda", model: "NV3", changed_at: new Date(NOW - 7200000).toISOString() };
+  const at = (disk, used, usedGiB, freeGiB, now) => ({ ...metric(used, freeGiB, undefined, disk), used_gb: usedGiB,
+    collected_at: new Date(now).toISOString() });
+  const state = (x) => x.stores.persistent.get("storage_health_state_v1");
+  const attributes = (r) => JSON.parse(r[0].find((m) => m.topic.endsWith("/attributes")).payload);
+  let fl = configured();
+  fl.stores.persistent.set("storage_health_history_v1", [
+    { ts: NOW - 604800000, used: 50, source: "production", disk: "sd_card:mmcblk0:SD64G:58" },
+    { ts: NOW - 86400000, used: 62, source: "production" }]);
+  fl.stores.persistent.set("storage_health_disk_v1", { identity: "sd_card:mmcblk0:SD64G:58", since: 0, previous: null });
+  let r = evaluate(fl, at(NEW_SSD, 9.5, 40, 380, NOW), NOW);
+  assert.equal(state(fl).growth24h, null, "SD -> SSD: no false 24 h growth");
+  assert.equal(state(fl).growth7d, null, "SD -> SSD: no false 7 day growth");
+  assert.equal(state(fl).historyCoverageHours, 0);
+  assert.equal(r[0].find((m) => m.topic.endsWith("/growth_24h_available")).payload, "offline");
+  let a = attributes(r);
+  assert.equal(a.history_disk, "usb_ssd:sda:NV3:420");
+  assert.equal(a.history_previous_disk, "sd_card:mmcblk0:SD64G:58", "the transition names the previous disk");
+  assert.equal(a.history_previous_until, new Date(NOW).toISOString());
+  assert.equal(a.history_reason, "insufficient_coverage_on_current_disk");
+  assert.equal(fl.stores.persistent.get("storage_health_history_v1").length, 3, "the SD history is preserved");
+  evaluate(fl, at(NEW_SSD, 9.7, 40.8, 379.2, NOW + 86400000), NOW + 86400000);
+  assert.equal(state(fl).growth24h, 0.2, "same disk: trend after 24 h of coverage");
+  assert.equal(fl.stores.persistent.get("storage_health_disk_v1").since, NOW, "small capacity drift keeps the disk");
+  const restartNow = NOW + 86400000 + 900000;
+  evaluate(fl, at(NEW_SSD, 9.7, 40.8, 379.2, restartNow), restartNow);
+  assert.equal(state(fl).growth24h, 0.2, "Node-RED restart: the persisted identity keeps the trend");
+  const sdNow = restartNow + 3600000;
+  r = evaluate(fl, at(SD, 71, 41, 17, sdNow), sdNow);
+  assert.equal(state(fl).growth24h, null, "return to the SD card never joins the old SD samples");
+  assert.equal(attributes(r).history_previous_disk, "usb_ssd:sda:NV3:420");
+  const swapNow = sdNow + 3600000;
+  r = evaluate(fl, at({ ...NEW_SSD, model: "OTHER" }, 5, 25, 475, swapNow), swapNow);
+  assert.equal(attributes(r).history_previous_disk, "sd_card:mmcblk0:SD64G:58");
+  assert.match(attributes(r).history_disk, /^usb_ssd:sda:OTHER:500$/, "same device name, other disk: new identity");
+  r = evaluate(fl, at({ media: "unidentified" }, 5, 25, 475, swapNow + 900000), swapNow + 900000);
+  assert.equal(attributes(r).history_reason, "disk_unidentified");
+  assert.equal(state(fl).growth24h, null);
+
+  // Context reset or first deploy: the producer's change time opens the disk period; untagged samples
+  // taken since then are adopted, earlier ones are kept but never used.
+  fl = configured();
+  fl.stores.persistent.set("storage_health_history_v1", [
+    { ts: NOW - 86400000, used: 62, source: "production" }, { ts: NOW - 3600000, used: 9.4, source: "production" }]);
+  r = evaluate(fl, at(NEW_SSD, 9.5, 40, 380, NOW), NOW);
+  assert.equal(fl.stores.persistent.get("storage_health_disk_v1").since, NOW - 7200000);
+  assert.equal(attributes(r).history_previous_disk, null);
+  assert.equal(state(fl).historyCoverageHours, 1, "the sample after the change counts for the SSD");
+  assert.equal(state(fl).growth24h, null);
+  assert.equal(fl.stores.persistent.get("storage_health_history_v1").length, 3);
+
+  // First sample and gaps: no 24 h baseline within +-2 h means no trend.
+  fl = configured();
+  evaluate(fl, at(NEW_SSD, 9.5, 40, 380, NOW), NOW);
+  assert.equal(state(fl).growth24h, null, "first sample");
+  evaluate(fl, at(NEW_SSD, 9.6, 40.4, 379.6, NOW + 30 * 3600000), NOW + 30 * 3600000);
+  assert.equal(state(fl).growth24h, null, "gap: the only older sample is 30 h old");
+
+  // Recorder seed: rows only from the current disk's period, stored samples never replaced.
+  fl = configured();
+  fl.stores.persistent.set("storage_health_disk_v1", { identity: "usb_ssd:sda:NV3:420", since: NOW - 7200000, previous: null });
+  fl.stores.persistent.set("storage_health_history_v1", [
+    { ts: NOW - 86400000, used: 62, source: "production", disk: "sd_card:mmcblk0:SD64G:58" },
+    { ts: NOW - 3600000, used: 9.4, source: "production", disk: "usb_ssd:sda:NV3:420" }]);
+  const seedNow = Date.now;
+  Date.now = () => NOW;
+  call(f.seed, { payload: [{ state: "61", last_updated: new Date(NOW - 10800000).toISOString() },
+    { state: "9.9", last_updated: new Date(NOW - 3600000 + 1000).toISOString() },
+    { state: "9.45", last_updated: new Date(NOW - 1800000).toISOString() }] }, fl);
+  Date.now = seedNow;
+  assert.deepEqual(fl.stores.persistent.get("storage_health_history_v1").map((x) => [x.used, x.disk]), [
+    [62, "sd_card:mmcblk0:SD64G:58"], [9.4, "usb_ssd:sda:NV3:420"], [9.45, "usb_ssd:sda:NV3:420"]]);
+
+  // Test mode keeps its own identity in memory.
+  fl = configured();
+  fl.stores.persistent.set("storage_health_disk_v1", { identity: "sd_card:mmcblk0:SD64G:58", since: 0, previous: null });
+  evaluate(fl, at(NEW_SSD, 9.5, 40, 380, NOW), NOW, true);
+  assert.equal(fl.stores.persistent.get("storage_health_disk_v1").identity, "sd_card:mmcblk0:SD64G:58");
+  assert.equal(fl.stores.default.get("storage_health_disk_v1__test").identity, "usb_ssd:sda:NV3:420");
+}
 
 flow = configured();
 result = evaluate(flow, { used_percent: "unknown", free_gb: -1 });
