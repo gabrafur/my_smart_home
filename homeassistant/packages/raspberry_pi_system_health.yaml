@@ -180,6 +180,8 @@ command_line:
         - frequency_capped_occurred
         - throttling_occurred
         - soft_temperature_limit_occurred
+        - throttling_event_first_seen_at
+        - throttling_event_recent
         - uptime_seconds
         - last_boot
         - health
@@ -1284,25 +1286,25 @@ template:
         device_class: problem
         # 10/12/2026: without a fresh throttling reading the last confirmed state is kept (an open
         # incident stays open, no false recovery or repeat); with none yet the entity is unavailable.
+        # 11/12/2026: the sticky "occurred" bits only clear on reboot, so a past peak kept this on
+        # for the whole boot. The producer dates each bit's first sighting and decides
+        # throttling_event_recent (first seen in the last hour); older bits stay as history in the
+        # *_occurred attributes and the hex value. Null (reading or boot identity unread) keeps
+        # the last state.
         state: >-
-          {% if state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') != 'ok' %}
-            {{ this.state == 'on' }}
-          {% else %}
-          {{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_occurred') == true
-             or state_attr('sensor.raspberry_pi_metrics_raw', 'frequency_capped_occurred') == true
-             or state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_occurred') == true
-             or state_attr('sensor.raspberry_pi_metrics_raw', 'soft_temperature_limit_occurred') == true }}
-          {% endif %}
-        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') == 'ok' or this.state in ['on', 'off'] }}"
+          {% set recent = state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_event_recent') %}
+          {{ recent if recent in [true, false] else this.state == 'on' }}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_event_recent') in [true, false] or this.state in ['on', 'off'] }}"
         delay_on:
           minutes: 1
         attributes:
           severity: warning
-          metric: Raspberry Pi throttling history
+          metric: Raspberry Pi throttling event
           current_value: "{{ states('sensor.raspberry_pi_throttled_hex') }}"
-          threshold: "Any undervoltage/throttling bit occurred since boot"
+          first_seen_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_event_first_seen_at') }}"
+          threshold: "Undervoltage/throttling bit first seen in the last 60 min"
           reading_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') or 'unavailable' }}"
-          recommended_action: "Inspect power supply and cooling. Sticky vcgencmd bits clear after reboot."
+          recommended_action: "Inspect power supply and cooling. Older events stay in the hex value until the next reboot."
 
       - name: Raspberry Pi Hardware Critical
         unique_id: raspberry_pi_hardware_critical
@@ -1500,6 +1502,9 @@ automation:
           - binary_sensor.raspberry_pi_load_critical
           - binary_sensor.raspberry_pi_memory_warning
           - binary_sensor.raspberry_pi_memory_critical
+          # 11/12/2026: the hardware warning now ends one hour after the event, so it recovers
+          # and its notification is dismissed like the other alerts.
+          - binary_sensor.raspberry_pi_hardware_warning
           - binary_sensor.raspberry_pi_hardware_critical
           - binary_sensor.raspberry_pi_power_supply_limited
           - binary_sensor.raspberry_pi_system_disk_errors

@@ -59,5 +59,76 @@ class ThrottlingMetricsTests(unittest.TestCase):
         self.assertEqual(metrics["throttling_source"], "host_status_stale")
 
 
+
+def sticky(value, status="ok", uptime=86_400):
+    """Throttling metrics as throttling_metrics() returns them for a fresh reading of value."""
+    names = HEALTH.STICKY_THROTTLING_BITS
+    metrics = {f"{name}_occurred": bool(value & (1 << bit)) for name, bit in zip(names, range(16, 20))}
+    if status != "ok":
+        metrics = {key: None for key in metrics}
+    return dict(metrics, throttling_status=status, uptime_seconds=uptime)
+
+
+class ThrottlingEventWindowTests(unittest.TestCase):
+    """A sticky "occurred" bit is a warning only in the hour after it is first seen in a boot."""
+
+    NOW = 2_000_000.0
+
+    def test_new_bit_is_recent_for_one_hour_then_history(self):
+        state = {}
+        self.assertFalse(HEALTH.throttling_event_metrics(state, self.NOW, sticky(0), "boot-a")["throttling_event_recent"])
+        first = HEALTH.throttling_event_metrics(state, self.NOW + 60, sticky(0x80000), "boot-a")
+        self.assertTrue(first["throttling_event_recent"])
+        self.assertEqual(first["throttling_event_first_seen_at"], "1970-01-24T03:34:20+00:00")
+        later = HEALTH.throttling_event_metrics(state, self.NOW + 60 + 3599, sticky(0x80000), "boot-a")
+        self.assertTrue(later["throttling_event_recent"])
+        aged = HEALTH.throttling_event_metrics(state, self.NOW + 60 + 3600, sticky(0x80000), "boot-a")
+        self.assertFalse(aged["throttling_event_recent"])
+        self.assertEqual(aged["throttling_event_first_seen_at"], first["throttling_event_first_seen_at"])
+
+    def test_another_bit_after_an_aged_one_is_a_new_event(self):
+        state = {}
+        HEALTH.throttling_event_metrics(state, self.NOW, sticky(0), "boot-a")
+        HEALTH.throttling_event_metrics(state, self.NOW, sticky(0x80000), "boot-a")
+        result = HEALTH.throttling_event_metrics(state, self.NOW + 7200, sticky(0x90000), "boot-a")
+        self.assertTrue(result["throttling_event_recent"])
+
+    def test_bit_already_set_without_record_in_an_old_boot_is_history(self):
+        state = {}
+        result = HEALTH.throttling_event_metrics(state, self.NOW, sticky(0x80000, uptime=7200), "boot-a")
+        self.assertFalse(result["throttling_event_recent"])
+        self.assertIsNone(result["throttling_event_first_seen_at"])
+        again = HEALTH.throttling_event_metrics(state, self.NOW + 60, sticky(0x80000, uptime=7260), "boot-a")
+        self.assertFalse(again["throttling_event_recent"])
+
+    def test_bit_already_set_in_a_young_boot_is_recent(self):
+        result = HEALTH.throttling_event_metrics({}, self.NOW, sticky(0x10000, uptime=300), "boot-a")
+        self.assertTrue(result["throttling_event_recent"])
+
+    def test_new_boot_discards_the_previous_record(self):
+        state = {}
+        HEALTH.throttling_event_metrics(state, self.NOW, sticky(0x80000, uptime=7200), "boot-a")
+        result = HEALTH.throttling_event_metrics(state, self.NOW + 60, sticky(0x80000, uptime=60), "boot-b")
+        self.assertTrue(result["throttling_event_recent"])
+        self.assertEqual(state["throttling_events"]["boot_id"], "boot-b")
+
+    def test_unread_reading_or_boot_identity_is_null_and_keeps_the_record(self):
+        state = {}
+        HEALTH.throttling_event_metrics(state, self.NOW, sticky(0), "boot-a")
+        HEALTH.throttling_event_metrics(state, self.NOW, sticky(0x80000), "boot-a")
+        kept = json.dumps(state)
+        for metrics, boot_id in ((sticky(0, status="host_status_stale"), "boot-a"), (sticky(0x80000), None)):
+            with self.subTest(status=metrics["throttling_status"], boot_id=boot_id):
+                result = HEALTH.throttling_event_metrics(state, self.NOW + 60, metrics, boot_id)
+                self.assertIsNone(result["throttling_event_recent"])
+                self.assertEqual(json.dumps(state), kept)
+
+    def test_health_warns_only_for_a_recent_event_and_stays_critical_while_active(self):
+        base = {"throttling_status": "ok", "soft_temperature_limit_occurred": True}
+        self.assertEqual(HEALTH.health_from(dict(base, throttling_event_recent=False))[0], "normal")
+        self.assertEqual(HEALTH.health_from(dict(base, throttling_event_recent=True))[0], "warning")
+        active = dict(base, throttling_event_recent=False, soft_temperature_limit_now=True)
+        self.assertEqual(HEALTH.health_from(active)[0], "critical")
+
 if __name__ == "__main__":
     unittest.main()

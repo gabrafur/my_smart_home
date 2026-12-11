@@ -161,6 +161,9 @@ Server tab. Storage capacity and I/O follow the active system disk, whether
 it is an SD card or an SSD. The dashboard also shows the negotiated power
 supply limit, power-management chip (PMIC) readings, and kernel events for
 the active disk. Missing or stale disk and power readings remain unknown.
+A firmware throttling or undervoltage event is a warning only in the hour after
+it first appears; after that it stays visible as history until the next reboot,
+and an active condition is critical.
 A Node-RED tab drives cooling as the CPU warms up. The guide documents the
 reference host (Raspberry Pi 5, Debian 13,
 Home Assistant Core in Docker with host networking, no Supervisor) and the

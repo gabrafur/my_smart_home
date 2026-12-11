@@ -1171,6 +1171,44 @@ def throttling_metrics(now: float | None = None) -> dict:
     return metrics
 
 
+# 11/12/2026: the "occurred" bits are sticky until reboot, so a one-minute soft temperature peak
+# kept the Raspberry in warning (and the Hardware Warning "Problem") for the rest of the boot. The
+# first sighting of each sticky bit in this boot is kept in the state file and only a bit first
+# seen in the last hour is a warning; the active ("now") bits stay critical. A bit already set when
+# this boot has no record is dated only while the boot is younger than the window; otherwise its
+# time is unknown and it stays history (the *_occurred attributes), never a warning.
+THROTTLING_EVENT_WINDOW_SECONDS = 3600
+STICKY_THROTTLING_BITS = ("under_voltage", "frequency_capped", "throttling", "soft_temperature_limit")
+
+
+def throttling_event_metrics(previous: dict, now: float, metrics: dict, boot_id: str | None) -> dict:
+    unread = {"throttling_event_first_seen_at": None, "throttling_event_recent": None}
+    if metrics.get("throttling_status") != "ok" or not boot_id:
+        return unread
+    record = previous.get("throttling_events")
+    fresh = not isinstance(record, dict) or record.get("boot_id") != boot_id \
+        or not isinstance(record.get("first_seen"), dict)
+    if fresh:
+        record = {"boot_id": boot_id, "first_seen": {}}
+    uptime = metrics.get("uptime_seconds")
+    young_boot = isinstance(uptime, (int, float)) and 0 <= uptime < THROTTLING_EVENT_WINDOW_SECONDS
+    first_seen: dict = {}
+    for name in STICKY_THROTTLING_BITS:
+        if metrics.get(f"{name}_occurred") is not True:
+            continue
+        if name in record["first_seen"]:
+            first_seen[name] = record["first_seen"][name]
+        else:
+            first_seen[name] = now if not fresh or young_boot else None
+    previous["throttling_events"] = {"boot_id": boot_id, "first_seen": first_seen}
+    dated = [at for at in first_seen.values() if isinstance(at, (int, float)) and at <= now]
+    return {
+        "throttling_event_first_seen_at": (
+            datetime.fromtimestamp(max(dated), timezone.utc).isoformat(timespec="seconds") if dated else None),
+        "throttling_event_recent": any(now - at < THROTTLING_EVENT_WINDOW_SECONDS for at in dated),
+    }
+
+
 def uptime_metrics() -> dict:
     uptime_text = read_text(PROC_ROOT / "uptime")
     if not uptime_text:
@@ -1224,9 +1262,9 @@ def health_from(metrics: dict) -> tuple[str, list[str]]:
     if metrics.get("under_voltage_now") or metrics.get("throttled_now") or metrics.get("soft_temperature_limit_now"):
         critical = True
         issues.append("active Raspberry Pi throttling/power condition")
-    elif metrics.get("under_voltage_occurred") or metrics.get("throttling_occurred") or metrics.get("soft_temperature_limit_occurred"):
+    elif metrics.get("throttling_event_recent"):
         warning = True
-        issues.append("Raspberry Pi throttling/power event occurred since boot")
+        issues.append("Raspberry Pi throttling/power event in the last hour")
 
     if metrics.get("power_supply_status") == "limited":
         warning = True
@@ -1276,6 +1314,8 @@ def main() -> int:
     metrics["projects_mcp"] = projects_mcp_metrics(now)
     metrics.update(system_disk_io_metrics(previous, now, metrics.get("system_disk_device")))
     metrics.update(uptime_metrics())
+    metrics.update(throttling_event_metrics(
+        previous, now, metrics, read_text(PROC_ROOT / "sys/kernel/random/boot_id")))
     metrics["cpu_usage_percent"] = cpu_percent(previous, now)
     health, issues = health_from(metrics)
     metrics["health"] = health

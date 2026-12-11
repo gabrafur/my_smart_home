@@ -525,7 +525,9 @@ Os limites foram ajustados para Raspberry Pi 5:
   executa login nem abre o cofre. A exposição ao MCP usa somente o estado,
   horários, unidades e contagem de falhas de confirmação de rotação.
 - Armazenamento: warning `>= 70% por 5 min`; high `>= 80%` no Node-RED; critical `>= 90% por 2 min`
-- Hardware: warning se houve evento de undervoltage/throttling desde o boot; critical se a condicao estiver ativa
+- Hardware: warning na primeira hora depois que um evento de undervoltage/throttling
+  aparece (`throttling_event_recent`); depois disso o evento fica só como histórico no valor hex
+  até o próximo boot. Critical enquanto a condição estiver ativa
 - Alimentacao: warning se a fonte negociou menos de 5000 mA por 2 min
   (`binary_sensor.raspberry_pi_power_supply_limited`; leitura `unknown` mantém o
   último estado confirmado, nunca encerra o incidente) e warning se houve sobrecorrente
@@ -633,6 +635,18 @@ arquivo se tiver ate 5 minutos; o atributo `throttling_source` diz qual
 `not_supported`. Desde 10/12/2026 `throttling_status` vale `ok` ou esse motivo, e sem
 leitura válida todos os bits `*_now` e `*_occurred` ficam nulos, nunca `false`:
 condição não lida não é recuperação. Instalacao: `scripts/host-throttling/install.py` (operador Root, `rollback`).
+
+Os bits "ocorreu" (16 a 19) são aderentes e só zeram no reboot; o driver
+`raspberrypi_hwmon` não limpa o bit 19. Até 11/12/2026, um pico de um minuto no limite
+suave de temperatura (`0x80000`) deixava `binary_sensor.raspberry_pi_hardware_warning`
+em "Problema" pelo resto do boot. Agora `raspberry_pi_health.py` guarda no arquivo de
+estado a primeira vez que vê cada bit no boot atual (`boot_id`) e publica
+`throttling_event_first_seen_at` e `throttling_event_recent`. Só um bit visto pela
+primeira vez na última hora vira warning. Bit já ligado sem registro do boot atual
+(deploy no meio do boot ou estado perdido) só ganha data se o boot tiver menos de uma
+hora; caso contrário fica com horário desconhecido e conta só como histórico. Sem
+leitura ou sem `boot_id`, `throttling_event_recent` fica nulo e o alerta mantém o último
+estado.
 
 ### Raspberry Pi offline
 
