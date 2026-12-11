@@ -1710,6 +1710,7 @@ views:
             grid_options:
               columns: 9
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Processing
@@ -1797,6 +1798,7 @@ views:
               - type: trend-graph
                 hours_to_show: 24
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Memory
@@ -1918,6 +1920,7 @@ views:
             grid_options:
               columns: 6
       - type: grid
+        row_span: 4
         cards:
           - type: heading
             heading: Storage
@@ -2028,6 +2031,7 @@ views:
             grid_options:
               columns: 6
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Power and cooling
@@ -2338,6 +2342,7 @@ views:
                 entity: sensor.raspberry_pi_emergency_cooling_last_engaged
                 state: unknown
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: System disk
@@ -2466,6 +2471,7 @@ views:
             grid_options:
               columns: 6
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Docker on disk
@@ -2523,6 +2529,7 @@ views:
             grid_options:
               columns: 12
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Host and Home Assistant
@@ -3836,6 +3843,7 @@ views:
         show_state: true
     sections:
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Official plan limit
@@ -3989,6 +3997,7 @@ views:
               <ha-alert alert-type="info">The automatic Codex query is temporarily unavailable; these are the latest data received.</ha-alert>
               {% endif %}
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Weekly window trend
@@ -4087,6 +4096,7 @@ views:
             grid_options:
               columns: 12
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Usage recorded on this computer
@@ -4285,6 +4295,7 @@ views:
               {% endfor %}
               {% if not rows %}No daily series available.{% endif %}
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Today's result · UTC
@@ -4427,6 +4438,7 @@ views:
               ---
               {% endfor %}
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Running total
@@ -4544,6 +4556,8 @@ views:
               Calls without an origin classification: **{{ format_number_ptbr(p.get('unclassified')) if p.get('unclassified') is number else '—' }}**.
 
               Inference tests prove it works. Savings require an approved result, measured cost and a delivery receipt to the main model.
+      - type: grid
+        cards:
           - type: heading
             heading: GPU samples
             heading_style: title
@@ -4578,6 +4592,8 @@ views:
             entities:
               - entity: sensor.rtx_metricas_potencia
                 name: Power
+      - type: grid
+        cards:
           - type: heading
             heading: Understanding the data
             heading_style: title

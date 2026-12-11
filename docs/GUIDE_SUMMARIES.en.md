@@ -101,7 +101,8 @@ totals, "since when" from the state's own `last_changed`, and null clocks are
 hidden instead of rendered as the epoch. The external IP comes from an hourly
 `command_line` sensor and stays out of Eva's exposure and the dashboard
 projection; phone batteries live in the native Maintenance panel because the
-repository is public.
+repository is public. On a computer, tall Server, Codex and RTX sections span several grid rows so
+short ones pack beside them; the phone order is unchanged.
 Full guide: [DASHBOARDS.md](DASHBOARDS.md).
 
 ### Power control

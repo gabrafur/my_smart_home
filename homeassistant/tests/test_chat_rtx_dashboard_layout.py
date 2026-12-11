@@ -78,7 +78,11 @@ class RtxDashboardLayoutTest(unittest.TestCase):
         self.assertIn("    max_columns: 3", view)
         headings = re.findall(r"^            heading: (.+)$", view, re.MULTILINE)
         self.assertEqual(headings, ["Agora", "Evolução do contexto", "Resultado de hoje · UTC", "Execuções recentes", "Total acumulado", "Amostras da GPU", "Entenda os dados"])
-        self.assertEqual(view.count("      - type: grid\n        cards:\n"), 3)
+        # 11/12/2026: the running total, GPU samples and the explanations are separate sections so the
+        # desktop packs them under "Agora"; the order (and so the phone layout) is unchanged.
+        self.assertEqual(len(re.findall(r"^      - type: grid$", view, re.MULTILINE)), 5)
+        self.assertIn("      - type: grid\n        row_span: 3\n        cards:\n          - type: heading\n            heading: Resultado de hoje · UTC\n", view)
+        self.assertIn("      - type: grid\n        row_span: 3\n        cards:\n          - type: heading\n            heading: Total acumulado\n", view)
         self.assertIn("title: Waterfall — hoje · UTC", view)
         self.assertIn("title: Waterfall — total preservado", view)
         expected = ["calls", "completed", "failed", "without_gate", "gated", "rejected", "accepted", "no_gain", "without_cost", "measured", "unconfirmed", "used", "codex_tokens", "attempted", "gross", "gate", "net", "overall_reduction"]

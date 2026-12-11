@@ -1450,6 +1450,9 @@ views:
         icon: mdi:timer-outline
         show_name: true
         show_state: true
+    # row_span (11/12/2026): no computador, as seções curtas encaixam ao lado das longas
+    # (dense_section_placement) em vez de deixar buracos; valores medidos no navegador em
+    # 1366, 1440 e 1920 px. No celular, com uma coluna, não muda nada.
     sections:
       # Rotinas: uma linha por rotina. A cor é o resultado da última execução: verde rodou como
       # planejado, âmbar foi pulada, parcial, atrasada ou está tentando de novo, vermelho falhou ou
@@ -1763,6 +1766,7 @@ views:
       # Processamento. Carga na cor da família; âmbar e vermelho só quando os
       # binary_sensors canônicos de atenção e crítico estão ligados.
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Processamento
@@ -1852,6 +1856,7 @@ views:
                 hours_to_show: 24
 
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Memória
@@ -1975,6 +1980,7 @@ views:
               columns: 6
 
       - type: grid
+        row_span: 4
         cards:
           - type: heading
             heading: Armazenamento
@@ -2089,6 +2095,7 @@ views:
       # Energia e refrigeração. Estados primeiro (throttling, fonte, ventoinha), medidas depois.
       # Throttling: verde sem ocorrência, âmbar desde o boot, vermelho agora.
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Energia e refrigeração
@@ -2407,6 +2414,7 @@ views:
                 state: unknown
 
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Disco do sistema
@@ -2539,6 +2547,7 @@ views:
       # Uso do disco por categoria (tamanhos lógicos da manutenção de armazenamento), em três
       # blocos lado a lado: Docker (total agregado), host e Home Assistant, e backups no disco.
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Docker no disco
@@ -2597,6 +2606,7 @@ views:
               columns: 12
 
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Host e Home Assistant
@@ -3947,9 +3957,13 @@ views:
         icon: mdi:database-clock-outline
         show_name: true
         show_state: true
+    # row_span (11/12/2026): no computador, as seções curtas encaixam ao lado das longas
+    # (dense_section_placement) em vez de deixar buracos; valores medidos no navegador em
+    # 1366, 1440 e 1920 px. No celular, com uma coluna, não muda nada.
     sections:
       # Limite do plano: a cor segue o nível de alerta publicado pelo Node-RED.
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Limite oficial do plano
@@ -4106,6 +4120,7 @@ views:
               {% endif %}
 
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Tendência da janela semanal
@@ -4206,6 +4221,7 @@ views:
               columns: 12
 
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Uso registrado neste computador
@@ -4297,6 +4313,9 @@ views:
     type: sections
     max_columns: 3
     dense_section_placement: true
+    # row_span (11/12/2026): no computador, as seções curtas encaixam ao lado das longas
+    # (dense_section_placement) em vez de deixar buracos; valores medidos no navegador em
+    # 1366, 1440 e 1920 px. No celular, com uma coluna, não muda nada.
     sections:
       - type: grid
         cards:
@@ -4409,6 +4428,7 @@ views:
               {% endfor %}
               {% if not rows %}Sem série diária disponível.{% endif %}
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Resultado de hoje · UTC
@@ -4551,6 +4571,7 @@ views:
               ---
               {% endfor %}
       - type: grid
+        row_span: 3
         cards:
           - type: heading
             heading: Total acumulado
@@ -4668,6 +4689,9 @@ views:
               Chamadas sem classificação de origem: **{{ format_number_ptbr(p.get('unclassified')) if p.get('unclassified') is number else '—' }}**.
 
               Testes de inferência comprovam funcionamento. A economia exige resultado aprovado, custo mensurado e recibo de entrega ao modelo principal.
+
+      - type: grid
+        cards:
           - type: heading
             heading: Amostras da GPU
             heading_style: title
@@ -4699,6 +4723,9 @@ views:
             entities:
               - entity: sensor.rtx_metricas_potencia
                 name: Potência
+
+      - type: grid
+        cards:
           - type: heading
             heading: Entenda os dados
             heading_style: title

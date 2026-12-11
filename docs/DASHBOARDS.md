@@ -48,7 +48,13 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   da interface; latão marca o que está aceso; verde, âmbar e vermelho ficam
   reservados a estados.
 - **Layout Sections** com grade nativa: tile de meia largura para comandos,
-  largura cheia para clima, aspirador, alarme e listas.
+  largura cheia para clima, aspirador, alarme e listas. No computador, as
+  seções altas de Servidor, Codex e RTX ocupam mais de uma linha da grade
+  (`row_span`, com `dense_section_placement`), e as curtas encaixam ao lado
+  delas em vez de deixar buracos; na RTX, o total acumulado, as amostras da GPU
+  e a explicação são seções próprias para caberem sob "Agora". No celular, com
+  uma coluna, a ordem não muda. Os valores foram medidos no navegador entre
+  1366 e 1920 px; ao incluir ou remover seção nessas abas, meça de novo.
 - **Um título por seção** (cartão `heading`); os cartões abaixo não repetem
   título.
 - **Nomes curtos no cartão**, sem renomear entidades: Alexa, Node-RED e
