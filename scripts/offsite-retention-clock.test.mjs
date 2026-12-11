@@ -112,6 +112,13 @@ function cycleHarness(options = {}) {
       request: (token, message) => context.homeAssistantWebSocketRequest(token, message),
       wait: ms => context.delay(ms) }),
     COMPOSE_BACKUP_NAME_PREFIX: "Daily off-site Compose v1 ",
+    // The monthly restore test runs only after the remote receipt and never fails the cycle.
+    periodicRestoreTest: args => {
+      assert(events.includes("remote-receipt-checked"));
+      assert.equal(args.temporaryRoot, path.dirname(args.bundleDir));
+      events.push("restore-test");
+      return { state: "not_due" };
+    },
     runRollbackCloudContinuation: ({root}) => {
       assert.equal(root,"/synthetic-only");
       assert(events.includes("retention"));
@@ -160,7 +167,7 @@ test("cycle uses post-verification time for retention and preserves capture star
   assert.equal(result.remote_verified, true); assert.equal(result.outage_seconds, 90);
   assert.equal(result.mqtt_coordination, "not_installed");
   assert.equal(result.retention_pruned, 0); assert.equal(result.retention_mode, "observe_only"); assert.equal(h.retentionCalls(), 1);
-  assert.deepEqual(h.events.filter(e => e !== "cleanup"), ["stop", "capture", "start", "services-ready", "generate", "remote-receipt-checked", "retention"]);
+  assert.deepEqual(h.events.filter(e => e !== "cleanup"), ["stop", "capture", "start", "services-ready", "generate", "remote-receipt-checked", "restore-test", "retention"]);
   assert.equal(h.time(), start + 210_000);
 });
 
@@ -169,7 +176,7 @@ test('closed metadata backup can complete without reporting verified live coordi
  assert.equal(result.ready,true);assert.equal(result.capture_verified,true);assert.equal(result.remote_verified,true);
  assert.equal(result.mqtt_coordination,'unknown');assert.equal(result.retention_mode,'observe_only');
  assert.deepEqual(h.events.filter(e=>e!=='cleanup'),['mqtt-prepare','stop','mqtt-export-start','mqtt-export-complete',
-  'capture','start','mqtt-resume','services-ready','generate','remote-receipt-checked','retention']);
+  'capture','start','mqtt-resume','services-ready','generate','remote-receipt-checked','restore-test','retention']);
 });
 
 test("actual cycle body verifies coordinated resume before generating or retaining the remote backup", async () => {

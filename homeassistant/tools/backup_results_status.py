@@ -21,6 +21,9 @@ SOURCES = {
 }
 # Both producers run once a night; 26 h leaves room for one late cycle.
 FRESH_SECONDS = 26 * 3600
+# The isolated restore test runs inside the nightly off-site cycle once every 28 days
+# (scripts/offsite-backup.mjs, RESTORE_TEST_INTERVAL_DAYS); four more nights cover failed cycles.
+RESTORE_FRESH_SECONDS = (28 + 4) * 86400
 STATUSES = {"success", "failed", "blocked", "skipped"}
 
 
@@ -100,7 +103,7 @@ def result(kind: str, now: datetime) -> dict[str, object]:
         "last_attempt_at": finished.isoformat(),
         "last_confirmed_at": last_confirmed.isoformat() if last_confirmed else None,
         "age_seconds": age,
-        "freshness": "fresh" if age <= FRESH_SECONDS else "stale",
+        "freshness": "fresh" if age <= (RESTORE_FRESH_SECONDS if kind == "restore" else FRESH_SECONDS) else "stale",
         "checked_at": checked,
     }
 

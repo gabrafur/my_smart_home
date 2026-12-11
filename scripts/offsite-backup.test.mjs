@@ -25,6 +25,7 @@ import {
   offsiteManifest,mqttMetadataComponent,mqttMetadataItemSha256,
   prepareMetadataBootstrap,captureMetadataBootstrapBundle,verifyMetadataBootstrapBundle,
   reconcileMetadataBootstrapCapture,restoreMetadataBootstrapBundle,
+  periodicRestoreTest,RESTORE_TEST_INTERVAL_DAYS,RESTORE_TEST_MIN_FREE_BYTES,
 } from "./offsite-backup.mjs";
 import { createSyntheticBundle, loadManifest } from "./restore.mjs";
 const syntheticPolicyFile = fileURLToPath(new URL("./fixtures/offsite-backup-policy.synthetic.json", import.meta.url));
@@ -240,6 +241,62 @@ test("backup generation blocks on agent errors before any generate request", asy
     },
   }), /reported agent errors/);
   assert.deepEqual(calls, ["backup/info"]);
+});
+
+test("the nightly cycle runs the isolated restore test once a month and never fails the backup", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "periodic-restore-"));
+  try {
+    const lastFile = path.join(root, "offsite-restore-test-last");
+    const now = new Date("2026-12-31T04:03:00Z");
+    const day = 86_400_000;
+    const recorded = [];
+    const restored = [];
+    const run = (overrides = {}) => periodicRestoreTest({
+      bundleDir: path.join(root, "bundle"), temporaryRoot: root, now, lastFile,
+      freeMemory: () => RESTORE_TEST_MIN_FREE_BYTES,
+      restore: (bundle, destination) => {
+        restored.push(destination);
+        fs.mkdirSync(destination, { recursive: true });
+        return { components: 13 };
+      },
+      record: fields => recorded.push(fields),
+      ...overrides,
+    });
+    const receipt = (status, ageDays) =>
+      fs.writeFileSync(lastFile, `finished_at=${new Date(now - ageDays * day).toISOString()} status=${status} components=13\n`);
+
+    receipt("success", RESTORE_TEST_INTERVAL_DAYS - 1);
+    assert.deepEqual(run(), { state: "not_due" });
+    assert.deepEqual(recorded, []);
+
+    receipt("success", RESTORE_TEST_INTERVAL_DAYS);
+    assert.deepEqual(run(), { state: "success" });
+    assert.equal(recorded.at(-1).status, "success");
+    assert.equal(recorded.at(-1).components, 13);
+    // The restored copy goes to a canary destination inside the cycle's temporary root and is removed.
+    assert.equal(restored.at(-1), path.join(root, "restore-test"));
+    assert.equal(fs.existsSync(restored.at(-1)), false);
+
+    fs.rmSync(lastFile);
+    assert.deepEqual(run({ freeMemory: () => RESTORE_TEST_MIN_FREE_BYTES - 1 }), { state: "deferred", reason: "memory_guard" });
+    assert.equal(recorded.length, 1, "memory guard records nothing");
+
+    const failures = recorded.length;
+    assert.deepEqual(run({ restore: () => { throw new Error("checksum mismatch"); } }), { state: "failed" });
+    assert.equal(recorded.length, failures + 1);
+    assert.equal(recorded.at(-1).status, "failed");
+
+    // A failed test is due again the next night.
+    receipt("failed", 1);
+    assert.deepEqual(run(), { state: "success" });
+
+    // Even a receipt that cannot be written returns a state instead of failing the verified backup.
+    fs.rmSync(lastFile);
+    assert.deepEqual(run({ record: () => { throw new Error("read-only receipt"); } }), { state: "unrecorded" });
+    assert.equal(fs.existsSync(path.join(root, "restore-test")), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("daily cycle is ready after the approved deployment and scoped retention", () => {

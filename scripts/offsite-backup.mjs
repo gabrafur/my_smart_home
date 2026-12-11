@@ -1377,6 +1377,56 @@ export function runRestoreTestCommand({
   return 0;
 }
 
+// Monthly isolated restore test (owner direction, 11/12/2026). The nightly cycle restores the bundle it has
+// just captured and verified remotely into a temporary canary destination, so the tested restoration follows
+// a cadence instead of a manual run (homeassistant/tools/backup_results_status.py keeps it fresh for 32 days).
+// The bundle and the restored copy live in tmpfs, so the test waits for free memory. It never fails the
+// backup: an error becomes the test's own failed receipt, and a failed test is due again the next night.
+export const RESTORE_TEST_INTERVAL_DAYS = 28;
+export const RESTORE_TEST_MIN_FREE_BYTES = 3 * 1024 ** 3;
+
+export function periodicRestoreTest(options) {
+  try {
+    return periodicRestoreTestOnce(options);
+  } catch {
+    // Even a receipt that cannot be written must not fail the backup that was just verified.
+    process.stderr.write("offsite_periodic_restore_test_unrecorded\n");
+    return { state: "unrecorded" };
+  }
+}
+
+function periodicRestoreTestOnce({
+  bundleDir,
+  temporaryRoot,
+  now = new Date(),
+  lastFile = lastRestoreTestFile,
+  freeMemory = () => os.freemem(),
+  restore = (bundle, destination) => restoreOffsiteBundle(bundle, destination),
+  record = fields => recordWithObservation(lastRestoreTestFile, fields),
+}) {
+  let lastSuccess = null;
+  try {
+    const fields = {};
+    for (const token of fs.readFileSync(lastFile, "utf8").trim().split(/\s+/)) {
+      const at = token.indexOf("=");
+      if (at > 0 && !(token.slice(0, at) in fields)) fields[token.slice(0, at)] = token.slice(at + 1);
+    }
+    const finished = Date.parse(fields.finished_at);
+    if (fields.status === "success" && Number.isFinite(finished) && finished <= now.getTime()) lastSuccess = finished;
+  } catch {
+    // No readable receipt: the test is due.
+  }
+  if (lastSuccess !== null && now.getTime() - lastSuccess < RESTORE_TEST_INTERVAL_DAYS * 86_400_000) return { state: "not_due" };
+  if (!(freeMemory() >= RESTORE_TEST_MIN_FREE_BYTES)) return { state: "deferred", reason: "memory_guard" };
+  const destination = path.join(temporaryRoot, "restore-test");
+  try {
+    const code = runRestoreTestCommand({ restore: () => restore(bundleDir, destination), write: () => {}, record });
+    return { state: code === 0 ? "success" : "failed" };
+  } finally {
+    fs.rmSync(destination, { recursive: true, force: true });
+  }
+}
+
 // The host stage records stdout in its durable receipt. Keep failure reasons
 // there too, without copying exception messages or claiming unobserved progress.
 export async function runDailyCycleCommand({
@@ -1538,6 +1588,8 @@ export async function runDailyCycle({
         status: "success", components: capture.components, capture_verified: true,
         remote_verified: true, protected: true,
       });
+      periodicRestoreTest({ bundleDir, temporaryRoot, now: verifiedAt,
+        restore: (bundle, destination) => restoreOffsiteBundle(bundle, destination, { manifestFile, policyFile }) });
     }
   } finally {
     const cleanupScript = [

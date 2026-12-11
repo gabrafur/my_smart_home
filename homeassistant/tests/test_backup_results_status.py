@@ -60,6 +60,17 @@ class BackupResultsStatusTest(unittest.TestCase):
         row = MODULE.result("restore", NOW)
         self.assertEqual((row["state"], row["reason"], row["freshness"]), ("unknown", "no_restore_evidence", "unknown"))
 
+    def test_restore_test_follows_its_monthly_cadence_not_the_nightly_window(self) -> None:
+        # 11/12/2026: the nightly cycle runs the isolated restore test every 28 days; 26 h kept it amber.
+        receipt = self.offsite.with_name("offsite-restore-test-last")
+        receipt.write_text(f"finished_at={(NOW - timedelta(days=31)).isoformat()} status=success components=13")
+        row = MODULE.result("restore", NOW)
+        self.assertEqual((row["state"], row["freshness"]), ("confirmed", "fresh"))
+        receipt.write_text(f"finished_at={(NOW - timedelta(days=33)).isoformat()} status=success components=13")
+        self.assertEqual(MODULE.result("restore", NOW)["freshness"], "stale")
+        self.git.write_text(f"status=success\nfinished_at={(NOW - timedelta(days=2)).isoformat()}\n")
+        self.assertEqual(MODULE.result("git", NOW)["freshness"], "stale")
+
     def test_offsite_failure_keeps_the_previous_verified_copy(self) -> None:
         self.offsite.write_text("status=failed reason=authentication_or_access finished_at=2026-11-20T05:00:00Z")
         self.offsite.with_name("offsite-backup-last-success").write_text(

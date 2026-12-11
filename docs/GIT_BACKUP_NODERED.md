@@ -120,9 +120,15 @@ produtor somente leitura é `homeassistant/tools/backup_results_status.py`
   preserva o horário da cópia já confirmada.
 - `confirmed` exige `status=success`; na cópia externa exige também
   `remote_verified=true`. Sucesso sem essa prova aparece como `unconfirmed`.
-- O frescor (`fresh` até 26 horas, senão `stale`) é classificado pelo produtor;
-  o painel só formata.
+- O frescor é classificado pelo produtor; o painel só formata. Git e cópia
+  externa ficam `fresh` até 26 horas; o teste de restauração, até 32 dias.
 - O resultado de restauração usa o recibo de um `restore-test` em destino
-  isolado. Sem recibo, fica `unknown` (`no_restore_evidence`).
+  isolado. Sem recibo, fica `unknown` (`no_restore_evidence`). O ciclo noturno
+  da cópia externa roda esse teste sozinho a cada 28 dias, depois da
+  verificação remota, sobre o bundle que acabou de capturar. A restauração vai
+  para um destino canário no diretório temporário do ciclo e é apagada em
+  seguida. Com menos de 3 GiB de memória disponível, o teste espera a próxima
+  noite, porque o `/tmp` fica na RAM. Uma falha vira o recibo do próprio teste
+  e não derruba o backup; o teste volta a rodar na noite seguinte.
 - Idade e instante da leitura ficam fora dos atributos para o recorder gravar
   só transições.
