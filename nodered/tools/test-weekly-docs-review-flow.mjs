@@ -169,6 +169,8 @@ assert.equal(runFailed[0].payload.incident_key, "weekly_docs_review_run");
 assert.equal(runFailed[0].payload.persistent_notification_operation, "create");
 assert.equal(runFailed[0].payload.mobile_notification, true);
 assert.match(runFailed[0].alert.message, /login do Codex vencido no agendador \(codex_auth_stale\)/);
+assert.equal(runFailed[0].alert.copy_kind, "weekly_docs_review_run_failed");
+assert.equal(runFailed[0].payload.run_reason, "codex_auth_stale");
 assert.equal(runAlerts(runStatus("failed", "2026-11-30T08:30:08.491Z", "codex_auth_stale")).length, 0, "one alert per failed run");
 assert.equal(runAlerts(runStatus("skipped", "2026-11-30T09:00:00.000Z", "provider_usage_limit")).length, 0, "a skipped run neither alerts nor recovers");
 const nextFailure = runAlerts(runStatus("failed", "2026-11-30T10:00:00.000Z", "Error: /workspace/x failed"));

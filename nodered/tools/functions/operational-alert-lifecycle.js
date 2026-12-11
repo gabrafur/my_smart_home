@@ -19,6 +19,8 @@ if (event.active) {
     state[closureKey] = { signature: "closed" };
 }
 flow.set(key, state, store);
+const prefix = testMode ? "TESTE — " : "";
+const en = event.translations?.en;
 return {
     _global_observer_test: testMode,
     payload: {
@@ -30,7 +32,9 @@ return {
         reason: event.reason, severity: "warning"
     },
     alert: {
-        title: (testMode ? "TESTE — " : "") + event.title,
-        message: (testMode ? "TESTE — " : "") + event.message
+        title: prefix + event.title,
+        message: prefix + event.message,
+        severity: event.severity ?? (event.active ? "warning" : "resolved"),
+        translations: en ? { en: { title: prefix + en.title, message: prefix + en.message } } : undefined
     }
 };

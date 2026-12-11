@@ -25,7 +25,8 @@ const dispatchIn = node("global_observer_alert_to_dispatch_in");
 assert.equal(dispatchIn.wires[0][0], "global_observer_maintenance_gate");
 assert.deepEqual(node("global_observer_maintenance_gate").wires, [["global_observer_notification_copy_out"]]);
 assert.deepEqual(node("global_observer_notification_copy_out").links, ["global_observer_notification_copy_in"]);
-assert.deepEqual(node("global_observer_notification_copy_in").wires, [["global_observer_notification_copy"]]);
+assert.deepEqual(node("global_observer_notification_copy_in").wires, [["global_observer_operational_copy"]]);
+assert.deepEqual(node("global_observer_operational_copy").wires, [["global_observer_notification_copy"]]);
 assert.deepEqual(node("global_observer_notification_copy").wires, [["global_observer_dispatch_guard"]]);
 for (const id of ["global_observer_maintenance_release_out", "global_observer_maintenance_test_alert_out"]) {
   assert.deepEqual(node(id).links, ["global_observer_alert_to_dispatch_in"]);

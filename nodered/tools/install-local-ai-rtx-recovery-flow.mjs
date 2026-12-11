@@ -206,7 +206,19 @@ linkOut("local_ai_rtx_status_transition_out", groups.health, "Status sem gate �
 linkOut("local_ai_rtx_status_gate_out", groups.health, "Host offline/desconhecido → status", "local_ai_rtx_status_in", 3970, 330);
 linkIn("local_ai_rtx_status_in", groups.health, "Receber status sem alerta", ["local_ai_rtx_status_transition_out", "local_ai_rtx_status_gate_out"], "local_ai_rtx_status_terminal", 4620, 340);
 fn("local_ai_rtx_status_terminal", groups.health, "Estado visível da RTX", "local-ai-rtx-status-terminal.js", 0, 4900, 340, []);
-fn("local_ai_rtx_alert_build", groups.health, "Adaptar condição para alerta de domínio", "local-ai-rtx-alert-build.js", 1, 5710, 500, [["local_ai_rtx_alert_out"]]);
+fn("local_ai_rtx_alert_build", groups.health, "Abrir incidente", "local-ai-rtx-alert-build.js", 1, 5710, 500, [["local_ai_rtx_alert_catalog"]]);
+change("local_ai_rtx_alert_catalog", groups.health, "Texto PT / EN", [{
+  t: "set", p: "alert", pt: "msg", tot: "json", to: JSON.stringify({
+    title: "RTX indisponível",
+    message: "A conexão da RTX está indisponível. O Node-RED verifica o computador e pode reparar somente o proxy, com tentativas limitadas. Veja a aba recuperacao_rtx para o resultado; VPN, WSL e serviços compartilhados não são reiniciados automaticamente.",
+    severity: "warning",
+    translations: { en: {
+      title: "RTX: connection unavailable",
+      message: "The RTX connection is unavailable. Node-RED checks the computer and can make a limited number of proxy-only repair attempts. Where to look: open the recuperacao_rtx tab for the result.",
+    } },
+  }),
+}, { t: "set", p: "observer_alert.audience", pt: "msg", to: "owner", tot: "str" }],
+5840, 500, [["local_ai_rtx_alert_out"]]);
 linkOut("local_ai_rtx_recovery_out", groups.health, "Pedido permitido → gate final MCP", "local_ai_rtx_recovery_in", 3220, 290);
 linkOut("local_ai_rtx_alert_out", groups.health, "Indisponibilidade confirmada → entrega central", "global_observer_alert_to_dispatch_in", 5940, 500);
 

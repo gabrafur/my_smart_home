@@ -94,7 +94,8 @@ for (const entry of report.entries) {
     out.push({
         ...msg,
         payload: base(incident, text.expired ? "vpn_key_expired" : "vpn_key_expiring"),
-        alert: { title: text.title, message: text.message }
+        alert: { title: text.title, message: text.message, copy_kind: "vpn_key_expiry",
+            copy_facts: { now, expiresAt, scope: entry.scope, platform: entry.platform, shared: entry.shared === true } }
     });
 }
 for (const incident of Object.keys(previous)) {
@@ -107,7 +108,7 @@ for (const incident of Object.keys(previous)) {
             persistent_notification_operation: "dismiss",
             mobile_notification: false
         },
-        alert: { title: "VPN: chave do Tailscale renovada", message: "A chave que estava para vencer foi renovada ou deixou de vencer." }
+        alert: { copy_kind: "vpn_key_renewed", title: "VPN: chave do Tailscale renovada", message: "A chave que estava para vencer foi renovada ou deixou de vencer." }
     });
 }
 write("vpn_key_expiry_notices_v1", state);

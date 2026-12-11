@@ -131,6 +131,7 @@ const expectedInternalScope = [
   "global_observer_evaluate_clear_transient",
   "global_observer_evaluate_confirm",
   "global_observer_evaluate_alert",
+  "global_observer_operational_copy",
   "global_observer_notification_copy",
   guard.id,
   "global_observer_eva_private_export",
@@ -141,9 +142,15 @@ const expectedInternalScope = [
 ];
 assert.deepEqual(internalCatch.scope, expectedInternalScope);
 assert.deepEqual(logicalWireTargets(internalCatch.id), ["global_observer_internal_failure", "global_observer_internal_catch_diagnostic_out"]);
-assert.deepEqual(logicalWireTargets("global_observer_internal_failure", 0), [notify.id]);
-assert.deepEqual(logicalWireTargets("global_observer_internal_failure", 1), [persistent.id]);
-assert.deepEqual(logicalWireTargets("global_observer_internal_failure", 2), ["global_observer_ingest"]);
+assert.deepEqual(logicalWireTargets("global_observer_internal_failure", 0), ["global_observer_internal_copy"]);
+assert.deepEqual(logicalWireTargets("global_observer_internal_failure", 1), ["global_observer_ingest"]);
+for (const [output, channel, adapter] of [[0, "mobile", notify], [1, "persistent", persistent]]) {
+  const out = `global_observer_internal_${channel}_out`;
+  const input = `global_observer_internal_${channel}_in`;
+  assert.deepEqual(logicalWireTargets("global_observer_internal_copy", output), [out]);
+  assert.deepEqual(required(out).links, [input]);
+  assert.deepEqual(logicalWireTargets(input), [adapter.id]);
+}
 assert.deepEqual(required("global_observer_integration_status").scope, ["global_observer_integration_entries"]);
 assert.deepEqual(logicalWireTargets("global_observer_integration_status"), ["global_observer_internal_failure"]);
 

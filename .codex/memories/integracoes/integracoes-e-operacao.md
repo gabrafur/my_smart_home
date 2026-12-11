@@ -203,7 +203,7 @@ O deadline do transporte não inclui toda a inicialização e persistência do p
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"zigbee-backup-nao-comprova-queda","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-11-12","evidence":[{"file":"nodered/tools/install-zigbee-recovery-flow.mjs","sha256":"9e375c4f2a9455826036809b5ce9c31a469d98aee2272279f4704c4493173842"},{"file":"nodered/tools/test-zigbee-coordinator-recovery.mjs","sha256":"770f054aad21db0346e5e82e1a0b0968831c1ef9e0ad72275ed77ae06106b8af"}]} -->
+<!-- memory-record {"id":"zigbee-backup-nao-comprova-queda","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"nodered/tools/install-zigbee-recovery-flow.mjs","sha256":"49fcd1d19ccc36d0ec6918bebae4a600bd453da668dd43da3882fd95d70c91d0"},{"file":"nodered/tools/test-zigbee-coordinator-recovery.mjs","sha256":"4594eddc3a0efb6119e83da04397b0346f5bdc5284eac4a989f1f6d583cee4a4"}]} -->
 ## Falha de cópia Zigbee não comprova queda da rede
 
 Uma recusa de snapshot por snapshot_not_healthy ou maintenance_active, sem queda, banco vazio ou erro de rádio, permanece diagnóstico local e preserva a última cópia boa. Falha inesperada da cópia tem alerta próprio; o alerta de queda exige fatos da rede. Os gates de recuperação e a persistência dos recibos não são relaxados. A deduplicação do alerta usa chave persistente separada da contagem de falha, pois branches com mensagens clonadas podem sobrescrever o estado compartilhado. O reset sintético limpa somente as duas chaves de teste; replay nunca grava pedido residencial.

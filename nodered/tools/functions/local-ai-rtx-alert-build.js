@@ -9,10 +9,6 @@ msg.payload = {
     mobile_notification: false,
     reason,
 };
-msg.alert = {
-    title: "RTX indisponível",
-    message: "A conexão da RTX está indisponível. O Node-RED verifica o computador e pode reparar somente o proxy, com tentativas limitadas. Veja a aba recuperacao_rtx para o resultado; VPN, WSL e serviços compartilhados não são reiniciados automaticamente.",
-};
 delete msg.error;
 delete msg.observer_alert;
 return msg;

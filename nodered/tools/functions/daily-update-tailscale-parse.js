@@ -48,6 +48,9 @@ if (failed) {
         result.rollback === "unconfirmed" ? " A volta à versão anterior não foi confirmada: o acesso remoto pode estar fora do ar." :
         " Nada foi trocado.";
     msg.observer_alert = {
+        audience: "owner",
+        copy_kind: "tailscale_update",
+        copy_facts: { version: result.to, reason: result.reason, rollback: result.rollback },
         title: "Atualização noturna: Tailscale " + (result.rollback === "unconfirmed" ? "precisa de atenção" : "não foi atualizado"),
         message: "A atualização noturna do Tailscale " + (result.to ? "para " + result.to + " " : "") + "não terminou. Motivo informado: " +
             (result.reason ?? "não informado") + "." + restored +

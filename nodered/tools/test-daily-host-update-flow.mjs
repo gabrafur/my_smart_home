@@ -328,6 +328,10 @@ const reasoned = parse(
 assert.deepEqual(reasoned, [null, null]);
 assert.match(errors.at(-1), / reason=validation_failed readiness=degraded:zigbee2mqtt$/);
 assert.equal(errorMessages.at(-1).observer_alert.push_timing, "now", "prontidão degradada avisa na hora");
+assert.equal(errorMessages.at(-1).observer_alert.copy_kind, "host_update_stage");
+assert.deepEqual(errorMessages.at(-1).observer_alert.copy_facts, {
+  stage: "dietpi", status: "failed", failureStage: null, reason: "validation_failed", readiness: "degraded:zigbee2mqtt",
+}, "the visual English catalog uses bounded facts");
 assert.doesNotMatch(errors.at(-1), /PRIVATE_SENTINEL/);
 const unsafe = parse(
   { payload: "host-update stage=dietpi status=failed request_id=prod-unsafe stage_exit=1 reason=Token/abc readiness=bad" },
@@ -540,6 +544,8 @@ const kiaFailed = parseKia(
 );
 assert.equal(kiaFailed[1], null, "failed audit must never start Codex");
 assert.equal(kiaFailed[2].payload.observer_kind, "domain_alert");
+assert.equal(kiaFailed[2].alert.copy_kind, "kia_audit_failed");
+assert.deepEqual(kiaFailed[2].alert.copy_facts, { reason: "connect_timeout", status: "failed" });
 assert.equal(kiaFailed[2].payload.reason, "connect_timeout");
 assert.equal(errors.length, errorsBeforeKiaFailure, "worker failure is not a parser exception");
 assert.equal(parseKia({ payload: "kia-uvo-update status=failed request_id=prod-kia reason=connect_timeout" }, runtimeNode, flow), null, "duplicate must not repeat an effect");

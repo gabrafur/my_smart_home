@@ -74,6 +74,10 @@ assert.equal(out[0].payload.mobile_notification, true);
 assert.equal(out[0].payload.test_mode, false);
 assert.match(out[0].alert.message, /iPhone\/iPad vence em 14 dias/);
 assert.match(out[0].alert.message, /Disable key expiry/);
+assert.equal(out[0].alert.copy_kind, "vpn_key_expiry");
+assert.deepEqual(out[0].alert.copy_facts, {
+  now, expiresAt: Date.parse(at(14)), scope: "device", platform: "ios", shared: false,
+});
 const incident = out[0].payload.incident_key;
 assert.deepEqual(decide([iphone(14)], now + 3600000, now + 3600000), [], "mesma faixa não repete");
 out = decide([iphone(14)], now + 8 * DAY, now + 8 * DAY);
@@ -89,6 +93,7 @@ out = decide([iphone(180)], now + 8 * DAY, now + 8 * DAY);
 assert.equal(out.length, 1);
 assert.equal(out[0].payload.persistent_notification_operation, "dismiss");
 assert.equal(out[0].payload.observer_kind, "domain_recovery");
+assert.equal(out[0].alert.copy_kind, "vpn_key_renewed");
 assert.equal(out[0].payload.mobile_notification, false);
 assert.deepEqual(prod.get("persistent:vpn_key_expiry_notices_v1"), {});
 

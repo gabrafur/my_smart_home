@@ -21,7 +21,7 @@ export function installHostObserver(flows) {
   const g = {policy:group('policy_group','0. Política visual: unidades, padrões e limites',64,40,980,320),
     timing:group('timing_group','0b. Medição passiva: contratos, contadores e relógios',1100,40,1840,320),
     input:group('input_group','1. Fonte fixa, validade e falhas de observação',64,400,1880,460),
-    decision:group('decision_group','2. Classificação visual e lifecycle (produção / TESTE)',64,900,3520,620),
+    decision:group('decision_group','2. Classificação visual e lifecycle (produção / TESTE)',64,900,3780,620),
     test:group('test_group','3. Replay manual completo: somente dry-run',64,1560,1880,450)};
   const node = (id,type,group,name,x,y,rest={}) => add({id:`host_obs_${id}`,type,z:TAB,g:group,name,x,y,wires:[],...rest});
   const fn = (id,group,name,file,x,y,wires,outputs=1) => node(id,'function',group,name,x,y,{func:source(file),outputs,timeout:0,noerr:0,initialize:'',finalize:'',libs:[],wires});
@@ -77,17 +77,18 @@ export function installHostObserver(flows) {
     input(`${id}_in`,g.decision,`${signal} → lifecycle`,[],`host_obs_${id}_set`,2160,y);
     change(`${id}_set`,g.decision,`Marcar ${signal}`,'_host_signal',signal,'str',2370,y,'host_obs_lifecycle');
   }
-  fn('lifecycle',g.decision,'Incidente, confirmação e dedupe persistentes','lifecycle',2720,1170,[['host_obs_mobile_delivery_scope']]);
+  fn('lifecycle',g.decision,'Incidente, confirmação e dedupe persistentes','lifecycle',2720,1170,[['host_obs_notification_copy']]);
+  fn('notification_copy',g.decision,'Texto PT / EN','notification-copy',3010,1170,[['host_obs_mobile_delivery_scope']]);
   // Owner decision (17/11/2026): host observations are diagnostics for Eva only. A planned
   // container restart is not actionable on the phone or in Home Assistant; an incident
   // still unresolved after the owner escalation deadline reaches the owner through it.
   sw('mobile_delivery_scope',g.decision,'Incidentes do host: somente Eva','payload.incident_key',[
     {t:'regex',v:'^(native|resource|observation)_[a-z0-9_-]{1,90}$',vt:'str',case:false},
-    {t:'else'}],3000,1170,[['host_obs_suppress_mobile'],['host_obs_alert_out']]);
-  change('suppress_mobile',g.decision,'Definir push móvel como false','payload.mobile_notification','false','bool',3280,1080,'host_obs_eva_in_out');
+    {t:'else'}],3260,1170,[['host_obs_suppress_mobile'],['host_obs_alert_out']]);
+  change('suppress_mobile',g.decision,'Definir push móvel como false','payload.mobile_notification','false','bool',3540,1080,'host_obs_eva_in_out');
   nodes.find(n => n.id === 'host_obs_suppress_mobile').rules.push({t:'set',p:'payload.notification_audience',pt:'msg',to:'eva_private',tot:'str'},
     {t:'set',p:'payload.shadow_fallback',pt:'msg',to:'false',tot:'bool'});
-  out('alert_out',g.decision,'Decisão → gate global produção / dry-run',['global_observer_alert_to_dispatch_in'],3450,1170);
+  out('alert_out',g.decision,'Decisão → gate global produção / dry-run',['global_observer_alert_to_dispatch_in'],3710,1170);
   const deliveryGroup=group('eva_delivery_group','5. TESTE explícito de entrega privada — sem HA/celular',64,3040,1880,320);
   inject('eva_delivery_create',deliveryGroup,'TESTE REAL: entregar somente à Eva','create',300,3120,'host_obs_eva_delivery_test');
   inject('eva_delivery_cleanup',deliveryGroup,'TESTE REAL: retirar somente o teste','dismiss',300,3240,'host_obs_eva_delivery_test');
@@ -99,14 +100,15 @@ export function installHostObserver(flows) {
   inject('eva_policy_tick',evaGroup,'Carregar política Eva','',260,2370,'host_obs_eva_policy_config',{once:true,onceDelay:'0.2'});
   change('eva_policy_config',evaGroup,'POLÍTICA Eva em ms/dias','payload',JSON.stringify({owner_escalation_ms:86400000,audit_retention_days:30,transport_confirm_ms:120000,delivery_mode:'shadow'}),'json',650,2370,'host_obs_eva_policy');
   fn('eva_policy',evaGroup,'Validar e preservar política','eva-policy',1030,2370,[],0);
-  out('eva_in_out',g.decision,'Classificação → registro Eva',['host_obs_eva_in'],3450,1080);
+  out('eva_in_out',g.decision,'Classificação → registro Eva',['host_obs_eva_in'],3710,1080);
   input('eva_in',evaGroup,'Incidente classificado',['host_obs_eva_in_out'],'host_obs_eva_registry',140,2460);
   fn('eva_registry',evaGroup,'Registrar lifecycle privado / consultar pendências','eva-registry',520,2460,[['host_obs_eva_return_out'],['host_obs_eva_due']],2);
   out('eva_return_out',evaGroup,'Aviso privado → monitor global',['global_observer_alert_to_dispatch_in'],960,2460);
   inject('eva_tick',evaGroup,'Reavaliar pendências a cada 60s','',260,2590,'host_obs_eva_tick_flag',{repeat:'60',once:false});
   change('eva_tick_flag',evaGroup,'Solicitar leitura das pendências','_eva_escalation_tick','true','bool',650,2590,'host_obs_eva_tick_out');
-  sw('eva_due',evaGroup,'Idade ≥ prazo aprovado?','_eva_unresolved_ms',[{t:'gte',v:'_eva_policy.owner_escalation_ms',vt:'msg'}],1100,2550,[['host_obs_eva_escalate']]);
-  fn('eva_escalate',evaGroup,'Uma intenção por incidente; proprietário','eva-escalate',1510,2550,[['host_obs_eva_return_out']]);
+  sw('eva_due',evaGroup,'Idade ≥ prazo aprovado?','_eva_unresolved_ms',[{t:'gte',v:'_eva_policy.owner_escalation_ms',vt:'msg'}],1100,2550,[['host_obs_eva_admit_escalation']]);
+  fn('eva_admit_escalation',evaGroup,'Marcar escalonamento','eva-escalate',1320,2550,[['host_obs_eva_escalate']]);
+  fn('eva_escalate',evaGroup,'Texto PT / EN','notification-copy',1510,2550,[['host_obs_eva_return_out']]);
   node('eva_manual_info','comment',evaGroup,'TESTE: reset → novo → tick (não escala) → vencer → tick (escala) → tick (dedupe) → recuperar',960,2700,{info:'Somente registry __test e gate dry-run global. Não cria arquivo, não entrega aviso, não chama equipamentos. Cenário transporte: atrasado → repetido → confirmado → atrasado, no teste automatizado direcionado.'});
 
   for(const [i,label] of ['reset','novo','tick','vencer','recuperar'].entries()){inject('eva_test_'+label,evaGroup,'TESTE Eva: '+label,label,260+i*320,2800,'host_obs_eva_scenario_'+label+'_out');out('eva_scenario_'+label+'_out',evaGroup,'TESTE '+label+' → cenário',['host_obs_eva_scenario_in'],420+i*320,2800);}
@@ -140,12 +142,13 @@ export function installHostObserver(flows) {
   }
   const result=reconcileGeneratedFlows(flows,[...flows.filter(n=>!owned(n)),...nodes],{isOwned:owned});
   // The reconciler preserves existing geometry. Admit only this owned layout
-  // delta so the new two-node policy fits without moving unrelated nodes.
+  // delta so the notification lane fits without moving unrelated nodes.
   const mobileLayout = new Map([
-    ['host_obs_decision_group', {w:3520}],
-    ['host_obs_mobile_delivery_scope', {x:3000, y:1170}],
-    ['host_obs_suppress_mobile', {x:3280, y:1080}],
-    ['host_obs_alert_out', {x:3450, y:1170}]
+    ['host_obs_decision_group', {w:3780}],
+    ['host_obs_mobile_delivery_scope', {x:3260, y:1170}],
+    ['host_obs_suppress_mobile', {x:3540, y:1080}],
+    ['host_obs_eva_in_out', {x:3710, y:1080}],
+    ['host_obs_alert_out', {x:3710, y:1170}]
   ]);
   for (const node of result) {
     const geometry = mobileLayout.get(node.id);

@@ -58,6 +58,8 @@ if (failed && (!validAlert || now - previousAlert >= 6 * 60 * 60 * 1000)) {
             source_id: "daily_update_kia_parse_result", flow_id: "daily_host_updates_tab"
         },
         alert: {
+            copy_kind: "kia_audit_failed",
+            copy_facts: { reason, status },
             title: "Verificação da integração veicular não concluída",
             message: reasons[reason] + " Resultado do worker: " + status +
                 ". A solicitação não será repetida automaticamente. Consulte o resultado da auditoria antes de solicitar outra tentativa."
@@ -73,7 +75,7 @@ if (failed && (!validAlert || now - previousAlert >= 6 * 60 * 60 * 1000)) {
             persistent_notification_operation: "dismiss", mobile_notification: false,
             incident_key: "kia_uvo_update_audit", resolution: "later_audit_completed"
         },
-        alert: { title: "Verificação da integração veicular concluída",
+        alert: { copy_kind: "kia_audit_completed", title: "Verificação da integração veicular concluída",
             message: "Uma verificação posterior terminou. Este encerramento se refere à auditoria e não comprova a saúde de todos os serviços." }
     };
 }

@@ -71,17 +71,35 @@ export function installOperationalAlerts(flows) {
       if (!node.wires[output].some(id => reaches(id, target))) node.wires[output].push(target);
     };
     const adapter = `${prefix}_adapt`;
-    const entry = (id, label, row, active, reason, message, extra = {}) => add(id, 'change', label, 300, 90 + row * 70, {
-      rules: [{ t: 'set', p: 'operational_alert', pt: 'msg', to: JSON.stringify({ source: origin, active, reason, title: origin === 'atualizacoes_diarias' ? 'Atualização exige ação' : 'Memória do servidor exige atenção', message, ...extra }), tot: 'json' }],
-      action: '', property: '', from: '', to: '', reg: false, wires: [[adapter]],
-    });
+    const update = origin === 'atualizacoes_diarias';
+    const entry = (id, label, row, active, reason, message, messageEn, extra = {}) => {
+      const { titleEn = update ? 'Updates: action required' : 'Server memory: needs attention', ...fields } = extra;
+      return add(id, 'change', label, 300, 90 + row * 70, {
+        rules: [{ t: 'set', p: 'operational_alert', pt: 'msg', to: JSON.stringify({
+          source: origin, active, reason,
+          title: update ? 'Atualização exige ação' : 'Memória do servidor exige atenção',
+          message, severity: active ? 'warning' : 'resolved',
+          translations: { en: { title: titleEn, message: messageEn } },
+          ...fields,
+        }), tot: 'json' }],
+        action: '', property: '', from: '', to: '', reg: false, wires: [[adapter]],
+      });
+    };
     if (origin === 'atualizacoes_diarias') {
-      const hacs = entry('hacs', 'Decisão recebida: auditoria HACS necessária', 0, true, 'hacs_audit_required', 'Uma integração aguarda auditoria antes da atualização.');
-      const unknown = entry('unknown', 'Decisão recebida: fonte não classificada', 1, true, 'update_classification_required', 'Uma atualização foi bloqueada e precisa ser classificada.');
-      const firmware = entry('firmware', 'Decisão recebida: firmware manual pendente', 2, true, 'firmware_approval_required', 'Um firmware aguarda sua decisão de instalação.');
-      const firmwareAutomatic = entry('firmware_automatic', 'Automático habilitado: sem aprovação pendente', 5, false, 'firmware_automatic_enabled', 'O firmware seguirá a atualização automática; não há aprovação pendente.');
-      const dependency = entry('dependency', 'Decisão recebida: dependência bloqueada', 3, true, 'dependency_policy_blocked', 'Uma dependência vulnerável não pôde ser atualizada automaticamente. Revise o candidato e a política.');
-      const resolved = entry('resolved', 'Estado canônico atual: encerrar aviso', 4, false, 'update_current', 'A pendência de atualização foi resolvida.');
+      const hacs = entry('hacs', 'Decisão recebida: auditoria HACS necessária', 0, true, 'hacs_audit_required',
+        'Uma integração aguarda auditoria antes da atualização.', 'An integration is waiting for an audit before it can be updated.');
+      const unknown = entry('unknown', 'Decisão recebida: fonte não classificada', 1, true, 'update_classification_required',
+        'Uma atualização foi bloqueada e precisa ser classificada.', 'An update was blocked until its source can be classified.');
+      const firmware = entry('firmware', 'Decisão recebida: firmware manual pendente', 2, true, 'firmware_approval_required',
+        'Um firmware aguarda sua decisão de instalação.', 'A firmware update is waiting for you to decide whether to install it.');
+      const firmwareAutomatic = entry('firmware_automatic', 'Automático habilitado: sem aprovação pendente', 5, false, 'firmware_automatic_enabled',
+        'O firmware seguirá a atualização automática; não há aprovação pendente.',
+        'The firmware will update automatically. No approval is pending.', { titleEn: 'Firmware: automatic update enabled' });
+      const dependency = entry('dependency', 'Decisão recebida: dependência bloqueada', 3, true, 'dependency_policy_blocked',
+        'Uma dependência vulnerável não pôde ser atualizada automaticamente. Revise o candidato e a política.',
+        'A vulnerable dependency could not be updated automatically. What to do: review the candidate version and the update policy.');
+      const resolved = entry('resolved', 'Estado canônico atual: encerrar aviso', 4, false, 'update_current',
+        'A pendência de atualização foi resolvida.', 'The outstanding update issue was resolved.', { titleEn: 'Updates: issue resolved' });
       branch('daily_update_hacs_state', 0, hacs);
       branch('daily_update_unknown_in', 0, unknown);
       branch('daily_update_firmware_auto', 1, firmware);
@@ -90,17 +108,25 @@ export function installOperationalAlerts(flows) {
       branch('daily_update_inventory_state', 2, resolved);
       branch('daily_update_dependency_parse_result', 1, resolved);
     } else {
-      const pressure = entry('pressure', 'Pressão sem ação segura: pedir intervenção', 0, true, 'memory_pressure', 'A memória está sob pressão e o guardião não encontrou uma ação segura. Revise as sessões e processos em uso.');
-      const resolved = entry('resolved', 'Saudável ou recuperado: encerrar aviso', 2, false, 'memory_recovered', 'A pressão de memória foi resolvida.');
+      const pressure = entry('pressure', 'Pressão sem ação segura: pedir intervenção', 0, true, 'memory_pressure',
+        'A memória está sob pressão e o guardião não encontrou uma ação segura. Revise as sessões e processos em uso.',
+        'The server is under memory pressure and the memory guardian found no safe action. What to do: review active sessions and processes.');
+      const resolved = entry('resolved', 'Saudável ou recuperado: encerrar aviso', 2, false, 'memory_recovered',
+        'A pressão de memória foi resolvida.', 'Server memory pressure has cleared.', { titleEn: 'Server memory: pressure cleared' });
       const failureIdentity = {
         subject: 'memory_guardian_failure',
         // The guardian failing is not a memory problem: its own title keeps it apart from memory pressure.
         title: 'Falha no guardião de memória do host',
+        titleEn: 'Server memory guardian: failed',
         incident_key: 'host_memory_guardian_tab_host_memory_guardian_effect_error',
         persistent_incident_kind: 'node_error',
       };
-      const failure = entry('failure', 'Falha do guardião: pedir intervenção', 1, true, 'memory_guardian_failure', 'O guardião de memória do host falhou.', failureIdentity);
-      const failureResolved = entry('failure_resolved', 'Guardião saudável: encerrar falha', 3, false, 'memory_guardian_recovered', 'O guardião voltou a produzir resultados válidos.', { ...failureIdentity, dismiss_if_absent_once: true });
+      const failure = entry('failure', 'Falha do guardião: pedir intervenção', 1, true, 'memory_guardian_failure',
+        'O guardião de memória do host falhou.', 'The server memory guardian failed.',
+        { ...failureIdentity, severity: 'critical' });
+      const failureResolved = entry('failure_resolved', 'Guardião saudável: encerrar falha', 3, false, 'memory_guardian_recovered',
+        'O guardião voltou a produzir resultados válidos.', 'The server memory guardian is reporting valid results again.',
+        { ...failureIdentity, titleEn: 'Server memory guardian: recovered', dismiss_if_absent_once: true });
       const pressureDecisionIn = add('pressure_decision_in', 'link in', 'Receber pressão canônica', 80, 300, {
         links: [`${prefix}_pressure_decision_out`], wires: [[`${prefix}_pressure_gate`]],
       });
@@ -129,8 +155,12 @@ export function installOperationalAlerts(flows) {
         branch('host_memory_guardian_status_switch', output, recoveredOut);
       }
     }
-    fn('adapt', 'Normalizar decisão e isolar TESTE', 690, 160, source('operational-alert-adapt'), 1, [[`${prefix}_lifecycle`]]);
-    fn('lifecycle', 'Deduplicar incidente; persistir produção', 1080, 160, source('operational-alert-lifecycle'), 1, [[`${prefix}_alert_out`]]);
+    const adaptId = fn('adapt', 'Normalizar aviso', 690, 160, source('operational-alert-adapt'), 1, [[`${prefix}_copy`]]);
+    const lifecycleId = fn('lifecycle', 'Deduplicar aviso', 1080, 160, source('operational-alert-lifecycle'), 1, [[`${prefix}_alert_out`]]);
+    const adaptNode = byId.get(adaptId);
+    const lifecycleNode = byId.get(lifecycleId);
+    fn('copy', 'Aviso PT / EN', (adaptNode.x + lifecycleNode.x) / 2 - x, adaptNode.y - y,
+      source('operational-alert-copy'), 1, [[lifecycleId]]);
     add('alert_out', 'link out', 'Ação necessária → HA + celular principal', 1430, 160, { mode: 'link', links: ['global_observer_alert_to_dispatch_in'] });
     fn('reset', 'TESTE: limpar somente incidentes sintéticos', 1080, 360, 'flow.set("operational_action_alerts_v1__test", undefined); return null;', 0, []);
     add('test_reset', 'inject', 'TESTE 0: reset dos avisos', 690, 360, { props: [{ p: 'payload' }], payload: '', payloadType: 'date', repeat: '', crontab: '', once: false, onceDelay: 0.1, topic: '', wires: [[`${prefix}_reset`]] });

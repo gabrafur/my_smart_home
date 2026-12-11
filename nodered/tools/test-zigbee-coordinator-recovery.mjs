@@ -21,6 +21,8 @@ for(const over of [{maintenance_active:true},{blocked_unknown:true},{uptime_s:10
 await h.run('zg_test_reset',{});
 await run({running:false,recoveries_24h:2},t+4000000);await run({running:false,recoveries_24h:2},t+4060000);
 assert.equal(dry().at(-1).msg.payload.observer_kind,'domain_alert');const count=dry().length;
+assert.equal(dry().at(-1).msg.alert.severity,'critical');
+assert.match(dry().at(-1).msg.alert.translations.en.message,/safe automatic recovery is unavailable/);
 await run({running:false,recoveries_24h:2},t+4060001);assert.equal(dry().length,count,'blocked incident alerts once');
 assert.equal(h.flowFor(tab).get('zg_state_v1','persistent'),undefined,'all replay state is isolated');
 assert.ok(!h.seen.includes('zg_write_request'),'full replay never writes the host request');
@@ -42,6 +44,8 @@ const failedBackup={id:'backup-failed',action:'snapshot',status:'failed',reason:
 await run({last_snapshot_at:t+7000000,receipt:failedBackup},t+7000000);
 assert.equal(dry().at(-1).msg.payload.incident_key,'zigbee_snapshot_failed');
 assert.equal(dry().at(-1).msg.alert.title,'Cópia Zigbee não atualizada');
+assert.equal(dry().at(-1).msg.alert.severity,'warning');
+assert.match(dry().at(-1).msg.alert.translations.en.message,/last good backup was kept/i);
 const backupAlerts=dry().length;
 await run({last_snapshot_at:t+7000000,receipt:failedBackup},t+7000001);
 assert.equal(dry().length,backupAlerts,'unexpected backup failure remains deduplicated');
@@ -51,6 +55,7 @@ assert.equal(dry().at(-1).msg.alert.title,'Recuperação Zigbee bloqueada','an a
 await h.run('zg_test_reset',{});
 await run({last_snapshot_at:t+9000000,receipt:{id:'restart-refused',action:'restart',status:'failed',reason:'maintenance_active'}},t+9000000);
 assert.equal(dry().at(-1).msg.alert.title,'Tentativa Zigbee bloqueada');
+assert.equal(dry().at(-1).msg.alert.translations.en.title,'Zigbee: maintenance blocked');
 assert.ok(!h.seen.includes('zg_write_request'));
 assert.ok(dry().every(x=>x.msg.simulated===true&&x.msg.dispatched===false));
 console.log('Zigbee recovery: real canvas confirms failure, restores total loss, preserves last good and bounds requests without household effects.');

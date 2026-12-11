@@ -18,6 +18,8 @@ msg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : 
 if (msg.payload.producer_diagnosis) {
     msg.alert.severity = tailored.severity;
     msg.alert.translations = tailored.translations;
+    msg.alert.copy_kind = tailored.copy_kind;
+    msg.alert.copy_facts = tailored.copy_facts;
 } else {
     msg.alert.copy_facts = { node: data.source_name, flow: data.flow_label,
         classification: data.classification, reminderHours: data.policy.reminder_hours };
@@ -44,7 +46,7 @@ if (evaFixable) {
     if (data.now - firstSeen >= EVA_ESCALATION_MS) {
         msg.payload.audience_escalated = true;
         msg.alert.message = (msg.alert.message + ` A Eva recebe este erro desde ${since} e ele continua.`).slice(0, 700);
-        if (msg.alert.copy_facts) msg.alert.copy_facts.escalatedAt = since;
+        msg.alert.audience_escalated_since = since;
     } else {
         Object.assign(msg.payload, { notification_audience: "eva_private", incident_key: "nodered_technical_fault",
             shadow_fallback: false, mobile_notification: false, persistent_notification_operation: "create" });

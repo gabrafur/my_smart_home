@@ -58,18 +58,41 @@ const templates = {
         `The ${f.domain} integration returned to the “loaded” state. The previous incident was closed.`]
 };
 
-let en = alert.translations?.en;
+const validEnglish = (copy) => typeof copy?.title === "string" && copy.title.trim() &&
+    typeof copy.message === "string" && copy.message.trim();
+let en = validEnglish(alert.translations?.en) ? alert.translations.en : null;
 let severity = alert.severity;
-if (!en && facts && Object.hasOwn(templates, kind)) {
+if (!en && kind === "notification_hub_failure") {
+    const channel = { mobile: "mobile", alexa: "Alexa", persistent: "persistent" }[payload.notification_channel] ?? "notification";
+    en = {
+        title: `Notification hub: ${channel} delivery failed`,
+        message: `The hub could not deliver a notification requested by ${payload.notification_source ?? "an unknown flow"}. ` +
+            "What to do: check Node-RED and its connection to Home Assistant."
+    };
+    severity = "critical";
+} else if (!en && payload.incident_key === "eva_private_transport_unconfirmed") {
+    const recovered = payload.persistent_notification_operation === "dismiss";
+    en = recovered ? {
+        title: "Eva: private delivery confirmed",
+        message: "The transport confirmed the revision again. The Home Assistant notice was cleared."
+    } : {
+        title: "Eva: private delivery unconfirmed",
+        message: "The private transport did not confirm the technical notice within the configured time. " +
+            "The notice is still queued. What to do: check the existing receipt before retrying."
+    };
+    severity = recovered ? "resolved" : "warning";
+} else if (!en && facts && !alert.copy_kind && Object.hasOwn(templates, kind)) {
     const [level, title, message] = templates[kind](facts);
     severity ??= level;
-    en = { title: alert.title.startsWith("TESTE — ") ? `TESTE — ${title}` : title, message };
+    en = { title, message };
 }
-if (typeof en?.title !== "string" || typeof en?.message !== "string") return msg;
-const escalation = facts?.escalatedAt ?
-    ` Eva has been receiving reports of this error since ${facts.escalatedAt}, and it is still occurring.` : "";
+if (!en) return msg;
+const title = alert.title.startsWith("TESTE — ") && !en.title.startsWith("TESTE — ") ? `TESTE — ${en.title}` : en.title;
+const since = alert.audience_escalated_since ?? facts?.escalatedAt;
+const escalation = since ?
+    ` Eva has been receiving reports of this error since ${since}, and it is still occurring.` : "";
 const deferral = !msg._maintenance_released ? "" : msg._maintenance_morning
     ? " The push was held overnight. The Home Assistant notice was created when the failure occurred."
     : " The push was held during overnight maintenance. The condition was still active when the window ended.";
-msg.alert = { ...alert, severity, translations: { en: { ...en, message: en.message + escalation + deferral } } };
+msg.alert = { ...alert, severity, translations: { en: { title, message: en.message + escalation + deferral } } };
 return msg;

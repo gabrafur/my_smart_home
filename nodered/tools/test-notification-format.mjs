@@ -9,6 +9,7 @@ import {
   notificationFormatBoth, notificationFormatContent, withNotificationFormatSource,
 } from "./notification-format.mjs";
 import { withNotificationTimingSource } from "./notification-timing.mjs";
+import { nativeNotificationTemplate, nativeNotificationTemplatePath } from "./generate-native-notification-languages.mjs";
 
 const flows = JSON.parse(fs.readFileSync(process.env.NOTIFICATION_FORMAT_TEST_FLOW ?? new URL("../flows.json", import.meta.url), "utf8"));
 const mobile = (title, message, extra = {}) => notificationFormatContent({ channel: "mobile", title, message, ...extra });
@@ -54,6 +55,8 @@ assert.equal(fallback.translation_missing, true);
 // Owner direction (11/12/2026): both current residents read Portuguese; the HA panel too.
 assert.deepEqual({ ...NOTIFICATION_LANGUAGES }, { resident_primary: "pt-BR", resident_secondary: "pt-BR", persistent: "pt-BR" });
 assert.ok(Object.values(NOTIFICATION_LANGUAGES).every((language) => NOTIFICATION_SUPPORTED_LANGUAGES.includes(language)));
+assert.equal(fs.readFileSync(nativeNotificationTemplatePath, "utf8"), nativeNotificationTemplate(),
+  "regenerate the Home Assistant template when the notification language map changes");
 
 // The hub validators embed the same formatter and never rewrite background commands.
 const run = (file, msg) => {
@@ -102,8 +105,7 @@ for (const [source, forwards] of sources) {
   if (NOTIFICATION_TRANSLATION_PENDING_SOURCES.includes(source)) continue;
   assert.ok(forwards.every(Boolean), `${source} must send translations.en and severity (docs/NOTIFICACOES_PADRAO.md)`);
 }
-assert.deepEqual([...NOTIFICATION_TRANSLATION_PENDING_SOURCES].sort(), [...NOTIFICATION_TRANSLATION_PENDING_SOURCES],
-  "keep the pending list sorted; it only shrinks");
+assert.deepEqual(NOTIFICATION_TRANSLATION_PENDING_SOURCES, [], "all residential text sources are bilingual");
 
 // The observer's catalogue preserves the Portuguese diagnosis, and the
 // actual adapter and hub keep both copies through validation.
@@ -125,6 +127,17 @@ assert.equal(observed["pt-BR"].message, "A etapa falhou.");
 assert.match(observed.en.message, /“Read state” node in “Synthetic” encountered a timeout/);
 assert.equal(observed.translation_missing, false);
 assert.equal(observed.severity, "critical");
+for (const [payload, title, severity] of [
+  [{ observer_kind: "notification_hub_failure", notification_channel: "mobile", notification_source: "synthetic" },
+    "Notification hub: mobile delivery failed", "critical"],
+  [{ observer_kind: "domain_alert", incident_key: "eva_private_transport_unconfirmed" },
+    "Eva: private delivery unconfirmed", "warning"],
+]) {
+  const msg = run(observerCatalog, { payload, alert: { title: "Aviso", message: "Mensagem local." } });
+  assert.equal(msg.alert.translations.en.title, title);
+  assert.equal(msg.alert.severity, severity);
+  assert.equal(msg.alert.message, "Mensagem local.");
+}
 const deliveryTest = run(observerCatalog, { _observer_delivery_test: true });
 const testRequest = await applyChange("global_observer_notify_primary", deliveryTest);
 assert.equal(testRequest.notification.delivery_under_test, true);

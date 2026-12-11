@@ -53,17 +53,18 @@ automation:
                   entity_id: input_boolean.nodered_runtime_incident
               - action: persistent_notification.create
                 data:
-                  title: Node-RED indisponível
+                  title: >-
+                    {%- from 'notification_languages.jinja' import notification_text -%}
+                    {{ notification_text('persistent', 'Node-RED indisponível', 'Node-RED: unavailable') }}
                   message: >-
-                    O Home Assistant não recebeu o status online do Node-RED
-                    por pelo menos 90 segundos.
-
-
-                    **O que fazer:** verifique o container, o broker MQTT e os
-                    logs do runtime.
-
-
-                    _Origem: Watchdog do Home Assistant_
+                    {%- from 'notification_languages.jinja' import notification_text -%}
+                    {{ notification_text('persistent',
+                      'O Home Assistant não recebeu o status online do Node-RED por pelo menos 90 segundos.\n\n'
+                        ~ '**O que fazer:** verifique o container, o broker MQTT e os logs do runtime.\n\n'
+                        ~ '_Origem: Watchdog do Home Assistant_',
+                      'Home Assistant has received no online status from Node-RED for at least 90 seconds.\n\n'
+                        ~ '**What to do:** check the container, MQTT broker, and runtime logs.\n\n'
+                        ~ '_Source: Home Assistant watchdog_') }}
                   notification_id: nodered_runtime_unavailable
               - action: public_bindings.call
                 continue_on_error: true
@@ -72,10 +73,16 @@ automation:
                   action: notify_3
                   data:
                     # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
-                    title: "🔴 Node-RED indisponível"
+                    title: >-
+                      {%- from 'notification_languages.jinja' import notification_text -%}
+                      {{ notification_text('resident_primary', '🔴 Node-RED indisponível', '🔴 Node-RED: unavailable') }}
                     message: >-
-                      O Node-RED permanece offline há pelo menos 90 segundos.
-                      O que fazer: verifique o container, o MQTT e os logs do runtime.
+                      {%- from 'notification_languages.jinja' import notification_text -%}
+                      {{ notification_text('resident_primary',
+                        'O Node-RED permanece offline há pelo menos 90 segundos. '
+                          ~ 'O que fazer: verifique o container, o MQTT e os logs do runtime.',
+                        'Node-RED has been offline for at least 90 seconds. '
+                          ~ 'What to do: check the container, MQTT broker, and runtime logs.') }}
           - conditions:
               - condition: template
                 value_template: "{{ trigger.payload | lower == 'online' }}"
@@ -95,7 +102,11 @@ automation:
                   role: mobile_primary
                   action: notify_3
                   data:
-                    title: "🟢 Node-RED recuperado"
+                    title: >-
+                      {%- from 'notification_languages.jinja' import notification_text -%}
+                      {{ notification_text('resident_primary', '🟢 Node-RED recuperado', '🟢 Node-RED: back online') }}
                     message: >-
-                      O Node-RED voltou a publicar status online e os fluxos
-                      residenciais foram restaurados.
+                      {%- from 'notification_languages.jinja' import notification_text -%}
+                      {{ notification_text('resident_primary',
+                        'O Node-RED voltou a publicar status online e os fluxos residenciais foram restaurados.',
+                        'Node-RED is publishing its online status again and the home flows have been restored.') }}

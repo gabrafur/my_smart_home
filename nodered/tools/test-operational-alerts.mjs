@@ -14,6 +14,13 @@ const invoke = (id, msg, ctx = flow, mock = node) => new Function('msg', 'flow',
 const get = (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj);
 const set = (obj, key, value) => { const keys = key.split('.'); const last = keys.pop(); let p = obj; for (const k of keys) p = p[k] ??= {}; p[last] = value; };
 
+const basePolicy = JSON.parse(byId.get('operations_daily_hacs').rules[0].to);
+for (const entity_id of ['update.synthetic_first', 'update.synthetic_second']) {
+  const source = invoke('operations_daily_adapt', { operational_alert: basePolicy, payload: { entity_id } });
+  const translated = invoke('operations_daily_copy', source).operational_alert;
+  assert.equal(translated.translations.en.message, basePolicy.translations.en.message + ' Item: ' + entity_id + '.');
+}
+
 // Replay actual decision nodes and both existing/new branches to the final
 // shared dry-run boundary. Any residential service/exec is an immediate failure.
 async function replay(start, input) {
@@ -80,6 +87,9 @@ const beforePressure = observed.length;
 await replay('host_memory_guardian_result_in', structuredClone(pressure));
 assert.equal(observed.length, beforePressure + 1);
 assert.equal(memoryNotices.at(-1).title, 'TESTE — Memória do servidor exige atenção', 'memory pressure keeps the memory title');
+assert.equal(memoryNotices.at(-1).translations.en.title, 'TESTE — Server memory: needs attention');
+assert.match(memoryNotices.at(-1).translations.en.message, /What to do: review active sessions and processes/);
+assert.equal(memoryNotices.at(-1).severity, 'warning');
 await replay('host_memory_guardian_result_in', { ...structuredClone(pressure), payload: { ...pressure.payload, request_id: 'next-poll' } });
 assert.equal(observed.length, beforePressure + 1, 'new poll is still the same pressure incident');
 await replay('host_memory_guardian_result_in', { ...pressure, payload: { ...pressure.payload, status: 'healthy', request_id: 'recovered' } });
@@ -88,6 +98,8 @@ const beforeFailure = observed.length;
 await replay('host_memory_guardian_result_in', { _host_memory_guardian_test: true, payload: { status: 'failed', reason: 'worker_unavailable', request_id: 'failed-1', checked_at: '2026-01-01T00:00:00Z', test_mode: true } });
 assert.equal(observed.length, beforeFailure + 1, 'guardian failure reaches shared dry-run');
 assert.equal(memoryNotices.at(-1).title, 'TESTE — Falha no guardião de memória do host', 'a guardian failure is not a memory notice');
+assert.equal(memoryNotices.at(-1).severity, 'critical');
+assert.match(memoryNotices.at(-1).translations.en.message, /Status: failed\. Reason: worker_unavailable/);
 await replay('host_memory_guardian_result_in', { _host_memory_guardian_test: true, payload: { status: 'failed', reason: 'worker_unavailable', request_id: 'failed-2', checked_at: '2026-01-01T00:01:00Z', test_mode: true } });
 assert.equal(observed.length, beforeFailure + 1, 'same guardian failure is deduplicated across polls');
 await replay('host_memory_guardian_result_in', {
@@ -113,6 +125,7 @@ const overdueAlert = JSON.stringify(memoryNotices.at(-1));
 assert.match(overdueAlert, /Guardião de memória do host sem resultado/);
 assert.match(overdueAlert, /sem resultado há 11 min/);
 assert.match(overdueAlert, /não indica falta de memória \(última leitura: 4617 MiB livres\)/);
+assert.match(memoryNotices.at(-1).translations.en.message, /11 min.+4617 MiB free/);
 assert.doesNotMatch(overdueAlert, /Memória do servidor exige atenção/, 'guardian silence is not a memory notice');
 const recoveredAt = new Date(Date.UTC(2026, 0, 1, 0, 3)).toISOString();
 await replay('host_memory_guardian_result_in', { _host_memory_guardian_test: true,

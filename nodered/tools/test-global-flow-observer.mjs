@@ -36,6 +36,7 @@ const code = {
   evaluateAlert: source("global-flow-observer-evaluate-alert.js"),
   guard: source("global-flow-observer-dispatch-guard.js"),
   internalFailure: source("global-flow-observer-internal-failure.js"),
+  internalCopy: source("global-flow-observer-internal-copy.js"),
   dryRun: source("global-flow-observer-dry-run.js"),
   integrationNormalize: source("global-flow-observer-integration-normalize.js"),
   integrationLifecycle: source("global-flow-observer-integration-lifecycle.js"),
@@ -57,6 +58,7 @@ const flowNodeIds = {
   evaluateAlert: "global_observer_evaluate_alert",
   guard: "global_observer_dispatch_guard",
   internalFailure: "global_observer_internal_failure",
+  internalCopy: "global_observer_internal_copy",
   dryRun: "global_observer_dry_run_terminal",
   integrationNormalize: "global_observer_integration_normalize",
   integrationLifecycle: "global_observer_integration_lifecycle",
@@ -134,9 +136,7 @@ const DEFAULT_POLICY = {
     startupFlow,
     internalEvents,
   );
-  assert.equal(internalResult.length, 3);
-  assert.equal(internalResult[0], null);
-  assert.equal(internalResult[1], null);
+  assert.equal(internalResult, null);
   assert.equal(internalEvents.some(([kind]) => kind === "error" || kind === "warn"), false);
 }
 
@@ -781,20 +781,22 @@ const internalFailureMessage = {
     },
   },
 };
-const internalFailure = execute(
+const [internalFailure, unexpectedIntegrationEvent] = execute(
   code.internalFailure,
   structuredClone(internalFailureMessage),
   internalFailureStore,
 );
-assert.ok(internalFailure[0], "falha interna deve seguir para o push");
-assert.ok(internalFailure[1], "falha interna deve seguir para o alerta persistente");
-assert.match(internalFailure[0].alert.title, /monitor global/);
+assert.equal(unexpectedIntegrationEvent, null);
+const [internalMobile, internalPersistent] = execute(code.internalCopy, internalFailure, internalFailureStore);
+assert.match(internalMobile.alert.title, /monitor global/);
+assert.match(internalMobile.alert.translations.en.message, /encountered an internal error/);
+assert.deepEqual(internalMobile.alert, internalPersistent.alert);
 assert.equal(
   execute(
     code.internalFailure,
     structuredClone(internalFailureMessage),
     internalFailureStore,
-  )[0],
+  ),
   null,
   "falha interna repetida deve ser deduplicada",
 );
@@ -929,16 +931,15 @@ for (const recover of [true, false]) {
   };
   const routed = execute(code.internalFailure, structuredClone(event), store);
   assert.equal(routed[0], null);
-  assert.equal(routed[1], null);
-  assert.equal(routed[2]._global_observer.flow_id, "global_flow_observer_tab");
-  assert.equal(runIngest(routed[2], store), null);
+  assert.equal(routed[1]._global_observer.flow_id, "global_flow_observer_tab");
+  assert.equal(runIngest(routed[1], store), null);
   const corroboration = structuredClone(event);
   corroboration.error.source.id = "synthetic_other_ha_node";
   assert.equal(runIngest(corroboration, store), null);
   if (recover) {
     const restored = { _global_observer_test: true, observer_now: 520_000,
       status: { source: event.error.source, text: "home-assistant.status.running", fill: "green" } };
-    runIngest(execute(code.internalFailure, restored, store)[2], store);
+    runIngest(execute(code.internalFailure, restored, store)[1], store);
     assert.equal(runEvaluate({ _global_observer_test: true, observer_now: 570_000 }, store)[0], null);
     assert.equal(runEvaluate({ _global_observer_test: true, observer_now: 22_170_000 }, store)[0], null);
   } else {
@@ -957,7 +958,7 @@ for (const recover of [true, false]) {
   store.set("global_observer_boot_at__test", 0);
   const msg = { _global_observer_test: true, observer_now: 500_000,
     error: { message: "Invalid API request", source: { id: "global_observer_integration_entries", type: "ha-api" } } };
-  const result = runIngest(execute(code.internalFailure, msg, store)[2], store);
+  const result = runIngest(execute(code.internalFailure, msg, store)[1], store);
   assert.ok(result?.alert, "non-connection API failures remain actionable");
   const guarded = execute(code.guard, result, store);
   execute(code.dryRun, guarded[2], store);

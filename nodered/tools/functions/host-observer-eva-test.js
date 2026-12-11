@@ -7,4 +7,6 @@ if(scenario==='vencer'){
  flow.set('eva_incidents_v1__test',state);return null;
 }
 if(!['novo','recuperar'].includes(scenario))return null;
-return {_global_observer_test:true,observer_now:now,payload:{test_mode:true,notification_audience:'eva_private',incident_key:'native_systemd_procmon',persistent_notification_operation:scenario==='recuperar'?'dismiss':'create',first_detected_at:new Date(now).toISOString(),policy_decided_at:new Date(now).toISOString()},alert:{title:'TESTE — incidente privado',message:'TESTE sintético sem entrega ou efeito residencial.'}};
+return {_global_observer_test:true,observer_now:now,payload:{test_mode:true,notification_audience:'eva_private',incident_key:'native_systemd_procmon',persistent_notification_operation:scenario==='recuperar'?'dismiss':'create',first_detected_at:new Date(now).toISOString(),policy_decided_at:new Date(now).toISOString()},
+ alert:{title:'TESTE — incidente privado',message:'TESTE sintético sem entrega ou efeito residencial.',severity:'info',
+  translations:{en:{title:'TESTE — private incident',message:'TESTE synthetic incident with delivery and household effects disabled.'}}}};

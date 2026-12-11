@@ -51,6 +51,9 @@ if (failed) {
         result.rollback === "unconfirmed" ? " A volta à versão anterior não foi confirmada: o cofre pode estar fora do ar para a Eva e o ChatGPT." :
         " Nada foi trocado.";
     msg.observer_alert = {
+        audience: "owner",
+        copy_kind: "vault_update",
+        copy_facts: { reason: result.reason, rollback: result.rollback },
         title: "Atualização noturna: cofre do Raspberry " + (result.rollback === "unconfirmed" ? "precisa de atenção" : "não foi atualizado"),
         message: "A atualização noturna do Bitwarden CLI e do Node do cofre não terminou. Motivo informado: " +
             (result.reason ?? "não informado") + "." + restored +

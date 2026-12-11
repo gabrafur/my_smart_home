@@ -146,7 +146,14 @@ assert.equal(incident.error, undefined, "estado de domínio não pode fingir nod
 assert.equal(incident.payload.observer_kind, "domain_alert");
 assert.equal(incident.payload.incident_key, "local_ai_rtx_unavailable");
 assert.equal(incident.payload.mobile_notification, false, "falha da RTX deve ficar somente no Home Assistant");
-assert.match(incident.alert.message, /recuperacao_rtx/);
+const alertCatalog = byId.get("local_ai_rtx_alert_catalog");
+assert.deepEqual(byId.get("local_ai_rtx_alert_build").wires, [[alertCatalog.id]]);
+assert.deepEqual(alertCatalog.wires, [["local_ai_rtx_alert_out"]]);
+const alertCopy = alertCatalog.rules.find(rule => rule.p === "alert" && rule.tot === "json");
+const localized = JSON.parse(alertCopy.to);
+assert.match(localized.message, /recuperacao_rtx/);
+assert.match(localized.translations.en.message, /proxy-only repair/);
+assert.equal(localized.severity, "warning");
 assert.equal(store.get("local_ai_rtx_alert_incident_open_v1"), true);
 const closeInput = { test_mode: false, reset: true, rtx_alert_condition: true, rtx_status: { available: true } };
 const closeOnce = execute(code.closeAlert, closeInput, store).result;

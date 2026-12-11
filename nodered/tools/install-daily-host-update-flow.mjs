@@ -282,6 +282,8 @@ if (failed) {
         push_timing: readiness === "ok" ? "morning" : "now",
         // Audience rule: only the assistant tooling stage, with services ready, is Eva's to fix.
         audience: "${expectedStage}" === "codex-cli" && readiness === "ok" ? "eva" : "owner",
+        copy_kind: "host_update_stage",
+        copy_facts: { stage, status, failureStage, reason, readiness },
         title: "Atualização noturna: etapa ${label} falhou",
         message: "A etapa ${label} da atualização noturna " + (status === "unavailable" ? "não pôde ser executada" : "terminou com falha") +
             (failureStage ? " em “" + failureStage + "”" : "") + ". Motivo informado: " + (reason ?? "não informado") +

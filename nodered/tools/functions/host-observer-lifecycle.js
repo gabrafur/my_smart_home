@@ -72,8 +72,6 @@ if (msg._host_signal === "unknown") {
     flow.set(key, state, store);
     return null;
 }
-const label = fact.kind === "resource" ? `recurso ${fact.name}` :
-    fact.kind === "observation" ? `observação ${fact.name}` : `serviço ${fact.name}`;
 const alert = (recovery) => ({
     _global_observer_test: test,
     ...(test && msg._host_test_run_id !== undefined ? {_observer_test_receipt: {
@@ -87,11 +85,7 @@ const alert = (recovery) => ({
         source_time_kind: recovery ? fact.occurred_at ? "producer_occurrence" : fact.observed_at ? "producer_observation" : "unknown" : incident.source_time_kind ?? "unknown",
         first_detected_at: new Date(recovery ? now : incident.first_seen_at).toISOString(),
         policy_decided_at: new Date(now).toISOString(),
-        resolution: recovery ? "approved_observation_returned" : undefined},
-    alert: {title: `${test ? "TESTE — " : ""}${recovery ? "Observação recuperada" : "Servidor exige atenção"}`,
-        message: recovery ? `A observação de ${label} voltou ao estado esperado. O incidente anterior foi encerrado.` :
-            `Foi confirmada uma condição de atenção em ${label}. A Eva pode consultar o MCP para verificar a causa e os próximos passos. ` +
-            "Este aviso não comprova uma ação do assistente ou a saúde de todos os serviços."}
+        resolution: recovery ? "approved_observation_returned" : undefined}
 });
 if (msg._host_signal === "healthy") {
     delete state.incidents[name];

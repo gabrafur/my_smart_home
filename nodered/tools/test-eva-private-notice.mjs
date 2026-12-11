@@ -7,15 +7,19 @@ test('muted mobile alone does not classify a private event',()=>{const r=run({pa
 test('dry run does not reach private exporter',()=>{const r=run({payload:{test_mode:true,notification_audience:'eva_private'}});assert.ok(r[2]);assert.equal(r[3],undefined);});
 const registryBody=fs.readFileSync(new URL('functions/host-observer-eva-registry.js',import.meta.url),'utf8');
 const escalateBody=fs.readFileSync(new URL('functions/host-observer-eva-escalate.js',import.meta.url),'utf8');
+const hostCopy=fs.readFileSync(new URL('functions/host-observer-notification-copy.js',import.meta.url),'utf8');
 const invoke=(body,msg,db)=>vm.runInNewContext('(function(){'+body+'})()',{msg,flow:{get:k=>db[k],set:(k,v)=>db[k]=v},node:{status(){}}});
 test('escalation survives turn/restart, deduplicates and resets on recovery',()=>{
  const db={eva_notice_policy_v1:{owner_escalation_ms:86400000,audit_retention_days:30,transport_confirm_ms:120000,delivery_mode:'shadow'}};
- const event={_global_observer_test:true,observer_now:1000,payload:{incident_key:'native_systemd_procmon',notification_audience:'eva_private',persistent_notification_operation:'create',first_detected_at:new Date(1000).toISOString()},alert:{title:'test',message:'detail'}};
+ const event={_global_observer_test:true,observer_now:1000,payload:{incident_key:'native_systemd_procmon',host_role:'procmon',notification_audience:'eva_private',persistent_notification_operation:'create',first_detected_at:new Date(1000).toISOString()},alert:{title:'test',message:'detail'}};
  assert.ok(invoke(registryBody,event,db)[0]);
  const resumed=JSON.parse(JSON.stringify(db));
  const tick={_global_observer_test:true,_eva_escalation_tick:true,observer_now:86401000};
  const candidate=invoke(registryBody,tick,resumed)[1][0];assert.equal(candidate._eva_unresolved_ms,86400000);
  const escalated=invoke(escalateBody,candidate,resumed);assert.equal(escalated.payload.owner_escalation,true);
+ const formatted=invoke(hostCopy,escalated,resumed);
+ assert.match(formatted.alert.message,/configurado\. detail$/);
+ assert.match(formatted.alert.translations.en.message,/configured deadline.*service procmon/);
  assert.equal(invoke(escalateBody,candidate,resumed),null);
  assert.equal(invoke(registryBody,tick,resumed)[1],null);
  invoke(registryBody,{...event,payload:{...event.payload,persistent_notification_operation:'dismiss'}},resumed);

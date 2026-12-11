@@ -396,11 +396,10 @@ também ignora diferenças apenas de ordem de chaves (regras, estilos). Com o
 gerador inalterado, o resultado é byte a byte igual ao `flows.json`, e
 `test-infrastructure-monitoring-flows.mjs` exige isso.
 
-As notificações nativas do Home Assistant não pertencem a esta migração. Em
-particular, o watchdog de indisponibilidade do próprio Node-RED deve permanecer
-independente em `homeassistant/packages/nodered_flow_health.yaml`; movê-lo para
-o runtime observado eliminaria a capacidade de alertar quando o Node-RED está
-fora do ar.
+As notificações nativas do Home Assistant usam uma
+[macro gerada pelo mesmo mapa de idiomas](NOTIFICACOES_PADRAO.md#idioma-de-cada-destinatário).
+O watchdog fica em `homeassistant/packages/nodered_flow_health.yaml` e mantém
+a capacidade de alertar mesmo com o Node-RED fora do ar.
 
 ## Horários canônicos e limites de latência
 

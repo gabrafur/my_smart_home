@@ -373,6 +373,7 @@ const observerNodes = [
       "global_observer_maintenance_gate",
       "global_observer_notification_copy_out",
       "global_observer_notification_copy_in",
+      "global_observer_operational_copy",
       "global_observer_notification_copy",
       "global_observer_dispatch_guard",
       "global_observer_eva_private_out",
@@ -388,6 +389,11 @@ const observerNodes = [
       "global_observer_notification_failure",
       "global_observer_internal_catch",
       "global_observer_internal_failure",
+      "global_observer_internal_copy",
+      "global_observer_internal_mobile_out",
+      "global_observer_internal_mobile_in",
+      "global_observer_internal_persistent_out",
+      "global_observer_internal_persistent_in",
     ],
     x: 64,
     y: 39,
@@ -629,8 +635,8 @@ const observerNodes = [
   {
     id: "global_observer_notification_copy_in", type: "link in", z: OBSERVER_TAB,
     g: productionGroup, name: "Formatar alerta admitido",
-    links: ["global_observer_notification_copy_out"], x: 2460, y: 230,
-    wires: [["global_observer_notification_copy"]],
+    links: ["global_observer_notification_copy_out"], x: 2260, y: 120,
+    wires: [["global_observer_operational_copy"]],
   },
   {
     id: "global_observer_test_delivery_in",
@@ -643,6 +649,11 @@ const observerNodes = [
     y: 120,
     wires: [["global_observer_notification_copy"]],
   },
+  functionNode(
+    "global_observer_operational_copy", productionGroup,
+    "Catálogo operacional PT / EN", source("operational-notification-copy.js"),
+    1, 2480, 105, [["global_observer_notification_copy"]],
+  ),
   functionNode(
     "global_observer_notification_copy", productionGroup,
     "Catálogo de alertas pt-BR / en", source("global-flow-observer-notification-copy.js"),
@@ -801,6 +812,7 @@ const observerNodes = [
       "global_observer_evaluate_clear_transient",
       "global_observer_evaluate_confirm",
       "global_observer_evaluate_alert",
+      "global_observer_operational_copy",
       "global_observer_notification_copy",
       "global_observer_dispatch_guard",
       "global_observer_eva_private_export",
@@ -819,15 +831,32 @@ const observerNodes = [
     productionGroup,
     "Separar fonte HA e falhas internas",
     source("global-flow-observer-internal-failure.js"),
-    3,
-    880,
-    320,
+    2,
+    2860,
+    480,
     [
-      ["global_observer_notify_primary"],
-      ["global_observer_notify_persistent"],
+      ["global_observer_internal_copy"],
       ["global_observer_ingest"],
     ],
   ),
+  functionNode(
+    "global_observer_internal_copy", productionGroup,
+    "Catálogo de falha interna PT / EN", source("global-flow-observer-internal-copy.js"),
+    2, 3180, 470, [["global_observer_internal_mobile_out"], ["global_observer_internal_persistent_out"]],
+  ),
+  ...[
+    ["mobile", "celular", "global_observer_notify_primary", 440, 3130, 164],
+    ["persistent", "aviso no HA", "global_observer_notify_persistent", 500, 3155, 300],
+  ].flatMap(([channel, label, target, y, inputX, inputY]) => {
+    const out = `global_observer_internal_${channel}_out`;
+    const input = `global_observer_internal_${channel}_in`;
+    return [
+      { id: out, type: "link out", z: OBSERVER_TAB, g: productionGroup,
+        name: `Falha interna → ${label}`, mode: "link", links: [input], x: 3370, y, wires: [] },
+      { id: input, type: "link in", z: OBSERVER_TAB, g: productionGroup,
+        name: `Falha interna para ${label}`, links: [out], x: inputX, y: inputY, wires: [[target]] },
+    ];
+  }),
   {
     id: policyGroup,
     type: "group",
@@ -1534,8 +1563,7 @@ const productionLayout = new Map([
   ["global_observer_notification_ack", [3590, 230]],
   ["global_observer_notification_catch", [3200, 400]],
   ["global_observer_notification_failure", [3680, 380]],
-  ["global_observer_internal_catch", [2230, 480]],
-  ["global_observer_internal_failure", [2520, 480]],
+  ["global_observer_internal_catch", [2570, 480]],
 ]);
 for (const node of observerNodes) {
   const position = productionLayout.get(node.id);

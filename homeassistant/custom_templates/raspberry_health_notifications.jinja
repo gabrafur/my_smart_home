@@ -1,0 +1,37 @@
+{%- macro raspberry_health_metric_en(metric) -%}
+  {%- set labels = {
+    'Fonte negociada pelo firmware': 'power supply current',
+    'Sobrecorrente USB registrada pelo firmware': 'USB overcurrent',
+    'Erros do disco do sistema no kernel': 'system disk errors',
+    'Temperatura do PMIC': 'PMIC temperature'
+  } -%}
+  {{- labels.get(metric, metric) -}}
+{%- endmacro %}
+
+{%- macro raspberry_health_threshold_en(entity, value) -%}
+  {%- set thresholds = {
+    'binary_sensor.raspberry_pi_power_supply_limited': 'Below 5000 mA for 2 min',
+    'binary_sensor.raspberry_pi_usb_overcurrent': 'Any recorded event since startup (clears on the next boot)',
+    'binary_sensor.raspberry_pi_system_disk_errors': 'An error, timeout, or disconnect in the last hour, or at least two USB resets with the last one in the last hour'
+  } -%}
+  {{- thresholds.get(entity, value) -}}
+{%- endmacro %}
+
+{%- macro raspberry_health_value_en(entity, value) -%}
+  {%- if entity == 'binary_sensor.raspberry_pi_system_disk_errors' -%}
+    {{- value | string | replace('I/O ', 'I/O errors ') | replace('desconexões', 'disconnects')
+              | replace('resets USB', 'USB resets') | replace('desde o boot', 'since boot') -}}
+  {%- else -%}
+    {{- value -}}
+  {%- endif -%}
+{%- endmacro %}
+
+{%- macro raspberry_health_action_en(entity, value) -%}
+  {%- set actions = {
+    'binary_sensor.raspberry_pi_power_supply_limited': 'Use the official 27 W power supply and its cable. Below 5 A, the USB ports are limited to 600 mA and the SSD can lose power.',
+    'binary_sensor.raspberry_pi_usb_overcurrent': 'Check USB device power draw and the SSD enclosure cable. Use the official 27 W power supply.',
+    'binary_sensor.raspberry_pi_system_disk_errors': 'Avoid heavy workloads. Check the SSD cable, enclosure, and USB 3 port, as well as the power supply. If it recurs, plan to switch back to the SD card.',
+    'binary_sensor.raspberry_pi_pmic_temperature_warning': 'Check the fan, case airflow, and system load.'
+  } -%}
+  {{- actions.get(entity, value) -}}
+{%- endmacro %}

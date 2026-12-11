@@ -45,16 +45,18 @@ script:
           - service: persistent_notification.create
             data:
               # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
-              title: "Portão da garagem: falha ao acionar"
+              title: >-
+                {%- from 'notification_languages.jinja' import notification_text -%}
+                {{ notification_text('persistent', 'Portão da garagem: falha ao acionar', 'Garage gate: command failed') }}
               message: >-
-                A cena RF Tuya scene.acionar_portao não está disponível no
-                Home Assistant.
-
-
-                **O que fazer:** verifique a integração Tuya e o dispositivo RF.
-
-
-                _Origem: Garagem_
+                {%- from 'notification_languages.jinja' import notification_text -%}
+                {{ notification_text('persistent',
+                  'A cena RF Tuya scene.acionar_portao não está disponível no Home Assistant.\n\n'
+                    ~ '**O que fazer:** verifique a integração Tuya e o dispositivo RF.\n\n'
+                    ~ '_Origem: Garagem_',
+                  'The Tuya RF scene scene.acionar_portao is unavailable in Home Assistant.\n\n'
+                    ~ '**What to do:** check the Tuya integration and the RF device.\n\n'
+                    ~ '_Source: Garage_') }}
 
 automation:
   # Rede de segurança: o relé nunca deveria ficar fechado por mais de ~0,7 s.
@@ -87,15 +89,17 @@ automation:
       - action: persistent_notification.create
         data:
           notification_id: portao_garagem_rele_preso
-          title: "Portão da garagem: contato ficou fechado"
+          title: >-
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {{ notification_text('persistent', 'Portão da garagem: contato ficou fechado', 'Garage gate: relay contact stayed closed') }}
           message: >-
-            O relé da botoeira ficou ligado por mais de 5 segundos e foi
-            desligado automaticamente. Isso não deveria acontecer num pulso
-            normal (~0,7 s).
-
-
-            **O que fazer:** verifique a aba `garagem` do Node-RED e o
-            Zigbee2MQTT.
-
-
-            _Origem: Garagem_
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {{ notification_text('persistent',
+              'O relé da botoeira ficou ligado por mais de 5 segundos e foi desligado automaticamente. '
+                ~ 'Isso não deveria acontecer num pulso normal (~0,7 s).\n\n'
+                ~ '**O que fazer:** verifique a aba `garagem` do Node-RED e o Zigbee2MQTT.\n\n'
+                ~ '_Origem: Garagem_',
+              'The push-button relay stayed on for more than 5 seconds and was switched off automatically. '
+                ~ 'A normal pulse lasts about 0.7 seconds.\n\n'
+                ~ '**What to do:** check the `garagem` tab in Node-RED and Zigbee2MQTT.\n\n'
+                ~ '_Source: Garage_') }}

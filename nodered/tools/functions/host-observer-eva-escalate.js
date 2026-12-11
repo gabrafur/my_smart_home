@@ -6,5 +6,5 @@ if(!row||row.generation!==msg._eva_incident_generation||row.escalated_at)return 
 row.escalated_at=new Date(test?Number(msg.observer_now):Date.now()).toISOString();
 flow.set(key,state,store);
 msg.payload={...msg.payload,owner_escalation:true,mobile_notification:true};
-msg.alert={title:'Incidente técnico ainda sem solução',message:'A Eva recebeu este incidente, mas ele continua pendente além do prazo configurado. '+String(row.alert.message)};
+msg.alert=row.alert;
 return msg;

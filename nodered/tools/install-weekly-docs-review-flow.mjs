@@ -150,7 +150,7 @@ const output = [];
 const envelope = (payload, title, message) => ({
     _global_observer_test: testMode,
     payload: { test_mode: testMode, incident_key: incidentKey, ...payload },
-    alert: { title, message }
+    alert: { title, message, copy_kind: payload.observer_kind }
 });
 if (["falha", "indisponível", "parado"].includes(state)) {
     if (previous?.active !== true) {
@@ -196,6 +196,7 @@ if (["falha", "indisponível", "parado"].includes(state)) {
                 resolution: "legacy_notification_migrated"
             },
             alert: {
+                copy_kind: "weekly_docs_worker_recovery",
                 title: "Revisão documental recuperada",
                 message: "O alerta legado do worker foi encerrado."
             }

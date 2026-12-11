@@ -19,6 +19,8 @@ assert.equal(byId.get('host_obs_read').addpay,'');
 assert.equal(byId.get('host_obs_read').timer,'3');
 assert.equal(byId.get('host_obs_tick').repeat,'2');
 assert.ok(byId.get('global_observer_alert_to_dispatch_in').links.includes('host_obs_alert_out'));
+assert.equal(byId.get('host_obs_notification_copy').func,source('notification-copy'));
+assert.equal(byId.get('host_obs_eva_escalate').func,source('notification-copy'));
 assert.deepEqual(installHostObserver(installHostObserver(flows)),installHostObserver(flows),'host generator idempotent,including routed nodes');
 const disabled=structuredClone(flows);disabled.find(n=>n.id==='host_observer_tab').disabled=true;assert.equal(installHostObserver(disabled).find(n=>n.id==='host_observer_tab').disabled,true,'regeneration preserves disabled tab');
 const producer=fs.readFileSync(new URL('../../scripts/host-observation/observer.py',import.meta.url),'utf8');
@@ -60,8 +62,13 @@ function harness(){
 }
 const h=harness();h.scenario('reset');h.scenario('healthy');h.scenario('failure');assert.equal(h.dry.length,0);
 h.scenario('confirm');assert.equal(h.dry.length,1);assert.equal(h.dry[0].payload.observer_kind,'host_failure');
+assert.equal(h.dry[0].alert.severity,'warning');
+assert.equal(h.dry[0].alert.translations.en.title,'TESTE — Host: attention required');
+assert.match(h.dry[0].alert.translations.en.message,/condition requiring attention/);
 h.scenario('confirm');assert.equal(h.dry.length,1,'same failure not resent');
 h.scenario('healthy');assert.equal(h.dry.length,2);assert.equal(h.dry[1].payload.persistent_notification_operation,'dismiss');
+assert.equal(h.dry[1].alert.severity,'resolved');
+assert.match(h.dry[1].alert.translations.en.message,/previous incident is closed/);
 assert.equal(h.context('host_observer_tab').get('host_observer_incidents_v1','persistent'),undefined,'test never writes production incidents');
 assert.equal(h.context('host_observer_tab').get('host_observer_cursor_v1','persistent'),undefined);
 assert.deepEqual(h.effects,[]);
@@ -267,7 +274,8 @@ const exactMobileKeys=['native_systemd_procmon','native_systemd_mcp_collection',
 const filterNode=byId.get('host_obs_mobile_delivery_scope');
 assert.equal(filterNode?.type,'switch');assert.equal(filterNode.property,'payload.incident_key');
 assert.deepEqual(filterNode.wires,[['host_obs_suppress_mobile'],['host_obs_alert_out']]);
-assert.deepEqual(byId.get('host_obs_lifecycle').wires,[['host_obs_mobile_delivery_scope']]);
+assert.deepEqual(byId.get('host_obs_lifecycle').wires,[['host_obs_notification_copy']]);
+assert.deepEqual(byId.get('host_obs_notification_copy').wires,[['host_obs_mobile_delivery_scope']]);
 assert.deepEqual(byId.get('host_obs_suppress_mobile').rules,[{t:'set',p:'payload.mobile_notification',pt:'msg',to:'false',tot:'bool'},{t:'set',p:'payload.notification_audience',pt:'msg',to:'eva_private',tot:'str'},{t:'set',p:'payload.shadow_fallback',pt:'msg',to:'false',tot:'bool'}]);
 assert.deepEqual(byId.get('host_obs_alert_out').links,['global_observer_alert_to_dispatch_in']);
 const filterReplay=harness();
@@ -292,6 +300,7 @@ evaReplay.run('host_obs_eva_test',{payload:'novo'});assert.equal(evaReplay.dry.l
 evaReplay.run('host_obs_eva_test',{payload:'tick'});assert.equal(evaReplay.dry.length,1,'negative deadline gate');
 evaReplay.run('host_obs_eva_test',{payload:'vencer'});
 evaReplay.run('host_obs_eva_test',{payload:'tick'});assert.equal(evaReplay.dry.length,2);assert.equal(evaReplay.dry.at(-1).payload.owner_escalation,true);
+assert.match(evaReplay.dry.at(-1).alert.translations.en.message,/remains open beyond the configured deadline.*TESTE synthetic incident/);
 evaReplay.run('host_obs_eva_test',{payload:'tick'});assert.equal(evaReplay.dry.length,2,'escalation dedupe');
 evaReplay.run('host_obs_eva_test',{payload:'recuperar'});assert.equal(evaReplay.dry.length,3);
 assert.deepEqual(evaReplay.effects,[]);assert.equal(evaReplay.context('host_observer_tab').get('eva_incidents_v1','persistent'),undefined);

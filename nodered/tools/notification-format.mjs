@@ -17,9 +17,7 @@ export const NOTIFICATION_SUPPORTED_LANGUAGES = Object.freeze(["pt-BR", "en"]);
 // Sources with legacy user-facing variants still available only in pt-BR.
 // The hub records translation_missing on each fallback. New human-readable
 // sources must send translations.en and severity from the start.
-export const NOTIFICATION_TRANSLATION_PENDING_SOURCES = Object.freeze([
-  "observabilidade_global",
-]);
+export const NOTIFICATION_TRANSLATION_PENDING_SOURCES = Object.freeze([]);
 
 // Notes on notificationFormatContent (kept outside the body: the hubs embed the
 // body and Function nodes have a size budget):

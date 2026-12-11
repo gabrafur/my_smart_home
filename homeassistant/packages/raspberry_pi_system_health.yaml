@@ -1626,6 +1626,18 @@ automation:
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('unknown', true) }}"
           threshold: "{{ state_attr(trigger.entity_id, 'threshold') | default('unknown', true) }}"
           action_text: "{{ state_attr(trigger.entity_id, 'recommended_action') | default('Review the Raspberry Pi health dashboard.', true) }}"
+          metric_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_health_metric_en -%}
+            {{ raspberry_health_metric_en(state_attr(trigger.entity_id, 'metric') or trigger.to_state.name) }}
+          current_value_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_health_value_en -%}
+            {{ raspberry_health_value_en(trigger.entity_id, current_value) }}
+          threshold_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_health_threshold_en -%}
+            {{ raspberry_health_threshold_en(trigger.entity_id, threshold) }}
+          action_text_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_health_action_en -%}
+            {{ raspberry_health_action_en(trigger.entity_id, action_text) }}
           duration: "{{ threshold.split(' for ')[1] if ' for ' in threshold else 'persistent' }}"
           # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
           level: "{{ 'crítico' if severity == 'critical' else 'em alerta' }}"
@@ -1635,10 +1647,22 @@ automation:
             Valor atual: {{ current_value }}. Limite: {{ threshold }}.
             Duração: {{ duration }}. Horário: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
             O que fazer: {{ action_text }}
+          title_pt: "Raspberry Pi: {{ metric }} {{ level }}"
+          title_en: "Raspberry Pi: {{ metric_en }} {{ 'critical' if severity == 'critical' else 'warning' }}"
+          message_en: >-
+            {{ host }}: {{ metric_en }} {{ 'is critical' if severity == 'critical' else 'has reached a warning level' }}.
+            Current value: {{ current_value_en }}. Threshold: {{ threshold_en }}.
+            Duration: {{ duration }}. Time: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
+            What to do: {{ action_text_en }}
       - action: persistent_notification.create
         data:
-          title: "Raspberry Pi: {{ metric }} {{ level }}"
-          message: "{{ message }}\n\n_Origem: Saúde do Raspberry Pi_"
+          title: >-
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {{ notification_text('persistent', title_pt, title_en) }}
+          message: >-
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {{ notification_text('persistent', message ~ '\n\n_Origem: Saúde do Raspberry Pi_',
+              (message_en | replace(' What to do:', '\n\n**What to do:**')) ~ '\n\n_Source: Raspberry Pi health_') }}
           notification_id: "raspberry_pi_health_{{ trigger.entity_id | replace('.', '_') }}"
       - action: public_bindings.call
         continue_on_error: true
@@ -1646,16 +1670,24 @@ automation:
           role: mobile_primary
           action: notify_3
           data:
-            title: "{{ marker }} Raspberry Pi: {{ metric }} {{ level }}"
-            message: "{{ message }}"
+            title: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ marker }} {{ notification_text('resident_primary', title_pt, title_en) }}
+            message: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ notification_text('resident_primary', message, message_en) }}
       - action: public_bindings.call
         continue_on_error: true
         data:
           role: mobile_secondary
           action: notify_2
           data:
-            title: "{{ marker }} Raspberry Pi: {{ metric }} {{ level }}"
-            message: "{{ message }}"
+            title: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ marker }} {{ notification_text('resident_secondary', title_pt, title_en) }}
+            message: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ notification_text('resident_secondary', message, message_en) }}
 
   - id: raspberry_pi_health_recovery_notification
     alias: Raspberry Pi - recuperacao de saude
@@ -1693,10 +1725,22 @@ automation:
                          'Raspberry Pi active throttling/power condition': 'limitação de energia ativa'} %}
             {{ pt.get(raw, raw) }}
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('normal', true) }}"
+          metric_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_health_metric_en -%}
+            {{ raspberry_health_metric_en(state_attr(trigger.entity_id, 'metric') or trigger.to_state.name) }}
+          current_value_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_health_value_en -%}
+            {{ raspberry_health_value_en(trigger.entity_id, current_value) }}
           message: >-
             {{ host }}: {{ metric }} voltou ao normal.
             Valor atual: {{ current_value }}.
             Horário: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
+          title_pt: "🟢 Raspberry Pi: {{ metric }} normalizado"
+          title_en: "🟢 Raspberry Pi: {{ metric_en }} back to normal"
+          message_en: >-
+            {{ host }}: {{ metric_en }} returned to normal.
+            Current value: {{ current_value_en }}.
+            Time: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
       # A resolved condition leaves nothing in Home Assistant: remove the alert
       # (and any recovery notice left by older versions); the phones still get it.
       - action: persistent_notification.dismiss
@@ -1711,16 +1755,24 @@ automation:
           role: mobile_primary
           action: notify_3
           data:
-            title: "🟢 Raspberry Pi: {{ metric }} normalizado"
-            message: "{{ message }}"
+            title: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ notification_text('resident_primary', title_pt, title_en) }}
+            message: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ notification_text('resident_primary', message, message_en) }}
       - action: public_bindings.call
         continue_on_error: true
         data:
           role: mobile_secondary
           action: notify_2
           data:
-            title: "🟢 Raspberry Pi: {{ metric }} normalizado"
-            message: "{{ message }}"
+            title: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ notification_text('resident_secondary', title_pt, title_en) }}
+            message: >-
+              {%- from 'notification_languages.jinja' import notification_text -%}
+              {{ notification_text('resident_secondary', message, message_en) }}
 
   - id: raspberry_pi_memory_pressure_notification
     alias: Raspberry Pi - pressão de memória
@@ -1749,6 +1801,10 @@ automation:
             Raspberry Pi: {{ 'pressão de memória resolvida' if recovered
                                else 'pressão crítica de memória' if sample.get('severity') == 'critical'
                                else 'pressão de memória' }}
+          title_en: >-
+            Raspberry Pi: {{ 'memory pressure resolved' if recovered
+                               else 'critical memory pressure' if sample.get('severity') == 'critical'
+                               else 'memory pressure' }}
           marker: >-
             {{ '🟢' if recovered else '🔴' if sample.get('severity') == 'critical' else '🟠' }}
           message: >-
@@ -1765,6 +1821,19 @@ automation:
             {% if sample.get('psi_some_percent') is number %}
               Espera por memória na janela medida: {{ format_number_ptbr(sample.psi_some_percent) }}%.
             {% endif %}
+          message_en: >-
+            {% if recovered %}
+              A new 10-minute window confirmed that sustained memory pressure has ended.
+            {% else %}
+              The window ending at {{ as_local(as_datetime(sample.collected_at)).strftime('%H:%M') }}
+              confirmed RAM below 1,536 MiB and 20%, with recurring waits for memory.
+              {% if sample.get('severity') == 'critical' %}There were periods when all active tasks were waiting for memory.{% endif %}
+              Services may respond more slowly. What to do: compare available RAM, PSI, and paging on the Server dashboard.
+              This alert is informational only.
+            {% endif %}
+            {% if sample.get('psi_some_percent') is number %}
+              Time spent waiting for memory in the measured window: {{ "{:,.0f}".format(sample.psi_some_percent) }}%.
+            {% endif %}
       - if:
           - condition: template
             value_template: "{{ recovered }}"
@@ -1776,13 +1845,19 @@ automation:
           - action: persistent_notification.create
             data:
               notification_id: raspberry_pi_memory_pressure
-              title: "{{ title }}"
-              message: "{{ message }}"
+              title: >-
+                {%- from 'notification_languages.jinja' import notification_text -%}
+                {{ notification_text('persistent', title, title_en) }}
+              message: >-
+                {%- from 'notification_languages.jinja' import notification_text -%}
+                {{ notification_text('persistent', message, message_en | replace(' What to do:', '\n\n**What to do:**')) }}
       - repeat:
           for_each:
             - role: mobile_primary
+              recipient: resident_primary
               action: notify_3
             - role: mobile_secondary
+              recipient: resident_secondary
               action: notify_2
           sequence:
             - action: public_bindings.call
@@ -1791,8 +1866,12 @@ automation:
                 role: "{{ repeat.item.role }}"
                 action: "{{ repeat.item.action }}"
                 data:
-                  title: "{{ marker }} {{ title }}"
-                  message: "{{ message }}"
+                  title: >-
+                    {%- from 'notification_languages.jinja' import notification_text -%}
+                    {{ marker }} {{ notification_text(repeat.item.recipient, title, title_en) }}
+                  message: >-
+                    {%- from 'notification_languages.jinja' import notification_text -%}
+                    {{ notification_text(repeat.item.recipient, message, message_en) }}
 
   - id: raspberry_pi_home_assistant_started
     alias: Raspberry Pi - Home Assistant iniciado
@@ -1803,11 +1882,18 @@ automation:
     actions:
       - action: persistent_notification.create
         data:
-          title: "Home Assistant iniciado"
+          title: >-
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {{ notification_text('persistent', 'Home Assistant iniciado', 'Home Assistant: started') }}
           message: >-
-            Home Assistant iniciou em {{ now().strftime('%Y-%m-%d %H:%M:%S') }}.
-            Ultimo boot do Raspberry Pi: {{ states('sensor.raspberry_pi_last_boot') }}.
-            Se esta inicializacao nao foi planejada, verifique energia, temperatura e logs.
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {%- set started = now().strftime('%Y-%m-%d %H:%M:%S') -%}
+            {%- set last_boot = states('sensor.raspberry_pi_last_boot') -%}
+            {{ notification_text('persistent',
+              'Home Assistant iniciou em ' ~ started ~ '. Ultimo boot do Raspberry Pi: ' ~ last_boot ~ '. '
+                ~ 'Se esta inicializacao nao foi planejada, verifique energia, temperatura e logs.',
+              'Home Assistant started at ' ~ started ~ '. Raspberry Pi last boot: ' ~ last_boot ~ '.\n\n'
+                ~ '**What to do:** if the restart was unplanned, check the power supply, temperature, and logs.') }}
           notification_id: raspberry_pi_home_assistant_started
       # Planned restarts (updates, backups, integration promotions) happen most
       # nights; an open notice after each one is noise. Keep it visible for an

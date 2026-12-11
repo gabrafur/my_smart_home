@@ -13928,6 +13928,10 @@
           "x": 2460,
           "y": 160
         },
+        "global_observer_notification_copy_in": {
+          "x": 2260,
+          "y": 120
+        },
         "global_observer_dispatch_guard": {
           "x": 2930,
           "y": 240
@@ -14126,22 +14130,6 @@
           "x": 1965,
           "y": 520
         },
-        "notification_hub_wire_out_5ff53957a24f": {
-          "x": 3040,
-          "y": 480
-        },
-        "notification_hub_wire_in_5ff53957a24f": {
-          "x": 3130,
-          "y": 164
-        },
-        "notification_hub_wire_out_ec2aa148678e": {
-          "x": 3040,
-          "y": 380
-        },
-        "notification_hub_wire_in_ec2aa148678e": {
-          "x": 3155,
-          "y": 300
-        },
         "global_observer_events_in_diagnostic_out": {
           "x": 290,
           "y": 275
@@ -14199,17 +14187,20 @@
         "global_observer_notify_persistent__hub_result": {
           "x": 3970,
           "y": 300
-        },
-        "notification_hub_wire_in_5ff53957a24f": {
-          "x": 3130,
-          "y": 164
-        },
-        "notification_hub_wire_in_ec2aa148678e": {
-          "x": 3155,
-          "y": 300
         }
       },
       "geometry_final": true
+    },
+    "host_observer_tab": {
+      "label": "observacao_host",
+      "geometry_final": true,
+      "nodes": {
+        "host_obs_decision_group": { "w": 3780 },
+        "host_obs_mobile_delivery_scope": { "x": 3260, "y": 1170 },
+        "host_obs_suppress_mobile": { "x": 3540, "y": 1080 },
+        "host_obs_eva_in_out": { "x": 3710, "y": 1080 },
+        "host_obs_alert_out": { "x": 3710, "y": 1170 }
+      }
     },
     "resident_notifications_tab": {
       "label": "notificacoes_chegadas_residentes",

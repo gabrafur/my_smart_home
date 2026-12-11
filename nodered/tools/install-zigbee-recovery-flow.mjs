@@ -52,7 +52,7 @@ out('zg_dry_out',eff,'TESTE → terminal seguro','zg_dry_in',1080,1600);
 input('zg_unknown_in',eff,'Receber diagnóstico','zg_unknown_out','zg_unknown',110,1720);
 fn('zg_unknown',eff,'Diagnóstico: sem efeito com fonte incerta',`node.status({fill:'grey',shape:'ring',text:'aguardando fonte estável ou fim da manutenção'});return null;`,450,1720,[]);
 input('zg_alert_in',eff,'Receber falha bloqueada','zg_alert_out','zg_alert',1840,1660);
-fn('zg_alert',eff,'Deduplicar alerta de recuperação bloqueada',`const facts=msg.guard_facts;
+fn('zg_alert',eff,'Deduplicar alerta Zigbee',`const facts=msg.guard_facts;
 const receipt=facts.receipt;
 const networkFailure=facts.running===false||facts.device_count===0||facts.invalid_param_count>=3;
 const snapshotFailed=receipt?.action==='snapshot'&&receipt.status==='failed';
@@ -69,10 +69,26 @@ flow.set(alertKey,key,store);
 msg.guard_state.alert_key=key;msg.guard_state.alert_open=true;
 flow.set('zg_state_v1'+(msg.test_mode===true?'__test':''),msg.guard_state,msg.test_mode===true?'memoryOnly':'persistent');
 msg.payload={observer_kind:'domain_alert',incident_key:kind,test_mode:msg.test_mode===true,reason:kind==='zigbee_snapshot_failed'?'snapshot_failed':'no_safe_recovery',source_observed_at:facts.observed_at,source_time_kind:'native',first_detected_at:msg.guard_state.failure_since,policy_decided_at:msg.guard_now};
-msg.alert=networkFailure?{title:'Recuperação Zigbee bloqueada',message:'A rede Zigbee falhou e não há recuperação automática segura disponível. A última cópia boa foi preservada. Veja a aba recuperacao_zigbee.'}:
- snapshotFailed?{title:'Cópia Zigbee não atualizada',message:'Não foi possível renovar a cópia de segurança Zigbee. A última cópia boa foi preservada. Essa falha não comprova queda da rede. Veja a aba recuperacao_zigbee.'}:
- {title:'Tentativa Zigbee bloqueada',message:'A tentativa de manutenção Zigbee não foi concluída. A última cópia boa foi preservada. O estado observado não comprova queda da rede. Veja a aba recuperacao_zigbee.'};
-return msg;`,2200,1660,[['zg_alert_test_gate']]);
+msg.zg_alert_copy=networkFailure?'network':snapshotFailed?'backup':'maintenance';
+return msg;`,2200,1660,[['zg_alert_catalog']]);
+const notices = {
+  network: {title:'Recuperação Zigbee bloqueada',
+    message:'A rede Zigbee falhou e não há recuperação automática segura disponível. A última cópia boa foi preservada. Veja a aba recuperacao_zigbee.',
+    severity:'critical',translations:{en:{title:'Zigbee: recovery blocked',
+      message:'The Zigbee network failed and safe automatic recovery is unavailable. The last good backup was kept. Where to look: open the recuperacao_zigbee tab.'}}},
+  backup: {title:'Cópia Zigbee não atualizada',
+    message:'Não foi possível renovar a cópia de segurança Zigbee. A última cópia boa foi preservada. Essa falha não comprova queda da rede. Veja a aba recuperacao_zigbee.',
+    severity:'warning',translations:{en:{title:'Zigbee: backup not updated',
+      message:'The Zigbee backup could not be refreshed. The last good backup was kept. Network availability remains unconfirmed by this check. Where to look: open the recuperacao_zigbee tab.'}}},
+  maintenance: {title:'Tentativa Zigbee bloqueada',
+    message:'A tentativa de manutenção Zigbee não foi concluída. A última cópia boa foi preservada. O estado observado não comprova queda da rede. Veja a aba recuperacao_zigbee.',
+    severity:'warning',translations:{en:{title:'Zigbee: maintenance blocked',
+      message:'Zigbee maintenance did not complete. The last good backup was kept. Network availability remains unconfirmed by this check. Where to look: open the recuperacao_zigbee tab.'}}},
+};
+n(eff,{id:'zg_alert_catalog',type:'change',name:'Texto PT / EN',x:2400,y:1660,
+ rules:[{t:'set',p:'alert',pt:'msg',to:`$lookup(${JSON.stringify(notices)}, zg_alert_copy)`,tot:'jsonata'},
+  {t:'set',p:'observer_alert.audience',pt:'msg',to:'owner',tot:'str'}],
+ action:'',property:'',from:'',to:'',reg:false,wires:[['zg_alert_test_gate']]});
 sw('zg_alert_test_gate',eff,'Alerta é TESTE?',`test_mode = true`,2600,1660,[['zg_alert_dry_out'],['zg_guard_alert_out']]);
 out('zg_alert_dry_out',eff,'Alerta TESTE → dry-run','zg_dry_in',2840,1720);
 out('zg_guard_alert_out',eff,'Alerta de domínio → monitor global','global_observer_alert_to_dispatch_in',2840,1780);

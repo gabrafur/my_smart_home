@@ -43,13 +43,17 @@ script:
       - service: persistent_notification.create
         data:
           # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
-          title: "Codex: prompt pronto"
-          message: >
-            Prioridade: {{ states('input_select.codex_prompt_priority') }}
-
-            {{ states('input_text.codex_prompt') }}
-
-            Chame o Codex para revisar e executar este pedido.
+          title: >-
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {{ notification_text('persistent', 'Codex: prompt pronto', 'Codex: prompt ready') }}
+          message: >-
+            {%- from 'notification_languages.jinja' import notification_text -%}
+            {%- set priority = states('input_select.codex_prompt_priority') -%}
+            {%- set priority_en = {'baixa': 'low', 'alta': 'high'}.get(priority, priority) -%}
+            {%- set prompt = states('input_text.codex_prompt') -%}
+            {{ notification_text('persistent',
+                'Prioridade: ' ~ priority ~ '\n' ~ prompt ~ '\nChame o Codex para revisar e executar este pedido.',
+                'Priority: ' ~ priority_en ~ '\n' ~ prompt ~ '\nAsk Codex to review and carry out this request.') }}
 
   codex_limpar_prompt:
     alias: Codex - limpar prompt

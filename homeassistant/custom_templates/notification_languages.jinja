@@ -1,0 +1,9 @@
+{# Generated from NOTIFICATION_LANGUAGES by generate-native-notification-languages.mjs. #}
+{%- set languages = {
+  "resident_primary": "pt-BR",
+  "resident_secondary": "pt-BR",
+  "persistent": "pt-BR"
+} -%}
+{%- macro notification_text(target, pt_br, en) -%}
+  {{- en if languages.get(target, "pt-BR") == "en" else pt_br -}}
+{%- endmacro -%}

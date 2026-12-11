@@ -126,6 +126,7 @@ assert.equal(coordinator.dry.length,1,'beta, downgrade and periodic inventory ca
 await coordinator.run('daily_update_coordinator_test_reset',{});await coordinator.run('daily_update_coordinator_test_busy',{});
 assert.equal(coordinator.dry.length,2,'maintenance queues an intent; the host lock serializes the actual effect');
 await coordinator.run('daily_update_coordinator_test_failure',{});assert.equal(coordinator.dry.at(-1).payload.observer_kind,'domain_alert');
+assert.equal(coordinator.dry.at(-1).alert.copy_kind, 'coordinator_maintenance_unconfirmed');
 assert.equal(coordinator.effects.length,0,'full replay never installs firmware');
 // A slow core flash returns pending first; the next run usually confirms it.
 // Pending only alerts after 15 min without a later result for the same job.

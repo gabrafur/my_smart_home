@@ -88,8 +88,9 @@ resident_primary: "pt-BR", resident_secondary: "pt-BR", persistent: "pt-BR"
 ```
 
 Para um novo morador que prefira inglês, mapeie o papel lógico para `"en"`,
-regenere com `npm --prefix nodered run flows:update-notification-hubs` e faça o
-deploy. Nenhum produtor muda.
+regenere com `npm --prefix nodered run flows:update-notification-hubs` e
+`node nodered/tools/generate-native-notification-languages.mjs`. Faça o deploy
+dos nós afetados e recarregue os templates do Home Assistant.
 
 ## Regra para notificações novas
 
@@ -107,27 +108,27 @@ As notificações nativas em
 [`nodered_flow_health.yaml`](../homeassistant/packages/nodered_flow_health.yaml),
 [`portao_garagem.yaml`](../homeassistant/packages/portao_garagem.yaml) e
 [`codex_prompt_inbox.yaml`](../homeassistant/packages/codex_prompt_inbox.yaml)
-continuam em pt-BR. Esses YAMLs usam serviços nativos do Home Assistant,
-que não consultam `NOTIFICATION_LANGUAGES`. Para incluir inglês, a rota
-nativa precisa escolher o idioma de cada destinatário e do painel no momento
-da entrega. O watchdog do Node-RED também precisa continuar funcionando quando
-o próprio Node-RED estiver indisponível.
+renderizam o título e o corpo pelo papel lógico do destinatário ou pelo
+idioma do painel (`persistent`). A macro
+[`notification_text`](../homeassistant/custom_templates/notification_languages.jinja)
+é gerada pelo mesmo mapa usado nos hubs e roda dentro do Home Assistant. O
+watchdog funciona com o Node-RED indisponível. No inbox do Codex, o texto que
+a pessoa enviou é preservado como conteúdo do aviso, com título, prioridade
+e instruções na língua do painel.
 
-## Produtores ainda só em pt-BR
+## Catálogos dos produtores
 
-Os produtores com variantes por traduzir estão em
-`NOTIFICATION_TRANSLATION_PENDING_SOURCES` (`notification-format.mjs`). Remova
-uma fonte quando todas as variantes de celular e HA persistente dela tiverem
-tradução. Cada aba monta o texto em um nó próprio, com fatos e valores vindos
-das etapas de decisão. Os testes de cada aba e o orçamento global de Function
-nodes continuam valendo.
+O catálogo de pendências `NOTIFICATION_TRANSLATION_PENDING_SOURCES` está
+vazio. Os produtores montam o texto em passos de apresentação, com fatos e
+valores das etapas de decisão. Os testes de cada aba e o orçamento global
+de Function nodes continuam valendo.
 
-Em `observabilidade_global`, o catálogo cobre o teste de entrega, erros
-genéricos de fluxo, indisponibilidade de nó e avisos de integração. Alguns
-diagnósticos personalizados e alertas de domínio ainda chegam ao observador
-com título e mensagem apenas em pt-BR. Até que esses produtores forneçam
-`alert.translations.en` ou `observer_alert.translations.en`, o hub mantém o
-fallback e registra `translation_missing` nesses casos.
+O observador preserva `alert.translations.en` e
+`observer_alert.translations.en` dos produtores de domínio. Diagnósticos
+operacionais que passam pelo catch levam `copy_kind` e `copy_facts` ao
+catálogo visual do observador. O catálogo mantém nomes de nós, códigos de
+diagnóstico e outros detalhes técnicos junto da explicação localizada. O
+fallback ainda protege o envio quando uma tradução está ausente ou inválida.
 
 O anúncio Alexa de `alarme_casa` pertence ao hub de voz. Os pedidos de
 atualização de localização de `localizacao_pessoas` são comandos silenciosos
