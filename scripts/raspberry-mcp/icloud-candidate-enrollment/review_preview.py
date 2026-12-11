@@ -56,9 +56,8 @@ def preview(engine):
         pins, baseline = review_inputs()
         boundary = DockerBoundary(pins)
         info = boundary.inspect()
-        # A new review cannot retire an unresolved operation on an older release.
-        pending = engine.db.execute("SELECT count(*) FROM operations WHERE phase NOT IN "
-                                    "('verified','contained','rejected')").fetchone()[0]
+        # The coordinator validates the sealed correction link and its immutable audit.
+        pending = engine.pending_count()
         return {
             'source': 'fixed_icloud_candidate_review', 'expected_revision': REVISION,
             'production_enabled': False, 'service_state': info['state'],

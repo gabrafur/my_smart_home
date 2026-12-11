@@ -28,6 +28,12 @@ tokens pelo chat, argumentos de processo, URL, Git ou logs. O processo MCP e o
 cliente não precisam receber credenciais do executor, Docker ou sudo geral.
 Preservar as confirmações da interface: elas são independentes dos gates locais.
 
+## Diagnóstico do instalador em uma instalação ativa
+
+Consulte `maintenance_read` com `view=catalog` e percorra as páginas da mesma revisão. Identifique a família e o alvo exatos. Para o provedor de publicação, confira separadamente `configured`, `owner_authorization_active`, `native_admission` e `interface_confirmation`. Um campo `not_evaluated` deixa aquela condição em aberto. Em seguida, confira a operação e a revisão em `maintenance_capabilities` e leia o recibo do pré-voo daquela revisão.
+
+Ao relatar uma recusa, nomeie o componente que a emitiu, o pacote e a etapa. A validade do bootstrap descreve aquela via de atualização. O indicador de habilitação de um provedor descreve sua configuração. A admissão da operação depende também da família, do alvo e das confirmações aplicáveis.
+
 ## Núcleo protegido por componente
 
 A instalação atual acrescenta um núcleo Root com perfil inicial

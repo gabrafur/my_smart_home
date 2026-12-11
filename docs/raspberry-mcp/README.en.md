@@ -7,6 +7,12 @@ server to AI clients. Authority stays in the local Root policy (fixed targets,
 quotas, identities, expiry and durable receipts) whichever client connects.
 The canonical, detailed documentation is in Portuguese; this page summarizes it.
 
+## Diagnosing an installed maintenance provider
+
+Read every page of `maintenance_read` with `view=catalog` at the same registry revision. Match the exact family and target. For a release provider, inspect `configured`, `owner_authorization_active`, `native_admission` and `interface_confirmation` separately. A value of `not_evaluated` leaves that condition open. Check the operation and revision in `maintenance_capabilities`, then inspect that revision’s preflight receipt.
+
+Report the component, package and stage that issued a refusal. A bootstrap deadline describes that update route. A provider’s enabled flag describes its configuration. Admission also depends on the family, target and applicable confirmations.
+
 ## Capabilities and limits
 
 The [nightly Git backup](reference/git-and-workers.md) leaves the arrival-context

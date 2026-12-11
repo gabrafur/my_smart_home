@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import sqlite3
 import subprocess
 import sys
 import struct
@@ -109,9 +108,7 @@ class BrokerIntegration(unittest.TestCase):
 
     def test_root_preview_reads_only_the_reviewed_baseline(self):
         root=self.stage/'raspberry-mcp-deploy/release'
-        db=self.enterContext(sqlite3.connect(':memory:'))
-        db.execute('CREATE TABLE operations(phase TEXT)')
-        engine=SimpleNamespace(lock=nullcontext, db=db)
+        engine=SimpleNamespace(lock=nullcontext, pending_count=Mock(return_value=2))
         def read(name,limit):
             return (root/Path(name).name).read_bytes()
         target=Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -127,6 +124,8 @@ class BrokerIntegration(unittest.TestCase):
             boundary.return_value.budget.return_value=True
             boundary.return_value.output_available.return_value=False
             row=self.preview.preview(engine)
+            engine.pending_count.assert_called_once_with()
+            self.assertEqual(row['unresolved_operations'], 2)
             self.assertTrue(row['baseline_matches'])
             self.assertFalse(row['production_enabled'])
             self.assertEqual(c.preflight_failure(row,c.CANDIDATE_REVISION),'proof_output_conflict')

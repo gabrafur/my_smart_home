@@ -6,7 +6,7 @@
 
 +ICLOUD_REVIEW_KIND = 'icloud_candidate_review_v1'
 +# Reviewed inventory binds all eleven slots, both hashes per slot, and order.
-+ICLOUD_REVIEW_FILES = '2e7c7462177fdd20485571e0cb50100d9a5fc83a8fddec9649da4b8f01f33611'
++ICLOUD_REVIEW_FILES = 'e26bcac3a93b200cd2b379a04cac659f6e2a0eb0decba66def36546c946dbe5a'
 +
 +
 +def validate_catalogue_record(p):
@@ -20,7 +20,7 @@
 +    need(p['legacy_manifest_sha256'] is None, 'unexpected_legacy_binding')
 +    need(type(p['expires_at']) in (int, float) and math.isfinite(p['expires_at']),
 +         'package_clock_refused')
-+    need(type(p['maximum_bytes']) is int and p['maximum_bytes'] == 65211, 'package_limit_refused')
++    need(type(p['maximum_bytes']) is int and p['maximum_bytes'] == 65079, 'package_limit_refused')
 +    need(type(p['files']) is list and len(p['files']) == 11, 'package_files_refused')
 +    need(digest(canonical(p['files'])) == ICLOUD_REVIEW_FILES, 'icloud_review_inventory_changed')
 +    need(p['package_id'] == ICLOUD_REVIEW_FILES[:32], 'icloud_review_id_changed')

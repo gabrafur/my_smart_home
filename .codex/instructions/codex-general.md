@@ -67,6 +67,8 @@ Siga docs/ESTRATEGIA_DE_TESTES.md.
 
 ## Diagnósticos claros
 
+Em diagnósticos do instalador MCP, identifique a família, o alvo, a revisão e a etapa consultada. Verifique o catálogo e a admissão efetiva antes de classificar um serviço como desabilitado. Uma recusa ou validade expirada do bootstrap descreve somente aquela rota. Consulte o [procedimento de diagnóstico](../../docs/raspberry-mcp/installation.md#diagnóstico-do-instalador-em-uma-instalação-ativa).
+
 Respostas MCP e notificações citam a causa concreta (ex.: créditos de IA esgotados e reset), com códigos estáticos, sem dados privados.
 
 ## Branch
