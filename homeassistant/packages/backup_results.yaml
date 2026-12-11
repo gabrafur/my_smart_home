@@ -40,3 +40,33 @@ command_line:
         - last_attempt_at
         - last_confirmed_at
         - freshness
+
+# 11/12/2026: Rede e backups shows when each copy was last attempted. The result sensors'
+# last_changed only moves on a new state and a reload resets it, so the attempt time is its own
+# timestamp, carrying the producer's reason for a run that did not complete.
+template:
+  - sensor:
+      - name: Backup Git Last Attempt
+        unique_id: backup_git_last_attempt
+        icon: mdi:source-branch-check
+        device_class: timestamp
+        state: "{{ state_attr('sensor.backup_result_git', 'last_attempt_at') }}"
+        availability: "{{ state_attr('sensor.backup_result_git', 'last_attempt_at') not in [none, ''] }}"
+        attributes:
+          reason: "{{ (state_attr('sensor.backup_result_git', 'reason') or '') | replace('_', ' ') }}"
+      - name: Backup Offsite Last Attempt
+        unique_id: backup_offsite_last_attempt
+        icon: mdi:cloud-upload-outline
+        device_class: timestamp
+        state: "{{ state_attr('sensor.backup_result_offsite', 'last_attempt_at') }}"
+        availability: "{{ state_attr('sensor.backup_result_offsite', 'last_attempt_at') not in [none, ''] }}"
+        attributes:
+          reason: "{{ (state_attr('sensor.backup_result_offsite', 'reason') or '') | replace('_', ' ') }}"
+      - name: Backup Restore Last Attempt
+        unique_id: backup_restore_last_attempt
+        icon: mdi:backup-restore
+        device_class: timestamp
+        state: "{{ state_attr('sensor.backup_result_restore', 'last_attempt_at') }}"
+        availability: "{{ state_attr('sensor.backup_result_restore', 'last_attempt_at') not in [none, ''] }}"
+        attributes:
+          reason: "{{ (state_attr('sensor.backup_result_restore', 'reason') or '') | replace('_', ' ') }}"

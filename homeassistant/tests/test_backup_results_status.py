@@ -90,7 +90,8 @@ class BackupResultsStatusTest(unittest.TestCase):
     def test_package_and_dashboard_consume_the_producer_without_local_thresholds(self) -> None:
         package = (ROOT / "packages" / "backup_results.yaml").read_text()
         self.assertEqual(re.findall(r"unique_id: (\S+)", package),
-                         ["backup_result_git", "backup_result_offsite", "backup_result_restore"])
+                         ["backup_result_git", "backup_result_offsite", "backup_result_restore",
+                          "backup_git_last_attempt", "backup_offsite_last_attempt", "backup_restore_last_attempt"])
         attributes = re.findall(r"^        - (\S+)$", package, re.M)
         self.assertEqual(attributes.count("freshness"), 3)
         self.assertEqual(attributes.count("last_confirmed_at"), 3)
@@ -102,6 +103,24 @@ class BackupResultsStatusTest(unittest.TestCase):
             self.assertIn(entity, dashboard)
         self.assertNotIn("93600", dashboard)
         self.assertNotIn("FRESH", dashboard)
+
+    def test_network_tab_colours_each_copy_by_its_last_attempt(self) -> None:
+        # 11/12/2026: one row per copy coloured by the producer's result and freshness, dated by the
+        # attempt's own timestamp (a reload resets last_changed), with the reason when it did not complete.
+        dashboard = (ROOT / "dashboards" / "sistema.yaml").read_text()
+        details = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: baterias\n", 1)[0]
+        backups = details.split("            heading: Backups\n", 1)[1].split("      - type: grid", 1)[0]
+        self.assertNotIn("last_changed", backups)
+        self.assertNotIn("attribute: freshness\n                name:", backups)
+        for kind in ("git", "offsite", "restore"):
+            with self.subTest(kind=kind):
+                blocks = re.findall(rf"- type: tile\n\s+entity: sensor\.backup_{kind}_last_attempt\n[\s\S]*?(?=\n {{10}}- |\Z)", backups)
+                self.assertEqual({re.search(r"color: (\w+)", b).group(1) for b in blocks}, {"green", "amber", "red", "grey"})
+                self.assertRegex(backups, rf"entity: sensor\.backup_result_{kind}\n\s+state: failed")
+                self.assertRegex(backups, rf"entity: sensor\.backup_result_{kind}\n\s+attribute: freshness\n\s+state: fresh")
+        self.assertRegex(backups, r"entity: event\.backup_automatic_backup\n\s+attribute: event_type\n\s+state: failed")
+        # The Network tab only reads: running a backup stays in Home Assistant's own Backup page.
+        self.assertNotIn("perform_action", backups)
 
 
 if __name__ == "__main__":

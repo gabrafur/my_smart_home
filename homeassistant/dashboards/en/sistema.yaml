@@ -1415,11 +1415,61 @@ views:
             heading: Routines
             icon: mdi:clipboard-pulse-outline
           - type: tile
+            entity: sensor.raspberry_pi_storage_health_last_attempt
+            name: Storage Health · ok
+            icon: mdi:clipboard-check-outline
+            color: green
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state: succeeded
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_last_attempt
+            name: Storage Health · retrying
+            icon: mdi:clipboard-clock-outline
+            color: amber
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state: retrying
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_last_attempt
+            name: Storage Health · failed
+            icon: mdi:clipboard-alert-outline
+            color: red
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state: failed
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_last_attempt
+            name: Storage Health · no result
+            icon: mdi:clipboard-alert-outline
+            color: red
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state_not:
+                  - succeeded
+                  - retrying
+                  - failed
+          - type: tile
             entity: binary_sensor.raspberry_pi_storage_manual_running
-            name: Run Storage Health
+            name: Run
             icon: mdi:play-circle-outline
             grid_options:
-              columns: 12
+              columns: 3
+              rows: 2
+            vertical: true
+            hide_state: true
             tap_action:
               action: perform-action
               perform_action: input_button.press
@@ -1429,12 +1479,195 @@ views:
                 text: Maintenance removes unused Docker caches, keeps 2 GB of recent cache and deletes expired flow backups and npm logs. Continue?
             icon_tap_action:
               action: none
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_storage_manual_running
+                state_not: "on"
+          - type: tile
+            entity: binary_sensor.raspberry_pi_storage_manual_running
+            name: Running
+            icon: mdi:progress-clock
+            color: blue
+            grid_options:
+              columns: 3
+              rows: 2
+            vertical: true
+            hide_state: true
+            tap_action:
+              action: none
+            icon_tap_action:
+              action: none
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_storage_manual_running
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_last_run
+            name: Cleanup · ok
+            icon: mdi:broom
+            color: green
+            state_content:
+              - state
+              - reclaimed
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_maintenance_result
+                state: success
+              - condition: state
+                entity: sensor.raspberry_pi_metrics_raw
+                attribute: storage_maintenance_snapshot_status
+                state:
+                  - current
+                  - other_disk
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_last_run
+            name: Cleanup · late
+            icon: mdi:broom
+            color: amber
+            state_content:
+              - state
+              - reclaimed
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_maintenance_result
+                state: success
+              - condition: state
+                entity: sensor.raspberry_pi_metrics_raw
+                attribute: storage_maintenance_snapshot_status
+                state_not:
+                  - current
+                  - other_disk
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_last_run
+            name: Cleanup · partial
+            icon: mdi:broom
+            color: amber
+            state_content:
+              - state
+              - reclaimed
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_maintenance_result
+                state: partial
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_last_run
+            name: Cleanup · failed
+            icon: mdi:broom
+            color: red
+            state_content:
+              - state
+              - reclaimed
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_maintenance_result
+                state: failed
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_last_run
+            name: Cleanup · no reading
+            icon: mdi:broom
+            color: grey
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_maintenance_result
+                state_not:
+                  - success
+                  - partial
+                  - failed
+          - type: tile
+            entity: sensor.revisao_documental_ultima_conclusao
+            name: Docs review · ok
+            icon: mdi:file-document-check-outline
+            color: green
+            state_content:
+              - state
+              - commit
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.revisao_semanal_da_documentacao
+                attribute: last_result
+                state: success
+          - type: tile
+            entity: sensor.revisao_documental_ultima_conclusao
+            name: Docs review · skipped
+            icon: mdi:file-document-refresh-outline
+            color: amber
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.revisao_semanal_da_documentacao
+                attribute: last_result
+                state: skipped
+          - type: tile
+            entity: sensor.revisao_documental_ultima_conclusao
+            name: Docs review · stopped
+            icon: mdi:file-document-refresh-outline
+            color: amber
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.revisao_semanal_da_documentacao
+                attribute: last_result
+                state: stopped
+          - type: tile
+            entity: sensor.revisao_documental_ultima_conclusao
+            name: Docs review · failed
+            icon: mdi:file-document-alert-outline
+            color: red
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.revisao_semanal_da_documentacao
+                attribute: last_result
+                state: failed
+          - type: tile
+            entity: sensor.revisao_documental_ultima_conclusao
+            name: Docs review · no reading
+            icon: mdi:file-document-outline
+            color: grey
+            grid_options:
+              columns: 9
+            visibility:
+              - condition: state
+                entity: sensor.revisao_semanal_da_documentacao
+                attribute: last_result
+                state_not:
+                  - success
+                  - skipped
+                  - stopped
+                  - failed
           - type: tile
             entity: binary_sensor.revisao_documental_em_execucao
-            name: Run documentation review
-            icon: mdi:file-document-refresh-outline
+            name: Run
+            icon: mdi:play-circle-outline
             grid_options:
-              columns: 12
+              columns: 3
+              rows: 2
+            vertical: true
+            hide_state: true
             tap_action:
               action: perform-action
               perform_action: input_button.press
@@ -1444,79 +1677,38 @@ views:
                 text: The review may edit, commit and push changes. Continue?
             icon_tap_action:
               action: none
-          - type: tile
-            entity: sensor.raspberry_pi_storage_health_run
-            name: Latest run result
-            icon: mdi:clipboard-check-outline
-            color: green
-            state_content:
-              - state
-              - last_changed
-            grid_options:
-              columns: 12
             visibility:
               - condition: state
-                entity: sensor.raspberry_pi_storage_health_run
-                state: succeeded
+                entity: binary_sensor.revisao_documental_em_execucao
+                state_not: "on"
           - type: tile
-            entity: sensor.raspberry_pi_storage_health_run
-            name: Latest run result
-            icon: mdi:clipboard-alert-outline
-            color: red
-            state_content:
-              - state
-              - last_changed
+            entity: binary_sensor.revisao_documental_em_execucao
+            name: Running
+            icon: mdi:progress-clock
+            color: blue
             grid_options:
-              columns: 12
+              columns: 3
+              rows: 2
+            vertical: true
+            hide_state: true
+            tap_action:
+              action: none
+            icon_tap_action:
+              action: none
             visibility:
               - condition: state
-                entity: sensor.raspberry_pi_storage_health_run
-                state:
-                  - failed
-                  - unavailable
-                  - unknown
+                entity: binary_sensor.revisao_documental_em_execucao
+                state: "on"
           - type: tile
-            entity: sensor.raspberry_pi_storage_health_run
-            name: Latest run result
-            icon: mdi:clipboard-outline
-            color: grey
-            state_content:
-              - state
-              - last_changed
+            entity: sensor.revisao_documental_proxima_revisao
+            name: Next review
+            icon: mdi:calendar-clock
+            color: indigo
+            time_format:
+              type: datetime
+              style: short
             grid_options:
-              columns: 12
-            visibility:
-              - condition: state
-                entity: sensor.raspberry_pi_storage_health_run
-                state_not:
-                  - succeeded
-                  - failed
-                  - unavailable
-                  - unknown
-          - type: tile
-            entity: sensor.raspberry_pi_storage_health_last_run
-            name: Latest successful check
-            icon: mdi:clipboard-text-clock-outline
-            grid_options:
-              columns: 12
-          - type: tile
-            entity: sensor.raspberry_pi_storage_maintenance_result
-            name: Cleanup result
-            icon: mdi:broom
-            state_content:
-              - state
-              - last_changed
-            grid_options:
-              columns: 12
-          - type: tile
-            entity: sensor.revisao_semanal_da_documentacao
-            name: Documentation review
-            icon: mdi:file-document-refresh-outline
-            state_content:
-              - state
-              - last_result
-            grid_options:
-              columns: 12
+              columns: 9
       - type: grid
         cards:
           - type: heading
@@ -2927,6 +3119,57 @@ views:
             heading: Backups
             icon: mdi:backup-restore
           - type: tile
+            entity: sensor.backup_last_attempted_automatic_backup
+            name: HA backup · ok
+            icon: mdi:home-assistant
+            color: green
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: event.backup_automatic_backup
+                attribute: event_type
+                state: completed
+          - type: tile
+            entity: sensor.backup_last_attempted_automatic_backup
+            name: HA backup · running
+            icon: mdi:home-assistant
+            color: blue
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: event.backup_automatic_backup
+                attribute: event_type
+                state: in_progress
+          - type: tile
+            entity: sensor.backup_last_attempted_automatic_backup
+            name: HA backup · failed
+            icon: mdi:home-assistant
+            color: red
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: event.backup_automatic_backup
+                attribute: event_type
+                state: failed
+          - type: tile
+            entity: sensor.backup_last_attempted_automatic_backup
+            name: HA backup · no reading
+            icon: mdi:home-assistant
+            color: grey
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: event.backup_automatic_backup
+                attribute: event_type
+                state_not:
+                  - completed
+                  - in_progress
+                  - failed
+          - type: tile
             entity: sensor.backup_next_scheduled_automatic_backup
             name: Next backup
             icon: mdi:calendar-clock
@@ -2935,7 +3178,7 @@ views:
               type: datetime
               style: short
             grid_options:
-              columns: 12
+              columns: 6
           - type: tile
             entity: sensor.backup_last_successful_automatic_backup_size
             name: Size
@@ -2944,39 +3187,259 @@ views:
             grid_options:
               columns: 6
           - type: tile
-            entity: sensor.backup_last_attempted_automatic_backup
-            name: Attempt
-            icon: mdi:history
-            color: indigo
+            entity: sensor.backup_git_last_attempt
+            name: Git copy · ok
+            icon: mdi:source-branch-check
+            color: green
             grid_options:
-              columns: 6
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_git
+                attribute: freshness
+                state: fresh
+          - type: tile
+            entity: sensor.backup_git_last_attempt
+            name: Git copy · late
+            icon: mdi:source-branch-check
+            color: amber
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_git
+                attribute: freshness
+                state_not: fresh
+          - type: tile
+            entity: sensor.backup_git_last_attempt
+            name: Git copy · not completed
+            icon: mdi:source-branch-check
+            color: amber
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state:
+                  - skipped
+                  - blocked
+                  - unconfirmed
+          - type: tile
+            entity: sensor.backup_git_last_attempt
+            name: Git copy · failed
+            icon: mdi:source-branch-check
+            color: red
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state: failed
+          - type: tile
+            entity: sensor.backup_git_last_attempt
+            name: Git copy · no reading
+            icon: mdi:source-branch-check
+            color: grey
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state_not:
+                  - confirmed
+                  - skipped
+                  - blocked
+                  - unconfirmed
+                  - failed
+          - type: tile
+            entity: sensor.backup_offsite_last_attempt
+            name: Offsite copy · ok
+            icon: mdi:cloud-upload-outline
+            color: green
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_offsite
+                attribute: freshness
+                state: fresh
+          - type: tile
+            entity: sensor.backup_offsite_last_attempt
+            name: Offsite copy · late
+            icon: mdi:cloud-upload-outline
+            color: amber
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_offsite
+                attribute: freshness
+                state_not: fresh
+          - type: tile
+            entity: sensor.backup_offsite_last_attempt
+            name: Offsite copy · not completed
+            icon: mdi:cloud-upload-outline
+            color: amber
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state:
+                  - skipped
+                  - blocked
+                  - unconfirmed
+          - type: tile
+            entity: sensor.backup_offsite_last_attempt
+            name: Offsite copy · failed
+            icon: mdi:cloud-upload-outline
+            color: red
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state: failed
+          - type: tile
+            entity: sensor.backup_offsite_last_attempt
+            name: Offsite copy · no reading
+            icon: mdi:cloud-upload-outline
+            color: grey
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state_not:
+                  - confirmed
+                  - skipped
+                  - blocked
+                  - unconfirmed
+                  - failed
+          - type: tile
+            entity: sensor.backup_restore_last_attempt
+            name: Restore test · ok
+            icon: mdi:backup-restore
+            color: green
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_restore
+                attribute: freshness
+                state: fresh
+          - type: tile
+            entity: sensor.backup_restore_last_attempt
+            name: Restore test · late
+            icon: mdi:backup-restore
+            color: amber
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_restore
+                attribute: freshness
+                state_not: fresh
+          - type: tile
+            entity: sensor.backup_restore_last_attempt
+            name: Restore test · not completed
+            icon: mdi:backup-restore
+            color: amber
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state:
+                  - skipped
+                  - blocked
+                  - unconfirmed
+          - type: tile
+            entity: sensor.backup_restore_last_attempt
+            name: Restore test · failed
+            icon: mdi:backup-restore
+            color: red
+            state_content:
+              - state
+              - reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state: failed
+          - type: tile
+            entity: sensor.backup_restore_last_attempt
+            name: Restore test · no reading
+            icon: mdi:backup-restore
+            color: grey
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state_not:
+                  - confirmed
+                  - skipped
+                  - blocked
+                  - unconfirmed
+                  - failed
           - type: entities
-            title: Copies and restore
+            title: Last confirmed copy
             show_header_toggle: false
             grid_options:
               columns: 12
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.backup_result_git
+                    state_not: confirmed
+                  - condition: state
+                    entity: sensor.backup_result_offsite
+                    state_not: confirmed
+                  - condition: state
+                    entity: sensor.backup_result_restore
+                    state_not: confirmed
             entities:
-              - type: attribute
-                entity: sensor.backup_result_git
-                attribute: freshness
-                name: Git — freshness
               - type: conditional
                 conditions:
-                  - condition: not
-                    conditions:
-                      - condition: state
-                        entity_id: sensor.backup_result_git
-                        attribute: last_attempt_at
-                        state:
-                          - null
-                row:
-                  type: attribute
-                  entity: sensor.backup_result_git
-                  attribute: last_attempt_at
-                  name: Git — last attempt
-                  time_format: relative
-              - type: conditional
-                conditions:
+                  - condition: state
+                    entity_id: sensor.backup_result_git
+                    state_not: confirmed
                   - condition: not
                     conditions:
                       - condition: state
@@ -2988,29 +3451,13 @@ views:
                   type: attribute
                   entity: sensor.backup_result_git
                   attribute: last_confirmed_at
-                  name: Git — last confirmation
-                  time_format: relative
-              - type: attribute
-                entity: sensor.backup_result_offsite
-                attribute: freshness
-                name: Offsite — freshness
-              - type: conditional
-                conditions:
-                  - condition: not
-                    conditions:
-                      - condition: state
-                        entity_id: sensor.backup_result_offsite
-                        attribute: last_attempt_at
-                        state:
-                          - null
-                row:
-                  type: attribute
-                  entity: sensor.backup_result_offsite
-                  attribute: last_attempt_at
-                  name: Offsite — last attempt
+                  name: Git
                   time_format: relative
               - type: conditional
                 conditions:
+                  - condition: state
+                    entity_id: sensor.backup_result_offsite
+                    state_not: confirmed
                   - condition: not
                     conditions:
                       - condition: state
@@ -3022,29 +3469,13 @@ views:
                   type: attribute
                   entity: sensor.backup_result_offsite
                   attribute: last_confirmed_at
-                  name: Offsite — last confirmation
-                  time_format: relative
-              - type: attribute
-                entity: sensor.backup_result_restore
-                attribute: freshness
-                name: Restore — freshness
-              - type: conditional
-                conditions:
-                  - condition: not
-                    conditions:
-                      - condition: state
-                        entity_id: sensor.backup_result_restore
-                        attribute: last_attempt_at
-                        state:
-                          - null
-                row:
-                  type: attribute
-                  entity: sensor.backup_result_restore
-                  attribute: last_attempt_at
-                  name: Restore — last attempt
+                  name: Offsite
                   time_format: relative
               - type: conditional
                 conditions:
+                  - condition: state
+                    entity_id: sensor.backup_result_restore
+                    state_not: confirmed
                   - condition: not
                     conditions:
                       - condition: state
@@ -3056,7 +3487,7 @@ views:
                   type: attribute
                   entity: sensor.backup_result_restore
                   attribute: last_confirmed_at
-                  name: Restore — last confirmation
+                  name: Restore
                   time_format: relative
       - type: grid
         cards:

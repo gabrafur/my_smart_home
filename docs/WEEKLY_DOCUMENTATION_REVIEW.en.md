@@ -9,7 +9,7 @@ The `docs-review-scheduler` Compose worker has no timer of its own: it maintains
 the heartbeat/status, consumes Node-RED requests, and runs isolated Codex with
 Git credentials kept outside the automation container.
 
-The Home Assistant **Run documentation review** button presses
+The **Run** button beside the documentation review, under Routines in the Server tab, presses
 `input_button.weekly_documentation_review_run`. Node-RED validates the source
 and invokes the read-only `scripts/request-weekly-docs-review.sh` helper. That
 helper only creates the shared trigger; execution, locking, allowlisting,

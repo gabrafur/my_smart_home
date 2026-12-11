@@ -500,7 +500,7 @@ houver mudança, faz um novo backup para registrar os digests. Mudanças de banc
 ainda exigem leitura das notas upstream e backup externo.
 
 O instalador de cron acrescenta um bloco idempotente que processa, a cada
-minuto, as solicitações do botão **Executar Storage Health**. O job usa o alvo
+minuto, as solicitações do botão **Rodar** de Storage Health. O job usa o alvo
 de prioridade reduzida e não concede o socket Docker ao Home Assistant ou ao
 Node-RED.
 

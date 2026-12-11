@@ -739,6 +739,11 @@ template:
         device_class: timestamp
         state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_last_at') }}"
         availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_last_at') not in [none, '', 'unknown', 'unavailable'] }}"
+        # 11/12/2026: Rotinas shows what the last cleanup freed next to when it ran.
+        attributes:
+          reclaimed: >-
+            {% set value = state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_last_reclaimed_bytes') %}
+            {% if value is number %}{{ (value / 1048576) | round(0) | int }} MiB{% endif %}
 
       - name: Raspberry Pi Storage Maintenance Phase 2 Last Run
         unique_id: raspberry_pi_storage_maintenance_phase2_last_run
@@ -752,6 +757,15 @@ template:
         icon: mdi:list-status
         state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_last_result') }}"
         availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_last_result') not in [none, '', 'unknown', 'unavailable'] }}"
+
+      # 11/12/2026: Rotinas shows when the latest Storage Health check ran. The run sensor's
+      # last_changed only moves when the outcome changes, and a reload resets it.
+      - name: Raspberry Pi Storage Health Last Attempt
+        unique_id: raspberry_pi_storage_health_last_attempt
+        icon: mdi:clipboard-text-clock-outline
+        device_class: timestamp
+        state: "{{ state_attr('sensor.raspberry_pi_storage_health_run', 'last_attempt_at') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_storage_health_run', 'last_attempt_at') not in [none, ''] }}"
 
       - name: Raspberry Pi Uptime
         unique_id: raspberry_pi_uptime

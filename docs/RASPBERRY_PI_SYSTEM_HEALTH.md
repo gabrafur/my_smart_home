@@ -195,8 +195,10 @@ Se o fluxo parar de produzir, o próprio Home Assistant marca a entidade como
 dashboard. A aba Saúde mostra `Storage Health sem resultado recente ou com
 falha` quando o estado é `failed` ou `unavailable`. Logo após reiniciar o HA,
 o estado fica `unknown` até a próxima coleta e não aciona esse aviso.
-`Última verificação bem-sucedida` continua sendo o timestamp retido da última
-leitura válida. Um erro antigo no índice de diagnósticos do Node-RED deve ser
+`sensor.raspberry_pi_storage_health_last_run` continua sendo o timestamp retido
+da última leitura válida. Em Rotinas, a aba Servidor mostra o horário da última
+tentativa (`sensor.raspberry_pi_storage_health_last_attempt`) com a cor do
+resultado. Um erro antigo no índice de diagnósticos do Node-RED deve ser
 lido junto desse resultado atual, e não como falha vigente.
 
 Leituras feitas logo depois de um reinício conjunto de HA e Node-RED podem
@@ -271,7 +273,7 @@ recuperados e candidatos. Falhas registram a etapa e o codigo, interrompem o
 script e geram alerta com cooldown. O dashboard existente ganhou status,
 inodes, tendencias, ultima manutencao e espaco recuperado.
 
-O botão **Executar Storage Health** do dashboard pede confirmação e aciona o
+O botão **Rodar** ao lado de Storage Health, em Rotinas, pede confirmação e aciona o
 helper nativo `input_button.storage_health_manual_run`. O Node-RED reage à
 mudança desse helper, executa `/opt/storage-health-maintenance.sh --apply` e
 cria uma solicitação coalescente no volume dedicado de triggers, ignorado pelo
@@ -314,7 +316,7 @@ pode incluir camadas compartilhadas que o prune corretamente preserve.
 O helper interno `/opt/storage-health-maintenance.sh --apply` preserva a
 compatibilidade de chamada, mas mantém `cleanup_enabled=false`: somente mede.
 O pedido legado do host seleciona `--apply --category report`; não executa as
-categorias padrão do script antigo. O botão **Executar Storage Health**, os
+categorias padrão do script antigo. O botão **Rodar** de Storage Health, os
 webhooks e os alertas não passam a autorizar exclusões.
 
 A limpeza recorrente tem caminho separado e explícito no canvas:

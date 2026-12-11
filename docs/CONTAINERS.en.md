@@ -423,7 +423,7 @@ VSIX, obsolete VS Code server, and PM2 log allowlists. Every active VS Code
 version and at least the two newest versions are always preserved.
 
 The cron installer adds an idempotent managed block that processes requests
-from the **Run Storage Health** dashboard button once per minute with reduced
+from the Storage Health **Run** dashboard button once per minute with reduced
 CPU and I/O priority. Home Assistant and Node-RED do not receive the Docker
 socket.
 

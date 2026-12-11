@@ -103,9 +103,14 @@ adiado e depois bloquear o backup quando `origin/main` avançar.
 
 ## Três resultados no painel Sistema
 
-O painel `painel-sistema`, aba **Saúde** (seção "Cópias e restauração"), mostra três resultados
-separados, cada um com estado, frescor, última tentativa (com a idade relativa)
-e última confirmação: cópia no Git, cópia externa e restauração testada. O
+O painel `painel-sistema` mostra três resultados separados: cópia no Git, cópia
+externa e restauração testada. A aba **Saúde** (seção "Backups e restauração")
+mostra o estado e o frescor. A aba **Rede e backups** mostra uma linha por cópia
+com a cor da última tentativa (verde concluída e recente, âmbar atrasada ou não
+concluída, vermelho falhou), o horário dela pelos sensores de data
+`sensor.backup_{git,offsite,restore}_last_attempt` e o motivo quando não
+concluiu. A última cópia confirmada aparece só quando a última tentativa não
+confirmou. O
 produtor somente leitura é `homeassistant/tools/backup_results_status.py`
 (sensores `sensor.backup_result_git`, `sensor.backup_result_offsite` e
 `sensor.backup_result_restore`, pacote `homeassistant/packages/backup_results.yaml`).

@@ -49,6 +49,25 @@ template:
         icon: mdi:file-document-refresh-outline
         state: "{{ states('sensor.revisao_semanal_da_documentacao') == 'executando' }}"
 
+  # 11/12/2026: Rotinas shows when the last review finished and what it left: the commit when it
+  # succeeded, the reason otherwise. The source's last_changed moves with every poll.
+  - sensor:
+      - name: Revisão documental última conclusão
+        unique_id: weekly_documentation_review_last_finished
+        icon: mdi:file-document-check-outline
+        device_class: timestamp
+        state: "{{ state_attr('sensor.revisao_semanal_da_documentacao', 'last_finished') }}"
+        availability: "{{ state_attr('sensor.revisao_semanal_da_documentacao', 'last_finished') not in [none, ''] }}"
+        attributes:
+          reason: "{{ (state_attr('sensor.revisao_semanal_da_documentacao', 'last_reason') or '') | replace('_', ' ') }}"
+          commit: "{{ (state_attr('sensor.revisao_semanal_da_documentacao', 'last_commit') or '')[:7] }}"
+      - name: Revisão documental próxima revisão
+        unique_id: weekly_documentation_review_next_run
+        icon: mdi:calendar-clock
+        device_class: timestamp
+        state: "{{ state_attr('sensor.revisao_semanal_da_documentacao', 'next_run') }}"
+        availability: "{{ state_attr('sensor.revisao_semanal_da_documentacao', 'next_run') not in [none, ''] }}"
+
 input_button:
   weekly_documentation_review_run:
     name: Rodar revisão documental

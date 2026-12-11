@@ -9,7 +9,7 @@ canônica). O worker Compose `docs-review-scheduler` não possui timer próprio:
 ele mantém o heartbeat/status, consome solicitações do Node-RED e executa o
 Codex isolado com as credenciais Git fora do container de automação.
 
-O botão **Rodar revisão documental** pressiona
+O botão **Rodar** ao lado da revisão documental, em Rotinas na aba Servidor, pressiona
 `input_button.weekly_documentation_review_run`. O Node-RED valida a origem e
 chama `scripts/request-weekly-docs-review.sh`, montado como somente leitura.
 Esse helper cria somente o gatilho compartilhado; execução, lock, allowlist,

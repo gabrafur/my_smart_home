@@ -266,8 +266,8 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         self.assertIn("default_entity_id: binary_sensor.nodered_runtime", package)
         self.assertIn("state_topic: nodered/status", package)
         for name, labels in (
-            ("sistema.yaml", ("name: Resultado da última execução", "name: Última tentativa")),
-            ("en/sistema.yaml", ("name: Latest run result", "name: Latest attempt")),
+            ("sistema.yaml", ("name: Storage Health · falhou", "name: Última tentativa")),
+            ("en/sistema.yaml", ("name: Storage Health · failed", "name: Latest attempt")),
         ):
             dashboard = (DASHBOARDS / name).read_text(encoding="utf-8")
             self.assertNotIn("name: Status Node-RED", dashboard)
@@ -285,8 +285,7 @@ class DashboardNumberFormattingTest(unittest.TestCase):
 
         server = dashboard.split("    path: servidor\n", 1)[1].split("    path: rede-backups\n", 1)[0]
         routines = section_after_heading(server, "Rotinas")
-        self.assertIn("entity: sensor.raspberry_pi_storage_health_last_run", routines)
-        self.assertIn("name: Última verificação bem-sucedida", routines)
+        self.assertIn("entity: sensor.raspberry_pi_storage_health_last_attempt", routines)
         storage = section_after_heading(server, "Armazenamento")
         self.assertIn("entity: sensor.raspberry_pi_storage_history_coverage", storage)
         self.assertIn("name: Histórico disponível para tendências", storage)
@@ -306,17 +305,52 @@ class DashboardNumberFormattingTest(unittest.TestCase):
     def test_manual_action_buttons_expose_running_state(self):
         dashboard = (DASHBOARDS / "sistema.yaml").read_text(encoding="utf-8")
 
-        # The button is the running-state tile itself: its state shows whether the run is in progress,
-        # and pressing it only asks (with confirmation) for the canonical input_button.
+        # 11/12/2026: "Rodar" sits beside its routine and only asks (with confirmation) for the
+        # canonical input_button; while the run is on the same slot shows "Rodando" and does nothing.
         for entity, button in (("binary_sensor.raspberry_pi_storage_manual_running", "input_button.storage_health_manual_run"),
                                ("binary_sensor.revisao_documental_em_execucao", "input_button.weekly_documentation_review_run")):
             blocks = tile_variants(dashboard, entity)
-            self.assertEqual(len(blocks), 1, entity)
-            self.assertNotIn("hide_state: true", blocks[0])
-            self.assertIn("perform_action: input_button.press", blocks[0])
-            self.assertIn(f"entity_id: {button}", blocks[0])
-            self.assertIn("confirmation:", blocks[0])
-            self.assertRegex(blocks[0], r"icon_tap_action:\n\s+action: none")
+            self.assertEqual(len(blocks), 2, entity)
+            idle, busy = blocks
+            self.assertIn("name: Rodar\n", idle)
+            self.assertIn("perform_action: input_button.press", idle)
+            self.assertIn(f"entity_id: {button}", idle)
+            self.assertIn("confirmation:", idle)
+            self.assertRegex(idle, r"icon_tap_action:\n\s+action: none")
+            self.assertRegex(idle, rf"entity: {entity}\n\s+state_not: \"on\"")
+            self.assertIn("name: Rodando\n", busy)
+            self.assertNotIn("perform_action", busy)
+            self.assertRegex(busy, rf"entity: {entity}\n\s+state: \"on\"")
+            for block in blocks:
+                self.assertIn("columns: 3", block)
+
+    def test_routines_are_coloured_by_the_last_result_and_dated_by_the_run(self):
+        dashboard = (DASHBOARDS / "sistema.yaml").read_text(encoding="utf-8")
+        server = dashboard.split("    path: servidor\n", 1)[1].split("    path: rede-backups\n", 1)[0]
+        routines = section_after_heading(server, "Rotinas")
+        # A reload resets last_changed, so the time always comes from the run's own timestamp sensor.
+        self.assertNotIn("last_changed", routines)
+        for entity, colours in (
+            ("sensor.raspberry_pi_storage_health_last_attempt", {"green", "amber", "red"}),
+            ("sensor.raspberry_pi_storage_maintenance_last_run", {"green", "amber", "red", "grey"}),
+            ("sensor.revisao_documental_ultima_conclusao", {"green", "amber", "red", "grey"}),
+        ):
+            with self.subTest(entity=entity):
+                blocks = tile_variants(routines, entity)
+                self.assertEqual({re.search(r"color: (\w+)", b).group(1) for b in blocks}, colours)
+                for block in blocks:
+                    self.assertIn("columns: 9", block)
+                    self.assertIn("visibility:", block)
+                    self.assertRegex(block, r"name: [^\n]+ · ")
+        # Late is the producer's snapshot classification, not a dashboard age threshold.
+        self.assertIn("attribute: storage_maintenance_snapshot_status", routines)
+        self.assertNotIn("as_datetime", routines)
+        for result in ("success", "skipped", "stopped", "failed"):
+            self.assertRegex(routines, rf"entity: sensor\.revisao_semanal_da_documentacao\n\s+attribute: last_result\n\s+state: {result}")
+        # What the last run changed: the freed amount and the review's commit or reason.
+        self.assertRegex(routines, r"state_content:\n\s+- state\n\s+- reclaimed")
+        self.assertIn("entity: sensor.revisao_documental_proxima_revisao", routines)
+        self.assertEqual(routines.count("rows: 2"), 4)
 
     def test_board_fan_uses_producer_state_and_native_measurements(self):
         package = (ROOT / "homeassistant" / "packages" / "raspberry_pi_system_health.yaml").read_text(encoding="utf-8")
@@ -431,8 +465,11 @@ class DashboardNumberFormattingTest(unittest.TestCase):
                         self.assertEqual(set(re.findall(r"(?m)^\s+attribute: (\S+)$", block)) - {"freshness"}, set())
                     self.assertEqual(tile_variants(details, f"sensor.{entity}"), [])
                     self.assertNotIn("- " + source, details)
-                    for attribute in ("freshness", "last_attempt_at", "last_confirmed_at"):
+                    for attribute in ("freshness", "last_confirmed_at"):
                         self.assertRegex(details, re.escape(source) + rf"\s+attribute: {attribute}")
+                    # 11/12/2026: the attempt time is its own timestamp sensor (relative in the tile).
+                    kind = entity.rsplit("_", 1)[1]
+                    self.assertTrue(tile_variants(details, f"sensor.backup_{kind}_last_attempt"))
                 self.assertCountEqual(re.findall(r"(?m)^\s+perform_action: (\S+)$", health), (
                     "script.raspberry_reiniciar", "script.raspberry_desligar",
                     "script.pc_reiniciar", "script.pc_desligar",

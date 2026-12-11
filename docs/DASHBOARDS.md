@@ -75,14 +75,21 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   bloco some. O nome do aparelho e os relógios ficam em Rede e backups. Os
   quatro comandos pedem confirmação.
 - **Abas de apoio** trazem o detalhe sem repetir o saguão, com ações e estados
-  no topo de cada seção. **Servidor** abre com as rotinas (os botões de
-  execução primeiro), e processamento, memória e armazenamento começam pela
+  no topo de cada seção. **Servidor** abre com as rotinas, uma linha por
+  rotina: a cor é o resultado da última execução (verde rodou como planejado,
+  âmbar pulada, parcial, atrasada ou tentando de novo, vermelho falhou), o tempo
+  vem do horário da própria execução e não do `last_changed`, que um reload
+  zera, e ao lado ficam o que mudou ou o botão Rodar, que pede confirmação.
+  Processamento, memória e armazenamento começam pela
   história dos sinais vitais cujo valor atual está no saguão; seguem energia e
   refrigeração, disco do sistema, uso do disco por categoria, comparações de
   histórico e o diagnóstico das leituras. **Rede e backups** reúne o Tuya (o
   aparelho fora do ar pelo nome), os relógios de quedas e recuperações, a rede
-  do Raspberry com IP local e externo, cada unidade dos MCPs e do cofre, a
-  agenda, o tamanho e a validade dos backups, e as atualizações com o logotipo
+  do Raspberry com IP local e externo, cada unidade dos MCPs e do cofre, os
+  backups (uma linha por cópia, com a cor da última tentativa, o horário dela e
+  o motivo quando não concluiu, além da agenda e do tamanho do backup do HA; a
+  última cópia confirmada só aparece quando a última tentativa não confirmou) e
+  as atualizações com o logotipo
   de cada integração. **Baterias** mostra os aparelhos fixos da casa e do carro;
   celulares e o resto ficam no painel nativo **Manutenção**, que o título
   “Todos os dispositivos” abre, porque o repositório é público e não guarda
