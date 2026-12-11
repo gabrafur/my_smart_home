@@ -1000,7 +1000,13 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
   ).map((node) => node.id));
   // The two main TESTE gates are rewritten too: an absent delivery_under_test must stay a dry-run (11/12/2026).
   const changedIds = new Set([...startupIds, "notification_hub_mobile_service_catch", "notification_hub_mobile_dry_in",
-    "notification_hub_mobile_test_gate", "notification_hub_alexa_test_gate"]);
+    "notification_hub_mobile_test_gate", "notification_hub_alexa_test_gate",
+    // Shared layout and pt-BR/en per recipient (docs/NOTIFICACOES_PADRAO.md, 11/12/2026).
+    ...["mobile", "persistent"].flatMap((hub) => [`notification_hub_${hub}_validate`, `notification_hub_${hub}_failure`, `notification_hub_${hub}_reject`]),
+    "notification_hub_alexa_failure", "notification_hub_alexa_reject", "notification_hub_persistent_mark_channel",
+    ...["only_primary", "only_secondary", "both_primary", "both_secondary"].map((step) => `notification_hub_mobile_${step}`),
+    ...["primary_simple", "secondary_simple", "primary_actionable", "secondary_actionable"].map((step) => `notification_hub_mobile_${step}`),
+    "notification_hub_persistent_create_queued", "notification_hub_persistent_create_immediate"]);
   const timingAdapters = new Set(["notification_hub_mobile_success", "notification_hub_alexa_success", "notification_hub_persistent_success",
     "notification_hub_mobile_dry_run_terminal", "notification_hub_alexa_dry_run_terminal", "notification_hub_persistent_dry_run_terminal",
     "notification_hub_mobile_dry_run_assert", "notification_hub_alexa_dry_run_assert", "notification_hub_persistent_dry_run_assert"]);

@@ -41,92 +41,64 @@ export const NOTIFICATION_TRANSLATION_PENDING_SOURCES = Object.freeze([
   "storage_health",
 ]);
 
+// Notes on notificationFormatContent (kept outside the body: the hubs embed the
+// body and Function nodes have a size budget):
+// - leading emoji/markers added by hand are removed; the hub owns the marker;
+// - "TESTE — " is the repository test prefix and readers anchor on it: kept;
+// - producers use several severity vocabularies; unknown values are inferred;
+// - persistent titles get no marker: the HA panel styles notices and the MCP
+//   notice reader recognises known notices by the start of the title.
 export function notificationFormatContent(input) {
-  const MARKERS = { critical: "🔴", warning: "🟠", resolved: "🟢", info: "🔵", test: "🧪" };
-  const en = input?.language === "en";
-  const LABELS = en
-    ? { origin: "Source", sections: ["What to do", "Where to look", "Diagnosis", "Occurred at", "Detected at", "Recovered at", "Reason"] }
-    : { origin: "Origem", sections: ["O que fazer", "Onde olhar", "Diagnóstico", "Ocorrência", "Detectado em", "Recuperad[oa] em", "Motivo(?: informado)?"] };
-  const SOURCES = {
-    observabilidade_global: ["Monitor do Node-RED", "Node-RED monitor"],
-    monitoramento_zigbee: ["Monitor Zigbee", "Zigbee monitor"],
-    monitoramento_tuya: ["Monitor Tuya", "Tuya monitor"],
-    monitoramento_vpn: ["Monitor da VPN", "VPN monitor"],
-    monitoramento_internet: ["Monitor da internet", "Internet monitor"],
-    monitoramento_cofre: ["Monitor do cofre", "Vault monitor"],
-    storage_health: ["Saúde do armazenamento", "Storage health"],
-    resfriamento_raspberry_pi: ["Resfriamento do Raspberry Pi", "Raspberry Pi cooling"],
-    alertas_codex: ["Alertas do Codex", "Codex alerts"],
-    backup_git: ["Backup Git", "Git backup"],
-    contexto_vehicle_primary: ["Carro", "Car"],
-    garagem: ["Garagem", "Garage"],
-    iluminacao_seguranca: ["Iluminação de segurança", "Security lighting"],
-    iluminacao_externa: ["Iluminação externa", "Outdoor lighting"],
-    alarme_desarme_chegada: ["Alarme", "Alarm"],
-    notificacoes_chegadas_residentes: ["Chegadas", "Arrivals"],
-    aviso_semanal_baterias: ["Baterias", "Batteries"],
-    alerta_cartao_sd: ["Saúde do disco", "Disk health"],
-  };
-  // Leading emoji/markers the producers used to add by hand; the hub owns them now.
-  const LEADING_MARK = /^(?:[\u2600-\u27BF\u2B00-\u2BFF\u{1F000}-\u{1FAFF}]\uFE0F?\s*)+/u;
-  const clean = (text) => String(text ?? "")
-    .replace(/\r\n?/g, "\n")
-    .split("\n").map((line) => line.replace(/[ \t]+/g, " ").trim()).join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  const capitalize = (text) => text.replace(/^(\p{Ll})/u, (letter) => letter.toLocaleUpperCase("pt-BR"));
-  const localTime = (iso) => {
+  const en = input?.language === "en", L = en ? 1 : 0;
+  const SECTIONS = [["O que fazer", "What to do"], ["Onde olhar", "Where to look"], ["Diagnóstico", "Diagnosis"],
+    ["Ocorrência", "Occurred at"], ["Detectado em", "Detected at"], ["Recuperad[oa] em", "Recovered at"], ["Motivo(?: informado)?", "Reason"]].map((pair) => pair[L]);
+  const SOURCES = { observabilidade_global: "Monitor do Node-RED|Node-RED monitor", monitoramento_zigbee: "Monitor Zigbee|Zigbee monitor",
+    monitoramento_tuya: "Monitor Tuya|Tuya monitor", monitoramento_vpn: "Monitor da VPN|VPN monitor",
+    monitoramento_internet: "Monitor da internet|Internet monitor", monitoramento_cofre: "Monitor do cofre|Vault monitor",
+    storage_health: "Saúde do armazenamento|Storage health", resfriamento_raspberry_pi: "Resfriamento do Raspberry Pi|Raspberry Pi cooling",
+    alertas_codex: "Alertas do Codex|Codex alerts", backup_git: "Backup Git|Git backup", contexto_vehicle_primary: "Carro|Car",
+    garagem: "Garagem|Garage", iluminacao_seguranca: "Iluminação de segurança|Security lighting",
+    iluminacao_externa: "Iluminação externa|Outdoor lighting", alarme_desarme_chegada: "Alarme|Alarm",
+    notificacoes_chegadas_residentes: "Chegadas|Arrivals", aviso_semanal_baterias: "Baterias|Batteries", alerta_cartao_sd: "Saúde do disco|Disk health" };
+  const MARK = /^(?:[\u2600-\u27BF\u2B00-\u2BFF\u{1F000}-\u{1FAFF}]\uFE0F?\s*)+/u;
+  const clean = (text) => String(text ?? "").replace(/\r\n?/g, "\n").split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const cap = (text) => text.replace(/^(\p{Ll})/u, (letter) => letter.toLocaleUpperCase("pt-BR"));
+  const local = (iso) => {
     const at = new Date(iso);
-    if (!Number.isFinite(at.getTime())) return iso;
-    return at.toLocaleString(en ? "en-GB" : "pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit",
-      year: "numeric", hour: "2-digit", minute: "2-digit" });
+    return Number.isFinite(at.getTime()) ? at.toLocaleString(en ? "en-GB" : "pt-BR", { timeZone: "America/Sao_Paulo",
+      day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : iso;
   };
-  const localizeTimes = (text) => text
-    .replace(/\b(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\d:\d\d))/g, (match) => localTime(match))
-    .replace(/\b(\d{4}-\d\d-\d\d) (\d\d:\d\d(?::\d\d)?) UTC\b/g, (match, date, time) => localTime(`${date}T${time}Z`));
-  const inferSeverity = (title) => {
+  const infer = (title) => {
     const t = title.toLocaleLowerCase("pt-BR");
     if (/recuperad|normalizad|voltou|restabelecid|resolvid|destravad|de volta|concluíd|recovered|restored|back to normal|resolved/.test(t)) return "resolved";
     if (/falha|falhou|fora do ar|emergência|emergencia|sem home assistant|perdeu|parad[oa]\b|failed|failure|down\b|emergency|lost/.test(t)) return "critical";
     if (/indisponível|continua|bloquead|travad|vence|atenção|esgotar|crescimento|alerta|lent[oa]|não confirm|preso|baix[oa]|unavailable|still|locked|expires|attention|warning|growth|slow|low\b|stuck/.test(t)) return "warning";
     return "info";
   };
-
-  const channel = input?.channel === "persistent" ? "persistent" : "mobile";
-  let title = clean(input?.title).replace(LEADING_MARK, "").replace(/\n+/g, " ");
-  // "TESTE — " is the repository's test prefix and readers anchor on it: keep it.
-  const testPrefix = /^(TESTE?)\s+[-–—:]\s+/.exec(title);
-  if (testPrefix) title = title.slice(testPrefix[0].length);
-  title = capitalize(title.replace(/\s+[-–—]\s+/, ": ").replace(/[.;]+$/, ""));
-  if (testPrefix) title = `${testPrefix[1]} — ${title}`;
-  const isTest = input?.test === true || /\bTESTE?\b/.test(title);
-  // Producers already use several severity vocabularies; unknown values fall back to inference.
-  const SEVERITY_ALIASES = { critical: "critical", high: "critical", warning: "warning", medium: "warning",
+  let title = clean(input?.title).replace(MARK, "").replace(/\n+/g, " ");
+  const test = /^(TESTE?)\s+[-–—:]\s+/.exec(title);
+  if (test) title = title.slice(test[0].length);
+  title = cap(title.replace(/\s+[-–—]\s+/, ": ").replace(/[.;]+$/, ""));
+  if (test) title = `${test[1]} — ${title}`;
+  const ALIASES = { critical: "critical", high: "critical", warning: "warning", medium: "warning",
     resolved: "resolved", recovery: "resolved", info: "info", normal: "info", low: "info" };
-  const declared = SEVERITY_ALIASES[input?.severity] ?? null;
-  const severity = isTest ? "test" : declared ?? inferSeverity(title);
-
-  let body = localizeTimes(clean(input?.message));
-  body = body.split("\n").map((line) => capitalize(line.replace(LEADING_MARK, ""))).join("\n");
+  const severity = input?.test === true || /\bTESTE?\b/.test(title) ? "test" : ALIASES[input?.severity] ?? infer(title);
+  let body = clean(input?.message)
+    .replace(/\b(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\d:\d\d))/g, (match) => local(match))
+    .replace(/\b(\d{4}-\d\d-\d\d) (\d\d:\d\d(?::\d\d)?) UTC\b/g, (match, date, time) => local(`${date}T${time}Z`));
+  body = body.split("\n").map((line) => cap(line.replace(MARK, ""))).join("\n");
   if (body && !/[.!?:…)»"”]$/.test(body)) body += ".";
-
-  if (channel === "mobile") {
-    const marker = MARKERS[severity];
+  if (input?.channel !== "persistent") {
+    const marker = { critical: "🔴", warning: "🟠", resolved: "🟢", info: "🔵", test: "🧪" }[severity];
     return { severity, title: title ? `${marker} ${title}` : marker, message: body };
   }
-
-  // Persistent: no marker in the title. The HA panel styles notices itself and
-  // the MCP notice reader recognises known notices by the start of the title.
-
-  // Persistent: same text, laid out in Markdown for the HA panel.
-  const sections = LABELS.sections.join("|");
   const paragraphs = body.split(/\n{2,}/).map((paragraph) => paragraph
-    .replace(new RegExp(`^(${sections}):`, "u"), (label) => `**${label}**`)
-    .replace(new RegExp(` (${LABELS.sections.slice(0, 2).join("|")}):`, "gu"), "\n\n**$1:**"));
+    .replace(new RegExp(`^(${SECTIONS.join("|")}):`, "u"), (label) => `**${label}**`)
+    .replace(new RegExp(` (${SECTIONS.slice(0, 2).join("|")}):`, "gu"), "\n\n**$1:**"));
   const source = typeof input?.source === "string" && input.source ? input.source : null;
-  const origin = source ? (SOURCES[source]?.[en ? 1 : 0] ?? source) : null;
-  const footer = origin ? `\n\n_${LABELS.origin}: ${origin}_` : "";
-  return { severity, title, message: `${paragraphs.join("\n\n")}${footer}` };
+  const origin = source ? (SOURCES[source]?.split("|")[L] ?? source) : null;
+  return { severity, title, message: paragraphs.join("\n\n") + (origin ? `\n\n_${en ? "Source" : "Origem"}: ${origin}_` : "") };
 }
 
 // Builds both language versions from one hub message. Without an English
