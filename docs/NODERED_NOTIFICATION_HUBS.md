@@ -251,6 +251,7 @@ identifica a chamada ao hub.
 | `monitoramento_zigbee` | queda/retorno/lembrete | ambos + Alexa + HA persistente; dismiss quando informado | celular primário; HA persistente na queda/lembrete e somente dismiss no retorno; secundário e Alexa desativados |
 | `monitoramento_tuya` | queda/retorno/lembrete | ambos + Alexa + HA persistente; dismiss quando informado | celular primário; HA persistente na queda/lembrete e somente dismiss no retorno; secundário e Alexa desativados |
 | `observabilidade_global` | incidente confirmado | somente móvel primário + HA persistente queued | hubs móvel/HA; smoke test, ack, fila e supressão de recursão preservados |
+| `aviso_semanal_baterias` | domingo 10:00, algo abaixo de 25% ou sem leitura | (novo em 11/12/2026) | somente móvel primário, `simple`; um aviso por semana ISO; nada a conferir não envia push; TESTE termina no dry-run do hub |
 
 ## Histórico privado de notificações — 7 dias
 
@@ -353,6 +354,14 @@ Os três tabs têm controles manuais `test_mode` que atravessam o mesmo
 validador e terminam em `simulated: true`, `dispatched: false`. Eles nunca
 devem ser usados para produzir uma notificação real. Os dois smoke tests reais
 preexistentes continuam isolados e exigem `delivery_under_test`.
+
+Os portões de TESTE dos hubs móvel e Alexa usam
+`notification.test_mode = true and $not(notification.delivery_under_test = true)`.
+Em JSONata, qualquer comparação com campo ausente responde falso, e a forma
+anterior (`delivery_under_test != true`) mandava ao celular o TESTE sem a flag.
+Em 11/12/2026 isso fez o TESTE do aviso semanal de baterias chegar ao celular
+do responsável. `test-notification-hubs.mjs` agora avalia os três portões com
+JSONata real: ausente ou `false` dá dry-run, `true` dá teste real explícito.
 
 Comandos estáticos:
 

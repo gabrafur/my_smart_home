@@ -49,7 +49,7 @@
         "disabled": false,
         "env": [],
         "id": "456b32bd5d59b0d6",
-        "info": "Controla o resfriamento de emergência do Raspberry Pi. Inicia após 2 minutos acima de 81,9 °C; reconcilia ownership e temperatura no startup; encerra após 10 minutos abaixo de 70 °C; preserva o estado anterior do climate em helper persistente; limita falhas a três tentativas espaçadas por 60 segundos.",
+        "info": "Controla o resfriamento de emergência do Raspberry Pi. Inicia após 2 minutos acima de 72 °C; reconcilia ownership e temperatura no startup; encerra após 10 minutos abaixo de 65 °C; preserva o estado anterior do climate em helper persistente; limita falhas a três tentativas espaçadas por 60 segundos.",
         "label": "resfriamento_raspberry_pi",
         "type": "tab"
     },
@@ -41048,6 +41048,7 @@
             "global_observer_coverage__62bb822e033d1623__out",
             "global_observer_coverage__6b7552efb85343f4__out",
             "global_observer_coverage__alarm_house_tab__out",
+            "global_observer_coverage__battery_weekly_tab__out",
             "global_observer_coverage__c22d8b12055e87f7__out",
             "global_observer_coverage__ce258dec9814b96b__out",
             "global_observer_coverage__codex_alertas_tab__out",
@@ -74859,7 +74860,7 @@
         "id": "notification_hub_mobile_test_gate",
         "name": "Produção, teste real ou dry-run?",
         "outputs": 2,
-        "property": "notification.test_mode = true and notification.delivery_under_test != true",
+        "property": "notification.test_mode = true and $not(notification.delivery_under_test = true)",
         "propertyType": "jsonata",
         "repair": false,
         "rules": [
@@ -76555,7 +76556,7 @@
         "id": "notification_hub_alexa_test_gate",
         "name": "Produção, teste real ou dry-run?",
         "outputs": 2,
-        "property": "notification.test_mode = true and notification.delivery_under_test != true",
+        "property": "notification.test_mode = true and $not(notification.delivery_under_test = true)",
         "propertyType": "jsonata",
         "repair": false,
         "rules": [
@@ -113396,6 +113397,557 @@
         ],
         "x": 560,
         "y": 340,
+        "wires": []
+    },
+    {
+        "id": "battery_weekly_policy_group",
+        "type": "group",
+        "z": "battery_weekly_tab",
+        "name": "0. Política: domingo 10h, abaixo de 25% ou sem leitura",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#2563eb",
+            "stroke-opacity": "1",
+            "fill": "#dbeafe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "battery_weekly_policy_note",
+            "battery_weekly_schedule",
+            "battery_weekly_schedule_out"
+        ],
+        "x": 64,
+        "y": 20,
+        "w": 620,
+        "h": 180
+    },
+    {
+        "id": "battery_weekly_decision_group",
+        "type": "group",
+        "z": "battery_weekly_tab",
+        "name": "1. Ler baterias, decidir e avisar pelo hub móvel",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e",
+            "stroke-opacity": "1",
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "battery_weekly_schedule_in",
+            "battery_weekly_read",
+            "battery_weekly_test_in",
+            "battery_weekly_evaluate",
+            "battery_weekly_hub_call",
+            "battery_weekly_mode",
+            "battery_weekly_result",
+            "battery_weekly_dry_run_terminal"
+        ],
+        "x": 720,
+        "y": 20,
+        "w": 1660,
+        "h": 180
+    },
+    {
+        "id": "battery_weekly_test_group",
+        "type": "group",
+        "z": "battery_weekly_tab",
+        "name": "2. Teste manual — dry-run do hub",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0891b2",
+            "stroke-opacity": "1",
+            "fill": "#cffafe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "battery_weekly_test_reset",
+            "battery_weekly_test_ok",
+            "battery_weekly_test_attention",
+            "battery_weekly_test_car",
+            "battery_weekly_test_note",
+            "battery_weekly_test_out"
+        ],
+        "x": 64,
+        "y": 240,
+        "w": 620,
+        "h": 300
+    },
+    {
+        "id": "battery_weekly_tab",
+        "type": "tab",
+        "label": "aviso_semanal_baterias",
+        "disabled": false,
+        "info": "Pendência F8 do proprietário (17/11/2026, retomada em 11/12/2026): todo domingo às 10h (TZ do Node-RED), um push para resident_primary lista as baterias fixas que precisam de atenção, em vez de descobrir só depois que o aparelho morre. Casa: botão do portão, controlador IR e aspirador, abaixo de 25% ou sem leitura. Carro: bateria 12 V abaixo de 25% e aviso da chave presencial; sem leitura do carro não avisa, porque a nuvem do carro fica indisponível enquanto ele dorme. Celulares ficam de fora: carregam todo dia. Sem nada para conferir, não há push. Um aviso por semana ISO. TESTE termina no dry-run do hub.",
+        "env": []
+    },
+    {
+        "id": "battery_weekly_policy_note",
+        "type": "comment",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_policy_group",
+        "name": "Limite 25%; um aviso por semana; lista igual à aba Baterias.",
+        "info": "Os aparelhos, o limite e o texto ficam em tools/functions/battery-weekly-evaluate.js; as entidades, em tools/install-battery-weekly-flow.mjs.",
+        "x": 360,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "battery_weekly_schedule",
+        "type": "inject",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_policy_group",
+        "name": "Agenda: domingo 10:00 (TZ do Node-RED)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "0 10 * * 0",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 130,
+        "wires": [
+            [
+                "battery_weekly_schedule_out"
+            ]
+        ],
+        "payload": "",
+        "payloadType": "date"
+    },
+    {
+        "id": "battery_weekly_schedule_out",
+        "type": "link out",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_policy_group",
+        "name": "Agenda → leitura",
+        "mode": "link",
+        "links": [
+            "battery_weekly_schedule_in"
+        ],
+        "x": 560,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "battery_weekly_schedule_in",
+        "type": "link in",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "Receber agenda",
+        "links": [
+            "battery_weekly_schedule_out"
+        ],
+        "x": 770,
+        "y": 80,
+        "wires": [
+            [
+                "battery_weekly_read"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_read",
+        "type": "api-current-state",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "FONTE: ler as 5 baterias da aba Baterias",
+        "server": "4126427d5e161a03",
+        "version": 3,
+        "outputs": 1,
+        "halt_if": "",
+        "halt_if_type": "str",
+        "halt_if_compare": "is",
+        "entity_id": "sensor.botao_portao_garagem_battery",
+        "state_type": "str",
+        "blockInputOverrides": true,
+        "outputProperties": [
+            {
+                "property": "battery_readings",
+                "propertyType": "msg",
+                "value": "{\"gate_button\": $entities(\"sensor.botao_portao_garagem_battery\"), \"ir_controller\": $entities(\"sensor.controlador_ir_battery\"), \"vacuum\": $entities(\"sensor.lds_robot_battery\"), \"car_12v\": $entities(\"sensor.vehicle_primary_car_battery_level\"), \"car_key\": $entities(\"binary_sensor.creta_smart_key_battery_warning\")}",
+                "valueType": "jsonata"
+            }
+        ],
+        "for": "0",
+        "forType": "num",
+        "forUnits": "minutes",
+        "override_topic": false,
+        "state_location": "payload",
+        "override_payload": "msg",
+        "entity_location": "data",
+        "override_data": "msg",
+        "x": 1010,
+        "y": 80,
+        "wires": [
+            [
+                "battery_weekly_evaluate"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_test_in",
+        "type": "link in",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "Receber leituras TESTE",
+        "links": [
+            "battery_weekly_test_out"
+        ],
+        "x": 1160,
+        "y": 150,
+        "wires": [
+            [
+                "battery_weekly_evaluate"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_evaluate",
+        "type": "function",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "Listar o que precisa de atenção (1×/semana)",
+        "func": "// Owner backlog F8 (17/11/2026; \"Resolva os demais pontos\" 11/12/2026): one weekly push lists the fixed\n// batteries of the house and the car that need attention, instead of finding out only after a device dies\n// (the IR controller died without notice in November). The list mirrors the Baterias view of the Sistema\n// dashboard; phones stay out on purpose because they charge every day. Nothing to report means no push.\nconst LOW_PERCENT = 25;\nconst DEVICES = [\n    { key: \"gate_button\", name: \"Botão do portão\", kind: \"percent\", reportMissing: true },\n    { key: \"ir_controller\", name: \"Controlador IR\", kind: \"percent\", reportMissing: true },\n    { key: \"vacuum\", name: \"Aspirador\", kind: \"percent\", reportMissing: true },\n    // The car's cloud readings go unavailable while it sleeps; only a real reading can need attention.\n    { key: \"car_12v\", name: \"Bateria 12 V do carro\", kind: \"percent\", reportMissing: false },\n    { key: \"car_key\", name: \"Chave presencial do carro\", kind: \"warning\", reportMissing: false },\n];\nconst testMode = msg.test_mode === true;\nconst weekKey = testMode ? \"battery_weekly_last_week__test\" : \"battery_weekly_last_week\";\nconst load = () => (testMode ? flow.get(weekKey) : flow.get(weekKey, \"persistent\"));\nconst save = (value) => (testMode ? flow.set(weekKey, value) : flow.set(weekKey, value, \"persistent\"));\nconst prefix = testMode ? \"TESTE: \" : \"\";\n\nif (testMode && msg.battery_weekly_reset === true) {\n    save(undefined);\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: semana zerada\" });\n    return null;\n}\n\n// ISO week of the run (Sunday 10:00 in America/Sao_Paulo is still Sunday in UTC): one push per week.\nconst now = new Date();\nconst day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));\nday.setUTCDate(day.getUTCDate() + 4 - (day.getUTCDay() || 7));\nconst yearStart = new Date(Date.UTC(day.getUTCFullYear(), 0, 1));\nconst week = day.getUTCFullYear() + \"-W\" + String(Math.ceil(((day - yearStart) / 86400000 + 1) / 7)).padStart(2, \"0\");\n\nconst readings = msg.battery_readings && typeof msg.battery_readings === \"object\" ? msg.battery_readings : {};\nconst since = (entity) => {\n    const at = Date.parse(entity?.last_changed);\n    if (!Number.isFinite(at)) return \"\";\n    return \" desde \" + new Date(at).toLocaleDateString(\"pt-BR\", { timeZone: \"America/Sao_Paulo\", day: \"2-digit\", month: \"2-digit\" });\n};\nconst issues = [];\nfor (const device of DEVICES) {\n    const entity = readings[device.key];\n    const state = typeof entity?.state === \"string\" ? entity.state : \"\";\n    const missing = [\"\", \"unknown\", \"unavailable\"].includes(state);\n    if (device.kind === \"warning\") {\n        if (state === \"on\") issues.push(device.name + \": bateria fraca\");\n        else if (missing && device.reportMissing) issues.push(device.name + \": sem leitura\" + since(entity));\n        continue;\n    }\n    const level = missing ? NaN : Number(state);\n    if (!Number.isFinite(level)) {\n        if (device.reportMissing) issues.push(device.name + \": sem leitura\" + since(entity));\n    } else if (level < LOW_PERCENT) {\n        issues.push(device.name + \": \" + Math.floor(level) + \"%\");\n    }\n}\n\nif (!issues.length) {\n    node.status({ fill: \"green\", shape: \"dot\", text: prefix + \"baterias em dia (\" + week + \")\" });\n    return null;\n}\nif (load() === week) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: prefix + \"já avisado em \" + week });\n    return null;\n}\nsave(week);\nmsg._battery_weekly = { test_mode: testMode, week, issues: issues.length };\nmsg.payload = (testMode ? \"[TESTE] \" : \"\") + \"Precisam de atenção: \" + issues.join(\"; \") +\n    \". Detalhes na aba Baterias do painel Sistema.\";\nmsg.notification = {\n    source: \"aviso_semanal_baterias\",\n    recipients: [\"resident_primary\"],\n    profile: \"simple\",\n    title: (testMode ? \"TESTE — \" : \"\") + \"Baterias da semana\",\n    test_mode: testMode,\n};\nnode.status({ fill: \"yellow\", shape: \"dot\", text: prefix + issues.length + \" bateria(s) para conferir\" });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1400,
+        "y": 80,
+        "wires": [
+            [
+                "battery_weekly_hub_call"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_hub_call",
+        "type": "link call",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "Hub móvel → resident_primary",
+        "links": [
+            "notification_hub_mobile_in"
+        ],
+        "linkType": "static",
+        "timeout": "180",
+        "x": 1690,
+        "y": 80,
+        "wires": [
+            [
+                "battery_weekly_mode"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_mode",
+        "type": "switch",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "Aviso real ou TESTE?",
+        "property": "_battery_weekly.test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1910,
+        "y": 80,
+        "wires": [
+            [
+                "battery_weekly_dry_run_terminal"
+            ],
+            [
+                "battery_weekly_result"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_result",
+        "type": "function",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "Resultado visível do aviso",
+        "func": "const weekly = msg._battery_weekly ?? {};\nconst status = msg.notification_delivery?.status ?? \"unknown\";\nconst accepted = status === \"accepted\";\nnode.status({\n    fill: accepted ? \"green\" : \"red\",\n    shape: accepted ? \"dot\" : \"ring\",\n    text: \"aviso \" + (weekly.week ?? \"?\") + \" (\" + (weekly.issues ?? \"?\") + \" item(ns)) → \" + status\n});\nif (!accepted) node.warn({ battery_weekly: weekly.week ?? null, delivery_status: status });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2160,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "battery_weekly_dry_run_terminal",
+        "type": "function",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_decision_group",
+        "name": "TESTE FINAL: nenhum celular acionado",
+        "func": "const weekly = msg._battery_weekly ?? {};\nmsg.battery_weekly_dry_run = {\n    simulated: true,\n    dispatched: false,\n    week: weekly.week ?? null,\n    issues: weekly.issues ?? null,\n    hub_status: msg.notification_delivery?.status ?? \"unknown\"\n};\nnode.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: \" + (weekly.issues ?? \"?\") + \" item(ns) simulado(s), nada enviado\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2160,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "battery_weekly_test_reset",
+        "type": "inject",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_test_group",
+        "name": "TESTE 1: zerar a semana de teste",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "battery_weekly_reset",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 290,
+        "wires": [
+            [
+                "battery_weekly_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_test_ok",
+        "type": "inject",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_test_group",
+        "name": "TESTE 2: tudo em dia (sem push)",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "battery_readings",
+                "v": "{\"gate_button\":{\"state\":\"100\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"ir_controller\":{\"state\":\"80\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"vacuum\":{\"state\":\"100\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"car_12v\":{\"state\":\"61\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"car_key\":{\"state\":\"off\",\"last_changed\":\"2026-12-01T12:00:00Z\"}}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 340,
+        "wires": [
+            [
+                "battery_weekly_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_test_attention",
+        "type": "inject",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_test_group",
+        "name": "TESTE 3: botão 18% e IR sem leitura",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "battery_readings",
+                "v": "{\"gate_button\":{\"state\":\"18\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"ir_controller\":{\"state\":\"unavailable\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"vacuum\":{\"state\":\"100\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"car_12v\":{\"state\":\"61\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"car_key\":{\"state\":\"off\",\"last_changed\":\"2026-12-01T12:00:00Z\"}}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 390,
+        "wires": [
+            [
+                "battery_weekly_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_test_car",
+        "type": "inject",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_test_group",
+        "name": "TESTE 4: 12 V 20% e chave fraca",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "battery_readings",
+                "v": "{\"gate_button\":{\"state\":\"100\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"ir_controller\":{\"state\":\"80\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"vacuum\":{\"state\":\"100\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"car_12v\":{\"state\":\"20\",\"last_changed\":\"2026-12-01T12:00:00Z\"},\"car_key\":{\"state\":\"on\",\"last_changed\":\"2026-12-01T12:00:00Z\"}}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 250,
+        "y": 440,
+        "wires": [
+            [
+                "battery_weekly_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "battery_weekly_test_note",
+        "type": "comment",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_test_group",
+        "name": "Ordem: 1, depois 2, 3 ou 4 (o 3 e o 4 avisam uma vez por semana)",
+        "info": "As leituras TESTE entram na mesma avaliação da produção, com semana própria em memória, e o hub móvel responde do dry-run: nenhum celular é acionado.",
+        "x": 330,
+        "y": 500,
+        "wires": []
+    },
+    {
+        "id": "battery_weekly_test_out",
+        "type": "link out",
+        "z": "battery_weekly_tab",
+        "g": "battery_weekly_test_group",
+        "name": "Leituras TESTE → avaliação real",
+        "mode": "link",
+        "links": [
+            "battery_weekly_test_in"
+        ],
+        "x": 560,
+        "y": 390,
+        "wires": []
+    },
+    {
+        "id": "global_observer_coverage__battery_weekly_tab__group",
+        "type": "group",
+        "z": "battery_weekly_tab",
+        "name": "Observabilidade global: erros e indisponibilidade",
+        "style": {
+            "label": true,
+            "color": "#d97b72"
+        },
+        "nodes": [
+            "global_observer_coverage__battery_weekly_tab__catch",
+            "global_observer_coverage__battery_weekly_tab__status",
+            "global_observer_coverage__battery_weekly_tab__annotate",
+            "global_observer_coverage__battery_weekly_tab__out"
+        ],
+        "x": 2420,
+        "y": 40,
+        "w": 720,
+        "h": 162
+    },
+    {
+        "id": "global_observer_coverage__battery_weekly_tab__catch",
+        "type": "catch",
+        "z": "battery_weekly_tab",
+        "g": "global_observer_coverage__battery_weekly_tab__group",
+        "name": "Capturar erros de toda a aba",
+        "scope": null,
+        "uncaught": false,
+        "x": 2560,
+        "y": 100,
+        "wires": [
+            [
+                "global_observer_coverage__battery_weekly_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__battery_weekly_tab__status",
+        "type": "status",
+        "z": "battery_weekly_tab",
+        "g": "global_observer_coverage__battery_weekly_tab__group",
+        "name": "Observar indisponibilidade da aba",
+        "scope": null,
+        "x": 2570,
+        "y": 160,
+        "wires": [
+            [
+                "global_observer_coverage__battery_weekly_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__battery_weekly_tab__annotate",
+        "type": "function",
+        "z": "battery_weekly_tab",
+        "g": "global_observer_coverage__battery_weekly_tab__group",
+        "name": "Identificar fluxo observado",
+        "func": "msg._global_observer = {\"flow_id\":\"battery_weekly_tab\",\"flow_label\":\"aviso_semanal_baterias\"};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2840,
+        "y": 130,
+        "wires": [
+            [
+                "global_observer_coverage__battery_weekly_tab__out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__battery_weekly_tab__out",
+        "type": "link out",
+        "z": "battery_weekly_tab",
+        "g": "global_observer_coverage__battery_weekly_tab__group",
+        "name": "Falha da aba → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_events_in"
+        ],
+        "x": 3085,
+        "y": 130,
         "wires": []
     }
 ]

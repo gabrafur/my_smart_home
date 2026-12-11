@@ -100,7 +100,9 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   o motivo quando não concluiu, além da agenda e do tamanho do backup do HA; a
   última cópia confirmada só aparece quando a última tentativa não confirmou) e
   as atualizações com o logotipo
-  de cada integração. **Baterias** mostra os aparelhos fixos da casa e do carro;
+  de cada integração. **Baterias** mostra os aparelhos fixos da casa e do carro
+  (aos domingos às 10:00 o fluxo `aviso_semanal_baterias` manda um push ao
+  celular primário só se algum deles estiver abaixo de 25% ou sem leitura);
   celulares e o resto ficam no painel nativo **Manutenção**, que o título
   “Todos os dispositivos” abre, porque o repositório é público e não guarda
   identificadores pessoais.

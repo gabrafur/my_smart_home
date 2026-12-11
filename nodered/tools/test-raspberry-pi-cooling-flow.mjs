@@ -97,6 +97,14 @@ for (const item of flows.filter(
 }
 
 assert.equal(get("456b32bd5d59b0d6", "tab").label, "resfriamento_raspberry_pi");
+{
+  // The canvas description states the rule in force, generated from the policy (it kept 81,9 °C / 70 °C once).
+  const info = get("456b32bd5d59b0d6", "tab").info;
+  const c = (value) => String(value).replace(".", ",");
+  assert.match(info, new RegExp(`Inicia após ${RPI_COOLING.startForMinutes} minutos acima de ${c(RPI_COOLING.startAboveCelsius)} °C;`));
+  assert.match(info, new RegExp(`encerra após ${RPI_COOLING.stopForMinutes} minutos abaixo de ${c(RPI_COOLING.stopBelowCelsius)} °C;`));
+  assert.equal((info.match(/[0-9]+(?:,[0-9]+)? °C/g) ?? []).length, 2, "a descrição da aba cita só os dois limites da política");
+}
 assert.deepEqual(get("482e20c891bc1dd8").wires[0].flatMap((id) => logicalTargets(id)), ["54b8e92dac5342a4"]);
 assert.deepEqual(get("0547960da622f030").wires[0], ["3fbbfda5d4519a8a"]);
 

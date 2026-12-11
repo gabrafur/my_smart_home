@@ -217,7 +217,7 @@ function mobileHubNodes() {
   add(change("notification_hub_mobile_mark_channel", z, main.id, "Identificar canal móvel", [setRule("_notification_hub_channel", "mobile", "str")], 350, 190, [["notification_hub_mobile_validate"]]));
   add(fn("notification_hub_mobile_validate", z, main.id, "Validar contrato móvel", "notification-hub-mobile-validate.js", 2, 590, 190, [["notification_hub_mobile_test_gate"], ["notification_hub_mobile_invalid_test_gate"]]));
   add(sw("notification_hub_mobile_invalid_test_gate", z, main.id, "Inválido pertence a TESTE?", "notification.test_mode", "msg", [{ t: "true" }, { t: "else" }], 840, 300, [["notification_hub_mobile_dry_out"], ["notification_hub_mobile_reject_early_out"]]));
-  add(sw("notification_hub_mobile_test_gate", z, main.id, "Produção, teste real ou dry-run?", "notification.test_mode = true and notification.delivery_under_test != true", "jsonata", [{ t: "true" }, { t: "else" }], 850, 175, [["notification_hub_mobile_dry_out"], ["notification_hub_mobile_count"]]));
+  add(sw("notification_hub_mobile_test_gate", z, main.id, "Produção, teste real ou dry-run?", "notification.test_mode = true and $not(notification.delivery_under_test = true)", "jsonata", [{ t: "true" }, { t: "else" }], 850, 175, [["notification_hub_mobile_dry_out"], ["notification_hub_mobile_count"]]));
   add(linkOut("notification_hub_mobile_dry_out", z, main.id, "TESTE seguro → terminal", ["notification_hub_mobile_dry_in"], 1090, 330));
   add(sw("notification_hub_mobile_count", z, main.id, "Um ou dois destinatários?", "_notification_hub_recipient_count", "msg", [{ t: "eq", v: "1", vt: "num" }, { t: "eq", v: "2", vt: "num" }, { t: "else" }], 1110, 175, [["notification_hub_mobile_single"], ["notification_hub_mobile_both_primary"], ["notification_hub_mobile_reject_selection_out"]]));
   add(sw("notification_hub_mobile_single", z, main.id, "Destinatário único", "notification.recipients[0]", "msg", [{ t: "eq", v: "resident_primary", vt: "str" }, { t: "eq", v: "resident_secondary", vt: "str" }, { t: "else" }], 1350, 130, [["notification_hub_mobile_only_primary"], ["notification_hub_mobile_only_secondary"], ["notification_hub_mobile_reject_selection_out"]]));
@@ -312,7 +312,7 @@ function alexaHubNodes() {
   add(change("notification_hub_alexa_mark_channel", z, main.id, "Identificar canal Alexa", [setRule("_notification_hub_channel", "alexa", "str")], 340, 180, [["notification_hub_alexa_validate"]]));
   add(fn("notification_hub_alexa_validate", z, main.id, "Validar contrato e target Alexa", "notification-hub-alexa-validate.js", 2, 590, 180, [["notification_hub_alexa_test_gate"], ["notification_hub_alexa_invalid_test_gate"]]));
   add(sw("notification_hub_alexa_invalid_test_gate", z, main.id, "Inválido pertence a TESTE?", "notification.test_mode", "msg", [{ t: "true" }, { t: "else" }], 850, 300, [["notification_hub_alexa_dry_out"], ["notification_hub_alexa_reject"]]));
-  add(sw("notification_hub_alexa_test_gate", z, main.id, "Produção, teste real ou dry-run?", "notification.test_mode = true and notification.delivery_under_test != true", "jsonata", [{ t: "true" }, { t: "else" }], 850, 160, [["notification_hub_alexa_dry_out"], ["notification_hub_alexa_target"]]));
+  add(sw("notification_hub_alexa_test_gate", z, main.id, "Produção, teste real ou dry-run?", "notification.test_mode = true and $not(notification.delivery_under_test = true)", "jsonata", [{ t: "true" }, { t: "else" }], 850, 160, [["notification_hub_alexa_dry_out"], ["notification_hub_alexa_target"]]));
   add(sw("notification_hub_alexa_target", z, main.id, "Validar target Alexa", "notification.targets[0]", "msg", [{ t: "eq", v: "voice_assistant_primary", vt: "str" }, { t: "else" }], 1110, 150, [["notification_hub_alexa_select_target"], ["notification_hub_alexa_reject"]]));
   add(change("notification_hub_alexa_select_target", z, main.id, "Selecionar voice_assistant_primary", [setRule("_notification_hub_target", "voice_assistant_primary", "str")], 1360, 130, [["notification_hub_alexa_service"]]));
   add(service("notification_hub_alexa_service", z, main.id, "Anunciar no target Alexa atual", "public_bindings.call", '{"role":"mobile_primary","action":"notify","data":$merge([{"message":payload},$exists(notification.data) ? notification.data : {}])}', "all", 1650, 130, [["notification_hub_alexa_success"]]));
@@ -979,7 +979,9 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
     node.g === "notification_hub_mobile_startup_group" ||
     /notification_hub_mobile_(startup_|service_retry_|final_failure_)/.test(node.id)
   ).map((node) => node.id));
-  const changedIds = new Set([...startupIds, "notification_hub_mobile_service_catch", "notification_hub_mobile_dry_in"]);
+  // The two main TESTE gates are rewritten too: an absent delivery_under_test must stay a dry-run (11/12/2026).
+  const changedIds = new Set([...startupIds, "notification_hub_mobile_service_catch", "notification_hub_mobile_dry_in",
+    "notification_hub_mobile_test_gate", "notification_hub_alexa_test_gate"]);
   const timingAdapters = new Set(["notification_hub_mobile_success", "notification_hub_alexa_success", "notification_hub_persistent_success",
     "notification_hub_mobile_dry_run_terminal", "notification_hub_alexa_dry_run_terminal", "notification_hub_persistent_dry_run_terminal",
     "notification_hub_mobile_dry_run_assert", "notification_hub_alexa_dry_run_assert", "notification_hub_persistent_dry_run_assert"]);

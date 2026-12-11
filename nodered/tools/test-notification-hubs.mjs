@@ -461,4 +461,15 @@ const allowed = jsonata(node("notification_hub_mobile_retry_allowed").property);
 assert.equal(await allowed.evaluate({notification_service_missing:true,notification_service_attempt:11}), true);
 assert.equal(await allowed.evaluate({notification_service_missing:true,notification_service_attempt:12}), false);
 assert.equal(node("notification_hub_mobile_retry_delay").timeout, "5");
+// JSONata answers false to any comparison with an absent field, so "delivery_under_test != true" sent
+// test_mode messages without the flag to the phones (a TESTE of the weekly battery notice reached the owner
+// on 11/12/2026). A TESTE stays a dry-run unless the caller explicitly asks for a real test delivery.
+for (const id of ["notification_hub_mobile_test_gate", "notification_hub_mobile_retry_test", "notification_hub_alexa_test_gate"]) {
+  const dryRun = jsonata(node(id).property);
+  assert.equal(await dryRun.evaluate({ notification: { test_mode: true } }), true, `${id}: TESTE sem flag vira dry-run`);
+  assert.equal(await dryRun.evaluate({ notification: { test_mode: true, delivery_under_test: false } }), true, id);
+  assert.equal(await dryRun.evaluate({ notification: { test_mode: true, delivery_under_test: true } }), false, `${id}: teste real explícito`);
+  assert.equal(await dryRun.evaluate({ notification: { test_mode: false } }), false, `${id}: produção`);
+  assert.equal(await dryRun.evaluate({ notification: {} }), false, `${id}: produção sem flag`);
+}
 console.log(`Notification hubs: ${NOTIFICATION_MIGRATIONS.length} efeitos migrados, ${notificationEffects.length} saídas canônicas, fail-closed validado`);

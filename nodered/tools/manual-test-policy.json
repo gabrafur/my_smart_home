@@ -763,6 +763,19 @@
         "sd_card_alert_dry_run_terminal"
       ],
       "reason": "As leituras TESTE (lenta e normal, com horário do clique) percorrem a avaliação real e o hub persistente em test_mode, com estado próprio em memória; o hub responde do dry-run e nada é criado ou removido no HA."
+    },
+    "battery_weekly_tab": {
+      "strategy": "manual_full_dry_run",
+      "evidence_node_ids": [
+        "battery_weekly_test_group",
+        "battery_weekly_test_attention",
+        "battery_weekly_test_car"
+      ],
+      "automated_test": "test-battery-weekly-flow.mjs",
+      "dry_run_terminal_ids": [
+        "battery_weekly_dry_run_terminal"
+      ],
+      "reason": "As leituras TESTE (tudo em dia, botão baixo e IR sem leitura, carro com 12 V baixa e chave fraca) entram na mesma avaliação da produção, com semana própria em memória, e o hub móvel em test_mode responde do dry-run: nenhum celular é acionado."
     }
   }
 }

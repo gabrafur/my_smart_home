@@ -645,9 +645,31 @@ logo depois de um restart do Home Assistant, ficou cerca de um minuto acima.
 Os limites dessa observação ficam em `custom_templates/raspberry_health.jinja`
 (`emergency_cooling_policy`); `flows:test-raspberry-cooling` falha se divergirem
 de `raspberry-pi-cooling-policy.mjs`. O pacote só lê o estado do ar; nenhuma
-ação do Home Assistant o comanda. Não existe teste real com o ar: a aba tem
-estratégia `automated_only` e o replay `test-raspberry-pi-cooling-flow.mjs` roda
-em toda publicação. O primeiro acionamento real aparece em "Último acionamento".
+ação do Home Assistant o comanda. A aba tem estratégia `automated_only`, sem
+botão de teste permanente, e o replay `test-raspberry-pi-cooling-flow.mjs` roda
+em toda publicação.
+
+Homologação com o ar real em 11/12/2026, a pedido do proprietário: um operador
+root inseriu por instantes um inject temporário com a leitura 73,5 °C
+(`start_source=teste_de_homologacao`) na entrada do gatilho. Depois o removeu e
+confirmou que o runtime voltou idêntico. Sequência (UTC):
+
+- 16:33:52: leitura simulada;
+- 16:33:59: ar em frio, 16 °C, ventilação alta;
+- 16:34:09: ownership ligado, push "Origem: teste_de_homologacao";
+- 16:34:21: liberação pelo inject de reconciliação do startup;
+- 16:44:29: ar de volta ao estado salvo (frio, 23 °C, automático);
+- 16:44:39: ownership desligado, push de temperatura normalizada.
+
+"Último acionamento" registrou 16:34, com 10 minutos.
+
+A liberação precisou do inject de reconciliação por um detalhe do nó de estado
+com `for` (node-red-contrib-home-assistant-websocket 0.80.3). Depois de disparar,
+o nó continua "ativo" e só volta a contar depois de ver um estado fora da
+condição. Ele também não inicia a contagem no deploy. Com a CPU real sempre
+abaixo de 65 °C, a janela de 10 minutos não recomeçava sozinha. Num aquecimento
+real, a CPU passa acima de 65 °C, o nó é rearmado e a normalização segue
+sozinha. Um ensaio sintético futuro deve repetir esse passo de reconciliação.
 
 ## Limitacoes conhecidas
 

@@ -57,6 +57,15 @@ export function applyRaspberryPiCoolingThresholds(flows) {
     throw new Error("Startup classifier thresholds not found");
   }
   classifier.func = code;
+  // The tab description states the same rule; it once kept 81,9 °C / 70 °C after the thresholds moved.
+  const tab = byId.get(TAB);
+  if (tab?.type !== "tab") throw new Error(`Cooling tab not found: ${TAB}`);
+  const startText = /Inicia após [0-9]+ minutos? acima de [0-9]+(?:,[0-9]+)? °C/;
+  const stopText = /encerra após [0-9]+ minutos? abaixo de [0-9]+(?:,[0-9]+)? °C/;
+  if (!startText.test(tab.info ?? "") || !stopText.test(tab.info)) throw new Error("Cooling tab description rule not found");
+  tab.info = tab.info
+    .replace(startText, `Inicia após ${startForMinutes} minutos acima de ${celsiusText(hot)} °C`)
+    .replace(stopText, `encerra após ${stopForMinutes} minutos abaixo de ${celsiusText(normal)} °C`);
   const restoreText = `abaixo de ${celsiusText(normal)} °C por ${stopForMinutes} minutos`;
   for (const id of RPI_COOLING_TEXT_NODES) {
     const node = byId.get(id);
