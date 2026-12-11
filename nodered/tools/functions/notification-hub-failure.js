@@ -56,5 +56,7 @@ delete msg._notification_hub_channel;
 delete msg._notification_hub_recipient;
 delete msg._notification_hub_target;
 delete msg._notification_hub_failure_reason;
+delete msg._notification_hub_formatted;
+delete msg._notification_hub_language;
 delete msg._notification_hub_prior_failure;
 return [msg, observer];

@@ -42,7 +42,8 @@ script:
           value: "Prompt marcado como pronto para o Codex"
       - service: persistent_notification.create
         data:
-          title: "Prompt Codex pronto"
+          # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
+          title: "Codex: prompt pronto"
           message: >
             Prioridade: {{ states('input_select.codex_prompt_priority') }}
 

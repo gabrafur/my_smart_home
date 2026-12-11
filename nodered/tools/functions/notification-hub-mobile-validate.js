@@ -2,6 +2,15 @@ const notification = msg.notification;
 const recipients = notification?.recipients;
 const allowedRecipients = new Set(["resident_primary", "resident_secondary"]);
 const allowedProfiles = new Set(["simple", "actionable", "background_command"]);
+const translationEn = notification?.translations?.en;
+// A malformed translation never blocks an alert: the pt-BR text is used instead.
+const validTranslation =
+    (notification?.translations !== undefined && (
+        notification.translations !== null && typeof notification.translations === "object" &&
+        translationEn !== null && typeof translationEn === "object" &&
+        typeof translationEn.message === "string" && translationEn.message.length > 0 &&
+        (translationEn.title === undefined || typeof translationEn.title === "string")
+    ));
 const validData = notification?.data === undefined || (
     notification.data !== null &&
     typeof notification.data === "object" &&
@@ -35,4 +44,13 @@ if (!valid) {
 }
 
 msg._notification_hub_recipient_count = recipients.length;
+// Presentation only (docs/NOTIFICACOES_PADRAO.md): pt-BR and en versions;
+// the delivery node picks the recipient's language. Commands/dismiss carry no text.
+if (notification.profile !== "background_command") {
+    msg._notification_hub_formatted = notificationFormatBoth({
+        channel: "mobile", title: notification.title, message: msg.payload,
+        translations: validTranslation ? notification.translations : undefined, severity: notification.severity,
+        source: notification.source, test: notification.test_mode === true
+    });
+} else delete msg._notification_hub_formatted;
 return [msg, null];

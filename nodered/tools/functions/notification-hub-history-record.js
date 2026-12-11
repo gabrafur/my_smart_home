@@ -6,6 +6,8 @@ if (!["mobile", "alexa", "persistent"].includes(channel)) {
     node.error("NOTIFICATION_HISTORY_INVALID_CHANNEL", { _msgid: msg._msgid });
     return null;
 }
+// Record what was actually sent: the version in the recipient's language.
+const sent = msg._notification_hub_formatted?.[msg._notification_hub_language];
 const simulated = notification.test_mode === true && notification.delivery_under_test !== true;
 const acceptedAt = new Date().toISOString();
 const record = {
@@ -20,9 +22,12 @@ const record = {
     operation: notification.operation ?? "notify",
     profile: notification.profile ?? null,
     notification_id: notification.notification_id ?? null,
-    title: notification.title ?? null,
+    title: sent?.title ?? notification.title ?? null,
     message: channel === "alexa" && Object.hasOwn(notification.data ?? {}, "message")
-        ? notification.data.message : msg.payload,
+        ? notification.data.message : (sent?.message ?? msg.payload),
+    severity: msg._notification_hub_formatted?.severity ?? null,
+    language: sent ? msg._notification_hub_language : null,
+    translation_missing: msg._notification_hub_formatted?.translation_missing ?? null,
     data: notification.data ?? null,
     correlation_id: msg._msgid ?? null,
     delivery_under_test: notification.delivery_under_test === true

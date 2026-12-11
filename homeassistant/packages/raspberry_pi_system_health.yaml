@@ -1615,22 +1615,30 @@ automation:
       - variables:
           host: "{{ state_attr('sensor.raspberry_pi_health', 'hostname') or 'Raspberry Pi' }}"
           severity: "{{ state_attr(trigger.entity_id, 'severity') | default('warning', true) }}"
-          metric: "{{ state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) }}"
+          metric: >-
+            {% set raw = state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) %}
+            {% set pt = {'CPU temperature': 'temperatura da CPU', 'CPU usage': 'uso de CPU',
+                         'Load average 5m': 'carga média (5 min)', 'Memory usage': 'uso de memória',
+                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco',
+                         'Raspberry Pi throttling event': 'evento de limitação de energia',
+                         'Raspberry Pi active throttling/power condition': 'limitação de energia ativa'} %}
+            {{ pt.get(raw, raw) }}
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('unknown', true) }}"
           threshold: "{{ state_attr(trigger.entity_id, 'threshold') | default('unknown', true) }}"
           action_text: "{{ state_attr(trigger.entity_id, 'recommended_action') | default('Review the Raspberry Pi health dashboard.', true) }}"
           duration: "{{ threshold.split(' for ')[1] if ' for ' in threshold else 'persistent' }}"
+          # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
+          level: "{{ 'crítico' if severity == 'critical' else 'em alerta' }}"
+          marker: "{{ '🔴' if severity == 'critical' else '🟠' }}"
           message: >-
-            {{ host }}: {{ severity | upper }} em {{ metric }}.
-            Valor atual: {{ current_value }}.
-            Limite: {{ threshold }}.
-            Duracao: {{ duration }}.
-            Horario: {{ now().strftime('%Y-%m-%d %H:%M:%S') }}.
-            Acao recomendada: {{ action_text }}
+            {{ host }}: {{ metric }} {{ level }}.
+            Valor atual: {{ current_value }}. Limite: {{ threshold }}.
+            Duração: {{ duration }}. Horário: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
+            O que fazer: {{ action_text }}
       - action: persistent_notification.create
         data:
-          title: "Raspberry Pi - {{ severity | upper }}"
-          message: "{{ message }}"
+          title: "Raspberry Pi: {{ metric }} {{ level }}"
+          message: "{{ message }}\n\n_Origem: Saúde do Raspberry Pi_"
           notification_id: "raspberry_pi_health_{{ trigger.entity_id | replace('.', '_') }}"
       - action: public_bindings.call
         continue_on_error: true
@@ -1638,7 +1646,7 @@ automation:
           role: mobile_primary
           action: notify_3
           data:
-            title: "Raspberry Pi - {{ severity | upper }}"
+            title: "{{ marker }} Raspberry Pi: {{ metric }} {{ level }}"
             message: "{{ message }}"
       - action: public_bindings.call
         continue_on_error: true
@@ -1646,7 +1654,7 @@ automation:
           role: mobile_secondary
           action: notify_2
           data:
-            title: "Raspberry Pi - {{ severity | upper }}"
+            title: "{{ marker }} Raspberry Pi: {{ metric }} {{ level }}"
             message: "{{ message }}"
 
   - id: raspberry_pi_health_recovery_notification
@@ -1676,13 +1684,19 @@ automation:
     actions:
       - variables:
           host: "{{ state_attr('sensor.raspberry_pi_health', 'hostname') or 'Raspberry Pi' }}"
-          metric: "{{ state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) }}"
+          metric: >-
+            {% set raw = state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) %}
+            {% set pt = {'CPU temperature': 'temperatura da CPU', 'CPU usage': 'uso de CPU',
+                         'Load average 5m': 'carga média (5 min)', 'Memory usage': 'uso de memória',
+                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco',
+                         'Raspberry Pi throttling event': 'evento de limitação de energia',
+                         'Raspberry Pi active throttling/power condition': 'limitação de energia ativa'} %}
+            {{ pt.get(raw, raw) }}
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('normal', true) }}"
           message: >-
-            {{ host }}: RECUPERADO em {{ metric }}.
+            {{ host }}: {{ metric }} voltou ao normal.
             Valor atual: {{ current_value }}.
-            Severidade: normal.
-            Horario: {{ now().strftime('%Y-%m-%d %H:%M:%S') }}.
+            Horário: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
       # A resolved condition leaves nothing in Home Assistant: remove the alert
       # (and any recovery notice left by older versions); the phones still get it.
       - action: persistent_notification.dismiss
@@ -1697,7 +1711,7 @@ automation:
           role: mobile_primary
           action: notify_3
           data:
-            title: "Raspberry Pi - recuperado"
+            title: "🟢 Raspberry Pi: {{ metric }} normalizado"
             message: "{{ message }}"
       - action: public_bindings.call
         continue_on_error: true
@@ -1705,7 +1719,7 @@ automation:
           role: mobile_secondary
           action: notify_2
           data:
-            title: "Raspberry Pi - recuperado"
+            title: "🟢 Raspberry Pi: {{ metric }} normalizado"
             message: "{{ message }}"
 
   - id: raspberry_pi_memory_pressure_notification
@@ -1730,10 +1744,13 @@ automation:
     actions:
       - variables:
           recovered: "{{ transition == 'pressure_recovered' }}"
+          # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md (marcador só no celular)
           title: >-
-            Raspberry Pi · {{ 'Pressão de memória resolvida' if recovered
-                               else 'Pressão crítica de memória' if sample.get('severity') == 'critical'
-                               else 'Pressão de memória' }}
+            Raspberry Pi: {{ 'pressão de memória resolvida' if recovered
+                               else 'pressão crítica de memória' if sample.get('severity') == 'critical'
+                               else 'pressão de memória' }}
+          marker: >-
+            {{ '🟢' if recovered else '🔴' if sample.get('severity') == 'critical' else '🟠' }}
           message: >-
             {% from 'formatting.jinja' import format_number_ptbr %}
             {% if recovered %}
@@ -1774,7 +1791,7 @@ automation:
                 role: "{{ repeat.item.role }}"
                 action: "{{ repeat.item.action }}"
                 data:
-                  title: "{{ title }}"
+                  title: "{{ marker }} {{ title }}"
                   message: "{{ message }}"
 
   - id: raspberry_pi_home_assistant_started

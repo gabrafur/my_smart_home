@@ -44,7 +44,7 @@ Persistência e validação completa não autorizam sacrificar a casa.
 
 - [Políticas gerais do Codex](.codex/instructions/codex-general.md): leia antes de commit, push ou publicação; ao escolher modelo, responder confirmações, diagnósticos ou títulos; ao reconciliar integração vendorizada atualizada por HACS.
 - [Memória pública e privacidade](.codex/instructions/project-memory.md): leia ao ler, criar ou alterar instruções e memórias, e ao concluir uma tarefa com descoberta durável.
-- [Contratos do Node-RED](.codex/instructions/node-red.md): leia antes de alterar, testar, fazer deploy ou publicar qualquer fluxo Node-RED.
+- [Contratos do Node-RED](.codex/instructions/node-red.md): leia antes de alterar, testar, fazer deploy ou publicar qualquer fluxo Node-RED, e ao criar ou alterar qualquer notificação (celular ou persistente do HA).
 - [Dashboards](.codex/instructions/dashboards.md): leia ao criar ou alterar dashboard, card ou número exibido ao usuário.
 - [Local AI e compressão de contexto](.codex/instructions/local-ai.md): leia ao usar Local AI/RTX, comprimir contexto ou recuperar contexto grande.
 - [Threads da Eva](.codex/instructions/eva-threads.md): leia ao criar ou responder threads da Eva.

@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import { withNotificationTimingSource } from "./notification-timing.mjs";
+import { NOTIFICATION_LANGUAGES, withNotificationFormatSource } from "./notification-format.mjs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,7 +105,7 @@ export const NOTIFICATION_MIGRATIONS = Object.freeze([
   }),
 ]);
 
-const source = (name) => withNotificationTimingSource(fs.readFileSync(path.join(functionsDir, name), "utf8").trimEnd());
+const source = (name) => withNotificationFormatSource(withNotificationTimingSource(fs.readFileSync(path.join(functionsDir, name), "utf8").trimEnd()));
 const contextRule = () => ({
   t: "set", p: "_notification_hub_context", pt: "msg",
   to: '{"payload":payload,"notification":notification,"had_notification":$exists(notification)}', tot: "jsonata",
@@ -119,12 +120,21 @@ const setRuntimeMetadata = (node, property, value) => {
     writable: true,
   });
 };
+// Padrão bilíngue (docs/NOTIFICACOES_PADRAO.md): quando o título vem de um
+// caminho simples (ex.: alert.title), o produtor pode publicar no mesmo objeto
+// translations.en e severity; JSONata omite as chaves ausentes.
+const presentationFields = (migration) => {
+  const match = /^([A-Za-z_][\w.]*)\.title$/.exec(migration.title ?? "");
+  if (!match) return [];
+  return [`"translations":${match[1]}.translations`, `"severity":${match[1]}.severity`];
+};
 const notificationExpression = (migration) => {
   const fields = [`"source":"${migration.source}"`];
   if (migration.channel === "mobile") {
     fields.push(`"recipients":["${migration.recipient}"]`, `"profile":"${migration.profile}"`);
     if (migration.title) fields.push(`"title":${migration.title}`);
     if (migration.data) fields.push(`"data":${migration.data}`);
+    fields.push(...presentationFields(migration));
   } else if (migration.channel === "alexa") {
     fields.push(`"targets":["${migration.target}"]`, `"mode":"${migration.mode}"`);
     if (migration.data) fields.push(`"data":${migration.data}`);
@@ -136,6 +146,7 @@ const notificationExpression = (migration) => {
       `"notification_id":${migration.notificationId}`,
     );
     if (migration.title) fields.push(`"title":${migration.title}`);
+    fields.push(...presentationFields(migration));
   }
   if (migration.testMode) fields.push(`"test_mode":${migration.testMode}`);
   if (migration.deliveryUnderTest) fields.push(`"delivery_under_test":${migration.deliveryUnderTest}`);
@@ -221,7 +232,10 @@ function mobileHubNodes() {
   add(linkOut("notification_hub_mobile_dry_out", z, main.id, "TESTE seguro → terminal", ["notification_hub_mobile_dry_in"], 1090, 330));
   add(sw("notification_hub_mobile_count", z, main.id, "Um ou dois destinatários?", "_notification_hub_recipient_count", "msg", [{ t: "eq", v: "1", vt: "num" }, { t: "eq", v: "2", vt: "num" }, { t: "else" }], 1110, 175, [["notification_hub_mobile_single"], ["notification_hub_mobile_both_primary"], ["notification_hub_mobile_reject_selection_out"]]));
   add(sw("notification_hub_mobile_single", z, main.id, "Destinatário único", "notification.recipients[0]", "msg", [{ t: "eq", v: "resident_primary", vt: "str" }, { t: "eq", v: "resident_secondary", vt: "str" }, { t: "else" }], 1350, 130, [["notification_hub_mobile_only_primary"], ["notification_hub_mobile_only_secondary"], ["notification_hub_mobile_reject_selection_out"]]));
-  const recipientRule = (recipient) => [setRule("_notification_hub_recipient", recipient, "str")];
+  const recipientRule = (recipient) => [
+    setRule("_notification_hub_recipient", recipient, "str"),
+    setRule("_notification_hub_language", NOTIFICATION_LANGUAGES[recipient], "str"),
+  ];
   add(change("notification_hub_mobile_only_primary", z, main.id, "Somente resident_primary", recipientRule("resident_primary"), 1580, 100, [["notification_hub_mobile_profile"]]));
   add(change("notification_hub_mobile_only_secondary", z, main.id, "Somente resident_secondary", recipientRule("resident_secondary"), 1580, 140, [["notification_hub_mobile_profile"]]));
   add(change("notification_hub_mobile_both_primary", z, main.id, "Ambos: incluir resident_primary", recipientRule("resident_primary"), 1370, 220, [["notification_hub_mobile_profile"]]));
@@ -232,8 +246,12 @@ function mobileHubNodes() {
   recipientSwitch("notification_hub_mobile_simple_recipient", "Simple: qual celular?", 100, "notification_hub_mobile_primary_simple", "notification_hub_mobile_secondary_simple");
   recipientSwitch("notification_hub_mobile_actionable_recipient", "Actionable: qual celular?", 220, "notification_hub_mobile_primary_actionable", "notification_hub_mobile_secondary_actionable");
   recipientSwitch("notification_hub_mobile_background_recipient", "Background: qual celular?", 340, "notification_hub_mobile_primary_background", "notification_hub_mobile_secondary_background");
-  const simpleData = (role, action) => `{"role":"${role}","action":"${action}","data":$merge([{"message":payload},notification.title ? {"title":notification.title} : {},$exists(notification.data) ? {"data":notification.data} : {}])}`;
-  const actionableData = (role) => `{"role":"${role}","action":"notify_actionable","data":$merge([{"message":payload},notification.title ? {"title":notification.title} : {},$exists(notification.data) ? {"data":notification.data} : {}])}`;
+  // Layout padrão (docs/NOTIFICACOES_PADRAO.md): o validador grava _notification_hub_formatted.
+  // Idioma do destinatário: _notification_hub_language, definido junto com o papel.
+  const formattedMessage = '($exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload)';
+  const formattedTitle = '($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title)';
+  const simpleData = (role, action) => `{"role":"${role}","action":"${action}","data":$merge([{"message":${formattedMessage}},${formattedTitle} ? {"title":${formattedTitle}} : {},$exists(notification.data) ? {"data":notification.data} : {}])}`;
+  const actionableData = (role) => `{"role":"${role}","action":"notify_actionable","data":$merge([{"message":${formattedMessage}},${formattedTitle} ? {"title":${formattedTitle}} : {},$exists(notification.data) ? {"data":notification.data} : {}])}`;
   const backgroundData = (role, action) => `{"role":"${role}","action":"${action}","data":$merge([{"message":payload},$exists(notification.data) ? {"data":notification.data} : {}])}`;
   const services = [
     ["notification_hub_mobile_primary_simple", "Enviar simple para resident_primary", simpleData("mobile_primary", "notify_3"), "all", 2380, 70],
@@ -361,14 +379,15 @@ function persistentHubNodes() {
   add(comment("notification_hub_persistent_contract", z, main.id, "payload=mensagem | notification_id obrigatório | create/dismiss", "delivery=queued preserva queue all; delivery=immediate preserva queue none. Dismiss mantém o mesmo notification_id e nunca cria outro alerta.", 760, 80));
   add(linkIn(NOTIFICATION_HUBS.persistent.input, z, main.id, "Entrada canônica HA persistente", [], 120, 160, [["notification_hub_persistent_mark_channel"]]));
   add(linkIn("notification_hub_persistent_test_in", z, main.id, "Receber TESTE do próprio hub", ["notification_hub_persistent_test_out"], 120, 220, [["notification_hub_persistent_mark_channel"]]));
-  add(change("notification_hub_persistent_mark_channel", z, main.id, "Identificar canal persistente", [setRule("_notification_hub_channel", "persistent", "str")], 370, 190, [["notification_hub_persistent_validate"]]));
+  add(change("notification_hub_persistent_mark_channel", z, main.id, "Identificar canal persistente", [setRule("_notification_hub_channel", "persistent", "str"), setRule("_notification_hub_language", NOTIFICATION_LANGUAGES.persistent, "str")], 370, 190, [["notification_hub_persistent_validate"]]));
   add(fn("notification_hub_persistent_validate", z, main.id, "Validar contrato persistente", "notification-hub-persistent-validate.js", 2, 640, 190, [["notification_hub_persistent_test_gate"], ["notification_hub_persistent_invalid_test_gate"]]));
   add(sw("notification_hub_persistent_invalid_test_gate", z, main.id, "Inválido pertence a TESTE?", "notification.test_mode", "msg", [{ t: "true" }, { t: "else" }], 900, 340, [["notification_hub_persistent_dry_out"], ["notification_hub_persistent_reject_early_out"]]));
   add(sw("notification_hub_persistent_test_gate", z, main.id, "Produção ou dry-run?", "notification.test_mode", "msg", [{ t: "true" }, { t: "else" }], 900, 170, [["notification_hub_persistent_dry_out"], ["notification_hub_persistent_operation"]]));
   add(sw("notification_hub_persistent_operation", z, main.id, "Criar ou remover?", "notification.operation", "msg", [{ t: "eq", v: "create", vt: "str" }, { t: "eq", v: "dismiss", vt: "str" }, { t: "else" }], 1140, 170, [["notification_hub_persistent_create_delivery"], ["notification_hub_persistent_dismiss_delivery"], ["notification_hub_persistent_reject_early_out"]]));
   add(sw("notification_hub_persistent_create_delivery", z, main.id, "Create: queued ou immediate?", "notification.delivery", "msg", [{ t: "eq", v: "queued", vt: "str" }, { t: "eq", v: "immediate", vt: "str" }, { t: "else" }], 1410, 130, [["notification_hub_persistent_create_queued"], ["notification_hub_persistent_create_immediate"], ["notification_hub_persistent_reject"]]));
   add(sw("notification_hub_persistent_dismiss_delivery", z, main.id, "Dismiss: queued ou immediate?", "notification.delivery", "msg", [{ t: "eq", v: "queued", vt: "str" }, { t: "eq", v: "immediate", vt: "str" }, { t: "else" }], 1410, 250, [["notification_hub_persistent_dismiss_queued"], ["notification_hub_persistent_dismiss_immediate"], ["notification_hub_persistent_reject"]]));
-  const createData = '{"title":notification.title,"message":payload,"notification_id":notification.notification_id}';
+  // Layout padrão (docs/NOTIFICACOES_PADRAO.md): o validador grava _notification_hub_formatted.
+  const createData = '{"title":$exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title,"message":$exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload,"notification_id":notification.notification_id}';
   const dismissData = '{"notification_id":notification.notification_id}';
   const services = [
     ["notification_hub_persistent_create_queued", "Criar/atualizar — queue all", "persistent_notification.create", createData, "all", 1710, 90],
@@ -554,10 +573,10 @@ function migrateInfrastructureCaller(flows, id) {
     caller(`${id}__${callSuffix}`, z, g, callName, target, x + dx + 250, y + dy, [[]]),
   ];
   const sourceName = z === "monitoramento_vpn_tab" ? "monitoramento_vpn" : z === "monitoramento_cofre_tab" ? "monitoramento_cofre" : z === "monitoramento_internet_tab" ? "monitoramento_internet" : z === "monitoramento_zigbee_tab" ? "monitoramento_zigbee" : "monitoramento_tuya";
-  const mobileNodes = channelAdapter("mobile_prepare", "Preparar celular principal", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_primary"],"profile":"simple","title":_notification_hub_shared.title}`, 600, -150, "mobile_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente principal");
-  const mobileSecondaryNodes = channelAdapter("mobile_secondary_prepare", "Preparar celular secundário", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_secondary"],"profile":"simple","title":_notification_hub_shared.title}`, 600, -90, "mobile_secondary_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente secundário");
+  const mobileNodes = channelAdapter("mobile_prepare", "Preparar celular principal", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_primary"],"profile":"simple","title":_notification_hub_shared.title,"translations":_notification_hub_shared.translations,"severity":_notification_hub_shared.severity}`, 600, -150, "mobile_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente principal");
+  const mobileSecondaryNodes = channelAdapter("mobile_secondary_prepare", "Preparar celular secundário", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_secondary"],"profile":"simple","title":_notification_hub_shared.title,"translations":_notification_hub_shared.translations,"severity":_notification_hub_shared.severity}`, 600, -90, "mobile_secondary_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente secundário");
   const alexaNodes = channelAdapter("alexa_prepare", "Preparar anúncio Alexa", '"" & _notification_hub_shared.title & ". " & _notification_hub_shared.message', `{"source":"${sourceName}","targets":["voice_assistant_primary"],"mode":"announce"}`, 600, -30, "alexa_call", NOTIFICATION_HUBS.alexa.input, "Hub Alexa → target atual");
-  const persistentNodes = channelAdapter("persistent_prepare", "Preparar alerta persistente", "_notification_hub_shared.message", `{"source":"${sourceName}","operation":"create","delivery":"queued","notification_id":_notification_hub_shared.id,"title":_notification_hub_shared.title}`, 600, 30, "persistent_call", NOTIFICATION_HUBS.persistent.input, "Hub HA → criar/atualizar");
+  const persistentNodes = channelAdapter("persistent_prepare", "Preparar alerta persistente", "_notification_hub_shared.message", `{"source":"${sourceName}","operation":"create","delivery":"queued","notification_id":_notification_hub_shared.id,"title":_notification_hub_shared.title,"translations":_notification_hub_shared.translations,"severity":_notification_hub_shared.severity}`, 600, 30, "persistent_call", NOTIFICATION_HUBS.persistent.input, "Hub HA → criar/atualizar");
   // A resolved condition leaves nothing in Home Assistant: a recovery (dismiss_id)
   // only removes the earlier alert; the recovery itself still reaches the phones.
   const dismissGate = sw(`${id}__dismiss_gate`, z, g, "Resolução? remove o alerta; senão cria", "_notification_hub_shared.dismiss_id", "msg", [{ t: "nnull" }, { t: "else" }], x + 600, y + 100, [[`${id}__dismiss_prepare`], [`${id}__persistent_prepare`]]);

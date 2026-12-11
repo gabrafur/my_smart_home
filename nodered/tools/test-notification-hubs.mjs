@@ -1,4 +1,5 @@
 import { withNotificationTimingSource } from "./notification-timing.mjs";
+import { withNotificationFormatSource } from "./notification-format.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -298,7 +299,7 @@ assert.doesNotMatch(functionSources, /persistent_notification\.(?:create|dismiss
   "Function Node de negócio não pode esconder uma saída de notificação");
 
 function executeFunction(filename, msg, globalValues = {}) {
-  const code = withNotificationTimingSource(fs.readFileSync(new URL(`./functions/${filename}`, import.meta.url), "utf8"));
+  const code = withNotificationFormatSource(withNotificationTimingSource(fs.readFileSync(new URL(`./functions/${filename}`, import.meta.url), "utf8")));
   const warnings = [];
   const store = new Map();
   const sandbox = {

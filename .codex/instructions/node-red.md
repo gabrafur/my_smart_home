@@ -106,6 +106,13 @@ independente do runtime observado.
   na lista do monitor só se nenhuma falha de código dela exigir o proprietário.
   Pedidos à Eva vão pela fila privada, nunca por notificação persistente do
   Home Assistant.
+- Toda notificação nova ou alterada (celular ou persistente, Node-RED ou YAML
+  nativo do HA) segue o [padrão de notificações](../../docs/NOTIFICACOES_PADRAO.md):
+  título `Área: assunto`, corpo com o fato, o efeito e `O que fazer:`, sem emoji
+  manual (o hub põe o marcador de severidade), `severity` declarada e texto em
+  pt-BR **e** en (`translations.en`). Cada destinatário recebe o idioma do mapa
+  `NOTIFICATION_LANGUAGES`; os moradores atuais leem pt-BR. Ao tocar um produtor
+  de `NOTIFICATION_TRANSLATION_PENDING_SOURCES`, traduza-o e remova-o da lista.
 - O inject canônico `TESTE 5: enviar push real` do tab
   `observabilidade_global` é opcional. Use-o somente quando o usuário pedir
   confirmação ponta a ponta ou quando a própria rota de entrega de notificações

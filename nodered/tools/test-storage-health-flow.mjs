@@ -121,14 +121,15 @@ assert.match(result[1].payload.message, /70\.0%/);
 accept(flow, result[1]);
 assert.equal(evaluate(flow, metric(68), NOW + 900000)[1], null, "histerese mantém warning sem duplicar");
 result = evaluate(flow, metric(66.9), NOW + 1800000);
-assert.match(result[1].payload.message, /back to normal/);
+assert.match(result[1].payload.message, /voltou ao normal/);
+assert.equal(result[1].payload.severity, "resolved");
 
 flow = configured();
 flow.stores.persistent.set("storage_health_history_v1", [{ ts: NOW - 86400000, used: 55, source: "production" }]);
 flow.stores.persistent.set("storage_health_category_history_v1", [{ ts: NOW - 86400000, source: "production", values: { docker: 12000000000, recorder: 4000000000 } }]);
 result = evaluate(flow, metric(64, 20, { docker: 16000000000, recorder: 4100000000 }));
 assert.equal(flow.stores.persistent.get("storage_health_state_v1").growthCause, "Docker");
-assert.match(result[1].payload.message, /causa provavel: Docker \+3\.7 GiB\/24h/);
+assert.match(result[1].payload.message, /Causa provável: Docker \(\+3\.7 GiB em 24 h\)/);
 assert.equal(result[3].storageAutoRemediation, true);
 assert.equal(result[3].payload.reason, "accelerated-growth");
 

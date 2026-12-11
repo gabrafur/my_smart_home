@@ -4314,23 +4314,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"backup_git\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"test_mode\":_git_backup_test = true}",
+                "to": "{\"source\":\"backup_git\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"translations\":alert.translations,\"severity\":alert.severity,\"test_mode\":_git_backup_test = true}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "alert.message",
                 "tot": "jsonata"
             }
@@ -4373,23 +4373,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"backup_git\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":\"git_backup_failure\",\"title\":alert.title,\"test_mode\":_git_backup_test = true}",
+                "to": "{\"source\":\"backup_git\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":\"git_backup_failure\",\"title\":alert.title,\"translations\":alert.translations,\"severity\":alert.severity,\"test_mode\":_git_backup_test = true}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "alert.message",
                 "tot": "jsonata"
             }
@@ -18697,7 +18697,7 @@
                 "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "to": "{\"source\":\"storage_health\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_context.payload.title}",
+                "to": "{\"source\":\"storage_health\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_context.payload.title,\"translations\":_notification_hub_context.payload.translations,\"severity\":_notification_hub_context.payload.severity}",
                 "tot": "jsonata"
             },
             {
@@ -19026,7 +19026,7 @@
                 "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "to": "{\"source\":\"storage_health\",\"operation\":_notification_hub_context.payload.persistent_notification_operation = \"dismiss\" ? \"dismiss\" : \"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_context.payload.notification_id,\"title\":_notification_hub_context.payload.title}",
+                "to": "{\"source\":\"storage_health\",\"operation\":_notification_hub_context.payload.persistent_notification_operation = \"dismiss\" ? \"dismiss\" : \"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_context.payload.notification_id,\"title\":_notification_hub_context.payload.title,\"translations\":_notification_hub_context.payload.translations,\"severity\":_notification_hub_context.payload.severity}",
                 "tot": "jsonata"
             },
             {
@@ -20647,23 +20647,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"contexto_vehicle_primary\",\"operation\":\"create\",\"delivery\":\"immediate\",\"notification_id\":_notification_hub_context.notification.id,\"title\":_notification_hub_context.notification.title}",
+                "to": "{\"source\":\"contexto_vehicle_primary\",\"operation\":\"create\",\"delivery\":\"immediate\",\"notification_id\":_notification_hub_context.notification.id,\"title\":_notification_hub_context.notification.title,\"translations\":_notification_hub_context.notification.translations,\"severity\":_notification_hub_context.notification.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_context.notification.message",
                 "tot": "jsonata"
             }
@@ -20965,23 +20965,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"contexto_vehicle_primary\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"test_mode\":_location_test = true}",
+                "to": "{\"source\":\"contexto_vehicle_primary\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"translations\":alert.translations,\"severity\":alert.severity,\"test_mode\":_location_test = true}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "alert.message",
                 "tot": "jsonata"
             }
@@ -21273,23 +21273,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"contexto_vehicle_primary\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"test_mode\":_vehicle_primary_remote_command_test = true}",
+                "to": "{\"source\":\"contexto_vehicle_primary\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"translations\":alert.translations,\"severity\":alert.severity,\"test_mode\":_vehicle_primary_remote_command_test = true}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "alert.message",
                 "tot": "jsonata"
             }
@@ -21332,23 +21332,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"contexto_vehicle_primary\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_context.notification.id,\"title\":_notification_hub_context.notification.title,\"test_mode\":_vehicle_primary_remote_command_test = true}",
+                "to": "{\"source\":\"contexto_vehicle_primary\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_context.notification.id,\"title\":_notification_hub_context.notification.title,\"translations\":_notification_hub_context.notification.translations,\"severity\":_notification_hub_context.notification.severity,\"test_mode\":_vehicle_primary_remote_command_test = true}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_context.notification.message",
                 "tot": "jsonata"
             }
@@ -21534,23 +21534,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"contexto_vehicle_primary\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_context.notification.id,\"title\":_notification_hub_context.notification.title,\"test_mode\":_location_test = true}",
+                "to": "{\"source\":\"contexto_vehicle_primary\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_context.notification.id,\"title\":_notification_hub_context.notification.title,\"translations\":_notification_hub_context.notification.translations,\"severity\":_notification_hub_context.notification.severity,\"test_mode\":_location_test = true}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_context.notification.message",
                 "tot": "jsonata"
             }
@@ -32764,23 +32764,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_vpn\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_vpn\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -32823,23 +32823,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_vpn\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_vpn\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -37515,23 +37515,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"alertas_codex\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"test_mode\":_codex_test = true}",
+                "to": "{\"source\":\"alertas_codex\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":alert.title,\"translations\":alert.translations,\"severity\":alert.severity,\"test_mode\":_codex_test = true}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "alert.message",
                 "tot": "jsonata"
             }
@@ -37682,7 +37682,7 @@
                 "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "to": "{\"source\":\"alertas_codex\",\"operation\":alert.kind = \"recovery\" ? \"dismiss\" : \"create\",\"delivery\":\"queued\",\"notification_id\":\"codex_alert_\" & (alert.kind in [\"forecast_critical\", \"forecast_warning\", \"recovery\"] ? \"forecast\" : alert.kind in [\"critical\", \"usage_warning\"] ? \"usage\" : alert.kind),\"title\":alert.title,\"test_mode\":_codex_test = true}",
+                "to": "{\"source\":\"alertas_codex\",\"operation\":alert.kind = \"recovery\" ? \"dismiss\" : \"create\",\"delivery\":\"queued\",\"notification_id\":\"codex_alert_\" & (alert.kind in [\"forecast_critical\", \"forecast_warning\", \"recovery\"] ? \"forecast\" : alert.kind in [\"critical\", \"usage_warning\"] ? \"usage\" : alert.kind),\"title\":alert.title,\"translations\":alert.translations,\"severity\":alert.severity,\"test_mode\":_codex_test = true}",
                 "tot": "jsonata"
             },
             {
@@ -40124,23 +40124,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_tuya\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_tuya\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -40183,23 +40183,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_tuya\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_tuya\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -57343,23 +57343,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -57402,23 +57402,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_secondary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_secondary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -57461,23 +57461,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_internet\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_internet\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -57686,23 +57686,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -57745,23 +57745,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_secondary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_internet\",\"recipients\":[\"resident_secondary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -57804,23 +57804,23 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_context",
                 "pt": "msg",
-                "t": "set",
                 "to": "{\"payload\":payload,\"notification\":notification,\"had_notification\":$exists(notification)}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"source\":\"monitoramento_internet\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_internet\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
+                "t": "set",
                 "p": "payload",
                 "pt": "msg",
-                "t": "set",
                 "to": "_notification_hub_shared.message",
                 "tot": "jsonata"
             }
@@ -63117,7 +63117,7 @@
                 "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "to": "{\"source\":\"monitoramento_zigbee\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_zigbee\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
@@ -63176,7 +63176,7 @@
                 "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "to": "{\"source\":\"monitoramento_zigbee\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_zigbee\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
@@ -74802,7 +74802,7 @@
     },
     {
         "finalize": "",
-        "func": "const notification = msg.notification;\nconst recipients = notification?.recipients;\nconst allowedRecipients = new Set([\"resident_primary\", \"resident_secondary\"]);\nconst allowedProfiles = new Set([\"simple\", \"actionable\", \"background_command\"]);\nconst validData = notification?.data === undefined || (\n    notification.data !== null &&\n    typeof notification.data === \"object\" &&\n    !Array.isArray(notification.data)\n);\nconst validRecipients = Array.isArray(recipients) &&\n    recipients.length >= 1 &&\n    recipients.length <= 2 &&\n    new Set(recipients).size === recipients.length &&\n    recipients.every((recipient) => allowedRecipients.has(recipient));\nconst valid =\n    typeof msg.payload === \"string\" &&\n    msg.payload.length > 0 &&\n    notification !== null &&\n    typeof notification === \"object\" &&\n    !Array.isArray(notification) &&\n    typeof notification.source === \"string\" &&\n    notification.source.length > 0 &&\n    allowedProfiles.has(notification.profile) &&\n    validData &&\n    validRecipients &&\n    (notification.title === undefined || typeof notification.title === \"string\") &&\n    (\n        notification.profile !== \"background_command\" ||\n        [\"request_location_update\", \"clear_notification\"].includes(msg.payload)\n    );\n\nif (!valid) {\n    msg._notification_hub_failure_reason = \"invalid_mobile_contract\";\n    return [null, msg];\n}\n\nmsg._notification_hub_recipient_count = recipients.length;\nreturn [msg, null];",
+        "func": "function notificationFormatContent(input) {\n  const MARKERS = { critical: \"🔴\", warning: \"🟠\", resolved: \"🟢\", info: \"🔵\", test: \"🧪\" };\n  const en = input?.language === \"en\";\n  const LABELS = en\n    ? { origin: \"Source\", sections: [\"What to do\", \"Where to look\", \"Diagnosis\", \"Occurred at\", \"Detected at\", \"Recovered at\", \"Reason\"] }\n    : { origin: \"Origem\", sections: [\"O que fazer\", \"Onde olhar\", \"Diagnóstico\", \"Ocorrência\", \"Detectado em\", \"Recuperad[oa] em\", \"Motivo(?: informado)?\"] };\n  const SOURCES = {\n    observabilidade_global: [\"Monitor do Node-RED\", \"Node-RED monitor\"],\n    monitoramento_zigbee: [\"Monitor Zigbee\", \"Zigbee monitor\"],\n    monitoramento_tuya: [\"Monitor Tuya\", \"Tuya monitor\"],\n    monitoramento_vpn: [\"Monitor da VPN\", \"VPN monitor\"],\n    monitoramento_internet: [\"Monitor da internet\", \"Internet monitor\"],\n    monitoramento_cofre: [\"Monitor do cofre\", \"Vault monitor\"],\n    storage_health: [\"Saúde do armazenamento\", \"Storage health\"],\n    resfriamento_raspberry_pi: [\"Resfriamento do Raspberry Pi\", \"Raspberry Pi cooling\"],\n    alertas_codex: [\"Alertas do Codex\", \"Codex alerts\"],\n    backup_git: [\"Backup Git\", \"Git backup\"],\n    contexto_vehicle_primary: [\"Carro\", \"Car\"],\n    garagem: [\"Garagem\", \"Garage\"],\n    iluminacao_seguranca: [\"Iluminação de segurança\", \"Security lighting\"],\n    iluminacao_externa: [\"Iluminação externa\", \"Outdoor lighting\"],\n    alarme_desarme_chegada: [\"Alarme\", \"Alarm\"],\n    notificacoes_chegadas_residentes: [\"Chegadas\", \"Arrivals\"],\n    aviso_semanal_baterias: [\"Baterias\", \"Batteries\"],\n    alerta_cartao_sd: [\"Saúde do disco\", \"Disk health\"],\n  };\n  // Leading emoji/markers the producers used to add by hand; the hub owns them now.\n  const LEADING_MARK = /^(?:[\\u2600-\\u27BF\\u2B00-\\u2BFF\\u{1F000}-\\u{1FAFF}]\\uFE0F?\\s*)+/u;\n  const clean = (text) => String(text ?? \"\")\n    .replace(/\\r\\n?/g, \"\\n\")\n    .split(\"\\n\").map((line) => line.replace(/[ \\t]+/g, \" \").trim()).join(\"\\n\")\n    .replace(/\\n{3,}/g, \"\\n\\n\")\n    .trim();\n  const capitalize = (text) => text.replace(/^(\\p{Ll})/u, (letter) => letter.toLocaleUpperCase(\"pt-BR\"));\n  const localTime = (iso) => {\n    const at = new Date(iso);\n    if (!Number.isFinite(at.getTime())) return iso;\n    return at.toLocaleString(en ? \"en-GB\" : \"pt-BR\", { timeZone: \"America/Sao_Paulo\", day: \"2-digit\", month: \"2-digit\",\n      year: \"numeric\", hour: \"2-digit\", minute: \"2-digit\" });\n  };\n  const localizeTimes = (text) => text\n    .replace(/\\b(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(?::\\d\\d(?:\\.\\d{1,6})?)?(?:Z|[+-]\\d\\d:\\d\\d))/g, (match) => localTime(match))\n    .replace(/\\b(\\d{4}-\\d\\d-\\d\\d) (\\d\\d:\\d\\d(?::\\d\\d)?) UTC\\b/g, (match, date, time) => localTime(`${date}T${time}Z`));\n  const inferSeverity = (title) => {\n    const t = title.toLocaleLowerCase(\"pt-BR\");\n    if (/recuperad|normalizad|voltou|restabelecid|resolvid|destravad|de volta|concluíd|recovered|restored|back to normal|resolved/.test(t)) return \"resolved\";\n    if (/falha|falhou|fora do ar|emergência|emergencia|sem home assistant|perdeu|parad[oa]\\b|failed|failure|down\\b|emergency|lost/.test(t)) return \"critical\";\n    if (/indisponível|continua|bloquead|travad|vence|atenção|esgotar|crescimento|alerta|lent[oa]|não confirm|preso|baix[oa]|unavailable|still|locked|expires|attention|warning|growth|slow|low\\b|stuck/.test(t)) return \"warning\";\n    return \"info\";\n  };\n\n  const channel = input?.channel === \"persistent\" ? \"persistent\" : \"mobile\";\n  let title = clean(input?.title).replace(LEADING_MARK, \"\").replace(/\\n+/g, \" \");\n  // \"TESTE — \" is the repository's test prefix and readers anchor on it: keep it.\n  const testPrefix = /^(TESTE?)\\s+[-–—:]\\s+/.exec(title);\n  if (testPrefix) title = title.slice(testPrefix[0].length);\n  title = capitalize(title.replace(/\\s+[-–—]\\s+/, \": \").replace(/[.;]+$/, \"\"));\n  if (testPrefix) title = `${testPrefix[1]} — ${title}`;\n  const isTest = input?.test === true || /\\bTESTE?\\b/.test(title);\n  // Producers already use several severity vocabularies; unknown values fall back to inference.\n  const SEVERITY_ALIASES = { critical: \"critical\", high: \"critical\", warning: \"warning\", medium: \"warning\",\n    resolved: \"resolved\", recovery: \"resolved\", info: \"info\", normal: \"info\", low: \"info\" };\n  const declared = SEVERITY_ALIASES[input?.severity] ?? null;\n  const severity = isTest ? \"test\" : declared ?? inferSeverity(title);\n\n  let body = localizeTimes(clean(input?.message));\n  body = body.split(\"\\n\").map((line) => capitalize(line.replace(LEADING_MARK, \"\"))).join(\"\\n\");\n  if (body && !/[.!?:…)»\"”]$/.test(body)) body += \".\";\n\n  if (channel === \"mobile\") {\n    const marker = MARKERS[severity];\n    return { severity, title: title ? `${marker} ${title}` : marker, message: body };\n  }\n\n  // Persistent: no marker in the title. The HA panel styles notices itself and\n  // the MCP notice reader recognises known notices by the start of the title.\n\n  // Persistent: same text, laid out in Markdown for the HA panel.\n  const sections = LABELS.sections.join(\"|\");\n  const paragraphs = body.split(/\\n{2,}/).map((paragraph) => paragraph\n    .replace(new RegExp(`^(${sections}):`, \"u\"), (label) => `**${label}**`)\n    .replace(new RegExp(` (${LABELS.sections.slice(0, 2).join(\"|\")}):`, \"gu\"), \"\\n\\n**$1:**\"));\n  const source = typeof input?.source === \"string\" && input.source ? input.source : null;\n  const origin = source ? (SOURCES[source]?.[en ? 1 : 0] ?? source) : null;\n  const footer = origin ? `\\n\\n_${LABELS.origin}: ${origin}_` : \"\";\n  return { severity, title, message: `${paragraphs.join(\"\\n\\n\")}${footer}` };\n}\nfunction notificationFormatBoth(input) {\n  const english = input?.translations?.en;\n  const pt = notificationFormatContent({ ...input, language: \"pt-BR\" });\n  const en = notificationFormatContent({\n    ...input, language: \"en\", severity: pt.severity === \"test\" ? input?.severity : pt.severity,\n    title: english?.title ?? input?.title, message: english?.message ?? input?.message,\n  });\n  return { \"pt-BR\": pt, en, severity: pt.severity, translation_missing: !english };\n}\nconst notification = msg.notification;\nconst recipients = notification?.recipients;\nconst allowedRecipients = new Set([\"resident_primary\", \"resident_secondary\"]);\nconst allowedProfiles = new Set([\"simple\", \"actionable\", \"background_command\"]);\nconst translationEn = notification?.translations?.en;\n// A malformed translation never blocks an alert: the pt-BR text is used instead.\nconst validTranslation =\n    (notification?.translations !== undefined && (\n        notification.translations !== null && typeof notification.translations === \"object\" &&\n        translationEn !== null && typeof translationEn === \"object\" &&\n        typeof translationEn.message === \"string\" && translationEn.message.length > 0 &&\n        (translationEn.title === undefined || typeof translationEn.title === \"string\")\n    ));\nconst validData = notification?.data === undefined || (\n    notification.data !== null &&\n    typeof notification.data === \"object\" &&\n    !Array.isArray(notification.data)\n);\nconst validRecipients = Array.isArray(recipients) &&\n    recipients.length >= 1 &&\n    recipients.length <= 2 &&\n    new Set(recipients).size === recipients.length &&\n    recipients.every((recipient) => allowedRecipients.has(recipient));\nconst valid =\n    typeof msg.payload === \"string\" &&\n    msg.payload.length > 0 &&\n    notification !== null &&\n    typeof notification === \"object\" &&\n    !Array.isArray(notification) &&\n    typeof notification.source === \"string\" &&\n    notification.source.length > 0 &&\n    allowedProfiles.has(notification.profile) &&\n    validData &&\n    validRecipients &&\n    (notification.title === undefined || typeof notification.title === \"string\") &&\n    (\n        notification.profile !== \"background_command\" ||\n        [\"request_location_update\", \"clear_notification\"].includes(msg.payload)\n    );\n\nif (!valid) {\n    msg._notification_hub_failure_reason = \"invalid_mobile_contract\";\n    return [null, msg];\n}\n\nmsg._notification_hub_recipient_count = recipients.length;\n// Presentation only (docs/NOTIFICACOES_PADRAO.md): pt-BR and en versions;\n// the delivery node picks the recipient's language. Commands/dismiss carry no text.\nif (notification.profile !== \"background_command\") {\n    msg._notification_hub_formatted = notificationFormatBoth({\n        channel: \"mobile\", title: notification.title, message: msg.payload,\n        translations: validTranslation ? notification.translations : undefined, severity: notification.severity,\n        source: notification.source, test: notification.test_mode === true\n    });\n} else delete msg._notification_hub_formatted;\nreturn [msg, null];",
         "g": "notification_hub_mobile_main_group",
         "id": "notification_hub_mobile_validate",
         "initialize": "",
@@ -74988,10 +74988,17 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_recipient",
                 "pt": "msg",
-                "t": "set",
                 "to": "resident_primary",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "_notification_hub_language",
+                "pt": "msg",
+                "to": "pt-BR",
                 "tot": "str"
             }
         ],
@@ -75016,10 +75023,17 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_recipient",
                 "pt": "msg",
-                "t": "set",
                 "to": "resident_secondary",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "_notification_hub_language",
+                "pt": "msg",
+                "to": "pt-BR",
                 "tot": "str"
             }
         ],
@@ -75044,10 +75058,17 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_recipient",
                 "pt": "msg",
-                "t": "set",
                 "to": "resident_primary",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "_notification_hub_language",
+                "pt": "msg",
+                "to": "pt-BR",
                 "tot": "str"
             }
         ],
@@ -75090,10 +75111,17 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_recipient",
                 "pt": "msg",
-                "t": "set",
                 "to": "resident_secondary",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "_notification_hub_language",
+                "pt": "msg",
+                "to": "pt-BR",
                 "tot": "str"
             }
         ],
@@ -75280,7 +75308,7 @@
         "action": "public_bindings.call",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"role\":\"mobile_primary\",\"action\":\"notify_3\",\"data\":$merge([{\"message\":payload},notification.title ? {\"title\":notification.title} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
+        "data": "{\"role\":\"mobile_primary\",\"action\":\"notify_3\",\"data\":$merge([{\"message\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload)},($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title) ? {\"title\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title)} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -75313,7 +75341,7 @@
         "action": "public_bindings.call",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"role\":\"mobile_secondary\",\"action\":\"notify_2\",\"data\":$merge([{\"message\":payload},notification.title ? {\"title\":notification.title} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
+        "data": "{\"role\":\"mobile_secondary\",\"action\":\"notify_2\",\"data\":$merge([{\"message\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload)},($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title) ? {\"title\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title)} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -75346,7 +75374,7 @@
         "action": "public_bindings.call",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"role\":\"mobile_primary\",\"action\":\"notify_actionable\",\"data\":$merge([{\"message\":payload},notification.title ? {\"title\":notification.title} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
+        "data": "{\"role\":\"mobile_primary\",\"action\":\"notify_actionable\",\"data\":$merge([{\"message\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload)},($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title) ? {\"title\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title)} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -75379,7 +75407,7 @@
         "action": "public_bindings.call",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"role\":\"mobile_secondary\",\"action\":\"notify_actionable\",\"data\":$merge([{\"message\":payload},notification.title ? {\"title\":notification.title} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
+        "data": "{\"role\":\"mobile_secondary\",\"action\":\"notify_actionable\",\"data\":$merge([{\"message\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload)},($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title) ? {\"title\":($exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title)} : {},$exists(notification.data) ? {\"data\":notification.data} : {}])}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -75530,7 +75558,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst acceptedAt = Date.now();\nmsg.notification_delivery = {\n    version: 1,\n    status: \"accepted\",\n    channel: msg._notification_hub_channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"unknown\",\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(acceptedAt).toISOString())\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\nreturn msg;",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst acceptedAt = Date.now();\nmsg.notification_delivery = {\n    version: 1,\n    status: \"accepted\",\n    channel: msg._notification_hub_channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"unknown\",\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(acceptedAt).toISOString())\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\nreturn msg;",
         "g": "notification_hub_mobile_main_group",
         "id": "notification_hub_mobile_success",
         "initialize": "",
@@ -75987,7 +76015,7 @@
     },
     {
         "finalize": "",
-        "func": "const notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];",
+        "func": "const notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];",
         "g": "notification_hub_mobile_main_group",
         "id": "notification_hub_mobile_failure",
         "initialize": "",
@@ -76098,7 +76126,7 @@
     },
     {
         "finalize": "",
-        "func": "const channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(msg.notification?.source ?? \"unknown\").slice(0, 100);\nconst reason = String(msg._notification_hub_failure_reason ?? \"invalid_contract\");\nmsg.notification_delivery = {\n    version: 1,\n    status: \"rejected\",\n    channel,\n    recipient: null,\n    target: null,\n    operation: msg.notification?.operation ?? null,\n    source,\n    reason,\n    rejected_at: Date.now()\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: contrato rejeitado` });\nnode.warn(`NOTIFICATION_HUB_REJECTED channel=${channel} source=${source} reason=${reason}`);\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\nreturn msg;",
+        "func": "const channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(msg.notification?.source ?? \"unknown\").slice(0, 100);\nconst reason = String(msg._notification_hub_failure_reason ?? \"invalid_contract\");\nmsg.notification_delivery = {\n    version: 1,\n    status: \"rejected\",\n    channel,\n    recipient: null,\n    target: null,\n    operation: msg.notification?.operation ?? null,\n    source,\n    reason,\n    rejected_at: Date.now()\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: contrato rejeitado` });\nnode.warn(`NOTIFICATION_HUB_REJECTED channel=${channel} source=${source} reason=${reason}`);\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\nreturn msg;",
         "g": "notification_hub_mobile_main_group",
         "id": "notification_hub_mobile_reject",
         "initialize": "",
@@ -76298,7 +76326,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    status: msg._notification_hub_failure_reason ? \"rejected\" : \"simulated\",\n    channel,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    targets: Array.isArray(notification.targets) ? [...notification.targets] : [],\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"manual_test\",\n    reason: msg._notification_hub_failure_reason ?? \"test_mode\",\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(`notification_hub_${channel}_last_dry_run_v1`, result);\nmsg.notification_delivery = result;\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE ${channel}: nenhum efeito` });\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\n\nconst caller = Array.isArray(msg._linkSource) && msg._linkSource.length > 0 ? msg : null;\nreturn [msg, caller];",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    status: msg._notification_hub_failure_reason ? \"rejected\" : \"simulated\",\n    channel,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    targets: Array.isArray(notification.targets) ? [...notification.targets] : [],\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"manual_test\",\n    reason: msg._notification_hub_failure_reason ?? \"test_mode\",\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(`notification_hub_${channel}_last_dry_run_v1`, result);\nmsg.notification_delivery = result;\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE ${channel}: nenhum efeito` });\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\n\nconst caller = Array.isArray(msg._linkSource) && msg._linkSource.length > 0 ? msg : null;\nreturn [msg, caller];",
         "g": "notification_hub_mobile_test_group",
         "id": "notification_hub_mobile_dry_run_terminal",
         "initialize": "",
@@ -76675,7 +76703,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst acceptedAt = Date.now();\nmsg.notification_delivery = {\n    version: 1,\n    status: \"accepted\",\n    channel: msg._notification_hub_channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"unknown\",\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(acceptedAt).toISOString())\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\nreturn msg;",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst acceptedAt = Date.now();\nmsg.notification_delivery = {\n    version: 1,\n    status: \"accepted\",\n    channel: msg._notification_hub_channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"unknown\",\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(acceptedAt).toISOString())\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\nreturn msg;",
         "g": "notification_hub_alexa_main_group",
         "id": "notification_hub_alexa_success",
         "initialize": "",
@@ -76726,7 +76754,7 @@
     },
     {
         "finalize": "",
-        "func": "const notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];",
+        "func": "const notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];",
         "g": "notification_hub_alexa_main_group",
         "id": "notification_hub_alexa_failure",
         "initialize": "",
@@ -76776,7 +76804,7 @@
     },
     {
         "finalize": "",
-        "func": "const channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(msg.notification?.source ?? \"unknown\").slice(0, 100);\nconst reason = String(msg._notification_hub_failure_reason ?? \"invalid_contract\");\nmsg.notification_delivery = {\n    version: 1,\n    status: \"rejected\",\n    channel,\n    recipient: null,\n    target: null,\n    operation: msg.notification?.operation ?? null,\n    source,\n    reason,\n    rejected_at: Date.now()\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: contrato rejeitado` });\nnode.warn(`NOTIFICATION_HUB_REJECTED channel=${channel} source=${source} reason=${reason}`);\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\nreturn msg;",
+        "func": "const channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(msg.notification?.source ?? \"unknown\").slice(0, 100);\nconst reason = String(msg._notification_hub_failure_reason ?? \"invalid_contract\");\nmsg.notification_delivery = {\n    version: 1,\n    status: \"rejected\",\n    channel,\n    recipient: null,\n    target: null,\n    operation: msg.notification?.operation ?? null,\n    source,\n    reason,\n    rejected_at: Date.now()\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: contrato rejeitado` });\nnode.warn(`NOTIFICATION_HUB_REJECTED channel=${channel} source=${source} reason=${reason}`);\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\nreturn msg;",
         "g": "notification_hub_alexa_main_group",
         "id": "notification_hub_alexa_reject",
         "initialize": "",
@@ -77010,7 +77038,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    status: msg._notification_hub_failure_reason ? \"rejected\" : \"simulated\",\n    channel,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    targets: Array.isArray(notification.targets) ? [...notification.targets] : [],\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"manual_test\",\n    reason: msg._notification_hub_failure_reason ?? \"test_mode\",\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(`notification_hub_${channel}_last_dry_run_v1`, result);\nmsg.notification_delivery = result;\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE ${channel}: nenhum efeito` });\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\n\nconst caller = Array.isArray(msg._linkSource) && msg._linkSource.length > 0 ? msg : null;\nreturn [msg, caller];",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    status: msg._notification_hub_failure_reason ? \"rejected\" : \"simulated\",\n    channel,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    targets: Array.isArray(notification.targets) ? [...notification.targets] : [],\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"manual_test\",\n    reason: msg._notification_hub_failure_reason ?? \"test_mode\",\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(`notification_hub_${channel}_last_dry_run_v1`, result);\nmsg.notification_delivery = result;\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE ${channel}: nenhum efeito` });\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\n\nconst caller = Array.isArray(msg._linkSource) && msg._linkSource.length > 0 ? msg : null;\nreturn [msg, caller];",
         "g": "notification_hub_alexa_test_group",
         "id": "notification_hub_alexa_dry_run_terminal",
         "initialize": "",
@@ -77269,10 +77297,17 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "_notification_hub_channel",
                 "pt": "msg",
-                "t": "set",
                 "to": "persistent",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "_notification_hub_language",
+                "pt": "msg",
+                "to": "pt-BR",
                 "tot": "str"
             }
         ],
@@ -77289,7 +77324,7 @@
     },
     {
         "finalize": "",
-        "func": "const notification = msg.notification;\nconst operation = notification?.operation;\nconst validBase =\n    notification !== null &&\n    typeof notification === \"object\" &&\n    !Array.isArray(notification) &&\n    typeof notification.source === \"string\" &&\n    notification.source.length > 0 &&\n    typeof notification.notification_id === \"string\" &&\n    notification.notification_id.length > 0 &&\n    [\"queued\", \"immediate\"].includes(notification.delivery) &&\n    [\"create\", \"dismiss\"].includes(operation);\nconst validCreate = operation !== \"create\" || (\n    typeof msg.payload === \"string\" &&\n    msg.payload.length > 0 &&\n    typeof notification.title === \"string\" &&\n    notification.title.length > 0\n);\n\nif (!validBase || !validCreate) {\n    msg._notification_hub_failure_reason = \"invalid_persistent_contract\";\n    return [null, msg];\n}\n\nreturn [msg, null];",
+        "func": "function notificationFormatContent(input) {\n  const MARKERS = { critical: \"🔴\", warning: \"🟠\", resolved: \"🟢\", info: \"🔵\", test: \"🧪\" };\n  const en = input?.language === \"en\";\n  const LABELS = en\n    ? { origin: \"Source\", sections: [\"What to do\", \"Where to look\", \"Diagnosis\", \"Occurred at\", \"Detected at\", \"Recovered at\", \"Reason\"] }\n    : { origin: \"Origem\", sections: [\"O que fazer\", \"Onde olhar\", \"Diagnóstico\", \"Ocorrência\", \"Detectado em\", \"Recuperad[oa] em\", \"Motivo(?: informado)?\"] };\n  const SOURCES = {\n    observabilidade_global: [\"Monitor do Node-RED\", \"Node-RED monitor\"],\n    monitoramento_zigbee: [\"Monitor Zigbee\", \"Zigbee monitor\"],\n    monitoramento_tuya: [\"Monitor Tuya\", \"Tuya monitor\"],\n    monitoramento_vpn: [\"Monitor da VPN\", \"VPN monitor\"],\n    monitoramento_internet: [\"Monitor da internet\", \"Internet monitor\"],\n    monitoramento_cofre: [\"Monitor do cofre\", \"Vault monitor\"],\n    storage_health: [\"Saúde do armazenamento\", \"Storage health\"],\n    resfriamento_raspberry_pi: [\"Resfriamento do Raspberry Pi\", \"Raspberry Pi cooling\"],\n    alertas_codex: [\"Alertas do Codex\", \"Codex alerts\"],\n    backup_git: [\"Backup Git\", \"Git backup\"],\n    contexto_vehicle_primary: [\"Carro\", \"Car\"],\n    garagem: [\"Garagem\", \"Garage\"],\n    iluminacao_seguranca: [\"Iluminação de segurança\", \"Security lighting\"],\n    iluminacao_externa: [\"Iluminação externa\", \"Outdoor lighting\"],\n    alarme_desarme_chegada: [\"Alarme\", \"Alarm\"],\n    notificacoes_chegadas_residentes: [\"Chegadas\", \"Arrivals\"],\n    aviso_semanal_baterias: [\"Baterias\", \"Batteries\"],\n    alerta_cartao_sd: [\"Saúde do disco\", \"Disk health\"],\n  };\n  // Leading emoji/markers the producers used to add by hand; the hub owns them now.\n  const LEADING_MARK = /^(?:[\\u2600-\\u27BF\\u2B00-\\u2BFF\\u{1F000}-\\u{1FAFF}]\\uFE0F?\\s*)+/u;\n  const clean = (text) => String(text ?? \"\")\n    .replace(/\\r\\n?/g, \"\\n\")\n    .split(\"\\n\").map((line) => line.replace(/[ \\t]+/g, \" \").trim()).join(\"\\n\")\n    .replace(/\\n{3,}/g, \"\\n\\n\")\n    .trim();\n  const capitalize = (text) => text.replace(/^(\\p{Ll})/u, (letter) => letter.toLocaleUpperCase(\"pt-BR\"));\n  const localTime = (iso) => {\n    const at = new Date(iso);\n    if (!Number.isFinite(at.getTime())) return iso;\n    return at.toLocaleString(en ? \"en-GB\" : \"pt-BR\", { timeZone: \"America/Sao_Paulo\", day: \"2-digit\", month: \"2-digit\",\n      year: \"numeric\", hour: \"2-digit\", minute: \"2-digit\" });\n  };\n  const localizeTimes = (text) => text\n    .replace(/\\b(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(?::\\d\\d(?:\\.\\d{1,6})?)?(?:Z|[+-]\\d\\d:\\d\\d))/g, (match) => localTime(match))\n    .replace(/\\b(\\d{4}-\\d\\d-\\d\\d) (\\d\\d:\\d\\d(?::\\d\\d)?) UTC\\b/g, (match, date, time) => localTime(`${date}T${time}Z`));\n  const inferSeverity = (title) => {\n    const t = title.toLocaleLowerCase(\"pt-BR\");\n    if (/recuperad|normalizad|voltou|restabelecid|resolvid|destravad|de volta|concluíd|recovered|restored|back to normal|resolved/.test(t)) return \"resolved\";\n    if (/falha|falhou|fora do ar|emergência|emergencia|sem home assistant|perdeu|parad[oa]\\b|failed|failure|down\\b|emergency|lost/.test(t)) return \"critical\";\n    if (/indisponível|continua|bloquead|travad|vence|atenção|esgotar|crescimento|alerta|lent[oa]|não confirm|preso|baix[oa]|unavailable|still|locked|expires|attention|warning|growth|slow|low\\b|stuck/.test(t)) return \"warning\";\n    return \"info\";\n  };\n\n  const channel = input?.channel === \"persistent\" ? \"persistent\" : \"mobile\";\n  let title = clean(input?.title).replace(LEADING_MARK, \"\").replace(/\\n+/g, \" \");\n  // \"TESTE — \" is the repository's test prefix and readers anchor on it: keep it.\n  const testPrefix = /^(TESTE?)\\s+[-–—:]\\s+/.exec(title);\n  if (testPrefix) title = title.slice(testPrefix[0].length);\n  title = capitalize(title.replace(/\\s+[-–—]\\s+/, \": \").replace(/[.;]+$/, \"\"));\n  if (testPrefix) title = `${testPrefix[1]} — ${title}`;\n  const isTest = input?.test === true || /\\bTESTE?\\b/.test(title);\n  // Producers already use several severity vocabularies; unknown values fall back to inference.\n  const SEVERITY_ALIASES = { critical: \"critical\", high: \"critical\", warning: \"warning\", medium: \"warning\",\n    resolved: \"resolved\", recovery: \"resolved\", info: \"info\", normal: \"info\", low: \"info\" };\n  const declared = SEVERITY_ALIASES[input?.severity] ?? null;\n  const severity = isTest ? \"test\" : declared ?? inferSeverity(title);\n\n  let body = localizeTimes(clean(input?.message));\n  body = body.split(\"\\n\").map((line) => capitalize(line.replace(LEADING_MARK, \"\"))).join(\"\\n\");\n  if (body && !/[.!?:…)»\"”]$/.test(body)) body += \".\";\n\n  if (channel === \"mobile\") {\n    const marker = MARKERS[severity];\n    return { severity, title: title ? `${marker} ${title}` : marker, message: body };\n  }\n\n  // Persistent: no marker in the title. The HA panel styles notices itself and\n  // the MCP notice reader recognises known notices by the start of the title.\n\n  // Persistent: same text, laid out in Markdown for the HA panel.\n  const sections = LABELS.sections.join(\"|\");\n  const paragraphs = body.split(/\\n{2,}/).map((paragraph) => paragraph\n    .replace(new RegExp(`^(${sections}):`, \"u\"), (label) => `**${label}**`)\n    .replace(new RegExp(` (${LABELS.sections.slice(0, 2).join(\"|\")}):`, \"gu\"), \"\\n\\n**$1:**\"));\n  const source = typeof input?.source === \"string\" && input.source ? input.source : null;\n  const origin = source ? (SOURCES[source]?.[en ? 1 : 0] ?? source) : null;\n  const footer = origin ? `\\n\\n_${LABELS.origin}: ${origin}_` : \"\";\n  return { severity, title, message: `${paragraphs.join(\"\\n\\n\")}${footer}` };\n}\nfunction notificationFormatBoth(input) {\n  const english = input?.translations?.en;\n  const pt = notificationFormatContent({ ...input, language: \"pt-BR\" });\n  const en = notificationFormatContent({\n    ...input, language: \"en\", severity: pt.severity === \"test\" ? input?.severity : pt.severity,\n    title: english?.title ?? input?.title, message: english?.message ?? input?.message,\n  });\n  return { \"pt-BR\": pt, en, severity: pt.severity, translation_missing: !english };\n}\nconst notification = msg.notification;\nconst operation = notification?.operation;\nconst translationEn = notification?.translations?.en;\n// A malformed translation never blocks an alert: the pt-BR text is used instead.\nconst validTranslation =\n    (notification?.translations !== undefined && (\n        notification.translations !== null && typeof notification.translations === \"object\" &&\n        translationEn !== null && typeof translationEn === \"object\" &&\n        typeof translationEn.message === \"string\" && translationEn.message.length > 0 &&\n        (translationEn.title === undefined || typeof translationEn.title === \"string\")\n    ));\nconst validBase =\n    notification !== null &&\n    typeof notification === \"object\" &&\n    !Array.isArray(notification) &&\n    typeof notification.source === \"string\" &&\n    notification.source.length > 0 &&\n    typeof notification.notification_id === \"string\" &&\n    notification.notification_id.length > 0 &&\n    [\"queued\", \"immediate\"].includes(notification.delivery) &&\n    [\"create\", \"dismiss\"].includes(operation);\nconst validCreate = operation !== \"create\" || (\n    typeof msg.payload === \"string\" &&\n    msg.payload.length > 0 &&\n    typeof notification.title === \"string\" &&\n    notification.title.length > 0\n);\n\nif (!validBase || !validCreate) {\n    msg._notification_hub_failure_reason = \"invalid_persistent_contract\";\n    return [null, msg];\n}\n\n// Presentation only (docs/NOTIFICACOES_PADRAO.md): pt-BR and en versions;\n// the delivery node picks the recipient's language. Commands/dismiss carry no text.\nif (operation === \"create\") {\n    msg._notification_hub_formatted = notificationFormatBoth({\n        channel: \"persistent\", title: notification.title, message: msg.payload,\n        translations: validTranslation ? notification.translations : undefined, severity: notification.severity,\n        source: notification.source, test: notification.test_mode === true\n    });\n} else delete msg._notification_hub_formatted;\nreturn [msg, null];",
         "g": "notification_hub_persistent_main_group",
         "id": "notification_hub_persistent_validate",
         "initialize": "",
@@ -77495,7 +77530,7 @@
         "action": "persistent_notification.create",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"title\":notification.title,\"message\":payload,\"notification_id\":notification.notification_id}",
+        "data": "{\"title\":$exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title,\"message\":$exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload,\"notification_id\":notification.notification_id}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -77528,7 +77563,7 @@
         "action": "persistent_notification.create",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"title\":notification.title,\"message\":payload,\"notification_id\":notification.notification_id}",
+        "data": "{\"title\":$exists($lookup(_notification_hub_formatted, _notification_hub_language).title) ? $lookup(_notification_hub_formatted, _notification_hub_language).title : notification.title,\"message\":$exists($lookup(_notification_hub_formatted, _notification_hub_language).message) ? $lookup(_notification_hub_formatted, _notification_hub_language).message : payload,\"notification_id\":notification.notification_id}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -77625,7 +77660,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst acceptedAt = Date.now();\nmsg.notification_delivery = {\n    version: 1,\n    status: \"accepted\",\n    channel: msg._notification_hub_channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"unknown\",\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(acceptedAt).toISOString())\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\nreturn msg;",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst acceptedAt = Date.now();\nmsg.notification_delivery = {\n    version: 1,\n    status: \"accepted\",\n    channel: msg._notification_hub_channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"unknown\",\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(acceptedAt).toISOString())\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\nreturn msg;",
         "g": "notification_hub_persistent_main_group",
         "id": "notification_hub_persistent_success",
         "initialize": "",
@@ -77679,7 +77714,7 @@
     },
     {
         "finalize": "",
-        "func": "const notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];",
+        "func": "const notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];",
         "g": "notification_hub_persistent_main_group",
         "id": "notification_hub_persistent_failure",
         "initialize": "",
@@ -77760,7 +77795,7 @@
     },
     {
         "finalize": "",
-        "func": "const channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(msg.notification?.source ?? \"unknown\").slice(0, 100);\nconst reason = String(msg._notification_hub_failure_reason ?? \"invalid_contract\");\nmsg.notification_delivery = {\n    version: 1,\n    status: \"rejected\",\n    channel,\n    recipient: null,\n    target: null,\n    operation: msg.notification?.operation ?? null,\n    source,\n    reason,\n    rejected_at: Date.now()\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: contrato rejeitado` });\nnode.warn(`NOTIFICATION_HUB_REJECTED channel=${channel} source=${source} reason=${reason}`);\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\nreturn msg;",
+        "func": "const channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(msg.notification?.source ?? \"unknown\").slice(0, 100);\nconst reason = String(msg._notification_hub_failure_reason ?? \"invalid_contract\");\nmsg.notification_delivery = {\n    version: 1,\n    status: \"rejected\",\n    channel,\n    recipient: null,\n    target: null,\n    operation: msg.notification?.operation ?? null,\n    source,\n    reason,\n    rejected_at: Date.now()\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: contrato rejeitado` });\nnode.warn(`NOTIFICATION_HUB_REJECTED channel=${channel} source=${source} reason=${reason}`);\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\nreturn msg;",
         "g": "notification_hub_persistent_main_group",
         "id": "notification_hub_persistent_reject",
         "initialize": "",
@@ -77942,7 +77977,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    status: msg._notification_hub_failure_reason ? \"rejected\" : \"simulated\",\n    channel,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    targets: Array.isArray(notification.targets) ? [...notification.targets] : [],\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"manual_test\",\n    reason: msg._notification_hub_failure_reason ?? \"test_mode\",\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(`notification_hub_${channel}_last_dry_run_v1`, result);\nmsg.notification_delivery = result;\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE ${channel}: nenhum efeito` });\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\n\nconst caller = Array.isArray(msg._linkSource) && msg._linkSource.length > 0 ? msg : null;\nreturn [msg, caller];",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\nconst notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst completedAt = Date.now();\nconst result = {\n    version: 1,\n    simulated: true,\n    dispatched: false,\n    status: msg._notification_hub_failure_reason ? \"rejected\" : \"simulated\",\n    channel,\n    recipients: Array.isArray(notification.recipients) ? [...notification.recipients] : [],\n    targets: Array.isArray(notification.targets) ? [...notification.targets] : [],\n    operation: notification.operation ?? null,\n    source: notification.source ?? \"manual_test\",\n    reason: msg._notification_hub_failure_reason ?? \"test_mode\",\n    completed_at: completedAt,\n    timing: notificationTimingObservation(msg._notification_timing, new Date(completedAt).toISOString())\n};\nflow.set(`notification_hub_${channel}_last_dry_run_v1`, result);\nmsg.notification_delivery = result;\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE ${channel}: nenhum efeito` });\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\n\nconst caller = Array.isArray(msg._linkSource) && msg._linkSource.length > 0 ? msg : null;\nreturn [msg, caller];",
         "g": "notification_hub_persistent_test_group",
         "id": "notification_hub_persistent_dry_run_terminal",
         "initialize": "",
@@ -78138,7 +78173,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\n// Protocol adapter: called only on the successful output of each service call.\n// A mobile pair produces one record per accepted leg, even on partial failure.\nconst notification = msg.notification ?? {};\nconst channel = msg._notification_hub_channel;\nif (![\"mobile\", \"alexa\", \"persistent\"].includes(channel)) {\n    node.error(\"NOTIFICATION_HISTORY_INVALID_CHANNEL\", { _msgid: msg._msgid });\n    return null;\n}\nconst simulated = notification.test_mode === true && notification.delivery_under_test !== true;\nconst acceptedAt = new Date().toISOString();\nconst record = {\n    version: 1,\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, acceptedAt),\n    status: simulated ? \"simulated\" : \"accepted\",\n    channel,\n    source: notification.source,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? \"notify\",\n    profile: notification.profile ?? null,\n    notification_id: notification.notification_id ?? null,\n    title: notification.title ?? null,\n    message: channel === \"alexa\" && Object.hasOwn(notification.data ?? {}, \"message\")\n        ? notification.data.message : msg.payload,\n    data: notification.data ?? null,\n    correlation_id: msg._msgid ?? null,\n    delivery_under_test: notification.delivery_under_test === true\n};\n// Do not carry the caller context, credentials or unrelated residential state.\nconst entry = { payload: JSON.stringify(record) };\nif (simulated) {\n    entry.notification_delivery = { simulated: true, dispatched: false, channel, timing: record.timing,\n        run_id: typeof msg._notification_timing_test_run_id === \"string\" &&\n            /^[a-f0-9]{32}$/.test(msg._notification_timing_test_run_id) ? msg._notification_timing_test_run_id : null };\n    return [null, entry];\n}\nentry.filename = `/data/notification-history/${channel}/${acceptedAt.slice(0, 13)}.jsonl`;\nreturn [entry, null];",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\n// Protocol adapter: called only on the successful output of each service call.\n// A mobile pair produces one record per accepted leg, even on partial failure.\nconst notification = msg.notification ?? {};\nconst channel = msg._notification_hub_channel;\nif (![\"mobile\", \"alexa\", \"persistent\"].includes(channel)) {\n    node.error(\"NOTIFICATION_HISTORY_INVALID_CHANNEL\", { _msgid: msg._msgid });\n    return null;\n}\n// Record what was actually sent: the version in the recipient's language.\nconst sent = msg._notification_hub_formatted?.[msg._notification_hub_language];\nconst simulated = notification.test_mode === true && notification.delivery_under_test !== true;\nconst acceptedAt = new Date().toISOString();\nconst record = {\n    version: 1,\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, acceptedAt),\n    status: simulated ? \"simulated\" : \"accepted\",\n    channel,\n    source: notification.source,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? \"notify\",\n    profile: notification.profile ?? null,\n    notification_id: notification.notification_id ?? null,\n    title: sent?.title ?? notification.title ?? null,\n    message: channel === \"alexa\" && Object.hasOwn(notification.data ?? {}, \"message\")\n        ? notification.data.message : (sent?.message ?? msg.payload),\n    severity: msg._notification_hub_formatted?.severity ?? null,\n    language: sent ? msg._notification_hub_language : null,\n    translation_missing: msg._notification_hub_formatted?.translation_missing ?? null,\n    data: notification.data ?? null,\n    correlation_id: msg._msgid ?? null,\n    delivery_under_test: notification.delivery_under_test === true\n};\n// Do not carry the caller context, credentials or unrelated residential state.\nconst entry = { payload: JSON.stringify(record) };\nif (simulated) {\n    entry.notification_delivery = { simulated: true, dispatched: false, channel, timing: record.timing,\n        run_id: typeof msg._notification_timing_test_run_id === \"string\" &&\n            /^[a-f0-9]{32}$/.test(msg._notification_timing_test_run_id) ? msg._notification_timing_test_run_id : null };\n    return [null, entry];\n}\nentry.filename = `/data/notification-history/${channel}/${acceptedAt.slice(0, 13)}.jsonl`;\nreturn [entry, null];",
         "g": "notification_hub_mobile_history_group",
         "id": "notification_hub_mobile_history_record",
         "initialize": "",
@@ -78360,7 +78395,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\n// Protocol adapter: called only on the successful output of each service call.\n// A mobile pair produces one record per accepted leg, even on partial failure.\nconst notification = msg.notification ?? {};\nconst channel = msg._notification_hub_channel;\nif (![\"mobile\", \"alexa\", \"persistent\"].includes(channel)) {\n    node.error(\"NOTIFICATION_HISTORY_INVALID_CHANNEL\", { _msgid: msg._msgid });\n    return null;\n}\nconst simulated = notification.test_mode === true && notification.delivery_under_test !== true;\nconst acceptedAt = new Date().toISOString();\nconst record = {\n    version: 1,\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, acceptedAt),\n    status: simulated ? \"simulated\" : \"accepted\",\n    channel,\n    source: notification.source,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? \"notify\",\n    profile: notification.profile ?? null,\n    notification_id: notification.notification_id ?? null,\n    title: notification.title ?? null,\n    message: channel === \"alexa\" && Object.hasOwn(notification.data ?? {}, \"message\")\n        ? notification.data.message : msg.payload,\n    data: notification.data ?? null,\n    correlation_id: msg._msgid ?? null,\n    delivery_under_test: notification.delivery_under_test === true\n};\n// Do not carry the caller context, credentials or unrelated residential state.\nconst entry = { payload: JSON.stringify(record) };\nif (simulated) {\n    entry.notification_delivery = { simulated: true, dispatched: false, channel, timing: record.timing,\n        run_id: typeof msg._notification_timing_test_run_id === \"string\" &&\n            /^[a-f0-9]{32}$/.test(msg._notification_timing_test_run_id) ? msg._notification_timing_test_run_id : null };\n    return [null, entry];\n}\nentry.filename = `/data/notification-history/${channel}/${acceptedAt.slice(0, 13)}.jsonl`;\nreturn [entry, null];",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\n// Protocol adapter: called only on the successful output of each service call.\n// A mobile pair produces one record per accepted leg, even on partial failure.\nconst notification = msg.notification ?? {};\nconst channel = msg._notification_hub_channel;\nif (![\"mobile\", \"alexa\", \"persistent\"].includes(channel)) {\n    node.error(\"NOTIFICATION_HISTORY_INVALID_CHANNEL\", { _msgid: msg._msgid });\n    return null;\n}\n// Record what was actually sent: the version in the recipient's language.\nconst sent = msg._notification_hub_formatted?.[msg._notification_hub_language];\nconst simulated = notification.test_mode === true && notification.delivery_under_test !== true;\nconst acceptedAt = new Date().toISOString();\nconst record = {\n    version: 1,\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, acceptedAt),\n    status: simulated ? \"simulated\" : \"accepted\",\n    channel,\n    source: notification.source,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? \"notify\",\n    profile: notification.profile ?? null,\n    notification_id: notification.notification_id ?? null,\n    title: sent?.title ?? notification.title ?? null,\n    message: channel === \"alexa\" && Object.hasOwn(notification.data ?? {}, \"message\")\n        ? notification.data.message : (sent?.message ?? msg.payload),\n    severity: msg._notification_hub_formatted?.severity ?? null,\n    language: sent ? msg._notification_hub_language : null,\n    translation_missing: msg._notification_hub_formatted?.translation_missing ?? null,\n    data: notification.data ?? null,\n    correlation_id: msg._msgid ?? null,\n    delivery_under_test: notification.delivery_under_test === true\n};\n// Do not carry the caller context, credentials or unrelated residential state.\nconst entry = { payload: JSON.stringify(record) };\nif (simulated) {\n    entry.notification_delivery = { simulated: true, dispatched: false, channel, timing: record.timing,\n        run_id: typeof msg._notification_timing_test_run_id === \"string\" &&\n            /^[a-f0-9]{32}$/.test(msg._notification_timing_test_run_id) ? msg._notification_timing_test_run_id : null };\n    return [null, entry];\n}\nentry.filename = `/data/notification-history/${channel}/${acceptedAt.slice(0, 13)}.jsonl`;\nreturn [entry, null];",
         "g": "notification_hub_alexa_history_group",
         "id": "notification_hub_alexa_history_record",
         "initialize": "",
@@ -78627,7 +78662,7 @@
     },
     {
         "finalize": "",
-        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\n// Protocol adapter: called only on the successful output of each service call.\n// A mobile pair produces one record per accepted leg, even on partial failure.\nconst notification = msg.notification ?? {};\nconst channel = msg._notification_hub_channel;\nif (![\"mobile\", \"alexa\", \"persistent\"].includes(channel)) {\n    node.error(\"NOTIFICATION_HISTORY_INVALID_CHANNEL\", { _msgid: msg._msgid });\n    return null;\n}\nconst simulated = notification.test_mode === true && notification.delivery_under_test !== true;\nconst acceptedAt = new Date().toISOString();\nconst record = {\n    version: 1,\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, acceptedAt),\n    status: simulated ? \"simulated\" : \"accepted\",\n    channel,\n    source: notification.source,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? \"notify\",\n    profile: notification.profile ?? null,\n    notification_id: notification.notification_id ?? null,\n    title: notification.title ?? null,\n    message: channel === \"alexa\" && Object.hasOwn(notification.data ?? {}, \"message\")\n        ? notification.data.message : msg.payload,\n    data: notification.data ?? null,\n    correlation_id: msg._msgid ?? null,\n    delivery_under_test: notification.delivery_under_test === true\n};\n// Do not carry the caller context, credentials or unrelated residential state.\nconst entry = { payload: JSON.stringify(record) };\nif (simulated) {\n    entry.notification_delivery = { simulated: true, dispatched: false, channel, timing: record.timing,\n        run_id: typeof msg._notification_timing_test_run_id === \"string\" &&\n            /^[a-f0-9]{32}$/.test(msg._notification_timing_test_run_id) ? msg._notification_timing_test_run_id : null };\n    return [null, entry];\n}\nentry.filename = `/data/notification-history/${channel}/${acceptedAt.slice(0, 13)}.jsonl`;\nreturn [entry, null];",
+        "func": "function notificationTimingObservation(input, acceptedAt) {\n  const empty = (reason) => ({ version: 1, state: \"unknown\", reason,\n    source_observed_at: null, source_time_kind: \"unknown\", first_detected_at: null,\n    policy_decided_at: null, source_to_detection_ms: null,\n    detection_to_decision_ms: null, decision_to_accept_ms: null });\n  if (input === undefined) return empty(\"metadata_not_supplied\");\n  const keys = [\"version\", \"source_observed_at\", \"source_time_kind\", \"first_detected_at\", \"policy_decided_at\"];\n  if (!input || typeof input !== \"object\" || Array.isArray(input) || input.version !== 1 ||\n      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key)) ||\n      ![\"producer_occurrence\", \"producer_observation\", \"unknown\"].includes(input.source_time_kind)) {\n    return empty(\"invalid_metadata\");\n  }\n  const stamp = value => {\n    if (typeof value !== \"string\" ||\n        !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,6})?(?:Z|\\+00:00)$/.test(value)) return NaN;\n    const at = Date.parse(value);\n    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === value.slice(0, 19) ? at : NaN;\n  };\n  const values = [input.source_observed_at, input.first_detected_at, input.policy_decided_at];\n  if (values.some(value => value !== null && !Number.isFinite(stamp(value))) ||\n      (input.source_time_kind === \"unknown\") !== (input.source_observed_at === null)) return empty(\"invalid_metadata\");\n  const accepted = stamp(acceptedAt);\n  if (!Number.isFinite(accepted)) return empty(\"acceptance_clock_invalid\");\n  const times = values.map(value => value === null ? null : stamp(value));\n  if (times.every(value => value === null)) return empty(\"timestamps_missing\");\n  const known = [...times, accepted].filter(value => value !== null);\n  const ordered = known.every((value, index) => index === 0 || value >= known[index - 1]);\n  const delta = (left, right) => ordered && left !== null && right !== null ? right - left : null;\n  return { version: 1, state: !ordered ? \"clock_conflict\" : times.every(value => value !== null) ? \"observed\" : \"partial\",\n    reason: !ordered ? \"wall_clock_order_conflict\" : times.some(value => value === null) ? \"timestamps_missing\" : null,\n    source_observed_at: input.source_observed_at, source_time_kind: input.source_time_kind,\n    first_detected_at: input.first_detected_at, policy_decided_at: input.policy_decided_at,\n    source_to_detection_ms: delta(times[0], times[1]),\n    detection_to_decision_ms: delta(times[1], times[2]),\n    decision_to_accept_ms: delta(times[2], accepted) };\n}\n// Protocol adapter: called only on the successful output of each service call.\n// A mobile pair produces one record per accepted leg, even on partial failure.\nconst notification = msg.notification ?? {};\nconst channel = msg._notification_hub_channel;\nif (![\"mobile\", \"alexa\", \"persistent\"].includes(channel)) {\n    node.error(\"NOTIFICATION_HISTORY_INVALID_CHANNEL\", { _msgid: msg._msgid });\n    return null;\n}\n// Record what was actually sent: the version in the recipient's language.\nconst sent = msg._notification_hub_formatted?.[msg._notification_hub_language];\nconst simulated = notification.test_mode === true && notification.delivery_under_test !== true;\nconst acceptedAt = new Date().toISOString();\nconst record = {\n    version: 1,\n    accepted_at: acceptedAt,\n    timing: notificationTimingObservation(msg._notification_timing, acceptedAt),\n    status: simulated ? \"simulated\" : \"accepted\",\n    channel,\n    source: notification.source,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? \"notify\",\n    profile: notification.profile ?? null,\n    notification_id: notification.notification_id ?? null,\n    title: sent?.title ?? notification.title ?? null,\n    message: channel === \"alexa\" && Object.hasOwn(notification.data ?? {}, \"message\")\n        ? notification.data.message : (sent?.message ?? msg.payload),\n    severity: msg._notification_hub_formatted?.severity ?? null,\n    language: sent ? msg._notification_hub_language : null,\n    translation_missing: msg._notification_hub_formatted?.translation_missing ?? null,\n    data: notification.data ?? null,\n    correlation_id: msg._msgid ?? null,\n    delivery_under_test: notification.delivery_under_test === true\n};\n// Do not carry the caller context, credentials or unrelated residential state.\nconst entry = { payload: JSON.stringify(record) };\nif (simulated) {\n    entry.notification_delivery = { simulated: true, dispatched: false, channel, timing: record.timing,\n        run_id: typeof msg._notification_timing_test_run_id === \"string\" &&\n            /^[a-f0-9]{32}$/.test(msg._notification_timing_test_run_id) ? msg._notification_timing_test_run_id : null };\n    return [null, entry];\n}\nentry.filename = `/data/notification-history/${channel}/${acceptedAt.slice(0, 13)}.jsonl`;\nreturn [entry, null];",
         "g": "notification_hub_persistent_history_group",
         "id": "notification_hub_persistent_history_record",
         "initialize": "",
@@ -103488,7 +103523,7 @@
         "z": "storage_health_tab",
         "g": "storage_visual_decision_group",
         "name": "Montar alerta selecionado",
-        "func": "const s = msg.storage;\nconst fields = [];\nlet title;\nlet message;\nconst freeText = `${s.free.toFixed(1)} GiB livres`;\nconst trendText = s.growth24h === null ? \"\" : `; ${s.growth24h >= 0 ? \"+\" : \"\"}${s.growth24h.toFixed(1)} pp/24h`;\nconst cause = s.growth_cause_bytes === null ? \"\" : `; causa provavel: ${s.growth_cause} +${(s.growth_cause_bytes / 1073741824).toFixed(1)} GiB/24h`;\nif (s.alert_kind === \"recovery\") {\n    title = \"Raspberry Pi - storage recuperado\";\n    message = `✅ Raspberry Pi storage back to normal: ${s.used.toFixed(1)}% used (${freeText})${trendText}.`;\n    fields.push(\"lastNotificationAt\");\n} else if (s.alert_kind === \"capacity\") {\n    const icon = s.severity === \"critical\" ? \"🚨\" : \"⚠️\";\n    title = `Raspberry Pi - storage ${s.severity}`;\n    message = `${icon} Raspberry Pi storage ${s.severity}: ${s.used.toFixed(1)}% used (${freeText})${trendText}${cause}.`;\n    fields.push(\"lastNotificationAt\");\n    if (s.accelerated) fields.push(\"lastTrendNotificationAt\");\n} else if (s.alert_kind === \"trend\") {\n    const parts = [];\n    if (s.growth24h !== null) parts.push(`${s.growth24h >= 0 ? \"+\" : \"\"}${s.growth24h.toFixed(1)} pp/24h`);\n    if (s.growth7d !== null) parts.push(`${s.growth7d >= 0 ? \"+\" : \"\"}${s.growth7d.toFixed(1)} pp/7d`);\n    title = \"Raspberry Pi - crescimento de storage\";\n    message = `⚠️ Storage crescendo rapidamente: ${parts.join(\", \")}. Uso atual: ${s.used.toFixed(1)}% (${freeText})${cause}. A limpeza segura foi solicitada automaticamente.`;\n    fields.push(\"lastTrendNotificationAt\");\n} else return msg;\nmsg.storage_alert = { storage_notification_kind: s.alert_kind, payload: { title, message }, notificationAck: { id: `${s.now}:${fields.join(\",\")}`, at: s.now, targets: fields.map((field) => ({ key: s.stateKey, field })) } };\nreturn msg;",
+        "func": "// Plain pt-BR text; layout and markers come from the hub (docs/NOTIFICACOES_PADRAO.md).\nconst s = msg.storage;\nconst fields = [];\nconst n = (v) => `${v >= 0 ? \"+\" : \"\"}${v.toFixed(1)}`;\nconst use = `${s.used.toFixed(1)}%`;\nconst free = `${s.free.toFixed(1)} GiB livres`;\nconst cause = s.growth_cause_bytes === null ? \"\" : ` Causa provável: ${s.growth_cause} (+${(s.growth_cause_bytes / 1073741824).toFixed(1)} GiB em 24 h).`;\nconst day = s.growth24h === null ? \"\" : ` Variação: ${n(s.growth24h)} pp em 24 h.`;\nlet t;\nif (s.alert_kind === \"recovery\") {\n    t = [\"resolved\", \"armazenamento normalizado\", `O uso do disco voltou ao normal: ${use} usado (${free}).${day}`];\n    fields.push(\"lastNotificationAt\");\n} else if (s.alert_kind === \"capacity\") {\n    const c = s.severity === \"critical\";\n    t = [c ? \"critical\" : \"warning\", `armazenamento ${c ? \"crítico\" : \"em alerta\"}`, `O disco está com ${use} usado (${free}).${day}${cause}`];\n    fields.push(\"lastNotificationAt\");\n    if (s.accelerated) fields.push(\"lastTrendNotificationAt\");\n} else if (s.alert_kind === \"trend\") {\n    const g = [[s.growth24h, \"24 h\"], [s.growth7d, \"7 dias\"]].filter(([v]) => v !== null).map(([v, p]) => `${n(v)} pp em ${p}`);\n    t = [\"warning\", \"armazenamento crescendo rápido\", `O uso do disco cresceu ${g.join(\" e \")}. Uso atual: ${use} (${free}).${cause} A limpeza segura foi solicitada automaticamente.`];\n    fields.push(\"lastTrendNotificationAt\");\n} else return msg;\nconst payload = { title: `Raspberry Pi: ${t[1]}`, message: t[2], severity: t[0] };\nmsg.storage_alert = { storage_notification_kind: s.alert_kind, payload, notificationAck: { id: `${s.now}:${fields.join(\",\")}`, at: s.now, targets: fields.map((field) => ({ key: s.stateKey, field })) } };\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -111681,7 +111716,7 @@
         "z": "monitoramento_cofre_tab",
         "g": "vault_monitor_decision_group",
         "name": "Montar alerta da condição",
-        "func": "const { key, reason, now, test_mode: testMode, current } = msg.vault;\nconst s = msg.policy.failure_confirm_s;\nconst unit = { inactive: \"parado\", failed: \"com falha\", activating: \"reiniciando\", deactivating: \"parando\", unknown: \"em estado desconhecido\" };\nconst lock = {\n    locked: \"o cofre está travado sem sessão guardada (trava completa ou reinício sem sessão)\",\n    session_expired: \"a sessão expirou por inatividade ou por idade máxima\",\n    unauthenticated: \"a conta do Bitwarden foi desconectada do Raspberry\",\n    paused_home_assistant: \"o cofre foi travado pelo Home Assistant\",\n    paused_chatgpt: \"o cofre foi travado a pedido feito à Eva\",\n    paused_claude: \"o cofre foi travado a pedido feito ao Claude\",\n    paused_owner: \"o cofre foi travado pelo terminal do Raspberry\"\n};\nconst unlockHint = reason === \"unauthenticated\" ? \"executar raspberry-vault login e depois raspberry-vault unlock no Raspberry\"\n    : String(reason).startsWith(\"paused_\") ? \"usar o botão Destravar cofre de senhas no Home Assistant\"\n    : \"executar raspberry-vault unlock no Raspberry\";\nconst text = {\n    report: [\"Monitor do cofre sem atualização\", `O publicador de saúde do cofre não atualiza há pelo menos ${msg.policy.report_stale_s + s} segundos; o estado do cofre não está sendo acompanhado.`],\n    broker: [\"Cofre do Raspberry fora do ar\", `O serviço do cofre está ${unit[reason] ?? unit.unknown} há pelo menos ${s} segundos. Pedidos de login, rotação e organização do Bitwarden pelo ChatGPT, Codex, Dot ou Claude vão falhar.`],\n    edge: [\"Conector do cofre no Claude fora do ar\", `O conector do Claude para o cofre está habilitado, mas ${unit[reason] ?? unit.unknown} há pelo menos ${s} segundos; o Claude não alcança o cofre.`],\n    tunnel: [\"Túnel do cofre fora do ar\", `O túnel do ChatGPT para o cofre está habilitado, mas ${unit[reason] ?? unit.unknown} há pelo menos ${s} segundos; o plugin do cofre não responde.`],\n    rotation: [\"Rotação de senha exige atenção\", `${reason} rotação(ões) não conseguiram salvar a senha nova no Bitwarden. A senha pendente foi preservada no item; peça ao agente o status da rotação antes de tentar de novo.`],\n    session: [\"Cofre do Raspberry travado\", `${lock[reason] ?? lock.locked}. Pedidos que usam o Bitwarden vão falhar até você ${unlockHint}.`]\n}[key];\ncurrent.incident_open = true;\ncurrent.last_notification_at = now;\ncurrent.notified_reason = reason;\nconst notification = {\n    ...msg, _vault_test: testMode, _vault_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: `vault_${key}_failure` },\n    notification: { id: `vault_${key}_failure`, title: testMode ? `TESTE — ${text[0]}` : text[0], message: text[1] }\n};\nreturn [notification, msg];",
+        "func": "const { key, reason, now, test_mode: testMode, current } = msg.vault;\nconst s = msg.policy.failure_confirm_s;\n// Plain pt-BR text; layout and markers come from the hub (docs/NOTIFICACOES_PADRAO.md).\nconst unit = { inactive: \"parado\", failed: \"com falha\", activating: \"reiniciando\", deactivating: \"parando\", unknown: \"em estado desconhecido\" };\nconst lock = {\n    locked: \"O cofre está travado sem sessão guardada (trava completa ou reinício sem sessão)\",\n    session_expired: \"A sessão do cofre expirou por inatividade ou por idade máxima\",\n    unauthenticated: \"A conta do Bitwarden foi desconectada do Raspberry\",\n    paused_home_assistant: \"O cofre foi travado pelo Home Assistant\",\n    paused_chatgpt: \"O cofre foi travado a pedido feito à Eva\",\n    paused_claude: \"O cofre foi travado a pedido feito ao Claude\",\n    paused_owner: \"O cofre foi travado pelo terminal do Raspberry\"\n};\nconst unlockHint = reason === \"unauthenticated\" ? \"executar raspberry-vault login e depois raspberry-vault unlock no Raspberry\"\n    : String(reason).startsWith(\"paused_\") ? \"usar o botão Destravar cofre de senhas no Home Assistant\"\n    : \"executar raspberry-vault unlock no Raspberry\";\nconst state = unit[reason] ?? unit.unknown;\nconst text = {\n    report: [\"Cofre: monitor sem atualização\", `O publicador de saúde do cofre não atualiza há pelo menos ${msg.policy.report_stale_s + s} segundos; o estado do cofre não está sendo acompanhado.`],\n    broker: [\"Cofre: serviço fora do ar\", `O serviço do cofre está ${state} há pelo menos ${s} segundos. Pedidos de login, rotação e organização do Bitwarden pelo ChatGPT, Codex, Dot ou Claude vão falhar.`],\n    edge: [\"Cofre: conector do Claude fora do ar\", `O conector do Claude para o cofre está habilitado, mas ${state} há pelo menos ${s} segundos; o Claude não alcança o cofre.`],\n    tunnel: [\"Cofre: túnel do ChatGPT fora do ar\", `O túnel do ChatGPT para o cofre está habilitado, mas ${state} há pelo menos ${s} segundos; o plugin do cofre não responde.`],\n    rotation: [\"Cofre: rotação de senha exige atenção\", `${reason} rotação(ões) não conseguiram salvar a senha nova no Bitwarden. A senha pendente foi preservada no item; peça ao agente o status da rotação antes de tentar de novo.`],\n    session: [\"Cofre: travado\", `${lock[reason] ?? lock.locked}. Pedidos que usam o Bitwarden vão falhar até você ${unlockHint}.`]\n}[key];\ncurrent.incident_open = true;\ncurrent.last_notification_at = now;\ncurrent.notified_reason = reason;\nconst notification = {\n    ...msg, _vault_test: testMode, _vault_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: `vault_${key}_failure` },\n    notification: { id: `vault_${key}_failure`, title: testMode ? `TESTE — ${text[0]}` : text[0], message: text[1] }\n};\nreturn [notification, msg];",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -111863,7 +111898,7 @@
         "z": "monitoramento_cofre_tab",
         "g": "vault_monitor_decision_group",
         "name": "Fechar incidente e montar retorno",
-        "func": "const { key, now, test_mode: testMode, current } = msg.vault;\nconst text = {\n    report: [\"Monitor do cofre voltou a atualizar\", \"O publicador de saúde do cofre voltou a enviar o estado.\"],\n    broker: [\"Cofre do Raspberry voltou\", \"O serviço do cofre voltou a funcionar. Se ele reiniciou, o cofre fica bloqueado até ser destravado.\"],\n    edge: [\"Conector do cofre no Claude restabelecido\", \"O conector do Claude para o cofre voltou a funcionar.\"],\n    tunnel: [\"Túnel do cofre restabelecido\", \"O túnel do ChatGPT para o cofre voltou a funcionar.\"],\n    rotation: [\"Rotação de senha resolvida\", \"Não há mais rotação com falha ao salvar no Bitwarden.\"],\n    session: [\"Cofre do Raspberry destravado\", \"O cofre foi destravado e voltou a aceitar pedidos. Se não foi você, trave pelo Home Assistant ou execute raspberry-vault lock no Raspberry.\"]\n}[key];\ncurrent.phase = \"healthy\";\ncurrent.incident_open = false;\ncurrent.last_recovery_at = new Date(now).toISOString();\ncurrent.last_notification_at = null;\ncurrent.notified_reason = null;\ncurrent.recovery_started_at = null;\nconst notification = {\n    ...msg, _vault_test: testMode, _vault_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: `vault_${key}_recovered` },\n    notification: {\n        id: `vault_${key}_recovered`, dismiss_id: `vault_${key}_failure`,\n        title: testMode ? `TESTE — ${text[0]}` : text[0], message: text[1]\n    }\n};\nreturn [notification, msg];",
+        "func": "const { key, now, test_mode: testMode, current } = msg.vault;\n// Plain pt-BR text; layout and markers come from the hub (docs/NOTIFICACOES_PADRAO.md).\nconst text = {\n    report: [\"Cofre: monitor voltou a atualizar\", \"O publicador de saúde do cofre voltou a enviar o estado.\"],\n    broker: [\"Cofre: serviço voltou\", \"O serviço do cofre voltou a funcionar. Se ele reiniciou, o cofre fica bloqueado até ser destravado.\"],\n    edge: [\"Cofre: conector do Claude restabelecido\", \"O conector do Claude para o cofre voltou a funcionar.\"],\n    tunnel: [\"Cofre: túnel do ChatGPT restabelecido\", \"O túnel do ChatGPT para o cofre voltou a funcionar.\"],\n    rotation: [\"Cofre: rotação de senha resolvida\", \"Não há mais rotação com falha ao salvar no Bitwarden.\"],\n    session: [\"Cofre: destravado\", \"O cofre foi destravado e voltou a aceitar pedidos. Se não foi você, trave pelo Home Assistant ou execute raspberry-vault lock no Raspberry.\"]\n}[key];\ncurrent.phase = \"healthy\";\ncurrent.incident_open = false;\ncurrent.last_recovery_at = new Date(now).toISOString();\ncurrent.last_notification_at = null;\ncurrent.notified_reason = null;\ncurrent.recovery_started_at = null;\nconst notification = {\n    ...msg, _vault_test: testMode, _vault_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: `vault_${key}_recovered` },\n    notification: {\n        id: `vault_${key}_recovered`, dismiss_id: `vault_${key}_failure`,\n        title: testMode ? `TESTE — ${text[0]}` : text[0], message: text[1],\n        severity: \"resolved\"\n    }\n};\nreturn [notification, msg];",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -112084,7 +112119,7 @@
                 "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "to": "{\"source\":\"monitoramento_cofre\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_cofre\",\"recipients\":[\"resident_primary\"],\"profile\":\"simple\",\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {
@@ -112143,7 +112178,7 @@
                 "t": "set",
                 "p": "notification",
                 "pt": "msg",
-                "to": "{\"source\":\"monitoramento_cofre\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title}",
+                "to": "{\"source\":\"monitoramento_cofre\",\"operation\":\"create\",\"delivery\":\"queued\",\"notification_id\":_notification_hub_shared.id,\"title\":_notification_hub_shared.title,\"translations\":_notification_hub_shared.translations,\"severity\":_notification_hub_shared.severity}",
                 "tot": "jsonata"
             },
             {

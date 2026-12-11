@@ -97,7 +97,7 @@ call(f.report_ingest, report(110000, { broker: "failed" }), store);
 assert.deepEqual(titles(evaluate(store, 110000)), []);
 assert.deepEqual(titles(evaluate(store, 229000)), [], "119 s não confirma");
 result = evaluate(store, 231000);
-assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry fora do ar"]);
+assert.deepEqual(titles(result), ["TESTE — Cofre: serviço fora do ar"]);
 assert.match(result.notifications[0].message, /com falha há pelo menos 120 segundos/);
 assert.equal(result.publications[0].payload, "broker_down");
 assert.deepEqual(titles(evaluate(store, 232000)), [], "incidente aberto é deduplicado");
@@ -105,7 +105,7 @@ assert.deepEqual(titles(evaluate(store, 232000)), [], "incidente aberto é dedup
 // The broker comes back locked: lock notice at once, broker recovery after 60 s.
 call(f.report_ingest, report(240000, { vault: "locked" }), store);
 result = evaluate(store, 240000);
-assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry travado"]);
+assert.deepEqual(titles(result), ["TESTE — Cofre: travado"]);
 assert.match(result.notifications[0].message, /raspberry-vault unlock/);
 assert.equal(result.notifications[0].id, "vault_session_failure");
 call(f.report_ingest, report(245000, { vault: "unauthenticated" }), store);
@@ -113,10 +113,10 @@ result = evaluate(store, 245000);
 assert.match(result.notifications[0].message, /desconectada.*raspberry-vault login/, "mudança de motivo avisa de novo");
 call(f.report_ingest, report(250000), store);
 result = evaluate(store, 250000);
-assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry destravado"]);
+assert.deepEqual(titles(result), ["TESTE — Cofre: destravado"]);
 assert.equal(result.notifications[0].dismiss_id, "vault_session_failure");
 result = evaluate(store, 301000);
-assert.deepEqual(titles(result), ["TESTE — Cofre do Raspberry voltou"]);
+assert.deepEqual(titles(result), ["TESTE — Cofre: serviço voltou"]);
 assert.equal(result.notifications[0].dismiss_id, "vault_broker_failure");
 
 // A pause from Home Assistant, Eva or Claude says who locked and how to undo it; unlock dismisses it.
@@ -131,31 +131,31 @@ assert.match(evaluate(store, 303500).notifications[0].message, /a pedido feito a
 call(f.report_ingest, report(304000, { vault: "locked", lockedBy: "intruder" }), store);
 assert.match(evaluate(store, 304000).notifications[0].message, /sem sessão guardada/, "motivo desconhecido vira trava sem sessão");
 call(f.report_ingest, report(305000), store);
-assert.deepEqual(titles(evaluate(store, 305000)), ["TESTE — Cofre do Raspberry destravado"]);
+assert.deepEqual(titles(evaluate(store, 305000)), ["TESTE — Cofre: destravado"]);
 
 // Rotation commit failures alert at once, again when the count grows, and clear.
 call(f.report_ingest, report(310000, { failed: 1 }), store);
-assert.deepEqual(titles(evaluate(store, 310000)), ["TESTE — Rotação de senha exige atenção"]);
+assert.deepEqual(titles(evaluate(store, 310000)), ["TESTE — Cofre: rotação de senha exige atenção"]);
 call(f.report_ingest, report(320000, { failed: 1 }), store);
 assert.deepEqual(titles(evaluate(store, 320000)), []);
 call(f.report_ingest, report(330000, { failed: 2 }), store);
 assert.match(evaluate(store, 330000).notifications[0].message, /^2 rotação/);
 call(f.report_ingest, report(340000), store);
-assert.deepEqual(titles(evaluate(store, 340000)), ["TESTE — Rotação de senha resolvida"]);
+assert.deepEqual(titles(evaluate(store, 340000)), ["TESTE — Cofre: rotação de senha resolvida"]);
 
 // Tunnel only matters once enabled.
 call(f.report_ingest, report(350000, { tunnel: { unit: "failed", enabled: true } }), store);
 evaluate(store, 350000);
-assert.deepEqual(titles(evaluate(store, 471000)), ["TESTE — Túnel do cofre fora do ar"]);
+assert.deepEqual(titles(evaluate(store, 471000)), ["TESTE — Cofre: túnel do ChatGPT fora do ar"]);
 
 // The Claude connector only matters once enabled; it alerts and recovers on its own.
 call(f.report_ingest, report(480000, { tunnel: { unit: "failed", enabled: true }, edge: { unit: "failed", enabled: true } }), store);
 evaluate(store, 480000);
-assert.deepEqual(titles(evaluate(store, 601000)), ["TESTE — Conector do cofre no Claude fora do ar"]);
+assert.deepEqual(titles(evaluate(store, 601000)), ["TESTE — Cofre: conector do Claude fora do ar"]);
 assert.equal(evaluate(store, 601000).publications.find((p) => p.topic.endsWith("/attributes")).payload.includes('"claude_edge":"failed"'), true);
 call(f.report_ingest, report(610000, { tunnel: { unit: "failed", enabled: true }, edge: { unit: "active", enabled: true } }), store);
 evaluate(store, 610000);
-assert.deepEqual(titles(evaluate(store, 680000)), ["TESTE — Conector do cofre no Claude restabelecido"]);
+assert.deepEqual(titles(evaluate(store, 680000)), ["TESTE — Cofre: conector do Claude restabelecido"]);
 
 // A silent publisher raises the stale notice after stale + confirmation.
 const stale = context();
@@ -164,7 +164,7 @@ call(f.report_ingest, report(100000), stale);
 evaluate(stale, 100000);
 evaluate(stale, 290000);
 result = evaluate(stale, 410000);
-assert.deepEqual(titles(result), ["TESTE — Monitor do cofre sem atualização"]);
+assert.deepEqual(titles(result), ["TESTE — Cofre: monitor sem atualização"]);
 assert.equal(result.publications[0].payload, "stale");
 
 // Test messages never leave the tab.

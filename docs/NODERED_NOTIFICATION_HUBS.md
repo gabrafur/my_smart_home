@@ -8,6 +8,10 @@ independentes e visualmente explícitos:
 - `hub_notificacoes_alexa`;
 - `hub_notificacoes_persistentes_ha`.
 
+Layout, texto e idioma seguem o [padrão de notificações](NOTIFICACOES_PADRAO.md):
+o produtor envia texto simples em pt-BR (e `translations.en`), e os hubs móvel
+e persistente aplicam o layout comum e escolhem o idioma de cada destinatário.
+
 Os nomes públicos dos destinatários são papéis lógicos. A resolução para o
 serviço ou dispositivo privado continua exclusivamente em `public_bindings`;
 nenhum identificador privado novo é gravado em `flows.json`.
@@ -24,6 +28,8 @@ Entrada canônica: link call `notification_hub_mobile_in`.
 | `msg.notification.profile` | sim | `simple`, `actionable` ou `background_command` |
 | `msg.notification.title` | não | título textual |
 | `msg.notification.data` | não | metadata do Companion App preservada sem normalização destrutiva |
+| `msg.notification.severity` | não | `critical`, `warning`, `resolved` ou `info` ([padrão](NOTIFICACOES_PADRAO.md)) |
+| `msg.notification.translations` | não | `{ "en": { "title", "message" } }`; obrigatório em notificações novas |
 | `msg.notification.test_mode` | não | desvia ao terminal dry-run |
 | `msg.notification.delivery_under_test` | não | permite somente o smoke test de push já autorizado e identificado como `TESTE` |
 
@@ -109,6 +115,8 @@ Entrada canônica: link call `notification_hub_persistent_in`.
 | `msg.notification.delivery` | sim | `queued` (`queue: all`) ou `immediate` (`queue: none`) |
 | `msg.notification.notification_id` | sim | ID estável, também usado para atualização/substituição e remoção |
 | `msg.notification.title` | em `create` | título não vazio |
+| `msg.notification.severity` | não | como no hub móvel; no HA não vira marcador |
+| `msg.notification.translations` | não | como no hub móvel |
 
 Criar ou atualizar:
 

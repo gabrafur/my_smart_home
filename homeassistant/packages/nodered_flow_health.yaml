@@ -56,8 +56,14 @@ automation:
                   title: Node-RED indisponível
                   message: >-
                     O Home Assistant não recebeu o status online do Node-RED
-                    por pelo menos 90 segundos. Verifique o container, o broker
-                    MQTT e os logs do runtime.
+                    por pelo menos 90 segundos.
+
+
+                    **O que fazer:** verifique o container, o broker MQTT e os
+                    logs do runtime.
+
+
+                    _Origem: Watchdog do Home Assistant_
                   notification_id: nodered_runtime_unavailable
               - action: public_bindings.call
                 continue_on_error: true
@@ -65,10 +71,11 @@ automation:
                   role: mobile_primary
                   action: notify_3
                   data:
-                    title: Node-RED indisponível
+                    # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
+                    title: "🔴 Node-RED indisponível"
                     message: >-
                       O Node-RED permanece offline há pelo menos 90 segundos.
-                      Verifique o container, o MQTT e os logs do runtime.
+                      O que fazer: verifique o container, o MQTT e os logs do runtime.
           - conditions:
               - condition: template
                 value_template: "{{ trigger.payload | lower == 'online' }}"
@@ -88,7 +95,7 @@ automation:
                   role: mobile_primary
                   action: notify_3
                   data:
-                    title: Node-RED recuperado
+                    title: "🟢 Node-RED recuperado"
                     message: >-
                       O Node-RED voltou a publicar status online e os fluxos
                       residenciais foram restaurados.

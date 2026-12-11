@@ -44,10 +44,17 @@ script:
         default:
           - service: persistent_notification.create
             data:
-              title: "Erro ao acionar portao da garagem"
-              message: >
-                A scene RF Tuya scene.acionar_portao nao esta disponivel no
-                Home Assistant. Verifique a integracao Tuya e o dispositivo RF.
+              # Padrão de notificações: docs/NOTIFICACOES_PADRAO.md
+              title: "Portão da garagem: falha ao acionar"
+              message: >-
+                A cena RF Tuya scene.acionar_portao não está disponível no
+                Home Assistant.
+
+
+                **O que fazer:** verifique a integração Tuya e o dispositivo RF.
+
+
+                _Origem: Garagem_
 
 automation:
   # Rede de segurança: o relé nunca deveria ficar fechado por mais de ~0,7 s.
@@ -80,8 +87,15 @@ automation:
       - action: persistent_notification.create
         data:
           notification_id: portao_garagem_rele_preso
-          title: Portão da garagem - contato ficou fechado
+          title: "Portão da garagem: contato ficou fechado"
           message: >-
-            O relé da botoeira ficou `on` por mais de 5 segundos e foi desligado
-            automaticamente. Isso não deveria acontecer num pulso normal
-            (~0,7 s) — verifique a aba `garagem` do Node-RED e o zigbee2mqtt.
+            O relé da botoeira ficou ligado por mais de 5 segundos e foi
+            desligado automaticamente. Isso não deveria acontecer num pulso
+            normal (~0,7 s).
+
+
+            **O que fazer:** verifique a aba `garagem` do Node-RED e o
+            Zigbee2MQTT.
+
+
+            _Origem: Garagem_

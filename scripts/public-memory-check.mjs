@@ -14,7 +14,7 @@ export const instructionModules = [
   { file: `${instructionRoot}/host-safety.md`, preload: true },
   { file: `${instructionRoot}/codex-general.md`, when: "antes de commit, push ou publicação; ao escolher modelo, responder confirmações, diagnósticos ou títulos; ao reconciliar integração vendorizada atualizada por HACS" },
   { file: `${instructionRoot}/project-memory.md`, when: "ao ler, criar ou alterar instruções e memórias, e ao concluir uma tarefa com descoberta durável" },
-  { file: `${instructionRoot}/node-red.md`, when: "antes de alterar, testar, fazer deploy ou publicar qualquer fluxo Node-RED" },
+  { file: `${instructionRoot}/node-red.md`, when: "antes de alterar, testar, fazer deploy ou publicar qualquer fluxo Node-RED, e ao criar ou alterar qualquer notificação (celular ou persistente do HA)" },
   { file: `${instructionRoot}/dashboards.md`, when: "ao criar ou alterar dashboard, card ou número exibido ao usuário" },
   { file: `${instructionRoot}/local-ai.md`, when: "ao usar Local AI/RTX, comprimir contexto ou recuperar contexto grande" },
   { file: `${instructionRoot}/eva-threads.md`, when: "ao criar ou responder threads da Eva" },
