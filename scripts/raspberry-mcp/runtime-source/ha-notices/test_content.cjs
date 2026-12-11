@@ -45,6 +45,20 @@ const operational=[
  ['Codex — pouca folga até o reset','⚠️ Ritmo atual: 10.00%/dia. Uso projetado: 80.0%.','op_codex_margin_low_title','op_codex_margin_low_forecast'],
  ['Codex — autonomia recuperada','✅ O ritmo voltou a ser sustentável até o reset. Folga projetada: 20%.','op_codex_margin_recovered_title','op_codex_margin_recovered_forecast']
 ];
+// Replay fixtures captured from storage-alert-build, storage-notification-prepare
+// and the Codex builder after notificationFormatContent, using their test inputs.
+const storageTitle='Raspberry Pi: armazenamento crescendo rápido';
+const storageTail=' A limpeza segura foi solicitada automaticamente.\n\n**Ocorrência:** 13/08/2026, 09:00.\n\n_Origem: Saúde do armazenamento_';
+const codexTail='\n\n_Origem: Alertas do Codex_';
+const formattedOperational=[
+ [storageTitle,'O uso do disco cresceu +9.0 pp em 24 h. Uso atual: 64.0% (20.0 GiB livres). Causa provável: Docker (+3.7 GiB em 24 h).'+storageTail,'op_storage_growth_title','op_storage_growth_requested'],
+ [storageTitle,'O uso do disco cresceu +9.0 pp em 24 h e +14.0 pp em 7 dias. Uso atual: 64.0% (20.0 GiB livres).'+storageTail,'op_storage_growth_title','op_storage_growth_requested'],
+ [storageTitle,'O uso do disco cresceu +14.0 pp em 7 dias. Uso atual: 64.0% (20.0 GiB livres).'+storageTail,'op_storage_growth_title','op_storage_growth_requested'],
+ [storageTitle,'O uso do disco cresceu -1.0 pp em 24 h e +14.0 pp em 7 dias. Uso atual: 64.0% (20.0 GiB livres).'+storageTail,'op_storage_growth_title','op_storage_growth_requested'],
+ ['Codex: ritmo pode esgotar o limite','Projeção de ritmo: uso atual 69%, ritmo 3%/dia e projeção 75% no reset.'+codexTail,'op_codex_forecast_critical_title','op_codex_forecast_critical'],
+ ['Codex: pouca folga até o reset','Ritmo atual: 3%/dia. Uso projetado: 75%.'+codexTail,'op_codex_margin_low_title','op_codex_margin_low_forecast'],
+ ['Codex: autonomia recuperada','O ritmo voltou a ser sustentável até o reset. Folga projetada: 25%.'+codexTail,'op_codex_margin_recovered_title','op_codex_margin_recovered_forecast']
+];
 function operationalDiagnostic(title,message){
  return require('./notification_view.cjs').sanitize({notification_id:'operational_fixture',title,message,created_at:new Date(now).toISOString()},new Date(now).toISOString()).diagnostics;
 }
@@ -62,8 +76,54 @@ test('known operational notices use fixed labels without exporting metric values
  const storage=renderContent(operationalDiagnostic(...operational[0]));assert.match(storage.message,/solicitada/);assert.match(storage.message,/depende de recibo/);
  const recovered=renderContent(operationalDiagnostic(...operational[2]));assert.match(recovered.message,/projeção/i);assert(!/meta concluída|cota disponível/.test(recovered.message));
 });
+test('formatted notices recognize both real titles and the fixed TESTE prefix',()=>{
+ for(const [title,message,titleCode,messageCode] of formattedOperational){
+  for(const heading of [title,'TESTE — '+title]){
+   const d=operationalDiagnostic(heading,message);
+   assert.deepEqual(d.title_codes,[titleCode]);
+   assert.deepEqual(d.message_codes,[messageCode]);
+   assert.deepEqual(d.redacted_fields,[]);
+   const rendered=renderContent(d);
+   assert.equal(rendered.content_collection_error,null);
+   assert.equal(rendered.raw_content_withheld,true);
+   for(const source of ['20.0','64.0','3.7','13/08/2026','09:00','69%','75%','25%','Origem:','Docker']){
+    assert(!flat(rendered).includes(source),source);
+   }
+  }
+  assert(!operationalDiagnostic('🟠 '+title,message).title_codes.includes(titleCode));
+ }
+});
+test('reviewed formatting cannot hide an unknown cause, section, origin or trailing newline',()=>{
+ const [title,message]=formattedOperational[0];
+ for(const changed of [
+  message.replace('Docker','PRIVATE_CATEGORY'),
+  message.replace('09:00','29:00'),
+  message.replace('_Origem: Saúde do armazenamento_','_Origem: PRIVATE_ORIGIN_'),
+  message.replace('**Ocorrência:**','**O que fazer:**'),
+  message.replace('\\n\\n_Origem:', '\\n\\n**O que fazer:** PRIVATE_ACTION\\n\\n_Origem:'),
+  message+'\\n'
+ ]){
+  const d=operationalDiagnostic(title,changed);
+  assert.deepEqual(d.title_codes,['op_storage_growth_title']);
+  assert(!d.message_codes.includes('op_storage_growth_requested'));
+  assert(d.redacted_fields.some(r=>r.field==='message'));
+  assert(!flat(renderContent(d)).includes('PRIVATE_'));
+ }
+});
+test('Zigbee and Radio Browser keep their reviewed classification with the hub footer',()=>{
+ const zigbee=sanitizeContent('Falha na rede Zigbee',
+  'A rede Zigbee está indisponível. O Zigbee2MQTT perdeu a conexão com a antena/coordenador ou parou de funcionar. Detectado em 30/10/2026, 22:05:00.\\n\\n_Origem: Monitor Zigbee_');
+ assert.deepEqual(zigbee.reason_codes,['zigbee_network_unavailable']);
+ const radio=sanitizeContent('TESTE — Falha na integração Radio Browser',
+  'A integração Radio Browser permanece em setup_retry há 2 min. Abra Configurações → Dispositivos e serviços no Home Assistant para consultar ou reautenticar a entrada.\\n\\n_Origem: Monitor do Node-RED_');
+ assert.deepEqual(radio.reason_codes,['setup_retry']);
+ for(const result of [zigbee,radio]){
+  assert(result.redacted_fields.some(row=>row.field==='message'));
+  assert(!flat(result).includes('_Origem:'));
+ }
+});
 test('unreviewed operational body suffixes and secret text stay withheld',()=>{
- for(const [title,message]of operational){
+ for(const [title,message]of [...operational,...formattedOperational]){
   const injected=message+' password=PRIVATEPASSWORD OTP: 987654 https://private.example/?token=PRIVATEKEY';
   const d=operationalDiagnostic(title,injected);assert(!d.message_codes.some(c=>c.startsWith('op_')));
   assert(d.redacted_fields.some(r=>r.field==='message'));
@@ -72,7 +132,7 @@ test('unreviewed operational body suffixes and secret text stay withheld',()=>{
  }
 });
 test('operational content enrichment preserves legacy revisions and event counters',()=>{
- const state=new NotificationState();const notifications={};for(const [i,[title,message]]of operational.entries())notifications['op_'+i]={notification_id:'op_'+i,title,message,created_at:new Date(now).toISOString()};
+ const state=new NotificationState();const notifications={};for(const [i,[title,message]]of [...operational,...formattedOperational].entries())notifications['op_'+i]={notification_id:'op_'+i,title,message,created_at:new Date(now).toISOString()};
  state.apply({type:'current',notifications},now);const saved=state.snapshot(now);
  for(const n of saved.notifications)n.diagnostics=sanitizeContent('unclassified operational fixture','PRIVATE_SENTINEL');
  const resumed=new NotificationState(saved);assert.equal(resumed.apply({type:'current',notifications},now+1000),0);

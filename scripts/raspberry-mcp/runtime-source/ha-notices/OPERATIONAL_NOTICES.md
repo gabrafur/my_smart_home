@@ -1,10 +1,14 @@
 # Avisos operacionais persistentes
 
-O complemento `operational_notices.cjs` reconhece somente três títulos públicos:
-crescimento de armazenamento, projeção de pouca folga do Codex e recuperação
-dessa projeção. Título exato e corpo completo revisado produzem apenas códigos
-do catálogo `operational_notice_templates.json`; números e texto de origem não
-são exportados. Corpo desconhecido ou com sufixo mantém a redação conservadora.
+O complemento `operational_notices.cjs` reconhece o aviso de crescimento de
+armazenamento e os avisos de projeção e recuperação do Codex. Título exato e
+corpo completo revisado produzem apenas códigos do catálogo
+`operational_notice_templates.json`. O padrão usa `Área: assunto`, preserva
+`TESTE — ` na entrada e formata a ocorrência do aviso de armazenamento em
+negrito e horário local. Os corpos atuais exigem o rodapé fixo do produtor. A
+detecção mantém os formatos históricos para avisos já ativos. Números e texto
+de origem ficam ocultos. Sufixos e seções fora das formas revisadas mantêm a
+redação conservadora.
 
 O aviso de armazenamento informa uma solicitação de limpeza. Seu resultado
 exige recibo separado. O aviso Codex descreve uma projeção de uso, sem comprovar

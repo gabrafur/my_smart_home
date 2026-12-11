@@ -432,6 +432,18 @@
       "export_sha256": "edef2784fc30bcc884c19b7372d7edbadf286704430e337bcc9e04a6483067ed",
       "normalizations": []
     },
+    "ha-notices/operational_notice_templates.json": {
+      "source": "/usr/local/lib/raspberry-ha-notices/operational_notice_templates.json",
+      "source_sha256": "c5fdd1192793aba97aaec57fc36ec47482f35b7346a7a7d68ef44090b25a8376",
+      "export_sha256": "c5fdd1192793aba97aaec57fc36ec47482f35b7346a7a7d68ef44090b25a8376",
+      "normalizations": []
+    },
+    "ha-notices/operational_notices.cjs": {
+      "source": "/usr/local/lib/raspberry-ha-notices/operational_notices.cjs",
+      "source_sha256": "dc6fc77547094e2f2cbb26311f80674d6990d9e96e46c86df0d6a0329f6e10f0",
+      "export_sha256": "dc6fc77547094e2f2cbb26311f80674d6990d9e96e46c86df0d6a0329f6e10f0",
+      "normalizations": []
+    },
     "ha-notices/notification_view.cjs": {
       "source": "/usr/local/lib/raspberry-ha-notices/notification_view.cjs",
       "source_sha256": "4a72c271ecd5fbeff3c9729213a4f7ed25167f237b3eba0232a63cc6de7f0490",
