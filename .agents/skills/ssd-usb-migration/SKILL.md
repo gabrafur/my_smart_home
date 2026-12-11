@@ -182,6 +182,13 @@ these all name the SSD, and record the new hardware in project memory.
   (`continuous`, `first_sample`, `media_changed`, `boot_changed`, `gap`,
   `counter_reset`); without `continuous` there is no latency, and the slow disk
   alert never counts the silence before a disk change as a stall.
+- Root gateways pin lock files by `dev` and `ino`, not only by path. The copy
+  gives every lock a new identity, so the catalogue gateway refused dispatch
+  and Eva's event delivery stopped with `client_standing_unconfirmed` (11/12/2026).
+  After the cutover, compare `native.locks` in
+  `/etc/raspberry-maintenance/install-enrollment.json` with `stat` of each lock
+  (never probe a lock with `flock`). Re-pin only `dev` and `ino` when uid, gid
+  and mode still match, with a compare-and-swap write and a kept copy for rollback.
 - PMIC telemetry (`vcgencmd pmic_read_adc`) needs `/dev/vcio`; the root
   collector `raspberry-throttling-collect` reads it and the kernel log, and Home
   Assistant reads its status file. There is no input current, so no input power.
