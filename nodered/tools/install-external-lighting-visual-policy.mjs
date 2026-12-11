@@ -110,9 +110,11 @@ Object.assign(required("ext_check_states"), { x: 3230, y: 280,
   outputProperties: [{ property: "payload", propertyType: "msg", value: observationExpression, valueType: "jsonata" }] });
 Object.assign(required("ext_build_alexa_message"), {
   func: source("external-lighting-confirmation-message.js"), x: 3510, y: 280, outputs: 2,
-  wires: [["9d81b75a18d482f1"], ["external_confirmation_incident_out"]],
+  wires: [["9d81b75a18d482f1"], ["external_confirmation_incident_catalog"]],
 });
 Object.assign(required("9d81b75a18d482f1"), { x: 3780, y: 280 });
+fn("external_confirmation_incident_catalog", main.id, "Texto pt-BR/en",
+  "external-lighting-incident-catalog.js", 1, 3700, 280, [["external_confirmation_incident_out"]]);
 linkOut("external_confirmation_incident_out", main.id, "Confirmação → canal central",
   "global_observer_alert_to_dispatch_in", 3760, 220);
 grouped(main.id, { id: "external_confirmation_state_events", type: "server-state-changed", z: TAB, g: main.id,
@@ -150,7 +152,17 @@ Object.assign(recoveryPrepare, { func: source("external-lighting-recovery-prepar
   name: "Validar data e dedupe da confirmação", outputs: 1, wires: [["external_visual_recovery_mode"]] });
 sw("external_visual_recovery_mode", main.id, "Pergunta de recovery: produção ou TESTE?",
   "_external_lighting_test", 1180, 360,
-  [["external_visual_recovery_dry_out"], ["ext_send_recovery_mobile"]]);
+  [["external_visual_recovery_dry_out"], ["external_visual_recovery_catalog"]]);
+change("external_visual_recovery_catalog", main.id, "Texto pt-BR/en", [{
+  t: "set", p: "notification_copy", pt: "msg", tot: "json", to: JSON.stringify({
+    title: "Iluminação externa",
+    message: "O Node-RED voltou depois do pôr do sol de hoje. Deseja ligar as lâmpadas externas agora?",
+    severity: "info", translations: { en: {
+      title: "Outdoor lighting: turn on the lights?",
+      message: "Node-RED came back online after today's sunset. Would you like to turn on the outdoor lights now?",
+    } },
+  }),
+}], 1490, 420, [["ext_send_recovery_mobile"]]);
 linkOut("external_visual_recovery_dry_out", main.id, "Recovery TESTE → terminal",
   "external_visual_dry_in", 1430, 340);
 Object.assign(required("ext_send_recovery_mobile"), { x: 1500, y: 440 });
@@ -316,7 +328,9 @@ grouped(targets.id, { id: "external_confirmation_restart_close", type: "inject",
   props: [{ p: "external_close_reason", v: "runtime_restarted", vt: "str" }], repeat: "", crontab: "",
   once: true, onceDelay: "30", topic: "", x: 760, y: 1300, wires: [["external_confirmation_target_close"]] });
 fn("external_confirmation_target_close", targets.id, "Fechar resultado por lâmpada",
-  "external-lighting-target-close.js", 1, 1060, 1300, [["external_confirmation_target_alert_out"]]);
+  "external-lighting-target-close.js", 1, 1060, 1300, [["external_confirmation_target_alert_catalog"]]);
+fn("external_confirmation_target_alert_catalog", targets.id, "Texto pt-BR/en",
+  "external-lighting-incident-catalog.js", 1, 1200, 1355, [["external_confirmation_target_alert_out"]]);
 linkOut("external_confirmation_target_alert_out", targets.id, "Falha por lâmpada → canal central",
   "global_observer_alert_to_dispatch_in", 1290, 1300);
 incidentInput.links = [...new Set([...(incidentInput.links ?? []), "external_confirmation_target_alert_out"])];

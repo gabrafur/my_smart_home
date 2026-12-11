@@ -5,7 +5,7 @@ import { withNotificationTimingSource } from "./notification-timing.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { NOTIFICATION_HUBS, installNotificationHubs, refreshNotificationWireRoutes, routeCanvasWires } from "./install-notification-hubs.mjs";
+import { NOTIFICATION_HUBS, installNotificationHubs, migratedNotificationRules, refreshNotificationWireRoutes, routeCanvasWires } from "./install-notification-hubs.mjs";
 import { installStartupReadiness } from "./install-startup-readiness.mjs";
 import { installGlobalDiagnostics } from "./install-global-diagnostics.mjs";
 import { installHostObserver } from "./install-host-observer-flow.mjs";
@@ -371,6 +371,9 @@ const observerNodes = [
       "global_observer_alert_to_dispatch_out",
       "global_observer_alert_to_dispatch_in",
       "global_observer_maintenance_gate",
+      "global_observer_notification_copy_out",
+      "global_observer_notification_copy_in",
+      "global_observer_notification_copy",
       "global_observer_dispatch_guard",
       "global_observer_eva_private_out",
       "global_observer_dry_run_out",
@@ -616,8 +619,19 @@ const observerNodes = [
   functionNode(
     "global_observer_maintenance_gate", productionGroup,
     "Reter push na manutenção?", source("global-flow-observer-maintenance-gate.js"),
-    1, 2630, 300, [["global_observer_dispatch_guard"]],
+    1, 2630, 300, [["global_observer_notification_copy_out"]],
   ),
+  {
+    id: "global_observer_notification_copy_out", type: "link out", z: OBSERVER_TAB,
+    g: productionGroup, name: "Após manutenção → catálogo", mode: "link",
+    links: ["global_observer_notification_copy_in"], x: 2830, y: 300, wires: [],
+  },
+  {
+    id: "global_observer_notification_copy_in", type: "link in", z: OBSERVER_TAB,
+    g: productionGroup, name: "Formatar alerta admitido",
+    links: ["global_observer_notification_copy_out"], x: 2460, y: 230,
+    wires: [["global_observer_notification_copy"]],
+  },
   {
     id: "global_observer_test_delivery_in",
     type: "link in",
@@ -627,8 +641,13 @@ const observerNodes = [
     links: ["global_observer_test_delivery_out"],
     x: 615,
     y: 120,
-    wires: [["global_observer_dispatch_guard"]],
+    wires: [["global_observer_notification_copy"]],
   },
+  functionNode(
+    "global_observer_notification_copy", productionGroup,
+    "Catálogo de alertas pt-BR / en", source("global-flow-observer-notification-copy.js"),
+    1, 2660, 230, [["global_observer_dispatch_guard"]],
+  ),
   functionNode(
     "global_observer_dispatch_guard",
     productionGroup,
@@ -673,12 +692,7 @@ const observerNodes = [
     z: OBSERVER_TAB,
     g: productionGroup,
     name: "Preparar alerta móvel para resident_primary",
-    rules: [
-      { t: "set", p: "_notification_hub_context", pt: "msg", to: '{"payload":payload,"notification":notification,"had_notification":$exists(notification)}', tot: "jsonata" },
-      { t: "set", p: "_observer_notification_channel", pt: "msg", to: "mobile_primary", tot: "str" },
-      { t: "set", p: "notification", pt: "msg", to: '{"source":"observabilidade_global","recipients":["resident_primary"],"profile":"simple","title":_observer_delivery_test=true ? "TESTE — Monitor global do Node-RED" : alert.title,"test_mode":_observer_delivery_test=true,"delivery_under_test":_observer_delivery_test=true}', tot: "jsonata" },
-      { t: "set", p: "payload", pt: "msg", to: '_observer_delivery_test=true ? "TESTE de entrega do canal central de falhas do Node-RED via Home Assistant." : alert.message', tot: "jsonata" },
-    ],
+    rules: migratedNotificationRules("global_observer_notify_primary"),
     action: "", property: "", from: "", to: "", reg: false,
     x: 1110,
     y: 140,
@@ -705,12 +719,7 @@ const observerNodes = [
     z: OBSERVER_TAB,
     g: productionGroup,
     name: "Preparar notificação persistente",
-    rules: [
-      { t: "set", p: "_notification_hub_context", pt: "msg", to: '{"payload":payload,"notification":notification,"had_notification":$exists(notification)}', tot: "jsonata" },
-      { t: "set", p: "_observer_notification_channel", pt: "msg", to: "persistent_notification", tot: "str" },
-      { t: "set", p: "notification", pt: "msg", to: '{"source":"observabilidade_global","operation":payload.persistent_notification_operation="dismiss" ? "dismiss" : "create","delivery":"queued","notification_id":_observer_persistent_notification_id,"title":alert.title}', tot: "jsonata" },
-      { t: "set", p: "payload", pt: "msg", to: "alert.message", tot: "jsonata" },
-    ],
+    rules: migratedNotificationRules("global_observer_notify_persistent"),
     action: "", property: "", from: "", to: "", reg: false,
     x: 1140,
     y: 200,
@@ -792,6 +801,7 @@ const observerNodes = [
       "global_observer_evaluate_clear_transient",
       "global_observer_evaluate_confirm",
       "global_observer_evaluate_alert",
+      "global_observer_notification_copy",
       "global_observer_dispatch_guard",
       "global_observer_eva_private_export",
       "global_observer_eva_private_status",
@@ -1511,9 +1521,9 @@ const productionLayout = new Map([
   ["global_observer_tick", [220, 460]],
   ["global_observer_test_evaluate_in", [300, 510]],
   ["global_observer_evaluate", [570, 460]],
-  ["global_observer_test_delivery_in", [2280, 160]],
-  ["global_observer_maintenance_gate", [2520, 300]],
-  ["global_observer_dispatch_guard", [2530, 240]],
+  ["global_observer_test_delivery_in", [2460, 160]],
+  ["global_observer_maintenance_gate", [2630, 300]],
+  ["global_observer_dispatch_guard", [2930, 240]],
   ["global_observer_dry_run_out", [2760, 360]],
   ["global_observer_notify_primary", [3020, 180]],
   ["global_observer_notify_primary__hub_call", [3300, 180]],

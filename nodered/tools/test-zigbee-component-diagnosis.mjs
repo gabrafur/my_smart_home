@@ -44,11 +44,11 @@ signal.step("open", 40);
 const twice = signal.step("recover", 70);
 assert.deepEqual(twice.zigbee_component_diagnosis, { code: "sinal", outages_24h: 2, silent: 2, rebooted: 0 });
 const third = signal.step("open", 80);
-assert.match(third.zigbee_component_diagnosis_text, /3 quedas em 24 h e 2 retornos sem o módulo reiniciar/);
 assert.equal(signal.step("touch", 81).zigbee_component_diagnosis.outages_24h, 3, "touch never adds an outage");
-const notice = signal.run("zigbee_component_notification_build", {
+const notice = signal.run("zigbee_component_diagnosis_text", signal.run("zigbee_component_notification_build", {
   ...third, zigbee_component_key: "k", zigbee_component_event: "down", policy: { reminder_interval_h: 24 },
-});
+}));
+assert.match(notice.notification.translations.en.message, /Diagnosis: 3 outages in 24 hours and 2 recoveries without rebooting/);
 assert.match(notice.notification.message, /Verifique alimentação, alcance, bateria e a malha Zigbee\. Diagnóstico: 3 quedas/);
 assert.equal(signal.step("baseline", 24 * 60 + 200).zigbee_component_diagnosis.outages_24h, 0, "evidence expires after 24 h");
 

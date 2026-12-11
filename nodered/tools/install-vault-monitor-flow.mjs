@@ -4,7 +4,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installNotificationHubs } from "./install-notification-hubs.mjs";
+import { VAULT_NOTIFICATION_EXPRESSION } from "./vault-notification-catalog.mjs";
+import { installNotificationHubs, routeLikeApproved } from "./install-notification-hubs.mjs";
+import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
@@ -13,6 +15,10 @@ const functionsDir = path.join(here, "functions");
 const TAB = "monitoramento_cofre_tab";
 const BROKER = "721c47f31046b8bc";
 const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+const approved = structuredClone(flows);
+const notifyIn = approved.find((node) => node.id === "vault_monitor_notify_in");
+const notifyGuard = approved.find((node) => node.id === "vault_monitor_notify_guard");
+if (notifyIn && notifyGuard) notifyGuard.x = Math.max(notifyGuard.x, notifyIn.x + 300);
 const source = (name) => fs.readFileSync(path.join(functionsDir, name), "utf8").trimEnd();
 if (!flows.some((node) => node.id === BROKER && node.type === "mqtt-broker")) throw new Error(`mqtt-broker obrigatório ausente: ${BROKER}`);
 const removed = new Set(flows.filter((node) => node.id === TAB || node.z === TAB || node.id.startsWith("vault_monitor_")).map((node) => node.id));
@@ -84,7 +90,7 @@ statePath("vault_monitor_failure_wait_out", "Confirmação pendente → persisti
 fn("vault_monitor_failing_update", groups.decision, "Confirmar falha, mudança e lembrete", "vault-monitor-failing-update.js", 1, 4120, 270, [["vault_monitor_notification_due"]]);
 sw("vault_monitor_notification_due", groups.decision, "Alerta novo, mudança ou lembrete?", "vault.notification_due", "msg", [{ t: "true" }, { t: "else" }], 4400, 270, [["vault_monitor_alert_build"], ["vault_monitor_dedupe_out"]]);
 statePath("vault_monitor_dedupe_out", "Incidente deduplicado → persistir", 4690, 200);
-fn("vault_monitor_alert_build", groups.decision, "Montar alerta da condição", "vault-monitor-alert-build.js", 2, 4690, 300, [["vault_monitor_alert_notify_out"], ["vault_monitor_alert_state_out"]]);
+fn("vault_monitor_alert_build", groups.decision, "Abrir incidente da condição", "vault-monitor-alert-build.js", 2, 4690, 300, [["vault_monitor_alert_notify_out"], ["vault_monitor_alert_state_out"]]);
 linkOut("vault_monitor_alert_notify_out", groups.decision, "Alerta → efeito", "vault_monitor_notify_in", 4950, 270);
 statePath("vault_monitor_alert_state_out", "Alerta → persistir", 4950, 330);
 sw("vault_monitor_incident_open", groups.decision, "Existe incidente aberto?", "vault.current.incident_open", "msg", [{ t: "true" }, { t: "else" }], 3560, 470, [["vault_monitor_recovery_update"], ["vault_monitor_healthy_update"]]);
@@ -93,14 +99,17 @@ statePath("vault_monitor_healthy_state_out", "Saudável → persistir", 4120, 56
 fn("vault_monitor_recovery_update", groups.decision, "Marcar início do recovery", "vault-monitor-recovery-update.js", 1, 3830, 450, [["vault_monitor_recovery_confirmed"]]);
 sw("vault_monitor_recovery_confirmed", groups.decision, "Recovery atingiu a confirmação?", "vault.recovery_elapsed_s >= vault.recovery_s", "jsonata", [{ t: "true" }, { t: "else" }], 4120, 450, [["vault_monitor_recovery_build"], ["vault_monitor_recovery_wait_out"]]);
 statePath("vault_monitor_recovery_wait_out", "Recovery pendente → persistir", 4400, 520);
-fn("vault_monitor_recovery_build", groups.decision, "Fechar incidente e montar retorno", "vault-monitor-recovery-build.js", 2, 4400, 440, [["vault_monitor_recovery_notify_out"], ["vault_monitor_recovery_state_out"]]);
+fn("vault_monitor_recovery_build", groups.decision, "Fechar incidente da condição", "vault-monitor-recovery-build.js", 2, 4400, 440, [["vault_monitor_recovery_notify_out"], ["vault_monitor_recovery_state_out"]]);
 linkOut("vault_monitor_recovery_notify_out", groups.decision, "Recovery → efeito", "vault_monitor_notify_in", 4690, 430);
 statePath("vault_monitor_recovery_state_out", "Recovery → persistir", 4690, 480);
 linkIn("vault_monitor_state_in", groups.decision, "Receber mutação decidida", stateOrigins, "vault_monitor_state_write", 5050, 620);
 fn("vault_monitor_state_write", groups.decision, "Persistir estado por condição", "vault-monitor-state-write.js", 0, 5300, 620, []);
 
-linkIn("vault_monitor_notify_in", groups.notify, "Receber alerta ou recovery", ["vault_monitor_alert_notify_out", "vault_monitor_recovery_notify_out"], "vault_monitor_notify_guard", 5630, 230);
-fn("vault_monitor_notify_guard", groups.notify, "Produção ou TESTE?", "vault-monitor-side-effect-guard.js", 2, 5880, 230, [["vault_monitor_notify_dispatch"], ["vault_monitor_dry_out"]]);
+linkIn("vault_monitor_notify_in", groups.notify, "Receber alerta ou recovery", ["vault_monitor_alert_notify_out", "vault_monitor_recovery_notify_out"], "vault_monitor_notification_catalog", 5630, 230);
+grouped(groups.notify, { id: "vault_monitor_notification_catalog", type: "change", z: TAB, g: groups.notify,
+  name: "Catálogo PT/EN", rules: [{ t: "set", p: "notification", pt: "msg", to: VAULT_NOTIFICATION_EXPRESSION, tot: "jsonata" }],
+  x: notifyIn ? notifyIn.x + 130 : 5760, y: notifyIn?.y ?? 230, wires: [["vault_monitor_notify_guard"]] });
+fn("vault_monitor_notify_guard", groups.notify, "Produção ou TESTE?", "vault-monitor-side-effect-guard.js", 2, 5970, 230, [["vault_monitor_notify_dispatch"], ["vault_monitor_dry_out"]]);
 grouped(groups.notify, { id: "vault_monitor_notify_dispatch", type: "change", z: TAB, g: groups.notify, name: "Solicitar canais canônicos", rules: [], action: "", property: "", from: "", to: "", reg: false, x: 6190, y: 200, wires: [] });
 linkOut("vault_monitor_dry_out", groups.notify, "Notificação TESTE → dry-run", "vault_monitor_dry_in", 6190, 340);
 
@@ -137,5 +146,9 @@ linkIn("vault_monitor_dry_in", groups.test, "Receber efeitos TESTE", ["vault_mon
 fn("vault_monitor_dry_run_terminal", groups.test, "TESTE FINAL: nenhum efeito enviado", "vault-monitor-dry-run.js", 1, 1770, 1140, []);
 
 next.push(...nodes);
-fs.writeFileSync(outputPath, `${JSON.stringify(installNotificationHubs(next), null, 4)}\n`);
+const configured = installNotificationHubs(next, { routeWires: false });
+const routed = routeLikeApproved(approved, configured);
+const managed = (node) => removed.has(node.id) || node.id === TAB || node.z === TAB;
+const result = reconcileGeneratedFlows(approved, routed, { isOwned: managed, shouldUpdate: managed });
+fs.writeFileSync(outputPath, `${JSON.stringify(result, null, 4)}\n`);
 console.log(`Vault monitor visual flow installed in ${outputPath}`);

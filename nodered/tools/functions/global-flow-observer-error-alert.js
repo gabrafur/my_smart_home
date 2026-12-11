@@ -15,6 +15,13 @@ msg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : 
         `Onde olhar: aba “${data.flow_label}” do Node-RED, nesse nó. ` +
         `O mesmo erro só será avisado de novo daqui a ${data.policy.reminder_hours} horas.`
 };
+if (msg.payload.producer_diagnosis) {
+    msg.alert.severity = tailored.severity;
+    msg.alert.translations = tailored.translations;
+} else {
+    msg.alert.copy_facts = { node: data.source_name, flow: data.flow_label,
+        classification: data.classification, reminderHours: data.policy.reminder_hours };
+}
 // Audience rule (docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md, "Público do alerta").
 // Eva only: a software fault she can repair through the MCP, with no owner action and
 // no household function lost. Everything else, or any doubt, reaches the owner.
@@ -37,6 +44,7 @@ if (evaFixable) {
     if (data.now - firstSeen >= EVA_ESCALATION_MS) {
         msg.payload.audience_escalated = true;
         msg.alert.message = (msg.alert.message + ` A Eva recebe este erro desde ${since} e ele continua.`).slice(0, 700);
+        if (msg.alert.copy_facts) msg.alert.copy_facts.escalatedAt = since;
     } else {
         Object.assign(msg.payload, { notification_audience: "eva_private", incident_key: "nodered_technical_fault",
             shadow_fallback: false, mobile_notification: false, persistent_notification_operation: "create" });

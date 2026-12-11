@@ -114,6 +114,9 @@ assert.equal(recoverySunCheck.halt_if, "below_horizon");
 assert.deepEqual(recoverySunCheck.wires, [["ext_prepare_recovery_confirmation"], []]);
 
 const mobileQuestion = getNode("ext_send_recovery_mobile");
+const recoveryCopy = JSON.parse(getNode("external_visual_recovery_catalog").rules[0].to);
+assert.match(recoveryCopy.message, /pôr do sol/);
+assert.match(recoveryCopy.translations.en.message, /after today's sunset/);
 assert.equal(mobileQuestion.type, "change");
 const mobileQuestionContract = mobileQuestion.rules.map((rule) => String(rule.to ?? "")).join("\n");
 assert.match(mobileQuestionContract, /"recipients":\["resident_primary"\]/);

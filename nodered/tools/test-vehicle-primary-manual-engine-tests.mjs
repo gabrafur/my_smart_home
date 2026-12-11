@@ -383,6 +383,7 @@ assert(gated, "replay com bypass deve atravessar o gate em test_mode");
 assert.equal(gated.payload.vehicle_primary_gate, "manual_bypass_for_unreliable_engine");
 const available = checkAvailable(gated, gateFlow, shared)[0];
 assert(available, "refletor OFF reconciliado deve chegar ao lifecycle de teste");
+assert.equal(available.notification_copy.translations.en.message, "[TESTE] The garage floodlight was turned on.");
 const dispatched = execute(markActive, available, gateFlow, shared);
 assert.equal(dispatched[0], null, "test_mode nunca pode entrar na saída física");
 assert(dispatched[1], "test_mode deve chegar ao terminal dry-run");

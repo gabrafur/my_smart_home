@@ -131,6 +131,7 @@ const expectedInternalScope = [
   "global_observer_evaluate_clear_transient",
   "global_observer_evaluate_confirm",
   "global_observer_evaluate_alert",
+  "global_observer_notification_copy",
   guard.id,
   "global_observer_eva_private_export",
   "global_observer_eva_private_status",

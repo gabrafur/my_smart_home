@@ -26,13 +26,82 @@ if (!(RPI_COOLING.startAboveCelsius < RPI_COOLING.alertWarningCelsius
 export const celsiusText = (value) => String(value).replace(".", ",");
 
 const TAB = "456b32bd5d59b0d6";
-const NORMAL_TEXT = /abaixo de [0-9]+(?:,[0-9]+)? °C por [0-9]+ minutos/g;
-// Hub adapters (notification hubs) whose texts state the restore condition.
-export const RPI_COOLING_TEXT_NODES = Object.freeze(["349bc099633fee5d", "a240a1bb42481943", "rpi_emergency_cooling_push_primary"]);
+const NOTICE_GROUP = "f79ed8df25162bcf";
+const notice = (title, message, severity, titleEn, messageEn) =>
+  `{"title":${JSON.stringify(title)},"message":${message},"severity":"${severity}",
+    "translations":{"en":{"title":${JSON.stringify(titleEn)},"message":${messageEn}}}}`;
 
-// Rewrites, in place, every node of the tab that compares the CPU temperature, the startup classifier and the
-// texts that state the restore condition. Positions, wiring and every other property stay as approved.
-export function applyRaspberryPiCoolingThresholds(flows) {
+export function applyCoolingNoticeCatalogs(flows, byId = new Map(flows.map((node) => [node.id, node]))) {
+  const normalPt = `abaixo de ${celsiusText(RPI_COOLING.stopBelowCelsius)} °C por ${RPI_COOLING.stopForMinutes} minutos`;
+  const normalEn = `below ${RPI_COOLING.stopBelowCelsius} °C for ${RPI_COOLING.stopForMinutes} minutes`;
+  const temperature = "$string(trigger_temperature)";
+  const restoredPt = `(restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." :
+    "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").") &
+    (restore_fallback ? " O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento." : "")`;
+  const restoredEn = `(restore.state = "off" ? "The air conditioner was turned off, as it was before the emergency." :
+    "The air conditioner's previous settings were restored (" & restore.state & " mode, " & $string(restore.temperature) & " °C, fan speed " & $string(restore.fan_mode) & ").") &
+    (restore_fallback ? " The previous settings were unavailable, so the air conditioner was turned off as a precaution." : "")`;
+  const stopOriginEn = `$lookup({"temperature_window":"sustained lower temperature",
+    "startup_reconciliation":"startup check","startup_incomplete_acquisition":"incomplete start detected at startup"}, stop_source)`;
+  const status = {
+    started: notice("Raspberry Pi - resfriamento de emergencia",
+      `"A CPU chegou a " & ${temperature} & " °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: " &
+        start_source & ". Ele sera restaurado depois que a CPU permanecer ${normalPt}."`,
+      "critical", "Raspberry Pi: emergency cooling",
+      `"The CPU reached " & ${temperature} & " °C. The office air conditioner was set to 16 °C in cooling mode with the fan at maximum speed. Trigger: " &
+        (start_source = "startup_reconciliation" ? "startup check" : "temperature threshold") & ". The previous settings will be restored after the CPU stays ${normalEn}."`),
+    recovered: notice("Raspberry Pi - temperatura normalizada",
+      `"A CPU permaneceu ${normalPt} e esta em " & ${temperature} & " °C. " & ${restoredPt} & " Origem: " & stop_source & "."`,
+      "resolved", "Raspberry Pi: temperature back to normal",
+      `"The CPU stayed ${normalEn} and is now at " & ${temperature} & " °C. " & ${restoredEn} &
+        ($exists(${stopOriginEn}) ? " Trigger: " & ${stopOriginEn} & "." : "")`),
+    failed: notice("Raspberry Pi - falha no resfriamento automático",
+      `"Operação " & failure_operation & " falhou após " & $string(attempt) & " tentativa(s): " & failure_reason &
+        ". Temperatura observada: " & ${temperature} & " °C. Ownership: " & $string(cooling_owner) & ". Verifique o Node-RED e climate.ar_condicionado_escritorio."`,
+      "critical", "Raspberry Pi: automatic cooling failed",
+      `(
+        $operation := $lookup({"start":"start cooling","stop":"restore the previous settings","rollback":"undo the cooling changes"}, failure_operation);
+        $known := $lookup({
+          "climate indisponível durante rollback": "The air conditioner was unavailable during rollback",
+          "climate indisponível durante encerramento": "The air conditioner was unavailable when cooling stopped",
+          "snapshot inválido para rollback": "The previous settings could not be used for rollback",
+          "climate indisponível ao confirmar restauração": "The air conditioner was unavailable when checking the restored settings",
+          "falha desconhecida": "Unknown failure"
+        }, failure_reason);
+        $reason := $exists($known) ? $known :
+          $contains(failure_reason, "helper de ownership em estado") ? $replace(failure_reason, "helper de ownership em estado ", "Unexpected cooling control status: ") :
+          $contains(failure_reason, "climate indisponível (estado ") ? $replace(failure_reason, "climate indisponível (estado ", "The air conditioner was unavailable (state: ") :
+          $contains(failure_reason, "climate não confirmou cool/16 °C/high") ? $replace(failure_reason, "climate não confirmou cool/16 °C/high", "The air conditioner did not confirm cool/16 °C/high") :
+          $replace(failure_reason, "climate não confirmou o estado anterior", "The air conditioner did not confirm its previous settings");
+        "Could not " & ($exists($operation) ? $operation : $string(failure_operation)) & " after " & $string(attempt) &
+        " attempt(s). Reason: " & $reason & ". Observed temperature: " & ${temperature} &
+        " °C. Cooling control status: " & $string(cooling_owner) & ". What to do: check Node-RED and climate.ar_condicionado_escritorio."
+      )`),
+  };
+  const group = byId.get(NOTICE_GROUP);
+  for (const [kind, inputId, inputX, catalogX, targets] of [
+    ["started", "adb240fe59ad2ae7", 1010, 1095, ["349bc099633fee5d", "rpi_emergency_cooling_push_primary"]],
+    ["recovered", "fb7ee906fa3b1033", 2450, 2550, ["a240a1bb42481943"]],
+    ["failed", "12141375e10fc751", 3900, 3980, ["ab4f85af1ed94f86"]],
+  ]) {
+    const id = `rpi_cooling_notice_${kind}`;
+    const input = byId.get(inputId);
+    const node = {
+      id, type: "change", z: TAB, g: NOTICE_GROUP, name: "PT / EN",
+      rules: [{ t: "set", p: "cooling_notice", pt: "msg", to: status[kind], tot: "jsonata" }],
+      action: "", property: "", from: "", to: "", reg: false,
+      x: catalogX, y: 1440, wires: [targets],
+    };
+    if (byId.has(id)) Object.assign(byId.get(id), node);
+    else flows.push(node);
+    if (!group.nodes.includes(id)) group.nodes.push(id);
+    Object.assign(input, { x: inputX, wires: [[id]] });
+  }
+  return flows;
+}
+
+// Updates the threshold checks, startup classifier and bilingual notice catalog.
+export function applyRaspberryPiCoolingThresholds(flows, { installCatalogs = true } = {}) {
   const byId = new Map(flows.map((node) => [node.id, node]));
   const need = (id, type) => {
     const node = byId.get(id);
@@ -66,14 +135,5 @@ export function applyRaspberryPiCoolingThresholds(flows) {
   tab.info = tab.info
     .replace(startText, `Inicia após ${startForMinutes} minutos acima de ${celsiusText(hot)} °C`)
     .replace(stopText, `encerra após ${stopForMinutes} minutos abaixo de ${celsiusText(normal)} °C`);
-  const restoreText = `abaixo de ${celsiusText(normal)} °C por ${stopForMinutes} minutos`;
-  for (const id of RPI_COOLING_TEXT_NODES) {
-    const node = byId.get(id);
-    if (!node || node.z !== TAB) throw new Error(`Cooling notification not found: ${id}`);
-    const before = JSON.stringify(node);
-    if (!NORMAL_TEXT.test(before)) throw new Error(`Cooling restore text not found: ${id}`);
-    NORMAL_TEXT.lastIndex = 0;
-    Object.assign(node, JSON.parse(before.replace(NORMAL_TEXT, restoreText)));
-  }
-  return flows;
+  return installCatalogs ? applyCoolingNoticeCatalogs(flows, byId) : flows;
 }

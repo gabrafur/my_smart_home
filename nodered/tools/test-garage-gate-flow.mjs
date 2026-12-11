@@ -148,9 +148,12 @@ assert.deepEqual(byId.get("gar_pulse_test_gate")?.wires, [
   ["gar_effect_dry_run_out"],
 ]);
 assert.deepEqual(byId.get("gar_safe_off_test_gate")?.wires, [
-  ["gar_effect_safe_off_adapter_out", "gar_notify_relay_on"],
+  ["gar_effect_safe_off_adapter_out", "gar_relay_notification_catalog"],
   ["gar_effect_dry_run_out"],
 ]);
+const relayNotice = byId.get("gar_relay_notification_catalog");
+assert.deepEqual(relayNotice.wires, [["gar_notify_relay_on"]]);
+assert.match(JSON.parse(relayNotice.rules[0].to).translations.en.message, /blocked another pulse/);
 assert.equal(byId.get("gar_relay_safety_delay")?.pauseType, "delayv");
 assert.equal(byId.get("gar_prepare_pulse_delay")?.rules?.[0]?.to, "policy.pulse_ms");
 assert.deepEqual(byId.get("gar_relay_pulse_on")?.wires, [["gar_relay_mqtt_out", "gar_relay_safety_delay"]]);

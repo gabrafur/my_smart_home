@@ -20,5 +20,7 @@ msg.payload = {
     first_detected_at: new Date(data.first_seen_at).toISOString(),
     policy_decided_at: new Date(Number(msg.observer_now)).toISOString()
 };
-msg.alert = { title: data.test_mode ? `TESTE — ${title}` : title, message };
+msg.alert = { title: data.test_mode ? `TESTE — ${title}` : title, message,
+    copy_facts: { kind: data.kind, node: first.source_name, flow: first.flow_label,
+        confirmSeconds: data.policy.status_confirm_seconds } };
 return msg;

@@ -61,6 +61,7 @@ const manual = source("vehicle-primary-manual-refresh.js");
 const telemetry = source("vehicle-primary-refresh-telemetry.js");
 const providerBackoffSync = source("vehicle-primary-provider-backoff-sync.js");
 const remoteCommandMonitor = source("vehicle-primary-remote-command-monitor.js");
+const remoteCommandCatalog = source("vehicle-primary-command-notification-catalog.js");
 const remoteCommandGuard = source("vehicle-primary-remote-command-dispatch-guard.js");
 const now = Date.parse("2026-08-17T03:00:00Z");
 
@@ -141,12 +142,16 @@ function resolvedPolicy(overrides = {}) {
     now,
     msg: structuredClone(failureMessage),
   });
+  runtime(remoteCommandCatalog, { msg: failure.result, now });
   assert.equal(failure.result.alert.title, "TESTE — falha no comando do Creta");
   assert.match(failure.result.alert.message, /travar as portas/);
   assert.match(failure.result.alert.message, /porta traseira esquerda aberta/);
   assert.match(failure.result.alert.message, /15 min/);
   assert.doesNotMatch(failure.result.alert.message, /Motivo informado/);
   assert.equal(failure.result.notification.id, "vehicle_primary_remote_command_failed");
+  assert.match(failure.result.alert.translations.en.title, /^TESTE/);
+  assert.match(failure.result.alert.translations.en.message, /rear left door open/);
+  assert.match(failure.result.alert.translations.en.message, /15 minutes old/);
 
   const duplicate = runtime(remoteCommandMonitor, {
     now: now + 1_000,
@@ -402,7 +407,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   flows.find((node) => node.id === "vehicle_primary_manual_blocked_route_in_v1")?.wires[0],
-  ["vehicle_primary_manual_refresh_blocked_notification_v1"],
+  ["vehicle_visual_blocked_notification_catalog"],
 );
 assert.deepEqual(
   refreshDecision.wires[3],

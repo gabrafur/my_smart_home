@@ -145,6 +145,8 @@ assert.equal(result.summary.tuya_phase, "offline");
 assert.equal(result.events[0].tuya_event, "down", "limite exato de 30 s confirma queda");
 const down = notification(result.events[0], flow, nodeMock, globalMock);
 assert.match(down.notification.message, /Comedouro/);
+assert.equal(down.notification.severity, "warning");
+assert.match(down.notification.translations.en.message, /Comedouro.*at least 30 seconds/);
 assert.match(down.notification.id, /^tuya_device_/);
 assert.equal(cycle(flow, snapshot(now + 41000, "unavailable")).events.length, 0, "offline contínuo não duplica");
 assert.equal(cycle(flow, snapshot(now + 50000, "42")).summary.tuya_phase, "recovering");
@@ -153,6 +155,8 @@ result = cycle(flow, snapshot(now + 110000, "42"));
 assert.equal(result.events[0].tuya_event, "recovery", "limite exato de 60 s confirma retorno");
 const recovered = notification(result.events[0], flow, nodeMock, globalMock);
 assert.equal(recovered.notification.dismiss_id, recovered.notification.id.replace(/_recovered$/, ""));
+assert.equal(recovered.notification.severity, "resolved");
+assert.match(recovered.notification.translations.en.message, /stayed stable for 60 seconds/);
 
 cycle(flow, snapshot(now + 120000, "unavailable"));
 result = cycle(flow, snapshot(now + 150000, "unavailable"));

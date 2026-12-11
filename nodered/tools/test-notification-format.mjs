@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import jsonata from "jsonata";
 import {
   NOTIFICATION_LANGUAGES, NOTIFICATION_SUPPORTED_LANGUAGES, NOTIFICATION_TRANSLATION_PENDING_SOURCES,
   notificationFormatBoth, notificationFormatContent, withNotificationFormatSource,
@@ -92,15 +93,46 @@ for (const node of flows.filter((item) => item.type === "change")) {
   for (const rule of node.rules ?? []) {
     if (rule.p !== "notification" || typeof rule.to !== "string") continue;
     const source = /"source":"([^"]+)"/.exec(rule.to)?.[1];
-    if (!source || /"targets"|"operation":"dismiss"/.test(rule.to)) continue;
+    if (!source || /"targets"|"operation":"dismiss"|"profile":"background_command"/.test(rule.to)) continue;
     if (!sources.has(source)) sources.set(source, []);
-    sources.get(source).push(rule.to.includes('"translations"'));
+    sources.get(source).push(rule.to.includes('"translations"') && rule.to.includes('"severity"'));
   }
 }
 for (const [source, forwards] of sources) {
   if (NOTIFICATION_TRANSLATION_PENDING_SOURCES.includes(source)) continue;
-  assert.ok(forwards.every(Boolean), `${source} must send translations.en (docs/NOTIFICACOES_PADRAO.md)`);
+  assert.ok(forwards.every(Boolean), `${source} must send translations.en and severity (docs/NOTIFICACOES_PADRAO.md)`);
 }
 assert.deepEqual([...NOTIFICATION_TRANSLATION_PENDING_SOURCES].sort(), [...NOTIFICATION_TRANSLATION_PENDING_SOURCES],
   "keep the pending list sorted; it only shrinks");
+
+// The observer's catalogue preserves the Portuguese diagnosis, and the
+// actual adapter and hub keep both copies through validation.
+const observerCatalog = "global-flow-observer-notification-copy.js";
+const failure = run(observerCatalog, {
+  payload: { observer_kind: "node_error" },
+  alert: { title: "Falha em fluxo Node-RED", message: "A etapa falhou.",
+    copy_facts: { node: "Read state", flow: "Synthetic", classification: "timeout", reminderHours: 6 } },
+});
+const applyChange = async (id, msg) => {
+  for (const rule of byId.get(id).rules) {
+    msg[rule.p] = rule.tot === "jsonata" ? await jsonata(rule.to).evaluate(msg) : rule.to;
+  }
+  return msg;
+};
+const observed = run("notification-hub-mobile-validate.js",
+  await applyChange("global_observer_notify_primary", failure))[0]._notification_hub_formatted;
+assert.equal(observed["pt-BR"].message, "A etapa falhou.");
+assert.match(observed.en.message, /“Read state” node in “Synthetic” encountered a timeout/);
+assert.equal(observed.translation_missing, false);
+assert.equal(observed.severity, "critical");
+const deliveryTest = run(observerCatalog, { _observer_delivery_test: true });
+const testRequest = await applyChange("global_observer_notify_primary", deliveryTest);
+assert.equal(testRequest.notification.delivery_under_test, true);
+assert.equal(testRequest.notification.test_mode, true);
+assert.match(testRequest.notification.translations.en.title, /^TESTE/);
+assert.match(testRequest.notification.translations.en.message, /^TESTE/);
+const unmarked = run(observerCatalog, { _observer_delivery_test: true });
+unmarked._observer_delivery_copy.translations.en.message = "Delivery check";
+const blockedTest = await applyChange("global_observer_notify_primary", unmarked);
+assert.equal(run("notification-hub-mobile-validate.js", blockedTest)[0], null);
 console.log("Notification format: markers, titles, local time, Markdown, pt-BR/en per recipient and bilingual rule passed.");

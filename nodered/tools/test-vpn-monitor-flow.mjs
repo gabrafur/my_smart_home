@@ -25,7 +25,7 @@ const call = (fn, msg, flow) => fn(msg, flow, nodeMock, Buffer);
 const f = Object.fromEntries([
   "policy_validate", "policy_store", "policy_load", "report_ingest", "internet_ingest", "facts_read",
   "suppress", "failure_update", "offline_update", "down_build", "online_update", "recovery_update",
-  "recovery_build", "state_write", "publications_build"
+  "recovery_build", "notification_catalog", "state_write", "publications_build"
 ].map((name) => [name, compile(`vpn_monitor_${name}`)]));
 f.guard = compile("vpn_monitor_notify_guard");
 f.dry_run = compile("vpn_monitor_dry_run_terminal");
@@ -70,7 +70,7 @@ function evaluate(target, now) {
       current = call(f.offline_update, current, target);
       if (current.vpn.notification_due) {
         const outputs = call(f.down_build, current, target);
-        notification = outputs[0];
+        notification = call(f.notification_catalog, outputs[0], target);
         current = outputs[1];
       }
     }
@@ -78,7 +78,7 @@ function evaluate(target, now) {
     current = call(f.recovery_update, current, target);
     if (current.vpn.recovery_elapsed_s >= current.policy.recovery_confirm_s) {
       const outputs = call(f.recovery_build, current, target);
-      notification = outputs[0];
+      notification = call(f.notification_catalog, outputs[0], target);
       current = outputs[1];
     }
   } else current = call(f.online_update, current, target);
@@ -93,6 +93,8 @@ assert.equal(evaluate(store, 100000).notification, null);
 assert.equal(evaluate(store, 219000).notification, null, "119 s não confirma");
 let result = evaluate(store, 220000);
 assert.match(result.notification.notification.title, /TESTE.*Tailscale.*indisponível/);
+assert.equal(result.notification.notification.severity, "warning");
+assert.match(result.notification.notification.translations.en.message, /120 seconds: the VPN service is stopped/);
 assert.equal(result.publications.length, 3);
 assert.equal(evaluate(store, 221000).notification, null, "incidente aberto é deduplicado");
 let guarded = call(f.guard, result.notification, store);
@@ -105,6 +107,8 @@ call(f.report_ingest, report(true, 230000), store);
 assert.equal(evaluate(store, 230000).notification, null);
 result = evaluate(store, 290000);
 assert.match(result.notification.notification.title, /TESTE.*recuperada/);
+assert.equal(result.notification.notification.severity, "resolved");
+assert.match(result.notification.notification.translations.en.title, /^TESTE — Tailscale VPN: restored$/);
 
 const suppressed = context();
 call(f.policy_store, call(f.policy_validate, { payload: defaults }, suppressed), suppressed);

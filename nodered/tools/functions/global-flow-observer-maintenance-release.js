@@ -20,9 +20,10 @@ node.status({ fill: test ? "blue" : "yellow", shape: "dot", text: (test ? "TESTE
 return [due.map((entry) => ({
     _global_observer_test: test,
     _maintenance_released: true,
+    _maintenance_morning: Number.isFinite(entry.release_at),
     payload: { ...entry.payload, maintenance_released: true,
         maintenance_deferred_at: new Date(entry.deferred_at).toISOString() },
-    alert: { title: String(entry.alert?.title ?? "Aviso do Node-RED"),
+    alert: { ...entry.alert, title: String(entry.alert?.title ?? "Aviso do Node-RED"),
         message: String(entry.alert?.message ?? "") + (Number.isFinite(entry.release_at)
             ? " Aviso retido durante a madrugada; a notificação no Home Assistant foi criada na hora da falha."
             : " Aviso retido durante a manutenção noturna; a condição continuava ativa ao fim da janela.") }

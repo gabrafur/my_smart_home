@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installNotificationHubs } from "./install-notification-hubs.mjs";
+import { installNotificationHubs, routeLikeApproved } from "./install-notification-hubs.mjs";
 import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +80,47 @@ const linkOut = (id, g, name, targets, x, y) => grouped(g, {
 const linkIn = (id, g, name, origins, destination, x, y) => grouped(g, {
   id, type: "link in", z: TAB, g, name, links: Array.isArray(origins) ? origins : [origins], x, y, wires: [[destination]],
 });
+const failureTitle = "Falha no backup Git";
+const failureTitleEn = "Git backup: failed";
+const failureDetails = {
+  network_unavailable: ["A conexão com o GitHub estava indisponível.", "The connection to GitHub was unavailable."],
+  authentication_or_access: ["O GitHub recusou a autenticação ou o acesso ao repositório.", "GitHub rejected authentication or access to the repository."],
+  remote_diverged: ["A branch local divergiu da branch remota.", "The local and remote branches have diverged."],
+  validation_node_red_layout: ["A organização visual obrigatória dos fluxos do Node-RED falhou.", "The required Node-RED flow layout check failed."],
+  validation_failed: ["A validação obrigatória anterior ao push falhou.", "A required check failed before the push."],
+  security_scan_failed: ["A verificação de segurança bloqueou o commit.", "The security check blocked the commit."],
+  remote_operation_failed: ["A operação remota do Git falhou sem uma categoria mais específica.", "The remote Git operation failed without a more specific reason."],
+  unknown_failure: ["O worker terminou com uma falha não classificada.", "The backup worker stopped with an unclassified error."],
+};
+const alertCatalog = (id, g, name, expression, x, y, target) => ({
+  id, type: "change", z: TAB, g, name,
+  rules: [{ t: "set", p: "alert", pt: "msg", to: expression, tot: "jsonata" }],
+  action: "", property: "", from: "", to: "", reg: false,
+  x, y, wires: [[target]],
+});
+const buildFailure = `(
+  $details := ${JSON.stringify(failureDetails)};
+  $reason := payload.reason ? $lookup($details, payload.reason) : $details.unknown_failure;
+  $text := $exists($reason) ? $reason : $details.unknown_failure;
+  {
+    "title": "${failureTitle}",
+    "message": $text[0] & " O commit local foi preservado; verifique o fluxo backup_git e o log seguro do host.",
+    "severity": "critical",
+    "translations": { "en": {
+      "title": "${failureTitleEn}",
+      "message": $text[1] & " The local commit was preserved. What to do: check the backup_git flow and the secure log on the host."
+    } }
+  }
+)`;
+const buildBridgeFailure = JSON.stringify({
+  title: failureTitle,
+  message: "A solicitação de backup não terminou no prazo ou o worker do host ficou indisponível. Verifique o fluxo backup_git e o log seguro do host.",
+  severity: "critical",
+  translations: { en: {
+    title: failureTitleEn,
+    message: "The backup request timed out or the backup worker on the host was unavailable. What to do: check the backup_git flow and the secure log on the host.",
+  } },
+});
 
 add({ id: TAB, type: "tab", label: "backup_git", disabled: false, info: "Node-RED agenda e decide; o helper allowlisted executa Git/SSH no host. Testes percorrem as mesmas decisões e terminam antes de qualquer efeito.", env: [] });
 grouped(groups.input, {
@@ -132,7 +173,7 @@ grouped(groups.decision, {
   wires: [["git_backup_daily_update_out"]],
 });
 terminal("git_backup_manual_success", groups.decision, "Sucesso manual — encerrar sem updates", { fill: "green", shape: "dot", text: "backup manual concluído" }, 1730, 170);
-fn("git_backup_alert_build", groups.decision, "Montar alerta de falha", "git-backup-alert-build.js", 1, 1695, 303, [["git_backup_failure_gate"]]);
+grouped(groups.decision, alertCatalog("git_backup_alert_build", groups.decision, "Falha do backup · PT / EN", buildFailure, 1695, 303, "git_backup_failure_gate"));
 sw("git_backup_failure_gate", groups.decision, "Notificação de falha é TESTE?", "_git_backup_test", "msg", [
   { t: "true" }, { t: "else" },
 ], 1946, 280, [["git_backup_dry_out"], ["git_backup_notification_out"]]);
@@ -240,8 +281,13 @@ const alexaMediaBackupOutput = next.find((node) => node.id === "daily_update_ale
 if (alexaMediaBackupOutput && Array.isArray(alexaMediaBackupOutput.links) && !alexaMediaBackupOutput.links.includes("git_backup_request_in")) {
   alexaMediaBackupOutput.links.push("git_backup_request_in");
 }
-const desired = installNotificationHubs(next);
+const desired = routeLikeApproved(originalFlows, installNotificationHubs(next, { routeWires: false }));
 const desiredById = new Map(desired.map((node) => [node.id, node]));
+// Insert into the approved effect lane after the hubs expand the legacy layout.
+const bridgeNotice = alertCatalog("git_backup_bridge_notice", groups.effect, "Ponte · PT / EN", buildBridgeFailure, 2740, 700, "git_backup_notification_direct");
+desired.push(bridgeNotice);
+desiredById.get(groups.effect).nodes.push(bridgeNotice.id);
+desiredById.get("git_backup_error").wires = [[bridgeNotice.id]];
 for (const id of preservedVisualRouteIds) {
   if (!desiredById.has(id)) {
     const current = originalFlows.find((node) => node.id === id);
@@ -269,5 +315,8 @@ const reconciled = reconcileGeneratedFlows(originalFlows, desired, {
   shouldUpdate: (node) => owned(node) || generatedNotificationRoute(node)
     || linkedConsumers.has(node.id),
 });
+const catalogIndex = reconciled.findIndex((node) => node.id === "git_backup_alert_build");
+const { x, y } = reconciled[catalogIndex];
+reconciled[catalogIndex] = { ...desiredById.get("git_backup_alert_build"), x, y };
 fs.writeFileSync(outputPath, `${JSON.stringify(reconciled, null, 4)}\n`);
 console.log(`Fluxo visual de backup Git instalado em ${outputPath}`);

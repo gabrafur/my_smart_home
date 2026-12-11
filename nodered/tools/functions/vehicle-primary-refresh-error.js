@@ -91,14 +91,6 @@ const failedEndpoint = tripRefreshFailure
         ? "kia_uvo.update (releitura do cache)"
         : "public_bindings.call (wake do veículo)";
 const failureNotificationKey = `${failureClass}|${failedEndpoint}`;
-const failureLabels = {
-    no_fresh_data: "ausência de telemetria nova",
-    authentication: "autenticação",
-    timeout: "tempo esgotado",
-    concurrent_request_coalesced: "requisição concorrente",
-    provider_backoff: "acesso temporariamente recusado pelo provedor",
-    api_error: "erro da API"
-};
 const intervalMs = Number(state.interval_ms);
 const intervalReady = Number.isFinite(intervalMs) && intervalMs > 0;
 state.request_in_flight = false;
@@ -145,27 +137,8 @@ if (
         test_mode: false,
         side_effect: "notify:resident_primary+persistent_notification"
     };
-    msg.alert = failureClass === "integration_unavailable"
-        ? {
-            title: "Endpoint Bluelink indisponível",
-            message:
-                `O endpoint ${failedEndpoint} não está disponível no ` +
-                "Home Assistant. A etapa que falhou foi “" + source +
-                "”. As retentativas automáticas permanecem em backoff."
-        }
-        : {
-            title: "Erro ao atualizar veículo",
-            message:
-                `Falha de ${failureLabels[failureClass] ?? failureClass} ` +
-                `no endpoint ${failedEndpoint}, ` +
-                `durante “${source}”. As retentativas automáticas ` +
-                "permanecem em backoff."
-        };
-    msg.notification = {
-        id: "vehicle_primary_refresh_failed",
-        title: msg.alert.title,
-        message: msg.alert.message
-    };
+    msg.vehicle_refresh_notice = { failureClass, failedEndpoint, source, tripRefreshFailure, cacheProbeFailure };
+    msg.notification = { id: "vehicle_primary_refresh_failed" };
     notification = msg;
 }
 flow.set(key, state, "persistent");

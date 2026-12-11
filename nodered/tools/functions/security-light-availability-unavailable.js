@@ -16,10 +16,7 @@ flow.set("security_light_unavailable_decision_v1", {
 });
 Object.assign(msg.payload, {
     actuator_available: false, would_turn_on: true,
-    reflector_state: data.physical, reflector_error: reason,
-    message: `${data.test_mode ? "[TESTE] " : ""}Erro no refletor da garagem: ${reason}. ` +
-        "Os triggers e as condições foram satisfeitos; o refletor SERIA LIGADO, " +
-        "mas o comando não foi enviado porque o atuador não está disponível."
+    reflector_state: data.physical, reflector_error: reason
 });
 data.output = data.test_mode ? 2 : 1;
 return msg;

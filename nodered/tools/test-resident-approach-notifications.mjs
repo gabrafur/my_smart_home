@@ -243,6 +243,7 @@ message = reserve(message, flow, mock, {});
 message = buildMessage(message, flow, mock, privateBindings);
 assert.equal(message.payload.recipient, "resident_primary");
 assert.equal(message.payload.message, "Example Secondary está chegando em casa.");
+assert.equal(message.notification_copy.translations.en.message, "Example Secondary is approaching home.");
 assert.equal(message.payload.dispatched, false);
 assert.equal(acknowledge(message, flow, mock, {}), null);
 
@@ -312,6 +313,7 @@ assert.equal(directHome.notification_duplicate, false, "not_home → home deve a
 directHome = reserve(directHome, directHomeFlow, mock, {});
 directHome = buildMessage(directHome, directHomeFlow, mock, privateBindings);
 assert.equal(directHome.payload.message, "Example Secondary chegou em casa.");
+assert.equal(directHome.notification_copy.translations.en.message, "Example Secondary arrived home.");
 
 clock = NOW;
 let bouncedHome = prepareHome(
@@ -481,7 +483,8 @@ for (const [id, resident] of [["resident_notifications_notify_primary", "residen
   const adapter = byId.get(id);
   assert.equal(adapter.type, "change");
   const contract = adapter.rules.map((rule) => String(rule.to ?? "")).join("\n");
-  assert.match(contract, /"title":"Casa inteligente"/);
+  assert.match(contract, /"title":notification_copy\.title/);
+  assert.match(contract, /"translations":notification_copy\.translations/);
   assert.match(contract, /"tag":_notification_hub_context\.payload\.notification_key/);
   assert.match(contract, /"sound":"default"/);
   assert.match(contract, /"interruption-level":"time-sensitive"/);
@@ -495,7 +498,7 @@ assert.equal(deliveryTest.type, "change");
 const deliveryTestContract = deliveryTest.rules.map((rule) => String(rule.to ?? "")).join("\n");
 assert.match(deliveryTestContract, /"recipients":\["resident_secondary"\]/);
 assert.doesNotMatch(deliveryTestContract, /resident_primary/);
-assert.match(deliveryTestContract, /"title":"TESTE/);
+assert.match(deliveryTestContract, /"title":notification_copy\.title/);
 assert.match(deliveryTestContract, /"delivery_under_test":true/);
 assert.match(deliveryTestContract, /"interruption-level":"time-sensitive"/);
 assert.deepEqual(byId.get("resident_notifications_test_notify_secondary__hub_call").links, ["notification_hub_mobile_in"]);
@@ -503,10 +506,12 @@ assert.deepEqual(
   byId.get("resident_notifications_test_delivery_secondary").wires,
   [["resident_notifications_test_notify_secondary"]],
 );
-assert.deepEqual(
-  byId.get("resident_notifications_test_delivery_secondary").props,
-  [{ p: "payload" }],
-);
+const deliveryFixture = byId.get("resident_notifications_test_delivery_secondary");
+const testCopy = JSON.parse(deliveryFixture.props.find((prop) => prop.p === "notification_copy").v);
+for (const copy of [testCopy, testCopy.translations.en]) {
+  assert.match(copy.title, /^TESTE/);
+  assert.match(copy.message, /^TESTE/);
+}
 assert.equal(
   byId.get("resident_notifications_test_delivery_secondary").payload,
   "TESTE — confirmação do push de chegada para o celular.",

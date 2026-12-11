@@ -164,7 +164,7 @@ fn("tuya_query_failure", groups.effect, "Montar estado checking sem incidente", 
 fn("tuya_query_publications_expand", groups.effect, "Expandir falha em 3 publicações", "tuya-publications-expand.js", 1, 5800, 470, [["tuya_publication_test_gate"]]);
 linkIn("tuya_device_event_in", groups.effect, "Receber transição por dispositivo", "tuya_device_event_out", "tuya_device_event_switch", 5290, 690);
 sw("tuya_device_event_switch", groups.effect, "Há queda, retorno ou lembrete?", "tuya_event", "msg", [{ t: "eq", v: "down", vt: "str" }, { t: "eq", v: "recovery", vt: "str" }, { t: "eq", v: "reminder", vt: "str" }, { t: "else" }], 5540, 690, [["tuya_device_notification_build"], ["tuya_device_notification_build"], ["tuya_device_notification_build"], ["tuya_no_notification"]]);
-fn("tuya_device_notification_build", groups.effect, "Montar alerta do dispositivo", "tuya-device-notification-build.js", 1, 5830, 660, [["tuya_notification_test_gate"]]);
+fn("tuya_device_notification_build", groups.effect, "Catálogo de avisos PT/EN", "tuya-device-notification-build.js", 1, 5830, 660, [["tuya_notification_test_gate"]]);
 terminal("tuya_no_notification", groups.effect, "Sem nova notificação", { fill: "grey", shape: "ring", text: "dedupe ativo" }, 5830, 735);
 sw("tuya_notification_test_gate", groups.effect, "Alerta pertence a TESTE?", "_tuya_test", "msg", [{ t: "true" }, { t: "else" }], 6120, 660, [["tuya_notification_dry_out"], ["tuya_notify_effect"]]);
 linkOut("tuya_notification_dry_out", groups.effect, "Alerta TESTE → dry-run", "tuya_dry_in", 6380, 620);

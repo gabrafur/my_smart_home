@@ -153,7 +153,7 @@ linkOut("storage_visual_alert_trend_out", decisionGroup.id, "Tendência → cons
 change("storage_visual_alert_none", decisionGroup.id, "Sem novo alerta", [{ t: "set", p: "storage.alert_kind", pt: "msg", to: "none", tot: "str" }], 7150, 680, [["storage_visual_alert_none_out"]]);
 linkOut("storage_visual_alert_none_out", decisionGroup.id, "Sem alerta → continuar", "storage_visual_alert_build_in", 7380, 680);
 linkIn("storage_visual_alert_build_in", decisionGroup.id, "Receber seleção de alerta", ["storage_visual_alert_recovery_out", "storage_visual_alert_capacity_out", "storage_visual_alert_trend_out", "storage_visual_alert_none_out"], "storage_visual_alert_build", 7480, 570);
-fn("storage_visual_alert_build", decisionGroup.id, "Montar alerta selecionado", "storage-alert-build.js", 1, 7700, 570, [["storage_visual_remediation_gate"]]);
+fn("storage_visual_alert_build", decisionGroup.id, "Catálogo de métricas PT/EN", "storage-alert-build.js", 1, 7700, 570, [["storage_visual_remediation_gate"]]);
 sw("storage_visual_remediation_gate", decisionGroup.id, "Capacidade ou tendência exigem autocuidado?", "storage.remediation_needed", "msg", [{ t: "true" }, { t: "else" }], 7980, 570, [["storage_visual_remediation_cooldown"], ["storage_visual_no_remediation"]]);
 sw("storage_visual_remediation_cooldown", decisionGroup.id, "Cooldown de autocuidado venceu?", "storage.remediation_due", "msg", [{ t: "true" }, { t: "else" }], 8260, 520, [["storage_visual_state_finalize"], ["storage_visual_no_remediation"]]);
 change("storage_visual_no_remediation", decisionGroup.id, "Não solicitar autocuidado", [{ t: "set", p: "storage.remediation_due", pt: "msg", to: "false", tot: "bool" }], 8260, 630, [["storage_visual_state_finalize"]]);
@@ -290,9 +290,10 @@ change("storage_visual_read_error", collection.id, "Marcar falha sem métricas",
 ], 620, 2570, [["storage_visual_read_error_out"]]);
 linkOut("storage_visual_read_error_out", collection.id, "Erro de leitura → mesma política", "storage_visual_input_in", 900, 2570);
 required("storage_visual_input_in").links.push("storage_visual_read_error_out");
-required("storage_visual_notify_in").wires = [["storage_visual_notification_prepare"]];
-fn("storage_visual_notification_prepare", effects.id, "ID estável; resolução remove do HA", "storage-notification-prepare.js", 1, 9980, 700, [["storage_visual_notification_ready_out"]]);
-linkOut("storage_visual_notification_ready_out", effects.id, "Ocorrência → dois canais", "storage_visual_notification_ready_in", 10250, 700);
+required("storage_visual_notify_in").wires = [["storage_visual_notification_catalog"]];
+fn("storage_visual_notification_catalog", effects.id, "Catálogo PT/EN", "storage-system-notification-catalog.js", 1, 1570, 700, [["storage_visual_notification_prepare"]]);
+fn("storage_visual_notification_prepare", effects.id, "ID estável e horário", "storage-notification-prepare.js", 1, 1830, 700, [["storage_visual_notification_ready_out"]]);
+linkOut("storage_visual_notification_ready_out", effects.id, "Ocorrência → dois canais", "storage_visual_notification_ready_in", 2060, 700);
 linkIn("storage_visual_notification_ready_in", effects.id, "Entregar ocorrência aos dois canais", "storage_visual_notification_ready_out", "storage_notify", 9630, 500);
 required("storage_visual_notification_ready_in").wires = [["storage_notify", "storage_notify_persistent"]];
 required("storage_test_instructions").name = "TESTE: reset; normal/crescimento; falha de leitura 4x; normal para recuperar. Sem efeitos reais.";

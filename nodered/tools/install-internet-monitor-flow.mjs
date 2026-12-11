@@ -214,7 +214,7 @@ terminal("internet_status_online", groups.effect, "OBSERVAR: online", { fill: "g
 terminal("internet_status_offline", groups.effect, "OBSERVAR: offline", { fill: "red", shape: "ring", text: "internet offline" }, 5720, 115);
 terminal("internet_status_transition", groups.effect, "OBSERVAR: confirmação em curso", { fill: "yellow", shape: "ring", text: "confirmando estado" }, 5720, 160);
 sw("internet_notification_event", groups.effect, "Há alerta de queda ou recuperação?", "internet_event", "msg", [{ t: "eq", v: "down", vt: "str" }, { t: "eq", v: "recovery", vt: "str" }, { t: "else" }], 5440, 245, [["internet_notification_build"], ["internet_notification_build"], ["internet_notification_none"]]);
-fn("internet_notification_build", groups.effect, "Montar envelope do alerta", "internet-notification-build.js", 1, 5710, 240, [["internet_notification_test_gate"]]);
+fn("internet_notification_build", groups.effect, "Catálogo de conexão PT/EN", "internet-notification-build.js", 1, 5710, 240, [["internet_notification_test_gate"]]);
 terminal("internet_notification_none", groups.effect, "Sem novo alerta", { fill: "grey", shape: "ring", text: "sem notificação nova" }, 5710, 295);
 sw("internet_notification_test_gate", groups.effect, "Alerta pertence a TESTE?", "_internet_test", "msg", [{ t: "true" }, { t: "else" }], 5990, 240, [["internet_dry_out"], ["internet_notify_route"]]);
 sw("internet_notify_route", groups.effect, "Enviar queda ou recuperação?", "internet_event", "msg", [{ t: "eq", v: "down", vt: "str" }, { t: "eq", v: "recovery", vt: "str" }], 6240, 220, [["internet_notify_down"], ["internet_notify_recovery"]]);
@@ -254,7 +254,7 @@ linkOut("internet_remote_open_mutate_out", groups.remote, "Incidente → estado"
 grouped(groups.remote, { id: "internet_remote_open_fanout", type: "change", z: TAB, g: groups.remote, name: "Alertar e tentar recovery seguro", rules: [], action: "", property: "", from: "", to: "", reg: false, x: 9490, y: 255, wires: [["internet_remote_alert_build", "internet_remote_recovery_route_out"]] });
 linkOut("internet_remote_recovery_route_out", groups.remote, "Incidente → recovery", "internet_remote_recovery_route_in", 9720, 290);
 linkIn("internet_remote_recovery_route_in", groups.remote, "Receber pedido de recovery", "internet_remote_recovery_route_out", "internet_remote_recoverable", 8500, 540);
-fn("internet_remote_alert_build", groups.remote, "Adaptar alerta de domínio", "internet-remote-access-alert-build.js", 1, 9760, 250, [["internet_remote_alert_test_gate"]]);
+fn("internet_remote_alert_build", groups.remote, "Catálogo de acesso PT/EN", "internet-remote-access-alert-build.js", 1, 9760, 250, [["internet_remote_alert_test_gate"]]);
 sw("internet_remote_alert_test_gate", groups.remote, "Alerta pertence a TESTE?", "_internet_test", "msg", [{ t: "true" }, { t: "else" }], 9990, 250, [["internet_remote_dry_out"], ["internet_remote_access_alert_out"]]);
 linkOut("internet_remote_access_alert_out", groups.remote, "Falha → observador global", "global_observer_alert_to_dispatch_in", 10150, 225);
 sw("internet_remote_recovery_event", groups.remote, "Prontidão recuperou um incidente?", "remote_access_event", "msg", [{ t: "eq", v: "recovery", vt: "str" }, { t: "else" }], 9470, 360, [["internet_remote_dismiss_test_gate"], ["internet_remote_status_late_out"]]);

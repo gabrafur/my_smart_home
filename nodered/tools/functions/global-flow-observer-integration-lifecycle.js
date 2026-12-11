@@ -104,9 +104,7 @@ const recoveryMessage = (incident, resolution, mobileNotification) => ({
         resolution
     },
     alert: {
-        title: TEST_MODE
-            ? `TESTE — Integração ${domainLabel(incident.domain)} recuperada`
-            : `Integração ${domainLabel(incident.domain)} recuperada`,
+        title: `${TEST_MODE ? "TESTE — " : ""}Integração ${domainLabel(incident.domain)} recuperada`,
         message:
             `A integração ${domainLabel(incident.domain)} voltou ao estado loaded. ` +
             "O incidente anterior foi encerrado."
@@ -170,6 +168,7 @@ for (const entry of snapshot.entries) {
                 incident_key: safeIncident(entry.entry_id),
                 integration_domain: entry.domain,
                 integration_state: entry.state,
+                integration_reminder: reminder,
                 availability_classification: optionalPrinterUnreachable
                     ? "unknown" : "integration_failure",
                 availability_reason: optionalPrinterUnreachable

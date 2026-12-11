@@ -17,11 +17,9 @@ state.cooldown_until = state.awaiting_evidence !== true && state.last_success_at
 data.output = null;
 if (msg.payload?.reason === "manual_force") {
     msg.notification = {
-        title: "Atualização do vehicle_primary não enviada",
-        message: "Já existe uma tentativa dentro da janela de proteção. " +
-            `Nenhuma nova consulta foi enviada; reavaliar em ${waitS} s.`,
         id: "vehicle_primary_refresh_blocked"
     };
+    msg.vehicle_notification_wait_s = waitS;
     data.output = 2;
 }
 delete data.suppress_reason;

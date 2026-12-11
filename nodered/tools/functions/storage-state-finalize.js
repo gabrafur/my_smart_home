@@ -1,8 +1,15 @@
 const s = msg.storage;
 const state = s.state;
 const recovery = s.collection_recovered ? { collection_error: true, storage_notification_kind: "collection_recovery",
-    payload: { title: "Raspberry Pi - leitura do storage normalizada", message: "A coleta voltou a fornecer métricas válidas. O incidente de leitura foi encerrado." },
     notificationAck: { id: `${s.now}:collection_recovery`, at: s.now, targets: [] } } : null;
+if (s.alert_payload) {
+    const fields = s.alert_kind === "trend" ? ["lastTrendNotificationAt"] : ["lastNotificationAt"];
+    if (s.alert_kind === "capacity" && s.accelerated) fields.push("lastTrendNotificationAt");
+    msg.storage_alert = {
+        storage_notification_kind: s.alert_kind, payload: s.alert_payload,
+        notificationAck: { id: `${s.now}:${fields.join(",")}`, at: s.now, targets: fields.map((field) => ({ key: s.stateKey, field })) }
+    };
+}
 msg.storage_selected_alert = msg.storage_alert ?? recovery ?? state.pendingAlert ?? null;
 if (msg.storage_alert) state.pendingAlert = msg.storage_alert;
 Object.assign(state, {

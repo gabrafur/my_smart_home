@@ -72,7 +72,7 @@ add({
 grouped(groups.policy, {
   id: "battery_weekly_policy_note", type: "comment", z: TAB, g: groups.policy,
   name: "Limite 25%; um aviso por semana; lista igual à aba Baterias.",
-  info: "Os aparelhos, o limite e o texto ficam em tools/functions/battery-weekly-evaluate.js; as entidades, em tools/install-battery-weekly-flow.mjs.",
+  info: "O limite fica em tools/functions/battery-weekly-evaluate.js. As entidades e o catálogo de avisos ficam em tools/install-battery-weekly-flow.mjs.",
   x: 360, y: 60, wires: [],
 });
 inject("battery_weekly_schedule", groups.policy, "Agenda: domingo 10:00 (TZ do Node-RED)", [{ p: "payload" }], 250, 130,
@@ -91,20 +91,67 @@ grouped(groups.decision, {
   override_payload: "msg", entity_location: "data", override_data: "msg", x: 1010, y: 80, wires: [["battery_weekly_evaluate"]],
 });
 linkIn("battery_weekly_test_in", groups.decision, "Receber leituras TESTE", ["battery_weekly_test_out"], "battery_weekly_evaluate", 1160, 150);
-fn("battery_weekly_evaluate", groups.decision, "Listar o que precisa de atenção (1×/semana)", "battery-weekly-evaluate.js", 1, 1400, 80, [["battery_weekly_hub_call"]]);
+fn("battery_weekly_evaluate", groups.decision, "Avaliar baterias da semana", "battery-weekly-evaluate.js", 1, 1370, 80, [["battery_weekly_notice_catalog"]]);
+const noticeCatalog = `(
+  $issues := _battery_weekly_issues;
+  $test := _battery_weekly.test_mode;
+  $labels := {
+    "gate_button": ["Botão do portão", "Gate button"],
+    "ir_controller": ["Controlador IR", "IR controller"],
+    "vacuum": ["Aspirador", "Vacuum"],
+    "car_12v": ["Bateria 12 V do carro", "Car 12 V battery"],
+    "car_key": ["Chave presencial do carro", "Car key fob"]
+  };
+  $items := function($language) {
+    $join($map($issues, function($issue) {
+      $lookup($labels, $issue.key)[$language] & ": " & (
+        $issue.kind = "low" ? $string($issue.percent) & "%" :
+        $issue.kind = "warning" ? ["bateria fraca", "low battery"][$language] :
+        ["sem leitura", "no reading"][$language] &
+          ($issue.since != "" ? [" desde ", " since "][$language] & $issue.since : "")
+      )
+    }), "; ")
+  };
+  $titlePrefix := $test ? "TESTE — " : "";
+  $bodyPrefix := $test ? "[TESTE] " : "";
+  {
+    "title": $titlePrefix & "Baterias da semana",
+    "message": $bodyPrefix & "Precisam de atenção: " & $items(0) &
+      ". Detalhes na aba Baterias do painel Sistema.",
+    "translations": { "en": {
+      "title": $titlePrefix & "Batteries: weekly check",
+      "message": $bodyPrefix & "Needs attention: " & $items(1) &
+        ". Where to look: the Baterias tab on the Sistema dashboard."
+    } }
+  }
+)`;
+grouped(groups.decision, {
+  id: "battery_weekly_notice_catalog", type: "change", z: TAB, g: groups.decision,
+  name: "Baterias · PT / EN",
+  rules: [
+    { t: "set", p: "_battery_weekly_notice", pt: "msg", to: noticeCatalog, tot: "jsonata" },
+    { t: "set", p: "payload", pt: "msg", to: "_battery_weekly_notice.message", tot: "msg" },
+    { t: "set", p: "notification", pt: "msg", tot: "jsonata",
+      to: '{"source":"aviso_semanal_baterias","recipients":["resident_primary"],"profile":"simple","severity":"warning","title":_battery_weekly_notice.title,"translations":_battery_weekly_notice.translations,"test_mode":_battery_weekly.test_mode}' },
+    { t: "delete", p: "_battery_weekly_notice", pt: "msg" },
+    { t: "delete", p: "_battery_weekly_issues", pt: "msg" },
+  ],
+  action: "", property: "", from: "", to: "", reg: false,
+  x: 1590, y: 80, wires: [["battery_weekly_hub_call"]],
+});
 grouped(groups.decision, {
   id: "battery_weekly_hub_call", type: "link call", z: TAB, g: groups.decision,
   name: "Hub móvel → resident_primary", links: [HUB_IN], linkType: "static", timeout: "180",
-  x: 1690, y: 80, wires: [["battery_weekly_mode"]],
+  x: 1810, y: 80, wires: [["battery_weekly_mode"]],
 });
 grouped(groups.decision, {
   id: "battery_weekly_mode", type: "switch", z: TAB, g: groups.decision, name: "Aviso real ou TESTE?",
   property: "_battery_weekly.test_mode", propertyType: "msg",
   rules: [{ t: "true" }, { t: "else" }], checkall: "true", repair: false, outputs: 2,
-  x: 1910, y: 80, wires: [["battery_weekly_dry_run_terminal"], ["battery_weekly_result"]],
+  x: 2020, y: 80, wires: [["battery_weekly_dry_run_terminal"], ["battery_weekly_result"]],
 });
-fn("battery_weekly_result", groups.decision, "Resultado visível do aviso", "battery-weekly-result.js", 0, 2160, 60, []);
-fn("battery_weekly_dry_run_terminal", groups.decision, "TESTE FINAL: nenhum celular acionado", "battery-weekly-dry-run.js", 0, 2160, 130, []);
+fn("battery_weekly_result", groups.decision, "Resultado visível do aviso", "battery-weekly-result.js", 0, 2230, 60, []);
+fn("battery_weekly_dry_run_terminal", groups.decision, "TESTE FINAL: nenhum celular acionado", "battery-weekly-dry-run.js", 0, 2230, 130, []);
 
 const entity = (state, lastChanged = "2026-12-01T12:00:00Z") => ({ state, last_changed: lastChanged });
 const readings = (overrides) => JSON.stringify({

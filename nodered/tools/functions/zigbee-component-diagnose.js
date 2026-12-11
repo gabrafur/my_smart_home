@@ -21,10 +21,4 @@ const silent = rows.filter((entry) => entry.rebooted === false).length;
 const code = silent >= 2 && !rebooted ? "sinal" : rebooted && !silent ? "energia"
     : rebooted && silent ? "misto" : "indefinido";
 msg.zigbee_component_diagnosis = { code, outages_24h: rows.length, silent, rebooted };
-msg.zigbee_component_diagnosis_text = {
-    sinal: ` Diagnóstico: ${rows.length} quedas em 24 h e ${silent} retornos sem o módulo reiniciar. Isso indica que ele tem energia e perde o sinal Zigbee; religar não resolve, reforce a malha.`,
-    energia: ` Diagnóstico: o módulo reiniciou ao voltar, o que indica falta de energia (interruptor, tomada ou disjuntor).`,
-    misto: ` Diagnóstico: ${rebooted} retorno(s) com reinício e ${silent} sem. Verifique energia e malha.`,
-    indefinido: " Diagnóstico: ainda sem retornos suficientes para separar energia de sinal."
-}[code];
 return msg;

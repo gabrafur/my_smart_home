@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
+import jsonata from "jsonata";
 
 const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.url), "utf8"));
 const byId = new Map(flows.map((item) => [item.id, item]));
@@ -174,7 +175,12 @@ for (const [current, previous, expected] of [
   ["aguenta", "aguenta", ""],
 ]) assert.equal(run("codex_forecast_decision", { snapshot: { current, previous } }).result.decision.kind, expected);
 
-const forecastCandidate = run("codex_build_alert", {
+const buildAlert = async (msg) => {
+  const catalog = node("codex_build_alert");
+  assert.equal(catalog.type, "change");
+  return { result: { ...msg, alert: await jsonata(catalog.rules[0].to).evaluate(msg) } };
+};
+const forecastCandidate = await buildAlert({
   test_mode: false, decision: { kind: "forecast_critical" },
   snapshot: { values: { ...seed, "sensor.codex_limite_usado": "29", "sensor.codex_ritmo_do_limite": "52,48" }, sequence: 1 },
   policy: validPolicy,
@@ -183,9 +189,24 @@ assert.equal(forecastCandidate.result.alert.kind, "forecast_critical");
 assert.match(forecastCandidate.result.alert.title, /ritmo pode esgotar/);
 assert.doesNotMatch(forecastCandidate.result.alert.title, /limite crítico/);
 assert.match(forecastCandidate.result.alert.message, /uso atual 29%/);
+assert.equal(forecastCandidate.result.alert.severity, "warning");
+assert.match(forecastCandidate.result.alert.translations.en.message, /Usage is at 29% and rising by 52\.48% per day/);
+for (const [kind, severity, title] of [
+  ["critical", "critical", "Codex: usage limit nearly reached"],
+  ["forecast_warning", "warning", "Codex: little usage left until reset"],
+  ["recovery", "resolved", "Codex: usage back on track"],
+  ["cache_low", "warning", "Codex: low cache efficiency"],
+  ["credits_low", "warning", "Codex: extra credits running low"],
+  ["daily", "info", "Codex: daily summary"],
+]) {
+  const { result: { alert } } = await buildAlert({ decision: { kind }, snapshot: { values: seed }, policy: validPolicy });
+  assert.equal(alert.severity, severity);
+  assert.equal(alert.translations.en.title, title);
+  assert.match(alert.translations.en.message, /\.$/);
+}
 
 const deliveryMemory = memory();
-const candidate = run("codex_build_alert", {
+const candidate = await buildAlert({
   test_mode: false, decision: { kind: "usage_warning" },
   snapshot: { values: { ...seed, "sensor.codex_limite_usado": "71" }, sequence: 1 },
   policy: validPolicy,
@@ -194,6 +215,7 @@ assert.equal(candidate.result.alert.kind, "usage_warning");
 const allowed = run("codex_delivery_evaluate", candidate.result, deliveryMemory);
 assert.equal(allowed.result.delivery.allowed, true);
 assert.equal(deliveryMemory.get("codex_alert_delivery_v1").pending.deliveryAck.id, allowed.result.alert.deliveryAck.id);
+assert.equal(deliveryMemory.get("codex_alert_delivery_v1").pending.translations.en.title, "Codex: usage limit warning");
 const duplicate = run("codex_delivery_evaluate", {
   ...candidate.result,
   alert: { ...candidate.result.alert, deliveryAck: { ...candidate.result.alert.deliveryAck, at: candidate.result.alert.deliveryAck.at + 1000 } },
@@ -211,10 +233,13 @@ assert.equal(cooldown.result.delivery.allowed, false);
 assert.equal(cooldown.result.delivery.reason, "cooldown_active");
 
 const testDelivery = memory();
-const safeCandidate = run("codex_build_alert", {
+const safeCandidate = await buildAlert({
   test_mode: true, _test_now_ms: 2_000_000_000,
   decision: { kind: "test" }, snapshot: { values: seed, sequence: 1 }, policy: validPolicy,
 });
+assert.equal(safeCandidate.result.alert.deliveryAck.at, 2_000_000_000);
+assert.match(safeCandidate.result.alert.translations.en.title, /^TESTE — /);
+assert.match(safeCandidate.result.alert.translations.en.message, /^TESTE: /);
 run("codex_delivery_evaluate", safeCandidate.result, testDelivery);
 assert.equal(testDelivery.get("codex_alert_delivery_v1"), undefined);
 assert.ok(testDelivery.get("codex_alert_delivery_test_v1").pending);

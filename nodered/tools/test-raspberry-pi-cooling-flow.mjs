@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import jsonata from "jsonata";
 import { RPI_COOLING } from "./raspberry-pi-cooling-policy.mjs";
 
 const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.url), "utf8"));
@@ -610,14 +611,37 @@ assert.match(notificationRules("349bc099633fee5d"), /raspberry_pi_emergency_cool
 const startMobileNotification = get("rpi_emergency_cooling_push_primary", "change");
 assert.match(notificationRules(startMobileNotification.id), /"recipients":\["resident_primary"\]/);
 assert.match(notificationRules(startMobileNotification.id), /"profile":"simple"/);
-assert.match(notificationRules(startMobileNotification.id), /Raspberry Pi - resfriamento de emergencia/);
+assert.match(notificationRules(startMobileNotification.id), /cooling_notice\.title/);
 assert.deepEqual(get("rpi_emergency_cooling_push_primary__hub_call", "link call").links, ["notification_hub_mobile_in"]);
 assert.equal(byId.has("rpi_emergency_cooling_alexa_primary"), false);
 assert.equal(byId.has("rpi_emergency_cooling_alexa_primary__hub_call"), false);
-assert.deepEqual(get("adb240fe59ad2ae7", "link in").wires[0], [
+assert.deepEqual(get("adb240fe59ad2ae7", "link in").wires[0], ["rpi_cooling_notice_started"]);
+assert.deepEqual(get("rpi_cooling_notice_started", "change").wires[0], [
   "349bc099633fee5d",
   "rpi_emergency_cooling_push_primary",
 ]);
+assert.deepEqual(get("fb7ee906fa3b1033", "link in").wires[0], ["rpi_cooling_notice_recovered"]);
+assert.deepEqual(get("rpi_cooling_notice_recovered", "change").wires[0], ["a240a1bb42481943"]);
+assert.deepEqual(get("12141375e10fc751", "link in").wires[0], ["rpi_cooling_notice_failed"]);
+assert.deepEqual(get("rpi_cooling_notice_failed", "change").wires[0], ["ab4f85af1ed94f86"]);
+const coolingNotice = (kind, facts) => jsonata(get(`rpi_cooling_notice_${kind}`, "change").rules[0].to).evaluate(facts);
+const started = await coolingNotice("started", { start_source: "temperature_threshold", trigger_temperature: 74 });
+assert.equal(started.title, "Raspberry Pi - resfriamento de emergencia");
+assert.equal(started.severity, "critical");
+assert.match(started.message, /A CPU chegou a 74 °C/);
+assert.match(started.translations.en.message, new RegExp(`below ${RPI_COOLING.stopBelowCelsius} °C for ${RPI_COOLING.stopForMinutes} minutes`));
+const recovered = await coolingNotice("recovered", {
+  stop_source: "temperature_window", trigger_temperature: 64, restore: { state: "off" }, restore_fallback: true,
+});
+assert.equal(recovered.severity, "resolved");
+assert.match(recovered.translations.en.message, /turned off as a precaution/);
+const failed = await coolingNotice("failed", {
+  failure_operation: "stop", failure_reason: "climate indisponível durante encerramento",
+  trigger_temperature: 64, attempt: 3, cooling_owner: "on",
+});
+assert.equal(failed.severity, "critical");
+assert.match(failed.translations.en.message, /restore the previous settings after 3 attempt\(s\)/);
+assert.match(failed.translations.en.message, /air conditioner was unavailable when cooling stopped/);
 assert.match(notificationRules("ab4f85af1ed94f86"), /raspberry_pi_emergency_cooling_failure/);
 // A resolved emergency leaves no persistent notification: the recovery is a push.
 assert.match(notificationRules("a240a1bb42481943"), /"recipients":\["resident_primary"\]/);

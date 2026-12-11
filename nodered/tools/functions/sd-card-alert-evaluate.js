@@ -13,10 +13,6 @@ const STALL_GAP_SECONDS = 180;
 // names, this notification id, the state key and the source stay as they were for dedupe and history.
 const NOTIFICATION_ID = "raspberry_pi_cartao_sd_lento";
 const MEDIA = { sd_card: "cartão SD", usb: "SSD USB", nvme: "SSD NVMe", other: "disco" };
-const ADVICE = {
-    sd_card: "Se isso se repetir, é sinal para voltar a rodar o sistema pelo SSD.",
-    usb: "Se isso se repetir, confira o cabo e o case USB do SSD, a fonte e os erros de disco no diagnóstico do servidor.",
-};
 const testMode = msg.test_mode === true;
 const key = testMode ? "sd_card_alert_state_v1__test" : "sd_card_alert_state_v1";
 const load = () => (testMode ? flow.get(key) : flow.get(key, "persistent"));
@@ -130,22 +126,13 @@ node.status({
 if (!operation) return null;
 
 const notification = { source: "alerta_cartao_sd", operation, delivery: "queued", notification_id: NOTIFICATION_ID, test_mode: testMode };
-if (operation === "create") {
-    notification.title = "Disco do sistema do Raspberry Pi lento";
-    const disk = "O disco do sistema (" + (state.disk ?? diskName) + ")";
-    msg.payload = (state.stall_gap_seconds
-        ? disk + " travou: o guardião ficou " + Math.round(state.stall_gap_seconds / 60) +
-            " min sem conseguir medir e voltou com o disco lento (escrita média de até "
-        : disk + " respondeu devagar em " + RAISE_AFTER + " leituras seguidas (escrita média de até ") +
-        state.worst_write_ms + " ms, " + state.worst_blocked + " processo(s) esperando o disco; desde " +
-        checkedAt.replace("T", " ").replace("Z", "") + " UTC). A casa pode ficar lenta ou travar por alguns minutos. " +
-        "Evite builds e validações pesadas agora. " + (ADVICE[state.kind ?? kind] ?? "") +
-        (ADVICE[state.kind ?? kind] ? " " : "") +
-        "Este aviso some sozinho depois de " + CLEAR_AFTER + " leituras normais.";
-} else {
-    msg.payload = "";
-}
 msg.topic = NOTIFICATION_ID;
 msg.notification = notification;
 msg._sd_card_alert = { operation, test_mode: testMode, checked_at: checkedAt };
+if (operation === "create") {
+    msg._sd_card_alert.facts = {
+        disk: state.disk ?? diskName, kind: state.kind ?? kind, stall: state.stall_gap_seconds,
+        write_ms: state.worst_write_ms, blocked: state.worst_blocked, raise_after: RAISE_AFTER, clear_after: CLEAR_AFTER
+    };
+}
 return msg;

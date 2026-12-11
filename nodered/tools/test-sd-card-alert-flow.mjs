@@ -20,7 +20,8 @@ assert.equal(byId.get("sd_card_alert_tick").repeat, "30");
 assert.equal(byId.get("sd_card_alert_read").command, "/opt/read-host-memory-guardian-result.sh");
 assert.deepEqual(byId.get("sd_card_alert_read").wires, [["sd_card_alert_evaluate"], [], []]);
 assert.deepEqual(byId.get("sd_card_alert_hub_call").links, ["notification_hub_persistent_in"]);
-assert.deepEqual(byId.get("sd_card_alert_evaluate").wires, [["sd_card_alert_hub_call"]]);
+assert.deepEqual(byId.get("sd_card_alert_evaluate").wires, [["sd_card_alert_notification_catalog"]]);
+assert.deepEqual(byId.get("sd_card_alert_notification_catalog").wires, [["sd_card_alert_hub_call"]]);
 assert.deepEqual(byId.get("sd_card_alert_mode").wires, [["sd_card_alert_dry_run_terminal"], ["sd_card_alert_result"]]);
 for (const node of flows.filter((entry) => entry.z === TAB && entry.type !== "group")) {
   assert.ok(node.g, `nó fora de grupo: ${node.id}`);
@@ -35,7 +36,7 @@ const makeFlow = () => {
     set: (key, value, store = "memory") => { if (value === undefined) stores[store].delete(key); else stores[store].set(key, value); },
   };
 };
-const run = (code, msg, flow = makeFlow()) => {
+const runNode = (code, msg, flow = makeFlow()) => {
   const status = [];
   const warnings = [];
   const result = vm.runInNewContext(`(function(){${code}\n})()`, {
@@ -44,6 +45,12 @@ const run = (code, msg, flow = makeFlow()) => {
   return { result: plain(result), status: plain(status), warnings: plain(warnings) };
 };
 const evaluate = byId.get("sd_card_alert_evaluate").func;
+const catalog = byId.get("sd_card_alert_notification_catalog").func;
+const run = (code, msg, flow) => {
+  const outcome = runNode(code, msg, flow);
+  if (code === evaluate && outcome.result) outcome.result = runNode(catalog, outcome.result, flow).result;
+  return outcome;
+};
 let minute = 0;
 const reading = (writeMs, blocked) => {
   minute += 1;
@@ -62,7 +69,9 @@ assert.equal(created.notification.operation, "create");
 assert.deepEqual(created.notification, {
   source: "alerta_cartao_sd", operation: "create", delivery: "queued",
   notification_id: "raspberry_pi_cartao_sd_lento", test_mode: false, title: "Disco do sistema do Raspberry Pi lento",
+  severity: "warning", translations: { en: { title: "Raspberry Pi: system disk slow", message: created.notification.translations.en.message } },
 });
+assert.match(created.notification.translations.en.message, /SSD USB sda.*900 ms, 9 tasks/);
 assert.match(created.payload, /^O disco do sistema \(SSD USB sda\) respondeu devagar em 2 leituras seguidas/);
 assert.match(created.payload, /até 900 ms, 9 processo\(s\)/);
 assert.match(created.payload, /confira o cabo e o case USB do SSD/);

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import jsonata from "jsonata";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -77,6 +78,10 @@ assert.deepEqual(node("git_backup_failure_clear__hub_call").links, ["notificatio
 assert.equal(node("git_backup_success_origin").type, "switch");
 assert.equal(node("git_backup_success_gate").type, "switch");
 assert.equal(node("git_backup_failure_gate").type, "switch");
+assert.equal(node("git_backup_alert_build").type, "change");
+assert.deepEqual(logicalWireTargets("git_backup_alert_build"), ["git_backup_failure_gate"]);
+assert.deepEqual(logicalWireTargets("git_backup_error"), ["git_backup_bridge_notice"]);
+assert.deepEqual(logicalWireTargets("git_backup_bridge_notice"), ["git_backup_notification_direct"]);
 assert.equal(node("git_backup_deferred_gate").type, "switch");
 assert.equal(node("git_backup_invalid_gate").type, "switch");
 assert.deepEqual(node("git_backup_success_gate").wires.map((_, output) => logicalWireTargets("git_backup_success_gate", output)), [
@@ -136,18 +141,27 @@ assert.equal(emptyStdout.result, null);
 assert.match(emptyStdout.events.statuses[0].text, /erro tratado separadamente/);
 assert.equal(flow.get("git_backup_last_result_v1", "persistent").status, "deferred");
 
-const alert = execute(source("git-backup-alert-build.js"), {
-  payload: { status: "failed", reason: "network_unavailable" },
-}, flow).result;
+const format = async (id, msg) => {
+  const [rule] = node(id).rules;
+  assert.equal(rule.p, "alert");
+  return { ...msg, alert: await jsonata(rule.to).evaluate(msg) };
+};
+const alert = await format("git_backup_alert_build", { payload: { status: "failed", reason: "network_unavailable" } });
 assert.match(alert.alert.title, /Falha no backup Git/);
 assert.match(alert.alert.message, /conexão com o GitHub estava indisponível/);
-const layoutAlert = execute(source("git-backup-alert-build.js"), {
-  payload: { status: "failed", reason: "validation_node_red_layout" },
-}, flow).result;
+assert.equal(alert.alert.severity, "critical");
+assert.equal(alert.alert.translations.en.title, "Git backup: failed");
+assert.match(alert.alert.translations.en.message, /The connection to GitHub was unavailable/);
+const layoutAlert = await format("git_backup_alert_build", { payload: { status: "failed", reason: "validation_node_red_layout" } });
 assert.match(layoutAlert.alert.message, /organização visual obrigatória/);
+assert.match(layoutAlert.alert.translations.en.message, /flow layout check failed/);
+const unknownAlert = await format("git_backup_alert_build", { payload: { status: "failed", reason: "unrecognized" } });
+assert.match(unknownAlert.alert.translations.en.message, /unclassified error/);
 const bridgeError = execute(source("git-backup-error-build.js"), { payload: "synthetic timeout" }, flow);
 assert.equal(bridgeError.events.errors.length, 1);
-assert.match(bridgeError.result.alert.message, /worker do host/);
+const bridgeAlert = await format("git_backup_bridge_notice", bridgeError.result);
+assert.match(bridgeAlert.alert.message, /worker do host/);
+assert.match(bridgeAlert.alert.translations.en.message, /backup request timed out/);
 const invalidResult = execute(source("git-backup-invalid-result.js"), invalid, flow);
 assert.equal(invalidResult.result, null);
 assert.equal(invalidResult.events.warnings[0], "git_backup_result_unrecognized");
@@ -168,7 +182,6 @@ assert.match(dry.events.warnings[0], /GIT_BACKUP_DRY_RUN/);
 
 for (const [id, file] of [
   ["git_backup_result", "git-backup-result-normalize.js"],
-  ["git_backup_alert_build", "git-backup-alert-build.js"],
   ["git_backup_error", "git-backup-error-build.js"],
   ["git_backup_invalid_result", "git-backup-invalid-result.js"],
   ["git_backup_test_reset_state", "git-backup-reset-test.js"],

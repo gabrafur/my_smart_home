@@ -76,20 +76,21 @@ grouped(groups.decision, {
   timer: "15", winHide: false, oldrc: false, x: 1010, y: 80, wires: [["sd_card_alert_evaluate"], [], []],
 });
 linkIn("sd_card_alert_test_in", groups.decision, "Receber leitura TESTE", ["sd_card_alert_test_out"], "sd_card_alert_evaluate", 1010, 150);
-fn("sd_card_alert_evaluate", groups.decision, "Duas lentas avisam, três normais removem", "sd-card-alert-evaluate.js", 1, 1300, 80, [["sd_card_alert_hub_call"]]);
+fn("sd_card_alert_evaluate", groups.decision, "Duas lentas avisam, três normais removem", "sd-card-alert-evaluate.js", 1, 1300, 80, [["sd_card_alert_notification_catalog"]]);
+fn("sd_card_alert_notification_catalog", groups.decision, "Catálogo de disco PT/EN", "sd-card-alert-notification-catalog.js", 1, 1560, 80, [["sd_card_alert_hub_call"]]);
 grouped(groups.decision, {
   id: "sd_card_alert_hub_call", type: "link call", z: TAB, g: groups.decision,
   name: "Hub HA → criar ou remover aviso", links: [HUB_IN], linkType: "static", timeout: "30",
-  x: 1560, y: 80, wires: [["sd_card_alert_mode"]],
+  x: 1830, y: 80, wires: [["sd_card_alert_mode"]],
 });
 grouped(groups.decision, {
   id: "sd_card_alert_mode", type: "switch", z: TAB, g: groups.decision, name: "Aviso real ou TESTE?",
   property: "_sd_card_alert.test_mode", propertyType: "msg",
   rules: [{ t: "true" }, { t: "else" }], checkall: "true", repair: false, outputs: 2,
-  x: 1790, y: 80, wires: [["sd_card_alert_dry_run_terminal"], ["sd_card_alert_result"]],
+  x: 2070, y: 80, wires: [["sd_card_alert_dry_run_terminal"], ["sd_card_alert_result"]],
 });
-fn("sd_card_alert_result", groups.decision, "Resultado visível do aviso", "sd-card-alert-result.js", 0, 2040, 60, []);
-fn("sd_card_alert_dry_run_terminal", groups.decision, "TESTE FINAL: nada enviado ao HA", "sd-card-alert-dry-run.js", 0, 2040, 130, []);
+fn("sd_card_alert_result", groups.decision, "Resultado visível do aviso", "sd-card-alert-result.js", 0, 2280, 60, []);
+fn("sd_card_alert_dry_run_terminal", groups.decision, "TESTE FINAL: nada enviado ao HA", "sd-card-alert-dry-run.js", 0, 2280, 130, []);
 
 const line = (writeMs, blocked, disk = "storage_device=sda storage_kind=usb") =>
   `"host-memory-guardian status=healthy ${disk} sd_write_ms=${writeMs} sd_busy_percent=90 blocked_tasks=${blocked} checked_at=" & $now()`;

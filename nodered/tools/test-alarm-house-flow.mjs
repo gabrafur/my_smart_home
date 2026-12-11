@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
 
-const flowsPath = new URL("../flows.json", import.meta.url);
+const flowsPath = process.env.NODE_RED_FLOWS_SOURCE ?? new URL("../flows.json", import.meta.url).pathname;
 const flows = JSON.parse(fs.readFileSync(flowsPath, "utf8"));
 const byId = new Map(flows.map((item) => [item.id, item]));
 const TAB = "alarm_house_tab";
@@ -198,31 +198,46 @@ assert.deepEqual(node("alarm_test_dry_run_in").links.sort(), [
 const phonePolicy = { retry_seconds: 10, phone_after_attempts: 3, phone_every_attempts: 30 };
 const T0 = Date.UTC(2026, 10, 24, 12, 28, 15);
 const refusal = { message: "Error: Servidor Moni Mobile nao confirmou o arme" };
-const failed = (values, attempt, extra = {}) => runFunction("alarm_alert_facts", {
+const alert = (msg, values) => runFunction("alarm_alert_catalog", runFunction("alarm_alert_facts", msg, values).result).result.alarm_alert;
+const failed = (values, attempt, extra = {}) => alert({
   alarm_alert_kind: "failure", alarm_request: { action: "arm" }, policy: phonePolicy, error: refusal,
   retry: { attempt, retry_allowed: true, delay_ms: 10_000 }, alarm_alert_now: T0 + (attempt - 1) * 10_000, ...extra,
-}, values).result.alarm_alert;
-const finish = (values, kind, extra = {}) => runFunction("alarm_alert_facts", {
+}, values);
+const finish = (values, kind, extra = {}) => alert({
   alarm_alert_kind: kind, alarm_request: { action: "arm" }, alarm_alert_now: T0 + 105_000, ...extra,
-}, values).result.alarm_alert;
+}, values);
 const alertStore = store();
 assert.deepEqual([1, 2, 3, 4, 10].map((attempt) => failed(alertStore, attempt).event), ["none", "none", "failure", "none", "none"]);
 const repeated = failed(alertStore, 33);
 assert.equal(repeated.event, "failure", "a persistent refusal is repeated every 30 attempts");
 assert.equal(repeated.title, "Alarme NÃO conseguiu armar");
 assert.match(repeated.message, /^A Moni recusou o comando: 33 tentativa\(s\) desde 09:28\. Continuo tentando a cada 10 s\. Confira no app da Moni se há setor aberto\.$/);
+assert.equal(repeated.severity, "warning");
+assert.match(repeated.translations.en.message, /^Moni refused the command: 33 attempts since 09:28\./);
+assert.match(repeated.translations.en.message, /every 10 seconds.*open zone\.$/);
 const accepted = finish(alertStore, "accepted");
 assert.deepEqual([accepted.event, accepted.title], ["resolved", "Alarme armado"]);
 assert.match(accepted.message, /às 09:30, após as falhas iniciadas às 09:28\.$/);
+assert.equal(accepted.severity, "resolved");
+assert.equal(accepted.translations.en.title, "Alarm: armed");
+assert.match(accepted.translations.en.message, /accepted the command at 09:30, after failures that began at 09:28\.$/);
 assert.equal(finish(alertStore, "accepted").event, "none", "an ordinary success never reaches the phones");
 failed(alertStore, 3);
 assert.equal(finish(alertStore, "cancelled").event, "cancelled", "a new intention closes the notice without a push");
 assert.equal(finish(alertStore, "cancelled").event, "none");
-assert.match(failed(store(), 1, { retry: { attempt: 1, retry_allowed: false, delay_ms: 10_000 } }).message, /As tentativas acabaram/);
-assert.match(failed(store(), 3, { error: { message: "timed out" } }).message, /^Sem confirmação da Moni/);
+const lastFailure = failed(store(), 1, {
+  alarm_request: { action: "disarm" }, error: { message: "timed out" },
+  retry: { attempt: 1, retry_allowed: false, delay_ms: 10_000 },
+});
+assert.match(lastFailure.message, /^Sem confirmação da Moni.*As tentativas acabaram.*teclado\.$/);
+assert.equal(lastFailure.severity, "critical");
+assert.equal(lastFailure.translations.en.title, "Alarm: could not disarm");
+assert.match(lastFailure.translations.en.message, /^Moni did not confirm the command: 1 attempt .*No more retries.*keypad\.$/);
 const testStore = store();
 failed(testStore, 3, { test_mode: true });
 assert.deepEqual([...testStore.keys()], ["alarm_house_alert_v1__test"], "TESTE não toca no aviso de produção");
+assert.deepEqual(node("alarm_alert_facts").wires, [["alarm_alert_catalog"]]);
+assert.deepEqual(node("alarm_alert_catalog").wires, [["alarm_alert_gate"]]);
 assert.deepEqual(node("alarm_alert_gate").wires, [["alarm_alert_route"], ["alarm_alert_dry_run_out"]]);
 assert.deepEqual(node("alarm_alert_route").wires, [
   ["alarm_alert_mobile_prepare", "alarm_alert_create_prepare"],
@@ -231,6 +246,10 @@ assert.deepEqual(node("alarm_alert_route").wires, [
 ]);
 const alertTo = (id) => node(id).rules.map((rule) => String(rule.to)).join("\n");
 assert.match(alertTo("alarm_alert_mobile_prepare"), /"recipients":\["resident_primary","resident_secondary"\]/);
+for (const id of ["alarm_alert_mobile_prepare", "alarm_alert_create_prepare"]) {
+  assert.match(alertTo(id), /"translations":alarm_alert\.translations/);
+  assert.match(alertTo(id), /"severity":alarm_alert\.severity/);
+}
 for (const id of ["alarm_alert_create_prepare", "alarm_alert_dismiss_prepare"]) assert.match(alertTo(id), /"notification_id":"alarme_casa_comando_falhou"/);
 // Only the two panel services are owned; any other error still reaches the observer.
 assert.equal(node("alarm_effect_load_policy").rules.find((rule) => rule.p === "_observer_owned").to, '["70eb073f8191e69e","8261c7cfb6756ca8"]');

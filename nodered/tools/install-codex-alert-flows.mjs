@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { installNotificationHubs } from "./install-notification-hubs.mjs";
 
 const FLOWS = new URL("../flows.json", import.meta.url).pathname;
-const OUT = process.argv[2] || FLOWS;
+const catalogOnly = process.argv.includes("--catalog-only");
+const OUT = process.argv.slice(2).find((arg) => arg !== "--catalog-only") || FLOWS;
 const TAB = "codex_alertas_tab";
 const HA = "4126427d5e161a03";
 const flows = JSON.parse(readFileSync(FLOWS, "utf8"));
@@ -206,24 +207,58 @@ const crossed = Number.isFinite(current) && Number.isFinite(previous) && current
 msg.decision = crossed ? { kind: "credits_low", reason: "credits_minimum_crossed" } : { kind: "", reason: "no_threshold_crossing" };
 return msg;`;
 
-const buildAlert = String.raw`const values = msg.snapshot?.values || {};
-const kind = msg.decision?.kind;
-const now = msg.test_mode === true && Number.isFinite(Number(msg._test_now_ms)) ? Number(msg._test_now_ms) : Date.now();
-const table = {
-    critical: ["Codex — limite crítico", "🚨 Uso chegou a " + (values["sensor.codex_limite_usado"] || "?") + "%. Restam " + (values["sensor.codex_limite_disponivel"] || "?") + "% até o reset."],
-    forecast_critical: ["Codex — ritmo pode esgotar o limite", "⚠️ Projeção de ritmo: uso atual " + (values["sensor.codex_limite_usado"] || "?") + "%, ritmo " + (values["sensor.codex_ritmo_do_limite"] || "?") + "%/dia e projeção " + (values["sensor.codex_uso_projetado_no_reset"] || "?") + "% no reset."],
-    forecast_warning: ["Codex — pouca folga até o reset", "⚠️ Ritmo atual: " + (values["sensor.codex_ritmo_do_limite"] || "?") + "%/dia. Uso projetado: " + (values["sensor.codex_uso_projetado_no_reset"] || "?") + "%."],
-    recovery: ["Codex — autonomia recuperada", "✅ O ritmo voltou a ser sustentável até o reset. Folga projetada: " + (values["sensor.codex_folga_projetada_no_reset"] || "?") + "%."],
-    usage_warning: ["Codex — limite em atenção", "⚠️ Uso chegou a " + (values["sensor.codex_limite_usado"] || "?") + "%. Folga projetada: " + (values["sensor.codex_folga_projetada_no_reset"] || "?") + "%."],
-    cache_low: ["Codex — eficiência de cache baixa", "⚠️ A eficiência caiu para " + (values["sensor.codex_eficiencia_de_cache"] || "?") + "%. Limite: " + msg.policy.minimum_cache_percent + "%."],
-    credits_low: ["Codex — créditos extras baixos", "⚠️ O saldo caiu para " + (values["sensor.codex_creditos_extras"] || "?") + " créditos."],
-    daily: ["Codex — resumo diário", "Uso: " + (values["sensor.codex_limite_usado"] || "?") + "%; projeção: " + (values["sensor.codex_uso_projetado_no_reset"] || "?") + "%; folga: " + (values["sensor.codex_folga_projetada_no_reset"] || "?") + "%; cache: " + (values["sensor.codex_eficiencia_de_cache"] || "?") + "%."],
-    test: ["Codex — TESTE de alertas", "TESTE: rota canônica pronta; nenhum aviso será enviado."]
-};
-const content = table[kind];
-if (!content) return null;
-msg.alert = { title: content[0], message: content[1], kind, at: new Date(now).toISOString(), deliveryAck: { id: kind + ":" + now, kind, at: now } };
-return msg;`;
+const alertCatalog = String.raw`(
+  $kind := decision.kind;
+  $value := function($sensor) {
+    ($reading := $lookup(snapshot.values, "sensor.codex_" & $sensor); $reading ? $string($reading) : "?")
+  };
+  $testAt := test_mode = true and $type(_test_now_ms) = "number" ? _test_now_ms : $millis();
+  $english := function($reading) { $replace($reading, ",", ".") };
+  $use := $value("limite_usado");
+  $available := $value("limite_disponivel");
+  $rate := $value("ritmo_do_limite");
+  $projected := $value("uso_projetado_no_reset");
+  $margin := $value("folga_projetada_no_reset");
+  $cache := $value("eficiencia_de_cache");
+  $credits := $value("creditos_extras");
+  $minimumCache := $string(policy.minimum_cache_percent);
+  $table := {
+    "critical": ["critical",
+      "Codex — limite crítico", "🚨 Uso chegou a " & $use & "%. Restam " & $available & "% até o reset.",
+      "Codex: usage limit nearly reached", "Usage reached " & $english($use) & "%. There is " & $english($available) & "% left until the limit resets."],
+    "forecast_critical": ["warning",
+      "Codex — ritmo pode esgotar o limite", "⚠️ Projeção de ritmo: uso atual " & $use & "%, ritmo " & $rate & "%/dia e projeção " & $projected & "% no reset.",
+      "Codex: usage may reach the limit", "Usage is at " & $english($use) & "% and rising by " & $english($rate) & "% per day. Projected usage at reset is " & $english($projected) & "%."],
+    "forecast_warning": ["warning",
+      "Codex — pouca folga até o reset", "⚠️ Ritmo atual: " & $rate & "%/dia. Uso projetado: " & $projected & "%.",
+      "Codex: little usage left until reset", "Usage is rising by " & $english($rate) & "% per day. Projected usage at reset is " & $english($projected) & "%."],
+    "recovery": ["resolved",
+      "Codex — autonomia recuperada", "✅ O ritmo voltou a ser sustentável até o reset. Folga projetada: " & $margin & "%.",
+      "Codex: usage back on track", "At the current rate, usage should stay within the limit until reset. Projected remaining allowance: " & $english($margin) & "%."],
+    "usage_warning": ["warning",
+      "Codex — limite em atenção", "⚠️ Uso chegou a " & $use & "%. Folga projetada: " & $margin & "%.",
+      "Codex: usage limit warning", "Usage reached " & $english($use) & "%. The projected remaining allowance at reset is " & $english($margin) & "%."],
+    "cache_low": ["warning",
+      "Codex — eficiência de cache baixa", "⚠️ A eficiência caiu para " & $cache & "%. Limite: " & $minimumCache & "%.",
+      "Codex: low cache efficiency", "Cache efficiency fell to " & $english($cache) & "%. The minimum is " & $english($minimumCache) & "%."],
+    "credits_low": ["warning",
+      "Codex — créditos extras baixos", "⚠️ O saldo caiu para " & $credits & " créditos.",
+      "Codex: extra credits running low", "The balance fell to " & $english($credits) & " credits."],
+    "daily": ["info",
+      "Codex — resumo diário", "Uso: " & $use & "%; projeção: " & $projected & "%; folga: " & $margin & "%; cache: " & $cache & "%.",
+      "Codex: daily summary", "Usage: " & $english($use) & "%. Projected usage at reset: " & $english($projected) & "%. Projected remaining allowance: " & $english($margin) & "%. Cache efficiency: " & $english($cache) & "%."],
+    "test": ["info",
+      "Codex — TESTE de alertas", "TESTE: rota canônica pronta; nenhum aviso será enviado.",
+      "TESTE — Codex: alert delivery", "TESTE: the alert route is ready. No notification will be sent."]
+  };
+  $content := $lookup($table, $kind);
+  $content ? {
+    "severity": $content[0], "title": $content[1], "message": $content[2],
+    "translations": { "en": { "title": $content[3], "message": $content[4] } },
+    "kind": $kind, "at": $fromMillis($testAt),
+    "deliveryAck": { "id": $kind & ":" & $string($testAt), "kind": $kind, "at": $testAt }
+  }
+)`;
 
 const deliveryEvaluate = String.raw`const policy = msg.policy;
 if (policy?.version !== 1 || policy?.complete !== true || !msg.alert) {
@@ -318,6 +353,17 @@ const dryRun = String.raw`msg.payload = {
 node.warn("CODEX_ALERT_DRY_RUN " + JSON.stringify(msg.payload));
 node.status({ fill: "blue", shape: "ring", text: "TESTE: sem efeito" });
 return null;`;
+
+const catalogRules = [{ t: "set", p: "alert", pt: "msg", to: alertCatalog, tot: "jsonata" }];
+
+if (catalogOnly) {
+  const current = flows.find((node) => node.id === "codex_build_alert" && node.z === TAB);
+  if (!current) throw new Error("O catálogo de alertas Codex ainda não está instalado");
+  upsert(change(current.id, current.g, "Montar texto PT / EN", catalogRules, current.x, current.y, current.wires));
+  writeFileSync(OUT, JSON.stringify(flows, null, 4) + "\n");
+  console.log(`Catálogo bilíngue de alertas Codex escrito em ${OUT}.`);
+  process.exit(0);
+}
 
 removeTab();
 upsert({ id: TAB, type: "tab", label: "alertas_codex", disabled: false, info: "Fonte canônica visual para nível e alertas Codex. Home Assistant e dashboards consomem o nível publicado; TESTE sempre termina em dry-run.", env: [] });
@@ -416,7 +462,7 @@ upsert(sw("codex_level_usage_resolved", "codex_group_effects", "Nível voltou ao
 upsert(service("codex_usage_alert_clear", "codex_group_effects", "EFEITO: remover alerta de uso resolvido", "persistent_notification.dismiss", '{"notification_id":"codex_alert_usage"}', "jsonata", 2650, 1080, [[]]));
 
 upsert(linkIn("codex_candidate_in", "codex_group_effects", "Receber candidato de alerta", ["codex_early_candidate_out", "codex_candidate_out"], 920, 1210, [["codex_build_alert"]]));
-upsert(fn("codex_build_alert", "codex_group_effects", "Montar texto do candidato", buildAlert, 1130, 1210, [["codex_delivery_evaluate"]]));
+upsert(change("codex_build_alert", "codex_group_effects", "Montar texto PT / EN", catalogRules, 1130, 1210, [["codex_delivery_evaluate"]]));
 upsert(fn("codex_delivery_evaluate", "codex_group_effects", "Calcular cooldown e registrar pendência", deliveryEvaluate, 1420, 1210, [["codex_delivery_allowed"]]));
 upsert(sw("codex_delivery_allowed", "codex_group_effects", "Cooldown permite entrega?", "delivery.allowed", [{ t: "eq", v: "true", vt: "bool" }, { t: "else" }], 1710, 1210, [["codex_alert_final_gate"], []]));
 upsert(sw("codex_alert_final_gate", "codex_group_effects", "Gate final: alertar produção ou TESTE?", "test_mode", [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], 1980, 1210, [["codex_alert_push", "codex_alert_text", "codex_alert_time", "codex_alert_persistent"], ["codex_alert_dry_run_out"]]));

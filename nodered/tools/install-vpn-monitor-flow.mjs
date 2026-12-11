@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installNotificationHubs } from "./install-notification-hubs.mjs";
+import { installNotificationHubs, routeLikeApproved } from "./install-notification-hubs.mjs";
+import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
@@ -12,6 +13,10 @@ const functionsDir = path.join(here, "functions");
 const TAB = "monitoramento_vpn_tab";
 const BROKER = "721c47f31046b8bc";
 const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+const approved = structuredClone(flows);
+const notifyIn = approved.find((node) => node.id === "vpn_monitor_notify_in");
+const notifyGuard = approved.find((node) => node.id === "vpn_monitor_notify_guard");
+if (notifyIn && notifyGuard) notifyGuard.x = Math.max(notifyGuard.x, notifyIn.x + 300);
 const source = (name) => fs.readFileSync(path.join(functionsDir, name), "utf8").trimEnd();
 for (const [id, type] of [[BROKER, "mqtt-broker"]]) {
   if (!flows.some((node) => node.id === id && node.type === type)) throw new Error(`${type} obrigatório ausente: ${id}`);
@@ -93,7 +98,7 @@ statePath("vpn_monitor_failure_wait_out", "Confirmação pendente → persistir"
 fn("vpn_monitor_offline_update", groups.decision, "Confirmar offline e lembrete", "vpn-monitor-offline-update.js", 1, 4770, 370, [["vpn_monitor_notification_due"]]);
 sw("vpn_monitor_notification_due", groups.decision, "Incidente novo ou lembrete devido?", "vpn.notification_due", "msg", [{ t: "true" }, { t: "else" }], 5050, 370, [["vpn_monitor_down_build"], ["vpn_monitor_offline_no_notify_out"]]);
 statePath("vpn_monitor_offline_no_notify_out", "Incidente deduplicado → persistir", 5340, 300);
-fn("vpn_monitor_down_build", groups.decision, "Montar alerta de queda", "vpn-monitor-down-build.js", 2, 5340, 400, [["vpn_monitor_down_notify_out"], ["vpn_monitor_down_state_out"]]);
+fn("vpn_monitor_down_build", groups.decision, "Abrir incidente de queda", "vpn-monitor-down-build.js", 2, 5340, 400, [["vpn_monitor_down_notify_out"], ["vpn_monitor_down_state_out"]]);
 linkOut("vpn_monitor_down_notify_out", groups.decision, "Queda → efeito", "vpn_monitor_notify_in", 5600, 370);
 statePath("vpn_monitor_down_state_out", "Queda → persistir", 5600, 430);
 sw("vpn_monitor_incident_open", groups.decision, "Existe incidente aberto?", "vpn.current.incident_open", "msg", [{ t: "true" }, { t: "else" }], 4210, 540, [["vpn_monitor_recovery_update"], ["vpn_monitor_online_update"]]);
@@ -102,15 +107,16 @@ statePath("vpn_monitor_online_state_out", "Online → persistir", 4760, 610);
 fn("vpn_monitor_recovery_update", groups.decision, "Marcar início do recovery", "vpn-monitor-recovery-update.js", 1, 4490, 520, [["vpn_monitor_recovery_confirmed"]]);
 sw("vpn_monitor_recovery_confirmed", groups.decision, "Recovery atingiu 60 s?", "vpn.recovery_elapsed_s >= policy.recovery_confirm_s", "jsonata", [{ t: "true" }, { t: "else" }], 4770, 520, [["vpn_monitor_recovery_build"], ["vpn_monitor_recovery_wait_out"]]);
 statePath("vpn_monitor_recovery_wait_out", "Recovery pendente → persistir", 5050, 590);
-fn("vpn_monitor_recovery_build", groups.decision, "Fechar incidente e montar retorno", "vpn-monitor-recovery-build.js", 2, 5050, 510, [["vpn_monitor_recovery_notify_out"], ["vpn_monitor_recovery_state_out"]]);
+fn("vpn_monitor_recovery_build", groups.decision, "Fechar incidente de queda", "vpn-monitor-recovery-build.js", 2, 5050, 510, [["vpn_monitor_recovery_notify_out"], ["vpn_monitor_recovery_state_out"]]);
 linkOut("vpn_monitor_recovery_notify_out", groups.decision, "Recovery → efeito", "vpn_monitor_notify_in", 5330, 500);
 statePath("vpn_monitor_recovery_state_out", "Recovery → persistir", 5330, 550);
 linkIn("vpn_monitor_state_in", groups.decision, "Receber mutação decidida", stateOrigins, "vpn_monitor_state_write", 5650, 620);
 fn("vpn_monitor_state_write", groups.decision, "Persistir estado mínimo", "vpn-monitor-state-write.js", 1, 5840, 620, [["vpn_monitor_publish_out"]]);
 linkOut("vpn_monitor_publish_out", groups.decision, "Estado → publicação canônica", "vpn_monitor_publish_in", 6050, 620);
 
-linkIn("vpn_monitor_notify_in", groups.notify, "Receber queda ou recovery", ["vpn_monitor_down_notify_out", "vpn_monitor_recovery_notify_out"], "vpn_monitor_notify_guard", 6230, 150);
-fn("vpn_monitor_notify_guard", groups.notify, "Produção ou TESTE?", "vpn-monitor-side-effect-guard.js", 2, 6480, 150, [["vpn_monitor_notify_dispatch"], ["vpn_monitor_dry_out"]]);
+linkIn("vpn_monitor_notify_in", groups.notify, "Receber queda ou recovery", ["vpn_monitor_down_notify_out", "vpn_monitor_recovery_notify_out"], "vpn_monitor_notification_catalog", 6230, 150);
+fn("vpn_monitor_notification_catalog", groups.notify, "Catálogo PT/EN", "vpn-monitor-notification-catalog.js", 1, notifyIn ? notifyIn.x + 130 : 6360, notifyIn?.y ?? 150, [["vpn_monitor_notify_guard"]]);
+fn("vpn_monitor_notify_guard", groups.notify, "Produção ou TESTE?", "vpn-monitor-side-effect-guard.js", 2, 6570, 150, [["vpn_monitor_notify_dispatch"], ["vpn_monitor_dry_out"]]);
 grouped(groups.notify, { id: "vpn_monitor_notify_dispatch", type: "change", z: TAB, g: groups.notify, name: "Solicitar canais canônicos", rules: [], action: "", property: "", from: "", to: "", reg: false, x: 6790, y: 110, wires: [] });
 linkOut("vpn_monitor_dry_out", groups.notify, "Notificação TESTE → dry-run", "vpn_monitor_dry_in", 6790, 190);
 
@@ -143,5 +149,9 @@ linkIn("vpn_monitor_dry_in", groups.test, "Receber efeitos TESTE", ["vpn_monitor
 fn("vpn_monitor_dry_run_terminal", groups.test, "TESTE FINAL: nenhum efeito enviado", "vpn-monitor-dry-run.js", 1, 1770, 1020, []);
 
 next.push(...nodes);
-fs.writeFileSync(outputPath, `${JSON.stringify(installNotificationHubs(next), null, 4)}\n`);
+const configured = installNotificationHubs(next, { routeWires: false });
+const routed = routeLikeApproved(approved, configured);
+const managed = (node) => removed.has(node.id) || node.id === TAB || node.z === TAB;
+const result = reconcileGeneratedFlows(approved, routed, { isOwned: managed, shouldUpdate: managed });
+fs.writeFileSync(outputPath, `${JSON.stringify(result, null, 4)}\n`);
 console.log(`VPN monitor visual flow installed in ${outputPath}`);

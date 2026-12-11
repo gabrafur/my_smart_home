@@ -382,7 +382,9 @@ linkOut("security_visual_availability_unavailable_out", decision.id, "Indisponí
   "security_visual_availability_result_in", 5620, 1900);
 linkIn("security_visual_availability_result_in", decision.id, "Convergir disponibilidade",
   ["security_visual_availability_ready_out", "security_visual_availability_unavailable_out"],
-  "87b2f8eb75cb6359", 5680, 1800);
+  "security_visual_notification_catalog", 5680, 1800);
+fn("security_visual_notification_catalog", decision.id, "Texto pt-BR/en",
+  "security-light-notification-catalog.js", 1, 3895, 2150, [["87b2f8eb75cb6359"]]);
 const availabilityOutput = required("87b2f8eb75cb6359");
 Object.assign(availabilityOutput, { g: decision.id, name: "Rotear disponibilidade do refletor",
   func: source("security-light-availability-output.js"), outputs: 3, x: 5900, y: 1800 });

@@ -440,7 +440,7 @@ node.status({ fill: "red", shape: "ring", text: "falhou rc=" + code });
 node.error("storage_maintenance: failed rc=" + code + " stderr=" + String(flow.get("storage_maintenance_last_stderr") ?? ""), msg);
 if (now - last < (config.commandErrorCooldownMs ?? 6 * 60 * 60 * 1000)) return null;
 return {
-    payload: { title: "Raspberry Pi - falha na manutencao", message: "A manutencao segura de storage falhou (codigo " + code + "). Nenhuma etapa adicional foi executada; revise o log do flow Storage Health." },
+    storage_notification_kind: "maintenance_error", storage_notification_facts: { code },
     notificationAck: {
         id: "maintenance:" + String(now),
         at: now,

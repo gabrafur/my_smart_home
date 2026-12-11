@@ -2,7 +2,8 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { installNotificationHubs } from "./install-notification-hubs.mjs";
+import { installNotificationHubs, routeLikeApproved } from "./install-notification-hubs.mjs";
+import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
 const FLOWS = new URL("../flows.json", import.meta.url).pathname;
 const OUT = process.argv[2] || FLOWS;
@@ -10,6 +11,7 @@ const TAB = "alarm_house_tab";
 const HA_SERVER = "4126427d5e161a03";
 
 const flows = JSON.parse(readFileSync(FLOWS, "utf8"));
+const originalFlows = structuredClone(flows);
 const alertFacts = readFileSync(fileURLToPath(new URL("functions/alarm-alert-facts.js", import.meta.url)), "utf8").trimEnd();
 
 function required(id) {
@@ -113,7 +115,7 @@ const managedIds = [
   "alarm_group_alert", "alarm_alert_failure_out", "alarm_alert_accepted_out", "alarm_alert_cancelled_out",
   "alarm_alert_failure_in", "alarm_alert_accepted_in", "alarm_alert_cancelled_in",
   "alarm_alert_kind_failure", "alarm_alert_kind_accepted", "alarm_alert_kind_cancelled",
-  "alarm_alert_facts", "alarm_alert_gate", "alarm_alert_route", "alarm_alert_none",
+  "alarm_alert_facts", "alarm_alert_catalog", "alarm_alert_gate", "alarm_alert_route", "alarm_alert_none",
   "alarm_alert_mobile_prepare", "alarm_alert_mobile_call", "alarm_alert_create_prepare", "alarm_alert_create_call",
   "alarm_alert_dismiss_prepare", "alarm_alert_dismiss_call", "alarm_alert_dry_run_out",
   "alarm_test_alert_failure", "alarm_test_alert_accepted", "alarm_test_alert_cancelled",
@@ -477,7 +479,36 @@ for (const [name, label, sources, y] of alertInputs) {
   upsert(linkIn(`alarm_alert_${name}_in`, A, label, sources, 105, y, [[`alarm_alert_kind_${name}`]]));
   upsert(change(`alarm_alert_kind_${name}`, A, `Evento: ${{ failure: "falha", accepted: "aceite", cancelled: "cancelamento" }[name]}`, kind(name), 260, y, [["alarm_alert_facts"]]));
 }
-upsert(functionNode("alarm_alert_facts", A, "Ler aviso aberto e montar texto", alertFacts, 1, 540, 1460, [["alarm_alert_gate"]]));
+upsert(functionNode("alarm_alert_facts", A, "Derivar estado do aviso", alertFacts, 1, 540, 1460, [["alarm_alert_catalog"]]));
+const alertCatalog = `const a = msg.alarm_alert;
+const disarm = a.action === "disarm";
+const clock = (value) => new Date(value).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+if (a.event === "failure") {
+    a.title = "Alarme NÃO conseguiu " + (disarm ? "desarmar" : "armar");
+    a.message = (a.refused ? "A Moni recusou o comando" : "Sem confirmação da Moni") +
+        ": " + a.attempt + " tentativa(s) desde " + clock(a.started) + ". " +
+        (a.last ? "As tentativas acabaram. " : "Continuo tentando a cada " + a.retry_seconds + " s. ") +
+        (disarm ? "Use o app da Moni ou o teclado." : "Confira no app da Moni se há setor aberto.");
+    a.severity = a.last ? "critical" : "warning";
+    const attempts = a.attempt === 1 ? " attempt since " : " attempts since ";
+    a.translations = { en: {
+        title: disarm ? "Alarm: could not disarm" : "Alarm: could not arm",
+        message: (a.refused ? "Moni refused the command" : "Moni did not confirm the command") +
+            ": " + a.attempt + attempts + clock(a.started) + ". " +
+            (a.last ? "No more retries are scheduled. " : "Another attempt runs every " + a.retry_seconds + " seconds. ") +
+            (disarm ? "What to do: use the Moni app or the keypad." : "What to do: check the Moni app for an open zone.")
+    } };
+} else if (a.event === "resolved") {
+    a.title = disarm ? "Alarme desarmado" : "Alarme armado";
+    a.message = "A Moni aceitou o comando às " + clock(a.accepted_at) + ", após as falhas iniciadas às " + clock(a.started) + ".";
+    a.severity = "resolved";
+    a.translations = { en: {
+        title: disarm ? "Alarm: disarmed" : "Alarm: armed",
+        message: "Moni accepted the command at " + clock(a.accepted_at) + ", after failures that began at " + clock(a.started) + "."
+    } };
+}
+return msg;`;
+upsert(functionNode("alarm_alert_catalog", A, "Texto pt-BR/en", alertCatalog, 1, 685, 1410, [["alarm_alert_gate"]]));
 upsert(switchNode("alarm_alert_gate", A, "Gate final: celulares ou TESTE?", "test_mode", [
   { t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" },
 ], 830, 1460, [["alarm_alert_route"], ["alarm_alert_dry_run_out"]]));
@@ -490,7 +521,7 @@ const alertCall = (name, label, notification, payload, hub, hubLabel, y) => {
   upsert(change(`alarm_alert_${name}_prepare`, A, label, [
     { t: "set", p: "payload", pt: "msg", to: payload, tot: "jsonata" },
     { t: "set", p: "notification", pt: "msg", to: JSON.stringify({ source: "alarme_casa", ...notification }).slice(0, -1) +
-      (name === "dismiss" ? "}" : ',"title":alarm_alert.title}'), tot: "jsonata" },
+      (name === "dismiss" ? "}" : ',"title":alarm_alert.title,"translations":alarm_alert.translations,"severity":alarm_alert.severity}'), tot: "jsonata" },
   ], 1470, y, [[`alarm_alert_${name}_call`]]));
   upsert({ id: `alarm_alert_${name}_call`, type: "link call", z: TAB, g: A, name: hubLabel, links: [hub], linkType: "static", timeout: "180", x: 1770, y, wires: [[]] });
 };
@@ -508,10 +539,13 @@ alertTest("accepted", "TESTE 6: aceite após falha", { alarm_request: { action: 
 alertTest("cancelled", "TESTE 7: intenção trocada", { alarm_request: { action: "arm" } }, 1710);
 upsert(group(A, "5. Aviso nos celulares e no HA — abre na falha repetida, encerra no aceite", [
   ...alertInputs.flatMap(([name]) => [`alarm_alert_${name}_in`, `alarm_alert_kind_${name}`]),
-  "alarm_alert_facts", "alarm_alert_gate", "alarm_alert_dry_run_out", "alarm_alert_route", "alarm_alert_none",
+  "alarm_alert_facts", "alarm_alert_catalog", "alarm_alert_gate", "alarm_alert_dry_run_out", "alarm_alert_route", "alarm_alert_none",
   ...["mobile", "create", "dismiss"].flatMap((name) => [`alarm_alert_${name}_prepare`, `alarm_alert_${name}_call`]),
   ...["failure", "accepted", "cancelled"].flatMap((name) => [`alarm_test_alert_${name}`, `alarm_test_alert_${name}_out`]),
 ], 64, 1330, 1880, 420, "#ea580c", "#ffedd5"));
 
-writeFileSync(OUT, JSON.stringify(installNotificationHubs(flows), null, 4) + "\n");
+const desired = routeLikeApproved(originalFlows, installNotificationHubs(flows, { routeWires: false }));
+const owned = (node) => node.id === TAB || node.z === TAB;
+const result = reconcileGeneratedFlows(originalFlows, desired, { isOwned: owned, shouldUpdate: owned });
+writeFileSync(OUT, JSON.stringify(result, null, 4) + "\n");
 console.log(`Fluxo visual do alarme escrito em ${OUT}.`);

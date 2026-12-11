@@ -2162,15 +2162,15 @@
           "y": 1440
         },
         "adb240fe59ad2ae7": {
-          "x": 1055,
+          "x": 1010,
           "y": 1440
         },
         "fb7ee906fa3b1033": {
-          "x": 2510,
+          "x": 2450,
           "y": 1440
         },
         "12141375e10fc751": {
-          "x": 3985,
+          "x": 3900,
           "y": 1440
         },
         "7e7a1b1cebdb498a": {
@@ -3158,11 +3158,11 @@
           "y": 470
         },
         "storage_visual_notification_prepare": {
-          "x": 1570,
+          "x": 1830,
           "y": 700
         },
         "storage_visual_notification_ready_out": {
-          "x": 1820,
+          "x": 2060,
           "y": 700
         },
         "storage_visual_notification_ready_in": {
@@ -8882,7 +8882,7 @@
           "y": 1360
         },
         "vpn_monitor_notify_guard": {
-          "x": 395,
+          "x": 445,
           "y": 1360
         },
         "vpn_monitor_notify_dispatch": {
@@ -11310,8 +11310,12 @@
           "y": 3020
         },
         "zigbee_component_notification_route_out": {
-          "x": 2260,
+          "x": 2490,
           "y": 3020
+        },
+        "zigbee_route_notification_out": {
+          "x": 4070,
+          "y": 1370
         },
         "zigbee_component_notification_route_in": {
           "x": 905,
@@ -13921,7 +13925,7 @@
           "y": 300
         },
         "global_observer_test_delivery_in": {
-          "x": 2620,
+          "x": 2460,
           "y": 160
         },
         "global_observer_dispatch_guard": {

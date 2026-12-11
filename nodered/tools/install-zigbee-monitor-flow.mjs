@@ -21,7 +21,10 @@ const TAB = "monitoramento_zigbee_tab";
 const MQTT = "721c47f31046b8bc";
 const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
 const originalFlows = structuredClone(flows);
-const source = (name) => fs.readFileSync(path.join(functionsDir, name), "utf8").trimEnd();
+const readSource = (name) => fs.readFileSync(path.join(functionsDir, name), "utf8").trimEnd();
+const source = (name) => ["zigbee-component-normalize.js", "zigbee-component-reminders-expand.js"].includes(name)
+  ? readSource("zigbee-component-key.js") + "\n" + readSource(name)
+  : readSource(name);
 const owned = (node) => node.id === TAB || node.z === TAB;
 const removed = new Set(flows.filter(owned).map((node) => node.id));
 const next = flows.filter((node) => !owned(node));
@@ -236,8 +239,9 @@ sw("zigbee_route_event_switch", groups.component, "Alertar, recuperar ou encerra
   { t: "eq", v: "route_failure", vt: "str" }, { t: "eq", v: "route_retry", vt: "str" },
   { t: "eq", v: "route_recovery_failed", vt: "str" }, { t: "eq", v: "route_recovery", vt: "str" }, { t: "else" },
 ], 3220, 1430, [["zigbee_route_notification_build", "zigbee_route_recovery_request_build"], ["zigbee_route_recovery_request_build"], ["zigbee_route_notification_build"], ["zigbee_route_notification_build"], ["zigbee_route_no_event"]]);
-fn("zigbee_route_notification_build", groups.component, "Montar alerta da rota", "zigbee-route-notification-build.js", 1, 3510, 1370, [["zigbee_route_notification_out"]]);
-linkOut("zigbee_route_notification_out", groups.component, "Alerta de rota → gate único", "zigbee_component_notification_route_in", 3780, 1370);
+fn("zigbee_route_notification_build", groups.component, "Catálogo de rota PT/EN", "zigbee-route-notification-build.js", 1, 3510, 1370, [["zigbee_route_diagnosis_text"]]);
+fn("zigbee_route_diagnosis_text", groups.component, "Caminho da rota PT/EN", "zigbee-route-diagnosis-text.js", 1, 3840, 1370, [["zigbee_route_notification_out"]]);
+linkOut("zigbee_route_notification_out", groups.component, "Alerta de rota → gate único", "zigbee_component_notification_route_in", 4070, 1370);
 fn("zigbee_route_recovery_request_build", groups.component, "Montar consulta oficial de rotas", "zigbee-route-recovery-request-build.js", 1, 3520, 1490, [["zigbee_route_recovery_test_gate"]]);
 sw("zigbee_route_recovery_test_gate", groups.component, "Varredura pertence a TESTE?", "_zigbee_test", "msg", [{ t: "true" }, { t: "else" }], 3820, 1490, [["zigbee_route_recovery_dry_out"], ["zigbee_route_recovery_mqtt"]]);
 linkOut("zigbee_route_recovery_dry_out", groups.component, "Networkmap TESTE → dry-run", "zigbee_dry_in", 4100, 1450);
@@ -287,7 +291,7 @@ terminal("zigbee_status_online", groups.effect, "OBSERVAR: rede online", { fill:
 terminal("zigbee_status_offline", groups.effect, "OBSERVAR: rede offline", { fill: "red", shape: "ring", text: "Zigbee offline" }, 5690, 120);
 terminal("zigbee_status_transition", groups.effect, "OBSERVAR: confirmação", { fill: "yellow", shape: "ring", text: "confirmando Zigbee" }, 5690, 170);
 sw("zigbee_network_event_switch", groups.effect, "Há queda, lembrete ou recuperação?", "zigbee_event", "msg", [{ t: "eq", v: "network_down", vt: "str" }, { t: "eq", v: "network_reminder", vt: "str" }, { t: "eq", v: "network_recovery", vt: "str" }, { t: "else" }], 5450, 300, [["zigbee_network_notification_build"], ["zigbee_network_notification_build"], ["zigbee_network_notification_build"], ["zigbee_no_notification"]]);
-fn("zigbee_network_notification_build", groups.effect, "Montar alerta da rede", "zigbee-network-notification-build.js", 1, 5710, 285, [["zigbee_notification_test_gate"]]);
+fn("zigbee_network_notification_build", groups.effect, "Catálogo de rede PT/EN", "zigbee-network-notification-build.js", 1, 5710, 285, [["zigbee_notification_test_gate"]]);
 terminal("zigbee_no_notification", groups.effect, "Sem novo alerta", { fill: "grey", shape: "ring", text: "sem notificação nova" }, 5710, 350);
 fn("zigbee_publications_expand", groups.effect, "Expandir 3 publicações MQTT", "zigbee-publications-expand.js", 1, 5440, 465, [["zigbee_publication_test_gate"]]);
 sw("zigbee_publication_test_gate", groups.effect, "Publicação pertence a TESTE?", "_zigbee_test", "msg", [{ t: "true" }, { t: "else" }], 5720, 465, [["zigbee_publication_dry_out"], ["zigbee_mqtt_publish"]]);
@@ -298,9 +302,10 @@ grouped(groups.effect, { id: "zigbee_mqtt_publish", type: "mqtt out", z: TAB, g:
   userProps: "", correl: "", expiry: "", broker: MQTT, x: 6200, y: 500, wires: [] });
 linkIn("zigbee_component_effect_in", groups.effect, "Receber evento de componente", "zigbee_component_effect_out", "zigbee_component_event_switch", 5190, 760);
 sw("zigbee_component_event_switch", groups.effect, "Há queda, retorno ou lembrete de componente?", "zigbee_component_event", "msg", [{ t: "eq", v: "down", vt: "str" }, { t: "eq", v: "recovery", vt: "str" }, { t: "eq", v: "reminder", vt: "str" }, { t: "else" }], 5460, 760, [["zigbee_component_notification_build"], ["zigbee_component_notification_build"], ["zigbee_component_notification_build"], ["zigbee_component_no_event"]]);
-fn("zigbee_component_notification_build", groups.effect, "Montar alerta do componente", "zigbee-component-notification-build.js", 1, 5750, 745, [["zigbee_component_notification_route_out"]]);
+fn("zigbee_component_notification_build", groups.effect, "Catálogo de dispositivo PT/EN", "zigbee-component-notification-build.js", 1, 5750, 745, [["zigbee_component_diagnosis_text"]]);
 nodes.find(n => n.id === "zigbee_component_notification_build").info = "Disponibilidade e rota são contratos independentes. O retorno de disponibilidade mantém o incidente de rota e informa quando ele segue pendente; não comprova comandos. Mesmas decisões e fronteira dry-run de produção.";
-linkOut("zigbee_component_notification_route_out", groups.effect, "Alerta de componente → gate único", "zigbee_component_notification_route_in", 6010, 745);
+fn("zigbee_component_diagnosis_text", groups.effect, "Diagnóstico PT/EN", "zigbee-component-diagnosis-text.js", 1, 2260, 3020, [["zigbee_component_notification_route_out"]]);
+linkOut("zigbee_component_notification_route_out", groups.effect, "Alerta de componente → gate único", "zigbee_component_notification_route_in", 2490, 3020);
 linkIn("zigbee_component_notification_route_in", groups.effect, "Receber alerta de componente ou rota", ["zigbee_component_notification_route_out", "zigbee_route_notification_out"], "zigbee_notification_test_gate", 5880, 365);
 terminal("zigbee_component_no_event", groups.effect, "Componente sem transição", { fill: "grey", shape: "ring", text: "dedupe ativo" }, 5750, 820);
 sw("zigbee_notification_test_gate", groups.effect, "Alerta pertence a TESTE?", "_zigbee_test", "msg", [{ t: "true" }, { t: "else" }], 6060, 300, [["zigbee_notification_dry_out"], ["zigbee_notify_effect"]]);

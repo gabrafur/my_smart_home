@@ -170,6 +170,7 @@ export function runSecurityAvailabilityVisual(call, message) {
       (!data.available && data.duplicate_unavailable)) return [null, null, null];
   msg = call(data.available ? "security_visual_availability_ready_build"
     : "security_visual_availability_unavailable_build", msg);
+  msg = call("security_visual_notification_catalog", msg);
   return call("87b2f8eb75cb6359", msg);
 }
 

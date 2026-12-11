@@ -15,7 +15,5 @@ msg.confirm_action = candidate.confirmAction;
 msg.cancel_action = candidate.cancelAction;
 msg.confirm_action_title = "Desarmar";
 msg.cancel_action_title = "Manter armado";
-msg.notification_title = "Confirmar desarme do alarme";
 msg.notification_tag = "alarm_arrival_confirmation_real";
-msg.notification_message = `${msg.arrival_source || "residente"} está perto de casa. Deseja desarmar o alarme da casa?`;
 return msg;

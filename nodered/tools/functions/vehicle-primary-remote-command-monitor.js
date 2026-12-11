@@ -38,71 +38,19 @@ const incidentKey = [command, failureStage, observedAt].join("|");
 const previous = flow.get(KEY, STORE) ?? {};
 if (previous.incident_key === incidentKey) return null;
 
-const labels = {
-    unlock: "destravar as portas",
-    lock: "travar as portas",
-    climate_on: "ligar o carro e o ar-condicionado",
-    climate_off: "desligar o carro e o ar-condicionado",
-    hazard_lights_and_horn: "acionar a buzina e as luzes"
-};
-const label = labels[command] ?? "executar um comando remoto";
-const rawReason = String(attributes.reason ?? "")
-    .replace(/[\r\n]+/g, " ")
-    .trim();
-const reason = rawReason.slice(0, 280);
-const openSignals = [
-    ["front_left_door", "porta dianteira esquerda"],
-    ["front_right_door", "porta dianteira direita"],
-    ["back_left_door", "porta traseira esquerda"],
-    ["back_right_door", "porta traseira direita"],
-    ["trunk", "porta-malas"]
-];
+const reason = String(attributes.reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 280);
+const doorSensors = ["front_left_door", "front_right_door", "back_left_door", "back_right_door", "trunk"];
 const blockers = [];
 if (["lock", "climate_on"].includes(command)) {
-    for (const [key, labelText] of openSignals) {
-        if (stateOf(preconditions[key]) === "on") {
-            blockers.push(`${labelText} aberta`);
-        }
-    }
+    blockers.push(...doorSensors.filter((key) => stateOf(preconditions[key]) === "on"));
+    if (stateOf(preconditions.engine) === "on") blockers.push("engine");
 }
-if (
-    ["lock", "climate_on"].includes(command) &&
-    stateOf(preconditions.engine) === "on"
-) {
-    blockers.push("motor ligado");
-}
-if (
-    command === "climate_on" &&
-    stateOf(preconditions.lock) === "unlocked"
-) {
-    blockers.push("portas destravadas");
-}
+if (command === "climate_on" && stateOf(preconditions.lock) === "unlocked") blockers.push("lock");
 
 const telemetryAt = Date.parse(preconditions.telemetry?.state ?? "");
 const telemetryAgeMinutes = Number.isFinite(telemetryAt)
     ? Math.max(0, Math.round((Date.now() - telemetryAt) / 60000))
     : null;
-const formatNumber = new Intl.NumberFormat("pt-BR", {
-    maximumFractionDigits: 0
-});
-let detail;
-if (blockers.length) {
-    detail =
-        " Possível causa detectada na última telemetria: " +
-        blockers.join(", ") +
-        ".";
-    if (telemetryAgeMinutes !== null && telemetryAgeMinutes > 5) {
-        detail +=
-            " Essa leitura do veículo tinha " +
-            formatNumber.format(telemetryAgeMinutes) +
-            " min quando a falha foi recebida; confirme fisicamente ou " +
-            "atualize os dados antes de repetir.";
-    }
-} else {
-    detail = reason
-        ? ` Motivo informado: ${reason}`
-        : " O Bluelink não informou um motivo adicional.";
-}
 
 flow.set(KEY, {
     version: 1,
@@ -122,19 +70,8 @@ msg.payload = {
     observed_at: observedAt,
     side_effect: "notify:resident_primary+persistent_notification"
 };
-msg.alert = {
-    title: TEST_MODE
-        ? "TESTE — falha no comando do Creta"
-        : "Falha no comando remoto do Creta",
-    message:
-        `Não foi possível ${label}; o veículo não confirmou a execução.` +
-        detail
-};
-msg.notification = {
-    id: "vehicle_primary_remote_command_failed",
-    title: msg.alert.title,
-    message: msg.alert.message
-};
+msg.vehicle_command_notice = { command, reason, failureStage, blockers, telemetryAgeMinutes };
+msg.notification = { id: "vehicle_primary_remote_command_failed" };
 
 node.status({
     fill: "red",

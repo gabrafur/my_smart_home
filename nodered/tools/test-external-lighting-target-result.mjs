@@ -30,6 +30,7 @@ function harness() {
     };
     return { flow, persistent, memory, errors, command, evidence: build('external-lighting-target-evidence'),
         deadline: build('external-lighting-target-deadline'), close: build('external-lighting-target-close'),
+        catalog: build('external-lighting-incident-catalog'),
         confirm: build('external-lighting-confirmation-message'), synth: build('external-lighting-target-test-evidence'),
         advance: ms => { now += ms; }, now: () => now };
 }
@@ -56,6 +57,10 @@ test('three reports and one route failure close the result early with one failur
     assert.equal(alert.payload.incident_key, 'exterior_light_targets');
     assert.match(alert.alert.message, /abajur \(sem rota na rede Zigbee\) não confirmou/);
     assert.match(alert.alert.message, /O comando não foi repetido/);
+    const copy = h.catalog(alert).alert;
+    assert.equal(copy.severity, 'warning');
+    assert.match(copy.translations.en.message, /living-room lamp \(no Zigbee route\)/);
+    assert.match(copy.translations.en.message, /The command was not repeated/);
     assert.equal(alert._global_observer_test, false);
     // Closing is once per operation: the deadline after an early close does nothing.
     const late = h.deadline(cmd);
@@ -175,7 +180,8 @@ test('canvas: the command path schedules the deadline, Zigbee2MQTT feeds the rec
     for (const id of ['external_confirmation_target_reports', 'external_confirmation_target_failures', 'external_confirmation_test_evidence'])
         assert.deepEqual(node(id).wires, [['external_confirmation_target_evidence']]);
     assert.equal(node('external_confirmation_restart_close').once, true);
-    assert.deepEqual(node('external_confirmation_target_close').wires, [['external_confirmation_target_alert_out']]);
+    assert.deepEqual(node('external_confirmation_target_close').wires, [['external_confirmation_target_alert_catalog']]);
+    assert.deepEqual(node('external_confirmation_target_alert_catalog').wires, [['external_confirmation_target_alert_out']]);
     assert.ok(node('global_observer_alert_to_dispatch_in').links.includes('external_confirmation_target_alert_out'));
     // No new path may publish to a device: nothing in group 4 wires to an mqtt out.
     const group = node('external_confirmation_target_group').nodes;

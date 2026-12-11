@@ -6,6 +6,11 @@ msg.payload = {
     reason: String(msg.remote_access_state?.reason ?? "ssh_unavailable")
 };
 msg.alert = {
+    severity: "warning",
+    translations: { en: {
+        title: "Raspberry Pi: remote access unavailable",
+        message: "The internet is online, but SSH or the Codex App Server did not become ready within the configured confirmation period. Automatic Codex recovery was requested when safe. The VPN monitor handles Tailscale separately."
+    } },
     title: "Acesso remoto ao Raspberry indisponível",
     message: "A internet está online, mas o acesso SSH ou o App Server do Codex não ficou pronto após a confirmação configurada. A recuperação automática do Codex foi solicitada quando segura. O Tailscale é tratado separadamente no fluxo monitoramento_vpn."
 };

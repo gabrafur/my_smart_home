@@ -30,6 +30,7 @@ const code = {
   accepted: source("vehicle-primary-refresh-accepted.js"),
   cacheProbeAccepted: source("vehicle-primary-cache-probe-accepted.js"),
   error: source("vehicle-primary-refresh-error.js"),
+  refreshCatalog: source("vehicle-primary-refresh-notification-catalog.js"),
   providerBackoffSync: source("vehicle-primary-provider-backoff-sync.js"),
   telemetry: source("vehicle-primary-refresh-telemetry.js"),
   dispatchGuard: source("vehicle-primary-refresh-dispatch-guard.js"),
@@ -1554,6 +1555,7 @@ scenario("18 toda retentativa respeita o piso Bluelink de 15 minutos", () => {
         requested_state: "ON",
         source: "api_failure",
       });
+      execute(code.refreshCatalog, { msg: serviceFailure[0], store, now });
       assert.match(serviceFailure[0].alert.title, /Erro ao atualizar veículo/);
       const guarded = execute(code.notificationGuard, {
         now,
@@ -1849,7 +1851,9 @@ scenario("37 endpoint ausente informa serviço e etapa no alerta", () => {
   });
   assert.equal(store.get(KEY).last_failure_class, "integration_unavailable");
   assert.equal(store.get(KEY).engine_communication_failed, true);
+  execute(code.refreshCatalog, { msg: result[0], store, now: DAY });
   assert.match(result[0].alert.title, /Endpoint Bluelink indisponível/);
+  assert.match(result[0].alert.translations.en.message, /kia_uvo\.update \(cache refresh\)/);
   assert.match(result[0].alert.message, /kia_uvo\.update/);
   assert.match(result[0].alert.message, /Reler cache do vehicle_primary/);
   assert.equal(result[0].notification.id, "vehicle_primary_refresh_failed");
@@ -2135,7 +2139,9 @@ scenario("41 mudança real de classe de falha gera novo alerta", () => {
   assert(failure);
   assert.equal(store.get(KEY).last_failure_class, "timeout");
   assert.equal(store.get(KEY).engine_communication_failed, true);
+  execute(code.refreshCatalog, { msg: failure[0], store, now: DAY });
   assert.match(failure[0].alert.message, /tempo esgotado/);
+  assert.match(failure[0].alert.translations.en.message, /the request timed out/);
   assert(failure[1], "falha real deve ativar o bypass automático");
 
   const duplicate = execute(code.error, {
@@ -2175,6 +2181,7 @@ scenario("41a HTTP 403 é identificado como backoff do provedor", () => {
   assert(failure);
   assert.equal(store.get(KEY).last_failure_class, "provider_backoff");
   assert.equal(store.get(KEY).engine_communication_failed, true);
+  execute(code.refreshCatalog, { msg: failure[0], store, now: DAY });
   assert.match(failure[0].alert.message, /temporariamente recusado/);
   assert.match(failure[0].alert.message, /Forçar refresh/);
   assert(failure[1], "HTTP 403 deve ativar o bypass automático");

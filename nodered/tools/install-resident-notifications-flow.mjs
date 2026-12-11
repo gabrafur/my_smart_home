@@ -200,7 +200,7 @@ fn("resident_notifications_state_write", groups.state, "Consumir reserva uma ún
 linkOut("resident_notifications_delivery_out", groups.state, "Entrega reservada → gate final", "resident_notifications_delivery_in", 9100, 470);
 
 linkIn("resident_notifications_delivery_in", groups.output, "Receber entrega reservada", "resident_notifications_delivery_out", "resident_notifications_message_build", 9250, 240);
-fn("resident_notifications_message_build", groups.output, "Montar envelope da notificação", "resident-notifications-message-build.js", 1, 9470, 240, [["resident_notifications_test_gate"]]);
+fn("resident_notifications_message_build", groups.output, "Montar mensagem pt-BR/en", "resident-notifications-message-build.js", 1, 9470, 240, [["resident_notifications_test_gate"]]);
 sw("resident_notifications_test_gate", groups.output, "Notificação pertence a TESTE?", "_location_test", "msg", [{ t: "true" }, { t: "else" }], 9730, 240, [["resident_notifications_dry_run_out"], ["resident_notifications_recipient_switch"]]);
 linkOut("resident_notifications_dry_run_out", groups.output, "TESTE → terminal dry-run", "resident_notifications_dry_run_in", 9920, 150);
 sw("resident_notifications_recipient_switch", groups.output, "Entrega real: qual destinatário?", "resident_recipient", "msg", [{ t: "eq", v: "resident_primary", vt: "str" }, { t: "eq", v: "resident_secondary", vt: "str" }, { t: "else" }], 9990, 280, [["resident_notifications_primary_out"], ["resident_notifications_secondary_out"], ["resident_notifications_recipient_invalid"]]);
@@ -267,7 +267,13 @@ linkIn("resident_notifications_dry_run_in", groups.test, "Receber notificação 
 fn("resident_notifications_dry_run_terminal", groups.test, "TESTE FINAL: nenhum push enviado", "resident-notifications-dry-run.js", 0, 1730, 780, []);
 inject("resident_notifications_test_delivery_secondary", groups.test,
   "TESTE 10: enviar push real para mobile_secondary",
-  [{ p: "payload" }],
+  [{ p: "payload" }, { p: "notification_copy", v: JSON.stringify({
+    title: "TESTE — Casa inteligente", message: "TESTE — confirmação do push de chegada para o celular.",
+    severity: "info", translations: { en: {
+      title: "TESTE — Arrivals: delivery check",
+      message: "TESTE — This confirms that the arrival notification can reach this phone.",
+    } },
+  }), vt: "json" }],
   2110, 1080, [["resident_notifications_test_notify_secondary"]], {
     payload: "TESTE — confirmação do push de chegada para o celular.",
     payloadType: "str",

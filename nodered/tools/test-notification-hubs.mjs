@@ -17,10 +17,13 @@ import {
 
 const sourceFlows = JSON.parse(fs.readFileSync(process.env.GLOBAL_OBSERVER_TEST_FLOW ?? new URL("../flows.json", import.meta.url), "utf8"));
 const sourceById = new Map(sourceFlows.map((candidate) => [candidate.id, candidate]));
+assert.match(sourceById.get("security_visual_notification_catalog")?.func ?? "", /pending/,
+  "o catálogo precisa preservar a mensagem de confirmação pendente");
 for (const id of ["2818bf202b397612", "light_notify_on_secondary"]) {
   const payloadRule = sourceById.get(id)?.rules?.find((rule) => rule.p === "payload");
-  assert.match(payloadRule?.to ?? "", /actuator_confirmation_pending/,
-    `${id}: flows.json precisa preservar a mensagem de confirmação pendente`);
+  assert.equal(payloadRule?.to, "notification_copy.message", `${id}: a entrega usa o catálogo`);
+  const copyRule = sourceById.get(id)?.rules?.find((rule) => rule.p === "notification_copy");
+  assert.match(copyRule?.to ?? "", /actuator_confirmation_pending/, `${id}: a confirmação usa o estado final`);
 }
 const migrated = installNotificationHubs(structuredClone(sourceFlows));
 const repeated = installNotificationHubs(structuredClone(migrated));
@@ -259,9 +262,9 @@ for (const filename of [
   "update-vehicle-primary-manual-engine-tests.mjs",
 ]) {
   const generator = fs.readFileSync(new URL(filename, import.meta.url), "utf8");
-  const finalizesInline = /JSON\.stringify\(installNotificationHubs\(/.test(generator);
-  const finalizesBeforeReconciliation = /const desired = installNotificationHubs\(/.test(generator) &&
-    /reconcileGeneratedFlows\(originalFlows, desired,/.test(generator);
+  const finalizesInline = /JSON\.stringify\((?:applyCoolingNoticeCatalogs\()?installNotificationHubs\(/.test(generator);
+  const finalizesBeforeReconciliation = /=\s*(?:routeLikeApproved\([^,]+,\s*)?installNotificationHubs\(/.test(generator) &&
+    /=\s*reconcileGeneratedFlows\(/.test(generator);
   const finalizesIsolatedTab = /const installed = installNotificationHubs\(/.test(generator) &&
     /structuredClone\(next\.filter/.test(generator);
   const preservesRestrictedComposition = filename === "install-local-ai-rtx-recovery-flow.mjs" &&

@@ -36,7 +36,7 @@ const f = {
   mqtt: compile("storage_visual_mqtt_build"), finalize: compile("storage_visual_output_route"), invalid: compile("storage_visual_invalid_finalize"),
   ack: compile("storage_notification_ack"), gate: compile("storage_auto_gate"),
   collection: compile("storage_visual_collection_assess"), run: compile("storage_visual_run_contract"), retry: compile("storage_visual_retry_build"),
-  retryGuard: compile("storage_visual_retry_guard"), notification: compile("storage_visual_notification_prepare"),
+  retryGuard: compile("storage_visual_retry_guard"), catalog: compile("storage_visual_notification_catalog"), notification: compile("storage_visual_notification_prepare"),
 };
 const defaults = { warning_pct: 70, high_pct: 80, critical_pct: 90, hysteresis_pp: 3,
   notification_cooldown_h: 24, command_error_cooldown_h: 6, trend_24h_pp: 5, trend_7d_pp: 10,
@@ -62,7 +62,11 @@ function evaluate(flow, payload, now = NOW, testMode = false) {
   msg = call(f.normalize, msg, flow);
   msg = call(f.collection, msg, flow);
   msg = call(f.run, msg, flow);
-  if (!msg.storage.valid) return call(f.invalid, msg, flow);
+  const catalog = (outputs) => {
+    if (outputs[1]) outputs[1] = call(f.catalog, structuredClone(outputs[1]), flow);
+    return outputs;
+  };
+  if (!msg.storage.valid) return catalog(call(f.invalid, msg, flow));
   msg = call(f.history, msg, flow);
   const s = msg.storage;
   s.raw_severity = s.used >= msg.policy.critical_pct ? "critical" : s.used >= msg.policy.high_pct ? "high" : s.used >= msg.policy.warning_pct ? "warning" : "normal";
@@ -82,7 +86,7 @@ function evaluate(flow, payload, now = NOW, testMode = false) {
   msg = call(f.state, msg, flow);
   msg = call(f.attributes, msg, flow);
   msg = call(f.mqtt, msg, flow);
-  return call(f.finalize, msg, flow);
+  return catalog(call(f.finalize, msg, flow));
 }
 const accept = (flow, alert) => { for (const channel of ["mobile", "persistent", "logbook"]) call(f.ack, { ...alert, notification_delivery: { channel } }, flow); };
 
@@ -118,6 +122,7 @@ flow = configured();
 result = evaluate(flow, metric(70));
 assert.equal(flow.stores.persistent.get("storage_health_state_v1").severity, "warning");
 assert.match(result[1].payload.message, /70\.0%/);
+assert.match(result[1].payload.translations.en.message, /70\.0%/);
 accept(flow, result[1]);
 assert.equal(evaluate(flow, metric(68), NOW + 900000)[1], null, "histerese mantém warning sem duplicar");
 result = evaluate(flow, metric(66.9), NOW + 1800000);
@@ -411,6 +416,8 @@ assert.equal(secondNotice.payload.notification_id, firstNotice.payload.notificat
 assert.equal(firstNotice.payload.persistent_notification_operation, "create");
 assert.equal(secondNotice.payload.persistent_notification_operation, "dismiss", "resolved collection alert leaves nothing in HA");
 assert.match(firstNotice.payload.message, /Ocorrência:/);
+assert.match(firstNotice.payload.translations.en.message, /3 retries.*\n\nOccurred at:/s);
+assert.equal(secondNotice.payload.severity, "resolved");
 const persistentIdRule = byId.get('storage_notify_persistent').rules.find(r => r.p === 'notification');
 assert.match(persistentIdRule.to, /payload.notification_id/);
 assert.match(persistentIdRule.to, /persistent_notification_operation = "dismiss" \? "dismiss" : "create"/);

@@ -14,31 +14,11 @@ export const NOTIFICATION_LANGUAGES = Object.freeze({
 });
 export const NOTIFICATION_SUPPORTED_LANGUAGES = Object.freeze(["pt-BR", "en"]);
 
-// Producers that existed before the bilingual rule (11/12/2026) and still send
-// only pt-BR. The hub falls back to Portuguese for them and records
-// translation_missing in the history. This list only shrinks: a new source must
-// send translations.en from the start (test-notification-format.mjs enforces it).
+// Sources with legacy user-facing variants still available only in pt-BR.
+// The hub records translation_missing on each fallback. New human-readable
+// sources must send translations.en and severity from the start.
 export const NOTIFICATION_TRANSLATION_PENDING_SOURCES = Object.freeze([
-  "alarme_casa",
-  "alarme_desarme_chegada",
-  "alerta_cartao_sd",
-  "alertas_codex",
-  "aviso_semanal_baterias",
-  "backup_git",
-  "contexto_vehicle_primary",
-  "garagem",
-  "iluminacao_externa",
-  "iluminacao_seguranca",
-  "localizacao_pessoas",
-  "monitoramento_cofre",
-  "monitoramento_internet",
-  "monitoramento_tuya",
-  "monitoramento_vpn",
-  "monitoramento_zigbee",
-  "notificacoes_chegadas_residentes",
   "observabilidade_global",
-  "resfriamento_raspberry_pi",
-  "storage_health",
 ]);
 
 // Notes on notificationFormatContent (kept outside the body: the hubs embed the

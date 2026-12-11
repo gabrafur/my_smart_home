@@ -102,21 +102,37 @@ Toda notificação nova ou materialmente alterada:
 4. ganha teste: `test-notification-format.mjs` falha se uma `source` nova
    chegar aos hubs sem repassar `translations`.
 
-Notificações nativas do Home Assistant (YAML: watchdog do Node-RED, saúde do
-Raspberry Pi, portão, inbox do Codex) não passam pelos hubs e aplicam o mesmo
-padrão à mão: marcador no título só no celular, título `Área: assunto`,
-`**O que fazer:**` e rodapé `_Origem: …_` no persistente. Elas ainda são só
-pt-BR; quando o primeiro morador em inglês existir, devem ganhar a versão en
-pelo mesmo mapa de idiomas.
+As notificações nativas em
+[`raspberry_pi_system_health.yaml`](../homeassistant/packages/raspberry_pi_system_health.yaml),
+[`nodered_flow_health.yaml`](../homeassistant/packages/nodered_flow_health.yaml),
+[`portao_garagem.yaml`](../homeassistant/packages/portao_garagem.yaml) e
+[`codex_prompt_inbox.yaml`](../homeassistant/packages/codex_prompt_inbox.yaml)
+continuam em pt-BR. Esses YAMLs usam serviços nativos do Home Assistant,
+que não consultam `NOTIFICATION_LANGUAGES`. Para incluir inglês, a rota
+nativa precisa escolher o idioma de cada destinatário e do painel no momento
+da entrega. O watchdog do Node-RED também precisa continuar funcionando quando
+o próprio Node-RED estiver indisponível.
 
 ## Produtores ainda só em pt-BR
 
-Os produtores anteriores a esta regra estão em
-`NOTIFICATION_TRANSLATION_PENDING_SOURCES` (`notification-format.mjs`). O layout
-padrão já vale para todos; falta escrever a versão en de cada texto. A lista só
-diminui: ao traduzir um produtor, remova-o da lista. Os nós de texto têm limite
-de tamanho nos testes de cada aba (JS pequeno), então textos bilíngues grandes
-devem ficar num catálogo próprio no canvas, não dentro da função de decisão.
+Os produtores com variantes por traduzir estão em
+`NOTIFICATION_TRANSLATION_PENDING_SOURCES` (`notification-format.mjs`). Remova
+uma fonte quando todas as variantes de celular e HA persistente dela tiverem
+tradução. Cada aba monta o texto em um nó próprio, com fatos e valores vindos
+das etapas de decisão. Os testes de cada aba e o orçamento global de Function
+nodes continuam valendo.
+
+Em `observabilidade_global`, o catálogo cobre o teste de entrega, erros
+genéricos de fluxo, indisponibilidade de nó e avisos de integração. Alguns
+diagnósticos personalizados e alertas de domínio ainda chegam ao observador
+com título e mensagem apenas em pt-BR. Até que esses produtores forneçam
+`alert.translations.en` ou `observer_alert.translations.en`, o hub mantém o
+fallback e registra `translation_missing` nesses casos.
+
+O anúncio Alexa de `alarme_casa` pertence ao hub de voz. Os pedidos de
+atualização de localização de `localizacao_pessoas` são comandos silenciosos
+do Companion App. Anúncios de voz e comandos silenciosos ficam fora do
+contrato de textos de celular e HA.
 
 ## Testes
 

@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import jsonata from "jsonata";
 
 const flowsPath = process.argv[2] ?? new URL("../flows.json", import.meta.url);
 const flows = JSON.parse(fs.readFileSync(flowsPath, "utf8"));
@@ -122,12 +123,18 @@ assert.equal(testCtx.flowStores.default.get("alarm_arrival_pending_confirmation"
 assert.ok(byId.get("397c6032b3dad342")?.links.includes("6481cb991b3732f5"));
 assert.ok(byId.get("2aa1b0c2907d4017")?.links.includes("6481cb991b3732f5"));
 assert.deepEqual(byId.get("alarm_arrival_disarm_command_in")?.wires, [["alarm_set_arrival_disarm"]]);
+const catalog = byId.get("alarm_arrival_notification_catalog");
+const notificationCopy = await jsonata(catalog.rules[0].to).evaluate({ arrival_source: "resident_primary" });
+assert.match(notificationCopy.message, /resident_primary está perto de casa/);
+assert.match(notificationCopy.translations.en.message, /resident_primary is near home/);
+assert.equal(notificationCopy.severity, "info");
 for (const [id, recipient] of [["3b95712a74512929", "resident_primary"], ["370622ddaaf3fcab", "resident_secondary"]]) {
   assert.equal(byId.get(id)?.type, "change");
   const contract = byId.get(id).rules.map((rule) => String(rule.to ?? "")).join("\n");
   assert.match(contract, new RegExp(`"recipients":\\["${recipient}"\\]`));
   assert.match(contract, /confirm_action/);
   assert.match(contract, /cancel_action/);
+  assert.match(contract, /"translations":notification_copy\.translations/);
   assert.deepEqual(byId.get(`${id}__hub_call`)?.links, ["notification_hub_mobile_in"]);
 }
 for (const node of tabNodes.filter((entry) => entry.type === "function")) assert.ok(node.func.length < 2000, `JavaScript residual grande: ${node.id}`);

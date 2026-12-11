@@ -1,13 +1,17 @@
-// One persistent notice per condition, replaced by each new occurrence and
-// dismissed when the condition resolves (resolved alerts leave nothing in HA).
 const ack = msg.notificationAck;
-const at = Number(ack?.at ?? Date.now());
+const at = new Date(Number(ack?.at ?? Date.now())).toISOString();
+const key = String(ack?.id);
 const kind = msg.storage_notification_kind ??
-    (/:collection_recovery$/.test(String(ack?.id)) ? "collection_recovery" : /:collection_error$/.test(String(ack?.id)) ? "collection_error" : "capacity");
-const collection = kind === "collection_error" || kind === "collection_recovery";
-const resolved = kind === "recovery" || kind === "collection_recovery";
-msg.payload = { ...msg.payload,
-    notification_id: collection ? "raspberry_storage_collection" : "raspberry_storage_alert",
-    persistent_notification_operation: resolved ? "dismiss" : "create",
-    message: msg.payload.message + "\n\nOcorrência: " + new Date(at).toISOString() };
+    (key.endsWith(":collection_recovery") ? "collection_recovery" : key.endsWith(":collection_error") ? "collection_error" : "capacity");
+const payload = msg.payload;
+msg.payload = { ...payload, notification_id: kind.startsWith("collection_") ? "raspberry_storage_collection" : "raspberry_storage_alert",
+    persistent_notification_operation: kind.endsWith("recovery") ? "dismiss" : "create",
+    message: payload.message + "\n\nOcorrência: " + at };
+if (payload.translations?.en) {
+    const en = payload.translations.en;
+    const labels = { repositorio: "repository", "backups operacionais do Home Assistant": "Home Assistant operational backups",
+        "snapshots manuais do Home Assistant": "Home Assistant manual snapshots", "cache npm": "npm cache" };
+    const message = en.message.replace(/Likely cause: ([^()]+) \(/g, (match, label) => labels[label] ? `Likely cause: ${labels[label]} (` : match);
+    msg.payload.translations = { en: { ...en, message: message + "\n\nOccurred at: " + at } };
+}
 return msg;

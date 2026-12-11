@@ -71,6 +71,7 @@ if (failed.length) {
                 ` no rádio Zigbee.${ok.length ? ` Confirmaram: ${ok.join(', ')}.` : ''} O comando não foi repetido;` +
                 ' verifique o aparelho e a rota Zigbee.' };
         alert = { _global_observer_test: testMode, observer_now: now,
+            external_target_notice: { expected: last.expected, targets },
             payload: { test_mode: testMode, observer_kind: 'external_lighting_target_failure', incident_key: 'exterior_light_targets',
                 persistent_notification_operation: 'create', mobile_notification: true, recovery: false,
                 first_detected_at: new Date(now).toISOString(), policy_decided_at: new Date(now).toISOString(),

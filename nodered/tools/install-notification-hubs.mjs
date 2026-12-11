@@ -8,7 +8,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { nodeDimensions } from "./flow-layout-validator.mjs";
 import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
-import { RPI_COOLING, celsiusText } from "./raspberry-pi-cooling-policy.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const functionsDir = path.join(here, "functions");
@@ -39,8 +38,6 @@ export const INFRASTRUCTURE_SECONDARY_CALLERS = Object.freeze([
   "internet_notify_down", "internet_notify_recovery",
 ]);
 
-const rpiNormal = `abaixo de ${celsiusText(RPI_COOLING.stopBelowCelsius)} °C por ${RPI_COOLING.stopForMinutes} minutos`;
-const rpiStartMessage = `"A CPU chegou a " & $string(trigger_temperature) & " °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: " & start_source & ". Ele sera restaurado depois que a CPU permanecer ${rpiNormal}."`;
 const mobile = (id, source, recipient, profile, title, message, data, extra = {}) => ({
   id, channel: "mobile", source, recipient, profile, title, message, data, ...extra,
 });
@@ -50,20 +47,32 @@ const alexa = (id, source, message, extra = {}) => ({
 const persistent = (id, source, operation, delivery, notificationId, title, message, extra = {}) => ({
   id, channel: "persistent", source, operation, delivery, notificationId, title, message, ...extra,
 });
+const securityLightOn = {
+  testMode: "_notification_hub_context.payload.test_mode = true",
+  beforeRules: [{ t: "set", p: "notification_copy", pt: "msg", tot: "jsonata",
+    to: "_notification_hub_context.payload.actuator_confirmation_pending = true ? security_light_notice.pending : security_light_notice.on" }],
+};
+// A real delivery test must carry TESTE in both copies before dispatch.
+const markedDeliveryTest = (path) => `(
+  $copy := ${path};
+  $substring($copy.title,0,5)="TESTE" and $substring($copy.message,0,5)="TESTE" and
+  $substring($copy.translations.en.title,0,5)="TESTE" and $substring($copy.translations.en.message,0,5)="TESTE"
+    ? $copy : {"message":""}
+)`;
 
 export const NOTIFICATION_MIGRATIONS = Object.freeze([
-  persistent("gar_notify_relay_on", "garagem", "create", "queued", '"portao_garagem_rele_preso"', '"Portão da garagem - relé estava ligado"', '"O relé já estava ON. O Node-RED enviou somente OFF e recusou um novo pulso."'),
+  persistent("gar_notify_relay_on", "garagem", "create", "queued", '"portao_garagem_rele_preso"', "notification_copy.title", "notification_copy.message"),
   alexa("9d81b75a18d482f1", "iluminacao_externa", "notify_text"),
-  mobile("ext_send_recovery_mobile", "iluminacao_externa", "resident_primary", "actionable", "notification_title", "notification_message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":"Ligar"},{"action":cancel_action,"title":"Não ligar"}]}', { testMode: "_external_lighting_test = true" }),
+  mobile("ext_send_recovery_mobile", "iluminacao_externa", "resident_primary", "actionable", "notification_copy.title", "notification_copy.message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":"Ligar"},{"action":cancel_action,"title":"Não ligar"}]}', { testMode: "_external_lighting_test = true" }),
   alexa("alarm_notify_alexa", "alarme_casa", "notify_text"),
-  persistent("349bc099633fee5d", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling"', '"Raspberry Pi - resfriamento de emergencia"', rpiStartMessage),
+  persistent("349bc099633fee5d", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling"', "cooling_notice.title", "cooling_notice.message"),
   // Resolved: the AC restoration detail goes to the phone; Home Assistant keeps nothing.
-  mobile("a240a1bb42481943", "resfriamento_raspberry_pi", "resident_primary", "simple", '"Raspberry Pi - temperatura normalizada"', `"A CPU permaneceu ${rpiNormal} e esta em " & $string(trigger_temperature) & " °C. " & (restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." : "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").") & (restore_fallback ? " O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento." : "") & " Origem: " & stop_source & "."`),
-  persistent("ab4f85af1ed94f86", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling_failure"', '"Raspberry Pi - falha no resfriamento automático"', '"Operação " & failure_operation & " falhou após " & $string(attempt) & " tentativa(s): " & failure_reason & ". Temperatura observada: " & $string(trigger_temperature) & " °C. Ownership: " & $string(cooling_owner) & ". Verifique o Node-RED e " & "climate.ar_condicionado_escritorio" & "."'),
+  mobile("a240a1bb42481943", "resfriamento_raspberry_pi", "resident_primary", "simple", "cooling_notice.title", "cooling_notice.message"),
+  persistent("ab4f85af1ed94f86", "resfriamento_raspberry_pi", "create", "immediate", '"raspberry_pi_emergency_cooling_failure"', "cooling_notice.title", "cooling_notice.message"),
   persistent("5dd0deebdc474035", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling"'),
   persistent("36968b4881eab9d3", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling_failure"'),
   persistent("4b48bc3c0c58d87c", "resfriamento_raspberry_pi", "dismiss", "immediate", '"raspberry_pi_emergency_cooling_recovered"'),
-  mobile("rpi_emergency_cooling_push_primary", "resfriamento_raspberry_pi", "resident_primary", "simple", '"Raspberry Pi - resfriamento de emergencia"', rpiStartMessage),
+  mobile("rpi_emergency_cooling_push_primary", "resfriamento_raspberry_pi", "resident_primary", "simple", "cooling_notice.title", "cooling_notice.message"),
   mobile("storage_notify", "storage_health", "resident_primary", "simple", "_notification_hub_context.payload.title", "_notification_hub_context.payload.message"),
   // Stable ID per storage condition; the recovery only dismisses it.
   persistent("storage_notify_persistent", "storage_health", "create", "queued", '_notification_hub_context.payload.notification_id', "_notification_hub_context.payload.title", "_notification_hub_context.payload.message", {
@@ -77,12 +86,12 @@ export const NOTIFICATION_MIGRATIONS = Object.freeze([
   persistent("vehicle_primary_remote_command_notify_persistent_v1", "contexto_vehicle_primary", "create", "queued", "_notification_hub_context.notification.id", "_notification_hub_context.notification.title", "_notification_hub_context.notification.message", { testMode: "_vehicle_primary_remote_command_test = true" }),
   persistent("vehicle_primary_refresh_notify_persistent_v1", "contexto_vehicle_primary", "create", "queued", "_notification_hub_context.notification.id", "_notification_hub_context.notification.title", "_notification_hub_context.notification.message", { testMode: "_location_test = true" }),
   persistent("vehicle_primary_refresh_dismiss_persistent_v1", "contexto_vehicle_primary", "dismiss", "queued", "_notification_hub_context.notification.id", null, null, { testMode: "_location_test = true" }),
-  mobile("2818bf202b397612", "iluminacao_seguranca", "resident_primary", "actionable", '_notification_hub_context.payload.test_mode=true ? "Casa inteligente — TESTE" : "Casa inteligente"', '_notification_hub_context.payload.actuator_confirmation_pending=true ? (_notification_hub_context.payload.test_mode=true ? "[TESTE] O comando para ligar o refletor foi enviado enquanto ele estava indisponível; aguardando confirmação." : "O comando para ligar o refletor foi enviado enquanto ele estava indisponível; aguardando confirmação.") : (_notification_hub_context.payload.test_mode=true ? "[TESTE] O refletor da garagem foi ligado." : "O refletor da garagem foi ligado.")', null, { testMode: "_notification_hub_context.payload.test_mode = true" }),
-  mobile("light_notify_on_secondary", "iluminacao_seguranca", "resident_secondary", "actionable", '_notification_hub_context.payload.test_mode=true ? "Casa inteligente — TESTE" : "Casa inteligente"', '_notification_hub_context.payload.actuator_confirmation_pending=true ? (_notification_hub_context.payload.test_mode=true ? "[TESTE] O comando para ligar o refletor foi enviado enquanto ele estava indisponível; aguardando confirmação." : "O comando para ligar o refletor foi enviado enquanto ele estava indisponível; aguardando confirmação.") : (_notification_hub_context.payload.test_mode=true ? "[TESTE] O refletor da garagem foi ligado." : "O refletor da garagem foi ligado.")', null, { testMode: "_notification_hub_context.payload.test_mode = true" }),
-  mobile("04007cc1732f60c9", "iluminacao_seguranca", "resident_primary", "actionable", '_notification_hub_context.payload.test_mode=true ? "Casa inteligente — TESTE — erro no refletor" : "Casa inteligente — erro no refletor"', "_notification_hub_context.payload.message", null, { testMode: "_notification_hub_context.payload.test_mode = true" }),
-  mobile("light_notify_unavailable_secondary", "iluminacao_seguranca", "resident_secondary", "actionable", '_notification_hub_context.payload.test_mode=true ? "Casa inteligente — TESTE — erro no refletor" : "Casa inteligente — erro no refletor"', "_notification_hub_context.payload.message", null, { testMode: "_notification_hub_context.payload.test_mode = true" }),
-  mobile("3b95712a74512929", "alarme_desarme_chegada", "resident_primary", "actionable", "notification_title", "notification_message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":confirm_action_title},{"action":cancel_action,"title":cancel_action_title}]}', { testMode: "_alarm_arrival_test = true" }),
-  mobile("370622ddaaf3fcab", "alarme_desarme_chegada", "resident_secondary", "actionable", "notification_title", "notification_message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":confirm_action_title},{"action":cancel_action,"title":cancel_action_title}]}', { testMode: "_alarm_arrival_test = true" }),
+  mobile("2818bf202b397612", "iluminacao_seguranca", "resident_primary", "actionable", "notification_copy.title", "notification_copy.message", null, securityLightOn),
+  mobile("light_notify_on_secondary", "iluminacao_seguranca", "resident_secondary", "actionable", "notification_copy.title", "notification_copy.message", null, securityLightOn),
+  mobile("04007cc1732f60c9", "iluminacao_seguranca", "resident_primary", "actionable", "notification_copy.title", "notification_copy.message", null, { testMode: "_notification_hub_context.payload.test_mode = true" }),
+  mobile("light_notify_unavailable_secondary", "iluminacao_seguranca", "resident_secondary", "actionable", "notification_copy.title", "notification_copy.message", null, { testMode: "_notification_hub_context.payload.test_mode = true" }),
+  mobile("3b95712a74512929", "alarme_desarme_chegada", "resident_primary", "actionable", "notification_copy.title", "notification_copy.message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":confirm_action_title},{"action":cancel_action,"title":cancel_action_title}]}', { testMode: "_alarm_arrival_test = true" }),
+  mobile("370622ddaaf3fcab", "alarme_desarme_chegada", "resident_secondary", "actionable", "notification_copy.title", "notification_copy.message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":confirm_action_title},{"action":cancel_action,"title":cancel_action_title}]}', { testMode: "_alarm_arrival_test = true" }),
   persistent("local_ai_rtx_alert_dismiss", "recuperacao_rtx", "dismiss", "queued", '"nodered_observabilidade_global_domain_alert_local_ai_rtx_unavailable"'),
   persistent("internet_remote_alert_dismiss", "monitoramento_internet", "dismiss", "queued", '"nodered_observabilidade_global_domain_alert_remote_access_ssh_unavailable"'),
   mobile("codex_alert_push", "alertas_codex", "resident_primary", "simple", "alert.title", "alert.message", null, { testMode: "_codex_test = true" }),
@@ -95,10 +104,19 @@ export const NOTIFICATION_MIGRATIONS = Object.freeze([
   mobile("git_backup_notify_primary", "backup_git", "resident_primary", "simple", "alert.title", "alert.message", null, { testMode: "_git_backup_test = true" }),
   persistent("git_backup_notify_persistent", "backup_git", "create", "queued", '"git_backup_failure"', "alert.title", "alert.message", { testMode: "_git_backup_test = true" }),
   persistent("git_backup_failure_clear", "backup_git", "dismiss", "queued", '"git_backup_failure"', null, null, { testMode: "_git_backup_test = true" }),
-  mobile("resident_notifications_notify_primary", "notificacoes_chegadas_residentes", "resident_primary", "actionable", '"Casa inteligente"', "_notification_hub_context.payload.message", '{"tag":_notification_hub_context.payload.notification_key,"push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "_location_test = true" }),
-  mobile("resident_notifications_notify_secondary", "notificacoes_chegadas_residentes", "resident_secondary", "actionable", '"Casa inteligente"', "_notification_hub_context.payload.message", '{"tag":_notification_hub_context.payload.notification_key,"push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "_location_test = true" }),
-  mobile("resident_notifications_test_notify_secondary", "notificacoes_chegadas_residentes", "resident_secondary", "actionable", '"TESTE — Casa inteligente"', '"TESTE — confirmação do push de chegada para o celular."', '{"tag":"resident-notification-delivery-test","push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "true", deliveryUnderTest: "true" }),
-  mobile("global_observer_notify_primary", "observabilidade_global", "resident_primary", "simple", '_observer_delivery_test=true ? "TESTE — Monitor global do Node-RED" : alert.title', '_observer_delivery_test=true ? "TESTE de entrega do canal central de falhas do Node-RED via Home Assistant." : alert.message', null, { testMode: "_observer_delivery_test = true", deliveryUnderTest: "_observer_delivery_test = true", beforeRules: [{ t: "set", p: "_observer_notification_channel", pt: "msg", to: "mobile_primary", tot: "str" }] }),
+  mobile("resident_notifications_notify_primary", "notificacoes_chegadas_residentes", "resident_primary", "actionable", "notification_copy.title", "notification_copy.message", '{"tag":_notification_hub_context.payload.notification_key,"push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "_location_test = true" }),
+  mobile("resident_notifications_notify_secondary", "notificacoes_chegadas_residentes", "resident_secondary", "actionable", "notification_copy.title", "notification_copy.message", '{"tag":_notification_hub_context.payload.notification_key,"push":{"sound":"default","interruption-level":"time-sensitive"}}', { testMode: "_location_test = true" }),
+  mobile("resident_notifications_test_notify_secondary", "notificacoes_chegadas_residentes", "resident_secondary", "actionable", "notification_copy.title", "notification_copy.message", '{"tag":"resident-notification-delivery-test","push":{"sound":"default","interruption-level":"time-sensitive"}}', {
+    testMode: "true", deliveryUnderTest: "true",
+    beforeRules: [{ t: "set", p: "notification_copy", pt: "msg", to: markedDeliveryTest("notification_copy"), tot: "jsonata" }],
+  }),
+  mobile("global_observer_notify_primary", "observabilidade_global", "resident_primary", "simple", "_observer_notice.title", "_observer_notice.message", null, {
+    testMode: "_observer_delivery_test = true", deliveryUnderTest: "_observer_delivery_test = true",
+    beforeRules: [
+      { t: "set", p: "_observer_notification_channel", pt: "msg", to: "mobile_primary", tot: "str" },
+      { t: "set", p: "_observer_notice", pt: "msg", to: `_observer_delivery_test=true ? ${markedDeliveryTest("_observer_delivery_copy")} : alert`, tot: "jsonata" },
+    ],
+  }),
   persistent("global_observer_notify_persistent", "observabilidade_global", "create", "queued", "_observer_persistent_notification_id", "alert.title", "alert.message", {
     operationExpression: 'payload.persistent_notification_operation="dismiss" ? "dismiss" : "create"',
     beforeRules: [{ t: "set", p: "_observer_notification_channel", pt: "msg", to: "persistent_notification", tot: "str" }],
@@ -158,6 +176,8 @@ const adapterRules = (migration) => [
   setRule("notification", notificationExpression(migration)),
   setRule("payload", migration.message ?? '""'),
 ];
+export const migratedNotificationRules = (id) =>
+  adapterRules(NOTIFICATION_MIGRATIONS.find((migration) => migration.id === id));
 
 const group = (id, z, name, x, y, w, h, color, fill) => ({
   id, type: "group", z, name, style: { label: true, color, fill }, nodes: [], x, y, w, h,
@@ -999,7 +1019,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
     /notification_hub_mobile_(startup_|service_retry_|final_failure_)/.test(node.id)
   ).map((node) => node.id));
   // The two main TESTE gates are rewritten too: an absent delivery_under_test must stay a dry-run (11/12/2026).
-  const changedIds = new Set([...startupIds, "notification_hub_mobile_service_catch", "notification_hub_mobile_dry_in",
+  const changedIds = new Set([...startupIds, ...NOTIFICATION_MIGRATIONS.map(({ id }) => id), "notification_hub_mobile_service_catch", "notification_hub_mobile_dry_in",
     "notification_hub_mobile_test_gate", "notification_hub_alexa_test_gate",
     // Shared layout and pt-BR/en per recipient (docs/NOTIFICACOES_PADRAO.md, 11/12/2026).
     ...["mobile", "persistent"].flatMap((hub) => [`notification_hub_${hub}_validate`, `notification_hub_${hub}_failure`, `notification_hub_${hub}_reject`]),

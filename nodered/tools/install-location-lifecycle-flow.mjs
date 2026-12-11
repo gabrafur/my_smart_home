@@ -661,6 +661,38 @@ grouped(executionGroup.id, {
 executionGroup.nodes = executionGroup.nodes.filter((id) => id !== "b33e117e55bdb5ed" &&
   !["eb4b8a519ab0bc28", "vehicle_primary_manual_blocked_route_out_v1",
     "vehicle_primary_refresh_notification_requested_out_v1"].includes(id));
+
+const blockedNotice = required("vehicle_primary_manual_blocked_route_in_v1");
+blockedNotice.wires = [["vehicle_visual_blocked_notification_catalog"]];
+grouped(executionGroup.id, {
+  id: "vehicle_visual_blocked_notification_catalog", type: "change", z: VEHICLE_TAB, g: executionGroup.id,
+  name: "Texto pt-BR/en", x: 765, y: 900, wires: [["vehicle_primary_manual_refresh_blocked_notification_v1"]],
+  rules: [{ t: "set", p: "notification", pt: "msg", tot: "jsonata", to: `{
+    "id":notification.id,"severity":"info","title":"Atualização do vehicle_primary não enviada",
+    "message":"Já existe uma tentativa dentro da janela de proteção. Nenhuma nova consulta foi enviada; reavaliar em " & vehicle_notification_wait_s & " s.",
+    "translations":{"en":{"title":"Vehicle: refresh request held",
+      "message":"A recent refresh attempt is still within its cooldown window. No new request was sent. Check again in " & vehicle_notification_wait_s & " seconds."}}
+  }` }],
+});
+
+const remoteMonitor = required("vehicle_primary_remote_command_monitor_v1");
+remoteMonitor.func = source("vehicle-primary-remote-command-monitor.js");
+remoteMonitor.name = "Classificar e deduplicar falha";
+const refreshError = required("vehicle_primary_api_error_log_v1");
+refreshError.func = source("vehicle-primary-refresh-error.js");
+for (const [originId, id, file, destination, x, y] of [
+  ["vehicle_primary_refresh_notification_in_v1", "vehicle_visual_refresh_notification_catalog",
+    "vehicle-primary-refresh-notification-catalog.js", "vehicle_primary_refresh_notification_guard_v1", 945, 1100],
+  [remoteMonitor.id, "vehicle_visual_command_notification_catalog", "vehicle-primary-command-notification-catalog.js",
+    "vehicle_primary_remote_command_guard_v1", 3280, 1410],
+]) {
+  const origin = required(originId);
+  origin.wires = [[id]];
+  grouped(origin.g, {
+    id, type: "function", z: VEHICLE_TAB, g: origin.g, name: "Texto pt-BR/en", func: source(file),
+    outputs: 1, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x, y, wires: [[destination]],
+  });
+}
 required(VEHICLE_TAB).info = "Localização, evidência de uso, direção, armamento, dedupe e confirmação semântica do wake são explícitos. Funções apenas adaptam payloads, calculam distância e persistem contratos; efeitos permanecem em gates próprios.";
 
 flows = reconcileGeneratedFlows(originalFlows, flows, {

@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installNotificationHubs } from "./install-notification-hubs.mjs";
+import { installNotificationHubs, routeLikeApproved } from "./install-notification-hubs.mjs";
+import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
@@ -12,6 +13,7 @@ const functionsDir = path.join(here, "functions");
 const TAB = "1f468eaeef0733dd";
 const PRESERVED = new Set(["6481cb991b3732f5", "882f727e98158ffe", "dcd87a69ec3c6008"]);
 const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+const originalFlows = structuredClone(flows);
 const source = (name) => fs.readFileSync(path.join(functionsDir, name), "utf8").trimEnd();
 const template = (id) => {
   const node = flows.find((entry) => entry.id === id);
@@ -22,8 +24,9 @@ const templates = Object.fromEntries(
   ["af0496cef18e47ca", "9d0d42f03aa9013d", "3b95712a74512929", "370622ddaaf3fcab"]
     .map((id) => [id, template(id)]),
 );
-const removed = new Set(flows.filter((node) => node.id === TAB || node.z === TAB).map((node) => node.id));
-const next = flows.filter((node) => node.id !== TAB && node.z !== TAB);
+const owned = (node) => node.id === TAB || (node.z === TAB && !node.id.startsWith("global_observer_coverage__"));
+const removed = new Set(flows.filter(owned).map((node) => node.id));
+const next = flows.filter((node) => !owned(node));
 for (const node of next) {
   for (const field of ["nodes", "scope"]) if (Array.isArray(node[field])) node[field] = node[field].filter((id) => !removed.has(id));
   if (Array.isArray(node.links)) node.links = node.links.filter((id) => !removed.has(id) || PRESERVED.has(id));
@@ -117,7 +120,14 @@ linkOut("alarm_arrival_notify_out", groups.request, "Candidato → dois destinat
 
 grouped(groups.effects, { id: "alarm_arrival_notify_in", type: "link in", z: TAB, g: groups.effects,
   name: "Receber candidato confirmado", links: ["alarm_arrival_notify_out"], x: 6600, y: 200,
-  wires: [["3b95712a74512929", "370622ddaaf3fcab"]] });
+  wires: [["alarm_arrival_notification_catalog"]] });
+change("alarm_arrival_notification_catalog", groups.effects, "Texto pt-BR/en", [{
+  t: "set", p: "notification_copy", pt: "msg", tot: "jsonata",
+  to: `{"severity":"info","title":"Confirmar desarme do alarme",
+    "message":(arrival_source ? arrival_source : "residente") & " está perto de casa. Deseja desarmar o alarme da casa?",
+    "translations":{"en":{"title":"Alarm: confirm disarming",
+      "message":(arrival_source ? arrival_source : "A resident") & " is near home. Do you want to disarm the alarm?"}}}`,
+}], 2955, 620, [["3b95712a74512929", "370622ddaaf3fcab"]]);
 cloned("3b95712a74512929", groups.effects, "Notificar mobile_primary", 6870, 160, [["alarm_arrival_notification_ack_v1"]]);
 cloned("370622ddaaf3fcab", groups.effects, "Notificar mobile_secondary", 6870, 240, [["alarm_arrival_notification_ack_v1"]]);
 fn("alarm_arrival_notification_ack_v1", groups.effects, "Promover pendência após aceite HA", "alarm-arrival-notification-ack.js", 0, 7220, 200, []);
@@ -175,5 +185,7 @@ fn("alarm_arrival_test_simulate_confirmation_v1", groups.test, "Simular entrega 
 linkOut("alarm_arrival_test_confirmation_out_v1", groups.test, "Confirmação simulada → decisão", "alarm_arrival_test_confirmation_in_v1", 2860, 1370);
 
 next.push(...nodes);
-fs.writeFileSync(outputPath, `${JSON.stringify(installNotificationHubs(next), null, 4)}\n`);
+const desired = routeLikeApproved(originalFlows, installNotificationHubs(next, { routeWires: false }));
+const result = reconcileGeneratedFlows(originalFlows, desired, { isOwned: owned, shouldUpdate: owned });
+fs.writeFileSync(outputPath, `${JSON.stringify(result, null, 4)}\n`);
 console.log(`Alarm arrival visual flow installed in ${outputPath}`);

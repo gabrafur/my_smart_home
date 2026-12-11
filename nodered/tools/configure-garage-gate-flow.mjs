@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { installNotificationHubs } from "./install-notification-hubs.mjs";
+import { installNotificationHubs, routeLikeApproved } from "./install-notification-hubs.mjs";
 import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
 const FLOWS = new URL("../flows.json", import.meta.url).pathname;
@@ -74,7 +74,7 @@ const managedIds = [
   "gar_pulse_test_gate", "gar_prepare_pulse_delay", "gar_relay_pulse_on",
   "gar_relay_on_publish_out", "gar_relay_on_publish_in",
   "gar_relay_safety_delay", "gar_relay_pulse_off", "gar_relay_mqtt_out",
-  "gar_log_pulse_started", "gar_safe_off_test_gate", "gar_notify_relay_on",
+  "gar_log_pulse_started", "gar_safe_off_test_gate", "gar_relay_notification_catalog", "gar_notify_relay_on",
   "gar_group_observer", "gar_pulse_watch_note", "gar_pulse_watch_normalize",
   "gar_pulse_watch_state_switch", "gar_pulse_watch_load_policy",
   "gar_pulse_watch_policy_out", "gar_pulse_watch_policy_in",
@@ -313,12 +313,21 @@ upsert({ id: "gar_relay_safety_delay", type: "delay", z: TAB, g: "gar_group_effe
 upsert(functionNode("gar_relay_pulse_off", "gar_group_effect", "Adaptar MQTT: abrir contato (OFF)", mqttCommand("OFF"), 1, 3000, 580, [["gar_relay_mqtt_out"]]));
 upsert({ id: "gar_relay_mqtt_out", type: "mqtt out", z: TAB, g: "gar_group_effect", name: "Relé do portão — rele_acionador_portao", topic: "", qos: "", retain: "", respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: BROKER, x: 3400, y: 500, wires: [] });
 upsert({ id: "gar_log_pulse_started", type: "api-call-service", z: TAB, g: "gar_group_effect", name: "Confirmar pedido aceito no Logbook", server: HA_SERVER, version: 7, debugenabled: false, action: "logbook.log", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"name":"Portão garagem","message":"pulso ÚNICO iniciado (origem: " & request.origin & ") — largura " & policy.pulse_ms & " ms, cooldown " & policy.cooldown_ms & " ms."}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "none", blockInputOverrides: true, domain: "logbook", service: "log", x: 2120, y: 580, wires: [[]] });
-upsert({ id: "gar_safe_off_test_gate", type: "switch", z: TAB, g: "gar_group_effect", name: "Gate final: OFF seguro ou TESTE?", property: "test_mode", propertyType: "msg", rules: [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], checkall: "true", repair: false, outputs: 2, x: 1180, y: 780, wires: [["gar_effect_safe_off_adapter_out", "gar_notify_relay_on"], ["gar_effect_dry_run_out"]] });
+upsert({ id: "gar_safe_off_test_gate", type: "switch", z: TAB, g: "gar_group_effect", name: "Gate final: OFF seguro ou TESTE?", property: "test_mode", propertyType: "msg", rules: [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], checkall: "true", repair: false, outputs: 2, x: 1180, y: 780, wires: [["gar_effect_safe_off_adapter_out", "gar_relay_notification_catalog"], ["gar_effect_dry_run_out"]] });
 upsert({ id: "gar_effect_safe_off_adapter_out", type: "link out", z: TAB, g: "gar_group_effect", name: "OFF seguro → adapter MQTT", mode: "link", links: ["gar_effect_safe_off_adapter_in"], x: 1450, y: 740, wires: [] });
 upsert({ id: "gar_effect_safe_off_adapter_in", type: "link in", z: TAB, g: "gar_group_effect", name: "Receber OFF seguro", links: ["gar_effect_safe_off_adapter_out"], x: 2800, y: 780, wires: [["gar_relay_pulse_off"]] });
 upsert({ id: "gar_effect_dry_run_out", type: "link out", z: TAB, g: "gar_group_effect", name: "TESTE → terminal dry-run", mode: "link", links: ["gar_test_dry_run_in"], x: 1450, y: 640, wires: [] });
-upsert({ id: "gar_notify_relay_on", type: "api-call-service", z: TAB, g: "gar_group_effect", name: "Avisar: relé já estava ON", server: HA_SERVER, version: 7, debugenabled: false, action: "persistent_notification.create", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"notification_id":"portao_garagem_rele_preso","title":"Portão da garagem - relé estava ligado","message":"O relé já estava ON. O Node-RED enviou somente OFF e recusou um novo pulso."}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "all", blockInputOverrides: true, domain: "persistent_notification", service: "create", x: 1650, y: 820, wires: [[]] });
-upsert(group("gar_group_effect", "3. Gate final, efeitos e confirmação", ["gar_effect_pulse_in", "gar_effect_safe_off_in", "gar_pulse_test_gate", "gar_prepare_pulse_delay", "gar_relay_pulse_on", "gar_relay_safety_delay", "gar_relay_pulse_off", "gar_relay_mqtt_out", "gar_log_pulse_started", "gar_safe_off_test_gate", "gar_effect_safe_off_adapter_out", "gar_effect_safe_off_adapter_in", "gar_effect_dry_run_out", "gar_notify_relay_on"], 920, 390, 2600, 500, "#dc2626", "#fee2e2"));
+upsert({ id: "gar_relay_notification_catalog", type: "change", z: TAB, g: "gar_group_effect", name: "Texto pt-BR/en",
+  rules: [{ t: "set", p: "notification_copy", pt: "msg", tot: "json", to: JSON.stringify({
+    title: "Portão da garagem - relé estava ligado",
+    message: "O relé já estava ON. O Node-RED enviou somente OFF e recusou um novo pulso.",
+    severity: "warning", translations: { en: {
+      title: "Garage gate: relay was already on",
+      message: "The relay was already on. Node-RED sent only the off command and blocked another pulse.",
+    } },
+  }) }], x: 620, y: 1560, wires: [["gar_notify_relay_on"]] });
+upsert({ id: "gar_notify_relay_on", type: "api-call-service", z: TAB, g: "gar_group_effect", name: "Avisar: relé já estava ON", server: HA_SERVER, version: 7, debugenabled: false, action: "persistent_notification.create", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"notification_id":"portao_garagem_rele_preso","title":notification_copy.title,"message":notification_copy.message}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "all", blockInputOverrides: true, domain: "persistent_notification", service: "create", x: 1650, y: 820, wires: [[]] });
+upsert(group("gar_group_effect", "3. Gate final, efeitos e confirmação", ["gar_effect_pulse_in", "gar_effect_safe_off_in", "gar_pulse_test_gate", "gar_prepare_pulse_delay", "gar_relay_pulse_on", "gar_relay_safety_delay", "gar_relay_pulse_off", "gar_relay_mqtt_out", "gar_log_pulse_started", "gar_safe_off_test_gate", "gar_effect_safe_off_adapter_out", "gar_effect_safe_off_adapter_in", "gar_effect_dry_run_out", "gar_relay_notification_catalog", "gar_notify_relay_on"], 920, 390, 2600, 500, "#dc2626", "#fee2e2"));
 
 const watchSet = required("gar_pulse_watch_set_in");
 Object.assign(watchSet, { g: "gar_group_observer", x: 190, y: 460, wires: [["gar_pulse_watch_normalize"]] });
@@ -348,7 +357,7 @@ upsert({ id: "gar_test_dry_run_in", type: "link in", z: TAB, g: "gar_group_tests
 upsert(functionNode("gar_test_dry_run_terminal", "gar_group_tests", "TESTE FINAL: nenhum efeito enviado", dryRun, 0, 1450, 1150, []));
 upsert(group("gar_group_tests", "4. Testes manuais completos — dry-run", ["gar_test_instructions", "gar_test_reset", "gar_test_reset_state", "gar_test_accept", "gar_test_duplicate", "gar_test_cooldown", "gar_test_boundary", "gar_test_request_out_left", "gar_test_relay_on", "gar_test_relay_on_prepare", "gar_test_request_out_right", "gar_test_dry_run_in", "gar_test_dry_run_terminal"], 64, 950, 1846, 340, "#0891b2", "#cffafe"));
 
-const desired = installNotificationHubs(flows);
+const desired = routeLikeApproved(originalFlows, installNotificationHubs(flows, { routeWires: false }));
 const owned = node => node.id === TAB || node.z === TAB;
 const result = reconcileGeneratedFlows(originalFlows, desired, {
   isOwned: owned,
