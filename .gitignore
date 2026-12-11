@@ -87,6 +87,8 @@ tuya-raw.json
 /homeassistant/custom_components/icloud/**/.mcp-*-[cr]-[0-9]*
 /homeassistant/.mcp-icloud-activation.json
 /homeassistant/.mcp-icloud-proof.json
+# Atomic-write leftovers of the proof (root-owned, unreadable to the backup user).
+/homeassistant/.mcp-icloud-proof.tmp.*
 
 # Home Assistant secrets and volatile state
 #
