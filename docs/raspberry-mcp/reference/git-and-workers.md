@@ -187,6 +187,21 @@ restante; o conteúdo em disco não é alterado e o log registra
 arquivo já rastreado, formato de relatório desconhecido ou job de recuperação
 continuam abortando com `security_scan_failed`.
 
+## Arquivos novos ilegíveis
+
+Um arquivo novo que o usuário do backup não consegue ler fazia `git add -A`
+abortar com código 128 e derrubava o ciclo inteiro. Foi o caso de 11/12/2026:
+o temporário de uma escrita atômica da prova do iCloud, criado pelo root,
+bloqueou o backup das 01:00 e, com ele, o backup externo e as atualizações. Agora
+esse arquivo fica fora da preparação e o log registra `unreadable_new_files`
+com os caminhos. Arquivo já rastreado e ilegível e job de recuperação continuam
+abortando. Os temporários `/homeassistant/.mcp-icloud-proof.tmp.*` também estão
+no `.gitignore`.
+
+Qualquer comando que encerre o script por erro deixa no log privado a linha
+`backup failed: command exited with status N at line L`, em vez de parar em
+silêncio depois de `backup started`. O recibo continua com `unknown_failure`.
+
 As atualizações diárias só são disparadas depois de um backup com sucesso.
 Falhas repetidas do backup por trabalho inacabado suspendem as atualizações;
 a [revisão proativa](proactive-review.md) acompanha essa recorrência.

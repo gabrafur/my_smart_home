@@ -91,3 +91,38 @@ test("finding in an unknown report format aborts instead of being skipped", () =
     assert.match(result.stdout, /git-backup-reason=security_scan_failed/);
   } finally { f.cleanup(); }
 });
+
+// Root can read any file, so the unreadable-file cases only make sense for the
+// unprivileged backup user that runs the real job.
+const unprivileged = typeof process.getuid !== "function" || process.getuid() !== 0;
+
+test("unreadable brand-new file is left out and the rest of the backup is published", { skip: !unprivileged }, () => {
+  const f = fixture();
+  const leftover = path.join(f.repo, ".proof.tmp.79");
+  try {
+    fs.writeFileSync(leftover, "root-only\n", { mode: 0o600 });
+    fs.chmodSync(leftover, 0o000);
+    fs.writeFileSync(path.join(f.repo, "state.txt"), "changed\n");
+    const result = f.backup();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(f.git("rev-list", "--count", "origin/main..HEAD").stdout.trim(), "0");
+    assert.equal(f.git("show", "HEAD:state.txt").stdout, "changed\n");
+    assert.notEqual(f.git("cat-file", "-e", "HEAD:.proof.tmp.79").status, 0, "unreadable file never committed");
+    assert.match(f.log(), /backup left 1 unreadable new path\(s\) out of staging reason=unreadable_new_files/);
+    assert.match(f.log(), /^  unreadable=\.proof\.tmp\.79$/m);
+  } finally { fs.chmodSync(leftover, 0o600); f.cleanup(); }
+});
+
+test("unreadable tracked file still aborts and the failure is logged", { skip: !unprivileged }, () => {
+  const f = fixture();
+  const tracked = path.join(f.repo, "state.txt");
+  try {
+    fs.writeFileSync(tracked, "changed and locked\n");
+    fs.chmodSync(tracked, 0o000);
+    const head = f.git("rev-parse", "HEAD").stdout;
+    const result = f.backup();
+    assert.notEqual(result.status, 0);
+    assert.equal(f.git("rev-parse", "HEAD").stdout, head);
+    assert.match(f.log(), /backup failed: command exited with status 128 at line \d+ reason=unknown_failure/);
+  } finally { fs.chmodSync(tracked, 0o644); f.cleanup(); }
+});

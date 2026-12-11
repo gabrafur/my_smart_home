@@ -15,6 +15,12 @@ log() {
   printf '[%s] %s\n' "$(date -Is)" "$*" >> "$LOG_FILE"
 }
 
+# Toda saída por erro de comando precisa deixar rastro no log privado: com
+# set -e, uma falha do git (por exemplo, código 128 ao ler um arquivo) encerrava
+# o backup sem nenhuma linha depois de "backup started", e o recibo só dizia
+# unknown_failure.
+trap 'rc=$?; log "backup failed: command exited with status $rc at line $LINENO reason=unknown_failure"' ERR
+
 emit_reason() {
   printf 'git-backup-reason=%s\n' "$1"
 }
@@ -120,6 +126,25 @@ exclude_flagged_new_files() {
   return 0
 }
 
+# Arquivo novo que este usuario nao consegue ler (por exemplo, o temporario de
+# uma escrita atomica deixado por um processo root) fazia `git add -A` abortar
+# com codigo 128 e derrubava o backup inteiro e as atualizacoes que dependem
+# dele. Esse arquivo nao pode ser publicado de qualquer forma: fica fora do
+# stage, com o caminho no log privado. Arquivo rastreado ilegivel e o job de
+# recovery continuam abortando.
+unreadable_new_path_excludes() {
+  [[ -z "${GIT_BACKUP_RECOVERY_JOB:-}" ]] || return 0
+  local path
+  local -a unreadable=()
+  while IFS= read -r -d '' path; do
+    [[ -r "$path" ]] || unreadable+=("$path")
+  done < <(git ls-files --others --exclude-standard -z)
+  ((${#unreadable[@]})) || return 0
+  log "backup left ${#unreadable[@]} unreadable new path(s) out of staging reason=unreadable_new_files"
+  printf '  unreadable=%s\n' "${unreadable[@]}" >> "$LOG_FILE"
+  printf ':(exclude,literal)%s\0' "${unreadable[@]}"
+}
+
 # O backup automatico publica o estado escrito pelos servicos em execucao.
 # Caminhos de autoria interativa (scripts, documentacao, memoria) pertencem a
 # quem os esta editando: capturar um trabalho pela metade fazia a validacao
@@ -181,7 +206,8 @@ defer_development_paths() {
   fi
   starting_head="$(git rev-parse HEAD)"
   created_commit=0
-  git add -A
+  mapfile -d '' -t add_excludes < <(unreadable_new_path_excludes)
+  git add -A -- . "${add_excludes[@]}"
   if ! defer_development_paths; then
     git reset --quiet
     emit_reason "backup_scope_invalid"
