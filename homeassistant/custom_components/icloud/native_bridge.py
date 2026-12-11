@@ -324,7 +324,26 @@ def account_adapter(base, gates, client_factory, *, auth_required_errors=(),
                 self.api is not None and (self.api.native_requires_2fa or self.api.native_requires_2sa))
 
         def location_session_failure(self, error):
+            if isinstance(error, ManualActionRequired) and error.args == ('waiting_for_user',):
+                self.hass.loop.call_soon_threadsafe(self._offer_uncertain_reauth)
             return bool(recoverable_session_error is not None and recoverable_session_error(error))
+
+        def _offer_uncertain_reauth(self):
+            """Offer the existing display-only flow once per loaded account."""
+            entry = self._config_entry
+            gate = gates.get(entry.entry_id)
+            if (entry.runtime_data is not self or gate is None
+                    or getattr(self.api, 'auth_gate', None) is not gate
+                    or getattr(self, '_uncertain_reauth_offered', False)):
+                return
+            observed = gate.snapshot_state()
+            if observed.reason != 'state_observed' or observed.state != State.UNCERTAIN:
+                return
+            # The HA loop serializes both aliases. Core preserves any native
+            # flow already open. Remember the offer so canceling does not
+            # reopen it on the next refresh of this same account.
+            self._uncertain_reauth_offered = True
+            entry.async_start_reauth(self.hass)
 
         def recover_location_session(self):
             gate = gates[self._config_entry.entry_id]
@@ -391,7 +410,11 @@ def account_adapter(base, gates, client_factory, *, auth_required_errors=(),
             if snapshot.state not in (State.PROBE, State.VALID) and not can_recover:
                 with bind_gate(gate):
                     self.api = client_factory(self._username, self._password, self._icloud_dir.path, with_family=self._with_family)
-                self._require_reauth(); return
+                if snapshot.state == State.UNCERTAIN:
+                    self.hass.loop.call_soon_threadsafe(self._offer_uncertain_reauth)
+                else:
+                    self._require_reauth()
+                return
             with bind_gate(gate):
                 try:
                     try:
