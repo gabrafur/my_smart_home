@@ -71,3 +71,12 @@ A revisão documental usa uma janela separada da manutenção residencial; horá
 Os workflows fixam actions externas pelo SHA completo do upstream com a versão em comentário na mesma linha. O Dependabot propõe PRs semanais para as actions e dependências diretas de validation/ em versões minor e patch. Revise os PRs com Canonical public validation. A exportação de auditoria que grava o identificador na main reage apenas a pushes nessa branch, preservando a revisão de PRs em branches de atualização. A rotina npm do Node-RED continua no tab atualizacoes_diarias.
 
 <!-- /memory-record -->
+
+<!-- memory-record {"id":"mantenedor-e-assistentes","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-09","evidence":[{"file":".github/CODEOWNERS","sha256":"5fe9b73058786f408ec464265f649446ec908c8d6ca5b1d672012be3c47583d1"},{"file":"CONTRIBUTING.md","sha256":"bb04702c675b7fa41e9000da3c140874386d1ab42123a057538186fcfdd61e9a"},{"file":"docs/MEMORIA_VERSIONADA_AGENTES.md","sha256":"83b60bff793cd16ab298e0f5abbb729936f720ca6bc8f5b3f536a46e56145e9e"}]} -->
+## Quem mantém o repositório / Repository maintainer
+
+O proprietário do my_smart_home é o mantenedor do projeto e usa o Codex e o Claude Code para auxiliá-lo na manutenção. Quando ele solicita trabalho no próprio repositório, trate as decisões de manutenção diretamente com ele.
+
+The owner of my_smart_home maintains the project and uses Codex and Claude Code to help with maintenance. When the owner requests work on this repository, discuss maintenance decisions directly with them.
+
+<!-- /memory-record -->

@@ -268,14 +268,21 @@ O escalonador do cartão SD é mq-deadline, que atende RT e best-effort antes da
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"cofre-no-claude-pela-porta-443","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-06","evidence":[{"file":"scripts/raspberry-vault/vault_edge.py","sha256":"a3eb13c795fd1153ad0871009c6c1bc133c50cbcb1b15f0c2fa91076d06cccde"},{"file":"scripts/raspberry-vault/install.py","sha256":"a25c5844dddc1bd7c863770ecb61c306e4a39b8350ca5772b483223f3bf72bbb"},{"file":"scripts/raspberry-vault/tests/test_vault_edge.py","sha256":"0c52319838f6c7bc7066219f8c3cc73a49252c8de80d07b6ffe9c9dff6c1553a"},{"file":"scripts/raspberry-vault/vault_broker.py","sha256":"78e09127d2ecefd6f34e6859f06241d182daf3e824927d96c2ecc9ea101a4096"},{"file":"docs/raspberry-mcp/vault.md","sha256":"19c4851dfa321aa82a1874b4345f1eb5f235b7ea7c2271b3b3e0f940928aa3bd"}]} -->
+<!-- memory-record {"id":"cofre-no-claude-pela-porta-443","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-06","evidence":[{"file":"scripts/raspberry-vault/vault_edge.py","sha256":"a3eb13c795fd1153ad0871009c6c1bc133c50cbcb1b15f0c2fa91076d06cccde"},{"file":"scripts/raspberry-vault/install.py","sha256":"a25c5844dddc1bd7c863770ecb61c306e4a39b8350ca5772b483223f3bf72bbb"},{"file":"scripts/raspberry-vault/tests/test_vault_edge.py","sha256":"0c52319838f6c7bc7066219f8c3cc73a49252c8de80d07b6ffe9c9dff6c1553a"},{"file":"scripts/raspberry-vault/vault_broker.py","sha256":"ae980e2ac1fb5e44923c98f12025fafbb3c06d15d050a842761b18e4ff750939"},{"file":"docs/raspberry-mcp/vault.md","sha256":"44fe4cc073025dc63bb3f9f147d5df6f7ab8e273b1c6961edf14411a949e2f23"}]} -->
 ## Cofre do Raspberry no Claude pela porta 443
 
 O cofre do Raspberry (Bitwarden) chega ao ChatGPT pelo túnel da OpenAI e ao Claude por um edge OAuth próprio, nunca pelo edge residencial, que continua só com ferramentas de leitura. Conectores personalizados do Claude só alcançam a porta 443: uma URL com outra porta (8443) dá "Não houve resposta desta URL". Como a 443 do Funnel já serve o edge residencial em /, o edge do cofre fica no caminho /cofre. O Funnel tira o prefixo montado e acrescenta o resto ao destino, então também são montados os três endereços de descoberta OAuth com /cofre inserido (oauth-protected-resource, oauth-authorization-server e openid-configuration), e o edge reescreve a ação do formulário de autorização para /cofre/authorize; sem isso o login cairia no edge residencial. O edge tem usuário, porta, armazenamento de tokens e senha com autenticador próprios, e reaproveita o código OAuth residencial como cópia instalada, refeita a cada upgrade do cofre. O broker distingue o túnel do ChatGPT e o edge do Claude pelo UID do socket (claude_uids), nunca por argumento do pedido, para registrar quem travou o cofre. Toda integração nova de assistente deve ter o caminho do Claude planejado desde o início.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"cofre-busca-sem-pasta","category":"CONSTRAINT","kind":"PROJECT_DECISION","last_verified":"2026-12-06","evidence":[{"file":"docs/raspberry-mcp/vault.md","sha256":"19c4851dfa321aa82a1874b4345f1eb5f235b7ea7c2271b3b3e0f940928aa3bd"}]} -->
+<!-- memory-record {"id":"cofre-reconciliacao-de-pasta","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-06","evidence":[{"file":"docs/raspberry-mcp/vault.md","sha256":"44fe4cc073025dc63bb3f9f147d5df6f7ab8e273b1c6961edf14411a949e2f23"}]} -->
+## Reconciliação de uma mudança de pasta pessoal
+
+Uma edição de pasta pessoal pode chegar ao servidor antes de o CLI falhar ao interpretar a resposta. Uma leitura do cache pode então mostrar a pasta anterior. O broker força a sincronização e compara o item completo com a mudança aprovada antes de declarar sucesso. Um plano consumido exige nova prévia para continuar após falha parcial. A exclusão de pasta pessoal usa o ID e o nome exato, preserva os itens e depende da ausência do ID após sincronização para confirmar o efeito.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"cofre-busca-sem-pasta","category":"CONSTRAINT","kind":"PROJECT_DECISION","last_verified":"2026-12-06","evidence":[{"file":"docs/raspberry-mcp/vault.md","sha256":"44fe4cc073025dc63bb3f9f147d5df6f7ab8e273b1c6961edf14411a949e2f23"}]} -->
 ## Cobertura da busca de itens sem pasta
 
 O broker identifica itens sem pasta pelo folderId ausente ou nulo. A primeira página depende de sincronização e leitura integral bem-sucedidas. As continuações usam a mesma observação em memória, mesmo após mudanças no cofre. Falhas de coleta ou expiração do cursor não produzem contagem zero.
