@@ -839,36 +839,46 @@ views:
                 state_not:
                   - unlocked
                   - locked
-          - type: markdown
-            entity_id: sensor.tuya_devices_state
-            text_only: true
+          - type: tile
+            entity: sensor.tuya_devices_state
+            name: Tuya devices offline
+            icon: mdi:access-point-network-off
+            color: amber
+            state_content:
+              - confirmed_offline_device_count
+              - last_changed
             grid_options:
-              columns: full
-              rows: 1
+              columns: 12
             tap_action:
               action: navigate
               navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
             visibility:
               - condition: state
                 entity: sensor.tuya_devices_state
-                state:
+                state: offline
+          - type: tile
+            entity: sensor.tuya_devices_state
+            name: Tuya
+            icon: mdi:access-point-network
+            color: grey
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.tuya_devices_state
+                state_not:
+                  - online
                   - offline
-                  - recovering
-                  - checking
-                  - unknown
-                  - unavailable
-            content: |-
-              {% from 'formatting.jinja' import format_number_ptbr %}
-              {%- set phase = states('sensor.tuya_devices_state') -%}
-              {%- set monitored = state_attr('sensor.tuya_devices_state', 'monitored_device_count') -%}
-              {%- set confirmed = state_attr('sensor.tuya_devices_state', 'confirmed_offline_device_count') -%}
-              <ha-icon icon="mdi:access-point-network-off"></ha-icon> **Tuya** · {% if phase == 'offline' and monitored is integer and confirmed is integer -%}
-                {{ format_number_ptbr(confirmed) }} of {{ format_number_ptbr(monitored) }} monitored devices unavailable
-              {%- elif phase == 'offline' %} Some devices are unavailable
-              {%- elif phase == 'recovering' %} Confirming recovery
-              {%- elif phase == 'checking' %} Checking availability
-              {%- else %} No reading
-              {%- endif -%}
       - type: grid
         cards:
           - type: heading

@@ -868,37 +868,49 @@ views:
                 state_not:
                   - unlocked
                   - locked
-          # Tuya é secundário: uma linha discreta, só quando o monitor não está online; o aparelho é nomeado em Rede.
-          - type: markdown
-            entity_id: sensor.tuya_devices_state
-            text_only: true
+          # Tuya é secundário: só aparece fora de "online", como bloco igual aos outros serviços.
+          # Âmbar mostra quantos aparelhos confirmados estão fora do ar e desde quando; o nome
+          # do aparelho fica em Rede e backups.
+          - type: tile
+            entity: sensor.tuya_devices_state
+            name: Aparelhos Tuya fora do ar
+            icon: mdi:access-point-network-off
+            color: amber
+            state_content:
+              - confirmed_offline_device_count
+              - last_changed
             grid_options:
-              columns: full
-              rows: 1
+              columns: 12
             tap_action:
               action: navigate
               navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
             visibility:
               - condition: state
                 entity: sensor.tuya_devices_state
-                state:
+                state: offline
+          - type: tile
+            entity: sensor.tuya_devices_state
+            name: Tuya
+            icon: mdi:access-point-network
+            color: grey
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.tuya_devices_state
+                state_not:
+                  - online
                   - offline
-                  - recovering
-                  - checking
-                  - unknown
-                  - unavailable
-            content: |-
-              {% from 'formatting.jinja' import format_number_ptbr %}
-              {%- set phase = states('sensor.tuya_devices_state') -%}
-              {%- set monitored = state_attr('sensor.tuya_devices_state', 'monitored_device_count') -%}
-              {%- set confirmed = state_attr('sensor.tuya_devices_state', 'confirmed_offline_device_count') -%}
-              <ha-icon icon="mdi:access-point-network-off"></ha-icon> **Tuya** · {% if phase == 'offline' and monitored is integer and confirmed is integer -%}
-                {{ format_number_ptbr(confirmed) }} de {{ format_number_ptbr(monitored) }} monitorados indisponíveis
-              {%- elif phase == 'offline' %} Há dispositivos indisponíveis
-              {%- elif phase == 'recovering' %} Confirmando recuperação
-              {%- elif phase == 'checking' %} Verificando disponibilidade
-              {%- else %} Sem leitura
-              {%- endif -%}
 
       # Backups: verde = confirmado e recente; âmbar = confirmado mas antigo, não
       # confirmado, pulado ou bloqueado; vermelho = falhou. O frescor vem classificado de

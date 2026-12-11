@@ -155,9 +155,11 @@ class CasaDashboardTest(unittest.TestCase):
         self.assertIn("sensor.tuya_devices_state", sistema)
 
     def test_health_dashboard_scopes_tuya_to_monitor_coverage_in_both_languages(self) -> None:
-        for path, services, ratio in [
-            (SISTEMA, "Serviços", "de"),
-            (DASHBOARDS / "en" / "sistema.yaml", "Services", "of"),
+        # 11/12/2026: a tile like the other services, never a loose text line; it never says the
+        # whole Tuya is offline, only how many confirmed devices are, and never names them.
+        for path, services, offline_name in [
+            (SISTEMA, "Serviços", "Aparelhos Tuya fora do ar"),
+            (DASHBOARDS / "en" / "sistema.yaml", "Services", "Tuya devices offline"),
         ]:
             with self.subTest(path=path):
                 dashboard = path.read_text(encoding="utf-8")
@@ -166,22 +168,23 @@ class CasaDashboardTest(unittest.TestCase):
                 self.assertNotIn("binary_sensor.tuya_devices", panel)
                 priority, service_section = panel.split(f"heading: {services}\n", 1)
                 self.assertNotIn("sensor.tuya_devices_state", priority)
-                summary = service_section.split("entity_id: sensor.tuya_devices_state\n", 1)[1].split("      - type: grid", 1)[0]
-                self.assertIn("text_only: true", summary)
-                self.assertIn("rows: 1", summary)
-                self.assertRegex(summary, r"entity: sensor\.tuya_devices_state\n\s+state:\n\s+- offline")
-                self.assertRegex(summary, r"tap_action:\n\s+action: navigate\n"
-                                          r"\s+navigation_path: /painel-sistema/rede-backups")
-                self.assertNotIn("- online", summary)
-                for phase in ("offline", "recovering", "checking"):
-                    self.assertIn(f"phase == '{phase}'", summary)
-                self.assertIn("state_attr('sensor.tuya_devices_state', 'monitored_device_count')", summary)
-                self.assertIn("state_attr('sensor.tuya_devices_state', 'confirmed_offline_device_count')", summary)
-                self.assertNotIn("checked_at", summary)
-                self.assertIn("if phase == 'offline' and monitored is integer and confirmed is integer", summary)
-                self.assertIn("{{ format_number_ptbr(confirmed) }} " + ratio + " {{ format_number_ptbr(monitored) }}", summary)
-                for inference_or_identity in ("offline_devices", "numeric_state", "float(0)", "'off'"):
-                    self.assertNotIn(inference_or_identity, summary)
+                service_section = service_section.split("      - type: grid", 1)[0]
+                self.assertNotIn("entity_id: sensor.tuya_devices_state", service_section)
+                self.assertNotIn("offline_devices", service_section)
+                blocks = re.findall(r"- type: tile\n\s+entity: sensor\.tuya_devices_state\n[\s\S]*?(?=\n {10}- |\Z)",
+                                    service_section)
+                self.assertEqual(len(blocks), 2)
+                offline, other = blocks
+                self.assertIn(f"name: {offline_name}\n", offline)
+                self.assertIn("color: amber", offline)
+                self.assertRegex(offline, r"state_content:\n\s+- confirmed_offline_device_count\n\s+- last_changed")
+                self.assertRegex(offline, r"entity: sensor\.tuya_devices_state\n\s+state: offline")
+                self.assertRegex(other, r"state_not:\n\s+- online\n\s+- offline")
+                for block in blocks:
+                    self.assertIn("columns: 12", block)
+                    self.assertRegex(block, r"tap_action:\n\s+action: navigate\n"
+                                            r"\s+navigation_path: /painel-sistema/rede-backups")
+                    self.assertNotRegex(block, r"state:\n\s+- online|state: online")
                 for attribute in ("checked_at", "last_outage", "last_recovery", "failure_confirmation_s", "recovery_confirmation_s"):
                     self.assertRegex(details, rf"entity: sensor\.tuya_devices_state\n\s+attribute: {attribute}")
                 self.assertNotIn("confirmed_offline_device_count", details)

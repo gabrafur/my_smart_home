@@ -602,7 +602,8 @@
     "Última recuperação — Tuya": "Last recovery — Tuya",
     "Última recuperação — VPN": "Last recovery — VPN",
     "Última recuperação — Zigbee": "Last recovery — Zigbee",
-    "Última recuperação — internet": "Last recovery — internet"
+    "Última recuperação — internet": "Last recovery — internet",
+    "Aparelhos Tuya fora do ar": "Tuya devices offline"
   },
   "keep": [
     "Alexa Media",
@@ -712,11 +713,6 @@
       "A eficiência de cache mede reaproveitamento de tokens de entrada; não é saldo, cobrança nem qualidade das respostas. Usos feitos em outros computadores podem não aparecer nas métricas locais.",
       "Cache efficiency measures reuse of input tokens; it is not balance, billing or answer quality. Usage on other computers may not appear in the local metrics."
     ],
-    ["{{ format_number_ptbr(confirmed) }} de {{ format_number_ptbr(monitored) }} monitorados indisponíveis", "{{ format_number_ptbr(confirmed) }} of {{ format_number_ptbr(monitored) }} monitored devices unavailable"],
-    ["Há dispositivos indisponíveis", "Some devices are unavailable"],
-    ["Confirmando recuperação", "Confirming recovery"],
-    ["Verificando disponibilidade", "Checking availability"],
-    ["Sem leitura", "No reading"],
     [
       "**Ver rede e backups →**",
       "**View network and backups →**"

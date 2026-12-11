@@ -69,9 +69,11 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   correspondente; o cabeçalho tem só o alarme. Indicadores atuais de conexão,
   Node-RED, backup, cofre e MCP aparecem uma vez, em Saúde. O Node-RED fica
   verde pelo próprio runtime em execução e vermelho só enquanto o watchdog
-  mantém o incidente aberto. A indisponibilidade parcial do Tuya ocupa uma
-  linha discreta em Serviços, só com a contagem; o nome do aparelho e os
-  relógios ficam em Rede e backups. Os quatro comandos pedem confirmação.
+  mantém o incidente aberto. Quando há aparelho Tuya fora do ar, Serviços ganha
+  um bloco âmbar "Aparelhos Tuya fora do ar", no mesmo formato dos outros
+  serviços, com a contagem confirmada e desde quando; com o Tuya todo online o
+  bloco some. O nome do aparelho e os relógios ficam em Rede e backups. Os
+  quatro comandos pedem confirmação.
 - **Abas de apoio** trazem o detalhe sem repetir o saguão, com ações e estados
   no topo de cada seção. **Servidor** abre com as rotinas (os botões de
   execução primeiro), e processamento, memória e armazenamento começam pela
