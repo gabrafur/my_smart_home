@@ -136,6 +136,16 @@ covers delivery confirmation, a seven-day private history, and the migration
 equivalence matrix.
 Full guide: [NODERED_NOTIFICATION_HUBS.md](NODERED_NOTIFICATION_HUBS.md).
 
+### Notification standard
+
+Phone and Home Assistant notifications share one layout: "Area: subject"
+titles, a severity marker on the phone only (red, orange, green, blue, test),
+local time instead of ISO UTC, and Markdown sections with an origin footer in
+Home Assistant. Every notification exists in pt-BR and English; each recipient
+gets the version in their language (all residents read pt-BR today). New
+notifications must send the English translation.
+Full guide: [NOTIFICACOES_PADRAO.md](NOTIFICACOES_PADRAO.md).
+
 ### VPN health
 
 A host publisher checks the local Tailscale state once a minute and publishes

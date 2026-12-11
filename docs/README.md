@@ -38,6 +38,7 @@ placeholders.
 | [Observação nativa MQTT](MQTT_SOURCE_OBSERVER.md) | Candidato desligado por padrão: metadados, política visual, build, autorização e recuperação | resumo no índice em inglês |
 | [Notificações globais de falha do Node-RED](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) | Erros de fluxos, indisponibilidade do runtime e teste obrigatório de entrega ao celular | Resumo em inglês abaixo |
 | [Hubs canônicos de notificação](NODERED_NOTIFICATION_HUBS.md) | Contratos móveis, Alexa e HA persistente, destinatários fail-closed e matriz de equivalência | Resumo em inglês abaixo |
+| [Padrão de notificações](NOTIFICACOES_PADRAO.md) | Layout comum de celular e HA, marcadores de severidade, pt-BR/en por destinatário e regra para novas notificações | Resumo em inglês abaixo |
 | [Motor de layout ELK do Node-RED](node-red/ELK_LAYOUT_ENGINE.md) | Dry-run, allowlist visual, métricas, idempotência e rollback seguro | Resumo em inglês abaixo |
 | [Monitoramento e notificações das VPNs](VPN_HEALTH_NOTIFICATIONS.md) | Estado sanitizado do host, correlação com queda da internet e alertas deduplicados | Resumo em inglês abaixo |
 | [Bridge no Home Assistant](CHAT_CLAUDE_CODE_HA.md) | Claude Code/Codex na interface | resumo no [guia de containers em inglês](CONTAINERS.en.md) |
