@@ -1,0 +1,103 @@
+--- a/coordinator.py
++++ b/coordinator.py
+@@ -88,9 +88,49 @@
+                 'state_age_seconds':max(0,(datetime.datetime.now(datetime.timezone.utc)-datetime.datetime.fromisoformat(row['updated'])).total_seconds()),
+                 'audit':[{'phase':a[0],'reason':a[1],'at':a[2]} for a in self.db.execute('SELECT phase,reason,at FROM audit WHERE id=? ORDER BY seq DESC LIMIT 16',(key,)).fetchall()],
+                 'automatic_retry':False,'production_enabled':self.enabled()}
++    def external_status(self,key):
++        """Derived view of a predecessor issued outside this journal."""
++        spec=self.manifest['correction']
++        try:successor=self.status(spec['operation_id'])
++        except ValueError as error:
++            if str(error)!='operation_not_found':raise
++            successor=None
++        phase=successor['phase'] if successor else None
++        finished=phase in ('verified','contained')
++        return {'schema_version':'1.4.1','operation_id':key,
++            'phase':'rejected' if finished else 'held',
++            'reason':('superseded_by_verified_correction' if phase=='verified'
++                      else 'superseded_by_containment' if finished else 'corrective_operation_pending'),
++            'historical_phase':'external_issuer','historical_reason':'activation_nonce_outside_journal',
++            'mode':'candidate','source':'external_activation_nonce_and_linked_correction',
++            'observed_at':now(),'age_seconds':0,'collection_error':None,
++            'created_at':None,'updated_at':None,
++            'release_revision':spec['prior_proof']['release_revision'],
++            'state_age_seconds':successor['state_age_seconds'] if successor else 0,'audit':[],
++            'correction':({k:successor[k] for k in ('operation_id','phase','reason','release_revision','observed_at')}
++                          if successor else None),
++            'coverage':['external_issuer_not_in_journal','proof_and_nonce_bound_by_sealed_contract',
++                        'not_retroactive_success'],
++            'automatic_retry':False,'production_enabled':False}
++    def retired(self):
++        """Predecessors retired by an intact link to a finished successor."""
++        self.db.row_factory=sqlite3.Row
++        result=set()
++        for link in self.db.execute('SELECT * FROM corrections').fetchall():
++            prior=self.db.execute('SELECT * FROM operations WHERE id=?',(link['predecessor'],)).fetchone()
++            successor=self.db.execute('SELECT phase,revision FROM operations WHERE id=?',(link['successor'],)).fetchone()
++            if (prior is None or successor is None or successor['phase'] not in ('verified','contained')
++                or successor['revision']!=link['revision'] or prior['revision']!=link['prior_revision']
++                or sha(canonical(dict(prior)))!=link['prior_row_sha256']
++                or sha(canonical([tuple(r) for r in self.db.execute(
++                    'SELECT seq,id,phase,reason,at,revision FROM audit WHERE id=? ORDER BY seq',(link['predecessor'],))]))!=link['prior_audit_sha256']):
++                continue
++            result.add(link['predecessor'])
++        return result
+     def historical_status(self,key):
+         """Derived historical view. Never rewrite or reconcile the prior row."""
+         spec=self.manifest['correction']
++        if spec.get('predecessor_source')=='external_activation_nonce':return self.external_status(key)
+         self.db.row_factory=sqlite3.Row
+         link=self.db.execute('SELECT * FROM corrections WHERE predecessor=?',(key,)).fetchone()
+         prior=self.db.execute('SELECT * FROM operations WHERE id=?',(key,)).fetchone()
+@@ -121,12 +161,15 @@
+     def pending_count(self):
+         # Only a root-created, exact revision-bound link can retire the old
+         # attempt from admission checks. The successor remains a blocker.
++        # A predecessor retired under an earlier contract stays retired only
++        # while its row, audit and finished successor are unchanged.
+         spec=self.manifest.get('correction')
+-        ignored=''
+-        if spec:
++        ignored=self.retired()
++        if spec and spec.get('predecessor_source')!='external_activation_nonce':
+             self.historical_status(spec['predecessor_operation_id'])
+-            ignored=spec['predecessor_operation_id']
+-        return self.db.execute("SELECT count(*) FROM operations WHERE phase NOT IN ('verified','contained','rejected') AND id!=?",(ignored,)).fetchone()[0]
++            ignored.add(spec['predecessor_operation_id'])
++        rows=self.db.execute("SELECT id FROM operations WHERE phase NOT IN ('verified','contained','rejected')").fetchall()
++        return sum(1 for row in rows if row[0] not in ignored)
+     def preview(self):
+         with self.lock():
+             tx=Files(self.target,self.manifest['baseline'],self.candidate,'0'*32)
+--- a/fixed_runtime.py
++++ b/fixed_runtime.py
+@@ -12,6 +12,7 @@
+ APPROVAL=STATE+'/approved.json'
+ CONFIG=PROGRAM+'/release/activation.json'
+ ENABLED=PROGRAM+'/activation-enabled.json'
++EXTERNAL_PREDECESSOR='external_activation_nonce'
+ 
+ def canonical(row):return json.dumps(row,sort_keys=True,separators=(',',':')).encode()
+ def digest(data):return hashlib.sha256(data).hexdigest()
+@@ -98,11 +99,18 @@
+             version=expected.get('proof_schema_version',1)
+             if type(version) is not int or version not in (1,2):return False
+             fields=PROOF_FIELDS if version==1 else PROOF_FIELDS|{'published_at','native_contract'}
+-            return (set(row)==fields and type(row.get('schema_version')) is int and row['schema_version']==version
++            matches=(set(row)==fields and type(row.get('schema_version')) is int and row['schema_version']==version
+                 and row.get('source')=='homeassistant.main_process.icloud'
+                 and row.get('operation_id')==spec['predecessor_operation_id']
+                 and all(row.get(k)==expected[k] for k in ('release_revision','loaded_code_sha256')))
+-        except (OSError,ValueError):return False
++            if matches and spec.get('predecessor_source')==EXTERNAL_PREDECESSOR:
++                # An issuer outside the journal is identified by its activation
++                # nonce too; the same rule runs in preflight and before the write.
++                nonce=json.loads(public_file(NONCE,limit=1024))
++                matches=nonce=={'schema_version':1,'operation_id':spec['predecessor_operation_id'],
++                                'release_revision':expected['release_revision']}
++            return matches
++        except (OSError,ValueError,KeyError,TypeError,AttributeError):return False
+     def output_available(self):
+         return not os.path.lexists(PROOF) or self.prior_proof_matches()
+     def stop(self):
