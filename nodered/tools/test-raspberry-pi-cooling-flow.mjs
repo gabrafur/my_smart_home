@@ -106,6 +106,18 @@ const haHealth = fs.readFileSync(new URL("../../homeassistant/packages/raspberry
 const haThreshold = (name) => Number(new RegExp(`name: Raspberry Pi Temperature ${name}[\\s\\S]*?float\\(0\\) >= ([0-9.]+)`).exec(haHealth)?.[1]);
 assert.equal(haThreshold("Warning"), RPI_COOLING.alertWarningCelsius);
 assert.equal(haThreshold("Critical"), RPI_COOLING.alertCriticalCelsius);
+// O painel Sistema observa o plano pelo Home Assistant (sensor.raspberry_pi_emergency_cooling_status);
+// a regra que ele usa precisa ser a mesma desta política.
+{
+  const macros = fs.readFileSync(new URL("../../homeassistant/custom_templates/raspberry_health.jinja", import.meta.url), "utf8");
+  const literal = /macro emergency_cooling_policy\(\) -%}\s*\{\{ (\{[^}]*\}) \| to_json \}\}/.exec(macros)?.[1];
+  assert(literal, "macro emergency_cooling_policy ausente em raspberry_health.jinja");
+  const watched = JSON.parse(literal.replaceAll("'", '"'));
+  assert.deepEqual(
+    [watched.start_above, watched.start_for_min, watched.stop_below, watched.stop_for_min],
+    [RPI_COOLING.startAboveCelsius, RPI_COOLING.startForMinutes, RPI_COOLING.stopBelowCelsius, RPI_COOLING.stopForMinutes],
+  );
+}
 assert(RPI_COOLING.startAboveCelsius < RPI_COOLING.alertWarningCelsius, "o resfriamento começa antes do aviso");
 assert(RPI_COOLING.alertWarningCelsius - RPI_COOLING.startAboveCelsius <= 5, "o resfriamento começa perto do aviso");
 assert(RPI_COOLING.startAboveCelsius - RPI_COOLING.stopBelowCelsius >= RPI_COOLING.minimumHysteresisCelsius);
@@ -643,10 +655,18 @@ for (const id of [
   "9b036ac57fe732eb",
 ]) assert(stopCatch.has(id), `${id} precisa estar no catch de saida`);
 
-// O pacote mantem ownership e snapshot persistentes, sem automacoes HA duplicadas.
+// O pacote mantem ownership e snapshot persistentes, sem automacoes HA duplicadas. Desde 11/12/2026 ele
+// so le a disponibilidade do ar para o painel (status do plano); nenhuma acao do HA toca o equipamento.
 assert.match(packageYaml, /raspberry_pi_emergency_cooling:/);
 assert.match(packageYaml, /raspberry_pi_emergency_cooling_previous_climate:/);
 assert.doesNotMatch(packageYaml, /id: raspberry_pi_emergency_cooling_(?:start|stop)/);
-assert.doesNotMatch(packageYaml, /climate\.ar_condicionado_escritorio/);
+assert.doesNotMatch(packageYaml, /action: climate\.|service: climate\./);
+assert.deepEqual(
+  packageYaml.match(/[^\n]*climate\.ar_condicionado_escritorio[^\n]*/g).map((line) => line.trim()),
+  [
+    "{%- elif owner != 'off' or states('climate.ar_condicionado_escritorio') in ['unknown', 'unavailable']",
+    "{%- set ac = states('climate.ar_condicionado_escritorio') -%}",
+  ],
+);
 
 console.log("Raspberry Pi emergency cooling behavior: OK");

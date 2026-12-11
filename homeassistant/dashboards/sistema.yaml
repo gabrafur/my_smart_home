@@ -2252,6 +2252,160 @@ views:
                 entity: binary_sensor.raspberry_pi_pmic_temperature_warning
                 state: "on"
 
+      # Ar de emergência, ao lado da ventoinha: a aba resfriamento_raspberry_pi do Node-RED liga o ar
+      # do escritório quando a CPU passa do gatilho e o restaura depois. O pacote de saúde observa o
+      # plano de fora (sensor.raspberry_pi_emergency_cooling_status): verde pronto, âmbar CPU acima do
+      # gatilho dentro da janela, azul segurando o ar, vermelho quando deveria ter agido e não agiu ou
+      # falta algo de que ele depende. A linha de baixo é a regra que vale agora; os limites ficam em
+      # custom_templates/raspberry_health.jinja. "Último pico" mostra quanto tempo a CPU ficou acima.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ar de emergência
+            icon: mdi:air-conditioner
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Plano de emergência · pronto
+            icon: mdi:air-conditioner
+            color: green
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: ready
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Plano de emergência · CPU quente
+            icon: mdi:thermometer-alert
+            color: amber
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: hot
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Plano de emergência · ar ligado
+            icon: mdi:snowflake
+            color: blue
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: engaged
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Plano de emergência · ar não ligou
+            icon: mdi:alert-circle-outline
+            color: red
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: not_engaged
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Plano de emergência · ar não restaurado
+            icon: mdi:alert-circle-outline
+            color: red
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: not_released
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Plano de emergência · bloqueado
+            icon: mdi:alert-circle-outline
+            color: red
+            state_content: reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: blocked
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Plano de emergência · sem leitura
+            icon: mdi:help-circle-outline
+            color: red
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state_not:
+                  - ready
+                  - hot
+                  - engaged
+                  - not_engaged
+                  - not_released
+                  - blocked
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_peak
+            name: Último pico acima do gatilho
+            icon: mdi:thermometer-chevron-up
+            color: indigo
+            state_content:
+              - state
+              - duration
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_peak
+                state_not: unknown
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_peak
+            name: Último pico acima do gatilho · nenhum registrado
+            icon: mdi:thermometer-chevron-up
+            color: indigo
+            hide_state: true
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_peak
+                state: unknown
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+            name: Último acionamento
+            icon: mdi:snowflake
+            color: indigo
+            state_content:
+              - state
+              - duration
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+                state_not: unknown
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+            name: Último acionamento · nenhum registrado
+            icon: mdi:snowflake
+            color: indigo
+            hide_state: true
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+                state: unknown
+
       - type: grid
         cards:
           - type: heading

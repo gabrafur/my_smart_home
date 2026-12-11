@@ -2193,6 +2193,153 @@ views:
       - type: grid
         cards:
           - type: heading
+            heading: Emergency AC
+            icon: mdi:air-conditioner
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Emergency plan · ready
+            icon: mdi:air-conditioner
+            color: green
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: ready
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Emergency plan · CPU hot
+            icon: mdi:thermometer-alert
+            color: amber
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: hot
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Emergency plan · AC on
+            icon: mdi:snowflake
+            color: blue
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: engaged
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Emergency plan · AC did not start
+            icon: mdi:alert-circle-outline
+            color: red
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: not_engaged
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Emergency plan · AC not restored
+            icon: mdi:alert-circle-outline
+            color: red
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: not_released
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Emergency plan · blocked
+            icon: mdi:alert-circle-outline
+            color: red
+            state_content: reason
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state: blocked
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_status
+            name: Emergency plan · no reading
+            icon: mdi:help-circle-outline
+            color: red
+            state_content: rule
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_status
+                state_not:
+                  - ready
+                  - hot
+                  - engaged
+                  - not_engaged
+                  - not_released
+                  - blocked
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_peak
+            name: Last peak above trigger
+            icon: mdi:thermometer-chevron-up
+            color: indigo
+            state_content:
+              - state
+              - duration
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_peak
+                state_not: unknown
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_peak
+            name: Last peak above trigger · none recorded
+            icon: mdi:thermometer-chevron-up
+            color: indigo
+            hide_state: true
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_peak
+                state: unknown
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+            name: Last engaged
+            icon: mdi:snowflake
+            color: indigo
+            state_content:
+              - state
+              - duration
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+                state_not: unknown
+          - type: tile
+            entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+            name: Last engaged · none recorded
+            icon: mdi:snowflake
+            color: indigo
+            hide_state: true
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_emergency_cooling_last_engaged
+                state: unknown
+      - type: grid
+        cards:
+          - type: heading
             heading: System disk
             icon: mdi:harddisk
             badges:

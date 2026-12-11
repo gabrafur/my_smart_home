@@ -620,6 +620,35 @@ notificacao de recuperacao. Essa notificacao vai por push ao celular principal;
 o alerta persistente de emergencia e removido e nenhum aviso de normalizacao fica
 no Home Assistant.
 
+### Acompanhamento no painel
+
+Desde 11/12/2026 a aba Servidor do painel Sistema tem o bloco "Ar de emergência",
+logo depois de Energia e refrigeração. O pacote de saúde observa o plano de fora,
+sem tocar no ar: `sensor.raspberry_pi_emergency_cooling_status` vale `ready`
+(pronto, CPU abaixo do gatilho), `hot` (acima do gatilho, ainda dentro da janela
+de 2 minutos), `engaged` (o fluxo segura o ar), `not_engaged` ou `not_released`
+(a CPU ficou além da janela mais a folga das três tentativas e o fluxo não
+assumiu ou não devolveu o ar) e `blocked` (falta o ar, a leitura da CPU, o
+helper de ownership ou o Node-RED; o atributo `reason` diz qual). O atributo
+`rule` mostra a regra que vale agora: a de início com o ar livre, a de
+restauração com o ar controlado. As folgas vêm de
+`binary_sensor.raspberry_pi_emergency_cooling_late_start` e `..._late_release`.
+
+Dois registros respondem "deveria ter ligado?": `sensor.raspberry_pi_emergency_cooling_last_peak`
+guarda a última vez que a CPU passou do gatilho e quanto tempo ficou acima
+(atributo `duration`); `sensor.raspberry_pi_emergency_cooling_last_engaged`, o
+último acionamento e quanto tempo o ar ficou controlado. São sensores por
+gatilho, sobrevivem a restart e começaram a registrar em 11/12/2026. Um pico
+mais curto que a janela não aciona o ar por desenho: o de 10/12/2026 às 23:04,
+logo depois de um restart do Home Assistant, ficou cerca de um minuto acima.
+
+Os limites dessa observação ficam em `custom_templates/raspberry_health.jinja`
+(`emergency_cooling_policy`); `flows:test-raspberry-cooling` falha se divergirem
+de `raspberry-pi-cooling-policy.mjs`. O pacote só lê o estado do ar; nenhuma
+ação do Home Assistant o comanda. Não existe teste real com o ar: a aba tem
+estratégia `automated_only` e o replay `test-raspberry-pi-cooling-flow.mjs` roda
+em toda publicação. O primeiro acionamento real aparece em "Último acionamento".
+
 ## Limitacoes conhecidas
 
 ### `vcgencmd get_throttled`

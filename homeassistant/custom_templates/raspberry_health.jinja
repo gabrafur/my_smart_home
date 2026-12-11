@@ -28,3 +28,11 @@
     {%- do returns({}) -%}
   {%- endif -%}
 {%- endmacro %}
+
+{# 11/12/2026: the emergency AC rule of the Node-RED tab resfriamento_raspberry_pi, as seen by
+   Home Assistant's watch of that plan. The numbers repeat nodered/tools/raspberry-pi-cooling-policy.mjs
+   and flows:test-raspberry-cooling fails if they drift. grace_min covers the three start or restore
+   attempts 60 s apart plus one minute; past it, a plan that did not act counts as failed. #}
+{% macro emergency_cooling_policy() -%}
+{{ {'start_above': 72, 'start_for_min': 2, 'stop_below': 65, 'stop_for_min': 10, 'grace_min': 4} | to_json }}
+{%- endmacro %}

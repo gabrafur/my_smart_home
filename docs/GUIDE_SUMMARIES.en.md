@@ -164,7 +164,10 @@ the active disk. Missing or stale disk and power readings remain unknown.
 A firmware throttling or undervoltage event is a warning only in the hour after
 it first appears; after that it stays visible as history until the next reboot,
 and an active condition is critical.
-A Node-RED tab drives cooling as the CPU warms up. The guide documents the
+A Node-RED tab drives cooling as the CPU warms up. Since 11/12/2026 the Server
+tab shows that emergency AC plan as ready, hot, holding the AC, failed or blocked,
+with the rule in force, the last peak above its trigger with how long it lasted,
+and the last time it took the AC. The guide documents the
 reference host (Raspberry Pi 5, Debian 13,
 Home Assistant Core in Docker with host networking, no Supervisor) and the
 known limits of each metric. Storage Health shows "service running"

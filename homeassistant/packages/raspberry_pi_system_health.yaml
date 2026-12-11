@@ -1118,6 +1118,52 @@ template:
           last_seconds_ago: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_disconnects_last_seconds_ago') }}"
           kernel_log_complete: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_complete') }}"
 
+      # 11/12/2026: the emergency AC plan (Node-RED tab resfriamento_raspberry_pi) seen from outside.
+      # ready: armed and the CPU below the trigger; hot: above it, inside the start window; engaged: the
+      # plan holds the office AC; not_engaged / not_released: the plan should have acted and did not;
+      # blocked: a part it needs is missing (reason). Limits: raspberry_health.jinja.
+      - name: Raspberry Pi Emergency Cooling Status
+        unique_id: raspberry_pi_emergency_cooling_status
+        icon: mdi:air-conditioner
+        state: >-
+          {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+          {%- set p = emergency_cooling_policy() | from_json -%}
+          {%- set owner = states('input_boolean.raspberry_pi_emergency_cooling') -%}
+          {%- set t = states('sensor.raspberry_pi_cpu_temperature') | float(none) -%}
+          {%- if owner == 'on' -%}
+            {{ 'not_released' if is_state('binary_sensor.raspberry_pi_emergency_cooling_late_release', 'on') else 'engaged' }}
+          {%- elif is_state('binary_sensor.raspberry_pi_emergency_cooling_late_start', 'on') -%}
+            not_engaged
+          {%- elif owner != 'off' or states('climate.ar_condicionado_escritorio') in ['unknown', 'unavailable']
+                or is_state('binary_sensor.nodered_runtime', 'off') or t is none -%}
+            blocked
+          {%- elif t > p.start_above -%}
+            hot
+          {%- else -%}
+            ready
+          {%- endif -%}
+        attributes:
+          rule: >-
+            {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+            {%- set p = emergency_cooling_policy() | from_json -%}
+            {%- if is_state('input_boolean.raspberry_pi_emergency_cooling', 'on') -%}
+              CPU < {{ p.stop_below }} °C · {{ p.stop_for_min }} min
+            {%- else -%}
+              CPU > {{ p.start_above }} °C · {{ p.start_for_min }} min
+            {%- endif -%}
+          reason: >-
+            {%- set owner = states('input_boolean.raspberry_pi_emergency_cooling') -%}
+            {%- set ac = states('climate.ar_condicionado_escritorio') -%}
+            {%- if owner not in ['on', 'off'] -%}
+              ownership helper {{ owner }}
+            {%- elif ac in ['unknown', 'unavailable'] -%}
+              AC {{ ac }}
+            {%- elif is_state('binary_sensor.nodered_runtime', 'off') -%}
+              Node-RED offline
+            {%- elif states('sensor.raspberry_pi_cpu_temperature') | float(none) is none -%}
+              no CPU reading
+            {%- endif -%}
+
   - binary_sensor:
       - name: Raspberry Pi Temperature Warning
         unique_id: raspberry_pi_temperature_warning
@@ -1436,6 +1482,108 @@ template:
           network_operstate: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_operstate') }}"
           interface: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_interface') }}"
           ip_address: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_ip') }}"
+
+      # 11/12/2026: inputs of sensor.raspberry_pi_emergency_cooling_status. On only when the CPU stayed
+      # past the plan's window plus the retry grace and the plan still did not take (or release) the AC.
+      - name: Raspberry Pi Emergency Cooling Late Start
+        unique_id: raspberry_pi_emergency_cooling_late_start
+        icon: mdi:air-conditioner
+        state: >-
+          {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+          {%- set p = emergency_cooling_policy() | from_json -%}
+          {%- set t = states('sensor.raspberry_pi_cpu_temperature') | float(none) -%}
+          {{ t is not none and t > p.start_above and is_state('input_boolean.raspberry_pi_emergency_cooling', 'off') }}
+        delay_on: >-
+          {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+          {%- set p = emergency_cooling_policy() | from_json -%}
+          {{ (p.start_for_min + p.grace_min) * 60 }}
+
+      - name: Raspberry Pi Emergency Cooling Late Release
+        unique_id: raspberry_pi_emergency_cooling_late_release
+        icon: mdi:air-conditioner
+        state: >-
+          {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+          {%- set p = emergency_cooling_policy() | from_json -%}
+          {%- set t = states('sensor.raspberry_pi_cpu_temperature') | float(none) -%}
+          {{ t is not none and t < p.stop_below and is_state('input_boolean.raspberry_pi_emergency_cooling', 'on') }}
+        delay_on: >-
+          {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+          {%- set p = emergency_cooling_policy() | from_json -%}
+          {{ (p.stop_for_min + p.grace_min) * 60 }}
+
+  # 11/12/2026: the latest time the CPU went past the emergency AC trigger and for how long, so a peak
+  # can be checked against the start window. Trigger-based: survives restarts; recording began 11/12.
+  - triggers:
+      - trigger: state
+        entity_id: sensor.raspberry_pi_cpu_temperature
+        not_to:
+          - unknown
+          - unavailable
+    sensor:
+      - name: Raspberry Pi Emergency Cooling Last Peak
+        unique_id: raspberry_pi_emergency_cooling_last_peak
+        icon: mdi:thermometer-chevron-up
+        device_class: timestamp
+        state: >-
+          {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+          {%- set p = emergency_cooling_policy() | from_json -%}
+          {%- set t = trigger.to_state.state | float(none) -%}
+          {%- if t is not none and t > p.start_above and not this.attributes.get('active', false) -%}
+            {{ now().isoformat() }}
+          {%- elif this.state not in ['unknown', 'unavailable'] -%}
+            {{ this.state }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+        attributes:
+          active: >-
+            {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+            {%- set p = emergency_cooling_policy() | from_json -%}
+            {%- set t = trigger.to_state.state | float(none) -%}
+            {{ t is not none and t > p.start_above }}
+          duration: >-
+            {%- from 'raspberry_health.jinja' import emergency_cooling_policy -%}
+            {%- set p = emergency_cooling_policy() | from_json -%}
+            {%- set t = trigger.to_state.state | float(none) -%}
+            {%- set was = this.attributes.get('active', false) -%}
+            {%- if t is not none and t > p.start_above and not was -%}
+              0 min
+            {%- elif was and this.state not in ['unknown', 'unavailable'] -%}
+              {{ ((as_timestamp(now()) - as_timestamp(this.state)) / 60) | round(0) | int }} min
+            {%- else -%}
+              {{ this.attributes.get('duration') }}
+            {%- endif -%}
+
+  # 11/12/2026: when the emergency AC plan last took the office AC and how long it held it.
+  - triggers:
+      - trigger: state
+        entity_id: input_boolean.raspberry_pi_emergency_cooling
+        from: "off"
+        to: "on"
+        id: engaged
+      - trigger: state
+        entity_id: input_boolean.raspberry_pi_emergency_cooling
+        from: "on"
+        to: "off"
+        id: released
+    sensor:
+      - name: Raspberry Pi Emergency Cooling Last Engaged
+        unique_id: raspberry_pi_emergency_cooling_last_engaged
+        icon: mdi:snowflake
+        device_class: timestamp
+        state: >-
+          {%- if trigger.id == 'engaged' -%}
+            {{ now().isoformat() }}
+          {%- elif this.state not in ['unknown', 'unavailable'] -%}
+            {{ this.state }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+        attributes:
+          duration: >-
+            {%- if trigger.id == 'released' and this.state not in ['unknown', 'unavailable'] -%}
+              {{ ((as_timestamp(now()) - as_timestamp(this.state)) / 60) | round(0) | int }} min
+            {%- endif -%}
 
 automation:
   - id: raspberry_pi_health_problem_notification

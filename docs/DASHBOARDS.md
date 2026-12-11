@@ -82,7 +82,11 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   zera, e ao lado ficam o que mudou ou o botão Rodar, que pede confirmação.
   Processamento, memória e armazenamento começam pela
   história dos sinais vitais cujo valor atual está no saguão; seguem energia e
-  refrigeração, disco do sistema, uso do disco por categoria, comparações de
+  refrigeração, o ar de emergência (o plano do Node-RED que liga o ar do
+  escritório: verde pronto, âmbar CPU acima do gatilho, azul segurando o ar,
+  vermelho quando deveria ter agido e não agiu ou falta o ar, a leitura ou o
+  Node-RED; abaixo, a regra que vale agora, o último pico acima do gatilho com
+  quanto tempo durou e o último acionamento), disco do sistema, uso do disco por categoria, comparações de
   histórico e o diagnóstico das leituras. **Rede e backups** reúne o Tuya (o
   aparelho fora do ar pelo nome), os relógios de quedas e recuperações, a rede
   do Raspberry com IP local e externo, cada unidade dos MCPs e do cofre, os
