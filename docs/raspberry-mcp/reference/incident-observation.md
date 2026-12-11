@@ -50,6 +50,7 @@ demais entidades. Uma lacuna sem recibo de remoção não recebe causa presumida
 | `automation_runs` | Última execução persistida da iluminação externa, com veredito por alvo a partir dos logs do Zigbee2MQTT (ver abaixo) |
 | `mqtt_probe` | Último teste funcional isolado do Mosquitto (ver abaixo), com frescura decidida pelo produtor |
 | `flow_proofs` | Mesmo modelo de prova da iluminação aplicado ao alarme, ao aviso do portão e ao monitor Zigbee (ver abaixo) |
+| `location_reserve` | Disponibilidade, relógios, frescor e decisão de localização para dois papéis anônimos |
 | `restore_linkage` | Impressão digital (`bundle_sha256`) do último backup offsite protegido contra a do bundle usado no último teste de restauração isolada |
 
 A comparação do Node-RED usa o arquivo salvo no volume canônico. A simulação
@@ -72,6 +73,65 @@ O worker do pacote cliente registrado não tem o método `delivery_receipt` e re
 (mesma consulta do registry) e acrescenta `served_from_latest_status_receipt` à cobertura. Um `batch_id`
 que não é o lote mais recente volta como `delivery_receipt_batch_not_latest`. A busca por lotes antigos
 volta quando um pacote cliente novo trouxer o método (ver `task-control.md`).
+
+### Reserva de localização (`location_reserve`)
+
+`infrastructure_read` aceita `{"host":"raspberry","view":"location_reserve"}`.
+O broker consulta somente seis aliases fixos do Home Assistant. Ele devolve
+`resident_primary` e `resident_secondary`, cada um com `companion_app` e `icloud`.
+O catálogo genérico de estados e histórico segue com o mesmo escopo.
+
+- `location_observed_at` é o relógio da observação. No iCloud, o binding usa o
+  carimbo de Buscar quando disponível e pode conservar uma observação anterior.
+  No App, o relógio é a mudança da posição observada pelo HA, que pode ser uma
+  estimativa e não equivale a um carimbo GPS entregue pelo aparelho.
+- `source_reported_at` é o relato da fonte preservado no binding. As idades são
+  calculadas separadamente. Uma republicação poderá avançar a hora do relato ou
+  da publicação no HA. A idade da posição usa sempre `location_observed_at`.
+- Os limites vêm da publicação canônica do Node-RED. A elegibilidade diagnóstica
+  usa disponibilidade, idade dos dois relógios e qualidade da posição. Para
+  associar o indicador de qualidade às posições lidas, os dois relógios precisam
+  coincidir à precisão de milissegundos usada pelo Node-RED. Lacunas retornam
+  `unknown` com código estático. Esse diagnóstico preserva a seleção existente.
+- `decision` é a publicação canônica observada no HA, com fonte, motivo e
+  `reported_at` fornecido pelo HA. `gps_position_published` distingue uma posição
+  GPS utilizável de um estado canônico que o Node-RED marcou como atual.
+  `last_persisted_decision` vem diretamente do contexto do Node-RED e contém a
+  hora da última decisão gravada, que pode mudar antes ou depois do registro do
+  HA. Esse contexto guarda fonte e posição, sem guardar o motivo. A leitura não
+  combina os horários das duas evidências como se fossem o mesmo evento.
+
+`localizacao_pessoas` ranqueia as duas fontes por frescor, qualidade, horário e
+precisão. Em empate completo, o App vem primeiro. Um iCloud fresco pode vencer
+mesmo com o App fresco. O publicador marca a saída indisponível se a candidata
+escolhida estiver vencida ou indisponível, embora a decisão ainda possa manter
+o rótulo da fonte. `contexto_chegadas` rejeita snapshots de contexto mais antigos
+que seu cache. O seletor anterior pode escolher uma observação mais antiga;
+em `localizacao_pessoas`, esse recuo não avança a referência de chegada.
+
+**Aceite isolado.** Execute `node nodered/tools/test-canonical-location-flow.mjs`
+e `node nodered/tools/test-arrival-context-flow.mjs`. Ambos exercitam as
+funções publicadas em memória, sem broker MQTT nem serviços do HA. Os testes dos
+brokers usam somente dados sintéticos.
+
+**Aceite com a view implantada.** Confirme a opção em `tools/list` numa conexão
+nova do conector aprovado. Registre uma leitura passiva de referência e aguarde
+o ciclo natural. Uma nova posição iCloud exige `location_observed_at` posterior
+à referência e ao início do aceite, com `source_reported_at` compatível. Em
+caso de reinício ou dúvida sobre a origem do relógio, confirme o binding no HA
+e aguarde outro avanço passivo. Uma decisão real de troca exige uma publicação
+canônica ou decisão persistida escolhendo iCloud. Para comprovar entrega de GPS
+pela rota canônica, confira também `gps_position_published` na publicação.
+
+**Implantação e reversão.** A view usa a rota de infraestrutura e os dois
+brokers já isolados. A publicação requer uma rota aprovada para esses três
+arquivos e para a atualização do esquema do conector, caso ele mantenha um
+catálogo fixo. A rota selada de atualização do adaptador iCloud tem outro
+escopo. Antes de uma implantação aprovada, registre hashes e cópias dos três
+arquivos instalados e do esquema do conector. Para reverter, confira os hashes
+da candidata instalada, restaure essas versões pela mesma rota e releia
+`tools/list` e uma vista existente. Se houver divergência, preserve as alterações
+concorrentes e resolva o conflito antes de restaurar.
 
 ### Execuções da iluminação externa (`automation_runs`, 04/12/2026)
 

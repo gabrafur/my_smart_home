@@ -351,6 +351,27 @@ class CriticalFlowRecordsTest(DiagnosticsTest):
         self.assertEqual(zigbee['recovery_ts'] - zigbee['outage_ts'], 420)
 
 
+class LocationDecisionTest(DiagnosticsTest):
+    def test_location_decision_projects_time_and_source_without_signature_or_state(self):
+        self.write(b.PEOPLE_CONTEXT, {'canonical_location_decisions_v1': {
+            'resident_primary': {'selected_index': 1, 'updated_at': (NOW - 30) * 1000,
+                                 'observed_at': (NOW - 90) * 1000, 'signature': 'private_signature',
+                                 'state': 'private_zone', 'reason': 'private_reason'},
+            'resident_secondary': {'selected_index': True, 'updated_at': (NOW - 30) * 1000},
+        }})
+        result = self.request('infrastructure_observation', view='location_decision_records')
+        self.assertEqual(result['state'], 'partial')
+        self.assertEqual(result['roles']['resident_primary'], {
+            'evidence': 'nodered_persistent_context', 'selected_source': 'icloud',
+            'decided_at': b.utc(NOW - 30), 'location_observed_at': b.utc(NOW - 90),
+            'reason': 'selection_reason_not_persisted',
+        })
+        self.assertEqual(result['roles']['resident_secondary']['selected_source'], 'unknown')
+        self.assertNotIn('private_', json.dumps(result))
+        self.assertEqual(self.request('infrastructure_observation', view='location_decision_records',
+                                      path='arbitrary')['state'], 'refused')
+
+
 class RestoreLinkageTest(DiagnosticsTest):
     def test_fingerprints_link_the_restore_test_to_the_backup(self):
         fp, other = 'a' * 64, 'b' * 64

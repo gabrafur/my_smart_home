@@ -35,6 +35,7 @@ TABS = 'nodered/flows.json'
 INDEX = 'nodered/.notification-diagnostics.json'
 ZIGBEE_CONTEXT = 'nodered/context/monitoramento_zigbee_tab/flow.json'
 RECORDER_CONTEXT = 'nodered/context/recorder_retention_tab/flow.json'
+PEOPLE_CONTEXT = 'nodered/context/ea0a6aa0d24ff863/flow.json'
 HOST_REPORT = 'nodered/.host-health-observer/report.json'
 HOST_ROLES = {'homeassistant', 'nodered', 'zigbee2mqtt', 'mosquitto', 'host_observation', 'events', 'procmon', 'docker'}
 HOST_ACTIONS = {'start', 'die', 'restart', 'destroy', 'started', 'stopped', 'failed',
@@ -876,12 +877,36 @@ def restore_linkage(root, end):
             'coverage': ['producer_projected_receipts', 'fingerprint_equality_only', 'isolated_file_restore_not_full_recovery']}
 
 
+def location_decision_records(root, end):
+    context = safe_source(root, PEOPLE_CONTEXT, 65536)
+    decisions = (context or {}).get('canonical_location_decisions_v1')
+    roles = {}
+    for role in ('resident_primary', 'resident_secondary'):
+        row = decisions.get(role) if type(decisions) is dict else None
+        decided = epoch_ms(row.get('updated_at'), end) if type(row) is dict else None
+        index = row.get('selected_index') if type(row) is dict else None
+        if decided is None or 'selected_index' not in row or (index is not None and (type(index) is not int or index not in (0, 1))):
+            roles[role] = {'evidence': 'unknown', 'reason': 'persisted_decision_missing_or_invalid',
+                           'decided_at': None, 'selected_source': 'unknown', 'location_observed_at': None}
+            continue
+        position = epoch_ms(row.get('observed_at'), end + 60)
+        roles[role] = {'evidence': 'nodered_persistent_context', 'reason': 'selection_reason_not_persisted',
+                       'decided_at': utc(decided), 'selected_source': 'none' if index is None else ('companion_app', 'icloud')[index],
+                       'location_observed_at': utc(position) if position is not None and position >= 946684800 else None}
+    state = 'observed' if all(row['decided_at'] for row in roles.values()) else 'partial' if any(
+        row['decided_at'] for row in roles.values()) else 'unknown'
+    return {'state': state, 'roles': roles,
+            'collection_error': None if state == 'observed' else 'nodered_decision_evidence_incomplete'}
+
+
 def infrastructure(root, args, end):
     view = args['view']
     if view == 'mqtt_probe':
         return mqtt_probe(MQTT_PROBE, end)
     if view == 'critical_flow_records':
         return critical_flow_records(root, end)
+    if view == 'location_decision_records':
+        return location_decision_records(root, end)
     if view == 'restore_linkage':
         return restore_linkage(root, end)
     if view == 'automation_runs':
@@ -952,7 +977,7 @@ def handle(request, root=ROOT, now=None):
                      and now - 86400 <= end <= now + 2 and 0 < end - start <= 14400)
         else:
             end = now
-            valid = view in ('expected_flows', 'recorder_cycle', 'host', 'zigbee_network', 'automation_runs', 'mqtt_probe', 'critical_flow_records', 'restore_linkage') and set(args) == {'host', 'view'}
+            valid = view in ('expected_flows', 'recorder_cycle', 'host', 'zigbee_network', 'automation_runs', 'mqtt_probe', 'critical_flow_records', 'restore_linkage', 'location_decision_records') and set(args) == {'host', 'view'}
         if not valid:
             return {'state': 'refused', 'reason': 'invalid_parameters'}
         try:

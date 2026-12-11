@@ -578,6 +578,35 @@ for (const [name, ageMs, elapsed] of [
   assert.equal(selected._canonical_locations.resident_primary.reason, "reliable_coordinates");
 }
 
+// Replay the published selector and the MQTT message builder in memory.
+{
+  const minute = 60_000;
+  for (const [label, appAge, icloudAge, state, expectedSource, positionValid] of [
+    ['both fresh and equivalent', minute, minute, 'not_home', 'Home Assistant App', true],
+    ['App expired and iCloud fresh', 16 * minute, minute, 'not_home', 'iCloud', true],
+    ['both expired', 17 * minute, 16 * minute, 'not_home', 'iCloud', false],
+    ['both unavailable', minute, minute, 'unavailable', 'Home Assistant App', false],
+  ]) {
+    const message = select(input(tracker(primaryId, state, {ageMs: appAge}),
+      tracker(fallbackId, state, {ageMs: icloudAge})));
+    const [messages] = run('people_location_publish_state_v1', message, memory());
+    const receipt = JSON.parse(messages.find(item => item.topic === 'smart_home/location/resident_primary/attributes').payload);
+    assert.equal(receipt.selected_location_source, expectedSource, label);
+    assert.equal(receipt.location_fresh, positionValid, label);
+    assert.equal('latitude' in receipt, positionValid, label);
+  }
+
+  const flow = memory();
+  const app = tracker(primaryId, 'not_home', {ageMs: 18 * minute});
+  const repeat = tracker(fallbackId, 'not_home', {ageMs: 16 * minute});
+  const original = select(input(app, repeat), flow)._canonical_locations.resident_primary.selected;
+  repeat.last_updated = repeat.attributes.source_reported_at = iso();
+  const republished = select(input(app, repeat), flow)._canonical_locations.resident_primary.selected;
+  assert.equal(republished.observed_at, original.observed_at);
+  assert.equal(republished.reported_at, clock);
+  assert.equal(republished.fresh, false);
+}
+
 // Out-of-range coordinates are not a position: they behave exactly like missing
 // coordinates (distance unknown), never as an absurd distance from home (~10 000 km).
 {

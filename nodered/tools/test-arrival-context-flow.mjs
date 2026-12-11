@@ -213,6 +213,8 @@ processed = processSnapshot(pairFlow, { monitor_now: now + 62000, payload: { kin
 assert.equal(processed.current.context_snapshot_accepted, true, "mudança derivada no mesmo timestamp é aceita");
 processed = processSnapshot(pairFlow, { monitor_now: now + 63000, payload: { kind: "people_context", updated_at: now - 1, context: { ...peopleContext, updated_at: now - 1 }, ready: true } });
 assert.equal(processed.current.context_rejected_reason, "out_of_order");
+assert.equal(processed.current.context_snapshot_accepted, false);
+assert.equal(processed.command, null);
 processed = processSnapshot(pairFlow, { monitor_now: now + 64000, payload: { kind: "people_context", updated_at: now + 400000, context: { ...peopleContext, updated_at: now + 400000 }, ready: true } });
 assert.equal(processed.current.context_rejected_reason, "future_timestamp");
 
