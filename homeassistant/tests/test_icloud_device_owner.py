@@ -104,7 +104,11 @@ class AdapterTests(unittest.TestCase):
   # Core 2026.11.3 runs on the 2026.11.2 source; 2026.12.0 moved to pyicloud 2026.11.1.
   self.assertEqual(adapter.REVIEWED_NATIVE_SOURCES['264fcfee7cc8a324fc08f0096ab4e750ec164db821d82ad03adb87b213e2ebef'][0],'2026.10.1')
   self.assertEqual(adapter.REVIEWED_NATIVE_SOURCES['06f5a3bdf63c222ca42e932f2b4d31e68e3b9395db02f798ffaaec9f4477c8a7'][0],'2026.11.1')
-  with self.assertRaisesRegex(RuntimeError,'unsupported_icloud_core_version'):adapter.prepare_device_class(self.core,'2026.12.1')
+  # Core 2026.12.1 keeps pyicloud 2026.11.1 and is admitted only by its source digest.
+  self.assertEqual(adapter.REVIEWED_NATIVE_SOURCES['4f553fdba682635f4686c454397a86f3c4c4f4ffc793c4487b51fcdf504c4cf6'],
+   adapter.REVIEWED_NATIVE_SOURCES['06f5a3bdf63c222ca42e932f2b4d31e68e3b9395db02f798ffaaec9f4477c8a7'])
+  for version_only in('2026.12.1','2026.12.2'):
+   with self.assertRaisesRegex(RuntimeError,'unsupported_icloud_core_version'):adapter.prepare_device_class(self.core,version_only)
  def test_manifest_requirement_never_reinstalls_a_reviewed_pyicloud(self):
   # Home Assistant pip-installs a custom requirement the image does not satisfy,
   # which would replace the pyicloud reviewed with the Core being started.

@@ -71,8 +71,9 @@ remain managed by the library's storage.
 
 ## Compatibility and maintenance
 
-Compatibility is reviewed for Home Assistant Core 2026.10.1 and 2026.10.4 with pyicloud 2.7.0, Core 2026.11.0 to 2026.11.3 with pyicloud 2026.10.1 and Core 2026.12.0 with pyicloud 2026.11.1. The overlay manifest accepts `pyicloud>=2026.10.1,<=2026.11.1` so Home Assistant never reinstalls an older pyicloud inside a reviewed image; the preflight still requires the exact pair per Core.
+Compatibility is reviewed for Home Assistant Core 2026.10.1 and 2026.10.4 with pyicloud 2.7.0, Core 2026.11.0 to 2026.11.3 with pyicloud 2026.10.1 and Core 2026.12.0 and 2026.12.1 with pyicloud 2026.11.1. The overlay manifest accepts `pyicloud>=2026.10.1,<=2026.11.1` so Home Assistant never reinstalls an older pyicloud inside a reviewed image; the preflight still requires the exact pair per Core.
 A saved-password recovery opens a new incident only after its token validated in a later cycle or full setup confirmed the account, so a token Apple rejects right after issuing it never causes a second login. On Core 2026.12.0 an empty device report never removes registry devices (`ICLOUD_DEVICE_REGISTRY_KEPT reason=empty_device_report`); a device missing from a non-empty report is still removed as upstream does.
+Core 2026.12.1 (all 19 native files match tag commit `75c9ceb`, same pyicloud 2026.11.1 tree, unchanged constructor) is admitted only by its native source digest (`4f553fdb…`). Its setup now retries a rejection once with a replacement service before asking the user. The replacement is the guarded service too, so it stays inside the persisted gate: one saved-password login per incident, no code request, and a gate refusal reaches the overlay setup, which opens a single repair. A native contract test covers this path with an expired saved token.
 `manual_auth.ManualOtpService` is a compatibility name for `GuardedService`;
 `config_flow.py` registers `ManualIcloudFlow`, implemented in `manual_flow.py`.
 The adapter replaces the client factory in `account` and uses a guarded local
@@ -133,7 +134,7 @@ memory, CPU, file and time limits because this host has no cgroup memory control
 
 A version outside the list is admitted only when every native iCloud file
 (except translations) is byte-identical to a source listed in
-`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2 or 2026.12.0) and every pyicloud file
+`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2, 2026.12.0 or 2026.12.1) and every pyicloud file
 matches the pyicloud reviewed with that source (`admission=identical_reviewed_source`). The adapter
 repeats the content check when Home Assistant starts. Any added, changed or
 missing file, changed constructor hash, different pyicloud version or collection

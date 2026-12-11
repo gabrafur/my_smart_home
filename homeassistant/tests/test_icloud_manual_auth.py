@@ -537,6 +537,48 @@ class NativeRuntimeContractTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(gate.recovered_unconfirmed)
         self.assertIn(gate.state,(State.VALID,State.USER))
 
+    async def test_native_setup_recovery_never_spends_a_second_login(self):
+        # Core 2026.12.1 retries a rejected setup with a replacement service.
+        # Both services are guarded: one saved-password login per incident,
+        # never a code, and the second rejection ends in a single repair.
+        from unittest.mock import PropertyMock
+        from homeassistant.components.icloud.account import IcloudAccount
+        if not hasattr(IcloudAccount,'_recover_setup_rejection'):
+            self.skipTest('Core without native setup recovery')
+        from pyicloud import PyiCloudService
+        from pyicloud.exceptions import PyiCloudAuthRequiredException
+        from custom_components.icloud.auth_gate import State
+        account=self.entry.runtime_data
+        gate=account.api.auth_gate
+        gate.automatic_recovery=True
+        await self.hass.async_add_executor_job(gate.record,State.VALID)
+        built=[]
+        original_init=PyiCloudService.__init__
+        def track(service,*args,**kwargs):
+            built.append(service)
+            return original_init(service,*args,**kwargs)
+        with (patch.object(PyiCloudService,'__init__',autospec=True,side_effect=track),
+              patch.object(PyiCloudService,'_try_reuse_cached_session',return_value=False) as reuse,
+              patch.object(PyiCloudService,'_srp_authentication',return_value=True) as password,
+              patch.object(PyiCloudService,'_authenticate_with_token'),
+              patch.object(PyiCloudService,'_update_state'),
+              patch.object(PyiCloudService,'requires_2fa',new_callable=PropertyMock,return_value=False),
+              patch.object(PyiCloudService,'requires_2sa',new_callable=PropertyMock,return_value=False),
+              patch.object(PyiCloudService,'devices',new_callable=PropertyMock,
+                           side_effect=PyiCloudAuthRequiredException('synthetic',None)),
+              patch.object(PyiCloudService,'request_2fa_code',side_effect=AssertionError('OTP forbidden')),
+              patch.object(PyiCloudService,'send_verification_code',side_effect=AssertionError('OTP forbidden')),
+              patch.object(account,'_schedule_next_fetch'),
+              patch.object(account,'_require_reauth') as reauth):
+            await self.hass.async_add_executor_job(account.setup)
+        # The native replacement was built and validated through the gate.
+        self.assertGreaterEqual(len(built),2)
+        self.assertGreaterEqual(reuse.call_count,2)
+        password.assert_called_once()
+        self.assertTrue(gate.primary_attempted)
+        self.assertNotEqual(gate.state,State.VALID)
+        reauth.assert_called_once()
+
     async def test_empty_device_report_keeps_registry_but_stale_device_goes(self):
         from homeassistant.components.icloud import account as core_account
         if not hasattr(core_account.IcloudAccount,'_async_delete_stale_devices'):

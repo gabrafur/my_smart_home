@@ -1,4 +1,4 @@
-"""Reviewed Core 2026.10.1, 2026.10.4, 2026.11.0, 2026.11.1, 2026.11.2 and 2026.12.0 device-owner adaptation.
+"""Reviewed Core 2026.10.1, 2026.10.4, 2026.11.0, 2026.11.1, 2026.11.2, 2026.12.0 and 2026.12.1 device-owner adaptation.
 Constructor derived from Home Assistant Core; retain LICENSE.upstream on adoption.
 No API calls, accounts, credentials or locations are read by this adapter.
 """
@@ -18,6 +18,9 @@ REVIEWED_NATIVE_SOURCES = {
         ('2026.10.1', '4bff2f4fcdda0af1644d9a76367e86c6df17c467c21eab3dc300aa93fc6e80d6'),
     # Core 2026.12.0, official PyPI pyicloud 2026.11.1 wheel.
     '06f5a3bdf63c222ca42e932f2b4d31e68e3b9395db02f798ffaaec9f4477c8a7':
+        ('2026.11.1', '91e752898770a41538223bf1313084afd877693a6f04cae125935c67bbb7837e'),
+    # Core 2026.12.1, same pyicloud 2026.11.1 tree; admitted by digest only.
+    '4f553fdba682635f4686c454397a86f3c4c4f4ffc793c4487b51fcdf504c4cf6':
         ('2026.11.1', '91e752898770a41538223bf1313084afd877693a6f04cae125935c67bbb7837e'),
 }
 

@@ -1,2 +1,2 @@
-"""Immutable identity of reviewed source payload, excluding this identity file."""
-BUILD_REVISION = 'f5f9a5a96afe5662ab06892c50b6386abf652c2ee370579d1cffa8efa62bbee9'
+"""Release label carried by the activation nonce; it changes only with a deploy that issues a new nonce."""
+BUILD_REVISION = '605613167ce284a1b66ab94ed7e55d38a7023305686966825a50b6d4cbfafb47'

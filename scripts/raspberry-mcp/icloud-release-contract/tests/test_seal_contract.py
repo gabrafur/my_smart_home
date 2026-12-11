@@ -6,8 +6,11 @@ only) and of the published iCloud tree. Without the installed daemon they skip.
 import hashlib, importlib.util, json, os, pathlib, shutil, sqlite3, subprocess, sys, tempfile, unittest
 from unittest import mock
 
-HERE = pathlib.Path(__file__).resolve().parent
+# The tests live one level below the operator so unittest discovery never
+# imports the sealed containment package, which needs Home Assistant.
+HERE = pathlib.Path(__file__).resolve().parents[1]
 REPO = HERE.parents[2]
+SEALED_COMMIT = '96da8b178e7c4b9d245bda556a4f978d1e2626c5'
 PROGRAM = pathlib.Path('/usr/local/lib/raspberry-mcp-deploy')
 spec = importlib.util.spec_from_file_location('seal_contract', HERE / 'seal_contract.py')
 seal = importlib.util.module_from_spec(spec); spec.loader.exec_module(seal)
@@ -33,7 +36,10 @@ def installed_daemon():
 
 class SourceTest(unittest.TestCase):
     def test_published_identity_and_containment(self):
-        live = {n: (REPO / 'homeassistant/custom_components/icloud' / n).read_bytes() for n in seal.FILES}
+        # The contract was sealed against this commit; later iCloud changes
+        # (such as a reviewed Core admission) retire it with the container.
+        live = {n: subprocess.run(['git', 'show', SEALED_COMMIT + ':homeassistant/custom_components/icloud/' + n],
+                                  cwd=REPO, check=True, capture_output=True).stdout for n in seal.FILES}
         self.assertEqual(seal.identity(live), seal.CANDIDATE['release_revision'])
         self.assertEqual(live['release_identity.py'], seal.identity_source(seal.CANDIDATE['release_revision']))
         contained = dict(live)

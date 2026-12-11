@@ -78,7 +78,7 @@ com a Apple. Sessões e tokens continuam sob armazenamento da biblioteca.
 
 ## Compatibilidade e manutenção
 
-Compatibilidade revisada para Home Assistant Core 2026.10.1/2026.10.4 com pyicloud 2.7.0 e Core 2026.11.0/2026.11.1/2026.11.2 com pyicloud 2026.10.1 e Core 2026.12.0 com pyicloud 2026.11.1. A revisão instalada deve preservar o par de versões; rollback exige restaurar também o manifesto e o overlay correspondentes.
+Compatibilidade revisada para Home Assistant Core 2026.10.1/2026.10.4 com pyicloud 2.7.0 e Core 2026.11.0/2026.11.1/2026.11.2 com pyicloud 2026.10.1 e Core 2026.12.0/2026.12.1 com pyicloud 2026.11.1. A revisão instalada deve preservar o par de versões; rollback exige restaurar também o manifesto e o overlay correspondentes.
 `manual_auth.ManualOtpService` é um nome de compatibilidade para `GuardedService`;
 `config_flow.py` registra `ManualIcloudFlow`, implementado em `manual_flow.py`.
 O adaptador substitui a fábrica de cliente em `account` e usa um fluxo local
@@ -141,7 +141,7 @@ este host não oferece controle de memória por cgroup.
 
 Uma versão fora da lista só é admitida quando todos os arquivos nativos do iCloud
 (menos traduções) são idênticos, byte a byte, a uma fonte revisada em
-`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2 ou 2026.12.0) e o pyicloud é
+`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2, 2026.12.0 ou 2026.12.1) e o pyicloud é
 idêntico ao revisado com essa mesma fonte (`admission=identical_reviewed_source`). O mesmo teste de conteúdo é
 repetido no adaptador ao iniciar o Home Assistant. Qualquer arquivo novo, alterado
 ou ausente, hash de construtor divergente, versão diferente de pyicloud ou falha
@@ -268,6 +268,27 @@ ficam em `REVIEWED_NATIVE_SOURCES`, cada uma ligada ao seu pyicloud, para que
 o 2026.11.3 em execução continue admitido até a troca. O preflight isolado
 retornou `compatible` nas duas imagens e 127 testes, incluindo o contrato
 nativo real, passaram em ambas sem rede, configuração residencial ou Apple.
+
+## Compatibilidade Core 2026.12.1
+
+A atualização diária de 10/12 parou com `unsupported_icloud_core_version` na
+imagem do Core 2026.12.1. Os 19 arquivos nativos coincidem byte a byte com o
+commit da tag leve (`75c9ceb`). O pyicloud continua 2026.11.1, com a mesma
+árvore revisada no 2026.12.0, então o manifesto não muda. O hash do construtor
+não mudou. Só `account.py` e `media_source.py` mudaram; a mudança de mídia apenas
+reorganiza a escolha do tipo MIME.
+
+Em `account.py`, uma rejeição durante o setup agora ganha uma nova tentativa
+nativa antes do pedido ao usuário: o Core cria um serviço substituto e chama
+`authenticate()` mais uma vez. O substituto também é o serviço guardado, então a
+criação e a nova chamada passam pelo gate persistido. O login com a senha salva
+continua limitado a um por incidente, e nenhum código é pedido. Quando o gate
+recusa, a recusa sobe até o `setup` do overlay, que abre um único reparo. Um
+teste de contrato nativo cobre esse caminho com o token salvo expirado.
+
+A versão foi admitida apenas pelo digest da fonte nativa (`4f553fdb…`), ligado
+à árvore do pyicloud, e não pela lista de versões. O preflight isolado retornou
+`compatible` com `admission=identical_reviewed_source`.
 
 ## Rejeição de sessão durante polling
 
