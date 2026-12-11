@@ -4,10 +4,10 @@
   "node": "v22.23.5-linux-arm64",
   "node_tarball_sha256": "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09",
   "files": {
-    "vault_broker.py": "78e09127d2ecefd6f34e6859f06241d182daf3e824927d96c2ecc9ea101a4096",
-    "bw_cli.py": "e482627a88791ba1b8dd08a65623665b7016ec9698c5c4cb53dd4c5220d043ad",
+    "vault_broker.py": "ae980e2ac1fb5e44923c98f12025fafbb3c06d15d050a842761b18e4ff750939",
+    "bw_cli.py": "98066c1188c186a65c67cdb686292dec0663e1e88b60de9986d75dcc00c58445",
     "cdp_browser.py": "5464ba178d55c69d723bc4a0ec8a0967207037fffa0a125a89e0d95f5fccaa55",
-    "mcp_stdio.py": "223349eb8d493f63279c5615d262ac9d12d4180dc6a0c4d4d12572c17805aae8",
+    "mcp_stdio.py": "f8f61e46eab2fd7d9724f961d076a35d37fbb9a18e0465b886daf063489cc15f",
     "vault_admin.py": "67b955e1e8a7496199ccfbc081835692b2e0325d377c7fc2134cd68cf23f4e91",
     "install.py": "a25c5844dddc1bd7c863770ecb61c306e4a39b8350ca5772b483223f3bf72bbb",
     "health-publisher.mjs": "b9cdbcac227f1da8caa690b6260cb408fb12596b685c3fd4c1244c5f6f4cd09c",

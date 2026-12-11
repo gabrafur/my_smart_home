@@ -48,11 +48,16 @@ do Raspberry.
 | Estado e busca (só metadados) | `vault_status`, `vault_search`, `vault_folder_list` |
 | Trava | `vault_lock` (só quando o proprietário pede; não existe ferramenta de destravar) |
 | Itens | `vault_login_create` (senha gerada no broker), `vault_item_update` (preserva o resto), `vault_ssh_key_create` (devolve só a pública e a impressão digital) |
-| Pastas | `vault_folder_ensure`, `vault_folder_rename`, `vault_organize_preview`, `vault_organize_apply` |
+| Pastas | `vault_folder_ensure`, `vault_folder_rename`, `vault_folder_delete`, `vault_organize_preview`, `vault_organize_apply` |
 | Rotação | `vault_rotation_start`, `_status`, `_mark_changed`, `_commit`, `_abort` |
 | Navegador do Raspberry | `browser_open`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_fill_credential`, `browser_close` |
 
-Não há ferramenta de exclusão, de leitura de senha, de TOTP ou de exportação.
+Para apagar uma pasta pessoal, use o ID e o nome exato de uma entrada em
+`vault_folder_list.entries` como `folder_id` e `expected_name` em `vault_folder_delete`.
+A chamada padrão faz uma prévia. Com `dry_run=false`, o broker apaga a pasta e
+confere sua ausência após sincronizar. Os itens da pasta passam a ficar sem pasta.
+Se a verificação falhar, `folder_delete_unconfirmed` indica que é preciso consultar
+a lista novamente. A exclusão de itens continua indisponível no MCP.
 
 ### Itens sem pasta
 
@@ -84,6 +89,25 @@ pelos filtros. Falhas retornam código de erro e `complete: false`, sem total ou
   CAPTCHA não é resolvido: o cliente informa e a tarefa para.
 - **Sessão do Dot x Raspberry:** o login acontece no Chromium do Raspberry. Uma aba já
   aberta no computador do Dot não fica autenticada; a tarefa recomeça pelo `browser_open`.
+
+### Mudança de pasta pessoal
+
+A prévia fixa a revisão de cada item e a identidade das pastas existentes pelo caminho
+completo, incluindo barras e acentos. Ela informa as pastas a criar e vale por 15 minutos.
+O apply consome o plano uma vez. Uma pasta existente que desaparece ou é substituída
+exige nova prévia. Um item cuja revisão mudou fica como `changed_since_preview`.
+
+O broker envia o item completo com o novo `folderId` pela entrada padrão de `bw edit item`.
+Uma falha do CLI pode ocorrer após a gravação. O broker força uma sincronização e compara
+a releitura com o item esperado, campo por campo, salvo a revisão gerada pelo servidor.
+`moved` e `updated: true` indicam mudança verificada. Um `write_error` junto desse resultado
+explica a falha do CLI recuperada por releitura. O mesmo destino dispensa escrita.
+
+Em caso de falha parcial, leia `ok: false` e `details.results`. Cada linha identifica o
+item e o estado observado. `original_state_verified` indica que a releitura ainda encontrou
+o conteúdo original. `verification_mismatch` indica divergência e `unconfirmed` indica que
+a sincronização ou releitura falhou. Os itens seguintes ficam como `not_attempted`.
+Revise o estado sincronizado antes de aprovar outra prévia.
 
 ### Rotação segura
 

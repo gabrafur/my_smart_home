@@ -24,7 +24,7 @@ INSTRUCTIONS = (
     'vault_rotation_commit with fresh_login_verified=true. After a timeout always call '
     'vault_rotation_status before retrying; never start a second rotation for the same request. '
     'Organizing: vault_organize_preview, show ambiguous cases to the owner, then vault_organize_apply. '
-    'Nothing here deletes items or folders. The vault normally stays unlocked. Call vault_lock only when '
+    'Use vault_folder_delete only for personal folders the owner explicitly asks to delete. The vault normally stays unlocked. Call vault_lock only when '
     'the owner asks to lock it. If it is locked, tell the owner to unlock it with the "Destravar cofre de '
     'senhas" button in Home Assistant or raspberry-vault unlock in the Raspberry terminal.'
 )
@@ -55,7 +55,11 @@ TOOLS = [
           'type': {'type': 'string', 'enum': ['login', 'secure_note', 'card', 'identity', 'ssh_key',
                                              'bank_account', 'drivers_license', 'passport', 'other']}},
          read_only=True),
-    tool('vault_folder_list', 'List folder names.', read_only=True),
+    tool('vault_folder_list', 'List personal folder names and entries with stable IDs.', read_only=True),
+    tool('vault_folder_delete', 'Delete one personal folder by ID and exact name from vault_folder_list. '
+         'Items in it become unfiled. Omitting dry_run previews only. Set dry_run=false to delete.',
+         {'folder_id': S, 'expected_name': S, 'dry_run': {'type': 'boolean', 'default': True}},
+         ['folder_id', 'expected_name'], destructive=True),
     tool('vault_folder_ensure', 'Create a folder if it does not exist.', {'name': S}, ['name']),
     tool('vault_folder_rename', 'Rename a folder.', {'current_name': S, 'new_name': S}, ['current_name', 'new_name']),
     tool('vault_organize_preview', 'Preview moving items into folders. Nothing is changed.',
@@ -151,9 +155,15 @@ def handle(msg, path=SOCKET):
                                                            'details': reply.get('details') or {}}
         if name == 'vault_search' and not reply.get('ok'):
             body.update(complete=False, observed_at=None)
+        # Some MCP clients replace isError responses with a generic INVALID_ARGUMENT.
+        # Deliver a reconciled/partial operation report as data with explicit failure status.
+        report = (not reply.get('ok') and name in ('vault_organize_apply', 'vault_item_update')
+                  and bool({'stage', 'results', 'effect'} & body['details'].keys()))
+        if report:
+            body['ok'] = False
         result = {'content': [{'type': 'text', 'text': json.dumps(body, ensure_ascii=False)}],
                   'structuredContent': body if isinstance(body, dict) else {'value': body},
-                  'isError': not reply.get('ok')}
+                  'isError': not (reply.get('ok') or report)}
     else:
         return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': -32601, 'message': 'method not found'}}
     return {'jsonrpc': '2.0', 'id': ident, 'result': result}

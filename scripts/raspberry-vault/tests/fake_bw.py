@@ -52,6 +52,9 @@ def inject(kind):
 def main(argv):
     raw = '--raw' in argv
     args = [a for a in argv if a not in ('--raw', '--response', '--nointeraction')]
+    if args == ['--version']:
+        print('1.2.3')
+        return 0
     state = load()
     state.setdefault('calls', []).append(args[:2])
     save(state)
@@ -77,6 +80,9 @@ def main(argv):
     if cmd == 'sync':
         if inject('sync'):
             return out(False, message='Simulated sync failure.')
+        if '--force' in args and 'server_items' in state:
+            state['items'] = state.pop('server_items')
+            save(state)
         return out(True, {'object': 'message'})
     if cmd == 'list':
         rows = state[args[1]]
@@ -101,7 +107,9 @@ def main(argv):
         return out(len(state[table]) < before, {'object': 'message'}, None if len(state[table]) < before else 'Not found.')
     if cmd in ('create', 'edit'):
         kind = args[1]
-        obj = json.loads(base64.b64decode(args[-1]))
+        if len(args) != (2 if cmd == 'create' else 3):
+            return out(False, message='Payload must be on stdin.')
+        obj = json.loads(base64.b64decode(sys.stdin.read()))
         table = 'items' if kind == 'item' else 'folders'
         if cmd == 'edit' and inject('edit'):
             return out(False, message='Simulated server error.')
@@ -121,6 +129,12 @@ def main(argv):
                 return out(False, message='Not found.')
         state['rev'] = state.get('rev', 0) + 1
         obj['revisionDate'] = 'rev-%d' % state['rev']
+        if cmd == 'edit' and kind == 'item' and inject('after_edit'):
+            # A successful server write can leave the CLI's local snapshot stale.
+            state['server_items'] = state['items'][:]
+            state['items'][i] = row
+            save(state)
+            return out(False, message='invalid type: map, expected a string')
         save(state)
         return out(True, obj)
     return out(False, message='unsupported')

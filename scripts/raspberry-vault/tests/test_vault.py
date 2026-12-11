@@ -299,6 +299,35 @@ class ItemsAndFolders(unittest.TestCase):
         self.assertEqual(len(after['login']['uris']), 2)
         self.assertEqual(leaks(reply), [])
 
+    def test_folder_delete_preserves_items_and_binds_id_and_name(self):
+        env = self.env
+        state = env.state()
+        state['folders'] = [{'id': 'one', 'name': 'Sem pasta'}, {'id': 'two', 'name': 'Sem pasta'}]
+        state['items'][0]['folderId'] = 'one'
+        Path(env.store).write_text(json.dumps(state))
+        args = dict(folder_id='one', expected_name='Sem pasta')
+        self.assertIn({'id': 'one', 'name': 'Sem pasta'}, env.call('folder_list')['result']['entries'])
+        self.assertFalse(env.call('folder_delete', **args)['result']['deleted'])
+        self.assertEqual(env.call('folder_delete', **args, dry_run='false')['error'], 'invalid_argument')
+        self.assertEqual(env.call('folder_delete', folder_id='one', expected_name='Outro', dry_run=False)['error'],
+                         'folder_name_mismatch')
+        self.assertFalse(any(cmd[0] == 'delete' for cmd in env.state()['calls']))
+        self.assertTrue(env.call('folder_delete', **args, dry_run=False)['result']['deleted'])
+        self.assertEqual(env.call('folder_delete', **args, dry_run=False)['error'], 'folder_not_found')
+        state['items'][0]['folderId'] = None
+        self.assertEqual(env.state()['items'], state['items'])
+        self.assertEqual(env.state()['folders'], state['folders'][1:])
+        self.assertEqual([cmd for cmd in env.state()['calls'] if cmd[0] == 'delete'], [['delete', 'folder']])
+
+    def test_folder_delete_reports_failed_verification(self):
+        env = self.env
+        env.call('folder_ensure', name='Teste')
+        fid = env.state()['folders'][0]['id']
+        env.fail_next('sync', [False, True])
+        reply = env.call('folder_delete', folder_id=fid, expected_name='Teste', dry_run=False)
+        self.assertEqual(reply['error'], 'folder_delete_unconfirmed')
+        self.assertNotIn('result', reply)
+
     def test_organize_preview_apply_repeat_and_no_deletes(self):
         preview = self.env.call('organize_preview', moves=[{'item_id': 'item-alice', 'folder': 'Pessoal'},
                                                            {'item_id': 'item-note', 'folder': 'Infra'}])['result']
@@ -315,6 +344,98 @@ class ItemsAndFolders(unittest.TestCase):
         self.assertEqual(len(state['items']), 3)
         self.assertEqual(len(state['folders']), 2)
         self.assertEqual(self.env.item('item-alice')['fields'][0]['value'], 'keep-me')
+
+    def test_exact_folder_and_full_item_preservation(self):
+        state = self.env.state()
+        state['folders'] = [{'id': 'parent', 'name': 'Operações'},
+                            {'id': 'child', 'name': 'Operações/São Paulo'},
+                            {'id': 'other', 'name': 'São Paulo'}]
+        item = state['items'][0]
+        item.update(organizationId='fixture-owner', collectionIds=['fixture-collection'],
+                    passwordHistory=[{'password': 'old-fixture'}])
+        Path(self.env.store).write_text(json.dumps(state))
+        original = self.env.broker.vault.item(item['id'])
+        for folder, fid in [('Operações/São Paulo', 'child'), ('Operações', 'parent')]:
+            reply = self.env.call('item_update', item_id=item['id'], changes={'folder': folder})
+            self.assertTrue(reply['result']['updated'])
+            fresh = self.env.broker.vault.item(item['id'])
+            self.assertTrue(fresh == dict(original, revisionDate=fresh['revisionDate'], folderId=fid))
+        noop = self.env.call('item_update', item_id=item['id'], changes={'folder': 'Operações'})
+        self.assertFalse(noop['result']['updated'])
+        calls = self.env.state()['calls']
+        self.assertEqual(calls.count(['edit', 'item']), 2)
+        self.assertFalse(any(c[0] in ('move', 'share', 'delete') or 'item-collections' in c for c in calls))
+        self.assertEqual([i['id'] for i in self.env.state()['items']], [i['id'] for i in state['items']])
+
+    def test_partial_failure_reports_each_item_and_consumes_plan(self):
+        ids = [i['id'] for i in self.env.state()['items']]
+        plan = self.env.call('organize_preview', moves=[{'item_id': i, 'folder': 'Raíz'} for i in ids])['result']
+        self.env.fail_next('edit', [False, True])
+        reply = self.env.call('organize_apply', plan_id=plan['plan_id'])
+        details = reply['details']
+        self.assertEqual([r['result'] for r in details['results']],
+                         ['moved', 'original_state_verified', 'not_attempted'])
+        self.assertTrue(details['results'][0]['folder_created'])
+        self.assertEqual((details['stage'], details['exit_code'], details['cli_version'], details['error_class']),
+                         ('edit_item', 1, '1.2.3', 'bw_failed'))
+        self.assertFalse(leaks(reply))
+        self.assertNotIn('Simulated server error', json.dumps(reply))
+        with patch.object(mcp_stdio, 'broker', return_value=reply):
+            report = mcp_stdio.handle({'id': 1, 'method': 'tools/call',
+                                       'params': {'name': 'vault_organize_apply'}})['result']
+        self.assertFalse(report['isError'])
+        self.assertFalse(report['structuredContent']['ok'])
+        self.assertEqual(report['structuredContent']['details'], details)
+        self.assertEqual(self.env.call('organize_apply', plan_id=plan['plan_id'])['error'],
+                         'plan_not_found_or_expired')
+        fid = self.env.state()['folders'][0]['id']
+        self.assertEqual([self.env.broker.vault.item(i)['folderId'] for i in ids], [fid, None, None])
+        self.assertEqual(self.env.state()['calls'].count(['edit', 'item']), 2)
+
+    def test_edit_response_lost_after_commit_and_uncertain_verification(self):
+        self.env.fail_next('after_edit', [True])
+        reply = self.env.call('item_update', item_id='item-alice', changes={'folder': 'Teste'})
+        self.assertEqual(reply['result']['write_error']['error_class'], 'bw_response_type_mismatch')
+        self.assertTrue(reply['result']['updated'])
+        self.assertEqual(self.env.state()['calls'].count(['edit', 'item']), 1)
+        moves = [{'item_id': i, 'folder': 'Teste'} for i in ('item-bob', 'item-note')]
+        plan = self.env.call('organize_preview', moves=moves)['result']
+        self.env.fail_next('sync', [False, True])
+        reply = self.env.call('organize_apply', plan_id=plan['plan_id'])
+        self.assertEqual([r['result'] for r in reply['details']['results']], ['unconfirmed', 'not_attempted'])
+        self.assertEqual(reply['details']['stage'], 'sync')
+        self.assertEqual(self.env.state()['calls'].count(['edit', 'item']), 2)
+
+    def test_folder_change_detects_collateral_field_change_on_readback(self):
+        bw = self.env.broker.vault.bw
+        edit = bw.edit
+
+        def corrupt_edit(session, kind, iid, obj):
+            altered = dict(obj, organizationId='unexpected-owner', collectionIds=['unexpected-collection'])
+            return edit(session, kind, iid, altered)
+
+        with patch.object(bw, 'edit', side_effect=corrupt_edit):
+            reply = self.env.call('item_update', item_id='item-alice', changes={'folder': 'Teste'})
+        self.assertEqual(reply['error'], 'verification_failed')
+        self.assertEqual(reply['details'], {'stage': 'verify_item', 'effect': 'verification_mismatch'})
+        self.assertEqual(self.env.state()['calls'].count(['edit', 'item']), 1)
+
+    def test_disappeared_replaced_and_expired_destinations(self):
+        moves = [{'item_id': 'item-note', 'folder': 'Résumé'}]
+        for replacement in ([], [{'id': 'replacement', 'name': 'Résumé'}]):
+            self.env.call('folder_ensure', name='Résumé')
+            preview = self.env.call('organize_preview', moves=moves)['result']
+            state = self.env.state()
+            state['folders'] = replacement
+            Path(self.env.store).write_text(json.dumps(state))
+            reply = self.env.call('organize_apply', plan_id=preview['plan_id'])
+            self.assertIn(reply['error'], ('folder_not_found', 'folder_changed_since_preview'))
+            self.assertEqual(self.env.state()['folders'], replacement)
+        plan = self.env.call('organize_preview', moves=moves)['result']
+        self.env.broker.vault.plans[plan['plan_id']]['at'] -= vault_broker.PLAN_TTL
+        reply = self.env.call('organize_apply', plan_id=plan['plan_id'])
+        self.assertEqual(reply['error'], 'plan_not_found_or_expired')
+        self.assertNotIn(['edit', 'item'], self.env.state()['calls'])
 
     def test_organize_detects_change_after_preview(self):
         preview = self.env.call('organize_preview', moves=[{'item_id': 'item-bob', 'folder': 'Infra'}])['result']
@@ -444,7 +565,8 @@ class Transport(unittest.TestCase):
             listed = mcp_stdio.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}, sock_path)
             names = {t['name'] for t in listed['result']['tools']}
             self.assertIn('browser_fill_credential', names)
-            self.assertFalse(any('delete' in n or 'get' in n for n in names))
+            self.assertEqual({n for n in names if 'delete' in n}, {'vault_folder_delete'})
+            self.assertFalse(any('get' in n for n in names))
             locked = mcp_stdio.handle({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
                                        'params': {'name': 'vault_search', 'arguments': {}}}, sock_path)
             self.assertTrue(locked['result']['isError'])

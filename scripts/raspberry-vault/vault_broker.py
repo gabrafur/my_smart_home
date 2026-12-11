@@ -297,19 +297,23 @@ class Vault:
         except BwError as exc:
             if exc.code in ('vault_locked', 'session_expired', 'vault_unauthenticated'):
                 self.session.clear(exc.code)
-            raise OpError(exc.code) from None
+            raise OpError(exc.code, **exc.details) from None
 
     def folders(self):
         return {f['id']: f['name'] for f in self._call(self.bw.list_folders) if f.get('id')}
 
     def folder_id(self, name, create=False):
         need_str(name, 'folder', 120)
-        for fid, fname in self.folders().items():
-            if fname == name:
-                return fid, False
+        matches = [fid for fid, fname in self.folders().items() if fname == name]
+        if len(matches) > 1:
+            raise OpError('folder_ambiguous', stage='resolve_folder')
+        if matches:
+            return matches[0], False
         if not create:
-            raise OpError('folder_not_found', folder=name)
+            raise OpError('folder_not_found', stage='resolve_folder')
         created = self._call(self.bw.create, 'folder', {'name': name})
+        if not isinstance(created, dict) or not created.get('id') or created.get('name') != name:
+            raise OpError('verification_failed', stage='create_folder', folder_effect='unconfirmed')
         return created['id'], True
 
     def item(self, item_id):
@@ -319,6 +323,36 @@ class Vault:
     def edit_item(self, item):
         self._call(self.bw.edit, 'item', item['id'], item)
         return self.item(item['id'])
+
+    def change_folder(self, item, fid):
+        """The CLI may fail after the server committed. Reconcile without another write."""
+        expected = dict(item, folderId=fid)
+        write_error = None
+        try:
+            self._call(self.bw.edit, 'item', item['id'], expected)
+        except OpError as exc:
+            write_error = exc
+        try:
+            self._call(self.bw.sync, True)
+            after = self.item(item['id'])
+        except OpError as exc:
+            exc.details.update(effect='unconfirmed')
+            if exc.details.get('stage') == 'read_item':
+                exc.details['stage'] = 'verify_read'
+            if write_error:
+                exc.details['write_error'] = write_error.details
+            raise
+
+        def content(row):
+            return {k: v for k, v in row.items() if k != 'revisionDate'}
+
+        if content(after) != content(expected):
+            effect = 'original_state_verified' if content(after) == content(item) else 'verification_mismatch'
+            if write_error:
+                write_error.details['effect'] = effect
+                raise write_error
+            raise OpError('verification_failed', stage='verify_item', effect=effect)
+        return after, write_error.details if write_error else None
 
     def meta(self, item, folders):
         login = item.get('login') or {}
@@ -447,7 +481,41 @@ class Vault:
 
     # --- folders ---------------------------------------------------------------
     def folder_list(self):
-        return {'folders': sorted(self.folders().values())}
+        entries = sorted(self.folders().items(), key=lambda entry: (entry[1], entry[0]))
+        return {'folders': [name for _, name in entries],
+                'entries': [{'id': fid, 'name': name} for fid, name in entries]}
+
+    def folder_delete(self, folder_id, expected_name, dry_run=True):
+        need_str(folder_id, 'folder_id', 64)
+        if not isinstance(expected_name, str) or not expected_name:
+            raise OpError('invalid_argument', field='expected_name')
+        if type(dry_run) is not bool:
+            raise OpError('invalid_argument', field='dry_run')
+        with self.op_lock:
+            self._call(self.bw.sync, True)
+            folders = self.folders()
+            if folder_id not in folders:
+                raise OpError('folder_not_found')
+            if folders[folder_id] != expected_name:
+                raise OpError('folder_name_mismatch')
+            if dry_run:
+                return {'dry_run': True, 'deleted': False, 'folder_id': folder_id}
+            write_error = None
+            try:
+                self._call(self.bw.delete, 'folder', folder_id)
+            except OpError as exc:
+                write_error = exc.code
+            try:
+                self._call(self.bw.sync, True)
+                remaining = self.folders()
+            except OpError as exc:
+                raise OpError('folder_delete_unconfirmed', cause=exc.code) from None
+            if folder_id in remaining:
+                raise OpError('folder_not_deleted', cause=write_error or 'verification_failed')
+            result = {'deleted': True, 'folder_id': folder_id}
+            if write_error:
+                result['write_error'] = write_error
+            return result
 
     def folder_ensure(self, name):
         with self.op_lock:
@@ -471,6 +539,7 @@ class Vault:
     def organize_preview(self, moves):
         if not isinstance(moves, list) or not 0 < len(moves) <= MAX_MOVES:
             raise OpError('invalid_argument', field='moves')
+        self._call(self.bw.sync, True)
         folders = self.folders()
         by_id = {i['id']: i for i in self._call(self.bw.list_items, None)}
         plan, missing, new_folders = [], [], set()
@@ -488,32 +557,60 @@ class Vault:
                          'unchanged': folders.get(item.get('folderId')) == target})
         if missing:
             raise OpError('items_not_found', item_ids=missing)
-        digest = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()[:24]
-        self.plans = {k: v for k, v in self.plans.items() if now() - v['at'] < PLAN_TTL}
-        self.plans[digest] = {'at': now(), 'moves': plan}
-        return {'plan_id': digest, 'expires_in_seconds': PLAN_TTL, 'folders_to_create': sorted(new_folders),
+        plan_id = secrets.token_hex(12)
+        targets = {name: [fid for fid, path in folders.items() if path == name]
+                   for name in {move['to'] for move in plan}}
+        if any(len(ids) > 1 for ids in targets.values()):
+            raise OpError('folder_ambiguous', stage='resolve_folder')
+        with self.op_lock:
+            self.plans = {k: v for k, v in self.plans.items() if now() - v['at'] < PLAN_TTL}
+            self.plans[plan_id] = {'at': now(), 'moves': plan, 'targets': targets}
+        return {'plan_id': plan_id, 'expires_in_seconds': PLAN_TTL, 'folders_to_create': sorted(new_folders),
                 'moves': plan, 'deletes': 0}
 
     def organize_apply(self, plan_id):
         with self.op_lock:
-            plan = self.plans.get(need_str(plan_id, 'plan_id', 64))
-            if not plan or now() - plan['at'] > PLAN_TTL:
+            plan = self.plans.pop(need_str(plan_id, 'plan_id', 64), None)
+            if not plan or now() - plan['at'] >= PLAN_TTL:
                 raise OpError('plan_not_found_or_expired')
+            try:
+                self._call(self.bw.sync, True)
+            except OpError as exc:
+                exc.details['results'] = [{'item_id': m['item_id'], 'result': 'not_attempted'}
+                                          for m in plan['moves']]
+                raise
             results = []
-            for move in plan['moves']:
-                fid, _ = self.folder_id(move['to'], create=True)
-                item = self.item(move['item_id'])
-                if item.get('folderId') == fid:
-                    results.append({'item_id': move['item_id'], 'result': 'unchanged'})
-                    continue
-                if item.get('revisionDate') != move['revision']:
-                    results.append({'item_id': move['item_id'], 'result': 'changed_since_preview'})
-                    continue
-                item['folderId'] = fid
-                after = self.edit_item(item)
-                results.append({'item_id': move['item_id'],
-                                'result': 'moved' if after.get('folderId') == fid else 'verification_failed'})
-            del self.plans[plan_id]
+            for index, move in enumerate(plan['moves']):
+                row = {'item_id': move['item_id']}
+                try:
+                    item = self.item(move['item_id'])
+                    if item.get('revisionDate') != move['revision']:
+                        results.append(dict(row, result='changed_since_preview'))
+                        continue
+                    approved = plan['targets'][move['to']]
+                    fid, created = self.folder_id(move['to'], create=not approved)
+                    if approved and fid != approved[0]:
+                        raise OpError('folder_changed_since_preview', stage='resolve_folder')
+                    plan['targets'][move['to']] = [fid]
+                    if created:
+                        row['folder_created'] = True
+                    if item.get('folderId') == fid:
+                        row['result'] = 'unchanged'
+                    else:
+                        _, diagnostic = self.change_folder(item, fid)
+                        row['result'] = 'moved'
+                        if diagnostic:
+                            row['write_error'] = diagnostic
+                except OpError as exc:
+                    if exc.details.get('stage') == 'create_folder':
+                        row['folder_effect'] = 'unconfirmed'
+                    row['result'] = exc.details.get('effect', 'not_attempted')
+                    results.append(row)
+                    results.extend({'item_id': m['item_id'], 'result': 'not_attempted'}
+                                   for m in plan['moves'][index + 1:])
+                    exc.details['results'] = results
+                    raise
+                results.append(row)
             counts = {}
             for r in results:
                 counts[r['result']] = counts.get(r['result'], 0) + 1
@@ -561,7 +658,19 @@ class Vault:
             if not isinstance(changes, dict) or not changes or set(changes) - {
                     'name', 'username', 'uris_add', 'notes_append', 'folder', 'generate_password'}:
                 raise OpError('invalid_argument', field='changes')
+            if 'folder' in changes:
+                self._call(self.bw.sync, True)
             item = self.item(item_id)
+            if set(changes) == {'folder'}:
+                fid, _ = self.folder_id(changes['folder'], create=True)
+                changed = item.get('folderId') != fid
+                after, diagnostic = self.change_folder(item, fid) if changed else (item, None)
+                if request_id:
+                    self.ledger.record(request_id, {'op': 'item_update', 'item_id': item_id})
+                result = {'updated': changed, 'item': self.meta(after, {fid: changes['folder']})}
+                if diagnostic:
+                    result['write_error'] = diagnostic
+                return result
             login = item.get('login')
             if 'name' in changes:
                 item['name'] = need_str(changes['name'], 'name')
@@ -1019,6 +1128,8 @@ TOOLS = {
     'search': lambda b, a: b.vault.search(a.get('query'), a.get('folder'), a.get('host'), a.get('type'),
                                           a.get('folder_state'), a.get('cursor'), a['_caller']),
     'folder_list': lambda b, a: b.vault.folder_list(),
+    'folder_delete': lambda b, a: b.vault.folder_delete(a.get('folder_id'), a.get('expected_name'),
+                                                        a.get('dry_run', True)),
     'folder_ensure': lambda b, a: b.vault.folder_ensure(a.get('name')),
     'folder_rename': lambda b, a: b.vault.folder_rename(a.get('current_name'), a.get('new_name')),
     'organize_preview': lambda b, a: b.vault.organize_preview(a.get('moves')),
@@ -1135,6 +1246,12 @@ class Broker:
             reply = {'ok': False, 'error': exc.code, 'details': exc.details}
         except Exception:  # never leak internals
             reply = {'ok': False, 'error': 'internal_error'}
+        if tool in ('organize_apply', 'item_update'):
+            report = reply.get('details') or reply.get('result') or {}
+            for row in [report, *report.get('results', [])]:
+                diagnostic = row.get('write_error') or row
+                if 'error_class' in diagnostic:
+                    self.log(**{k: diagnostic.get(k) for k in ('stage', 'cli_version', 'exit_code', 'error_class')})
         self.log(event='call', tool=tool, caller=caller, ok=reply['ok'], error=reply.get('error'))
         return reply
 

@@ -6,6 +6,7 @@ mapped to static codes; CLI stderr is never forwarded to callers or logs.
 import base64
 import json
 import os
+import re
 import subprocess
 
 ERRORS = (
@@ -15,14 +16,18 @@ ERRORS = (
     ('invalid master password', 'unlock_rejected'),
     ('master password is required', 'unlock_rejected'),
     ('session key is invalid', 'session_expired'),
+    ('invalid type: map, expected a string', 'bw_response_type_mismatch'),
+    ('permission to edit', 'bw_edit_denied'),
+    ('policy restricts', 'bw_policy_denied'),
     ('not found', 'item_not_found'),
 )
 
 
 class BwError(Exception):
-    def __init__(self, code):
+    def __init__(self, code, **details):
         super().__init__(code)
         self.code = code
+        self.details = details
 
 
 def classify(text):
@@ -43,6 +48,7 @@ class Bw:
         self.appdata = appdata
         self.timeout = timeout
         self.base_env = dict(base_env or {})
+        self._version = None
 
     def _env(self, session=None, extra=None):
         env = {'PATH': '/usr/bin:/bin', 'HOME': self.appdata, 'LANG': 'C.UTF-8',
@@ -55,24 +61,44 @@ class Bw:
             env.update(extra)
         return env
 
-    def _run(self, args, session=None, extra_env=None, raw=False):
+    def version(self):
+        if self._version is None:
+            try:
+                result = subprocess.run(self.command + ['--version'], capture_output=True, text=True,
+                                        env=self._env(), stdin=subprocess.DEVNULL, timeout=6)
+                value = result.stdout.strip()
+                self._version = value if result.returncode == 0 and re.fullmatch(r'\d+\.\d+\.\d+', value) else 'unknown'
+            except (OSError, subprocess.TimeoutExpired):
+                self._version = 'unknown'
+        return self._version
+
+    def _run(self, args, session=None, extra_env=None, raw=False, payload=None, stage=None):
         flags = ['--nointeraction'] + (['--raw'] if raw else ['--response'])
+
+        def failure(code, status):
+            return BwError(code, stage=stage or args[0], cli_version=self.version(),
+                           exit_code=status, error_class=code)
+
         try:
             proc = subprocess.run(self.command + list(args) + flags, capture_output=True, text=True,
-                                  env=self._env(session, extra_env), timeout=self.timeout,
-                                  stdin=subprocess.DEVNULL)
+                                  env=self._env(session, extra_env), timeout=self.timeout, input=payload,
+                                  stdin=subprocess.DEVNULL if payload is None else None)
         except subprocess.TimeoutExpired:
-            raise BwError('bw_timeout') from None
+            raise failure('bw_timeout', None) from None
+        except OSError:
+            raise failure('bw_launch_failed', None) from None
         if raw:
             if proc.returncode != 0:
-                raise BwError(classify(proc.stdout + proc.stderr))
+                raise failure(classify(proc.stdout + proc.stderr), proc.returncode)
             return proc.stdout.strip()
         try:
             reply = json.loads(proc.stdout)
         except ValueError:
-            raise BwError(classify(proc.stdout + proc.stderr)) from None
-        if not isinstance(reply, dict) or not reply.get('success'):
-            raise BwError(classify(str(reply.get('message', '')) if isinstance(reply, dict) else ''))
+            code = classify(proc.stdout + proc.stderr)
+            raise failure('bw_invalid_response' if code == 'bw_failed' else code, proc.returncode) from None
+        if proc.returncode or not isinstance(reply, dict) or reply.get('success') is not True:
+            message = reply.get('message', '') if isinstance(reply, dict) else ''
+            raise failure(classify(str(message) + proc.stderr), proc.returncode)
         return reply.get('data')
 
     # --- session -----------------------------------------------------------
@@ -108,20 +134,20 @@ class Bw:
         return self._list(self._run(args, session))
 
     def list_folders(self, session):
-        return self._list(self._run(['list', 'folders'], session))
+        return self._list(self._run(['list', 'folders'], session, stage='resolve_folder'))
 
     def get_item(self, session, item_id):
-        data = self._run(['get', 'item', item_id], session)
+        data = self._run(['get', 'item', item_id], session, stage='read_item')
         if not isinstance(data, dict) or data.get('id') != item_id:
             raise BwError('item_not_found')
         return data
 
     # --- writes ------------------------------------------------------------
     def create(self, session, kind, obj):
-        return self._run(['create', kind, encode(obj)], session)
+        return self._run(['create', kind], session, payload=encode(obj), stage='create_' + kind)
 
     def edit(self, session, kind, object_id, obj):
-        return self._run(['edit', kind, object_id, encode(obj)], session)
+        return self._run(['edit', kind, object_id], session, payload=encode(obj), stage='edit_' + kind)
 
     def delete(self, session, kind, object_id, permanent=False):
         self._run(['delete', kind, object_id] + (['--permanent'] if permanent else []), session)
