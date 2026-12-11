@@ -56,6 +56,14 @@ Instale ou reconcilie as duas tarefas periódicas do usuário:
 scripts/install-codex-remote-recovery-bridge.sh
 ```
 
+O bloco instalado também tem uma linha `@reboot` que roda `--recover` logo
+depois do boot. Ela existe porque o vínculo do executor das tarefas da Eva fixa
+o App Server iniciado pelo cron. Se o Codex Desktop conectar por SSH antes, o
+servidor nasce dentro da sessão do Dropbear, e a revisão proativa abre o P1
+"Vínculo do executor" até um restart ocioso pelo cron (a etapa noturna
+`codex-cli` faz isso). Como `--recover` só inicia o servidor quando o socket
+está ausente, a linha nunca encerra um servidor em uso.
+
 Valide os componentes sem interromper uma sessão ativa:
 
 ```sh
