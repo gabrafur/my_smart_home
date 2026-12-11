@@ -131,7 +131,55 @@ DASHBOARD_COUNTERS = (
 )
 
 
+def tile_variants(text: str, entity: str) -> list[str]:
+    """Tile cards of one entity; colour variants repeat the card and differ only by visibility."""
+    blocks = []
+    for match in re.finditer(rf"(?m)^( *)- type: tile\n\1  entity: {re.escape(entity)}\n", text):
+        end = re.compile(rf"(?m)^ {{0,{len(match.group(1))}}}\S").search(text, match.end())
+        blocks.append(text[match.start(): end.start() if end else len(text)])
+    return blocks
+
+
+def own_state_condition(block: str, entity: str) -> tuple[str, frozenset[str]] | None:
+    """The variant's state/state_not condition on the entity's own state (attribute conditions excluded)."""
+    match = re.search(rf"(?m)^( +)- condition: state\n\1  entity: {re.escape(entity)}\n"
+                      rf"\1  (state|state_not):(.*)\n((?:\1    - .+\n)*)", block)
+    if not match:
+        return None
+    inline = match.group(3).strip()
+    values = [inline] if inline else re.findall(r"- (.+)", match.group(4))
+    return match.group(2), frozenset(value.strip("\"'") for value in values)
+
+
+def section_after_heading(text: str, heading: str) -> str:
+    """Cards from a section heading up to the next section of the view."""
+    start = text.index(f"heading: {heading}\n")
+    end = text.find("\n      - type: grid", start)
+    return text[start:] if end < 0 else text[start:end]
+
+
 class DashboardNumberFormattingTest(unittest.TestCase):
+    def assert_partitioned_variants(self, text: str, entity: str) -> list[str]:
+        """Exactly one colour variant is visible for any canonical state: no frontend classification."""
+        blocks = tile_variants(text, entity)
+        self.assertGreaterEqual(len(blocks), 1, entity)
+        if len(blocks) == 1:
+            return blocks
+        names = {re.search(r"(?m)^\s+name: (.+)$", block).group(1) for block in blocks}
+        self.assertEqual(len(names), 1, entity)
+        conditions = [own_state_condition(block, entity) for block in blocks]
+        self.assertNotIn(None, conditions, entity)
+        positives = [values for kind, values in conditions if kind == "state"]
+        fallbacks = [values for kind, values in conditions if kind == "state_not"]
+        union = frozenset().union(*positives)
+        self.assertEqual(len(fallbacks), 1, entity)
+        self.assertEqual(sum(len(values) for values in positives), len(union), entity)
+        self.assertEqual(fallbacks[0], union, entity)
+        for block in blocks:
+            for derived in ("numeric_state", "above:", "below:", "{{", "{%"):
+                self.assertNotIn(derived, block, entity)
+        return blocks
+
     def test_shared_formatter_implements_ptbr_separators(self):
         formatter = FORMATTER.read_text(encoding="utf-8")
 
@@ -218,8 +266,8 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         self.assertIn("default_entity_id: binary_sensor.nodered_runtime", package)
         self.assertIn("state_topic: nodered/status", package)
         for name, labels in (
-            ("sistema.yaml", ("name: Serviço Node-RED", "name: Resultado da última execução", "name: Última tentativa")),
-            ("en/sistema.yaml", ("name: Node-RED service", "name: Latest run result", "name: Latest attempt")),
+            ("sistema.yaml", ("name: Resultado da última execução", "name: Última tentativa")),
+            ("en/sistema.yaml", ("name: Latest run result", "name: Latest attempt")),
         ):
             dashboard = (DASHBOARDS / name).read_text(encoding="utf-8")
             self.assertNotIn("name: Status Node-RED", dashboard)
@@ -235,29 +283,314 @@ class DashboardNumberFormattingTest(unittest.TestCase):
     def test_storage_health_last_run_is_visible_in_storage_section(self):
         dashboard = (DASHBOARDS / "sistema.yaml").read_text(encoding="utf-8")
 
-        heading = dashboard.index("heading: Armazenamento e infraestrutura")
-        next_heading = dashboard.index("heading:", heading + 1)
-        section = dashboard[heading:next_heading]
-        self.assertIn("entity: sensor.raspberry_pi_storage_health_last_run", section)
-        self.assertIn("name: Última verificação bem-sucedida", section)
-        self.assertIn("entity: sensor.raspberry_pi_storage_history_coverage", section)
-        self.assertIn("name: Histórico disponível para tendências", section)
-        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_backup_archives", section)
-        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_manual_snapshots", section)
-        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_recorder_reclaimable", section)
-        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_docker_reclaimable_untagged", section)
-        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_docker_protected_untagged", section)
-        self.assertIn("label: Docker — total agregado, não somar com os subconjuntos", section)
-        self.assertNotIn("entity: sensor.raspberry_pi_storage_maintenance_home_assistant_backups", section)
-        self.assertNotIn("name: Imagens Docker descartáveis", section)
+        server = dashboard.split("    path: servidor\n", 1)[1].split("    path: rede-backups\n", 1)[0]
+        routines = section_after_heading(server, "Rotinas")
+        self.assertIn("entity: sensor.raspberry_pi_storage_health_last_run", routines)
+        self.assertIn("name: Última verificação bem-sucedida", routines)
+        storage = section_after_heading(server, "Armazenamento")
+        self.assertIn("entity: sensor.raspberry_pi_storage_history_coverage", storage)
+        self.assertIn("name: Histórico disponível para tendências", storage)
+        # Disk usage by category: Docker is an aggregate total shown apart from host and backup items.
+        docker = section_after_heading(server, "Docker no disco")
+        self.assertIn("heading: Total agregado; não somar as partes", docker)
+        for suffix in ("docker", "docker_reclaimable_untagged", "docker_protected_untagged"):
+            self.assertIn(f"entity: sensor.raspberry_pi_storage_maintenance_{suffix}\n", docker)
+        host = section_after_heading(server, "Host e Home Assistant")
+        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_recorder_reclaimable", host)
+        backups = section_after_heading(server, "Backups no disco")
+        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_backup_archives", backups)
+        self.assertIn("entity: sensor.raspberry_pi_storage_maintenance_manual_snapshots", backups)
+        self.assertNotIn("entity: sensor.raspberry_pi_storage_maintenance_home_assistant_backups", dashboard)
+        self.assertNotIn("name: Imagens Docker descartáveis", dashboard)
 
     def test_manual_action_buttons_expose_running_state(self):
         dashboard = (DASHBOARDS / "sistema.yaml").read_text(encoding="utf-8")
 
-        self.assertIn("entity: binary_sensor.raspberry_pi_storage_manual_running", dashboard)
-        self.assertIn("entity: binary_sensor.revisao_documental_em_execucao", dashboard)
-        self.assertGreaterEqual(dashboard.count("show_state: true"), 2)
-        self.assertGreaterEqual(dashboard.count("state_color: true"), 2)
+        # The button is the running-state tile itself: its state shows whether the run is in progress,
+        # and pressing it only asks (with confirmation) for the canonical input_button.
+        for entity, button in (("binary_sensor.raspberry_pi_storage_manual_running", "input_button.storage_health_manual_run"),
+                               ("binary_sensor.revisao_documental_em_execucao", "input_button.weekly_documentation_review_run")):
+            blocks = tile_variants(dashboard, entity)
+            self.assertEqual(len(blocks), 1, entity)
+            self.assertNotIn("hide_state: true", blocks[0])
+            self.assertIn("perform_action: input_button.press", blocks[0])
+            self.assertIn(f"entity_id: {button}", blocks[0])
+            self.assertIn("confirmation:", blocks[0])
+            self.assertRegex(blocks[0], r"icon_tap_action:\n\s+action: none")
+
+    def test_board_fan_uses_producer_state_and_native_measurements(self):
+        package = (ROOT / "homeassistant" / "packages" / "raspberry_pi_system_health.yaml").read_text(encoding="utf-8")
+        dashboard = (DASHBOARDS / "sistema.yaml").read_text(encoding="utf-8")
+        for suffix, unit in (("rpm", "RPM"), ("pwm", "%"), ("cooling_state", "")):
+            entity_id = f"raspberry_pi_board_fan_{suffix}"
+            start = package.index(f"unique_id: {entity_id}\n")
+            block = package[start : package.index("\n      - name:", start)]
+            self.assertIn(f'unit_of_measurement: "{unit}"', block)
+            self.assertIn("state_class: measurement", block)
+            self.assertIn("'freshness', 'fresh'", block)
+            self.assertIn(f"entity: sensor.{entity_id}", dashboard)
+        card = re.split(r"\n {10}- type:", dashboard[dashboard.index("title: Ventoinha da placa"):], maxsplit=1)[0]
+        for field in ("coverage", "freshness", "reason", "recovery_pending"):
+            self.assertIn(f"attribute: {field}", card)
+        for expression in ("condition: numeric_state", "state_attr(", "threshold:", "perform_action:"):
+            self.assertNotIn(expression, card)
+        # The fan state is one indicator (tile); the diagnostics card keeps only its evidence.
+        self.assertEqual(len(tile_variants(dashboard, "sensor.raspberry_pi_board_fan_status")), 1)
+        self.assertNotIn("name: Estado da ventoinha", dashboard)
+        self.assertIn("is_state('sensor.raspberry_pi_board_fan_status', 'sustained_no_rpm_with_demand')", package)
+        self.assertIn("is_state_attr('sensor.raspberry_pi_board_fan_status', 'recovery_pending', true)", package)
+
+    def test_health_shows_connectivity_phases_once_and_details_hold_event_clocks(self):
+        for filename in ("sistema.yaml", "en/sistema.yaml"):
+            with self.subTest(filename=filename):
+                dashboard = (DASHBOARDS / filename).read_text(encoding="utf-8")
+                health = dashboard.split("    path: servidor\n", 1)[0]
+                details = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: uso-codex\n", 1)[0]
+                for entity in ("internet_connection_state", "vpn_primary_connection_state", "zigbee_network_state"):
+                    source = f"entity: sensor.{entity}\n"
+                    # One indicator per connection: its colour variants partition the monitor phases,
+                    # and nothing else in the lobby or in the details repeats the current phase.
+                    blocks = self.assert_partitioned_variants(health, f"sensor.{entity}")
+                    self.assertGreater(len(blocks), 1)
+                    self.assertEqual(health.count(source), sum(block.count(source) for block in blocks))
+                    self.assertEqual(tile_variants(details, f"sensor.{entity}"), [])
+                    self.assertNotIn("- " + source, details)
+                    for event in ("last_outage", "last_recovery"):
+                        self.assertRegex(details, re.escape(source) + rf"\s+attribute: {event}")
+                self.assertRegex(health, r"entity: sensor\.raspberry_pi_storage_health_run\n\s+state:\n\s+- failed")
+
+    def test_health_front_page_links_to_host_and_household_details(self):
+        # Saúde is the lobby: current status of server, services, backups and AI, each heading leading to
+        # its detail tab. The four vital signs are the only host measurements shown here; their colour is
+        # the producer's warning/critical binary sensors, never a dashboard threshold.
+        vitals = {"cpu_usage": "cpu", "cpu_temperature": "temperature", "memory_usage": "memory",
+                  "storage_usage": "storage"}
+        host = ("board_fan_rpm", "load_5m", "input_voltage", "power_supply_current", "system_disk_busy", "uptime")
+        batteries = ("botao_portao_garagem_battery", "controlador_ir_battery", "lds_robot_battery")
+        backups = ("backup_result_git", "backup_result_offsite", "backup_result_restore")
+        for name, headings in (
+            ("sistema.yaml", ["Pede atenção", "Servidor", "Serviços", "Backups e restauração", "Comandos", "Codex e RTX"]),
+            ("en/sistema.yaml", ["Needs attention", "Server", "Services", "Backups and restore", "Commands",
+                                 "Codex and RTX"]),
+        ):
+            with self.subTest(dashboard=name):
+                dashboard = (DASHBOARDS / name).read_text(encoding="utf-8")
+                health, rest = dashboard.split("    path: servidor\n", 1)
+                server, details = rest.split("    path: rede-backups\n", 1)
+                details, battery_view = details.split("    path: baterias\n", 1)
+                battery_view = battery_view.split("    path: uso-codex\n", 1)[0]
+                self.assertIn("dense_section_placement: false", health)
+                self.assertNotIn("          - type: grid\n", health)
+                self.assertEqual(re.findall(r"(?m)^ {12}heading: (.+)$", health), headings)
+                header, content = health.split("    sections:\n", 1)
+                self.assertIn("header:\n      layout: start\n      badges_position: bottom", header)
+                self.assertRegex(content, rf"column_span: \d\n\s+visibility:\n\s+- condition: or\n[\s\S]*?cards:\n"
+                                          rf"\s+- type: heading\n\s+heading: {headings[0]}")
+                badges = header.split("    badges:\n", 1)[1]
+                self.assertIn("entity: alarm_control_panel.alarme_moni_mobile", badges)
+                for heading, path in ((headings[1], "servidor"), (headings[3], "rede-backups"),
+                                      (headings[5], "uso-codex")):
+                    self.assertRegex(health, rf"heading: {re.escape(heading)}\n\s+icon: .*\n"
+                                             r"\s+tap_action:\n\s+action: navigate\n"
+                                             rf"\s+navigation_path: /painel-sistema/{path}")
+                lobby_server = section_after_heading(health, headings[1])
+                self.assert_partitioned_variants(lobby_server, "sensor.raspberry_pi_health")
+                self.assertNotIn("subview: true", details.split("    sections:\n", 1)[0])
+                for entity, signal in vitals.items():
+                    blocks = tile_variants(lobby_server, f"sensor.raspberry_pi_{entity}")
+                    self.assertEqual(len(blocks), 3, entity)
+                    canonical = {f"binary_sensor.raspberry_pi_{signal}_warning", f"binary_sensor.raspberry_pi_{signal}_critical"}
+                    for block in blocks:
+                        conditions = set(re.findall(r"- condition: state\n\s+entity: (\S+)", block))
+                        self.assertTrue(conditions and conditions <= canonical, (entity, conditions))
+                        self.assertNotIn("numeric_state", block)
+                    self.assertIn(f"entity: sensor.raspberry_pi_{entity}\n", server)
+                for entity in host:
+                    self.assertIn(f"entity: sensor.raspberry_pi_{entity}", server)
+                    self.assertNotIn(f"entity: sensor.raspberry_pi_{entity}", health)
+                # Batteries have their own view; phones stay in the native Maintenance panel (public repository).
+                for entity in batteries:
+                    self.assertEqual(len(tile_variants(battery_view, f"sensor.{entity}")), 1, entity)
+                    self.assertNotIn(f"entity: sensor.{entity}", health)
+                    self.assertNotIn(f"entity: sensor.{entity}", details)
+                self.assertIn("navigation_path: /maintenance", battery_view)
+                self.assertNotRegex(dashboard, r"sensor\.iphone_\w*battery")
+                self.assertEqual(len(tile_variants(health, "sensor.backup_last_successful_automatic_backup")), 1)
+                self.assertNotIn("entity: sensor.backup_last_successful_automatic_backup\n", details)
+                self.assertEqual(health.count("entity: alarm_control_panel.alarme_moni_mobile\n"), 1)
+                for entity in backups:
+                    source = f"entity: sensor.{entity}\n"
+                    blocks = tile_variants(health, f"sensor.{entity}")
+                    self.assertEqual(health.count(source), sum(block.count(source) for block in blocks))
+                    self.assertEqual({re.search(r"(?m)^\s+color: (\S+)$", block).group(1) for block in blocks},
+                                     {"green", "amber", "red", "grey"})
+                    for block in blocks:
+                        self.assertRegex(block, r"state_content:\n\s+- state\n\s+- freshness")
+                        # Colour reads the canonical result and its published freshness, nothing else.
+                        self.assertEqual(set(re.findall(r"(?m)^\s+entity: (\S+)$", block)), {f"sensor.{entity}"})
+                        self.assertEqual(set(re.findall(r"(?m)^\s+attribute: (\S+)$", block)) - {"freshness"}, set())
+                    self.assertEqual(tile_variants(details, f"sensor.{entity}"), [])
+                    self.assertNotIn("- " + source, details)
+                    for attribute in ("freshness", "last_attempt_at", "last_confirmed_at"):
+                        self.assertRegex(details, re.escape(source) + rf"\s+attribute: {attribute}")
+                self.assertCountEqual(re.findall(r"(?m)^\s+perform_action: (\S+)$", health), (
+                    "script.raspberry_reiniciar", "script.raspberry_desligar",
+                    "script.pc_reiniciar", "script.pc_desligar",
+                ))
+
+    def test_server_shows_history_of_lobby_vitals_and_other_measurements_once(self):
+        vitals = ("cpu_usage", "cpu_temperature", "memory_usage", "storage_usage")
+        for filename, history in (("sistema.yaml", "Histórico"), ("en/sistema.yaml", "History")):
+            with self.subTest(filename=filename):
+                dashboard = (DASHBOARDS / filename).read_text(encoding="utf-8")
+                health = dashboard.split("    path: servidor\n", 1)[0]
+                server = dashboard.split("    path: servidor\n", 1)[1].split("    path: rede-backups\n", 1)[0]
+                network = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: baterias\n", 1)[0]
+                current, graphs = server.split(f"heading: {history}\n", 1)
+                # The lobby shows the current vital signs; the Server tab opens each section with their history.
+                for suffix in vitals:
+                    self.assertEqual(len(tile_variants(health, f"sensor.raspberry_pi_{suffix}")), 3, suffix)
+                    self.assertEqual(tile_variants(server, f"sensor.raspberry_pi_{suffix}"), [], suffix)
+                    self.assertIn(f"- entity: sensor.raspberry_pi_{suffix}\n", current)
+                for suffix in ("swap_usage", "load_5m", "power_supply_current", "board_fan_status"):
+                    # One indicator per measurement; colour variants of the same card are alternatives.
+                    blocks = tile_variants(current, f"sensor.raspberry_pi_{suffix}")
+                    self.assertGreaterEqual(len(blocks), 1, suffix)
+                    self.assertEqual(len({re.search(r"(?m)^\s+name: (.+)$", block).group(1) for block in blocks}), 1, suffix)
+                    if len(blocks) > 1:
+                        self.assertTrue(all("visibility:" in block for block in blocks), suffix)
+                self.assertIn("- entity: sensor.raspberry_pi_load_5m\n", graphs)
+                self.assertEqual(len(tile_variants(network, "binary_sensor.raspberry_pi_network_link")), 1)
+                for entity in ("sensor.raspberry_pi_ip_address", "sensor.external_ip_address"):
+                    self.assertEqual(len(tile_variants(network, entity)), 1, entity)
+                    self.assertNotIn(entity, server)
+                    self.assertNotIn(entity, health)
+                # One unit per history graph: no dual axis.
+                for graph in re.split(r"\n {10}- type: history-graph\n", server)[1:]:
+                    graph = re.split(r"\n {10}- type: |\n {6}- type: grid", graph, maxsplit=1)[0]
+                    self.assertLessEqual(len(re.findall(r"- entity: ", graph)), 3)
+
+    def test_time_indicators_follow_one_rule_and_hide_null_clocks(self):
+        for filename in ("sistema.yaml", "en/sistema.yaml"):
+            with self.subTest(filename=filename):
+                dashboard = (DASHBOARDS / filename).read_text(encoding="utf-8")
+                # Legacy row format is gone; every row clock names its format.
+                self.assertNotIn("format: relative", dashboard.replace("time_format: relative", ""))
+                # Event clocks the producer may publish as null are hidden instead of rendered as the epoch.
+                for entity, attribute in (("sensor.vpn_primary_connection_state", "last_outage"),
+                                          ("sensor.internet_connection_state", "last_recovery"),
+                                          ("sensor.backup_result_offsite", "last_confirmed_at")):
+                    self.assertRegex(dashboard, r"- condition: not\n\s+conditions:\n\s+- condition: state\n"
+                                                rf"\s+entity_id: {re.escape(entity)}\n\s+attribute: {attribute}\n"
+                                                r"\s+state:\n\s+- null\n\s+row:\n\s+type: attribute\n"
+                                                rf"\s+entity: {re.escape(entity)}\n\s+attribute: {attribute}\n")
+                # Durations are totals, weekly schedules show date and time.
+                self.assertRegex(dashboard, r"entity: sensor\.raspberry_pi_uptime\n")
+                self.assertRegex(dashboard, r"entity: sensor\.codex_proximo_reset\n(?:\s+\w+: .+\n)*?"
+                                            r"\s+time_format:\n\s+type: datetime")
+                self.assertRegex(dashboard, r"entity: sensor\.backup_next_scheduled_automatic_backup\n(?:\s+\w+: .+\n)*?"
+                                            r"\s+time_format:\n\s+type: datetime")
+
+    def test_mcp_summary_and_route_details_show_distinct_read_only_evidence(self):
+        for filename in ("sistema.yaml", "en/sistema.yaml"):
+            with self.subTest(filename=filename):
+                dashboard = (DASHBOARDS / filename).read_text(encoding="utf-8")
+                health = dashboard.split("    path: servidor\n", 1)[0]
+                details = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: uso-codex\n", 1)[0]
+                for entity, units, evidence in (
+                    ("raspberry_projects_mcp_state", ("chatgpt", "claude", "local", "socket"),
+                     ("collected_at", "coverage", "reason")),
+                    ("raspberry_vault_state", ("broker", "tunnel", "claude_edge"), ("last_checked_at",)),
+                ):
+                    source = f"entity: sensor.{entity}\n"
+                    # The summary state appears once, in the lobby.
+                    blocks = self.assert_partitioned_variants(health, f"sensor.{entity}")
+                    self.assertEqual(health.count(source), sum(block.count(source) for block in blocks))
+                    self.assertNotIn("- " + source, details)
+                    # Details only show attribute evidence: each systemd unit coloured by its own attribute.
+                    for block in tile_variants(details, f"sensor.{entity}"):
+                        self.assertRegex(block, r"(?m)^\s+state_content: \w+$")
+                    for unit in units:
+                        self.assertEqual(details.count(f"state_content: {unit}\n"), 2, unit)
+                        self.assertRegex(details, re.escape(source) + rf"\s+attribute: {unit}\n\s+state: active\n")
+                        self.assertRegex(details, re.escape(source) + rf"\s+attribute: {unit}\n\s+state_not: active\n")
+                    for field in evidence:
+                        self.assertRegex(details, r"type: attribute\n\s+" + re.escape(source) + rf"\s+attribute: {field}\b")
+                self.assertNotIn("perform_action:", details)
+                self.assertNotIn("button.raspberry_vault_", dashboard)
+
+    def test_memory_pressure_and_swap_capacity_use_distinct_canonical_rows(self):
+        pressure_fields = ("reason", "collected_at", "sample_count", "window_seconds")
+        metrics = (
+            ("psi_some", "%", "psi_some_percent"),
+            ("psi_full", "%", "psi_full_percent"),
+            ("swap_in_rate", "KiB/s", "swap_in_kib_s"),
+            ("swap_out_rate", "KiB/s", "swap_out_kib_s"),
+        )
+        package = (ROOT / "homeassistant" / "packages" / "raspberry_pi_system_health.yaml").read_text(encoding="utf-8")
+        for metric, unit, attribute in metrics:
+            block = package.split(f"unique_id: raspberry_pi_{metric}\n", 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn(f'unit_of_measurement: "{unit}"', block)
+            self.assertIn("state_class: measurement", block)
+            self.assertIn(f"state_attr('sensor.raspberry_pi_memory_pressure', '{attribute}')", block)
+        for filename, memory_title, pressure_title in (
+            ("sistema.yaml", "Memória", "Pressão de memória"),
+            ("en/sistema.yaml", "Memory", "Memory pressure"),
+        ):
+            with self.subTest(filename=filename):
+                dashboard = (DASHBOARDS / filename).read_text(encoding="utf-8")
+                health, server = dashboard.split("    path: servidor\n", 1)
+                server = server.split("    path: rede-backups\n", 1)[0]
+                memory = section_after_heading(server, memory_title)
+                pressure_card = server.split(f"title: {pressure_title}\n", 1)[1].split("\n          - type:", 1)[0]
+
+                self.assertNotIn(f"title: {pressure_title}\n", health)
+                self.assertNotIn("raspberry_pi_swap_", health)
+                self.assertNotIn("sensor.raspberry_pi_memory_pressure", health)
+                # Swap occupancy (zram) is capacity: informative, never coloured by an alert.
+                swap = tile_variants(memory, "sensor.raspberry_pi_swap_usage")
+                self.assertEqual(len(swap), 1)
+                self.assertNotIn("visibility:", swap[0])
+                self.assertEqual(len(tile_variants(memory, "sensor.raspberry_pi_swap_used")), 1)
+                # Pressure is the alert, coloured by the producer's swap warning/critical sensors.
+                pressure = [block for block in tile_variants(memory, "sensor.raspberry_pi_memory_pressure")
+                            if "state_content:" not in block]
+                self.assertEqual(len(pressure), 3)
+                for block in pressure:
+                    self.assertTrue(set(re.findall(r"- condition: state\n\s+entity: (\S+)", block))
+                                    <= {"binary_sensor.raspberry_pi_swap_warning", "binary_sensor.raspberry_pi_swap_critical"})
+                for suffix in ("warning", "critical"):
+                    self.assertIn(f"entity: binary_sensor.raspberry_pi_swap_{suffix}", memory)
+                self.assertEqual(sum("state_content: oom_kills_window\n" in block
+                                     for block in tile_variants(memory, "sensor.raspberry_pi_memory_pressure")), 1)
+                for field in pressure_fields:
+                    self.assertRegex(pressure_card, rf"entity: sensor\.raspberry_pi_memory_pressure\n\s+attribute: {field}\b")
+                for metric, _, _ in metrics:
+                    self.assertIn(f"entity: sensor.raspberry_pi_{metric}", memory)
+                for disallowed in ("numeric_state", "state_attr(", "attribute: threshold"):
+                    self.assertNotIn(disallowed, memory)
+                    self.assertNotIn(disallowed, pressure_card)
+                self.assertNotIn("raspberry_pi_swap_usage", pressure_card)
+
+    def test_system_incident_opens_read_only_node_red_status(self):
+        for name in ("sistema.yaml", "en/sistema.yaml"):
+            dashboard = (DASHBOARDS / name).read_text(encoding="utf-8")
+            self.assertNotIn("input_boolean.nodered_runtime_incident", dashboard)
+            source = "entity: binary_sensor.nodered_runtime_incident\n"
+            blocks = self.assert_partitioned_variants(dashboard, "binary_sensor.nodered_runtime_incident")
+            # Green is the running runtime itself (an "on" running sensor is active, so the colour shows);
+            # the incident tile only appears, red, while the watchdog keeps it open.
+            runtime = tile_variants(dashboard, "binary_sensor.nodered_runtime")
+            self.assertEqual(len(runtime), 1, name)
+            self.assertIn("color: green", runtime[0])
+            self.assertRegex(runtime[0], r"entity: binary_sensor\.nodered_runtime_incident\n\s+state: \"off\"")
+            self.assertEqual(len(blocks), 1, name)
+            self.assertIn("color: red", blocks[0])
+            self.assertRegex(blocks[0], r"entity: binary_sensor\.nodered_runtime_incident\n\s+state_not: \"off\"")
+            self.assertEqual(dashboard.count(source), sum(block.count(source) for block in (*blocks, *runtime)), name)
+            for block in (*blocks, *runtime):
+                self.assertRegex(block, r"grid_options:\n\s+columns: 6\n\s+tap_action:\n\s+action: more-info\n")
+                self.assertNotIn("perform_action:", block)
 
     def test_repository_rules_make_number_formatting_permanent(self):
         # AGENTS.md is the index; the rule lives in the dashboards module it links to.

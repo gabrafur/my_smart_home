@@ -156,6 +156,27 @@ class ReconcileTests(unittest.TestCase):
             self.assertNotIn(domain, rules['read_domains'])
         self.assertEqual(set(rules['content_allow']), {'calendar.casa', 'todo.shopping_list'})
 
+    def test_dashboard_seeds_allow_only_diagnostic_attributes(self):
+        tuya = 'binary_sensor.tuya_devices'
+        usb = 'sensor.raspberry_pi_system_disk_usb_resets'
+        storage = 'sensor.raspberry_pi_raspberry_storage_status'
+        self.run_once(household([state(tuya, 'off', monitored_device_count=7, offline_devices=['private']),
+                                 state(usb, '0', device='private', kernel_log_complete=False),
+                                 state(storage, 'normal', history_reason='insufficient_coverage_on_current_disk',
+                                       history_disk='private', filesystem='private'),
+                                 state('sensor.raspberry_pi_metrics_raw', 'normal'),
+                                 state('alarm_control_panel.example', 'unknown')]))
+        entities = json.loads(self.policy.read_text())['entities']
+        self.assertIn('monitored_device_count', entities[tuya]['attributes'])
+        self.assertNotIn('offline_devices', entities[tuya]['attributes'])
+        self.assertIn('kernel_log_complete', entities[usb]['attributes'])
+        self.assertNotIn('device', entities[usb]['attributes'])
+        self.assertIn('history_reason', entities[storage]['attributes'])
+        self.assertNotIn('history_disk', entities[storage]['attributes'])
+        self.assertNotIn('filesystem', entities[storage]['attributes'])
+        self.assertNotIn('sensor.raspberry_pi_metrics_raw', entities)
+        self.assertNotIn('alarm_control_panel.example', entities)
+
     def test_guide_in_both_languages_names_every_rule(self):
         rules = json.loads((HERE / 'rules.json').read_text())
         reasons = set(rules['excluded_domains'].values()) | {d['reason'] for d in rules['deny_patterns']} | {

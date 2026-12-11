@@ -1,0 +1,17 @@
+# Public (external) IP address of the household connection, shown in the System dashboard
+# ("Rede do Raspberry"). One hourly HTTPS request to an IP echo service; the request carries
+# no household data. The value is a network identifier: the Eva exposure rules hide every
+# "_ip_address" entity, and the read-only dashboard projection omits it.
+# command_line (already loaded for other packages) applies with command_line.reload, no restart.
+# The state only changes when the address changes, so the recorder keeps transitions only.
+# curl keeps its own 10 s deadline; the 20 s process ceiling only absorbs a stalled start
+# during nightly maintenance (tests/test_command_line_maintenance_headroom.py).
+command_line:
+  - sensor:
+      name: External IP address
+      unique_id: external_ip_address
+      icon: mdi:earth
+      command: "curl -fsS --max-time 10 https://api.ipify.org"
+      command_timeout: 20
+      scan_interval: 3600
+      value_template: "{{ value if value | regex_match('^[0-9A-Fa-f:.]{3,45}$') else none }}"

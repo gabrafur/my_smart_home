@@ -45,6 +45,70 @@ def req(**args):
     return {'name': 'ha_states_read', 'arguments': {'host': 'raspberry', **args}}
 
 
+class LocationEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.role = 'resident_primary'
+        self.canonical = 'device_tracker.resident_primary_location'
+        self.app = 'device_tracker.mobile_primary_source_1'
+        self.icloud = 'device_tracker.mobile_primary_source_2'
+        self.request = {'name': B.LOCATION_EVIDENCE_TOOL, 'arguments': {'host': 'raspberry'}}
+        self.ha = FakeHA()
+
+    def tracker(self, observed, reported, state='private_zone'):
+        return {'state': state, 'last_updated': B.utc(NOW), 'attributes': {
+            'location_observed_at': B.utc(observed), 'source_reported_at': B.utc(reported),
+            'binding_role': self.role, 'latitude': '12.34', 'longitude': '-45.67', 'friendly_name': 'private_name'}}
+
+    def evidence(self):
+        return B.handle(self.request, POLICY, self.ha, clock=lambda: NOW)
+
+    def test_observed_decision_and_republished_icloud_fix_keep_separate_clocks(self):
+        original = NOW - 901
+        self.ha.rows[self.icloud] = self.tracker(original, NOW - 5)
+        self.ha.rows[self.app] = self.tracker(NOW - 102.1234, NOW - 102.1234)
+        canonical = self.tracker(NOW - 103, NOW - 102)
+        canonical['attributes'].update(decision_owner='node_red', selection_policy_version=1,
+            selected_location_source='Home Assistant App', selection_reason='first_source',
+            source_type='gps', location_fresh=True, location_fresh_minutes=15, source_report_fresh_minutes=75,
+            location_sources=[{'name': 'Home Assistant App', 'reliable_coordinates': True,
+                               'location_observed_at': B.utc(NOW - 102.124), 'last_updated': B.utc(NOW - 102.124)}])
+        self.ha.rows[self.canonical] = canonical
+        result = self.evidence()
+        self.assertEqual(result['state'], 'partial')
+        row = result['roles'][self.role]
+        self.assertEqual(row['decision']['selected_source'], 'companion_app')
+        self.assertEqual(row['decision']['evidence'], 'nodered_publication_observed_in_ha')
+        self.assertTrue(row['decision']['gps_position_published'])
+        self.assertEqual(row['sources']['companion_app']['eligibility'], 'eligible')
+        icloud = row['sources']['icloud']
+        self.assertEqual(icloud['eligibility_reason'], 'position_expired')
+        self.assertEqual((icloud['position_age_seconds'], icloud['source_report_age_seconds']), (901, 5))
+        self.ha.rows[self.icloud]['attributes']['source_reported_at'] = B.utc(NOW)
+        again = self.evidence()['roles'][self.role]['sources']['icloud']
+        self.assertEqual(again['position_age_seconds'], icloud['position_age_seconds'])
+        self.assertEqual(again['source_report_age_seconds'], 0)
+        private = ('private_zone', 'private_name', '12.34', '-45.67', 'device_tracker.', self.icloud)
+        for value in private:
+            self.assertNotIn(value, json.dumps(result))
+
+    def test_unknown_timestamp_does_not_fall_back_to_ha_report_and_missing_state_stays_unknown(self):
+        self.ha.rows[self.icloud] = self.tracker(0, NOW)
+        row = self.evidence()['roles'][self.role]
+        self.assertIsNone(row['sources']['icloud']['location_observed_at'])
+        self.assertEqual(row['sources']['icloud']['eligibility_reason'], 'position_timestamp_unconfirmed')
+        self.assertEqual(row['sources']['companion_app']['availability'], 'unknown')
+        self.assertEqual(row['decision']['evidence'], 'unknown')
+        self.ha.rows[self.icloud]['state'] = 'unavailable'
+        self.assertEqual(self.evidence()['roles'][self.role]['sources']['icloud']['eligibility_reason'], 'source_unavailable')
+
+    def test_closed_request_and_generic_routes_keep_their_boundaries(self):
+        blocked = {**self.request, 'arguments': {'host': 'raspberry', 'entity_id': self.icloud}}
+        self.assertEqual(B.handle(blocked, POLICY, self.ha)['state'], 'refused')
+        self.assertEqual(B.handle(self.request, {**POLICY, 'revoked': True}, self.ha)['state'], 'refused')
+        self.assertEqual(B.handle(req(entity_id=self.icloud), POLICY, self.ha)['state'], 'refused')
+        self.assertFalse(self.ha.calls)
+
+
 class BrokerTests(unittest.TestCase):
     def test_policy_has_no_actuating_or_presence_domains(self):
         for entity_id in POLICY['entities']:
@@ -294,6 +358,49 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.read(ha, entity_id='sensor.unregistered')['reason'], 'entity_not_registered')
         self.assertEqual(self.read(ha, offset=1)['reason'], 'page_anchor_required')
         self.assertEqual(ha.calls, [])
+
+    def test_short_history_window_keeps_anchor_and_bounds(self):
+        ha = FakeHA()
+        result = self.read(ha, window_minutes=30)
+        self.assertEqual(result['window_start'], B.utc(NOW - 1800))
+        self.assertEqual(result['window_end'], B.utc(NOW))
+        self.assertEqual(result['no_coverage_seconds'], 1800)
+        ha.calls.clear()
+        self.assertEqual(self.read(ha, window_minutes=10)['reason'], 'parameters_refused')
+        self.assertEqual(self.read(ha, window_minutes=30, days=1)['reason'], 'parameters_refused')
+        self.assertEqual(ha.calls, [])
+
+    def test_pressure_threshold_scalar_admission_is_exact(self):
+        entity = 'binary_sensor.raspberry_pi_cpu_warning'
+        rule = POLICY['entities'][entity]
+        raw = {'state': 'off', 'attributes': {'threshold': '>= 85 % for 10 min'}}
+        self.assertEqual(B.row_from(entity, rule, raw, NOW)['attributes']['threshold'], '>= 85 % for 10 min')
+        self.assertEqual(B.row_from('binary_sensor.example', rule, raw, NOW)['attributes']['threshold'], '[withheld]')
+        raw['attributes']['threshold'] += ' > private'
+        self.assertEqual(B.row_from(entity, rule, raw, NOW)['attributes']['threshold'], '[withheld]')
+
+    def test_memory_pressure_rule_admits_only_the_exact_threshold_and_keeps_native_sample_time(self):
+        warning = 'binary_sensor.raspberry_pi_swap_warning'
+        critical = 'binary_sensor.raspberry_pi_swap_critical'
+        raw = {'state': 'off', 'attributes': {'rule_id': 'low_ram_sustained_psi_v1',
+               'threshold': 'RAM < 1536 MiB and < 20% with PSI some over 10 min'}}
+        self.assertEqual(B.row_from(warning, POLICY['entities'][warning], raw, NOW)['attributes'], raw['attributes'])
+        self.assertEqual(B.row_from(critical, POLICY['entities'][critical], raw, NOW)['attributes']['threshold'], '[withheld]')
+        raw['attributes']['rule_id'] = 'legacy_occupancy'
+        self.assertEqual(B.row_from(warning, POLICY['entities'][warning], raw, NOW)['attributes']['threshold'], '[withheld]')
+
+        summary = 'sensor.raspberry_pi_memory_pressure'
+        policy = POLICY['entities'][summary]
+        collected, reported = B.utc(NOW - 40), B.utc(NOW - 1)
+        raw = {'state': 'observed', 'last_reported': reported, 'attributes': {'collected_at': collected,
+               'psi_some_percent': 0.0007, 'oom_kills_window': 0, 'private': 'private payload'}}
+        row = B.row_from(summary, policy, raw, NOW)
+        self.assertEqual((row['measured_at'], row['reported_at'], row['age_seconds'], row['age_basis']),
+                         (collected, reported, 40, 'producer_collected_at'))
+        self.assertEqual((row['attributes']['psi_some_percent'], row['attributes']['oom_kills_window']), (0.0007, 0))
+        self.assertNotIn('private', row['attributes'])
+        raw['attributes']['collected_at'] = B.utc(NOW + 1)
+        self.assertIsNone(B.row_from(summary, policy, raw, NOW)['measured_at'])
 
     def test_history_prefix_proves_only_first_returned_transition(self):
         first = B.utc(NOW - 3600)

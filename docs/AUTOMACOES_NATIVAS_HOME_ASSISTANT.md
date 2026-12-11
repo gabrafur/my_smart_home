@@ -10,6 +10,7 @@ própria plataforma ou funcionam como proteção independente do Node-RED.
 | --- | --- | --- |
 | `1783799940000` | converter `samsungtv.turn_on` em Wake-on-LAN | o gatilho é emitido pela integração Samsung dentro do Home Assistant e o MAC permanece em `secrets.yaml` |
 | `raspberry_pi_health_problem_notification` | avisar quando um sensor derivado de saúde entra em alerta | mantém observabilidade quando o Node-RED ou seu websocket estiver indisponível |
+| `raspberry_pi_memory_pressure_notification` | avisar na abertura, agravamento e baixa de um incidente de pressão de memória | usa transições confirmadas pelo coletor passivo e mantém uma única notificação por incidente |
 | `raspberry_pi_health_recovery_notification` | encerrar o alerta e avisar a recuperação | compartilha os mesmos sensores, IDs de notificação e fila da automação de falha |
 | `raspberry_pi_home_assistant_started` | registrar que o Home Assistant iniciou | o evento de lifecycle pertence ao processo que acabou de iniciar e confirma sua própria recuperação |
 | `portao_garagem_rele_preso_em_on` | abrir o contato se o relé permanecer fechado por 5 s | é um watchdog independente que só envia `OFF`; movê-lo para o mesmo runtime que produz pulsos reduziria a defesa em profundidade |

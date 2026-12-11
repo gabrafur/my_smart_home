@@ -90,6 +90,18 @@ chat. Each is written once in Portuguese under `homeassistant/dashboards/`;
 catalogue, and its `--check` mode fails if a copy is stale, still contains
 Portuguese, or changes any entity, action, condition, or template logic.
 Dashboards only display canonical state; they never recompute decisions.
+In Sistema, **Saúde** is the lobby, in order of importance: a conditional
+"needs attention" block, server state with the four vital signs, services,
+backups, host commands (always confirmed), then Codex and RTX. Each heading
+opens its detail tab (Server, Network and backups, Batteries, Codex, RTX), and
+each measurement appears once: the current value in the lobby, its history in
+the tab. Status colours map one-to-one to producer states. Time follows one
+rule: past events relative, future schedules as date and time, durations as
+totals, "since when" from the state's own `last_changed`, and null clocks are
+hidden instead of rendered as the epoch. The external IP comes from an hourly
+`command_line` sensor and stays out of Eva's exposure and the dashboard
+projection; phone batteries live in the native Maintenance panel because the
+repository is public.
 Full guide: [DASHBOARDS.md](DASHBOARDS.md).
 
 ### Power control

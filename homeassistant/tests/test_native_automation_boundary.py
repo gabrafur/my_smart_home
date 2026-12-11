@@ -9,6 +9,7 @@ EXPECTED_NATIVE_AUTOMATIONS = {
     "portao_garagem_rele_preso_em_on",
     "raspberry_pi_health_problem_notification",
     "raspberry_pi_health_recovery_notification",
+    "raspberry_pi_memory_pressure_notification",
     "raspberry_pi_home_assistant_started",
     "nodered_runtime_availability_notification",
 }
@@ -59,23 +60,37 @@ class NativeAutomationBoundaryTests(unittest.TestCase):
         self.assertIn("action: notify_3", package)
         self.assertNotIn("mobile_secondary", package)
 
-    def test_swap_warning_requires_a_confirmed_off_to_on_transition(self):
+    def test_nodered_incident_status_projects_the_watchdog_without_control(self):
+        package = (
+            ROOT / "homeassistant" / "packages" / "nodered_flow_health.yaml"
+        ).read_text(encoding="utf-8")
+        projection, watchdog = package.split("\ntemplate:\n", 1)[1].split("\nautomation:\n", 1)
+        self.assertIn("default_entity_id: binary_sensor.nodered_runtime_incident", projection)
+        self.assertIn("device_class: problem", projection)
+        self.assertIn("not is_state('input_boolean.nodered_runtime_incident', 'unavailable')", projection)
+        self.assertIn("states('input_boolean.nodered_runtime_incident')", projection)
+        self.assertIn("(incident == 'on') if incident in ['on', 'off'] else none", projection)
+        self.assertNotIn("action:", projection)
+        self.assertIn("action: input_boolean.turn_on", watchdog)
+        self.assertIn("action: input_boolean.turn_off", watchdog)
+        self.assertNotIn("binary_sensor.nodered_runtime_incident", watchdog)
+
+    def test_memory_pressure_alerts_use_fresh_producer_transitions(self):
         package = (
             ROOT / "homeassistant" / "packages" / "raspberry_pi_system_health.yaml"
         ).read_text(encoding="utf-8")
-        problem_automation = package.split(
-            "  - id: raspberry_pi_health_problem_notification\n", 1
-        )[1].split("\n  - id: ", 1)[0]
-        triggers = problem_automation.split("    triggers:\n", 1)[1].split(
-            "    conditions:\n", 1
-        )[0]
-        warning = "binary_sensor.raspberry_pi_swap_warning"
-        self.assertEqual(triggers.count(warning), 1)
-        self.assertIn(
-            f'      - trigger: state\n        entity_id: {warning}\n'
-            '        from: "off"\n        to: "on"\n',
-            triggers,
-        )
+        for suffix in ("warning", "critical"):
+            status = package.split(f"unique_id: raspberry_pi_swap_{suffix}\n", 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn("state_attr('sensor.raspberry_pi_memory_pressure', 'severity')", status)
+            self.assertIn("rule_id: low_ram_sustained_psi_v1", status)
+            self.assertNotIn("sensor.raspberry_pi_swap_usage", status)
+            self.assertNotIn(f"binary_sensor.raspberry_pi_swap_{suffix}", package.split("\nautomation:\n", 1)[1])
+        alert = package.split("  - id: raspberry_pi_memory_pressure_notification\n", 1)[1].split("\n  - id: ", 1)[0]
+        self.assertIn("entity_id: sensor.raspberry_pi_metrics_raw\n        attribute: memory_pressure", alert)
+        self.assertIn("'pressure_started', 'pressure_aggravated', 'pressure_recovered'", alert)
+        self.assertIn("sample.get('status') == 'observed'", alert)
+        self.assertIn("sample.get('collected_at') != previous.get('collected_at')", alert)
+        self.assertEqual(alert.count("notification_id: raspberry_pi_memory_pressure"), 2)
 
 
 if __name__ == "__main__":

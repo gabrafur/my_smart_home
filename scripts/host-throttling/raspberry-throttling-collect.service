@@ -4,8 +4,10 @@ Description=Write the Raspberry throttling bits, PMIC readings and system disk k
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I -B /usr/local/lib/raspberry-throttling/collect.py
-DynamicUser=yes
+User=raspberry-throttling
+Group=raspberry-throttling
 SupplementaryGroups=video
+RemoveIPC=yes
 PrivateDevices=no
 DevicePolicy=closed
 DeviceAllow=/dev/vcio rw

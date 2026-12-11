@@ -16,6 +16,17 @@ input_boolean:
     name: Incidente de disponibilidade do Node-RED
     icon: mdi:alert-circle-outline
 
+template:
+  - binary_sensor:
+      - name: Incidente de disponibilidade do Node-RED
+        unique_id: nodered_runtime_incident_status
+        default_entity_id: binary_sensor.nodered_runtime_incident
+        device_class: problem
+        availability: "{{ not is_state('input_boolean.nodered_runtime_incident', 'unavailable') }}"
+        state: >-
+          {% set incident = states('input_boolean.nodered_runtime_incident') %}
+          {{ (incident == 'on') if incident in ['on', 'off'] else none }}
+
 automation:
   - id: nodered_runtime_availability_notification
     alias: Node-RED - watchdog independente de disponibilidade

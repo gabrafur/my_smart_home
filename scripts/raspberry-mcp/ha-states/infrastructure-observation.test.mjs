@@ -80,6 +80,33 @@ test('simulation uses the canonical gate with synthetic fixtures and no backend 
   assert.equal(calls.length, 0);
 });
 
+test('location reserve keeps the independent Node-RED decision if the HA projection fails', async () => {
+  const calls = [];
+  const persisted = {evidence: 'nodered_persistent_context', selected_source: 'icloud', decided_at: end};
+  const route = makeInfrastructureRoute(async () => ({result: {tools: []}}), () => {}, {
+    clock: () => now,
+    diagnose: async view => {
+      assert.equal(view, 'location_decision_records');
+      calls.push(view);
+      return {state: 'partial', roles: {resident_primary: persisted}};
+    },
+    locationEvidence: async () => {calls.push('ha'); throw new Error('private evidence');},
+  });
+  const listed = await route({method: 'tools/list'});
+  assert.ok(listed.result.tools.find(tool => tool.name === 'infrastructure_read')
+    .inputSchema.properties.view.enum.includes('location_reserve'));
+  const bad = await route(request('infrastructure_read', {view: 'location_reserve', scenario: 'queue_ready'}));
+  assert.equal(bad.error.code, -32602);
+  assert.deepEqual(calls, []);
+  const reply = await route(request('infrastructure_read', {view: 'location_reserve'}));
+  const result = reply.result.structuredContent;
+  assert.equal(result.state, 'partial');
+  assert.equal(result.roles.resident_primary.sources.icloud.eligibility, 'unknown');
+  assert.equal(result.roles.resident_primary.decision.evidence, 'unknown');
+  assert.deepEqual(result.roles.resident_primary.last_persisted_decision, persisted);
+  assert.doesNotMatch(JSON.stringify(reply), /private evidence/);
+});
+
 test('receipt distinguishes webhook acceptance from assistant processing and result', async () => {
   const {route, calls} = fixture();
   const bad = await route(request('events_delivery_receipt_read', {batch_id: 'private input'}));
@@ -138,10 +165,14 @@ test('household status composes existing tools per component without local host 
   const status = reply.result.structuredContent;
   const by = Object.fromEntries(status.components.map(c => [c.component, c]));
   assert.deepEqual(calls.map(([name]) => name),
-    ['service_health', 'host_diagnostics', 'ha_states_read', 'backup_results', 'events_status', 'zigbee_devices_read']);
-  assert.equal(calls[2][1].entity_ids.length, 22);
+    ['service_health', 'host_diagnostics', 'ha_states_read', 'ha_states_read', 'ha_states_read', 'ha_states_read',
+      'backup_results', 'events_status', 'zigbee_devices_read']);
+  assert.equal(calls[2][1].entity_ids.length, 24);
+  assert.equal(calls[4][1].entity_id, 'sensor.raspberry_pi_board_fan_status');
+  assert.deepEqual(calls[5][1], {host: 'raspberry', entity_id: 'sensor.raspberry_pi_memory_pressure'});
   assert.equal(by.host.state, 'attention');
   assert.deepEqual(by.host.reasons, ['swap_warning']);
+  assert.equal(by.host.facts.memory_pressure.state, 'unknown');
   assert.equal(by.host.facts.throttling_source, 'home_assistant_raspberry_pi_metrics');
   assert.equal(by.host.facts.throttled_hex, '0x0');
   assert.deepEqual([by.homeassistant.state, by.homeassistant.certainty], ['ok', 'high']);
@@ -159,6 +190,171 @@ test('household status composes existing tools per component without local host 
   assert.equal(by.host.certainty, 'high');
 });
 
+test('board fan separates expected idle, pending confirmation, validated failure and stale samples', async () => {
+  const at = seconds => new Date(now - seconds * 1000).toISOString();
+  async function readFan(state, extra = {}) {
+    const attributes = {coverage: 'complete', freshness: 'fresh', collected_at: at(24), boot_at: at(700), max_age_seconds: 150,
+      rpm: 0, cooling_state: 0, pwm_enable: 1, pwm_raw: 0, ...extra};
+    const {route} = statusFixture({ha_states_read: {state: 'observed', entities: [
+      {entity_id: 'sensor.raspberry_pi_board_fan_status', state, attributes}]} });
+    const {result} = await route(request('household_status_read', {}));
+    return result.structuredContent.components.find(item => item.component === 'board_fan');
+  }
+  const idle = await readFan('idle');
+  assert.deepEqual([idle.state, idle.facts.rpm, idle.age_seconds], ['ok', 0, 24]);
+  const pending = await readFan('no_rpm_with_demand', {pwm_raw: 125, cooling_state: 2});
+  assert.equal(pending.state, 'unknown');
+  const fault = await readFan('sustained_no_rpm_with_demand', {pwm_raw: 125, cooling_state: 2,
+    valid_samples: 3, demand_without_rpm_seconds: 120});
+  assert.deepEqual([fault.state, fault.facts.valid_samples, fault.facts.demand_without_rpm_seconds], ['attention', 3, 120]);
+  const stale = await readFan('spinning', {collected_at: at(151), rpm: 5000});
+  assert.deepEqual([stale.state, stale.facts.rpm, stale.reasons[0]], ['unknown', null, 'fan_sample_stale']);
+  const limited = await readFan('spinning', {rpm: 5000, coverage: 'partial'});
+  assert.deepEqual([limited.state, limited.facts.rpm], ['unknown', 5000]);
+  const idleAfterFault = await readFan('idle', {recovery_pending: true});
+  assert.deepEqual([idleAfterFault.state, idleAfterFault.reasons[0]], ['attention', 'fan_recovery_unconfirmed']);
+});
+
+test('Tuya reports its aggregate clock and bounded coverage without claiming fleet outage or recovery', async () => {
+  const stamp = seconds => new Date(now - seconds * 1000).toISOString();
+  const row = {entity_id: 'binary_sensor.tuya_devices', state: 'off', available: true,
+    measured_at: stamp(9), last_changed: stamp(150), attributes: {checked_at: stamp(10),
+      monitored_device_count: 7, offline_device_count: 2, confirmed_offline_device_count: 1,
+      failure_confirmation_s: 30, recovery_confirmation_s: 60, offline_devices: ['private device']}};
+  async function tuya(entity, phase = 'offline', phaseClock = entity.attributes.checked_at) {
+    const phaseEntity = {entity_id: 'sensor.tuya_devices_state', state: phase, available: true,
+      attributes: {checked_at: phaseClock}};
+    const {route, calls} = statusFixture({ha_states_read: {state: 'observed', entities: [entity, phaseEntity]}});
+    const {result} = await route(request('household_status_read', {}));
+    assert.ok(calls.find(([name]) => name === 'ha_states_read')[1].entity_ids.includes(row.entity_id));
+    return result.structuredContent.components.find(c => c.component === 'tuya');
+  }
+  const confirmed = await tuya(row);
+  assert.equal(confirmed.state, 'attention');
+  assert.equal(confirmed.facts.aggregate_off_age_seconds, 150);
+  assert.equal(confirmed.age_seconds, 10);
+  assert.equal(confirmed.facts.monitored_device_count, 7);
+  assert.equal(confirmed.facts.confirmed_offline_device_count, 1);
+  assert.ok(!JSON.stringify(confirmed).includes('private device'));
+  const checking = await tuya({...row, attributes: {checked_at: stamp(10)}}, 'checking');
+  assert.equal(checking.state, 'unknown');
+  assert.equal(checking.facts.confirmed_offline_device_count, null);
+  assert.ok(checking.reasons.includes('tuya_collection_or_confirmation_pending'));
+  const retained = await tuya({...row, state: 'on', attributes: {...row.attributes,
+    offline_device_count: 0, confirmed_offline_device_count: 0, checked_at: stamp(86400)}}, 'online');
+  assert.equal(retained.state, 'unknown');
+  assert.equal(retained.facts.aggregate_off_since, null);
+  assert.equal(retained.age_seconds, 86400);
+  const diverged = await tuya(row, 'offline', stamp(40));
+  assert.equal(diverged.state, 'unknown');
+  assert.equal(diverged.facts.phase, null);
+});
+
+test('host pressure distinguishes retained pressure from a spike and missing coverage', async () => {
+  const stamp = seconds => new Date(now - seconds * 1000).toISOString();
+  const row = (suffix, state, more = {}) => ({entity_id: `sensor.raspberry_pi_${suffix}`, state, unit: '%',
+    available: true, measured_at: stamp(10), ...more});
+  const threshold = (metric, state, unitLimit) => ({entity_id: `binary_sensor.raspberry_pi_${metric}_warning`,
+    state, available: true, attributes: {threshold: unitLimit}});
+  const transition = (seconds, value, state = 'observed') => ({at: stamp(seconds), value, state});
+  const series = {
+    cpu_usage: [transition(1800, 22), transition(750, 99), transition(710, 35)],
+    memory_usage: [transition(1800, 60), transition(750, 83), transition(710, 86)],
+    swap_usage: [transition(1800, 0), transition(750, null, 'unavailable'), transition(710, 72)],
+  };
+  const prior = async q => {
+    const {name, arguments: args} = q.params;
+    if (name === 'ha_states_read') return {result: {structuredContent: {entities: [row('cpu_usage', '35'),
+      row('memory_usage', '86'), row('swap_usage', null, {available: false}), threshold('cpu', 'off', '>= 85 % for 10 min'),
+      threshold('memory', 'on', '>= 80 % for 10 min'), threshold('swap', 'off', '>= 25 % for 10 min')]}}};
+    assert.equal(name, 'ha_history_read');
+    assert.equal(args.window_minutes, 30);
+    assert.ok(!args.entity_id.includes('storage'));
+    const transitions = series[args.entity_id.replace('sensor.raspberry_pi_', '')];
+    return {result: {structuredContent: {window_start: stamp(1800), window_end: args.window_end, transitions,
+      total: transitions.length, next_offset: null, interval_coverage: {coverage_complete: true}}}};
+  };
+  const route = makeInfrastructureRoute(prior, () => {}, {clock: () => now});
+  const {result} = await route(request('infrastructure_read', {view: 'host_pressure'}));
+  const [cpu, ram, swap] = result.structuredContent.metrics;
+  assert.deepEqual([cpu.window.observed_peak_percent, cpu.warning.recorded_above_seconds,
+    cpu.warning.longest_recorded_above_seconds, cpu.warning.producer_state], [99, null, 40, 'off']);
+  assert.deepEqual([ram.warning.recorded_above_seconds, ram.warning.distance_to_limit_percentage_points, ram.warning.producer_state], [750, -6, 'on']);
+  assert.deepEqual([swap.value, swap.window.coverage, swap.window.net_change_percentage_points, swap.warning.recorded_above_seconds],
+    [null, 'partial', null, null]);
+  assert.equal(swap.window.sample_cadence_proven, false);
+});
+
+test('host and host_pressure retain canonical window evidence with original clocks and fractional PSI', async () => {
+  const nativeAt = '2026-01-01T08:29:24.123456Z'; // PRIVACY_TEST_FIXTURE: microsecond clock, not a coordinate
+  const reportedAt = '2026-01-01T08:29:59.000Z';
+  const id = 'sensor.raspberry_pi_memory_pressure';
+  const observer = {state: 'observed', samples: [{metrics: {oom_kill_count: 9}}]};
+  const attrs = {reason: 'none', collected_at: nativeAt, sample_count: 11, window_seconds: 600.95,
+    psi_some_percent: 0.0007, psi_full_percent: 0.0001, swap_in_kib_s: 0.31, swap_out_kib_s: 0,
+    oom_kills_window: 0, severity: 'normal', low_memory_mib: 1536, low_memory_percent: 20,
+    unrelated: 'private evidence'};
+  let exact = {state: 'observed', observed_at: now / 1000, entities: [
+    {entity_id: id, available: true, state: 'observed', reported_at: reportedAt, attributes: attrs}]};
+  const prior = async q => {
+    const {name, arguments: args} = q.params;
+    if (name === 'ha_history_read') return {result: {structuredContent: {state: 'partial'}}};
+    assert.equal(name, 'ha_states_read');
+    if (args.entity_id === id) return {result: {structuredContent: exact}};
+    assert.ok(!args.entity_ids.includes(id));
+    return {result: {structuredContent: {entities: [{entity_id: 'sensor.raspberry_pi_swap_usage', state: '36.8',
+      available: true, unit: '%', measured_at: reportedAt}, {entity_id: 'binary_sensor.raspberry_pi_swap_warning',
+      state: 'on', available: true, attributes: {threshold: '>= 25 % for 10 min'}}]}}};
+  };
+  const route = makeInfrastructureRoute(prior, () => {}, {clock: () => now, diagnose: async () => observer});
+  const get = async view => (await route(request('infrastructure_read', {view}))).result.structuredContent;
+  const native = await get('host');
+  const dedicated = await get('host_pressure');
+  assert.deepEqual(native.samples, observer.samples);
+  assert.deepEqual(native.memory_pressure, dedicated.memory_pressure);
+  const monitor = native.memory_pressure;
+  assert.deepEqual([monitor.state, monitor.severity, monitor.observed_at, monitor.reported_at, monitor.window_seconds,
+    monitor.psi_some_percent, monitor.psi_full_percent, monitor.swap_out_kib_s, monitor.oom_kills_window],
+  ['observed', 'normal', nativeAt, reportedAt, 600.95, 0.0007, 0.0001, 0, 0]);
+  assert.doesNotMatch(JSON.stringify(monitor), /private evidence/);
+  const swap = dedicated.metrics.find(metric => metric.metric === 'swap');
+  assert.deepEqual([swap.value, swap.interpretation, swap.warning, swap.critical], [36.8, 'swap_occupancy_informational', null, null]);
+
+  exact.entities[0] = {...exact.entities[0], state: 'measuring', attributes: {collected_at: nativeAt, sample_count: 1}};
+  const measuring = (await get('host')).memory_pressure;
+  assert.deepEqual([measuring.state, measuring.severity, measuring.psi_some_percent, measuring.sample_count], ['measuring', null, null, 1]);
+  exact.entities[0] = {...exact.entities[0], attributes: {...attrs, collected_at: new Date(now + 1000).toISOString()}};
+  const invalid = (await get('host')).memory_pressure;
+  assert.deepEqual([invalid.state, invalid.reason, invalid.psi_some_percent], ['unknown', 'producer_sample_time_unconfirmed', null]);
+  exact = {state: 'refused', reason: 'entity_not_registered'};
+  const old = await get('host');
+  assert.deepEqual([old.state, old.samples, old.memory_pressure.state], ['observed', observer.samples, 'unknown']);
+  assert.equal((await get('host_pressure')).metrics.find(metric => metric.metric === 'swap').warning.limit_percent, 25);
+});
+
+test('household status reports the producer pressure rule rather than mistaking swap occupancy for an incident', async () => {
+  const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(metric =>
+    ['warning', 'critical'].map(severity => ({entity_id: `binary_sensor.raspberry_pi_${metric}_${severity}`,
+      state: metric === 'swap' && severity === 'warning' ? 'on' : 'off', available: true,
+      attributes: metric === 'swap' ? {threshold: '>= 25 % for 10 min'} : {}})));
+  const at = new Date(now - 12000).toISOString();
+  async function hostFor(state, attrs) {
+    const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: now / 1000, entities: [...sensors,
+      {entity_id: 'sensor.raspberry_pi_throttled_hex', state: '0x0', available: true},
+      {entity_id: 'sensor.raspberry_pi_memory_pressure', state, available: true, attributes: {collected_at: at, ...attrs}}]}});
+    const res = (await route(request('household_status_read', {}))).result.structuredContent;
+    return res.components.find(item => item.component === 'host');
+  }
+  const host = await hostFor('observed', {reason: 'low_memory_with_sustained_psi', severity: 'warning'});
+  assert.deepEqual([host.state, host.reasons, host.facts.memory_pressure.severity, host.facts.memory_pressure.observed_at],
+    ['attention', ['memory_pressure_warning'], 'warning', at]);
+  const measuring = await hostFor('measuring', {reason: 'window_warming_up', severity: null});
+  assert.deepEqual([measuring.state, measuring.reasons, measuring.facts.memory_pressure.severity],
+    ['unknown', ['memory_pressure_coverage_incomplete'], null]);
+  const normal = await hostFor('observed', {reason: 'pressure_not_corroborated', severity: 'normal'});
+  assert.deepEqual([normal.state, normal.reasons], ['ok', ['no_home_assistant_host_warning']]);
+});
+
 test('household status says throttling is not observable when Home Assistant has no throttled bits', async () => {
   const observed = now / 1000 - 30;
   const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: observed, entities: [
@@ -171,6 +367,18 @@ test('household status says throttling is not observable when Home Assistant has
   assert.equal(host.facts.throttling_source, 'unavailable');
   assert.equal(host.age_seconds, 30);
   assert.equal(host.observed_at, new Date(observed * 1000).toISOString());
+});
+
+test('canonical incomplete host coverage cannot be summarized as ok', async () => {
+  const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(m => ['warning', 'critical']
+    .map(s => ({entity_id: `binary_sensor.raspberry_pi_${m}_${s}`, state: 'off', available: true})));
+  const {route} = statusFixture({ha_states_read: {state: 'observed', entities: [...sensors,
+    {entity_id: 'sensor.raspberry_pi_throttled_hex', state: '0x0', available: true},
+    {entity_id: 'sensor.raspberry_pi_health', state: 'incomplete', available: true,
+      attributes: {classification_reason: 'partial_metrics', missing_sources: ['pmic:stale']}}]}});
+  const host = (await route(request('household_status_read', {}))).result.structuredContent.components[0];
+  assert.equal(host.state, 'unknown');
+  assert.deepEqual(host.facts.missing_sources, ['pmic:stale']);
 });
 
 test('household status reads a busy source once more and names a source that stays unreadable', async () => {

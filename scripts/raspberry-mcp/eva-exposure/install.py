@@ -29,13 +29,13 @@ POLICY_V1 = 'b0dfa83338ca355118c0e6e48076ecf57b76681fe22ef668287b52ce4a2a7f67'
 # name -> (target, repository source, installed sha256 or None when new, new sha256, mode)
 FILES = {
     'states-route.mjs': (APP / 'states-route.mjs', 'ha-states/states-route.mjs',
-                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'e39385d42fc477f5d4b0b9a485af69fe3f0379d3c2ac136a3d36d20f1368931c', 0o644),
+                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'a75b30b0cd4750b2337a75dc1cb0ea4afd295742a7967e67db943dcd9d712d5a', 0o644),
     'infrastructure-observation.mjs': (APP / 'infrastructure-observation.mjs',
-        'ha-states/infrastructure-observation.mjs', None, 'e890835d62a30454ff9e78280c30cc7ee42e55aed3ff6b1dd53f5fffb612cf58', 0o644),
+        'ha-states/infrastructure-observation.mjs', None, 'e304acf63622cbc9a3a50d7b76a15b3934fbce029a5b71cb4cf46e5cfed34534', 0o644),
     'recorder-dry-run.mjs': (APP / 'recorder-dry-run.mjs',
         'ha-states/recorder-dry-run.mjs', None, '24b2386a8700dff1b9930bb921efd9ae4d585ae5b763ecd029654a56ad7f5ffc', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
-                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '5602ca51e28630807655e52c15e30c2f0294d8263a020820fb6b38d041ce7425', 0o644),
+                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '7a431f4bfc843166252954ceb68034cfa0b60935350c34c193a54c6dc6fcc2cf', 0o644),
     'diagnostics-broker.py': (DIAGNOSTICS / 'broker.py',
         'household-diagnostics/broker.py', None, 'd102e792995dff5e71ed9869a5f18974c28db6212d418ea64f02a94612b2f87c', 0o644),
     'raspberry-household-diagnostics.socket': (UNITS / DIAGNOSTICS_UNIT,
@@ -44,7 +44,7 @@ FILES = {
         'household-diagnostics/raspberry-household-diagnostics@.service', None, 'd09ea7cce9c27a6c1d3292ad0bfd765704a7134050551b5816a00e7ae8016b9e', 0o644),
     'reconcile.py': (LIB / 'reconcile.py', 'eva-exposure/reconcile.py', None, '4be9f6cae8457b2c61af8b1bff39c55586a023a00f9354006b6cb62d40a46d05', 0o644),
     'rules.json': (LIB / 'rules.json', 'eva-exposure/rules.json', None, '93b0a933d44e1277d9100fed2821ba0a8ddbfdcbfed4d90bc8bfdd09070b060e', 0o644),
-    'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, 'f08bc962dacd093376c452fb15b23aba29bcb063459a62620e03fbf3b68b3e25', 0o644),
+    'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, 'b77359da77a9b610fefdd16c9911b1c1146fe7587fca0c2a95a66f7eb35041df', 0o644),
     'smart-home-eva-exposure-reconcile': (HELPER, 'eva-exposure/smart-home-eva-exposure-reconcile', None, '55b7dc80e4038be13a69dd59dc7457de28fcd5b683b145cfd9cd628a1bae1364', 0o755),
 }
 

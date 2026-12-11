@@ -10,6 +10,7 @@ protection layer independent from Node-RED.
 | --- | --- | --- |
 | `1783799940000` | translate `samsungtv.turn_on` into Wake-on-LAN | the Samsung integration emits the trigger inside Home Assistant and the MAC remains in `secrets.yaml` |
 | `raspberry_pi_health_problem_notification` | notify when a derived health sensor enters an alert state | preserves observability while Node-RED or its websocket is unavailable |
+| `raspberry_pi_memory_pressure_notification` | notify when a memory pressure incident opens, escalates, or clears | uses transitions confirmed by the passive collector and keeps one notification per incident |
 | `raspberry_pi_health_recovery_notification` | close the alert and report recovery | shares the same sensors, notification IDs, and queue semantics as the failure automation |
 | `raspberry_pi_home_assistant_started` | record that Home Assistant started | the lifecycle event belongs to the process that has just started and confirms its own recovery |
 | `portao_garagem_rele_preso_em_on` | open the contact when the relay stays closed for 5 seconds | this independent watchdog only emits `OFF`; moving it into the runtime that produces pulses would weaken defense in depth |

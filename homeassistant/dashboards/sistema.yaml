@@ -1,113 +1,155 @@
 # Painel de manutenção, só para administradores (require_admin).
 #
-# Reúne o antigo "Placar da casa", o "Raspberry Pi - System Health" e as
-# métricas de uso do Codex e da RTX que ficavam no painel Chat. Pendências
-# técnicas ficam aqui, não na tela da casa. Ver docs/DASHBOARDS.md.
+# Saúde é o saguão: mostra de relance se o servidor, os serviços, os backups e a
+# IA local estão bem e leva, por toque, às abas de detalhe (Servidor, Rede e
+# backups, Baterias, Codex e RTX 4070). Ver docs/DASHBOARDS.md.
+#
+# Linguagem visual (a mesma da Home):
+# - indicadores em tile, com barra (bar-gauge) para percentuais e minigráfico
+#   (trend-graph) para grandezas que variam; tabelas só para diagnóstico;
+# - cada medida aparece uma vez: o valor atual no saguão, a história na aba;
+# - cor por família de dado quando está tudo normal: azul = processamento,
+#   roxo = memória, índigo = armazenamento, ciano = rede, rosa = térmico e
+#   energia, roxo-escuro = IA. Verde, âmbar e vermelho ficam reservados a estado;
+# - o estado vem sempre pronto do produtor canônico. Cada cartão de estado tem
+#   uma variante por estado publicado (visibility), e a cor só traduz esse
+#   estado: o painel não calcula limites, idade nem disponibilidade;
+# - tempo: evento passado em relativo ("há 2 horas"); agenda futura com data e
+#   hora; duração em total; "desde quando" pelo last_changed do próprio estado;
+#   relógio nulo fica oculto (nunca aparece como data zero).
 title: Sistema
 views:
   - title: Saúde
     path: saude
     type: sections
     max_columns: 3
-    dense_section_placement: true
+    dense_section_placement: false
+    header:
+      layout: start
+      badges_position: bottom
+      card:
+        type: markdown
+        text_only: true
+        content: "## Saúde do sistema"
     badges:
       - type: entity
-        entity: sensor.raspberry_pi_health
-        name: Servidor
+        entity: alarm_control_panel.alarme_moni_mobile
+        name: Alarme
         show_name: true
         show_state: true
-      - type: entity
-        entity: binary_sensor.internet_connection
-        name: Internet
-        show_name: true
-        show_state: true
-      - type: entity
-        entity: binary_sensor.vpn_primary_connection
-        name: VPN
-        show_name: true
-        show_state: true
-      - type: entity
-        entity: binary_sensor.zigbee_network
-        name: Zigbee
-        show_name: true
-        show_state: true
-      - type: entity
-        entity: binary_sensor.tuya_devices
-        name: Tuya
-        show_name: true
-        show_state: true
+        tap_action:
+          action: more-info
     sections:
-      # Pendências técnicas: cada linha só aparece quando a condição é real.
+      # Pede atenção: só aparece quando há algo sem cartão próprio no saguão, e diz desde quando.
       - type: grid
+        column_span: 3
+        visibility:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state:
+                  - failed
+                  - unavailable
+                  - unknown
+              - condition: state
+                entity: binary_sensor.raspberry_pi_power_supply_limited
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_hardware_critical
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_system_disk_errors
+                state: "on"
+              - condition: state
+                entity: sensor.raspberry_pi_system_disk
+                state: unidentified
+              - condition: state
+                entity: binary_sensor.creta_smart_key_battery_warning
+                state: "on"
+              - condition: state
+                entity: switch.refletores_jardim
+                state:
+                  - unknown
+                  - unavailable
         cards:
           - type: heading
             heading: Pede atenção
             icon: mdi:alert-circle-outline
-          - type: markdown
-            text_only: true
-            grid_options:
-              columns: 12
-            content: Nada pendente agora.
-            visibility:
-              # sensor.raspberry_pi_health publishes normal, warning or critical (never "ok").
-              - condition: state
-                entity: sensor.raspberry_pi_health
-                state: normal
-              - condition: state_not
-                entity: binary_sensor.raspberry_pi_power_supply_limited
-                state: "on"
-              - condition: state_not
-                entity: sensor.raspberry_pi_system_disk
-                state: unidentified
-              - condition: state
-                entity: binary_sensor.internet_connection
-                state: "on"
-              - condition: state
-                entity: binary_sensor.zigbee_network
-                state: "on"
-              - condition: state
-                entity: binary_sensor.tuya_devices
-                state: "on"
-              - condition: state
-                entity: input_boolean.nodered_runtime_incident
-                state: "off"
-              - condition: state_not
-                entity: sensor.raspberry_pi_storage_health_run
-                state:
-                  - failed
-                  - unavailable
-              - condition: state_not
-                entity: alarm_control_panel.alarme_moni_mobile
-                state:
-                  - unknown
-                  - unavailable
           - type: tile
-            entity: sensor.raspberry_pi_health
-            name: Servidor fora do normal
+            entity: sensor.raspberry_pi_storage_health_run
+            name: Rotina Storage Health
+            icon: mdi:clipboard-alert-outline
+            color: red
+            state_content:
+              - state
+              - last_changed
             grid_options:
               columns: 12
             tap_action:
               action: navigate
               navigation_path: /painel-sistema/servidor
             visibility:
-              - condition: state_not
-                entity: sensor.raspberry_pi_health
-                state: normal
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state:
+                  - failed
+                  - unavailable
+                  - unknown
           - type: tile
             entity: binary_sensor.raspberry_pi_power_supply_limited
             name: Fonte do Raspberry abaixo de 5 A
             icon: mdi:power-plug-off
+            color: red
             grid_options:
               columns: 12
             tap_action:
-              action: more-info
+              action: navigate
+              navigation_path: /painel-sistema/servidor
             visibility:
               - condition: state
                 entity: binary_sensor.raspberry_pi_power_supply_limited
                 state: "on"
           - type: tile
+            entity: binary_sensor.raspberry_pi_hardware_critical
+            name: Throttling ou subtensão ativos agora
+            icon: mdi:flash-alert
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_hardware_critical
+                state: "on"
+          - type: tile
+            entity: binary_sensor.raspberry_pi_system_disk_errors
+            name: Erros no disco do sistema
+            icon: mdi:harddisk-remove
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_system_disk_errors
+                state: "on"
+          - type: tile
             entity: sensor.raspberry_pi_system_disk
             name: Disco do sistema não identificado
+            icon: mdi:harddisk
+            color: amber
+            state_content: reason
             grid_options:
               columns: 12
             tap_action:
@@ -118,82 +160,44 @@ views:
                 entity: sensor.raspberry_pi_system_disk
                 state: unidentified
           - type: tile
-            entity: binary_sensor.internet_connection
-            name: Internet fora do ar
-            grid_options:
-              columns: 12
-            visibility:
-              - condition: state
-                entity: binary_sensor.internet_connection
-                state: "off"
-          - type: tile
-            entity: binary_sensor.zigbee_network
-            name: Rede Zigbee fora do ar
-            grid_options:
-              columns: 12
-            visibility:
-              - condition: state
-                entity: binary_sensor.zigbee_network
-                state: "off"
-          - type: tile
-            entity: binary_sensor.tuya_devices
-            name: Dispositivos Tuya desconectados
-            icon: mdi:lan-disconnect
-            grid_options:
-              columns: 12
-            visibility:
-              - condition: state
-                entity: binary_sensor.tuya_devices
-                state: "off"
-          - type: tile
-            entity: input_boolean.nodered_runtime_incident
-            name: Incidente no Node-RED
-            grid_options:
-              columns: 12
-            tap_action:
-              action: more-info
-            visibility:
-              - condition: state
-                entity: input_boolean.nodered_runtime_incident
-                state: "on"
-          - type: tile
-            entity: sensor.raspberry_pi_storage_health_run
-            name: Storage Health sem resultado recente ou com falha
-            icon: mdi:clipboard-alert-outline
+            entity: binary_sensor.creta_smart_key_battery_warning
+            name: Bateria da chave do carro
+            icon: mdi:key-wireless
+            color: amber
+            state_content:
+              - state
+              - last_changed
             grid_options:
               columns: 12
             tap_action:
               action: navigate
-              navigation_path: /painel-sistema/servidor
+              navigation_path: /painel-sistema/baterias
             visibility:
               - condition: state
-                entity: sensor.raspberry_pi_storage_health_run
-                state:
-                  - failed
-                  - unavailable
-          - type: tile
-            entity: alarm_control_panel.alarme_moni_mobile
-            name: Alarme sem estado conhecido
-            grid_options:
-              columns: 12
-            visibility:
-              - condition: state
-                entity: alarm_control_panel.alarme_moni_mobile
-                state:
-                  - unknown
-                  - unavailable
+                entity: binary_sensor.creta_smart_key_battery_warning
+                state: "on"
           - type: tile
             entity: switch.refletores_jardim
             name: Refletores do jardim indisponíveis
+            state_content:
+              - state
+              - last_changed
             grid_options:
               columns: 12
             tap_action:
               action: more-info
+            icon_tap_action:
+              action: none
             visibility:
               - condition: state
                 entity: switch.refletores_jardim
-                state: unavailable
+                state:
+                  - unknown
+                  - unavailable
 
+      # Servidor: estado canônico (desde quando) e os quatro sinais vitais. A cor segue os
+      # binary_sensors de atenção/crítico publicados pelo pacote de saúde. A história fica
+      # na aba Servidor.
       - type: grid
         cards:
           - type: heading
@@ -203,36 +207,1073 @@ views:
               action: navigate
               navigation_path: /painel-sistema/servidor
           - type: tile
-            entity: sensor.raspberry_pi_cpu_temperature
-            name: Temperatura da CPU
+            entity: sensor.raspberry_pi_health
+            name: Raspberry Pi
+            icon: mdi:raspberry-pi
+            color: green
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_health
+                state: normal
           - type: tile
-            entity: sensor.raspberry_pi_load_5m
-            name: Carga (5 min)
+            entity: sensor.raspberry_pi_health
+            name: Raspberry Pi
+            icon: mdi:raspberry-pi
+            color: amber
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_health
+                state:
+                  - warning
+                  - incomplete
+          - type: tile
+            entity: sensor.raspberry_pi_health
+            name: Raspberry Pi
+            icon: mdi:raspberry-pi
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_health
+                state: critical
+          - type: tile
+            entity: sensor.raspberry_pi_health
+            name: Raspberry Pi
+            icon: mdi:raspberry-pi
+            color: grey
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_health
+                state_not:
+                  - normal
+                  - warning
+                  - incomplete
+                  - critical
+          - type: tile
+            entity: sensor.raspberry_pi_cpu_usage
+            name: CPU
+            icon: mdi:cpu-64-bit
+            color: blue
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_cpu_warning
+                state_not: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_cpu_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_cpu_usage
+            name: CPU
+            icon: mdi:cpu-64-bit
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_cpu_warning
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_cpu_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_cpu_usage
+            name: CPU
+            icon: mdi:cpu-64-bit
+            color: red
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_cpu_critical
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_cpu_temperature
+            name: Temperatura
+            icon: mdi:thermometer
+            color: pink
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_temperature_warning
+                state_not: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_temperature_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_cpu_temperature
+            name: Temperatura
+            icon: mdi:thermometer-alert
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_temperature_warning
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_temperature_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_cpu_temperature
+            name: Temperatura
+            icon: mdi:thermometer-alert
+            color: red
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_temperature_critical
+                state: "on"
           - type: tile
             entity: sensor.raspberry_pi_memory_usage
             name: Memória
-          - type: tile
-            entity: sensor.raspberry_pi_storage_usage
-            name: Disco do sistema
-          - type: tile
-            entity: sensor.raspberry_pi_input_voltage
-            name: Tensão de entrada
-          - type: tile
-            entity: sensor.raspberry_pi_system_disk_busy
-            name: Disco ocupado
-          - type: tile
-            entity: sensor.raspberry_pi_uptime
-            name: Ligado há
+            icon: mdi:memory
+            color: purple
             grid_options:
               columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_memory_warning
+                state_not: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_memory_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_memory_usage
+            name: Memória
+            icon: mdi:memory
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_memory_warning
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_memory_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_memory_usage
+            name: Memória
+            icon: mdi:memory
+            color: red
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_memory_critical
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_storage_usage
+            name: Disco
+            icon: mdi:harddisk
+            color: indigo
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_storage_warning
+                state_not: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_storage_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_storage_usage
+            name: Disco
+            icon: mdi:harddisk
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_storage_warning
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_storage_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_storage_usage
+            name: Disco
+            icon: mdi:harddisk
+            color: red
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_storage_critical
+                state: "on"
+
+      # Serviços: verde = online/ativo; âmbar = verificando, recuperando ou travado;
+      # vermelho = queda confirmada; cinza = sem leitura. Fora do verde, mostra desde quando.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Serviços
+            icon: mdi:lan
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+          - type: tile
+            entity: sensor.internet_connection_state
+            name: Internet
+            icon: mdi:web
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.internet_connection_state
+                state: online
+          - type: tile
+            entity: sensor.internet_connection_state
+            name: Internet
+            icon: mdi:web-clock
+            color: amber
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.internet_connection_state
+                state:
+                  - checking
+                  - recovering
+          - type: tile
+            entity: sensor.internet_connection_state
+            name: Internet
+            icon: mdi:web-off
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.internet_connection_state
+                state_not:
+                  - online
+                  - checking
+                  - recovering
+          - type: tile
+            entity: sensor.zigbee_network_state
+            name: Zigbee
+            icon: mdi:zigbee
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.zigbee_network_state
+                state: online
+          - type: tile
+            entity: sensor.zigbee_network_state
+            name: Zigbee
+            icon: mdi:zigbee
+            color: amber
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.zigbee_network_state
+                state:
+                  - checking
+                  - recovering
+          - type: tile
+            entity: sensor.zigbee_network_state
+            name: Zigbee
+            icon: mdi:zigbee
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.zigbee_network_state
+                state_not:
+                  - online
+                  - checking
+                  - recovering
+          - type: tile
+            entity: sensor.vpn_primary_connection_state
+            name: VPN
+            icon: mdi:vpn
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_primary_connection_state
+                state: online
+          - type: tile
+            entity: sensor.vpn_primary_connection_state
+            name: VPN
+            icon: mdi:vpn
+            color: amber
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_primary_connection_state
+                state:
+                  - checking
+                  - recovering
+          # Queda explicada pela internet: o monitor suprime o alerta da VPN.
+          - type: tile
+            entity: sensor.vpn_primary_connection_state
+            name: VPN
+            icon: mdi:vpn
+            color: grey
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_primary_connection_state
+                state: suppressed_internet
+          - type: tile
+            entity: sensor.vpn_primary_connection_state
+            name: VPN
+            icon: mdi:vpn
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_primary_connection_state
+                state_not:
+                  - online
+                  - checking
+                  - recovering
+                  - suppressed_internet
+          # Node-RED: verde é o próprio runtime em execução (binary_sensor running); o incidente aberto pelo watchdog
+          # fica vermelho e diz desde quando. Os dois só abrem o diálogo de informações.
+          - type: tile
+            entity: binary_sensor.nodered_runtime
+            name: Node-RED
+            icon: mdi:sitemap-outline
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: binary_sensor.nodered_runtime_incident
+                state: "off"
+          - type: tile
+            entity: binary_sensor.nodered_runtime_incident
+            name: Node-RED
+            icon: mdi:sitemap-outline
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: binary_sensor.nodered_runtime_incident
+                state_not: "off"
+          # MCP: units_active é o estado normal; o verde mostra só desde quando.
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: MCP Projetos
+            icon: mdi:connection
+            color: green
+            state_content: last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                state: units_active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: MCP Projetos
+            icon: mdi:connection
+            color: amber
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                state:
+                  - attention
+                  - partial
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: MCP Projetos
+            icon: mdi:connection
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                state_not:
+                  - units_active
+                  - attention
+                  - partial
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Cofre
+            icon: mdi:shield-key-outline
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                state: unlocked
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Cofre
+            icon: mdi:shield-lock-outline
+            color: amber
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                state: locked
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Cofre
+            icon: mdi:shield-alert-outline
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                state_not:
+                  - unlocked
+                  - locked
+          # Tuya é secundário: uma linha discreta, só quando o monitor não está online; o aparelho é nomeado em Rede.
+          - type: markdown
+            entity_id: sensor.tuya_devices_state
+            text_only: true
+            grid_options:
+              columns: full
+              rows: 1
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            visibility:
+              - condition: state
+                entity: sensor.tuya_devices_state
+                state:
+                  - offline
+                  - recovering
+                  - checking
+                  - unknown
+                  - unavailable
+            content: |-
+              {% from 'formatting.jinja' import format_number_ptbr %}
+              {%- set phase = states('sensor.tuya_devices_state') -%}
+              {%- set monitored = state_attr('sensor.tuya_devices_state', 'monitored_device_count') -%}
+              {%- set confirmed = state_attr('sensor.tuya_devices_state', 'confirmed_offline_device_count') -%}
+              <ha-icon icon="mdi:access-point-network-off"></ha-icon> **Tuya** · {% if phase == 'offline' and monitored is integer and confirmed is integer -%}
+                {{ format_number_ptbr(confirmed) }} de {{ format_number_ptbr(monitored) }} monitorados indisponíveis
+              {%- elif phase == 'offline' %} Há dispositivos indisponíveis
+              {%- elif phase == 'recovering' %} Confirmando recuperação
+              {%- elif phase == 'checking' %} Verificando disponibilidade
+              {%- else %} Sem leitura
+              {%- endif -%}
+
+      # Backups: verde = confirmado e recente; âmbar = confirmado mas antigo, não
+      # confirmado, pulado ou bloqueado; vermelho = falhou. O frescor vem classificado de
+      # backup_results_status.py.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Backups e restauração
+            icon: mdi:shield-check-outline
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+          - type: tile
+            entity: sensor.backup_last_successful_automatic_backup
+            name: Backup do HA
+            icon: mdi:home-assistant
+            color: indigo
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+          - type: tile
+            entity: sensor.backup_result_git
+            name: Cópia no Git
+            icon: mdi:source-branch-check
+            color: green
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_git
+                attribute: freshness
+                state: fresh
+          - type: tile
+            entity: sensor.backup_result_git
+            name: Cópia no Git
+            icon: mdi:source-branch-check
+            color: amber
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_git
+                        state: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_git
+                        attribute: freshness
+                        state: stale
+                  - condition: state
+                    entity: sensor.backup_result_git
+                    state:
+                      - unconfirmed
+                      - skipped
+                      - blocked
+          - type: tile
+            entity: sensor.backup_result_git
+            name: Cópia no Git
+            icon: mdi:source-branch-check
+            color: red
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state: failed
+          - type: tile
+            entity: sensor.backup_result_git
+            name: Cópia no Git
+            icon: mdi:source-branch-check
+            color: grey
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.backup_result_git
+                    state_not:
+                      - confirmed
+                      - unconfirmed
+                      - skipped
+                      - blocked
+                      - failed
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_git
+                        state: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_git
+                        attribute: freshness
+                        state_not:
+                          - fresh
+                          - stale
+          - type: tile
+            entity: sensor.backup_result_offsite
+            name: Cópia externa
+            icon: mdi:cloud-upload-outline
+            color: green
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_offsite
+                attribute: freshness
+                state: fresh
+          - type: tile
+            entity: sensor.backup_result_offsite
+            name: Cópia externa
+            icon: mdi:cloud-upload-outline
+            color: amber
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_offsite
+                        state: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_offsite
+                        attribute: freshness
+                        state: stale
+                  - condition: state
+                    entity: sensor.backup_result_offsite
+                    state:
+                      - unconfirmed
+                      - skipped
+                      - blocked
+          - type: tile
+            entity: sensor.backup_result_offsite
+            name: Cópia externa
+            icon: mdi:cloud-upload-outline
+            color: red
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state: failed
+          - type: tile
+            entity: sensor.backup_result_offsite
+            name: Cópia externa
+            icon: mdi:cloud-upload-outline
+            color: grey
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.backup_result_offsite
+                    state_not:
+                      - confirmed
+                      - unconfirmed
+                      - skipped
+                      - blocked
+                      - failed
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_offsite
+                        state: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_offsite
+                        attribute: freshness
+                        state_not:
+                          - fresh
+                          - stale
+          - type: tile
+            entity: sensor.backup_result_restore
+            name: Teste de restauração
+            icon: mdi:backup-restore
+            color: green
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state: confirmed
+              - condition: state
+                entity: sensor.backup_result_restore
+                attribute: freshness
+                state: fresh
+          - type: tile
+            entity: sensor.backup_result_restore
+            name: Teste de restauração
+            icon: mdi:backup-restore
+            color: amber
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_restore
+                        state: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_restore
+                        attribute: freshness
+                        state: stale
+                  - condition: state
+                    entity: sensor.backup_result_restore
+                    state:
+                      - unconfirmed
+                      - skipped
+                      - blocked
+          - type: tile
+            entity: sensor.backup_result_restore
+            name: Teste de restauração
+            icon: mdi:backup-restore
+            color: red
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state: failed
+          - type: tile
+            entity: sensor.backup_result_restore
+            name: Teste de restauração
+            icon: mdi:backup-restore
+            color: grey
+            state_content:
+              - state
+              - freshness
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.backup_result_restore
+                    state_not:
+                      - confirmed
+                      - unconfirmed
+                      - skipped
+                      - blocked
+                      - failed
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_restore
+                        state: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_restore
+                        attribute: freshness
+                        state_not:
+                          - fresh
+                          - stale
+
+      # Comandos do host: sempre com confirmação. Uma linha no computador, 2×2 no celular.
+      - type: grid
+        column_span: 2
+        cards:
           - type: heading
             heading: Comandos
             icon: mdi:power-settings
-            heading_style: subtitle
           - type: tile
             entity: script.raspberry_reiniciar
-            name: Reiniciar Raspberry
+            name: Reiniciar Pi
             icon: mdi:restart
+            hide_state: true
+            grid_options:
+              columns: 6
             tap_action:
               action: perform-action
               perform_action: script.raspberry_reiniciar
@@ -242,8 +1283,11 @@ views:
               action: none
           - type: tile
             entity: script.raspberry_desligar
-            name: Desligar Raspberry
+            name: Desligar Pi
             icon: mdi:power
+            hide_state: true
+            grid_options:
+              columns: 6
             tap_action:
               action: perform-action
               perform_action: script.raspberry_desligar
@@ -255,6 +1299,9 @@ views:
             entity: script.pc_reiniciar
             name: Reiniciar PC
             icon: mdi:restart
+            hide_state: true
+            grid_options:
+              columns: 6
             tap_action:
               action: perform-action
               perform_action: script.pc_reiniciar
@@ -266,6 +1313,9 @@ views:
             entity: script.pc_desligar
             name: Desligar PC
             icon: mdi:power
+            hide_state: true
+            grid_options:
+              columns: 6
             tap_action:
               action: perform-action
               perform_action: script.pc_desligar
@@ -274,147 +1324,1029 @@ views:
             icon_tap_action:
               action: none
 
+      # Codex e RTX: a cor do limite segue o nível de alerta publicado pelo Node-RED; a RTX
+      # mostra o rótulo do produtor e desde quando. Detalhes nas abas Codex e RTX 4070.
       - type: grid
         cards:
           - type: heading
-            heading: Backup e atualizações
-            icon: mdi:backup-restore
-          - type: entities
-            show_header_toggle: false
-            entities:
-              - entity: sensor.backup_last_successful_automatic_backup
-                name: Último backup do HA
-              - entity: sensor.backup_next_scheduled_automatic_backup
-                name: Próximo backup do HA
-              - entity: update.alexa_media_player_update
-                name: Alexa Media
-              - entity: update.kia_uvo_hyundai_bluelink_update
-                name: Kia / Bluelink
-              - entity: update.moni_mobile_alarm_update
-                name: Alarme Moni
-              - entity: update.slzb_mrw10u_zigbee_firmware
-                name: Firmware Zigbee
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Cópias e restauração
-            icon: mdi:database-check
-          # Three separate results: a Git or offsite success never implies a tested restore.
-          # Freshness comes classified from backup_results_status.py; nothing is computed here.
-          - type: tile
-            entity: sensor.backup_result_git
-            name: Cópia no Git
-            grid_options:
-              columns: 12
-          - type: tile
-            entity: sensor.backup_result_offsite
-            name: Cópia externa
-            grid_options:
-              columns: 12
-          - type: tile
-            entity: sensor.backup_result_restore
-            name: Restauração testada
-            grid_options:
-              columns: 12
-          - type: entities
-            show_header_toggle: false
-            entities:
-              - type: attribute
-                entity: sensor.backup_result_git
-                attribute: freshness
-                name: Git — frescor do dado
-              - type: attribute
-                entity: sensor.backup_result_git
-                attribute: last_attempt_at
-                name: Git — última tentativa
-                format: relative
-              - type: attribute
-                entity: sensor.backup_result_git
-                attribute: last_confirmed_at
-                name: Git — última confirmação
-                format: relative
-              - type: attribute
-                entity: sensor.backup_result_offsite
-                attribute: freshness
-                name: Externa — frescor do dado
-              - type: attribute
-                entity: sensor.backup_result_offsite
-                attribute: last_attempt_at
-                name: Externa — última tentativa
-                format: relative
-              - type: attribute
-                entity: sensor.backup_result_offsite
-                attribute: last_confirmed_at
-                name: Externa — última confirmação
-                format: relative
-              - type: attribute
-                entity: sensor.backup_result_restore
-                attribute: freshness
-                name: Restauração — frescor do dado
-              - type: attribute
-                entity: sensor.backup_result_restore
-                attribute: last_attempt_at
-                name: Restauração — última tentativa
-                format: relative
-              - type: attribute
-                entity: sensor.backup_result_restore
-                attribute: last_confirmed_at
-                name: Restauração — última confirmação
-                format: relative
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Rede e baterias
-            icon: mdi:lan-connect
-          - type: tile
-            entity: binary_sensor.internet_connection
-            name: Internet
-          - type: tile
-            entity: binary_sensor.vpn_primary_connection
-            name: VPN
-          - type: tile
-            entity: binary_sensor.zigbee_network
-            name: Rede Zigbee
-          - type: tile
-            entity: binary_sensor.tuya_devices
-            name: Dispositivos Tuya
-          - type: tile
-            entity: input_boolean.nodered_runtime_incident
-            name: Incidente no Node-RED
+            heading: Codex e RTX
+            icon: mdi:robot-outline
             tap_action:
-              action: more-info
-            icon_tap_action:
-              action: more-info
+              action: navigate
+              navigation_path: /painel-sistema/uso-codex
           - type: tile
-            entity: sensor.botao_portao_garagem_battery
-            name: Botão do portão
+            entity: sensor.codex_limite_disponivel
+            name: Codex disponível
+            icon: mdi:gauge
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/uso-codex
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state: normal
           - type: tile
-            entity: sensor.controlador_ir_battery
-            name: Controlador IR
+            entity: sensor.codex_limite_disponivel
+            name: Codex disponível
+            icon: mdi:gauge
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/uso-codex
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state: atenção
           - type: tile
-            entity: sensor.lds_robot_battery
-            name: Aspirador
+            entity: sensor.codex_limite_disponivel
+            name: Codex disponível
+            icon: mdi:gauge-low
+            color: red
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/uso-codex
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state: crítico
+          - type: tile
+            entity: sensor.codex_limite_disponivel
+            name: Codex disponível
+            icon: mdi:gauge-empty
+            color: grey
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/uso-codex
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state_not:
+                  - normal
+                  - atenção
+                  - crítico
+          - type: tile
+            entity: sensor.rtx_painel
+            name: RTX
+            icon: mdi:expansion-card
+            color: deep-purple
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/uso-rtx
 
   - title: Servidor
     path: servidor
     type: sections
     max_columns: 3
     dense_section_placement: true
+    header:
+      layout: start
+      badges_position: bottom
+      card:
+        type: markdown
+        text_only: true
+        content: "## Servidor"
+    badges:
+      - type: entity
+        entity: sensor.raspberry_pi_uptime
+        name: Ligado há
+        icon: mdi:timer-outline
+        show_name: true
+        show_state: true
     sections:
+      # Rotinas: ações no topo, depois o resultado e desde quando.
       - type: grid
         cards:
           - type: heading
-            heading: Visão geral
-            icon: mdi:raspberry-pi
-          - type: entities
-            title: Status geral
-            show_header_toggle: false
+            heading: Rotinas
+            icon: mdi:clipboard-pulse-outline
+          # Ações primeiro: o próprio indicador de execução é o botão, sempre com confirmação.
+          - type: tile
+            entity: binary_sensor.raspberry_pi_storage_manual_running
+            name: Executar Storage Health
+            icon: mdi:play-circle-outline
+            grid_options:
+              columns: 12
+            tap_action:
+              action: perform-action
+              perform_action: input_button.press
+              target:
+                entity_id: input_button.storage_health_manual_run
+              confirmation:
+                text: A manutenção remove caches Docker sem uso, preserva 2 GB de cache recente e limpa backups de flows e logs npm expirados. Deseja continuar?
+            icon_tap_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.revisao_documental_em_execucao
+            name: Rodar revisão documental
+            icon: mdi:file-document-refresh-outline
+            grid_options:
+              columns: 12
+            tap_action:
+              action: perform-action
+              perform_action: input_button.press
+              target:
+                entity_id: input_button.weekly_documentation_review_run
+              confirmation:
+                text: A revisão pode editar, criar commit e enviar alterações. Deseja continuar?
+            icon_tap_action:
+              action: none
+          # Serviço rodando e execução bem-sucedida são fatos separados: o resultado expira no HA.
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_run
+            name: Resultado da última execução
+            icon: mdi:clipboard-check-outline
+            color: green
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state: succeeded
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_run
+            name: Resultado da última execução
+            icon: mdi:clipboard-alert-outline
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state:
+                  - failed
+                  - unavailable
+                  - unknown
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_run
+            name: Resultado da última execução
+            icon: mdi:clipboard-outline
+            color: grey
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_storage_health_run
+                state_not:
+                  - succeeded
+                  - failed
+                  - unavailable
+                  - unknown
+          - type: tile
+            entity: sensor.raspberry_pi_storage_health_last_run
+            name: Última verificação bem-sucedida
+            icon: mdi:clipboard-text-clock-outline
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_result
+            name: Resultado da limpeza
+            icon: mdi:broom
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.revisao_semanal_da_documentacao
+            name: Revisão documental
+            icon: mdi:file-document-refresh-outline
+            state_content:
+              - state
+              - last_result
+            grid_options:
+              columns: 12
+
+      # Processamento. Carga na cor da família; âmbar e vermelho só quando os
+      # binary_sensors canônicos de atenção e crítico estão ligados.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Processamento
+            icon: mdi:cpu-64-bit
+          # O valor atual de CPU e temperatura fica no saguão; aqui ficam a história e o resto.
+          - type: history-graph
+            title: CPU · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
             entities:
-              - entity: sensor.raspberry_pi_health
-                name: Saúde geral
-              # 10/12/2026: "incomplete" when a canonical source was not read; the producer names them.
+              - entity: sensor.raspberry_pi_cpu_usage
+                name: CPU
+          - type: history-graph
+            title: Temperaturas · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_cpu_temperature
+                name: CPU
+              - entity: sensor.raspberry_pi_pmic_temperature
+                name: PMIC
+          - type: tile
+            entity: sensor.raspberry_pi_load_5m
+            name: Carga · 5 min
+            icon: mdi:speedometer
+            color: blue
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_load_warning
+                state_not: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_load_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_load_5m
+            name: Carga · 5 min
+            icon: mdi:speedometer
+            color: amber
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_load_warning
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_load_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_load_5m
+            name: Carga · 5 min
+            icon: mdi:speedometer
+            color: red
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_load_critical
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_load_1m
+            name: Carga · 1 min
+            icon: mdi:speedometer-slow
+            color: blue
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_load_15m
+            name: Carga · 15 min
+            icon: mdi:speedometer-medium
+            color: blue
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_cpu_frequency
+            name: Frequência
+            icon: mdi:sine-wave
+            color: blue
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Memória
+            icon: mdi:memory
+          - type: history-graph
+            title: Memória e swap · 7 dias
+            hours_to_show: 168
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_memory_usage
+                name: Memória
+              - entity: sensor.raspberry_pi_swap_usage
+                name: Swap
+          - type: tile
+            entity: sensor.raspberry_pi_memory_pressure
+            name: Pressão
+            icon: mdi:gauge
+            color: purple
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_swap_warning
+                state_not: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_swap_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_memory_pressure
+            name: Pressão
+            icon: mdi:gauge-full
+            color: amber
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_swap_warning
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_swap_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_memory_pressure
+            name: Pressão
+            icon: mdi:gauge-full
+            color: red
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_swap_critical
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_memory_pressure
+            name: Encerrados (OOM)
+            icon: mdi:close-octagon-outline
+            color: purple
+            state_content: oom_kills_window
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_memory_used
+            name: RAM usada
+            icon: mdi:memory
+            color: purple
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_memory_available
+            name: RAM disponível
+            icon: mdi:memory-arrow-down
+            color: purple
+            grid_options:
+              columns: 6
+          # Ocupação da swap (zram) é informativa; o alerta é a pressão medida pelo produtor.
+          - type: tile
+            entity: sensor.raspberry_pi_swap_usage
+            name: Swap ocupada
+            icon: mdi:swap-horizontal
+            color: purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          - type: tile
+            entity: sensor.raspberry_pi_swap_used
+            name: Swap usada
+            icon: mdi:swap-horizontal
+            color: purple
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_psi_some
+            name: Espera por memória
+            icon: mdi:timer-sand
+            color: purple
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_psi_full
+            name: Bloqueio por memória
+            icon: mdi:timer-sand-full
+            color: purple
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_swap_in_rate
+            name: Swap → RAM
+            icon: mdi:arrow-collapse-up
+            color: purple
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_swap_out_rate
+            name: RAM → swap
+            icon: mdi:arrow-collapse-down
+            color: purple
+            grid_options:
+              columns: 6
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Armazenamento
+            icon: mdi:database
+            badges:
+              - type: entity
+                entity: sensor.raspberry_pi_raspberry_storage_status
+                show_state: true
+                show_icon: true
+                icon: mdi:scale-balance
+          - type: history-graph
+            title: Armazenamento (%) · 30 dias
+            hours_to_show: 720
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_storage_usage
+                name: Uso
+              - entity: sensor.raspberry_pi_recorder_storage_usage
+                name: Recorder (%)
+          - type: history-graph
+            title: Espaço livre · 30 dias
+            hours_to_show: 720
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_storage_free
+                name: Livre
+          - type: tile
+            entity: sensor.raspberry_pi_storage_used
+            name: Usado
+            icon: mdi:database
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_storage_free
+            name: Livre
+            icon: mdi:database-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_storage_inodes_usage
+            name: Inodes
+            icon: mdi:file-multiple-outline
+            color: indigo
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          - type: tile
+            entity: sensor.raspberry_pi_recorder_storage_usage
+            name: Recorder no disco
+            icon: mdi:database-clock-outline
+            color: indigo
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          # Crescimento só aparece quando o produtor tem histórico suficiente para medi-lo.
+          - type: tile
+            entity: sensor.raspberry_pi_raspberry_storage_growth_24h
+            name: Cresc. 24 h
+            icon: mdi:trending-up
+            color: indigo
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_raspberry_storage_growth_24h
+                state_not:
+                  - unknown
+                  - unavailable
+          - type: tile
+            entity: sensor.raspberry_pi_raspberry_storage_growth_7d
+            name: Cresc. 7 dias
+            icon: mdi:trending-up
+            color: indigo
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_pi_raspberry_storage_growth_7d
+                state_not:
+                  - unknown
+                  - unavailable
+          - type: tile
+            entity: sensor.raspberry_pi_storage_history_coverage
+            name: Histórico disponível para tendências
+            icon: mdi:calendar-range
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_raspberry_storage_last_maintenance
+            name: Última limpeza
+            icon: mdi:broom
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_raspberry_storage_last_reclaimed
+            name: Recuperado
+            icon: mdi:recycle
+            color: indigo
+            grid_options:
+              columns: 6
+
+      # Energia e refrigeração. Estados primeiro (throttling, fonte, ventoinha), medidas depois.
+      # Throttling: verde sem ocorrência, âmbar desde o boot, vermelho agora.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Energia e refrigeração
+            icon: mdi:flash
+            badges:
+              - type: entity
+                entity: binary_sensor.raspberry_pi_usb_overcurrent
+                show_state: true
+                show_icon: true
+                color: red
+                visibility:
+                  - condition: state
+                    entity: binary_sensor.raspberry_pi_usb_overcurrent
+                    state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_throttled_hex
+            name: Throttling
+            icon: mdi:flash-outline
+            color: green
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_hardware_warning
+                state_not: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_hardware_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_throttled_hex
+            name: Throttling
+            icon: mdi:flash-alert-outline
+            color: amber
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_hardware_warning
+                state: "on"
+              - condition: state
+                entity: binary_sensor.raspberry_pi_hardware_critical
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_throttled_hex
+            name: Throttling
+            icon: mdi:flash-alert
+            color: red
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_hardware_critical
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_power_supply_current
+            name: Fonte
+            icon: mdi:power-plug
+            color: pink
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_power_supply_limited
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_power_supply_current
+            name: Fonte
+            icon: mdi:power-plug-off
+            color: red
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_power_supply_limited
+                state: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_board_fan_status
+            name: Ventoinha
+            icon: mdi:fan-auto
+            color: pink
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_board_fan_cooling_state
+            name: Estágio
+            icon: mdi:snowflake-thermometer
+            color: pink
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_board_fan_rpm
+            name: Rotação
+            icon: mdi:fan
+            color: pink
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+          - type: tile
+            entity: sensor.raspberry_pi_board_fan_pwm
+            name: Comando PWM
+            icon: mdi:fan-speed-2
+            color: pink
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          - type: tile
+            entity: sensor.raspberry_pi_input_voltage
+            name: Tensão de entrada
+            icon: mdi:sine-wave
+            color: pink
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+          - type: tile
+            entity: sensor.raspberry_pi_pmic_rails_power
+            name: Consumo da placa
+            icon: mdi:lightning-bolt
+            color: pink
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+          - type: tile
+            entity: sensor.raspberry_pi_pmic_temperature
+            name: PMIC
+            icon: mdi:thermometer
+            color: pink
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_pmic_temperature_warning
+                state_not: "on"
+          - type: tile
+            entity: sensor.raspberry_pi_pmic_temperature
+            name: PMIC
+            icon: mdi:thermometer-alert
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_pmic_temperature_warning
+                state: "on"
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Disco do sistema
+            icon: mdi:harddisk
+            badges:
+              - type: entity
+                entity: sensor.raspberry_pi_system_disk_telemetry
+                show_state: true
+                show_icon: true
+                icon: mdi:pulse
+              - type: entity
+                entity: binary_sensor.raspberry_pi_system_disk_errors
+                show_state: true
+                show_icon: true
+                color: red
+                visibility:
+                  - condition: state
+                    entity: binary_sensor.raspberry_pi_system_disk_errors
+                    state: "on"
+          # Mídia publicada pelo coletor (SSD USB desde 10/12/2026; cartão SD num rollback).
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk
+            name: Mídia do sistema
+            icon: mdi:harddisk
+            color: indigo
+            state_content:
+              - state
+              - model
+              - device
+            grid_options:
+              columns: 12
+          - type: history-graph
+            title: Disco do sistema · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_system_disk_write_rate
+                name: Escrita
+              - entity: sensor.raspberry_pi_system_disk_read_rate
+                name: Leitura
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_usb_link_speed
+            name: Link USB
+            icon: mdi:usb
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_busy
+            name: Ocupado
+            icon: mdi:progress-clock
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_read_rate
+            name: Leitura
+            icon: mdi:download
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_write_rate
+            name: Escrita
+            icon: mdi:upload
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_read_iops
+            name: Ops. de leitura
+            icon: mdi:arrow-down-bold-circle-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_write_iops
+            name: Ops. de escrita
+            icon: mdi:arrow-up-bold-circle-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_read_latency
+            name: Latência leitura
+            icon: mdi:timer-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_write_latency
+            name: Latência escrita
+            icon: mdi:timer-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: heading
+            heading: Eventos desde o boot
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_usb_resets
+            name: Resets USB
+            icon: mdi:usb-port
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_usb_disconnects
+            name: Desconexões
+            icon: mdi:power-plug-off-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_timeouts
+            name: Timeouts
+            icon: mdi:timer-alert-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_io_errors
+            name: Erros de I/O
+            icon: mdi:alert-circle-outline
+            color: indigo
+            grid_options:
+              columns: 6
+
+      # Uso do disco por categoria (tamanhos lógicos da manutenção de armazenamento), em três
+      # blocos lado a lado: Docker (total agregado), host e Home Assistant, e backups no disco.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Docker no disco
+            icon: mdi:docker
+          - type: heading
+            heading: Total agregado; não somar as partes
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_docker
+            name: Total do Docker
+            icon: mdi:docker
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_docker_build_cache
+            name: Cache de build
+            icon: mdi:layers-outline
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_docker_build_cache_reclaimable
+            name: Cache de build liberável
+            icon: mdi:layers-minus
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_docker_unused_tagged
+            name: Imagens com tag sem uso
+            icon: mdi:tag-search-outline
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_docker_reclaimable_untagged
+            name: Sem tag, liberáveis
+            icon: mdi:tag-off-outline
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_docker_protected_untagged
+            name: Sem tag, protegidas
+            icon: mdi:tag-lock-outline
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_docker_recent_untagged
+            name: Sem tag, recentes
+            icon: mdi:tag-arrow-down-outline
+            color: indigo
+            grid_options:
+              columns: 12
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Host e Home Assistant
+            icon: mdi:server
+          - type: heading
+            heading: Itens independentes
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_vs_code_server
+            name: VS Code Server
+            icon: mdi:microsoft-visual-studio-code
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_recorder
+            name: Recorder
+            icon: mdi:database
+            color: indigo
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_recorder_reclaimable
+            name: Recuperável no repack
+            icon: mdi:database-minus
+            color: indigo
+            grid_options:
+              columns: 12
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Backups no disco
+            icon: mdi:archive-outline
+          - type: heading
+            heading: Os dois primeiros formam o total
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_backup_archives
+            name: Backups TAR
+            icon: mdi:archive-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_manual_snapshots
+            name: Snapshots
+            icon: mdi:camera-burst
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_storage_maintenance_expired_manual_snapshots
+            name: Snapshots fora da retenção
+            icon: mdi:camera-off-outline
+            color: indigo
+            grid_options:
+              columns: 12
+
+      # Histórico: comparações entre séries que não cabem num minigráfico. Uma unidade por
+      # gráfico (sem eixo duplo); a história de cada sinal vital abre a própria seção.
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Histórico
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Carga · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_load_1m
+                name: 1 min
+              - entity: sensor.raspberry_pi_load_5m
+                name: 5 min
+              - entity: sensor.raspberry_pi_load_15m
+                name: 15 min
+          - type: history-graph
+            title: Pressão de memória · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_psi_some
+                name: Espera
+              - entity: sensor.raspberry_pi_psi_full
+                name: Bloqueio
+          - type: history-graph
+            title: Paginação da swap · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_swap_in_rate
+                name: Swap → RAM
+              - entity: sensor.raspberry_pi_swap_out_rate
+                name: RAM → swap
+
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Diagnóstico das leituras
+            icon: mdi:clipboard-list-outline
+          # Razões e cobertura publicadas pelos produtores; servem para investigar, não para alertar.
+          - type: entities
+            title: Classificação do servidor
+            show_header_toggle: false
+            grid_options:
+              columns: 12
+            entities:
               - type: attribute
                 entity: sensor.raspberry_pi_health
                 attribute: classification_reason
@@ -423,142 +2355,109 @@ views:
                 entity: sensor.raspberry_pi_health
                 attribute: missing_sources
                 name: Fontes sem leitura
-              - entity: sensor.raspberry_pi_uptime
-                name: Uptime
-              - entity: sensor.raspberry_pi_last_boot
-                name: Última inicialização
-              - entity: binary_sensor.raspberry_pi_network_link
-                name: Conectividade
-              - entity: sensor.raspberry_pi_ip_address
-                name: IP atual
-              - entity: sensor.raspberry_pi_metrics_raw
-                name: Coleta bruta
-          - type: grid
-            title: Indicadores principais
-            columns: 3
-            square: false
-            cards:
-              # 10/12/2026: no local colour thresholds. The producer classifies each metric in its warning and
-              # critical binary sensors and in sensor.raspberry_pi_health; a gauge only shows the value.
-              - type: gauge
-                entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperatura da CPU
-                min: 30
-                max: 90
-              - type: gauge
-                entity: sensor.raspberry_pi_cpu_usage
-                name: CPU
-                min: 0
-                max: 100
-              - type: gauge
-                entity: sensor.raspberry_pi_memory_usage
-                name: Memória
-                min: 0
-                max: 100
-              - type: gauge
-                entity: sensor.raspberry_pi_swap_usage
-                name: Swap
-                min: 0
-                max: 100
-              # No local colour thresholds: the producer (Node-RED storage policy, 70/80/90 %) classifies
-              # the disk in sensor.raspberry_pi_raspberry_storage_status, shown in the Armazenamento card.
-              - type: gauge
-                entity: sensor.raspberry_pi_storage_usage
-                name: Armazenamento
-                min: 0
-                max: 100
-              - type: gauge
-                entity: sensor.raspberry_pi_load_5m
-                name: Load 5m
-                min: 0
-                max: 16
-          - type: grid
-            title: Ações manuais
-            columns: 2
-            square: false
-            cards:
-              - type: button
-                entity: binary_sensor.raspberry_pi_storage_manual_running
-                name: Executar Storage Health
-                icon: mdi:harddisk
-                show_state: true
-                state_color: true
-                tap_action:
-                  action: perform-action
-                  perform_action: input_button.press
-                  target:
-                    entity_id: input_button.storage_health_manual_run
-                  confirmation:
-                    text: A manutenção remove caches Docker sem uso, preserva 2 GB de cache recente e limpa backups de flows e logs npm expirados. Deseja continuar?
-              - type: button
-                entity: binary_sensor.revisao_documental_em_execucao
-                name: Rodar revisão documental
-                icon: mdi:file-document-refresh-outline
-                show_state: true
-                state_color: true
-                tap_action:
-                  action: perform-action
-                  perform_action: input_button.press
-                  target:
-                    entity_id: input_button.weekly_documentation_review_run
-                  confirmation:
-                    text: A revisão pode editar, criar commit e enviar alterações. Deseja continuar?
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Armazenamento e infraestrutura
-            icon: mdi:server
-          # Serviço rodando e execução bem-sucedida são fatos separados: o resultado
-          # expira no HA (expire_after) quando o fluxo para de produzir.
+              - type: attribute
+                entity: sensor.raspberry_pi_health
+                attribute: collected_at
+                name: Leitura coletada
+                time_format: relative
           - type: entities
-            title: Storage Health — serviço e execução
+            title: Throttling e energia
             show_header_toggle: false
+            grid_options:
+              columns: 12
             entities:
-              - entity: binary_sensor.nodered_runtime
-                name: Serviço Node-RED
-              - entity: sensor.raspberry_pi_storage_health_run
-                name: Resultado da última execução
+              - entity: sensor.raspberry_pi_throttled_hex
+                name: vcgencmd get_throttled
               - type: attribute
-                entity: sensor.raspberry_pi_storage_health_run
-                attribute: last_attempt_at
-                name: Última tentativa
-                format: relative
+                entity: sensor.raspberry_pi_throttled_hex
+                attribute: throttling_source
+                name: Fonte da leitura de throttling
               - type: attribute
-                entity: sensor.raspberry_pi_storage_health_run
-                attribute: consecutive_failures
-                name: Falhas consecutivas
-              - entity: sensor.raspberry_pi_storage_health_last_run
-                name: Última verificação bem-sucedida
-          # Mídia do sistema publicada pelo coletor (raspberry_pi_health.py): SSD USB depois de
-          # 10/12/2026 ou cartão SD num rollback; o painel só traduz o código e mostra o motivo.
-          - type: markdown
-            text_only: true
-            content: >-
-              {% set disk = 'sensor.raspberry_pi_system_disk' %}
-              {% set media = states(disk) %}
-              {% set labels = {'sd_card': 'cartão SD', 'usb_ssd': 'SSD USB', 'usb_disk': 'disco USB', 'nvme_ssd': 'SSD NVMe', 'other': 'outro disco'} %}
-              {% if media in labels %}**Mídia do sistema:** {{ labels[media] }} · `{{ state_attr(disk, 'device') }}`{% if state_attr(disk, 'model') %} · {{ state_attr(disk, 'model') }}{% endif %}
-              {% elif media == 'unidentified' %}**Mídia do sistema não identificada:** `{{ state_attr(disk, 'reason') }}`
-              {% else %}**Mídia do sistema indisponível:** a coleta do servidor não respondeu.{% endif %}
+                entity: sensor.raspberry_pi_throttled_hex
+                attribute: throttling_status
+                name: Estado da leitura de throttling
+              - entity: binary_sensor.raspberry_pi_hardware_warning
+                name: Throttling/energia desde o boot
+              - entity: binary_sensor.raspberry_pi_hardware_critical
+                name: Throttling/energia ativo
+              - type: attribute
+                entity: sensor.raspberry_pi_throttled_hex
+                attribute: under_voltage_now
+                name: Subtensão agora
+              - type: attribute
+                entity: sensor.raspberry_pi_throttled_hex
+                attribute: under_voltage_occurred
+                name: Subtensão desde o boot
+              - type: attribute
+                entity: sensor.raspberry_pi_power_supply_current
+                attribute: usb_over_current_detected
+                name: Sobrecorrente USB desde o boot
+              - type: attribute
+                entity: sensor.raspberry_pi_throttled_hex
+                attribute: throttled_now
+                name: Throttling agora
+              - type: attribute
+                entity: sensor.raspberry_pi_throttled_hex
+                attribute: soft_temperature_limit_now
+                name: Limite térmico agora
+          - type: entities
+            title: Ventoinha da placa
+            show_header_toggle: false
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_board_fan_sample
+                name: Leitura coletada
+              - type: attribute
+                entity: sensor.raspberry_pi_board_fan_status
+                attribute: coverage
+                name: Cobertura da leitura
+              - type: attribute
+                entity: sensor.raspberry_pi_board_fan_status
+                attribute: freshness
+                name: Frescor da leitura
+              - type: attribute
+                entity: sensor.raspberry_pi_board_fan_status
+                attribute: recovery_pending
+                name: Recuperação pendente
+              - type: attribute
+                entity: sensor.raspberry_pi_board_fan_status
+                attribute: reason
+                name: Motivo
+          - type: entities
+            title: Pressão de memória
+            show_header_toggle: false
+            grid_options:
+              columns: 12
+            entities:
+              - type: attribute
+                entity: sensor.raspberry_pi_memory_pressure
+                attribute: reason
+                name: Motivo
+              - type: attribute
+                entity: sensor.raspberry_pi_memory_pressure
+                attribute: collected_at
+                name: Leitura coletada
+                time_format: relative
+              - type: attribute
+                entity: sensor.raspberry_pi_memory_pressure
+                attribute: sample_count
+                name: Amostras válidas
+              - type: attribute
+                entity: sensor.raspberry_pi_memory_pressure
+                attribute: window_seconds
+                name: Janela observada (s)
           - type: entities
             title: Armazenamento
             show_header_toggle: false
+            grid_options:
+              columns: 12
             entities:
               - type: attribute
                 entity: sensor.raspberry_pi_system_disk
                 attribute: collected_at
                 name: Leitura coletada
-                format: relative
-              - entity: sensor.raspberry_pi_storage_usage
-                name: Uso
-              - entity: sensor.raspberry_pi_storage_used
-                name: Usado
-              - entity: sensor.raspberry_pi_storage_free
-                name: Livre
-              - entity: sensor.raspberry_pi_recorder_storage_usage
-                name: Recorder no armazenamento
-              # Origem do numerador (live_database ou snapshot) e estado do snapshot da manutenção.
+                time_format: relative
               - type: attribute
                 entity: sensor.raspberry_pi_recorder_storage_usage
                 attribute: numerator_source
@@ -567,114 +2466,67 @@ views:
                 entity: sensor.raspberry_pi_recorder_storage_usage
                 attribute: snapshot_status
                 name: Snapshot da manutenção
-              - entity: sensor.raspberry_pi_storage_inodes_usage
-                name: Inodes usados
-              - entity: sensor.raspberry_pi_raspberry_storage_status
-                name: Severidade calculada
-              - entity: sensor.raspberry_pi_raspberry_storage_growth_24h
-                name: Crescimento em 24 h
-              - entity: sensor.raspberry_pi_raspberry_storage_growth_7d
-                name: Crescimento em 7 dias
-              - entity: sensor.raspberry_pi_storage_history_coverage
-                name: Histórico disponível para tendências
               - type: attribute
                 entity: sensor.raspberry_pi_raspberry_storage_status
                 attribute: history_reason
                 name: Motivo da cobertura das tendências
-              - entity: sensor.raspberry_pi_raspberry_storage_last_maintenance
-                name: Última limpeza segura
-              - entity: sensor.raspberry_pi_raspberry_storage_last_reclaimed
-                name: Recuperado na última manutenção
-              - entity: binary_sensor.raspberry_pi_storage_warning
-                name: Armazenamento em atenção
-              - entity: binary_sensor.raspberry_pi_storage_critical
-                name: Armazenamento crítico
+              - entity: sensor.raspberry_pi_pmic_telemetry
+                name: Leitura do PMIC
           - type: entities
-            title: Diagnóstico e limpeza automática
+            title: Rotinas
             show_header_toggle: false
+            grid_options:
+              columns: 12
             entities:
-              - type: section
-                label: Docker — total agregado, não somar com os subconjuntos
-              - entity: sensor.raspberry_pi_storage_maintenance_docker
-                name: Total lógico do Docker
-              - entity: sensor.raspberry_pi_storage_maintenance_docker_build_cache
-                name: Cache de build lógico
-              - entity: sensor.raspberry_pi_storage_maintenance_docker_build_cache_reclaimable
-                name: Cache marcado como recuperável pelo Docker
-              - entity: sensor.raspberry_pi_storage_maintenance_docker_reclaimable_untagged
-                name: Imagens sem tag elegíveis para limpeza
-              - entity: sensor.raspberry_pi_storage_maintenance_docker_protected_untagged
-                name: Imagens sem tag protegidas pelo repositório
-              - entity: sensor.raspberry_pi_storage_maintenance_docker_recent_untagged
-                name: Imagens sem tag recentes, em carência
-              - entity: sensor.raspberry_pi_storage_maintenance_docker_unused_tagged
-                name: Imagens com tag sem container — revisão
-              - type: section
-                label: Host e Home Assistant — itens independentes
-              - entity: sensor.raspberry_pi_storage_maintenance_vs_code_server
-                name: VS Code Server
-              - entity: sensor.raspberry_pi_storage_maintenance_recorder
-                name: Recorder alocado
-              - entity: sensor.raspberry_pi_storage_maintenance_recorder_reclaimable
-                name: Recorder recuperável após repack
-              - type: section
-                label: Backups — os dois itens abaixo formam o total
-              - entity: sensor.raspberry_pi_storage_maintenance_backup_archives
-                name: Backups operacionais TAR
-              - entity: sensor.raspberry_pi_storage_maintenance_manual_snapshots
-                name: Snapshots manuais de rollback
-              - entity: sensor.raspberry_pi_storage_maintenance_expired_manual_snapshots
-                name: Snapshots fora da retenção de 14 dias
-              - type: section
-                label: Última execução da limpeza
-              - entity: sensor.raspberry_pi_storage_maintenance_result
-                name: Resultado da manutenção
-          - type: entities
-            title: Disponibilidade da infraestrutura
-            show_header_toggle: false
-            entities:
-              - entity: binary_sensor.internet_connection
-                name: Internet
-              - entity: sensor.internet_connection_state
-                name: Estado detalhado da internet
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.raspberry_pi_storage_health_run
+                        attribute: last_attempt_at
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.raspberry_pi_storage_health_run
+                  attribute: last_attempt_at
+                  name: Última tentativa
+                  time_format: relative
               - type: attribute
-                entity: sensor.internet_connection_state
-                attribute: last_outage
-                name: Última queda da internet
-              - type: attribute
-                entity: sensor.internet_connection_state
-                attribute: last_recovery
-                name: Última recuperação da internet
-              - entity: binary_sensor.zigbee_network
-                name: Rede Zigbee
-              - entity: sensor.zigbee_network_state
-                name: Estado detalhado do Zigbee
-              - type: attribute
-                entity: sensor.zigbee_network_state
-                attribute: last_outage
-                name: Última queda do Zigbee
-              - type: attribute
-                entity: sensor.zigbee_network_state
-                attribute: last_recovery
-                name: Última recuperação do Zigbee
-          - type: entities
-            title: Revisão documental semanal
-            show_header_toggle: false
-            entities:
-              - entity: sensor.revisao_semanal_da_documentacao
-                name: Estado atual
-              - type: attribute
-                entity: sensor.revisao_semanal_da_documentacao
-                attribute: next_run
-                name: Próxima execução (UTC)
-              - type: attribute
-                entity: sensor.revisao_semanal_da_documentacao
-                attribute: last_result
-                name: Último resultado
-              - type: attribute
-                entity: sensor.revisao_semanal_da_documentacao
-                attribute: last_finished
-                name: Última conclusão (UTC)
+                entity: sensor.raspberry_pi_storage_health_run
+                attribute: consecutive_failures
+                name: Falhas consecutivas
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.revisao_semanal_da_documentacao
+                        attribute: next_run
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.revisao_semanal_da_documentacao
+                  attribute: next_run
+                  name: Próxima revisão
+                  time_format: datetime
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.revisao_semanal_da_documentacao
+                        attribute: last_finished
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.revisao_semanal_da_documentacao
+                  attribute: last_finished
+                  name: Última conclusão
+                  time_format: relative
               - type: attribute
                 entity: sensor.revisao_semanal_da_documentacao
                 attribute: last_reason
@@ -684,444 +2536,1107 @@ views:
                 attribute: last_commit
                 name: Commit final
 
+  - title: Rede e backups
+    path: rede-backups
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    header:
+      layout: start
+      badges_position: bottom
+      card:
+        type: markdown
+        text_only: true
+        content: "## Rede e backups"
+    sections:
+      # Conectividade: o estado atual fica em Saúde; aqui ficam o Tuya e os relógios de queda e
+      # recuperação dos monitores do Node-RED (relógio nulo não aparece).
       - type: grid
         cards:
           - type: heading
-            heading: Processamento
-            icon: mdi:memory
+            heading: Conectividade
+            icon: mdi:lan-connect
+          # Internet, VPN e Zigbee aparecem uma vez, em Saúde; aqui ficam o Tuya e os relógios de eventos.
+          # Tuya é secundário: verde com todos online; âmbar nomeia o aparelho fora do ar.
+          - type: tile
+            entity: sensor.tuya_devices_state
+            name: Tuya
+            icon: mdi:access-point-network
+            color: green
+            state_content: monitored_device_count
+            grid_options:
+              columns: 12
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.tuya_devices_state
+                state: online
+          - type: tile
+            entity: sensor.tuya_devices_state
+            name: Tuya
+            icon: mdi:access-point-network-off
+            color: amber
+            state_content:
+              - offline_devices
+              - last_changed
+            grid_options:
+              columns: 12
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.tuya_devices_state
+                state: offline
+          - type: tile
+            entity: sensor.tuya_devices_state
+            name: Tuya
+            icon: mdi:access-point-network
+            color: grey
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.tuya_devices_state
+                state_not:
+                  - online
+                  - offline
           - type: entities
-            title: CPU
+            title: Quedas e recuperações
             show_header_toggle: false
+            grid_options:
+              columns: 12
             entities:
-              - entity: sensor.raspberry_pi_cpu_usage
-                name: Uso atual
-              - entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperatura
-              - entity: sensor.raspberry_pi_load_1m
-                name: Load 1m
-              - entity: sensor.raspberry_pi_load_5m
-                name: Load 5m
-              - entity: sensor.raspberry_pi_load_15m
-                name: Load 15m
-              - entity: sensor.raspberry_pi_cpu_frequency
-                name: Frequência
-              - entity: binary_sensor.raspberry_pi_cpu_warning
-                name: CPU alta persistente
-              - entity: binary_sensor.raspberry_pi_cpu_critical
-                name: CPU crítica persistente
-          - type: entities
-            title: Memória
-            show_header_toggle: false
-            entities:
-              - entity: sensor.raspberry_pi_memory_usage
-                name: Uso
-              - entity: sensor.raspberry_pi_memory_used
-                name: Usada
-              - entity: sensor.raspberry_pi_memory_available
-                name: Disponivel
-              - entity: sensor.raspberry_pi_swap_usage
-                name: Swap
-              - entity: sensor.raspberry_pi_swap_used
-                name: Swap usada
-              - entity: binary_sensor.raspberry_pi_memory_warning
-                name: Memória em atenção
-              - entity: binary_sensor.raspberry_pi_memory_critical
-                name: Memória crítica
-              - entity: binary_sensor.raspberry_pi_swap_warning
-                name: Swap em atenção
-              - entity: binary_sensor.raspberry_pi_swap_critical
-                name: Swap crítica
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.internet_connection_state
+                        attribute: last_outage
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.internet_connection_state
+                  attribute: last_outage
+                  name: Última queda — internet
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.internet_connection_state
+                        attribute: last_recovery
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.internet_connection_state
+                  attribute: last_recovery
+                  name: Última recuperação — internet
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.vpn_primary_connection_state
+                        attribute: last_outage
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.vpn_primary_connection_state
+                  attribute: last_outage
+                  name: Última queda — VPN
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.vpn_primary_connection_state
+                        attribute: last_recovery
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.vpn_primary_connection_state
+                  attribute: last_recovery
+                  name: Última recuperação — VPN
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.zigbee_network_state
+                        attribute: last_outage
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.zigbee_network_state
+                  attribute: last_outage
+                  name: Última queda — Zigbee
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.zigbee_network_state
+                        attribute: last_recovery
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.zigbee_network_state
+                  attribute: last_recovery
+                  name: Última recuperação — Zigbee
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.tuya_devices_state
+                        attribute: last_outage
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.tuya_devices_state
+                  attribute: last_outage
+                  name: Última queda — Tuya
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.tuya_devices_state
+                        attribute: last_recovery
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.tuya_devices_state
+                  attribute: last_recovery
+                  name: Última recuperação — Tuya
+                  time_format: relative
+
+      # Rede do Raspberry. O IP externo vem de packages/external_ip.yaml (consulta horária)
+      # (o diálogo de informações diz desde quando não muda).
+      - type: grid
+        cards:
+          - type: heading
+            heading: Rede do Raspberry
+            icon: mdi:ethernet
+          - type: tile
+            entity: binary_sensor.raspberry_pi_network_link
+            name: Link
+            icon: mdi:ethernet
+            state_content:
+              - state
+              - interface
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_ip_address
+            name: IP local
+            icon: mdi:ip-network-outline
+            color: cyan
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.external_ip_address
+            name: IP externo
+            icon: mdi:earth
+            color: cyan
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_network_rx
+            name: Download
+            icon: mdi:download-network-outline
+            color: cyan
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+          - type: tile
+            entity: sensor.raspberry_pi_network_tx
+            name: Upload
+            icon: mdi:upload-network-outline
+            color: cyan
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 24
+
+      # MCPs e cofre: cada unidade systemd em verde quando active, vermelho caso contrário.
+      - type: grid
+        cards:
+          - type: heading
+            heading: MCPs e cofre
+            icon: mdi:connection
+          # O estado resumido do MCP e do cofre aparece uma vez, em Saúde; aqui fica cada unidade systemd.
+          - type: heading
+            heading: Raspberry · Projetos e serviços
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: ChatGPT
+            icon: mdi:tunnel-outline
+            color: green
+            state_content: chatgpt
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: chatgpt
+                state: active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: ChatGPT
+            icon: mdi:tunnel-outline
+            color: red
+            state_content: chatgpt
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: chatgpt
+                state_not: active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: Claude
+            icon: mdi:connection
+            color: green
+            state_content: claude
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: claude
+                state: active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: Claude
+            icon: mdi:connection
+            color: red
+            state_content: claude
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: claude
+                state_not: active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: HTTP local
+            icon: mdi:web
+            color: green
+            state_content: local
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: local
+                state: active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: HTTP local
+            icon: mdi:web
+            color: red
+            state_content: local
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: local
+                state_not: active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: Socket
+            icon: mdi:power-socket
+            color: green
+            state_content: socket
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: socket
+                state: active
+          - type: tile
+            entity: sensor.raspberry_projects_mcp_state
+            name: Socket
+            icon: mdi:power-socket
+            color: red
+            state_content: socket
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: socket
+                state_not: active
+          - type: heading
+            heading: Cofre Bitwarden
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Broker
+            icon: mdi:shield-sync-outline
+            color: green
+            state_content: broker
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                attribute: broker
+                state: active
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Broker
+            icon: mdi:shield-sync-outline
+            color: red
+            state_content: broker
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                attribute: broker
+                state_not: active
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Túnel
+            icon: mdi:tunnel-outline
+            color: green
+            state_content: tunnel
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                attribute: tunnel
+                state: active
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Túnel
+            icon: mdi:tunnel-outline
+            color: red
+            state_content: tunnel
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                attribute: tunnel
+                state_not: active
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Claude (borda)
+            icon: mdi:connection
+            color: green
+            state_content: claude_edge
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                attribute: claude_edge
+                state: active
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Claude (borda)
+            icon: mdi:connection
+            color: red
+            state_content: claude_edge
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: sensor.raspberry_vault_state
+                attribute: claude_edge
+                state_not: active
+          - type: tile
+            entity: sensor.raspberry_vault_state
+            name: Rotações
+            icon: mdi:key-change
+            state_content: rotations_pending
+            grid_options:
+              columns: 6
 
       - type: grid
         cards:
           - type: heading
-            heading: Hardware e rede
-            icon: mdi:lan
+            heading: Backups
+            icon: mdi:backup-restore
+          # O resultado atual de cada backup aparece uma vez, em Saúde; aqui ficam agenda, tamanho, validade e relógios.
+          - type: tile
+            entity: sensor.backup_next_scheduled_automatic_backup
+            name: Próximo backup
+            icon: mdi:calendar-clock
+            color: indigo
+            time_format:
+              type: datetime
+              style: short
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.backup_last_successful_automatic_backup_size
+            name: Tamanho
+            icon: mdi:zip-box-outline
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.backup_last_attempted_automatic_backup
+            name: Tentativa
+            icon: mdi:history
+            color: indigo
+            grid_options:
+              columns: 6
+          # Validade vem classificada de backup_results_status.py; nada é calculado aqui.
           - type: entities
-            title: Hardware Raspberry Pi
+            title: Cópias e restauração
             show_header_toggle: false
+            grid_options:
+              columns: 12
             entities:
-              - entity: binary_sensor.raspberry_pi_hardware_warning
-                name: Throttling/energia desde o boot
-              - entity: binary_sensor.raspberry_pi_hardware_critical
-                name: Throttling/energia ativo
-              - entity: sensor.raspberry_pi_throttled_hex
-                name: vcgencmd get_throttled
-              # O contêiner não tem /dev/vcio: a leitura vem do coletor do host (throttling_source).
               - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: throttling_source
-                name: Fonte da leitura de throttling
-              # ok ou o motivo (host_status_stale, _missing...): sem leitura, os bits ficam desconhecidos.
+                entity: sensor.backup_result_git
+                attribute: freshness
+                name: Git — validade
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.backup_result_git
+                        attribute: last_attempt_at
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.backup_result_git
+                  attribute: last_attempt_at
+                  name: Git — última tentativa
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.backup_result_git
+                        attribute: last_confirmed_at
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.backup_result_git
+                  attribute: last_confirmed_at
+                  name: Git — última confirmação
+                  time_format: relative
               - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: throttling_status
-                name: Estado da leitura de throttling
-              - entity: sensor.raspberry_pi_power_supply_current
-                name: Fonte negociada
-              - entity: binary_sensor.raspberry_pi_power_supply_limited
-                name: Fonte abaixo de 5 A
+                entity: sensor.backup_result_offsite
+                attribute: freshness
+                name: Externa — validade
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.backup_result_offsite
+                        attribute: last_attempt_at
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.backup_result_offsite
+                  attribute: last_attempt_at
+                  name: Externa — última tentativa
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.backup_result_offsite
+                        attribute: last_confirmed_at
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.backup_result_offsite
+                  attribute: last_confirmed_at
+                  name: Externa — última confirmação
+                  time_format: relative
               - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: under_voltage_now
-                name: Undervoltage agora
-              - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: under_voltage_occurred
-                name: Subtensão desde o boot
-              - type: attribute
-                entity: sensor.raspberry_pi_power_supply_current
-                attribute: usb_over_current_detected
-                name: Sobrecorrente USB desde o boot
-              - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: throttled_now
-                name: Throttling agora
-              - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: soft_temperature_limit_now
-                name: Limite térmico agora
-          - type: entities
-            title: Disco do sistema
-            show_header_toggle: false
-            entities:
-              - entity: sensor.raspberry_pi_system_disk
-                name: Mídia em uso
-              - entity: sensor.raspberry_pi_system_disk_telemetry
-                name: Leitura das métricas
-              - entity: sensor.raspberry_pi_system_disk_usb_link_speed
-                name: Velocidade do link USB (negociada)
-              - entity: sensor.raspberry_pi_system_disk_read_rate
-                name: Leitura
-              - entity: sensor.raspberry_pi_system_disk_write_rate
-                name: Escrita
-              - entity: sensor.raspberry_pi_system_disk_read_iops
-                name: Operações de leitura
-              - entity: sensor.raspberry_pi_system_disk_write_iops
-                name: Operações de escrita
-              - entity: sensor.raspberry_pi_system_disk_read_latency
-                name: Latência média de leitura
-              - entity: sensor.raspberry_pi_system_disk_write_latency
-                name: Latência média de escrita
-              - entity: sensor.raspberry_pi_system_disk_busy
-                name: Tempo ocupado
-              - entity: sensor.raspberry_pi_system_disk_usb_resets
-                name: Resets USB desde o boot
-              - entity: sensor.raspberry_pi_system_disk_usb_disconnects
-                name: Desconexões USB desde o boot
-              - entity: sensor.raspberry_pi_system_disk_timeouts
-                name: Timeouts desde o boot
-              - entity: sensor.raspberry_pi_system_disk_io_errors
-                name: Erros de I/O desde o boot
-          - type: entities
-            title: Alimentação (PMIC)
-            show_header_toggle: false
-            entities:
-              - entity: sensor.raspberry_pi_pmic_telemetry
-                name: Leitura do PMIC
-              - entity: sensor.raspberry_pi_input_voltage
-                name: Tensão de entrada (EXT5V)
-              - entity: sensor.raspberry_pi_pmic_temperature
-                name: Temperatura do PMIC
-              - entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperatura da CPU
-              - entity: sensor.raspberry_pi_pmic_rails_power
-                name: Potência dos trilhos do PMIC
-              - entity: sensor.raspberry_pi_power_supply_current
-                name: Fonte negociada
-          - type: entities
-            title: Rede
-            show_header_toggle: false
-            entities:
-              - entity: binary_sensor.raspberry_pi_network_link
-                name: Link
-              - entity: sensor.raspberry_pi_ip_address
-                name: IP
-              - entity: sensor.raspberry_pi_network_rx
-                name: Download
-              - entity: sensor.raspberry_pi_network_tx
-                name: Upload
-              - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: network_interface
-                name: Interface
-              - type: attribute
-                entity: sensor.raspberry_pi_metrics_raw
-                attribute: network_operstate
-                name: Estado
+                entity: sensor.backup_result_restore
+                attribute: freshness
+                name: Restauração — validade
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.backup_result_restore
+                        attribute: last_attempt_at
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.backup_result_restore
+                  attribute: last_attempt_at
+                  name: Restauração — última tentativa
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.backup_result_restore
+                        attribute: last_confirmed_at
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.backup_result_restore
+                  attribute: last_confirmed_at
+                  name: Restauração — última confirmação
+                  time_format: relative
 
       - type: grid
         cards:
           - type: heading
-            heading: Histórico de desempenho
-            icon: mdi:chart-line
-          - type: history-graph
-            title: CPU e temperatura · 24 h
-            hours_to_show: 24
-            entities:
-              - entity: sensor.raspberry_pi_cpu_usage
-                name: CPU
-              - entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperatura da CPU
-              - entity: sensor.raspberry_pi_load_5m
-                name: Load 5m
-          - type: history-graph
-            title: Memória e swap · 7 dias
-            hours_to_show: 168
-            entities:
-              - entity: sensor.raspberry_pi_memory_usage
-                name: Memória
-              - entity: sensor.raspberry_pi_swap_usage
-                name: Swap
-          - type: history-graph
-            title: Disco do sistema · 24 h
-            hours_to_show: 24
-            entities:
-              - entity: sensor.raspberry_pi_system_disk_write_rate
-                name: Escrita
-              - entity: sensor.raspberry_pi_system_disk_read_rate
-                name: Leitura
-              - entity: sensor.raspberry_pi_system_disk_busy
-                name: Tempo ocupado
-          - type: history-graph
-            title: Alimentação e temperaturas · 24 h
-            hours_to_show: 24
-            entities:
-              - entity: sensor.raspberry_pi_input_voltage
-                name: Tensão de entrada (EXT5V)
-              - entity: sensor.raspberry_pi_pmic_temperature
-                name: Temperatura do PMIC
-              - entity: sensor.raspberry_pi_cpu_temperature
-                name: Temperatura da CPU
+            heading: Atualizações
+            icon: mdi:update
+          # Logo do serviço (entity_picture da integração); o estado diz se há versão nova.
+          - type: tile
+            entity: update.alexa_media_player_update
+            name: Alexa Media
+            show_entity_picture: true
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: update.kia_uvo_hyundai_bluelink_update
+            name: Kia / Bluelink
+            show_entity_picture: true
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: update.moni_mobile_alarm_update
+            name: Alarme Moni
+            show_entity_picture: true
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: update.slzb_mrw10u_core_firmware
+            name: Núcleo SLZB
+            state_content: installed_version
+            show_entity_picture: true
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+          # Firmware Zigbee: o rádio ativo é o _2; mostra a versão instalada.
+          - type: tile
+            entity: update.slzb_mrw10u_zigbee_firmware_2
+            name: Rádio Zigbee
+            state_content: installed_version
+            show_entity_picture: true
+            grid_options:
+              columns: 12
+            tap_action:
+              action: more-info
 
       - type: grid
         cards:
           - type: heading
-            heading: Histórico de armazenamento e rede
-            icon: mdi:chart-timeline-variant
-          - type: history-graph
-            title: Armazenamento · 24 horas
-            hours_to_show: 24
+            heading: Detalhes das leituras
+            icon: mdi:clipboard-list-outline
+          - type: entities
+            title: Monitor Tuya
+            show_header_toggle: false
+            grid_options:
+              columns: 12
             entities:
-              - entity: sensor.raspberry_pi_storage_usage
-                name: Uso
-              - entity: sensor.raspberry_pi_raspberry_storage_growth_24h
-                name: Crescimento 24 h
-          - type: history-graph
-            title: Armazenamento (%) · 30 dias
-            hours_to_show: 720
+              - type: attribute
+                entity: sensor.tuya_devices_state
+                attribute: checked_at
+                name: Última leitura do monitor
+                time_format: relative
+              - type: attribute
+                entity: sensor.tuya_devices_state
+                attribute: failure_confirmation_s
+                name: Janela de confirmação de queda (s)
+              - type: attribute
+                entity: sensor.tuya_devices_state
+                attribute: recovery_confirmation_s
+                name: Janela de confirmação de recuperação (s)
+          - type: entities
+            title: MCP e cofre
+            show_header_toggle: false
+            grid_options:
+              columns: 12
             entities:
-              - entity: sensor.raspberry_pi_storage_usage
-                name: Uso
-              - entity: sensor.raspberry_pi_recorder_storage_usage
-                name: Recorder (%)
-          - type: history-graph
-            title: Espaço livre · 30 dias
-            hours_to_show: 720
-            entities:
-              - entity: sensor.raspberry_pi_storage_free
-                name: Livre
-          - type: history-graph
-            title: Rede · 24 h
-            hours_to_show: 24
-            entities:
-              - entity: sensor.raspberry_pi_network_rx
-                name: Download
-              - entity: sensor.raspberry_pi_network_tx
-                name: Upload
+              - type: attribute
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: coverage
+                name: Cobertura da leitura do MCP
+              - type: attribute
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: reason
+                name: Motivo do estado do MCP
+              - type: attribute
+                entity: sensor.raspberry_projects_mcp_state
+                attribute: collected_at
+                name: Leitura do MCP
+                time_format: relative
+              - type: attribute
+                entity: sensor.raspberry_vault_state
+                attribute: last_checked_at
+                name: Leitura do cofre
+                time_format: relative
+
+  - title: Baterias
+    path: baterias
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    header:
+      layout: start
+      badges_position: bottom
+      card:
+        type: markdown
+        text_only: true
+        content: "## Baterias"
+    sections:
+      # Baterias: dispositivos fixos da casa e do carro. Celulares e o restante aparecem no painel
+      # nativo Manutenção, sem expor identificadores pessoais neste repositório público.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Casa
+            icon: mdi:home-battery-outline
+          # Barras na cor nativa do Home Assistant por nível de carga.
+          - type: tile
+            entity: sensor.botao_portao_garagem_battery
+            name: Botão do portão
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          - type: tile
+            entity: sensor.controlador_ir_battery
+            name: Controlador IR
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          - type: tile
+            entity: sensor.lds_robot_battery
+            name: Aspirador
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Carro
+            icon: mdi:car-battery
+          - type: tile
+            entity: sensor.vehicle_primary_car_battery_level
+            name: Bateria 12 V
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            visibility:
+              - condition: state
+                entity: sensor.vehicle_primary_car_battery_level
+                state_not:
+                  - unknown
+                  - unavailable
+          - type: tile
+            entity: binary_sensor.creta_smart_key_battery_warning
+            name: Chave presencial
+            icon: mdi:key-wireless
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: binary_sensor.creta_smart_key_battery_warning
+                state_not:
+                  - unknown
+                  - unavailable
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Todos os dispositivos
+            icon: mdi:battery-heart-variant
+            tap_action:
+              action: navigate
+              navigation_path: /maintenance
+          - type: markdown
+            text_only: true
+            content: Celulares, sensores e demais baterias ficam no painel **Manutenção** do Home Assistant, que já os agrupa por área. Toque no título para abrir.
 
   - title: Codex
     path: uso-codex
     type: sections
     max_columns: 3
-    dense_section_placement: false
+    dense_section_placement: true
+    header:
+      layout: start
+      badges_position: bottom
+      card:
+        type: markdown
+        text_only: true
+        content: "## Codex"
+    badges:
+      - type: entity
+        entity: sensor.codex_plano
+        name: Plano
+        icon: mdi:card-account-details-outline
+        show_name: true
+        show_state: true
+      - type: entity
+        entity: sensor.codex_dados_de_limite
+        name: Dados
+        icon: mdi:database-clock-outline
+        show_name: true
+        show_state: true
     sections:
+      # Limite do plano: a cor segue o nível de alerta publicado pelo Node-RED.
       - type: grid
         cards:
           - type: heading
             heading: Limite oficial do plano
             icon: mdi:chart-donut
+          - type: heading
+            heading: Última leitura recebida
+            heading_style: subtitle
+          - type: tile
+            entity: sensor.codex_limite_disponivel
+            name: Disponível
+            icon: mdi:gauge
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state: normal
+          - type: tile
+            entity: sensor.codex_limite_disponivel
+            name: Disponível
+            icon: mdi:gauge
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state: atenção
+          - type: tile
+            entity: sensor.codex_limite_disponivel
+            name: Disponível
+            icon: mdi:gauge-low
+            color: red
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state: crítico
+          - type: tile
+            entity: sensor.codex_limite_disponivel
+            name: Disponível
+            icon: mdi:gauge-empty
+            color: grey
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            visibility:
+              - condition: state
+                entity: sensor.codex_nivel_de_alerta
+                state_not:
+                  - normal
+                  - atenção
+                  - crítico
+          - type: tile
+            entity: script.codex_atualizar_uso_agora
+            name: Atualizar agora
+            icon: mdi:refresh
+            hide_state: true
+            grid_options:
+              columns: 12
+            tap_action:
+              action: perform-action
+              perform_action: script.codex_atualizar_uso_agora
+            icon_tap_action:
+              action: none
+          - type: tile
+            entity: sensor.codex_limite_usado
+            name: Usado
+            icon: mdi:chart-arc
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          - type: tile
+            entity: sensor.codex_progresso_da_janela_semanal
+            name: Semana decorrida
+            icon: mdi:calendar-week
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          # Agenda semanal: data e hora; leituras: relativo.
+          - type: tile
+            entity: sensor.codex_proximo_reset
+            name: Reset semanal
+            icon: mdi:calendar-refresh
+            color: deep-purple
+            time_format:
+              type: datetime
+              style: short
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.codex_creditos_extras
+            name: Créditos extras
+            icon: mdi:plus-circle-outline
+            color: deep-purple
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.codex_ultima_atualizacao_do_limite
+            name: Recebida
+            icon: mdi:clock-check-outline
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.codex_proxima_atualizacao_do_limite
+            name: Próxima
+            icon: mdi:clock-outline
+            grid_options:
+              columns: 6
+          # Aparece só quando a leitura não está atual ou a consulta automática falhou.
           - type: markdown
-            content: |
-              {% from 'formatting.jinja' import format_number_ptbr %}
-              {% set totals = state_attr('sensor.codex_usage_raw', 'totals') or {} %}
-              {% set limite = state_attr('sensor.codex_usage_raw', 'rate_limit') or {} %}
-              {% set consulta = state_attr('sensor.codex_usage_raw', 'rate_limit_refresh') or {} %}
-              {% set reset_em = limite.get('resets_at') %}
-              {% set janela = limite.get('window_type', 'desconhecida') %}
-              {% if states('sensor.codex_usage_raw') == 'ok' %}
-              {% if states('sensor.codex_dados_de_limite') == 'atual' and is_number(states('sensor.codex_limite_disponivel')) %}
-              # {{ format_number_ptbr(states('sensor.codex_limite_disponivel')) }}% disponível
-
-              **{{ format_number_ptbr(states('sensor.codex_limite_usado')) }}% usado** na janela
-              {{ 'semanal' if janela == 'weekly' else janela }} do plano
-              {% if states('sensor.codex_plano') not in ['unknown', 'unavailable', 'desconhecido'] %}
-              {{ states('sensor.codex_plano') | title }}.
-              {% endif %}
-              {% elif limite.get('remaining_percent') is number %}
-              # Leitura desatualizada
-
-              Último valor conhecido: **{{ format_number_ptbr(limite.get('remaining_percent')) }}% disponível**.
-              Confira Codex → Settings → Usage & billing para o saldo atual.
-              {% else %}
-              # Aguardando dados
-
-              Ainda não há uma leitura do limite do plano.
-              {% endif %}
-
-              {% if reset_em %}
-              **Reset:** {{ as_timestamp(reset_em) | timestamp_custom('%d/%m às %H:%M', true) }}
-              {% endif %}
-              {% if is_number(states('sensor.codex_atualizacao_do_limite_em')) %}
-              **Próxima consulta:** em {{ format_number_ptbr(states('sensor.codex_atualizacao_do_limite_em')) }} segundos.
-              {% endif %}
-              {% if consulta.get('last_error') %}
-
-              _A consulta automática ao Codex está temporariamente indisponível; estes são os últimos dados recebidos._
-              {% endif %}
-              {% else %}
-              # Coleta indisponível
-
-              Aguardando a primeira métrica do Codex CLI.
-              {% endif %}
-          - type: grid
-            title: Indicadores principais
-            columns: 2
-            square: false
-            cards:
-              - type: gauge
-                entity: sensor.codex_limite_usado
-                name: Usado · última leitura
-                min: 0
-                max: 100
-                severity: { green: 0, yellow: 70, red: 90 }
-              - type: gauge
-                entity: sensor.codex_limite_disponivel
-                name: Disponível · última leitura
-                min: 0
-                max: 100
-                severity: { red: 0, yellow: 10, green: 30 }
-              - type: gauge
-                entity: sensor.codex_eficiencia_de_cache
-                name: Eficiência de cache · local
-                min: 0
-                max: 100
-                severity: { red: 0, yellow: 30, green: 60 }
-              - type: conditional
-                conditions:
-                  - condition: numeric_state
-                    entity: sensor.codex_uso_projetado_no_reset
-                    above: -1
-                card:
-                  type: gauge
-                  entity: sensor.codex_uso_projetado_no_reset
-                  name: Uso projetado no reset
-                  min: 0
-                  max: 100
-                  severity: { green: 0, yellow: 90, red: 100 }
-              - type: conditional
+            text_only: true
+            visibility:
+              - condition: or
                 conditions:
                   - condition: state
-                    entity: sensor.codex_uso_projetado_no_reset
-                    state: unavailable
-                card:
-                  type: gauge
-                  entity: sensor.codex_progresso_da_janela_semanal
-                  name: Tempo decorrido na janela
-                  min: 0
-                  max: 100
-                  severity: { green: 0, yellow: 70, red: 90 }
-          - type: entities
-            title: Plano e atualização
-            show_header_toggle: false
-            entities:
-              - entity: sensor.codex_dados_de_limite
-                name: Estado da leitura
-              - entity: sensor.codex_plano
-                name: Plano
-              - entity: sensor.codex_creditos_extras
-                name: Créditos extras
-              - entity: sensor.codex_proximo_reset
-                name: Reset semanal
-              - entity: sensor.codex_ultima_atualizacao_do_limite
-                name: Leitura recebida em
-              - entity: sensor.codex_atualizacao_do_limite_em
-                name: Próxima consulta em
-              - entity: sensor.codex_proxima_atualizacao_do_limite
-                name: Próxima consulta às
-              - entity: script.codex_atualizar_uso_agora
-                name: Atualizar agora
-                icon: mdi:refresh
+                    entity: sensor.codex_dados_de_limite
+                    state_not: atual
+                  - condition: state
+                    entity: sensor.codex_usage_raw
+                    state_not: ok
+            content: |-
+              {% from 'formatting.jinja' import format_number_ptbr %}
+              {% set limite = state_attr('sensor.codex_usage_raw', 'rate_limit') or {} %}
+              {% set consulta = state_attr('sensor.codex_usage_raw', 'rate_limit_refresh') or {} %}
+              {% if states('sensor.codex_usage_raw') != 'ok' %}
+              <ha-alert alert-type="warning">Aguardando a primeira métrica do Codex CLI.</ha-alert>
+              {% elif limite.get('remaining_percent') is number %}
+              <ha-alert alert-type="warning">Leitura desatualizada. Último valor conhecido: **{{ format_number_ptbr(limite.get('remaining_percent')) }}% disponível**. Confira Codex → Settings → Usage & billing.</ha-alert>
+              {% else %}
+              <ha-alert alert-type="info">Ainda não há uma leitura do limite do plano.</ha-alert>
+              {% endif %}
+              {% if consulta.get('last_error') %}
+              <ha-alert alert-type="info">A consulta automática ao Codex está temporariamente indisponível; estes são os últimos dados recebidos.</ha-alert>
+              {% endif %}
 
       - type: grid
         cards:
           - type: heading
-            heading: Análise e métricas locais
+            heading: Tendência da janela semanal
             icon: mdi:chart-timeline-variant
-          - type: markdown
-            content: >-
-              Estes números descrevem somente as sessões preservadas neste host.
-              Eles ajudam a entender o trabalho local, mas **não representam o limite
-              oficial do plano**.
-          - type: conditional
-            conditions:
+          - type: tile
+            entity: sensor.codex_uso_projetado_no_reset
+            name: Projeção
+            icon: mdi:chart-line-variant
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+            visibility:
               - condition: numeric_state
                 entity: sensor.codex_uso_projetado_no_reset
                 above: -1
-            card:
-              type: entities
-              title: Tendência da janela semanal
-              show_header_toggle: false
-              entities:
-                - entity: sensor.codex_previsao_ate_o_reset
-                  name: Aguenta até o reset?
-                - entity: sensor.codex_ritmo_do_limite
-                  name: Ritmo observado
-                - entity: sensor.codex_uso_projetado_no_reset
-                  name: Uso projetado no reset
-                - entity: sensor.codex_folga_projetada_no_reset
-                  name: Folga projetada
-          - type: conditional
-            conditions:
+          - type: tile
+            entity: sensor.codex_previsao_ate_o_reset
+            name: Aguenta até o reset?
+            icon: mdi:crystal-ball
+            color: deep-purple
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.codex_ritmo_do_limite
+            name: Ritmo
+            icon: mdi:speedometer
+            color: deep-purple
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.codex_folga_projetada_no_reset
+            name: Folga
+            icon: mdi:arrow-expand-horizontal
+            color: deep-purple
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.codex_eficiencia_de_cache
+            name: Eficiência de cache
+            icon: mdi:cached
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: bar-gauge
+          - type: markdown
+            text_only: true
+            visibility:
               - condition: state
                 entity: sensor.codex_uso_projetado_no_reset
                 state: unavailable
-            card:
-              type: markdown
-              content: >-
-                **Tendência da janela semanal**
+            content: ⏳ Projeção aguardando pelo menos uma hora de observações comparáveis na mesma janela.
 
-                ⏳ Projeção aguardando pelo menos uma hora de observações comparáveis
-                na mesma janela. Até lá, o quarto gauge mostra somente o tempo decorrido.
-          - type: grid
-            title: Consumo registrado
-            columns: 2
-            square: false
-            cards:
-              - type: tile
-                entity: sensor.codex_sessoes_monitoradas
-                name: Sessões
-              - type: tile
-                entity: sensor.codex_tokens_totais
-                name: Tokens totais
-              - type: tile
-                entity: sensor.codex_tokens_em_cache
-                name: Tokens em cache
-              - type: tile
-                entity: sensor.codex_tokens_de_saida
-                name: Tokens de saída
-              - type: tile
-                entity: sensor.codex_velocidade_7_dias
-                name: Média por hora · 7 dias
-          - type: markdown
-            content: >-
-              ## Histórico deste computador
+      - type: grid
+        cards:
+          - type: heading
+            heading: Alertas
+            icon: mdi:bell-outline
+          - type: tile
+            entity: input_boolean.codex_alertas_iphone
+            name: Alertas no iPhone
+            icon: mdi:cellphone-message
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: toggle
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: input_boolean.codex_resumo_diario_iphone
+            name: Resumo diário
+            icon: mdi:calendar-text-outline
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: toggle
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: input_text.codex_ultimo_alerta_iphone
+            name: Último alerta
+            icon: mdi:message-alert-outline
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_datetime.codex_ultimo_alerta_iphone_em
+            name: Enviado
+            icon: mdi:clock-outline
+            state_content: timestamp
+            time_format: relative
+            grid_options:
+              columns: 12
 
-              Estes dados vêm apenas das sessões registradas **nesta máquina**.
-              Eles servem para analisar o uso local e **não são o saldo semanal do
-              seu plano**. O limite oficial fica no topo do painel e é consultado
-              automaticamente a cada 30 segundos.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Uso registrado neste computador
+            icon: mdi:laptop
+          - type: tile
+            entity: sensor.codex_sessoes_monitoradas
+            name: Sessões
+            icon: mdi:forum-outline
+            color: deep-purple
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.codex_velocidade_7_dias
+            name: Média por hora · 7 dias
+            icon: mdi:speedometer-medium
+            color: deep-purple
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.codex_tokens_totais
+            name: Tokens totais
+            icon: mdi:counter
+            color: deep-purple
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.codex_tokens_em_cache
+            name: Tokens em cache
+            icon: mdi:cached
+            color: deep-purple
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.codex_tokens_de_saida
+            name: Tokens de saída
+            icon: mdi:export
+            color: deep-purple
+            grid_options:
+              columns: 12
           - type: markdown
+            text_only: true
             content: |-
               {% from 'formatting.jinja' import format_number_ptbr %}
               ## Última atividade local
@@ -1144,37 +3659,26 @@ views:
               em {{ instante | timestamp_custom('%d/%m/%Y às %H:%M', true) }}.
               {% endif %}
 
+              Estes números vêm só das sessões registradas **nesta máquina** e **não são o saldo semanal do plano**.
+
       - type: grid
+        column_span: 2
         cards:
           - type: heading
-            heading: Alertas e ajuda
-            icon: mdi:bell-outline
-          - type: entities
-            title: Alertas
-            show_header_toggle: false
-            entities:
-              - entity: sensor.codex_nivel_de_alerta
-                name: Situação atual
-              - entity: input_boolean.codex_alertas_iphone
-              - entity: input_boolean.codex_resumo_diario_iphone
-              - entity: input_text.codex_ultimo_alerta_iphone
-              - entity: input_datetime.codex_ultimo_alerta_iphone_em
+            heading: Ajuda
+            icon: mdi:help-circle-outline
           - type: markdown
-            content: >-
+            text_only: true
+            grid_options:
+              columns: full
+            content: |-
               **Como interpretar**
 
-              O limite do plano é semanal e não zera ao fim do dia. Leituras com
-              mais de quinze minutos ficam marcadas como desatualizadas e deixam de
-              alimentar alertas. Os gauges de uso preservam a última leitura conhecida,
-              identificada explicitamente como tal.
+              O limite do plano é semanal e não zera ao fim do dia. Leituras com mais de quinze minutos ficam marcadas como desatualizadas e deixam de alimentar alertas. As barras de uso preservam a última leitura conhecida, identificada explicitamente como tal.
 
-              O quarto gráfico mostra uma projeção somente depois de observar pelo menos
-              uma hora da mesma janela. Antes disso, ele mostra apenas o tempo decorrido
-              na semana, que não depende de extrapolação.
+              A projeção no reset só aparece depois de observar pelo menos uma hora da mesma janela. Antes disso, o tempo decorrido na semana é a referência.
 
-              A eficiência de cache mede reaproveitamento de tokens de entrada; não
-              é saldo, cobrança nem qualidade das respostas. Usos feitos em outros
-              computadores podem não aparecer nas métricas locais.
+              A eficiência de cache mede reaproveitamento de tokens de entrada; não é saldo, cobrança nem qualidade das respostas. Usos feitos em outros computadores podem não aparecer nas métricas locais.
 
               O valor oficial continua disponível em **Codex → Settings → Usage & billing**.
 
@@ -1182,7 +3686,7 @@ views:
     path: uso-rtx
     type: sections
     max_columns: 3
-    dense_section_placement: false
+    dense_section_placement: true
     sections:
       - type: grid
         cards:
@@ -1190,12 +3694,6 @@ views:
             heading: Agora
             heading_style: title
             icon: mdi:expansion-card
-          - type: tile
-            entity: sensor.rtx_painel
-            name: Serviço local
-            grid_options:
-              columns: full
-            color: cyan
           - type: markdown
             content: |-
               {% set h = state_attr('sensor.rtx_painel', 'health') or {} %}
@@ -1207,14 +3705,61 @@ views:
               {% endif %}
 
               {{ h.get('sample_reason', 'Sem amostra recente') }}.
-          - type: markdown
-            content: |-
-              {% from 'formatting.jinja' import format_number_ptbr %}
-              {% set m = state_attr('sensor.rtx_painel', 'metrics') or {} %}
-              {% macro number(v, d=0) %}{{ format_number_ptbr(v, d) if v is number else '—' }}{% endmacro %}
-              | GPU | VRAM | Potência |
-              |:--:|:--:|:--:|
-              | **{{ number(m.get('gpu')) }} %** | **{{ number(m.get('vram')) }} MiB** | **{{ number(m.get('power'), 1) }} W** |
+          # Amostras ao vivo do produtor RTX (MQTT). As escalas são capacidades da placa, não limites de
+          # alerta: VRAM de 12 GiB e potência de referência de 200 W da RTX 4070. Sem amostra (PC
+          # desligado ou em repouso), os medidores somem e o texto acima explica o motivo.
+          - type: tile
+            entity: sensor.rtx_metricas_gpu
+            name: GPU
+            icon: mdi:expansion-card-variant
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            visibility:
+              - condition: state
+                entity: sensor.rtx_metricas_gpu
+                state_not:
+                  - unknown
+                  - unavailable
+            features:
+              - type: bar-gauge
+          - type: tile
+            entity: sensor.rtx_metricas_vram
+            name: VRAM
+            icon: mdi:memory
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            visibility:
+              - condition: state
+                entity: sensor.rtx_metricas_vram
+                state_not:
+                  - unknown
+                  - unavailable
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 12288
+          - type: tile
+            entity: sensor.rtx_metricas_potencia
+            name: Potência
+            icon: mdi:lightning-bolt-outline
+            color: deep-purple
+            grid_options:
+              columns: 12
+            features_position: inline
+            visibility:
+              - condition: state
+                entity: sensor.rtx_metricas_potencia
+                state_not:
+                  - unknown
+                  - unavailable
+            features:
+              - type: bar-gauge
+                min: 0
+                max: 200
           - type: heading
             heading: Evolução do contexto
             heading_style: title
@@ -1222,9 +3767,13 @@ views:
           - type: tile
             entity: sensor.rtx_contexto_evitado_total
             name: Saldo confirmado · total preservado
+            icon: mdi:content-save-check-outline
             grid_options:
               columns: full
-            color: green
+            color: deep-purple
+            features:
+              - type: trend-graph
+                hours_to_show: 168
           - type: markdown
             title: Períodos · UTC
             content: |-

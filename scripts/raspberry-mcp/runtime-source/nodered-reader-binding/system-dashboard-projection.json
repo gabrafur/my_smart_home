@@ -1,0 +1,1730 @@
+{
+  "version": 1,
+  "source_revision": null,
+  "base_revision": "96da8b178e7c4b9d245bda556a4f978d1e2626c5",
+  "source_kind": "reviewed_local_yaml",
+  "sources": [
+    {
+      "role": "portuguese_source",
+      "path": "homeassistant/dashboards/sistema.yaml",
+      "git_blob": null,
+      "sha256": "5584e8f9898410a4fe91d542ac86b19e796d4107a6260a27301227d52c642c17"
+    },
+    {
+      "role": "english_generated_derivative",
+      "path": "homeassistant/dashboards/en/sistema.yaml",
+      "git_blob": null,
+      "sha256": "da1ade775b4c5d6b2c49323a95847572b61ed852b1e6bf34a55fdc97252a7960"
+    }
+  ],
+  "views": {
+    "saude": {
+      "view": "saude",
+      "label": "Saúde",
+      "badges": [
+        {
+          "kind": "entity",
+          "label": "Alarme",
+          "fields": [
+            {
+              "status_ref": "alarm_state"
+            }
+          ]
+        }
+      ],
+      "sections": [
+        {
+          "label": "Pede atenção",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Rotina Storage Health",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_health_run"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Fonte do Raspberry abaixo de 5 A",
+              "fields": [
+                {
+                  "entity": "binary_sensor.raspberry_pi_power_supply_limited"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Throttling ou subtensão ativos agora",
+              "fields": [
+                {
+                  "entity": "binary_sensor.raspberry_pi_hardware_critical"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Erros no disco do sistema",
+              "fields": [
+                {
+                  "entity": "binary_sensor.raspberry_pi_system_disk_errors"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Disco do sistema não identificado",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Bateria da chave do carro",
+              "fields": [
+                {
+                  "entity": "binary_sensor.creta_smart_key_battery_warning"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Refletores do jardim indisponíveis",
+              "fields": [
+                {
+                  "status_ref": "exterior_lighting_availability"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Servidor",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Raspberry Pi",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_health"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Raspberry Pi",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_health"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Raspberry Pi",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_health"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Raspberry Pi",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_health"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "CPU",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "CPU",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "CPU",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Temperatura",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_temperature"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Temperatura",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_temperature"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Temperatura",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_temperature"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Memória",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Memória",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Memória",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Disco",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Disco",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Disco",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_usage"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Serviços",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Internet",
+              "fields": [
+                {
+                  "entity": "sensor.internet_connection_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Internet",
+              "fields": [
+                {
+                  "entity": "sensor.internet_connection_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Internet",
+              "fields": [
+                {
+                  "entity": "sensor.internet_connection_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Zigbee",
+              "fields": [
+                {
+                  "entity": "sensor.zigbee_network_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Zigbee",
+              "fields": [
+                {
+                  "entity": "sensor.zigbee_network_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Zigbee",
+              "fields": [
+                {
+                  "entity": "sensor.zigbee_network_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "VPN",
+              "fields": [
+                {
+                  "entity": "sensor.vpn_primary_connection_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "VPN",
+              "fields": [
+                {
+                  "entity": "sensor.vpn_primary_connection_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "VPN",
+              "fields": [
+                {
+                  "entity": "sensor.vpn_primary_connection_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "VPN",
+              "fields": [
+                {
+                  "entity": "sensor.vpn_primary_connection_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Node-RED",
+              "fields": [
+                {
+                  "entity": "binary_sensor.nodered_runtime"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Node-RED",
+              "fields": [
+                {
+                  "status_ref": "nodered_incident",
+                  "read_entity": "binary_sensor.nodered_runtime_incident"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "MCP Projetos",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_projects_mcp_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "MCP Projetos",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_projects_mcp_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "MCP Projetos",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_projects_mcp_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cofre",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_vault_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cofre",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_vault_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cofre",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_vault_state"
+                }
+              ]
+            },
+            {
+              "kind": "summary",
+              "label": "Tuya",
+              "fields": [
+                {
+                  "entity": "sensor.tuya_devices_state"
+                },
+                {
+                  "entity": "sensor.tuya_devices_state",
+                  "attribute": "monitored_device_count"
+                },
+                {
+                  "entity": "sensor.tuya_devices_state",
+                  "attribute": "confirmed_offline_device_count"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Backups e restauração",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Backup do HA",
+              "fields": [
+                {
+                  "entity": "sensor.backup_last_successful_automatic_backup"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia no Git",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_git"
+                },
+                {
+                  "entity": "sensor.backup_result_git",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia no Git",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_git"
+                },
+                {
+                  "entity": "sensor.backup_result_git",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia no Git",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_git"
+                },
+                {
+                  "entity": "sensor.backup_result_git",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia no Git",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_git"
+                },
+                {
+                  "entity": "sensor.backup_result_git",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia externa",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_offsite"
+                },
+                {
+                  "entity": "sensor.backup_result_offsite",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia externa",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_offsite"
+                },
+                {
+                  "entity": "sensor.backup_result_offsite",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia externa",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_offsite"
+                },
+                {
+                  "entity": "sensor.backup_result_offsite",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cópia externa",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_offsite"
+                },
+                {
+                  "entity": "sensor.backup_result_offsite",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Teste de restauração",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_restore"
+                },
+                {
+                  "entity": "sensor.backup_result_restore",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Teste de restauração",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_restore"
+                },
+                {
+                  "entity": "sensor.backup_result_restore",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Teste de restauração",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_restore"
+                },
+                {
+                  "entity": "sensor.backup_result_restore",
+                  "attribute": "freshness"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Teste de restauração",
+              "fields": [
+                {
+                  "entity": "sensor.backup_result_restore"
+                },
+                {
+                  "entity": "sensor.backup_result_restore",
+                  "attribute": "freshness"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Comandos",
+          "cards": []
+        },
+        {
+          "label": "Codex e RTX",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Codex disponível",
+              "fields": [
+                {
+                  "entity": "sensor.codex_limite_disponivel"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Codex disponível",
+              "fields": [
+                {
+                  "entity": "sensor.codex_limite_disponivel"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Codex disponível",
+              "fields": [
+                {
+                  "entity": "sensor.codex_limite_disponivel"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Codex disponível",
+              "fields": [
+                {
+                  "entity": "sensor.codex_limite_disponivel"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "RTX",
+              "fields": [
+                {
+                  "entity": "sensor.rtx_painel"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "servidor": {
+      "view": "servidor",
+      "label": "Servidor",
+      "badges": [
+        {
+          "kind": "entity",
+          "label": "Ligado há",
+          "fields": [
+            {
+              "entity": "sensor.raspberry_pi_uptime"
+            }
+          ]
+        }
+      ],
+      "sections": [
+        {
+          "label": "Rotinas",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Executar Storage Health",
+              "fields": [
+                {
+                  "entity": "binary_sensor.raspberry_pi_storage_manual_running"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Rodar revisão documental",
+              "fields": [
+                {
+                  "entity": "binary_sensor.revisao_documental_em_execucao"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Resultado da última execução",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_health_run"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Resultado da última execução",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_health_run"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Resultado da última execução",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_health_run"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Última verificação bem-sucedida",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_health_last_run"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Resultado da limpeza",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_result"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Revisão documental",
+              "fields": [
+                {
+                  "entity": "sensor.revisao_semanal_da_documentacao"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Processamento",
+          "cards": [
+            {
+              "kind": "history-graph",
+              "label": "CPU · 24 h",
+              "display_window_hours": 24,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_usage",
+                  "label": "CPU"
+                }
+              ]
+            },
+            {
+              "kind": "history-graph",
+              "label": "Temperaturas · 24 h",
+              "display_window_hours": 24,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_temperature",
+                  "label": "CPU"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_pmic_temperature",
+                  "label": "PMIC"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Carga · 5 min",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_load_5m"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Carga · 5 min",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_load_5m"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Carga · 5 min",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_load_5m"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Carga · 1 min",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_load_1m"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Carga · 15 min",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_load_15m"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Frequência",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_cpu_frequency"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Memória",
+          "cards": [
+            {
+              "kind": "history-graph",
+              "label": "Memória e swap · 7 dias",
+              "display_window_hours": 168,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_usage",
+                  "label": "Memória"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_swap_usage",
+                  "label": "Swap"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Pressão",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Pressão",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Pressão",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Encerrados (OOM)",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "RAM usada",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_used"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "RAM disponível",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_available"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Swap ocupada",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_swap_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Swap usada",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_swap_used"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Espera por memória",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_psi_some"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Bloqueio por memória",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_psi_full"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Swap → RAM",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_swap_in_rate"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "RAM → swap",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_swap_out_rate"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Armazenamento",
+          "cards": [
+            {
+              "kind": "history-graph",
+              "label": "Armazenamento (%) · 30 dias",
+              "display_window_hours": 720,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_usage",
+                  "label": "Uso"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_recorder_storage_usage",
+                  "label": "Recorder (%)"
+                }
+              ]
+            },
+            {
+              "kind": "history-graph",
+              "label": "Espaço livre · 30 dias",
+              "display_window_hours": 720,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_free",
+                  "label": "Livre"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Usado",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_used"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Livre",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_free"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Inodes",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_inodes_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Recorder no disco",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_recorder_storage_usage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cresc. 24 h",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_raspberry_storage_growth_24h"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cresc. 7 dias",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_raspberry_storage_growth_7d"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Histórico disponível para tendências",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_history_coverage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Última limpeza",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_raspberry_storage_last_maintenance"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Recuperado",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_raspberry_storage_last_reclaimed"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Energia e refrigeração",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Throttling",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Throttling",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Throttling",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Fonte",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_power_supply_current"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Fonte",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_power_supply_current"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Ventoinha",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_status"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Estágio",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_cooling_state"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Rotação",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_rpm"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Comando PWM",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_pwm"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Tensão de entrada",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_input_voltage"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Consumo da placa",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_pmic_rails_power"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "PMIC",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_pmic_temperature"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "PMIC",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_pmic_temperature"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Disco do sistema",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Mídia do sistema",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk"
+                }
+              ]
+            },
+            {
+              "kind": "history-graph",
+              "label": "Disco do sistema · 24 h",
+              "display_window_hours": 24,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_write_rate",
+                  "label": "Escrita"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_read_rate",
+                  "label": "Leitura"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Link USB",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_usb_link_speed"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Ocupado",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_busy"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Leitura",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_read_rate"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Escrita",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_write_rate"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Ops. de leitura",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_read_iops"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Ops. de escrita",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_write_iops"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Latência leitura",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_read_latency"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Latência escrita",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_write_latency"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Resets USB",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_usb_resets"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Desconexões",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_usb_disconnects"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Timeouts",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_timeouts"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Erros de I/O",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk_io_errors"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Docker no disco",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Total do Docker",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_docker"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cache de build",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_docker_build_cache"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Cache de build liberável",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_docker_build_cache_reclaimable"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Imagens com tag sem uso",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_docker_unused_tagged"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Sem tag, liberáveis",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_docker_reclaimable_untagged"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Sem tag, protegidas",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_docker_protected_untagged"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Sem tag, recentes",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_docker_recent_untagged"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Host e Home Assistant",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "VS Code Server",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_vs_code_server"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Recorder",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_recorder"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Recuperável no repack",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_recorder_reclaimable"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Backups no disco",
+          "cards": [
+            {
+              "kind": "tile",
+              "label": "Backups TAR",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_backup_archives"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Snapshots",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_manual_snapshots"
+                }
+              ]
+            },
+            {
+              "kind": "tile",
+              "label": "Snapshots fora da retenção",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_maintenance_expired_manual_snapshots"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Histórico",
+          "cards": [
+            {
+              "kind": "history-graph",
+              "label": "Carga · 24 h",
+              "display_window_hours": 24,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_load_1m",
+                  "label": "1 min"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_load_5m",
+                  "label": "5 min"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_load_15m",
+                  "label": "15 min"
+                }
+              ]
+            },
+            {
+              "kind": "history-graph",
+              "label": "Pressão de memória · 24 h",
+              "display_window_hours": 24,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_psi_some",
+                  "label": "Espera"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_psi_full",
+                  "label": "Bloqueio"
+                }
+              ]
+            },
+            {
+              "kind": "history-graph",
+              "label": "Paginação da swap · 24 h",
+              "display_window_hours": 24,
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_swap_in_rate",
+                  "label": "Swap → RAM"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_swap_out_rate",
+                  "label": "RAM → swap"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Diagnóstico das leituras",
+          "cards": [
+            {
+              "kind": "entities",
+              "label": "Classificação do servidor",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_health",
+                  "attribute": "classification_reason",
+                  "label": "Base da classificação"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_health",
+                  "attribute": "missing_sources",
+                  "label": "Fontes sem leitura"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_health",
+                  "attribute": "collected_at",
+                  "label": "Leitura coletada"
+                }
+              ]
+            },
+            {
+              "kind": "entities",
+              "label": "Throttling e energia",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex",
+                  "label": "vcgencmd get_throttled"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex",
+                  "attribute": "throttling_source",
+                  "label": "Fonte da leitura de throttling"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex",
+                  "attribute": "throttling_status",
+                  "label": "Estado da leitura de throttling"
+                },
+                {
+                  "entity": "binary_sensor.raspberry_pi_hardware_warning",
+                  "label": "Throttling/energia desde o boot"
+                },
+                {
+                  "entity": "binary_sensor.raspberry_pi_hardware_critical",
+                  "label": "Throttling/energia ativo"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex",
+                  "attribute": "under_voltage_now",
+                  "label": "Subtensão agora"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex",
+                  "attribute": "under_voltage_occurred",
+                  "label": "Subtensão desde o boot"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_power_supply_current",
+                  "attribute": "usb_over_current_detected",
+                  "label": "Sobrecorrente USB desde o boot"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex",
+                  "attribute": "throttled_now",
+                  "label": "Throttling agora"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_throttled_hex",
+                  "attribute": "soft_temperature_limit_now",
+                  "label": "Limite térmico agora"
+                }
+              ]
+            },
+            {
+              "kind": "entities",
+              "label": "Ventoinha da placa",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_sample",
+                  "label": "Leitura coletada"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_status",
+                  "attribute": "coverage",
+                  "label": "Cobertura da leitura"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_status",
+                  "attribute": "freshness",
+                  "label": "Frescor da leitura"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_status",
+                  "attribute": "recovery_pending",
+                  "label": "Recuperação pendente"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_board_fan_status",
+                  "attribute": "reason",
+                  "label": "Motivo"
+                }
+              ]
+            },
+            {
+              "kind": "entities",
+              "label": "Pressão de memória",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure",
+                  "attribute": "reason",
+                  "label": "Motivo"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure",
+                  "attribute": "collected_at",
+                  "label": "Leitura coletada"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure",
+                  "attribute": "sample_count",
+                  "label": "Amostras válidas"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_memory_pressure",
+                  "attribute": "window_seconds",
+                  "label": "Janela observada (s)"
+                }
+              ]
+            },
+            {
+              "kind": "entities",
+              "label": "Armazenamento",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_system_disk",
+                  "attribute": "collected_at",
+                  "label": "Leitura coletada"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_recorder_storage_usage",
+                  "attribute": "numerator_source",
+                  "label": "Origem do tamanho do Recorder"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_recorder_storage_usage",
+                  "attribute": "snapshot_status",
+                  "label": "Snapshot da manutenção"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_raspberry_storage_status",
+                  "attribute": "history_reason",
+                  "label": "Motivo da cobertura das tendências"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_pmic_telemetry",
+                  "label": "Leitura do PMIC"
+                }
+              ]
+            },
+            {
+              "kind": "entities",
+              "label": "Rotinas",
+              "fields": [
+                {
+                  "entity": "sensor.raspberry_pi_storage_health_run",
+                  "attribute": "last_attempt_at",
+                  "label": "Última tentativa"
+                },
+                {
+                  "entity": "sensor.raspberry_pi_storage_health_run",
+                  "attribute": "consecutive_failures",
+                  "label": "Falhas consecutivas"
+                },
+                {
+                  "entity": "sensor.revisao_semanal_da_documentacao",
+                  "attribute": "next_run",
+                  "label": "Próxima revisão"
+                },
+                {
+                  "entity": "sensor.revisao_semanal_da_documentacao",
+                  "attribute": "last_finished",
+                  "label": "Última conclusão"
+                },
+                {
+                  "entity": "sensor.revisao_semanal_da_documentacao",
+                  "attribute": "last_reason",
+                  "label": "Motivo"
+                },
+                {
+                  "entity": "sensor.revisao_semanal_da_documentacao",
+                  "attribute": "last_commit",
+                  "label": "Commit final"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

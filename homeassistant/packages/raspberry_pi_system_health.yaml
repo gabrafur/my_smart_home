@@ -42,6 +42,7 @@ command_line:
         - memory_available_mb
         - memory_used_mb
         - memory_used_percent
+        - memory_pressure
         - swap_total_mb
         - swap_used_mb
         - swap_used_percent
@@ -71,6 +72,23 @@ command_line:
         - pmic_temperature_reason
         - pmic_rails
         - pmic_rails_power_w
+        - board_fan_status
+        - board_fan_reason
+        - board_fan_coverage
+        - board_fan_source
+        - board_fan_collected_at
+        - board_fan_boot_at
+        - board_fan_max_age_seconds
+        - board_fan_rpm
+        - board_fan_pwm_raw
+        - board_fan_expected_pwm_raw
+        - board_fan_pwm_enable
+        - board_fan_cooling_state
+        - board_fan_max_cooling_state
+        - board_fan_valid_samples
+        - board_fan_demand_without_rpm_seconds
+        - board_fan_recovery_pending
+        - projects_mcp
         - kernel_storage_status
         - kernel_storage_reason
         - kernel_storage_complete
@@ -179,12 +197,12 @@ template:
           {% endif %}
         state: >-
           {% from 'raspberry_health.jinja' import missing_sources %}
+          {% set pressure = state_attr('sensor.raspberry_pi_memory_pressure', 'severity') %}
           {% set critical = [
             states('binary_sensor.raspberry_pi_temperature_critical'),
             states('binary_sensor.raspberry_pi_cpu_critical'),
             states('binary_sensor.raspberry_pi_load_critical'),
             states('binary_sensor.raspberry_pi_memory_critical'),
-            states('binary_sensor.raspberry_pi_swap_critical'),
             states('binary_sensor.raspberry_pi_storage_critical'),
             states('binary_sensor.raspberry_pi_hardware_critical'),
             states('binary_sensor.raspberry_pi_system_disk_errors')
@@ -194,16 +212,17 @@ template:
             states('binary_sensor.raspberry_pi_cpu_warning'),
             states('binary_sensor.raspberry_pi_load_warning'),
             states('binary_sensor.raspberry_pi_memory_warning'),
-            states('binary_sensor.raspberry_pi_swap_warning'),
             states('binary_sensor.raspberry_pi_storage_warning'),
             states('binary_sensor.raspberry_pi_hardware_warning'),
             states('binary_sensor.raspberry_pi_power_supply_limited'),
             states('binary_sensor.raspberry_pi_usb_overcurrent'),
             states('binary_sensor.raspberry_pi_pmic_temperature_warning')
           ] %}
-          {% if 'on' in critical %}
+          {% if 'on' in critical or pressure == 'critical' %}
             critical
-          {% elif 'on' in warning %}
+          {% elif 'on' in warning or pressure == 'warning'
+                or is_state('sensor.raspberry_pi_board_fan_status', 'sustained_no_rpm_with_demand')
+                or is_state_attr('sensor.raspberry_pi_board_fan_status', 'recovery_pending', true) %}
             warning
           {% elif states('sensor.raspberry_pi_metrics_raw') in ['unavailable', 'unknown'] %}
             critical
@@ -308,6 +327,77 @@ template:
         state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'memory_available_mb') }}"
         availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'memory_available_mb') is number }}"
 
+      - name: Raspberry Pi Memory Pressure
+        unique_id: raspberry_pi_memory_pressure
+        icon: mdi:memory
+        state: >-
+          {% from 'raspberry_health.jinja' import fresh_health_sample %}
+          {{ (fresh_health_sample | as_function)('memory_pressure').get('status', 'partial') }}
+        attributes:
+          reason: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {% set sample = (fresh_health_sample | as_function)('memory_pressure') %}
+            {{ sample.get('reason') if sample else 'memory_pressure_sample_stale_or_missing' }}
+          collected_at: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'memory_pressure') or {}).get('collected_at') }}"
+          sample_count: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('sample_count') }}
+          window_seconds: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('window_seconds') }}
+          psi_some_percent: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('psi_some_percent') }}
+          psi_full_percent: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('psi_full_percent') }}
+          swap_in_kib_s: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('swap_in_kib_s') }}
+          swap_out_kib_s: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('swap_out_kib_s') }}
+          oom_kills_window: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('oom_kills_window') }}
+          severity: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('severity') }}
+          low_memory_mib: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('low_memory_mib') }}
+          low_memory_percent: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('memory_pressure').get('low_memory_percent') }}
+
+      - name: Raspberry Pi PSI Some
+        unique_id: raspberry_pi_psi_some
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'psi_some_percent') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'psi_some_percent') is number }}"
+
+      - name: Raspberry Pi PSI Full
+        unique_id: raspberry_pi_psi_full
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'psi_full_percent') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'psi_full_percent') is number }}"
+
+      - name: Raspberry Pi Swap In Rate
+        unique_id: raspberry_pi_swap_in_rate
+        unit_of_measurement: "KiB/s"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'swap_in_kib_s') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'swap_in_kib_s') is number }}"
+
+      - name: Raspberry Pi Swap Out Rate
+        unique_id: raspberry_pi_swap_out_rate
+        unit_of_measurement: "KiB/s"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'swap_out_kib_s') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'swap_out_kib_s') is number }}"
+
       - name: Raspberry Pi Swap Usage
         unique_id: raspberry_pi_swap_usage
         icon: mdi:swap-horizontal
@@ -315,6 +405,34 @@ template:
         state_class: measurement
         state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'swap_used_percent') }}"
         availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'swap_used_percent') is number }}"
+
+      - name: Raspberry Projects MCP State
+        unique_id: raspberry_projects_mcp_state
+        icon: mdi:connection
+        state: >-
+          {% from 'raspberry_health.jinja' import fresh_health_sample %}
+          {{ (fresh_health_sample | as_function)('projects_mcp').get('status', 'partial') }}
+        attributes:
+          reason: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {% set sample = (fresh_health_sample | as_function)('projects_mcp') %}
+            {{ sample.get('reason', 'mcp_unit_sample_stale_or_missing') }}
+          collected_at: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'projects_mcp') or {}).get('collected_at') }}"
+          coverage: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('projects_mcp').get('coverage') }}
+          chatgpt: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('projects_mcp').get('chatgpt') }}
+          claude: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('projects_mcp').get('claude') }}
+          local: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('projects_mcp').get('local') }}
+          socket: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('projects_mcp').get('socket') }}
 
       - name: Raspberry Pi Swap Used
         unique_id: raspberry_pi_swap_used
@@ -679,6 +797,13 @@ template:
         state: >-
           {% set value = state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_hex') %}
           {{ value if value not in [none, '', 'unknown', 'unavailable'] else 'not_supported' }}
+        attributes:
+          throttling_source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_source') }}"
+          throttling_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') }}"
+          under_voltage_now: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_now') }}"
+          under_voltage_occurred: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_occurred') }}"
+          throttled_now: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_now') }}"
+          soft_temperature_limit_now: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'soft_temperature_limit_now') }}"
 
       # 10/12/2026 (SSD migration): media of the disk holding /config, the running root filesystem.
       # State codes come from raspberry_pi_health.py: sd_card, usb_ssd, usb_disk, nvme_ssd, other,
@@ -772,6 +897,91 @@ template:
         attributes:
           rails: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'pmic_rails') }}"
           scope: "soma dos trilhos do PMIC; sem USB, SSD, ventoinha nem perdas; não é a potência de entrada"
+
+      - name: Raspberry Pi Board Fan Status
+        unique_id: raspberry_pi_board_fan_status
+        default_entity_id: sensor.raspberry_pi_board_fan_status
+        icon: mdi:fan
+        state: >-
+          {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+          {% set sample = as_timestamp(state_attr(raw, 'board_fan_collected_at'), none) %}
+          {% set max_age = state_attr(raw, 'board_fan_max_age_seconds') | int(150) %}
+          {% if sample is number and 0 <= as_timestamp(now()) - sample <= max_age %}
+            {{ state_attr(raw, 'board_fan_status') or 'unknown' }}
+          {% else %}
+            unknown
+          {% endif %}
+        attributes:
+          reason: >-
+            {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+            {% set sample = as_timestamp(state_attr(raw, 'board_fan_collected_at'), none) %}
+            {% set max_age = state_attr(raw, 'board_fan_max_age_seconds') | int(150) %}
+            {% if sample is number and sample > as_timestamp(now()) %}future_sample
+            {% elif sample is number and as_timestamp(now()) - sample > max_age %}fan_sample_stale
+            {% else %}{{ state_attr(raw, 'board_fan_reason') or 'source_unavailable' }}{% endif %}
+          freshness: >-
+            {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+            {% set sample = as_timestamp(state_attr(raw, 'board_fan_collected_at'), none) %}
+            {% set max_age = state_attr(raw, 'board_fan_max_age_seconds') | int(150) %}
+            {% if sample is not number or sample > as_timestamp(now()) %}unknown
+            {% elif as_timestamp(now()) - sample > max_age %}stale
+            {% else %}fresh{% endif %}
+          coverage: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_coverage') or 'unavailable' }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_source') }}"
+          collected_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_collected_at') }}"
+          boot_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_boot_at') }}"
+          rpm: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_rpm') }}"
+          pwm_raw: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_pwm_raw') }}"
+          expected_pwm_raw: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_expected_pwm_raw') }}"
+          pwm_enable: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_pwm_enable') }}"
+          cooling_state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_cooling_state') }}"
+          max_cooling_state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_max_cooling_state') }}"
+          valid_samples: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_valid_samples') }}"
+          demand_without_rpm_seconds: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_demand_without_rpm_seconds') }}"
+          recovery_pending: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_recovery_pending') }}"
+          max_age_seconds: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'board_fan_max_age_seconds') | int(150) }}"
+
+      - name: Raspberry Pi Board Fan RPM
+        unique_id: raspberry_pi_board_fan_rpm
+        default_entity_id: sensor.raspberry_pi_board_fan_rpm
+        icon: mdi:fan
+        unit_of_measurement: "RPM"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_board_fan_status', 'rpm') }}"
+        availability: >-
+          {{ is_state_attr('sensor.raspberry_pi_board_fan_status', 'freshness', 'fresh')
+             and state_attr('sensor.raspberry_pi_board_fan_status', 'rpm') is number }}
+
+      - name: Raspberry Pi Board Fan PWM
+        unique_id: raspberry_pi_board_fan_pwm
+        default_entity_id: sensor.raspberry_pi_board_fan_pwm
+        icon: mdi:pulse
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: >-
+          {% set raw_pwm = state_attr('sensor.raspberry_pi_board_fan_status', 'pwm_raw') %}
+          {{ (raw_pwm * 100 / 255) | round(1) if raw_pwm is number else none }}
+        availability: >-
+          {{ is_state_attr('sensor.raspberry_pi_board_fan_status', 'freshness', 'fresh')
+             and state_attr('sensor.raspberry_pi_board_fan_status', 'pwm_raw') is number }}
+
+      - name: Raspberry Pi Board Fan Cooling State
+        unique_id: raspberry_pi_board_fan_cooling_state
+        default_entity_id: sensor.raspberry_pi_board_fan_cooling_state
+        icon: mdi:thermometer-chevron-up
+        state_class: measurement
+        unit_of_measurement: ""
+        state: "{{ state_attr('sensor.raspberry_pi_board_fan_status', 'cooling_state') }}"
+        availability: >-
+          {{ is_state_attr('sensor.raspberry_pi_board_fan_status', 'freshness', 'fresh')
+             and state_attr('sensor.raspberry_pi_board_fan_status', 'cooling_state') is number }}
+
+      - name: Raspberry Pi Board Fan Sample
+        unique_id: raspberry_pi_board_fan_sample
+        default_entity_id: sensor.raspberry_pi_board_fan_sample
+        device_class: timestamp
+        state: "{{ state_attr('sensor.raspberry_pi_board_fan_status', 'collected_at') }}"
+        availability: "{{ has_value('sensor.raspberry_pi_metrics_raw') and as_timestamp(state_attr('sensor.raspberry_pi_board_fan_status', 'collected_at'), none) is number }}"
 
       - name: Raspberry Pi System Disk Read Rate
         unique_id: raspberry_pi_system_disk_read_rate
@@ -1020,32 +1230,24 @@ template:
       - name: Raspberry Pi Swap Warning
         unique_id: raspberry_pi_swap_warning
         device_class: problem
-        state: "{{ states('sensor.raspberry_pi_swap_usage') | float(0) >= 25 }}"
-        delay_on:
-          minutes: 10
-        delay_off:
-          minutes: 10
+        availability: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'severity') in ['normal', 'warning', 'critical'] }}"
+        state: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'severity') in ['warning', 'critical'] }}"
         attributes:
           severity: warning
-          metric: Swap usage
-          current_value: "{{ states('sensor.raspberry_pi_swap_usage') }} %"
-          threshold: ">= 25 % for 10 min"
-          recommended_action: "Investigate memory pressure; sustained swap can wear storage and slow Home Assistant."
+          metric: Memory pressure
+          threshold: "RAM < 1536 MiB and < 20% with PSI some over 10 min"
+          rule_id: low_ram_sustained_psi_v1
 
       - name: Raspberry Pi Swap Critical
         unique_id: raspberry_pi_swap_critical
         device_class: problem
-        state: "{{ states('sensor.raspberry_pi_swap_usage') | float(0) >= 50 }}"
-        delay_on:
-          minutes: 5
-        delay_off:
-          minutes: 10
+        availability: "{{ state_attr('sensor.raspberry_pi_memory_pressure', 'severity') in ['normal', 'warning', 'critical'] }}"
+        state: "{{ is_state_attr('sensor.raspberry_pi_memory_pressure', 'severity', 'critical') }}"
         attributes:
           severity: critical
-          metric: Swap usage
-          current_value: "{{ states('sensor.raspberry_pi_swap_usage') }} %"
-          threshold: ">= 50 % for 5 min"
-          recommended_action: "Reduce memory load quickly; the host is relying heavily on swap."
+          metric: Memory pressure
+          threshold: "RAM < 1536 MiB and < 20% with PSI full over 10 min"
+          rule_id: low_ram_sustained_psi_v1
 
       - name: Raspberry Pi Storage Warning
         unique_id: raspberry_pi_storage_warning
@@ -1212,8 +1414,10 @@ template:
       - name: Raspberry Pi Network Link
         unique_id: raspberry_pi_network_link
         device_class: connectivity
-        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_operstate') in ['up', 'unknown'] }}"
+        state: "{{ is_state_attr('sensor.raspberry_pi_metrics_raw', 'network_operstate', 'up') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_operstate') not in [none, '', 'unknown', 'unavailable'] }}"
         attributes:
+          network_operstate: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_operstate') }}"
           interface: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_interface') }}"
           ip_address: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'network_ip') }}"
 
@@ -1233,18 +1437,12 @@ automation:
           - binary_sensor.raspberry_pi_load_critical
           - binary_sensor.raspberry_pi_memory_warning
           - binary_sensor.raspberry_pi_memory_critical
-          - binary_sensor.raspberry_pi_swap_critical
           - binary_sensor.raspberry_pi_hardware_warning
           - binary_sensor.raspberry_pi_hardware_critical
           - binary_sensor.raspberry_pi_power_supply_limited
           - binary_sensor.raspberry_pi_usb_overcurrent
           - binary_sensor.raspberry_pi_system_disk_errors
           - binary_sensor.raspberry_pi_pmic_temperature_warning
-        to: "on"
-      # A template reload can restore an already active swap warning from unavailable.
-      - trigger: state
-        entity_id: binary_sensor.raspberry_pi_swap_warning
-        from: "off"
         to: "on"
     conditions:
       - condition: template
@@ -1302,8 +1500,6 @@ automation:
           - binary_sensor.raspberry_pi_load_critical
           - binary_sensor.raspberry_pi_memory_warning
           - binary_sensor.raspberry_pi_memory_critical
-          - binary_sensor.raspberry_pi_swap_warning
-          - binary_sensor.raspberry_pi_swap_critical
           - binary_sensor.raspberry_pi_hardware_critical
           - binary_sensor.raspberry_pi_power_supply_limited
           - binary_sensor.raspberry_pi_system_disk_errors
@@ -1344,6 +1540,75 @@ automation:
           data:
             title: "Raspberry Pi - recuperado"
             message: "{{ message }}"
+
+  - id: raspberry_pi_memory_pressure_notification
+    alias: Raspberry Pi - pressão de memória
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: state
+        entity_id: sensor.raspberry_pi_metrics_raw
+        attribute: memory_pressure
+    variables:
+      sample: "{{ (trigger.to_state.attributes.get('memory_pressure') or {}) if trigger.to_state else {} }}"
+      previous: "{{ (trigger.from_state.attributes.get('memory_pressure') or {}) if trigger.from_state else {} }}"
+      transition: "{{ sample.get('transition') }}"
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set at = as_timestamp(sample.get('collected_at'), none) %}
+          {{ transition in ['pressure_started', 'pressure_aggravated', 'pressure_recovered']
+             and sample.get('status') == 'observed' and at is not none and 0 <= as_timestamp(now()) - at <= 150
+             and sample.get('collected_at') != previous.get('collected_at') }}
+    actions:
+      - variables:
+          recovered: "{{ transition == 'pressure_recovered' }}"
+          title: >-
+            Raspberry Pi · {{ 'Pressão de memória resolvida' if recovered
+                               else 'Pressão crítica de memória' if sample.get('severity') == 'critical'
+                               else 'Pressão de memória' }}
+          message: >-
+            {% from 'formatting.jinja' import format_number_ptbr %}
+            {% if recovered %}
+              Uma nova janela de 10 minutos confirmou o fim da pressão sustentada.
+            {% else %}
+              A janela encerrada às {{ as_local(as_datetime(sample.collected_at)).strftime('%H:%M') }}
+              confirmou RAM abaixo de 1.536 MiB e 20%, com espera recorrente por memória.
+              {% if sample.get('severity') == 'critical' %}Houve períodos em que todas as tarefas ativas esperaram por memória.{% endif %}
+              Isso pode aumentar o tempo de resposta dos serviços. Compare RAM disponível, PSI e paginação no painel Servidor.
+              Ação admitida neste alerta: só avisar.
+            {% endif %}
+            {% if sample.get('psi_some_percent') is number %}
+              Espera por memória na janela medida: {{ format_number_ptbr(sample.psi_some_percent) }}%.
+            {% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ recovered }}"
+        then:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: raspberry_pi_memory_pressure
+        else:
+          - action: persistent_notification.create
+            data:
+              notification_id: raspberry_pi_memory_pressure
+              title: "{{ title }}"
+              message: "{{ message }}"
+      - repeat:
+          for_each:
+            - role: mobile_primary
+              action: notify_3
+            - role: mobile_secondary
+              action: notify_2
+          sequence:
+            - action: public_bindings.call
+              continue_on_error: true
+              data:
+                role: "{{ repeat.item.role }}"
+                action: "{{ repeat.item.action }}"
+                data:
+                  title: "{{ title }}"
+                  message: "{{ message }}"
 
   - id: raspberry_pi_home_assistant_started
     alias: Raspberry Pi - Home Assistant iniciado

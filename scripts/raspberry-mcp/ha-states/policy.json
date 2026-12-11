@@ -5,6 +5,43 @@
  "entities": {
   "sensor.raspberry_pi_health": {
    "label": "Saúde geral do Raspberry",
+   "attributes": [
+    "collected_at",
+    "classification_reason",
+    "missing_sources"
+   ]
+  },
+  "sensor.raspberry_pi_board_fan_status": {
+   "label": "Estado da ventoinha integrada do Raspberry",
+   "attributes": [
+    "reason",
+    "coverage",
+    "collected_at",
+    "boot_at",
+    "rpm",
+    "pwm_raw",
+    "freshness",
+    "cooling_state",
+    "recovery_pending",
+    "valid_samples",
+    "demand_without_rpm_seconds",
+    "max_age_seconds"
+   ]
+  },
+  "sensor.raspberry_pi_board_fan_rpm": {
+   "label": "Rotação medida da ventoinha integrada",
+   "attributes": ["collected_at"]
+  },
+  "sensor.raspberry_pi_board_fan_pwm": {
+   "label": "PWM solicitado à ventoinha integrada",
+   "attributes": ["collected_at"]
+  },
+  "sensor.raspberry_pi_board_fan_cooling_state": {
+   "label": "Estágio solicitado à ventoinha integrada",
+   "attributes": ["collected_at", "max_cooling_state"]
+  },
+  "sensor.raspberry_pi_board_fan_sample": {
+   "label": "Hora da amostra da ventoinha integrada",
    "attributes": []
   },
   "sensor.raspberry_pi_load_5m": {
@@ -14,6 +51,47 @@
   "sensor.raspberry_pi_memory_usage": {
    "label": "Memória usada do Raspberry",
    "attributes": []
+  },
+  "sensor.raspberry_pi_memory_pressure": {
+   "label": "Pressão de memória observada no Raspberry",
+   "attributes": [
+    "reason",
+    "collected_at",
+    "sample_count",
+    "window_seconds",
+    "psi_some_percent",
+    "psi_full_percent",
+    "swap_in_kib_s",
+    "swap_out_kib_s",
+    "oom_kills_window",
+    "severity",
+    "low_memory_mib",
+    "low_memory_percent"
+   ]
+  },
+  "sensor.raspberry_pi_psi_some": {
+   "label": "Tempo com atraso de tarefas por memória",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_psi_full": {
+   "label": "Tempo com atraso geral por memória",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_swap_in_rate": {
+   "label": "Taxa de leitura do swap do Raspberry",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_swap_out_rate": {
+   "label": "Taxa de escrita no swap do Raspberry",
+   "attributes": []
+  },
+  "sensor.raspberry_projects_mcp_state": {
+   "label": "Unidades do MCP Raspberry Projetos e Serviços",
+   "attributes": ["reason", "coverage", "collected_at", "chatgpt", "claude", "local", "socket"]
+  },
+  "sensor.raspberry_vault_state": {
+   "label": "Estado operacional do cofre Bitwarden",
+   "attributes": ["broker", "tunnel", "claude_edge", "last_checked_at", "rotations_commit_failed"]
   },
   "sensor.raspberry_pi_storage_usage": {
    "label": "Disco usado do Raspberry",
@@ -31,6 +109,10 @@
    "label": "Internet",
    "attributes": []
   },
+  "sensor.internet_connection_state": {
+   "label": "Histórico recente da conexão de internet",
+   "attributes": ["last_outage", "last_recovery"]
+  },
   "binary_sensor.vpn_primary_connection": {
    "label": "VPN",
    "attributes": []
@@ -42,9 +124,29 @@
     "checked_at"
    ]
   },
+  "sensor.zigbee_network_state": {
+   "label": "Histórico recente da conexão Zigbee",
+   "attributes": ["last_outage", "last_recovery"]
+  },
   "binary_sensor.tuya_devices": {
    "label": "Dispositivos Tuya",
-   "attributes": []
+   "attributes": [
+    "checked_at",
+    "last_success",
+    "monitored_device_count",
+    "offline_device_count",
+    "confirmed_offline_device_count",
+    "failure_confirmation_s",
+    "recovery_confirmation_s"
+   ]
+  },
+  "sensor.tuya_devices_state": {
+   "label": "Fase do monitor de dispositivos Tuya",
+   "attributes": [
+    "checked_at",
+    "confirmed_offline_device_count",
+    "monitored_device_count"
+   ]
   },
   "input_boolean.nodered_runtime_incident": {
    "label": "Incidente no Node-RED",
@@ -187,6 +289,326 @@
     "cache_age_seconds",
     "data_age_seconds",
     "data_freshness"
+   ]
+  },
+  "sensor.raspberry_pi_last_boot": {
+   "label": "Boot do Raspberry",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_cpu_usage": {
+   "label": "CPU usada do Raspberry",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_swap_usage": {
+   "label": "Swap usada do Raspberry",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_storage_free": {
+   "label": "Espaço disponível no disco do sistema",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_storage_inodes_usage": {
+   "label": "Inodes usados no disco do sistema",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_throttled_hex": {
+   "label": "Bits de limitação do Raspberry",
+   "attributes": [
+    "throttling_source",
+    "throttling_status",
+    "under_voltage_now",
+    "under_voltage_occurred",
+    "throttled_now",
+    "soft_temperature_limit_now"
+   ]
+  },
+  "binary_sensor.raspberry_pi_network_link": {
+   "label": "Link de rede do Raspberry",
+   "attributes": ["network_operstate"]
+  },
+  "sensor.raspberry_pi_power_supply_current": {
+   "label": "Corrente negociada com a fonte",
+   "attributes": [
+    "status",
+    "reason",
+    "usb_over_current_detected",
+    "sd_overcurrent_detected"
+   ]
+  },
+  "sensor.raspberry_pi_pmic_telemetry": {
+   "label": "Cobertura do PMIC",
+   "attributes": [
+    "reason",
+    "temperature_reason"
+   ]
+  },
+  "sensor.raspberry_pi_input_voltage": {
+   "label": "Tensão EXT5V medida pelo PMIC",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_pmic_temperature": {
+   "label": "Temperatura do PMIC",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_pmic_rails_power": {
+   "label": "Potência medida nos trilhos do PMIC",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk": {
+   "label": "Mídia do disco do sistema",
+   "attributes": [
+    "reason",
+    "collected_at"
+   ]
+  },
+  "sensor.raspberry_pi_system_disk_telemetry": {
+   "label": "Cobertura da telemetria do disco",
+   "attributes": [
+    "reason",
+    "sample_seconds",
+    "kernel_status",
+    "kernel_reason",
+    "kernel_log_complete",
+    "usb_version"
+   ]
+  },
+  "sensor.raspberry_pi_system_disk_usb_link_speed": {
+   "label": "Velocidade negociada do link USB",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk_busy": {
+   "label": "Ocupação do disco na janela",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk_read_iops": {
+   "label": "Leituras do disco por segundo",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk_write_iops": {
+   "label": "Gravações no disco por segundo",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk_read_rate": {
+   "label": "Vazão observada de leitura do disco",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk_write_rate": {
+   "label": "Vazão observada de gravação no disco",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk_read_latency": {
+   "label": "Latência de leitura do disco",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_system_disk_write_latency": {
+   "label": "Latência de gravação do disco",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_storage_health_run": {
+   "label": "Resultado da coleta Storage Health",
+   "attributes": [
+    "outcome",
+    "last_attempt_at",
+    "last_success_at",
+    "consecutive_failures",
+    "stale_after_min"
+   ]
+  },
+  "sensor.raspberry_pi_storage_health_last_run": {
+   "label": "Última avaliação do Storage Health",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_raspberry_storage_status": {
+   "label": "Classificação de armazenamento do Node-RED",
+   "attributes": [
+    "collected_at",
+    "history_samples",
+    "history_coverage_hours",
+    "history_oldest_at",
+    "history_since",
+    "history_previous_until",
+    "history_reason",
+    "hysteresis_percentage_points"
+   ]
+  },
+  "sensor.raspberry_pi_raspberry_storage_growth_24h": {
+   "label": "Variação de ocupação em 24 horas na mídia atual",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_raspberry_storage_growth_7d": {
+   "label": "Variação de ocupação em 7 dias na mídia atual",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_storage_maintenance_last_run": {
+   "label": "Hora da manutenção de armazenamento",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_storage_maintenance_result": {
+   "label": "Resultado da manutenção de armazenamento",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_storage_maintenance_reclaimed": {
+   "label": "Espaço reportado como recuperado na manutenção",
+   "attributes": []
+  },
+  "sensor.raspberry_pi_recorder_storage_usage": {
+   "label": "Participação do Recorder no armazenamento",
+   "attributes": [
+    "numerator_source",
+    "snapshot_status",
+    "snapshot_reason",
+    "snapshot_at"
+   ]
+  },
+  "sensor.revisao_semanal_da_documentacao": {
+   "label": "Revisão semanal da documentação",
+   "attributes": [
+    "updated_at",
+    "next_run",
+    "last_started",
+    "last_finished",
+    "last_result",
+    "last_reason",
+    "last_exit_code",
+    "last_commit"
+   ]
+  },
+  "binary_sensor.raspberry_pi_power_supply_limited": {
+   "label": "Fonte do Raspberry com limite",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_usb_overcurrent": {
+   "label": "Sobrecorrente USB registrada desde o boot",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_system_disk_errors": {
+   "label": "Incidente de I/O do disco do sistema",
+   "attributes": []
+  },
+  "binary_sensor.raspberry_pi_pmic_temperature_warning": {
+   "label": "Temperatura do PMIC acima da política",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "sensor.raspberry_pi_system_disk_usb_resets": {
+   "label": "Resets USB do disco",
+   "attributes": [
+    "last_seconds_ago",
+    "kernel_log_complete"
+   ]
+  },
+  "sensor.raspberry_pi_system_disk_usb_disconnects": {
+   "label": "Desconexões USB do disco",
+   "attributes": [
+    "last_seconds_ago",
+    "kernel_log_complete"
+   ]
+  },
+  "sensor.raspberry_pi_system_disk_timeouts": {
+   "label": "Timeouts do disco",
+   "attributes": [
+    "last_seconds_ago",
+    "kernel_log_complete"
+   ]
+  },
+  "sensor.raspberry_pi_system_disk_io_errors": {
+   "label": "Erros de I/O do disco",
+   "attributes": [
+    "last_seconds_ago",
+    "kernel_log_complete"
+   ]
+  },
+  "binary_sensor.raspberry_pi_temperature_warning": {
+   "label": "Raspberry Pi temperature warning",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_temperature_critical": {
+   "label": "Raspberry Pi temperature critical",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_cpu_warning": {
+   "label": "Raspberry Pi cpu warning",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_cpu_critical": {
+   "label": "Raspberry Pi cpu critical",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_load_warning": {
+   "label": "Raspberry Pi load warning",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_load_critical": {
+   "label": "Raspberry Pi load critical",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_memory_warning": {
+   "label": "Raspberry Pi memory warning",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_memory_critical": {
+   "label": "Raspberry Pi memory critical",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_swap_warning": {
+   "label": "Pressão de memória do Raspberry em atenção",
+   "attributes": [
+    "threshold",
+    "rule_id"
+   ]
+  },
+  "binary_sensor.raspberry_pi_swap_critical": {
+   "label": "Pressão de memória crítica no Raspberry",
+   "attributes": [
+    "threshold",
+    "rule_id"
+   ]
+  },
+  "binary_sensor.raspberry_pi_storage_warning": {
+   "label": "Raspberry Pi storage warning",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_storage_critical": {
+   "label": "Raspberry Pi storage critical",
+   "attributes": [
+    "threshold"
+   ]
+  },
+  "binary_sensor.raspberry_pi_hardware_warning": {
+   "label": "Raspberry Pi hardware warning",
+   "attributes": [
+    "threshold",
+    "reading_status"
+   ]
+  },
+  "binary_sensor.raspberry_pi_hardware_critical": {
+   "label": "Raspberry Pi hardware critical",
+   "attributes": [
+    "threshold",
+    "reading_status"
    ]
   }
  }

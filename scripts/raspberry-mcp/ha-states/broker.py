@@ -23,6 +23,7 @@ never the Home Assistant report time: a republished cache or a Home Assistant re
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -69,6 +70,16 @@ SEARCH = re.compile(r'[A-Za-z0-9_ À-ÿ]{1,40}')
 CONTENT = {'calendar': 'calendar_events', 'todo': 'todo_items'}
 # Short machine values only (versions, reasons, ISO timestamps, units, short words); anything else is withheld.
 SAFE_TEXT = re.compile(r'[\w ._:+%/°µ,()-]{0,64}')
+PRESSURE_RULE_ENTITY = re.compile(r'binary_sensor\.raspberry_pi_(?:cpu|memory|swap)_(?:warning|critical)')
+PRESSURE_THRESHOLD = re.compile(r'>= [0-9]{1,3} % for [0-9]{1,3} min')
+MEMORY_PRESSURE_ENTITY = 'sensor.raspberry_pi_memory_pressure'
+PRODUCER_CLOCKS = {MEMORY_PRESSURE_ENTITY: 'collected_at', 'sensor.raspberry_projects_mcp_state': 'collected_at',
+                   'sensor.raspberry_vault_state': 'last_checked_at'}
+MEMORY_PRESSURE_RULE = 'low_ram_sustained_psi_v1'
+MEMORY_PRESSURE_THRESHOLDS = {
+    'binary_sensor.raspberry_pi_swap_warning': 'RAM < 1536 MiB and < 20% with PSI some over 10 min',
+    'binary_sensor.raspberry_pi_swap_critical': 'RAM < 1536 MiB and < 20% with PSI full over 10 min',
+}
 CONTROL = re.compile(r'[\x00-\x1f\x7f]+')
 UNAVAILABLE = ('unavailable', 'unknown', 'missing')
 # v4 Zigbee actuators, read by exact id only (never listed). Read-only bind mounts of the unit.
@@ -537,13 +548,31 @@ def row_from(entity_id, rule, raw, now):
     meaning = None
     if entity_id.startswith('binary_sensor.') and device_class and available:
         meaning = (ON_MEANING if state == 'on' else OFF_MEANING if state == 'off' else {}).get(device_class)
+    safe_attributes = {name: scalar(attributes.get(name)) for name in rule['attributes']}
+    threshold = attributes.get('threshold')
+    if ('threshold' in safe_attributes and PRESSURE_RULE_ENTITY.fullmatch(entity_id)
+            and type(threshold) is str and PRESSURE_THRESHOLD.fullmatch(threshold)):
+        safe_attributes['threshold'] = threshold
+    if ('threshold' in safe_attributes and safe_attributes.get('rule_id') == MEMORY_PRESSURE_RULE
+            and type(threshold) is str and threshold == MEMORY_PRESSURE_THRESHOLDS.get(entity_id)):
+        safe_attributes['threshold'] = threshold
+    measured_at = reported if available else None
+    measured_ts = reported_ts if available else None
+    basis = ('home_assistant_last_report' if reported_ts is not None else 'unknown') if available else 'no_valid_value'
+    if entity_id in PRODUCER_CLOCKS:
+        collected_at = safe_attributes.get(PRODUCER_CLOCKS[entity_id])
+        collected_ts = stamp(collected_at)
+        pressure_known = entity_id != MEMORY_PRESSURE_ENTITY or state in ('observed', 'measuring', 'partial')
+        if available and pressure_known and collected_ts is not None and collected_ts <= now:
+            measured_at, measured_ts, basis = collected_at, collected_ts, 'producer_collected_at'
+        else:
+            measured_at, measured_ts, basis = None, None, 'producer_sample_time_unconfirmed'
     row.update(state=state, unit=scalar(attributes.get('unit_of_measurement')), device_class=device_class, meaning=meaning,
                reported_at=reported, report_age_seconds=None if reported_ts is None else max(0, round(now - reported_ts)),
-               measured_at=reported if available else None,
-               age_seconds=None if reported_ts is None or not available else max(0, round(now - reported_ts)),
-               age_basis=('home_assistant_last_report' if reported_ts is not None else 'unknown') if available else 'no_valid_value',
+               measured_at=measured_at, age_seconds=None if measured_ts is None else max(0, round(now - measured_ts)),
+               age_basis=basis,
                available=available,
-               attributes={name: scalar(attributes.get(name)) for name in rule['attributes']})
+               attributes=safe_attributes)
     return row
 
 
@@ -638,13 +667,16 @@ def history_view(args, policy, ha, now):
             'coverage': ['retained_state_transitions', 'attributes_and_free_text_withheld', 'durations_within_observed_window']}
     try:
         need(type(args) is dict and args.get('host') == 'raspberry'
-             and set(args) <= {'host', 'entity_id', 'days', 'window_end', 'offset', 'page_size', 'expected_digest'},
+             and set(args) <= {'host', 'entity_id', 'days', 'window_minutes', 'window_end', 'offset', 'page_size', 'expected_digest'},
              'parameters_refused')
         entity = args.get('entity_id')
         need(type(entity) is str and entity in policy['entities'], 'entity_not_registered')
         need(entity.split('.')[0] in HISTORY_DOMAINS, 'history_domain_refused')
         need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
         days, offset, size = args.get('days', 7), args.get('offset', 0), args.get('page_size', HISTORY_PAGE)
+        minutes = args.get('window_minutes', 30)
+        need('window_minutes' not in args or (type(minutes) is int and minutes == 30 and 'days' not in args),
+             'parameters_refused')
         need(type(days) is int and 1 <= days <= 7 and type(offset) is int and 0 <= offset <= MAX_HISTORY_RECORDS
              and type(size) is int and 1 <= size <= 100, 'parameters_refused')
         end = stamp(args['window_end']) if 'window_end' in args else now
@@ -654,7 +686,7 @@ def history_view(args, policy, ha, now):
         need(not offset or ('window_end' in args and digest_arg), 'page_anchor_required')
     except Refused as error:
         return dict(base, state='refused', reason=str(error), collection_error=None)
-    start = end - days * 86400
+    start = end - (minutes * 60 if 'window_minutes' in args else days * 86400)
     start_iso, end_iso = utc(start), utc(end)
     base.update(entity_id=entity, window_start=start_iso, window_end=end_iso)
     try:
@@ -759,6 +791,167 @@ def flow_evidence_view(args, ha, now):
     return dict(base, state='observed', evidence=out)
 
 
+# This fixed projection is internal to infrastructure_read. The generic state
+# and history tools still exclude presence domains.
+LOCATION_EVIDENCE_TOOL = 'ha_location_evidence_read'
+LOCATION_ROLES = ('resident_primary', 'resident_secondary')
+LOCATION_SOURCES = {'Home Assistant App': 'companion_app', 'iCloud': 'icloud'}
+LOCATION_SELECTION_REASONS = frozenset((
+    'first_source', 'fresh_location', 'reliable_coordinates', 'materially_newer',
+    'better_accuracy_within_tie', 'newer_with_equal_accuracy', 'valid_state',
+))
+
+
+def location_time(value, now):
+    try:
+        at = stamp(value) if type(value) is str and len(value) <= 40 else None
+    except (OverflowError, OSError, ValueError):
+        return None
+    # An unseeded iCloud binding uses the Unix epoch as its sentinel.
+    return at if at is not None and 946684800 <= at <= now + 60 else None
+
+
+def location_limit(value, minimum, maximum):
+    return value * 60 if type(value) in (int, float) and minimum <= value <= maximum else None
+
+
+def location_attributes(raw):
+    return raw['attributes'] if type(raw) is dict and type(raw.get('attributes')) is dict else {}
+
+
+def location_availability(raw):
+    state = raw.get('state') if type(raw) is dict else None
+    if state == 'unavailable':
+        return 'unavailable'
+    return 'available' if type(state) is str and state and state not in UNAVAILABLE else 'unknown'
+
+
+def location_number(value):
+    try:
+        number = float(value) if type(value) in (int, float, str) else None
+    except (ValueError, OverflowError):
+        number = None
+    return number if number is not None and math.isfinite(number) else None
+
+
+def location_has_coordinates(attrs):
+    lat, lon = (location_number(attrs.get(key)) for key in ('latitude', 'longitude'))
+    return lat is not None and lon is not None and abs(lat) <= 90 and abs(lon) <= 180 and (lat != 0 or lon != 0)
+
+
+def location_millis(value):
+    # Node-RED parses the same ISO clocks with Date.parse (millisecond resolution).
+    return int(value * 1000) if value is not None else None
+
+
+def location_source(raw, role, label, canonical, position_limit, report_limit, now):
+    attrs = location_attributes(raw)
+    bound = attrs.get('binding_role') == role
+    availability = location_availability(raw)
+    if not bound and availability != 'unavailable':
+        availability = 'unknown'
+    position = location_time(attrs.get('location_observed_at'), now) if bound else None
+    reported = location_time(attrs.get('source_reported_at'), now) if bound else None
+    candidates = canonical.get('location_sources')
+    quality = None
+    if type(candidates) is list and len(candidates) <= 2:
+        for item in candidates:
+            if (type(item) is dict and item.get('name') == label
+                    and location_millis(location_time(item.get('location_observed_at'), now)) == location_millis(position)
+                    and location_millis(location_time(item.get('last_updated'), now)) == location_millis(reported)):
+                quality = item.get('reliable_coordinates')
+    if availability != 'available':
+        reason = 'source_unavailable' if availability == 'unavailable' else 'source_state_unconfirmed'
+    elif position is None or reported is None:
+        reason = 'position_timestamp_unconfirmed' if position is None else 'source_report_timestamp_unconfirmed'
+    elif position_limit is None or report_limit is None:
+        reason = 'location_policy_unconfirmed'
+    elif now - position > position_limit:
+        reason = 'position_expired'
+    elif now - reported > report_limit:
+        reason = 'source_report_expired'
+    elif not location_has_coordinates(attrs):
+        reason = 'position_unusable'
+    elif quality is not True:
+        reason = 'position_unreliable' if quality is False else 'position_quality_unconfirmed'
+    else:
+        reason = 'within_position_and_report_limits'
+    ineligible = {'source_unavailable', 'position_expired', 'source_report_expired', 'position_unusable', 'position_unreliable'}
+    return {'availability': availability, 'location_observed_at': utc(position) if position else None,
+            'position_time_basis': ('icloud_binding_observation' if label == 'iCloud' else 'ha_location_change') if position else 'unknown',
+            'source_reported_at': utc(reported) if reported else None,
+            'position_age_seconds': round(max(0, now - position), 3) if position else None,
+            'source_report_age_seconds': round(max(0, now - reported), 3) if reported else None,
+            'position_limit_seconds': position_limit, 'source_report_limit_seconds': report_limit,
+            'eligibility': ('eligible' if reason == 'within_position_and_report_limits' else
+                            'ineligible' if reason in ineligible else 'unknown'),
+            'eligibility_reason': reason}
+
+
+def location_decision(raw, role, now):
+    attrs = location_attributes(raw)
+    label, reason = attrs.get('selected_location_source'), attrs.get('selection_reason')
+    reported = location_time(raw.get('last_updated'), now) if type(raw) is dict else None
+    position = location_time(attrs.get('location_observed_at'), now)
+    if (attrs.get('binding_role') != role or attrs.get('decision_owner') != 'node_red'
+            or type(attrs.get('selection_policy_version')) is not int or attrs['selection_policy_version'] != 1
+            or type(label) is not str or label not in LOCATION_SOURCES or reported is None):
+        return {'evidence': 'unknown', 'selected_source': 'unknown', 'reported_at': None,
+                'location_observed_at': None, 'valid_position_at_publication': None,
+                'gps_position_published': None, 'reason': 'canonical_publication_unconfirmed'}
+    fresh = attrs.get('location_fresh')
+    valid = fresh if type(fresh) is bool else None
+    if valid:
+        valid = position is not None and location_availability(raw) == 'available'
+    return {'evidence': 'nodered_publication_observed_in_ha', 'selected_source': LOCATION_SOURCES[label],
+            'reported_at': utc(reported), 'location_observed_at': utc(position) if position else None,
+            'valid_position_at_publication': valid, 'gps_position_published': (
+                valid and attrs.get('source_type') == 'gps' and location_has_coordinates(attrs) if valid is not None else None),
+            'reason': reason if type(reason) is str and reason in LOCATION_SELECTION_REASONS else 'unknown'}
+
+
+def location_evidence_view(ha, clock):
+    deadline = time.monotonic() + 8
+
+    def read(entity):
+        if time.monotonic() >= deadline:
+            return None
+        try:
+            return ha.state(entity)
+        except (OSError, ValueError):
+            return None
+
+    rows = {}
+    for role in LOCATION_ROLES:
+        # Only the existing aliases are read. No caller-supplied selectors.
+        suffix = role.removeprefix('resident_')
+        canonical = read(f'device_tracker.{role}_location')
+        sources = {label: read(f'device_tracker.mobile_{suffix}_source_{index}')
+                   for index, label in enumerate(LOCATION_SOURCES, 1)}
+        rows[role] = canonical, sources
+    now = clock()
+    participants = {}
+    for role, (canonical, sources) in rows.items():
+        decision = location_decision(canonical, role, now)
+        attrs = location_attributes(canonical) if decision['evidence'] != 'unknown' else {}
+        position_limit = location_limit(attrs.get('location_fresh_minutes'), 1, 120)
+        report_limit = location_limit(attrs.get('source_report_fresh_minutes'), 5, 1440)
+        participants[role] = {'decision': decision, 'sources': {
+            LOCATION_SOURCES[label]: location_source(raw, role, label, attrs, position_limit, report_limit, now)
+            for label, raw in sources.items()}}
+    complete = all(row['decision']['evidence'] != 'unknown' and row['decision']['reason'] != 'unknown'
+                   and all(source['eligibility'] != 'unknown' for source in row['sources'].values())
+                   for row in participants.values())
+    any_evidence = any(row['decision']['evidence'] != 'unknown' or
+                       any(source['availability'] != 'unknown' for source in row['sources'].values())
+                       for row in participants.values())
+    return {'state': 'observed' if complete else 'partial' if any_evidence else 'unknown',
+            'source': 'home_assistant_fixed_location_projection', 'observed_at': utc(now),
+            'collection_error': None if complete else 'location_evidence_incomplete', 'roles': participants,
+            'coverage': ['fixed_aliases_only', 'source_eligibility_at_read_time', 'decision_from_existing_publication',
+                         'position_clock_independent_of_report_or_mqtt', 'no_provider_refresh_or_authentication']}
+
+
 def handle(request, policy, ha, clock=time.time, zigbee=None, sources=None):
     now = clock()
     zigbee = ZigbeeSources() if zigbee is None else zigbee
@@ -773,6 +966,10 @@ def handle(request, policy, ha, clock=time.time, zigbee=None, sources=None):
         if request['name'] == FLOW_EVIDENCE_TOOL:
             need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
             return flow_evidence_view(args, ha, now)
+        if request['name'] == LOCATION_EVIDENCE_TOOL:
+            need(args == {'host': 'raspberry'}, 'parameters_refused')
+            need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
+            return location_evidence_view(ha, clock)
         need(request['name'] == TOOL, 'parameters_refused')
         need(type(args) is dict and args.get('host') == 'raspberry'
              and set(args) <= {'host', 'entity_id', 'entity_ids', 'domain', 'search', 'offset', 'page_size', 'view', 'status'},

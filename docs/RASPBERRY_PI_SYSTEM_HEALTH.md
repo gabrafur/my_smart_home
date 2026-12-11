@@ -449,10 +449,11 @@ ocorreu.
   Eventos do kernel desde o boot, filtrados pelo disco do sistema e pela porta
   USB dele: resets USB, desconexões, erros de I/O, timeouts e subtensão, cada um
   com `*_last_seconds_ago`. Cada seção tem status `ok`, `missing`, `stale`,
-  `failed` ou `unsupported` com a razão; PSI não é coletado: o kernel do Raspberry
-  Pi OS é compilado com `CONFIG_PSI=y` e `CONFIG_PSI_DEFAULT_DISABLED=y`, então
-  `/proc/pressure` não existe. Habilitar exige `psi=1` em `cmdline.txt` e um
-  reboot numa janela autorizada pelo dono
+  `failed` ou `unsupported` com a razão. A pressão de memória usa o coletor
+  de métricas de um minuto e tem histórico próprio. Um kernel com
+  `CONFIG_PSI_DEFAULT_DISABLED=y` pode expor `/proc/pressure/memory` quando
+  iniciado com `psi=1`. Se a interface estiver ausente, a pressão medida por
+  PSI permanece desconhecida
 - Percentual do Recorder (`sensor.raspberry_pi_recorder_storage_usage`): tamanho
   lógico do banco dividido pelo tamanho atual do sistema de arquivos de `/config`.
   Desde 10/12/2026 o numerador é o arquivo vivo `home-assistant_v2.db`
@@ -465,6 +466,26 @@ ocorreu.
 - Interface de rede padrao, estado do link, IP e trafego RX/TX
 - `vcgencmd get_throttled`, quando o runtime e o device de firmware estiverem disponiveis no container
 
+### Ventoinha conectada à placa
+
+O coletor nativo de um minuto lê o tacômetro da ventoinha do conector FAN,
+o PWM e o estágio térmico do kernel. O estágio é comparado com os níveis do
+Device Tree do equipamento. O Home Assistant publica RPM, PWM, estágio,
+horário da amostra e a classificação do produtor. O card de hardware em
+Servidor mostra essas leituras e o painel Saúde usa a mesma classificação
+para destacar pendências. A Eva recebe a leitura pelo componente
+`board_fan` de `household_status_read` e pode consultar os sensores pelo
+`ha_states_read` e as séries numéricas retidas pelo `ha_history_read`.
+
+RPM zero com estágio e PWM em repouso é esperado. Com uma solicitação de
+ventilação confirmada, o produtor exige três amostras consecutivas no mesmo
+boot, com ao menos 120 segundos de duração, para confirmar ausência de
+rotação sob demanda. Lacunas ou reinicialização interrompem a série. Depois
+de uma falha confirmada, o repouso ou a perda de leitura mantêm a recuperação
+pendente até haver rotação medida sob demanda no mesmo boot. A amostra de
+ventoinha vence após 150 segundos. A coleta preserva os controles existentes
+de PWM e temperatura.
+
 ## Severidade
 
 Os limites foram ajustados para Raspberry Pi 5:
@@ -473,7 +494,36 @@ Os limites foram ajustados para Raspberry Pi 5:
 - CPU: warning `>= 85% por 10 min`; critical `>= 95% por 15 min`
 - Load 5m: warning `>= 1.2x cores por 10 min`; critical `>= 2x cores por 10 min`
 - Memoria: warning `>= 80% por 10 min`; critical `>= 90% por 5 min`
-- Swap: warning `>= 25% por 10 min`; critical `>= 50% por 5 min`
+- Pressão de memória: reaproveita do [guardião](HOST_MEMORY_GUARDIAN.md) a
+  referência de RAM disponível abaixo de **1.536 MiB e 20%**. O aviso exige
+  baixa disponibilidade contínua e PSI `some` de pelo menos 0,01% (a menor
+  leitura positiva de `avg60`) em oito dos dez últimos intervalos, com pelo
+  menos dez minutos válidos. O nível crítico aplica a mesma regra a PSI `full`.
+  É uma regra inicial baseada na presença de espera mensurável, sem um limiar
+  de gravidade calibrado em porcentagem. Compare sete dias de PSI e paginação,
+  incluindo backups, antes de propor outro limiar. A baixa exige 10 minutos
+  de amostras novas sem pressão corroborada. Lacunas e troca de boot invalidam
+  os deltas e não confirmam baixa. Um novo OOM é evidência separada do observador
+  do host. Os identificadores históricos `raspberry_pi_swap_warning` e
+  `raspberry_pi_swap_critical` usam agora `rule_id: low_ram_sustained_psi_v1`.
+- Ocupação da swap: o percentual e os bytes seguem como informação de
+  capacidade no painel. `pswpin`/`pswpout` medem atividade, e o PSI mede espera.
+  Com zram sem dispositivo de apoio, a swap ocupa RAM comprimida sem gravações
+  no SSD. O guardião e a retenção do sistema recuperam apenas temporários e
+  sessões que passam nas regras de elegibilidade. O kernel libera as páginas
+  quando os arquivos ou processos de origem as liberam.
+- MCP Raspberry Projetos e Serviços: o coletor do host lê os estados das
+  quatro unidades fixas de transporte (túnel ChatGPT, edge Claude, HTTP local
+  e socket local). Em Saúde aparece o resumo e, em Rede e backups, a leitura
+  e o horário de cada rota. Esses estados verificam as unidades do Raspberry.
+  Um teste funcional exige uma solicitação pelo cliente correspondente. A
+  conta de sistema bloqueada do coletor pode ler propriedades pelo barramento
+  local no confinamento existente. A atualização e a reversão do unit usam
+  as imagens verificadas em `scripts/host-throttling/install.py`.
+- Bitwarden: o painel reaproveita a entidade do monitor do cofre para a
+  sessão e as unidades do broker, túnel ChatGPT e edge Claude. A leitura não
+  executa login nem abre o cofre. A exposição ao MCP usa somente o estado,
+  horários, unidades e contagem de falhas de confirmação de rotação.
 - Armazenamento: warning `>= 70% por 5 min`; high `>= 80%` no Node-RED; critical `>= 90% por 2 min`
 - Hardware: warning se houve evento de undervoltage/throttling desde o boot; critical se a condicao estiver ativa
 - Alimentacao: warning se a fonte negociou menos de 5000 mA por 2 min

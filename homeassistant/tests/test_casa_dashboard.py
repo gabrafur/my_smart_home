@@ -66,15 +66,31 @@ class CasaDashboardTest(unittest.TestCase):
             with self.subTest(entity=entity):
                 self.assertIn(f"entity: {entity}\n", casa)
 
-    def test_server_commands_live_only_in_the_admin_dashboard_and_confirm(self) -> None:
+    def test_network_and_backups_uses_the_active_zigbee_radio_for_firmware_status(self) -> None:
+        for path in (SISTEMA, DASHBOARDS / "en" / "sistema.yaml"):
+            with self.subTest(path=path):
+                dashboard = path.read_text(encoding="utf-8")
+                details = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: uso-codex\n", 1)[0]
+                tile = re.search(r"type: tile\n\s+entity: update\.slzb_mrw10u_zigbee_firmware_2\n[\s\S]*?\n {10}- ", details)
+                self.assertIsNotNone(tile)
+                self.assertIn("state_content: installed_version\n", tile.group(0))
+                self.assertNotIn("entity: update.slzb_mrw10u_zigbee_firmware\n", dashboard)
+
+    def test_host_commands_live_only_in_the_admin_health_commands_and_confirm(self) -> None:
         casa = CASA.read_text(encoding="utf-8")
         sistema = SISTEMA.read_text(encoding="utf-8")
+        health, _ = sistema.split("    path: servidor\n", 1)
+        commands = health.split("heading: Comandos\n", 1)[1]
+        self.assertCountEqual(re.findall(r"(?m)^\s+perform_action: (\S+)$", health), SERVER_COMMANDS)
         for entity in SERVER_COMMANDS:
             with self.subTest(entity=entity):
                 self.assertNotIn(entity, casa)
                 blocks = tile_blocks(sistema, entity)
                 self.assertEqual(len(blocks), 1)
                 self.assertIn("confirmation:", blocks[0])
+                self.assertIn("hide_state: true", blocks[0])
+                self.assertIn("columns: 6", blocks[0])
+                self.assertIn(f"entity: {entity}\n", commands)
 
     def test_gate_always_confirms(self) -> None:
         casa = CASA.read_text(encoding="utf-8")
@@ -136,7 +152,39 @@ class CasaDashboardTest(unittest.TestCase):
         sistema = SISTEMA.read_text(encoding="utf-8")
         self.assertNotIn("heading: Atenção", casa)
         self.assertIn("heading: Pede atenção", sistema)
-        self.assertIn("binary_sensor.tuya_devices", sistema)
+        self.assertIn("sensor.tuya_devices_state", sistema)
+
+    def test_health_dashboard_scopes_tuya_to_monitor_coverage_in_both_languages(self) -> None:
+        for path, services, ratio in [
+            (SISTEMA, "Serviços", "de"),
+            (DASHBOARDS / "en" / "sistema.yaml", "Services", "of"),
+        ]:
+            with self.subTest(path=path):
+                dashboard = path.read_text(encoding="utf-8")
+                panel = dashboard.split("    path: servidor")[0]
+                details = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: uso-codex", 1)[0]
+                self.assertNotIn("binary_sensor.tuya_devices", panel)
+                priority, service_section = panel.split(f"heading: {services}\n", 1)
+                self.assertNotIn("sensor.tuya_devices_state", priority)
+                summary = service_section.split("entity_id: sensor.tuya_devices_state\n", 1)[1].split("      - type: grid", 1)[0]
+                self.assertIn("text_only: true", summary)
+                self.assertIn("rows: 1", summary)
+                self.assertRegex(summary, r"entity: sensor\.tuya_devices_state\n\s+state:\n\s+- offline")
+                self.assertRegex(summary, r"tap_action:\n\s+action: navigate\n"
+                                          r"\s+navigation_path: /painel-sistema/rede-backups")
+                self.assertNotIn("- online", summary)
+                for phase in ("offline", "recovering", "checking"):
+                    self.assertIn(f"phase == '{phase}'", summary)
+                self.assertIn("state_attr('sensor.tuya_devices_state', 'monitored_device_count')", summary)
+                self.assertIn("state_attr('sensor.tuya_devices_state', 'confirmed_offline_device_count')", summary)
+                self.assertNotIn("checked_at", summary)
+                self.assertIn("if phase == 'offline' and monitored is integer and confirmed is integer", summary)
+                self.assertIn("{{ format_number_ptbr(confirmed) }} " + ratio + " {{ format_number_ptbr(monitored) }}", summary)
+                for inference_or_identity in ("offline_devices", "numeric_state", "float(0)", "'off'"):
+                    self.assertNotIn(inference_or_identity, summary)
+                for attribute in ("checked_at", "last_outage", "last_recovery", "failure_confirmation_s", "recovery_confirmation_s"):
+                    self.assertRegex(details, rf"entity: sensor\.tuya_devices_state\n\s+attribute: {attribute}")
+                self.assertNotIn("confirmed_offline_device_count", details)
 
     def test_public_dashboards_use_role_entities_for_people(self) -> None:
         casa = CASA.read_text(encoding="utf-8")

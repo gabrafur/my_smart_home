@@ -7,8 +7,8 @@ const timestamp = {type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}
 const timePattern = new RegExp(timestamp.pattern);
 const digest = /^[a-f0-9]{64}$/;
 const receiptTool = 'events_delivery_receipt_read';
-const views = ['host', 'scheduled_jobs', 'nodered_comparison', 'recorder_cycle', 'nodered_simulation',
-  'backup_lineage', 'storage_trends', 'eap650', 'zigbee_network', 'automation_runs', 'mqtt_probe', 'flow_proofs', 'restore_linkage'];
+const views = ['host', 'host_pressure', 'scheduled_jobs', 'nodered_comparison', 'recorder_cycle', 'nodered_simulation',
+  'backup_lineage', 'storage_trends', 'eap650', 'zigbee_network', 'automation_runs', 'mqtt_probe', 'flow_proofs', 'restore_linkage', 'location_reserve'];
 const annotations = {readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false};
 const tools = [
   {name: 'incident_timeline_read',
@@ -16,7 +16,7 @@ const tools = [
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'window_end', 'window_minutes'],
       properties: {host, window_end: timestamp, window_minutes: {type: 'integer', enum: [15, 60, 240]}}}, annotations},
   {name: 'infrastructure_read',
-    description: 'Read sanitized host evidence, scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends, EAP650 coverage or zigbee_network (Node-RED Zigbee network phase, last hourly path scan, open route incidents, coordinator firmware, last coordinator backup, adapter errors and Zigbee2MQTT log counts of the last 24h). automation_runs correlates the last persisted exterior-lighting operation (Node-RED context: operation, expected state, issue time) with the targets of the deployed flow and what Zigbee2MQTT logged per target (previous state, reported change, failed command), with a verdict per target (confirmed, divergent, insufficient_evidence and the reason), the confirmation recorded by the flow and state changes of the last 24h outside any operation (never attributed to the flow); the flow records the trigger (sunset, sunrise or manual) since 05/12/2026 and a durable last-operation record survives the confirmation; flow_outcome says whether the flow concluded; since 05/12/2026 the flow also closes a per-lamp result once (flow_target_result: confirmed, failed at the radio with its cause, opposite state or no report per target; closed when every target answered, at the confirmation deadline or on the first start after a restart) and warns once on a radio failure without repeating the command. mqtt_probe is the latest isolated MQTT check (own broker user confined to its probe topics: connect, QoS 1 publish/subscribe round trip, and proof that a device topic is withheld from it), with freshness from the producer. flow_proofs applies the same proof model to the alarm, garage gate and Zigbee monitor flows: the last decision each flow persisted (alarm desired state, gate relay pulse, Zigbee outage and recovery) against the Recorder transitions of the security panel, the gate relay and the Zigbee2MQTT bridge in a short window around it, with a verdict per flow (confirmed, divergent, insufficient_evidence and the reason); the gate has no position sensor, so only the relay pulse is provable. restore_linkage compares the bundle fingerprint (sha256) of the latest protected offsite backup with the one the last isolated restore test used (covers_latest_backup, covers_an_older_bundle, bundle_unidentified or failed); an isolated file restore is not a full recovery. nodered_simulation requires a fixed synthetic Recorder scenario. No controls or network probes.',
+    description: 'Read sanitized host evidence including producer-owned memory pressure (PSI stalls, swap activity and OOM window, independent of swap occupancy), host_pressure (CPU, RAM and swap with 30 minutes of retained state intervals, producer limits, and explicit sample coverage), scheduled jobs, Node-RED configuration or passive flow proof, backup lineage, storage trends, EAP650 coverage or zigbee_network (Node-RED Zigbee network phase, last hourly path scan, open route incidents, coordinator firmware, last coordinator backup, adapter errors and Zigbee2MQTT log counts of the last 24h). automation_runs correlates the last persisted exterior-lighting operation (Node-RED context: operation, expected state, issue time) with the targets of the deployed flow and what Zigbee2MQTT logged per target (previous state, reported change, failed command), with a verdict per target (confirmed, divergent, insufficient_evidence and the reason), the confirmation recorded by the flow and state changes of the last 24h outside any operation (never attributed to the flow); the flow records the trigger (sunset, sunrise or manual) since 05/12/2026 and a durable last-operation record survives the confirmation; flow_outcome says whether the flow concluded; since 05/12/2026 the flow also closes a per-lamp result once (flow_target_result: confirmed, failed at the radio with its cause, opposite state or no report per target; closed when every target answered, at the confirmation deadline or on the first start after a restart) and warns once on a radio failure without repeating the command. mqtt_probe is the latest isolated MQTT check (own broker user confined to its probe topics: connect, QoS 1 publish/subscribe round trip, and proof that a device topic is withheld from it), with freshness from the producer. flow_proofs applies the same proof model to the alarm, garage gate and Zigbee monitor flows: the last decision each flow persisted (alarm desired state, gate relay pulse, Zigbee outage and recovery) against the Recorder transitions of the security panel, the gate relay and the Zigbee2MQTT bridge in a short window around it, with a verdict per flow (confirmed, divergent, insufficient_evidence and the reason); the gate has no position sensor, so only the relay pulse is provable. restore_linkage compares the bundle fingerprint (sha256) of the latest protected offsite backup with the one the last isolated restore test used (covers_latest_backup, covers_an_older_bundle, bundle_unidentified or failed); an isolated file restore is not a full recovery. nodered_simulation requires a fixed synthetic Recorder scenario. location_reserve gives anonymous Companion App and iCloud position and report clocks, age, limits and eligibility, plus observed Node-RED decision records. No controls or network probes.',
     inputSchema: {type: 'object', additionalProperties: false, required: ['host', 'view'],
       properties: {host, view: {type: 'string', enum: views}, scenario: {type: 'string', enum: recorderSimulationCases}}}, annotations},
   {name: receiptTool,
@@ -46,6 +46,10 @@ export function invokeRecovery(arguments_, socket = RECOVERY_SOCKET) {
 const STATES_SOCKET = '/run/raspberry-mcp/ha-states.sock';
 export function invokeFlowEvidence(anchors, socket = STATES_SOCKET) {
   return invokeSocket({name: 'ha_flow_evidence_read', arguments: {host: 'raspberry', anchors}}, socket, 20000, 'flow_evidence');
+}
+
+function invokeLocationEvidence() {
+  return invokeSocket({name: 'ha_location_evidence_read', arguments: {host: 'raspberry'}}, STATES_SOCKET, 18000, 'location_evidence');
 }
 
 function invokeSocket(request, socket, deadline, label) {
@@ -87,9 +91,15 @@ const BRIDGE_VERSION = 'sensor.zigbee2mqtt_bridge_version';
 const ROUTER = {internet: 'sensor.roteador_internet', wifi_24ghz_channel: 'sensor.roteador_wi_fi_24_ghz_canal',
   wifi_5ghz_channel: 'sensor.roteador_wi_fi_5_ghz_canal', ports_with_link: 'sensor.roteador_portas_com_link',
   connected_clients: 'sensor.roteador_clientes_conectados'};
-const STATUS_ENTITIES = [...HOST_ENTITIES, BRIDGE, BRIDGE_VERSION, ...Object.values(ROUTER)];
+const TUYA = 'binary_sensor.tuya_devices';
+const TUYA_PHASE = 'sensor.tuya_devices_state';
+const HOST_HEALTH = 'sensor.raspberry_pi_health';
+const BOARD_FAN = 'sensor.raspberry_pi_board_fan_status';
+const MEMORY_PRESSURE = 'sensor.raspberry_pi_memory_pressure';
+const MEMORY_PRESSURE_RULE = 'low_ram_sustained_psi_v1';
+const STATUS_ENTITIES = [...HOST_ENTITIES, BRIDGE, BRIDGE_VERSION, ...Object.values(ROUTER), TUYA, HOST_HEALTH];
 const statusDescriptor = {name: statusTool,
-  description: 'Read one per-component household status: Home Assistant, Node-RED and MQTT health, Raspberry host warnings (Home Assistant Raspberry Pi warning/critical sensors, including undervoltage and throttling), Git and offsite backups with freshness by producer cadence (offsite also says whether the last isolated restore test used the latest bundle, by fingerprint), assistant event delivery, Zigbee2MQTT (bridge connection and Node-RED network phase), the Zigbee coordinator (hourly path scan, adapter errors, firmware), Zigbee device availability, Zigbee routers (component zigbee_routers: mesh relays online/offline), and the internet router (component router) (WAN link, Wi-Fi channels, ports), and the collectors that feed these reads (component collectors: evidence freshness, open maintenance incidents, operations awaiting the owner). Each component has state (ok, attention, critical or unknown), reasons, certainty, source, observed_at/age and dependencies. Composes existing read-only tools; an unreadable source stays unknown. No actions.',
+  description: 'Read per-component household status for host, board fan (tachometer RPM, requested cooling and retained demand observation), Home Assistant, Node-RED, MQTT, backups, assistant delivery, Zigbee, router, Tuya aggregate and collectors. Each component has state, reasons, source, observation age and dependencies. No device-level inference or actions.',
   inputSchema: {type: 'object', additionalProperties: false, required: ['host'], properties: {host}}, annotations};
 tools.push(statusDescriptor);
 
@@ -128,7 +138,7 @@ function serviceComponents(health, now, probe) {
   });
 }
 
-function hostComponent(states, diagnostics, now, diagnosticsFailure) {
+function hostComponent(states, diagnostics, pressure, now, diagnosticsFailure) {
   const byId = Object.fromEntries(rows(states?.entities).map(row => [row?.entity_id, row]));
   const reasons = [];
   let unknown = 0;
@@ -140,23 +150,45 @@ function hostComponent(states, diagnostics, now, diagnosticsFailure) {
   // not_supported those bits are absent and an `off` hardware sensor proves nothing (B8, 02/12/2026).
   const hexKnown = Boolean(hex?.available) && /^0x[0-9a-f]{1,8}$/i.test(hex.state ?? '');
   const throttlingObservable = vcgencmd || hexKnown;
+  const activePressureRule = pressure.producer_state !== null || hasMemoryPressureRule(byId);
   for (const metric of HOST_METRICS) {
     if (metric === 'hardware' && !throttlingObservable) continue;
+    if (metric === 'swap' && activePressureRule) continue;
     for (const [severity, rank] of [['critical', 2], ['warning', 1]]) {
       const row = byId[`binary_sensor.raspberry_pi_${metric}_${severity}`];
       if (!row?.available) unknown += 1;
       else if (row.state === 'on') { reasons.push(`${metric}_${severity}`); level = Math.max(level, rank); }
     }
   }
+  const pressureIncomplete = activePressureRule && pressure.state !== 'observed';
+  if (pressureIncomplete) reasons.push('memory_pressure_coverage_incomplete');
+  if (activePressureRule && ['warning', 'critical'].includes(pressure.severity)) {
+    level = Math.max(level, pressure.severity === 'critical' ? 2 : 1);
+    reasons.push(`memory_pressure_${pressure.severity}`);
+  }
   const memory = diagnostics?.evidence?.memory?.data;
   const filesystem = diagnostics?.evidence?.filesystem?.data;
+  const canonical = byId[HOST_HEALTH];
+  const classification = canonical?.attributes?.classification_reason;
+  const canonicalState = canonical?.available && ['normal', 'incomplete', 'warning', 'critical'].includes(canonical.state)
+    ? canonical.state : null;
+  const incomplete = canonical && (!canonicalState || canonicalState === 'incomplete' || classification === 'metrics_unavailable');
+  if (incomplete) reasons.push('home_assistant_host_coverage_incomplete');
+  else if (classification === 'thresholds' && ['warning', 'critical'].includes(canonicalState)) {
+    level = Math.max(level, canonicalState === 'critical' ? 2 : 1);
+    reasons.push(`home_assistant_host_${canonicalState}`);
+  }
   const facts = {
     temperature_celsius: diagnostics?.evidence?.temperature?.data?.celsius ?? null,
     memory_available_bytes: memory?.MemAvailable ?? null, memory_total_bytes: memory?.MemTotal ?? null,
     swap_free_bytes: memory?.SwapFree ?? null, swap_total_bytes: memory?.SwapTotal ?? null,
+    memory_pressure: pressure,
     filesystem_available_bytes: filesystem?.available_bytes ?? null, filesystem_total_bytes: filesystem?.total_bytes ?? null,
     throttled_hex: hex?.available ? hex.state : null,
     throttling_source: vcgencmd ? 'host_diagnostics_vcgencmd' : hexKnown ? 'home_assistant_raspberry_pi_metrics' : 'unavailable',
+    canonical_health_state: canonicalState,
+    canonical_collection_at: stampOf(canonical?.attributes?.collected_at),
+    missing_sources: Array.isArray(canonical?.attributes?.missing_sources) ? canonical.attributes.missing_sources : null,
   };
   const read = states && states.state === 'observed';
   if (!read) reasons.push(`home_assistant_host_sensors_${states?.reason ?? states?.collection_error ?? 'unavailable'}`);
@@ -164,13 +196,52 @@ function hostComponent(states, diagnostics, now, diagnosticsFailure) {
   if (read && !throttlingObservable) reasons.push('throttling_not_observable');
   // Without host_diagnostics the facts are empty and only Home Assistant's sensors decide: say so.
   if (!diagnostics) reasons.push(`host_diagnostics_${diagnosticsFailure ?? 'unavailable'}`);
-  const state = !read ? 'unknown' : level === 2 ? 'critical' : level === 1 ? 'attention' : unknown ? 'unknown' : 'ok';
+  const state = !read ? 'unknown' : level === 2 ? 'critical' : level === 1 ? 'attention' : unknown || incomplete || pressureIncomplete ? 'unknown' : 'ok';
   if (state === 'ok') reasons.unshift('no_home_assistant_host_warning');
   return component('host', {state, reasons,
-    certainty: !read ? 'low' : unknown || !throttlingObservable || !diagnostics ? 'medium' : 'high',
+    certainty: !read ? 'low' : unknown || incomplete || pressureIncomplete || !throttlingObservable || !diagnostics ? 'medium' : 'high',
     source: 'home_assistant_raspberry_pi_warning_sensors+host_diagnostics', observed_at: stampOf(states?.observed_at),
     age_seconds: age(states?.observed_at, now), dependencies: [], facts,
     rule_owner: 'home_assistant_raspberry_pi_system_health_package'});
+}
+
+function boardFanComponent(evidence, now) {
+  const row = rows(evidence?.entities).find(item => item?.entity_id === BOARD_FAN);
+  const attrs = row?.attributes;
+  const sourceTime = instant(attrs?.collected_at);
+  const brokerTime = instant(evidence?.observed_at);
+  const reference = Number.isFinite(brokerTime) ? Math.max(now, brokerTime) : now;
+  const maxAge = knownCount(attrs?.max_age_seconds);
+  const ageMs = reference - sourceTime;
+  const stale = attrs?.freshness === 'stale' || Number.isFinite(sourceTime) && maxAge > 0 && ageMs > maxAge * 1000;
+  const fresh = attrs?.freshness === 'fresh' && maxAge > 0 && maxAge <= 3600 && ageMs >= 0 && ageMs <= maxAge * 1000;
+  const source = `ha_states_read.${BOARD_FAN}`;
+  const producer = 'raspberry_board_fan_sysfs_collector';
+  const status = ['idle', 'spinning', 'no_rpm_with_demand', 'sustained_no_rpm_with_demand'].includes(row?.state)
+    ? row.state : 'unknown';
+  const coverage = ['complete', 'partial', 'unavailable'].includes(attrs?.coverage) ? attrs.coverage : 'unavailable';
+  const producerReason = code.test(attrs?.reason ?? '') ? attrs.reason : null;
+  const fact = value => fresh ? knownCount(value) : null;
+  const facts = {status: fresh ? status : 'unknown', coverage: fresh ? coverage : 'unavailable',
+    producer_reason: producerReason, boot_at: stampOf(attrs?.boot_at), max_age_seconds: maxAge,
+    rpm: fact(attrs?.rpm), pwm_raw: fact(attrs?.pwm_raw),
+    cooling_state: fact(attrs?.cooling_state),
+    recovery_pending: fresh && typeof attrs?.recovery_pending === 'boolean' ? attrs.recovery_pending : null,
+    valid_samples: fact(attrs?.valid_samples), demand_without_rpm_seconds: fact(attrs?.demand_without_rpm_seconds)};
+  const base = {source, rule_owner: producer, observed_at: stampOf(attrs?.collected_at),
+    freshness: fresh ? 'fresh' : stale ? 'stale' : 'unknown',
+    age_seconds: age(attrs?.collected_at, reference), dependencies: ['host', 'homeassistant'], facts};
+  if (!fresh) return component('board_fan', {...base, reasons: [stale ? 'fan_sample_stale' : 'fan_sample_time_unavailable']});
+  if (status === 'sustained_no_rpm_with_demand' && coverage === 'complete') {
+    return component('board_fan', {...base, state: 'attention', certainty: 'high', reasons: ['fan_sustained_no_rpm_with_demand']});
+  }
+  if (facts.recovery_pending) return component('board_fan', {...base, state: 'attention', certainty: 'medium',
+    reasons: ['fan_recovery_unconfirmed']});
+  if (coverage === 'complete' && ['idle', 'spinning'].includes(status)) {
+    return component('board_fan', {...base, state: 'ok', certainty: 'high', reasons: [`fan_${status}`]});
+  }
+  return component('board_fan', {...base, reasons: [status === 'no_rpm_with_demand'
+    ? 'fan_demand_without_rpm_awaiting_confirmation' : 'fan_evidence_incomplete']});
 }
 
 function restoreReasons(linkage) {
@@ -272,6 +343,161 @@ function zigbeeRoutersComponent(zigbee, now) {
 const entityMap = states => Object.fromEntries(rows(states?.entities).map(row => [row?.entity_id, row]));
 const rowTime = (row, states) => row?.measured_at ?? states?.observed_at;
 
+const PRESSURE = {cpu: 'cpu_usage', memory: 'memory_usage', swap: 'swap_usage'};
+const pressureId = metric => `sensor.raspberry_pi_${PRESSURE[metric]}`;
+const pressureRuleId = (metric, level) => `binary_sensor.raspberry_pi_${metric}_${level}`;
+const PRESSURE_IDS = Object.keys(PRESSURE).flatMap(metric => [pressureId(metric),
+  pressureRuleId(metric, 'warning'), pressureRuleId(metric, 'critical')]);
+const hasMemoryPressureRule = byId => ['warning', 'critical'].some(level =>
+  byId[pressureRuleId('swap', level)]?.attributes?.rule_id === MEMORY_PRESSURE_RULE);
+
+function percent(value) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value))) return null;
+  const n = Number(value);
+  return n >= 0 && n <= 100 ? n : null;
+}
+
+function memoryPressureObservation(evidence, now) {
+  const row = entityMap(evidence)[MEMORY_PRESSURE];
+  const attrs = row?.attributes;
+  const nativeAt = time(attrs?.collected_at);
+  const brokerAt = instant(evidence?.observed_at);
+  const reference = Number.isFinite(brokerAt) ? Math.max(now, brokerAt) : now;
+  const validTime = Number.isFinite(nativeAt) && nativeAt <= reference;
+  const producerState = row?.available && ['observed', 'measuring', 'partial'].includes(row.state) ? row.state : null;
+  const state = producerState && validTime ? producerState : 'unknown';
+  const report = state === 'unknown' ? null : attrs;
+  const rate = value => Number.isFinite(value) && value >= 0 ? value : null;
+  const producerReason = typeof attrs?.reason === 'string' && code.test(attrs.reason) ? attrs.reason : null;
+  return {state, producer_state: producerState, source: `ha_states_read.${MEMORY_PRESSURE}`,
+    observed_at: validTime ? attrs.collected_at : null, age_seconds: validTime ? (reference - nativeAt) / 1000 : null,
+    reported_at: stampOf(row?.reported_at),
+    reason: producerState && !validTime ? 'producer_sample_time_unconfirmed' : producerReason ?? 'memory_pressure_source_unavailable',
+    producer_reason: producerReason,
+    rule_owner: 'home_assistant_raspberry_pi_system_health_package',
+    severity: ['normal', 'warning', 'critical'].includes(report?.severity) ? report.severity : null,
+    sample_count: knownCount(report?.sample_count), window_seconds: rate(report?.window_seconds),
+    psi_some_percent: typeof report?.psi_some_percent === 'number' ? percent(report.psi_some_percent) : null,
+    psi_full_percent: typeof report?.psi_full_percent === 'number' ? percent(report.psi_full_percent) : null,
+    swap_in_kib_s: rate(report?.swap_in_kib_s), swap_out_kib_s: rate(report?.swap_out_kib_s),
+    oom_kills_window: knownCount(report?.oom_kills_window),
+    low_memory_mib: rate(report?.low_memory_mib), low_memory_percent: typeof report?.low_memory_percent === 'number' ? percent(report.low_memory_percent) : null};
+}
+
+function pressureMetric(metric, byId, history, now, informational) {
+  const sensor = pressureId(metric);
+  const row = byId[sensor];
+  const value = row?.available && row.unit === '%' ? percent(row.state) : null;
+  const transitions = rows(history?.transitions).map(entry => ({at: time(entry.at),
+    value: entry.state === 'observed' ? percent(entry.value) : null}));
+  const valid = transitions.filter(entry => Number.isFinite(entry.at) && entry.value !== null);
+  const windowEnd = time(history?.window_end);
+  const windowStart = time(history?.window_start);
+  const complete = Boolean(windowEnd === now && windowStart === now - 1800000 &&
+    history?.interval_coverage?.coverage_complete && !history.collection_error &&
+    history.next_offset === null && transitions.length === history.total && valid.length === transitions.length && valid.length > 0);
+  function rule(level) {
+    const source = pressureRuleId(metric, level);
+    const band = byId[source];
+    const match = /^>= (\d{1,3}) % for (\d{1,3}) min$/.exec(band?.attributes?.threshold ?? '');
+    const limit = match ? percent(match[1]) : null;
+    const below = complete && limit !== null ? valid.findLastIndex(entry => entry.value < limit) : -1;
+    const last = valid.at(-1);
+    const sustained = complete && limit !== null && last.value >= limit ? valid[below + 1] : null;
+    let longest = null;
+    if (complete && limit !== null) {
+      longest = 0;
+      let started = null;
+      for (const [index, entry] of valid.entries()) {
+        if (entry.value < limit) {
+          started = null;
+          continue;
+        }
+        started ??= entry.at;
+        longest = Math.max(longest, (valid[index + 1]?.at ?? windowEnd) - started);
+      }
+    }
+    return {source: `ha_states_read.${source}`, expression: match ? band.attributes.threshold : null,
+      limit_percent: limit, configured_on_seconds: match ? Number(match[2]) * 60 : null,
+      distance_to_limit_percentage_points: value !== null && limit !== null ? Math.round((limit - value) * 100) / 100 : null,
+      producer_state: band?.available && ['on', 'off'].includes(band.state) ? band.state : null,
+      producer_last_changed_at: stampOf(band?.last_changed), producer_reported_at: stampOf(band?.reported_at),
+      longest_recorded_above_seconds: longest === null ? null : Math.round(longest / 1000),
+      recorded_above_seconds: sustained ? Math.round((windowEnd - sustained.at) / 1000) : null,
+      recorded_duration_basis: sustained ? (below < 0 ? 'at_least_since_window_start' : 'recorder_state_interval') : null};
+  }
+  return {metric, source: `ha_states_read.${sensor}`, value, unit: '%', observed_at: value === null ? null : stampOf(row.measured_at),
+    age_seconds: value === null ? null : age(row.measured_at, now), age_basis: row?.age_basis ?? null,
+    window: {source: 'ha_history_read.home_assistant.recorder', start: history?.window_start ?? null, end: history?.window_end ?? null,
+      coverage: complete ? 'retained_state_intervals' : valid.length ? 'partial' : 'insufficient', valid_records: valid.length,
+      observed_peak_percent: valid.length ? Math.max(...valid.map(entry => entry.value)) : null,
+      net_change_percentage_points: complete && valid.length > 1 ? Math.round((valid.at(-1).value - valid[0].value) * 100) / 100 : null,
+      sample_cadence_proven: false},
+    ...(informational ? {interpretation: 'swap_occupancy_informational', warning: null, critical: null}
+      : {warning: rule('warning'), critical: rule('critical')})};
+}
+
+async function hostPressure(read, now) {
+  const states = await read('ha_states_read', {entity_ids: PRESSURE_IDS});
+  const byId = entityMap(states);
+  const pressure = memoryPressureObservation(await read('ha_states_read', {entity_id: MEMORY_PRESSURE}), now);
+  const currentRule = pressure.producer_state !== null || hasMemoryPressureRule(byId);
+  const window_end = iso(now);
+  const metrics = [];
+  for (const metric of Object.keys(PRESSURE)) {
+    const history = await read('ha_history_read', {entity_id: pressureId(metric), window_minutes: 30, window_end, page_size: 100});
+    metrics.push(pressureMetric(metric, byId, history, now, metric === 'swap' && currentRule));
+  }
+  return {state: metrics.every(item => item.value === null) && pressure.state === 'unknown' ? 'unknown' : 'partial',
+    metrics, memory_pressure: pressure,
+    coverage: ['home_assistant_thresholds_only', 'retained_states_not_sample_uptime', 'no_alert_or_recovery_inferred',
+      'filesystem_trends_use_storage_health_current_media_epoch']};
+}
+
+function tuyaComponent(states, phaseStates, now) {
+  const row = entityMap(states)[TUYA];
+  const attrs = row?.attributes;
+  const checkedAt = stampOf(attrs?.checked_at);
+  const measuredAt = stampOf(row?.measured_at);
+  const phaseRow = entityMap(phaseStates)[TUYA_PHASE];
+  const phaseMatches = checkedAt && stampOf(phaseRow?.attributes?.checked_at) === checkedAt;
+  const phase = phaseMatches && phaseRow?.available && ['online', 'offline', 'checking', 'recovering'].includes(phaseRow.state)
+    ? phaseRow.state : null;
+  const monitored = knownCount(attrs?.monitored_device_count);
+  const offline = knownCount(attrs?.offline_device_count);
+  const confirmed = knownCount(attrs?.confirmed_offline_device_count);
+  const countsValid = monitored > 0 && offline !== null && offline <= monitored && confirmed !== null && confirmed <= monitored;
+  const aggregateAt = row?.available && row.state === 'off' && measuredAt && time(row.last_changed) <= time(measuredAt)
+    ? stampOf(row.last_changed) : null;
+  const base = {source: `ha_states_read.${TUYA}`, phase_source: `ha_states_read.${TUYA_PHASE}`,
+    dependencies: ['homeassistant', 'nodered', 'mosquitto'],
+    observed_at: checkedAt, age_seconds: age(checkedAt, now), rule_owner: 'nodered_monitoramento_tuya',
+    freshness: 'producer_expiry_not_published',
+    facts: {aggregate_state: row?.available && ['on', 'off'].includes(row.state) ? row.state : null,
+      phase, ha_measured_at: measuredAt, ha_measurement_age_seconds: age(measuredAt, now),
+      aggregate_off_since: aggregateAt, aggregate_off_age_seconds: age(aggregateAt, now),
+      onset_basis: aggregateAt ? 'home_assistant_binary_state_change_only' : null,
+      monitored_device_count: countsValid ? monitored : null, offline_device_count: countsValid ? offline : null,
+      confirmed_offline_device_count: countsValid ? confirmed : null,
+      failure_confirmation_s: knownCount(attrs?.failure_confirmation_s), recovery_confirmation_s: knownCount(attrs?.recovery_confirmation_s),
+      coverage: countsValid ? 'enabled_tuya_and_localtuya_devices_with_monitorable_entities' : 'aggregate_only_or_unavailable'}};
+  if (!row?.available) return component('tuya', {...base, reasons: ['tuya_state_unavailable']});
+  if (phase === 'checking') return component('tuya', {...base, reasons: ['tuya_collection_or_confirmation_pending']});
+  if (!checkedAt || !measuredAt || time(checkedAt) > now || !countsValid) {
+    return component('tuya', {...base, reasons: ['tuya_producer_evidence_incomplete']});
+  }
+  if (row.state === 'off' && phase === 'offline' && confirmed > 0) {
+    return component('tuya', {...base, state: 'attention', certainty: 'medium', reasons: ['tuya_confirmed_offline_devices_in_last_check']});
+  }
+  if (row.state === 'off' && phase === 'recovering') {
+    return component('tuya', {...base, state: 'attention', certainty: 'medium', reasons: ['tuya_recovery_pending']});
+  }
+  // The retained producer publishes its own check time and phase but no expiry. Even an online row does not
+  // attest current health or close a previous incident. Leave freshness and overall state unconfirmed.
+  return component('tuya', {...base, reasons: [row.state === 'on' && phase === 'online' && offline === 0 && confirmed === 0
+    ? 'tuya_last_check_online_freshness_unclassified' : 'tuya_aggregate_phase_unconfirmed']});
+}
+
 function zigbee2mqttComponent(states, network, now) {
   const byId = entityMap(states);
   const bridge = byId[BRIDGE];
@@ -371,6 +597,9 @@ async function householdStatus(read, local, now, pause, recover) {
   const health = await source('service_health');
   const diagnostics = await source('host_diagnostics');
   const states = await source('ha_states_read', {entity_ids: STATUS_ENTITIES});
+  const tuyaPhase = await read('ha_states_read', {entity_id: TUYA_PHASE});
+  const fan = await read('ha_states_read', {entity_id: BOARD_FAN});
+  const pressure = memoryPressureObservation(await read('ha_states_read', {entity_id: MEMORY_PRESSURE}), now);
   const backups = await source('backup_results');
   const events = await source('events_status');
   const zigbee = await source('zigbee_devices_read', {view: 'devices', page_size: 50});
@@ -384,10 +613,12 @@ async function householdStatus(read, local, now, pause, recover) {
   } catch {
     ledger = {reason: 'collector_ledger_unavailable'};
   }
-  const components = [hostComponent(states, diagnostics, now, failed.host_diagnostics), ...serviceComponents(health, now, mqtt),
+  const components = [hostComponent(states, diagnostics, pressure, now, failed.host_diagnostics), boardFanComponent(fan, now),
+    ...serviceComponents(health, now, mqtt),
     backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now, linkage),
     eventsComponent(events, now), zigbee2mqttComponent(states, network, now), coordinatorComponent(network, now),
-    zigbeeComponent(zigbee, now), zigbeeRoutersComponent(zigbee, now), routerComponent(states, now), collectorsComponent(ledger, now)];
+    zigbeeComponent(zigbee, now), zigbeeRoutersComponent(zigbee, now), routerComponent(states, now),
+    tuyaComponent(states, tuyaPhase, now), collectorsComponent(ledger, now)];
   const ranks = {critical: 3, attention: 2, unknown: 1, ok: 0};
   const worst = components.reduce((a, c) => ranks[c.state] > ranks[a] ? c.state : a, 'ok');
   return {state: 'observed', overall: worst, components, sources_unavailable: failed, sources_retried_once: retried,
@@ -595,7 +826,8 @@ async function recoveryCall(request, recover, audit) {
 }
 
 export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, clock = Date.now,
-  pause = ms => new Promise(resolve => setTimeout(resolve, ms)), recover = invokeRecovery, flowEvidence = invokeFlowEvidence}) {
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)), recover = invokeRecovery, flowEvidence = invokeFlowEvidence,
+  locationEvidence = invokeLocationEvidence}) {
   async function local(view, arguments_) {
     try {
       const value = await diagnose(view, arguments_);
@@ -695,8 +927,38 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
       }
       Object.assign(value, {assistant_processing: 'unknown', assistant_final_result: 'unknown'});
     }
+    else if (args.view === 'host_pressure') value = await hostPressure(read, now);
+    else if (args.view === 'host') {
+      const observer = await local('host');
+      const pressure = await read('ha_states_read', {entity_id: MEMORY_PRESSURE});
+      value = {...observer, memory_pressure: memoryPressureObservation(pressure, now)};
+    }
     else if (simulation) value = simulateRecorderRepack(args.scenario);
     else if (args.view === 'nodered_comparison') value = await compareNodeRed(read, local);
+    else if (args.view === 'location_reserve') {
+      const [records, evidence] = await Promise.all([local('location_decision_records'),
+        Promise.resolve().then(locationEvidence).catch(() => null)]);
+      const haState = ['observed', 'partial', 'unknown'].includes(evidence?.state) ? evidence.state : 'unknown';
+      const roles = Object.fromEntries(['resident_primary', 'resident_secondary'].map(role => [role, {
+        sources: evidence?.roles?.[role]?.sources ?? Object.fromEntries(['companion_app', 'icloud'].map(source => [source, {
+          availability: 'unknown', location_observed_at: null, position_time_basis: 'unknown', source_reported_at: null,
+          position_age_seconds: null, source_report_age_seconds: null, position_limit_seconds: null,
+          source_report_limit_seconds: null, eligibility: 'unknown', eligibility_reason: 'ha_evidence_unavailable',
+        }])),
+        decision: evidence?.roles?.[role]?.decision ?? {evidence: 'unknown', selected_source: 'unknown',
+          reported_at: null, location_observed_at: null, valid_position_at_publication: null,
+          gps_position_published: null, reason: 'ha_evidence_unavailable'},
+        last_persisted_decision: records.roles?.[role] ?? {evidence: 'unknown', selected_source: 'unknown',
+          decided_at: null, location_observed_at: null, reason: 'nodered_decision_evidence_unavailable'},
+      }]));
+      const state = haState === 'observed' && records.state === 'observed' ? 'observed' :
+        haState === 'unknown' && !['observed', 'partial'].includes(records.state) ? 'unknown' : 'partial';
+      value = {state, collection_error: state === 'observed' ? null : 'location_evidence_incomplete',
+        ha_observed_at: evidence?.observed_at ?? null, nodered_context_read_at: records.observed_at ?? null,
+        roles, coverage: ['ha_live_projection_and_nodered_persistent_context',
+          'publication_and_persisted_decision_are_independent_records', 'source_eligibility_is_diagnostic',
+          'no_provider_refresh_or_authentication']};
+    }
     else if (args.view === 'flow_proofs') {
       const records = await local('critical_flow_records');
       const flows = object(records.flows) ? records.flows : {};

@@ -19,7 +19,7 @@ const READABLE_ID=i=>typeof i==='string'&&(ENTITY.test(i)||ACTUATOR.test(i));
 const SEARCH=/^[A-Za-z0-9_ À-ÿ]{1,40}$/;
 const HISTORY_NAME='ha_history_read';
 const HISTORY_ENTITY=/^(sensor|binary_sensor|input_boolean|input_number)\.[a-z0-9_]{1,80}$/;
-const HISTORY_KEYS=['host','entity_id','days','window_end','offset','page_size','expected_digest'];
+const HISTORY_KEYS=['host','entity_id','days','window_minutes','window_end','offset','page_size','expected_digest'];
 const UTC=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/;
 const DIGEST=/^[a-f0-9]{64}$/;
 const DEVICE=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -50,6 +50,7 @@ export const statesDescriptors=[
  {name:HISTORY_NAME,description:'Read up to seven days of retained Recorder state changes for one exposed sensor or numeric/binary helper. Includes covered and uncovered intervals, observed durations, unavailable transitions and limitations of the Recorder period API. Values are numeric or on/off only. Reuse the returned window_end and digest with next_offset to page; changed history invalidates the page.',
   inputSchema:{type:'object',additionalProperties:false,properties:{host:{type:'string',enum:['raspberry']},
    entity_id:{type:'string',pattern:HISTORY_ENTITY.source},days:{type:'integer',minimum:1,maximum:7},
+   window_minutes:{type:'integer',enum:[30],description:'Recent 30-minute window. Omit days when using it.'},
    window_end:{type:'string',pattern:UTC.source},offset:{type:'integer',minimum:0,maximum:30000},
    page_size:{type:'integer',minimum:1,maximum:100},expected_digest:{type:'string',pattern:DIGEST.source}},
    required:['host','entity_id']},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},
@@ -75,7 +76,8 @@ export function validHistoryArgs(a){
  const optionalInt=(v,lo,hi)=>v===undefined||(Number.isInteger(v)&&v>=lo&&v<=hi);
  return plain(a)&&a.host==='raspberry'&&Object.keys(a).every(k=>HISTORY_KEYS.includes(k))
   &&typeof a.entity_id==='string'&&HISTORY_ENTITY.test(a.entity_id)
-  &&optionalInt(a.days,1,7)&&optionalInt(a.offset,0,30000)&&optionalInt(a.page_size,1,100)
+  &&optionalInt(a.days,1,7)&&(a.window_minutes===undefined||(a.window_minutes===30&&a.days===undefined))
+  &&optionalInt(a.offset,0,30000)&&optionalInt(a.page_size,1,100)
   &&(a.window_end===undefined||(typeof a.window_end==='string'&&UTC.test(a.window_end)))
   &&(a.expected_digest===undefined||(typeof a.expected_digest==='string'&&DIGEST.test(a.expected_digest)))
   &&(!a.offset||(a.window_end&&a.expected_digest));

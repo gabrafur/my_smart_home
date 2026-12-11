@@ -371,6 +371,12 @@ Os atributos incluem quantidades monitoradas e indisponíveis, nomes dos
 dispositivos atualmente offline, plataformas, limiares e horários da última
 queda e recuperação confirmadas.
 
+Em Saúde, o cartão **Monitor Tuya** usa a fase e os totais do produtor para
+mostrar quantos dispositivos monitorados têm indisponibilidade confirmada e
+quando o monitor consultou a fonte. Uma falha confirmada em parte do conjunto
+mantém as outras leituras válidas. A projeção de leitura do MCP conserva os
+totais e o horário e omite a lista de dispositivos.
+
 ## Restart e persistência
 
 `nodered/settings.js` define dois armazenamentos de contexto:

@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
 import re
 import socket
 import struct
 import subprocess
+import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -36,8 +38,24 @@ THROTTLING_STATUS_PATH = Path(
 THROTTLING_STATUS_MAX_AGE_SECONDS = 300
 # Since 10/12/2026 the same host file (schema 2) also carries "pmic" and "kernel_storage" sections.
 HOST_STATUS_MAX_BYTES = 16384
+# The FAN uses the existing minute timer, with room for scheduling jitter.
+BOARD_FAN_MAX_AGE_SECONDS = 150
 # Disk counters further apart than this (or across a boot or a disk change) give no rate.
 SYSTEM_DISK_IO_MAX_GAP_SECONDS = 300
+
+# Pilot pressure rule. The kernel reports avg60 to hundredths of a percent.
+MEMORY_PRESSURE_SECONDS = 600
+MEMORY_PRESSURE_INTERVALS = 10
+MEMORY_PRESSURE_CORROBORATIONS = 8
+MEMORY_PRESSURE_MIN_INTERVAL = 40
+MEMORY_PRESSURE_MAX_INTERVAL = 90
+MEMORY_PRESSURE_MAX_CLOCK_DRIFT = 5
+MEMORY_PRESSURE_HISTORY_LIMIT = MEMORY_PRESSURE_SECONDS // MEMORY_PRESSURE_MIN_INTERVAL + 1
+MEMORY_LOW_MIB = 1536
+MEMORY_LOW_PERCENT = 20
+MEMORY_PSI_PRECISION = 0.01
+MEMORY_PRESSURE_COUNTERS = ("some_us", "full_us", "pswpin", "pswpout", "oom_kill")
+MEMORY_PRESSURE_SEVERITIES = ("warning", "critical")
 # 10/12/2026: the system moved from the SD card to a USB SSD (rollback boots the SD card again).
 # /config lives on the root filesystem, so the disk behind its mount is the system disk.
 MOUNTINFO_PATH = Path(os.environ.get("PI_HEALTH_MOUNTINFO", "/proc/self/mountinfo"))
@@ -100,17 +118,29 @@ def raspberry_pi_model() -> str | None:
 
 def load_state() -> dict:
     try:
-        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        return state if isinstance(state, dict) else {}
     except (OSError, json.JSONDecodeError):
         return {}
 
 
 def save_state(state: dict) -> None:
+    temporary = None
     try:
         STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        STATE_PATH.write_text(json.dumps(state), encoding="utf-8")
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=STATE_PATH.parent, delete=False,
+            prefix=f".{STATE_PATH.name}.",
+        ) as stream:
+            temporary = Path(stream.name)
+            json.dump(state, stream)
+        temporary.replace(STATE_PATH)
     except OSError:
-        pass
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def parse_cpu_stat() -> tuple[int, int] | None:
@@ -166,8 +196,9 @@ def parse_meminfo() -> dict[str, int]:
     return data
 
 
-def memory_metrics() -> dict:
-    mem = parse_meminfo()
+def memory_metrics(mem: dict | None = None) -> dict:
+    if mem is None:
+        mem = parse_meminfo()
     total = mem.get("MemTotal")
     available = mem.get("MemAvailable")
     swap_total = mem.get("SwapTotal", 0)
@@ -181,6 +212,224 @@ def memory_metrics() -> dict:
         "swap_used_mb": round((swap_total - swap_free) / 1024, 1) if swap_total else 0,
         "swap_used_percent": round(((swap_total - swap_free) / swap_total) * 100, 1) if swap_total else 0,
     }
+    return result
+
+
+def memory_pressure_sample(now: float, memory: dict) -> tuple[dict | None, str | None]:
+    boot = read_text(PROC_ROOT / "sys/kernel/random/boot_id")
+    if not boot or not re.fullmatch(r"[0-9a-f-]{36}", boot):
+        return None, "boot_identity_unavailable"
+    available = memory.get("MemAvailable")
+    total = memory.get("MemTotal")
+    if type(available) is not int or type(total) is not int or not 0 <= available <= total or total <= 0:
+        return None, "memory_available_unavailable"
+
+    psi = {}
+    for line in (read_text(PROC_ROOT / "pressure/memory") or "").splitlines():
+        if not line.strip():
+            continue
+        type_, *values = line.split()
+        if type_ not in ("some", "full"):
+            continue
+        try:
+            fields = dict(value.split("=", 1) for value in values)
+            avg60, micros = float(fields["avg60"]), int(fields["total"])
+        except (KeyError, ValueError):
+            return None, "psi_invalid"
+        if type_ in psi or not 0 <= avg60 <= 100 or micros < 0:
+            return None, "psi_invalid"
+        psi[type_] = (avg60, micros)
+    if set(psi) != {"some", "full"}:
+        return None, "psi_unavailable"
+    if psi["full"][0] > psi["some"][0]:
+        return None, "psi_invalid"
+
+    paging = {}
+    for line in (read_text(PROC_ROOT / "vmstat") or "").splitlines():
+        key, _, raw = line.partition(" ")
+        if key in ("pswpin", "pswpout", "oom_kill"):
+            try:
+                count = int(raw)
+            except ValueError:
+                return None, "vmstat_counters_invalid"
+            if key in paging or count < 0:
+                return None, "vmstat_counters_invalid"
+            paging[key] = count
+    if len(paging) != 3:
+        return None, "vmstat_counters_unavailable"
+    return {
+        "boot": boot,
+        "wall": now,
+        "monotonic": time.monotonic(),
+        "low": available < MEMORY_LOW_MIB * 1024 and available * 100 < total * MEMORY_LOW_PERCENT,
+        "some_hit": psi["some"][0] >= MEMORY_PSI_PRECISION,
+        "full_hit": psi["full"][0] >= MEMORY_PSI_PRECISION,
+        "counters": {"some_us": psi["some"][1], "full_us": psi["full"][1], **paging},
+    }, None
+
+
+def _memory_interval_valid(interval: object) -> bool:
+    if not isinstance(interval, dict):
+        return False
+    elapsed = interval.get("elapsed")
+    if type(elapsed) not in (int, float) or not MEMORY_PRESSURE_MIN_INTERVAL <= elapsed <= MEMORY_PRESSURE_MAX_INTERVAL:
+        return False
+    return (
+        all(type(interval.get(key)) is int and interval[key] >= 0 for key in MEMORY_PRESSURE_COUNTERS)
+        and all(type(interval.get(key)) is bool for key in ("low", "some_hit", "full_hit"))
+    )
+
+
+def _memory_history(previous: dict, interval: dict) -> list[dict]:
+    history = previous.get("history")
+    if not isinstance(history, list) or not all(_memory_interval_valid(row) for row in history):
+        history = []
+    history = [*history[-(MEMORY_PRESSURE_HISTORY_LIMIT - 1):], interval]
+    seconds = 0.0
+    for count, row in enumerate(reversed(history), start=1):
+        seconds += row["elapsed"]
+        if count >= MEMORY_PRESSURE_INTERVALS and seconds >= MEMORY_PRESSURE_SECONDS:
+            return history[-count:]
+    return history
+
+
+def _memory_pressure_classification(intervals: list[dict], active: str | None, clear: dict) -> tuple[str, str]:
+    recent = intervals[-MEMORY_PRESSURE_INTERVALS:]
+    low_throughout = all(row["low"] for row in intervals)
+    some = low_throughout and sum(row["some_hit"] for row in recent) >= MEMORY_PRESSURE_CORROBORATIONS
+    full = low_throughout and sum(row["full_hit"] for row in recent) >= MEMORY_PRESSURE_CORROBORATIONS
+    if full:
+        return "critical", "low_memory_with_sustained_full_stalls"
+    if active == "critical" and clear["full_hit"] < MEMORY_PRESSURE_SECONDS:
+        return "critical", "awaiting_clear_confirmation"
+    if some:
+        return "warning", "low_memory_with_sustained_some_stalls"
+    if active and clear["some_hit"] < MEMORY_PRESSURE_SECONDS:
+        return "warning", "awaiting_clear_confirmation"
+    return "normal", "pressure_not_corroborated"
+
+
+def memory_pressure_metrics(previous: dict, now: float, memory: dict) -> dict:
+    """Measure PSI time and paging over a consecutive, same-boot sample window."""
+    old = previous.get("memory_pressure")
+    if not isinstance(old, dict):
+        old = {}
+    active = old.get("severity")
+    if active not in MEMORY_PRESSURE_SEVERITIES:
+        active = None
+    result = {
+        "status": "partial",
+        "reason": None,
+        "collected_at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
+        "sample_count": 0,
+        "window_seconds": 0,
+        "psi_some_percent": None,
+        "psi_full_percent": None,
+        "swap_in_kib_s": None,
+        "swap_out_kib_s": None,
+        "oom_kills_window": None,
+        "severity": active,
+        "transition": None,
+        "low_memory_mib": MEMORY_LOW_MIB,
+        "low_memory_percent": MEMORY_LOW_PERCENT,
+        "minimum_window_seconds": MEMORY_PRESSURE_SECONDS,
+        "required_stall_intervals": MEMORY_PRESSURE_CORROBORATIONS,
+        "recent_intervals": MEMORY_PRESSURE_INTERVALS,
+        "psi_avg60_min_percent": MEMORY_PSI_PRECISION,
+        "stall_basis": "linux_psi_avg60_reporting_precision",
+    }
+    sample, reason = memory_pressure_sample(now, memory)
+    state = {"severity": active}
+    previous["memory_pressure"] = state
+    if reason or sample is None:
+        result["reason"] = reason
+        return result
+
+    state["sample"] = sample
+    last = old.get("sample")
+    if not isinstance(last, dict):
+        result.update(status="measuring", reason="first_sample")
+        return result
+    if last.get("boot") != sample["boot"]:
+        result.update(status="measuring", reason="boot_changed")
+        return result
+    if any(type(last.get(key)) not in (int, float) or not math.isfinite(last[key]) for key in ("wall", "monotonic")):
+        result["reason"] = "prior_clock_unavailable"
+        return result
+    elapsed = sample["monotonic"] - last["monotonic"]
+    wall_elapsed = sample["wall"] - last["wall"]
+    if elapsed < 0 or wall_elapsed < 0 or abs(wall_elapsed - elapsed) > MEMORY_PRESSURE_MAX_CLOCK_DRIFT:
+        result["reason"] = "clock_changed"
+        return result
+    if elapsed < MEMORY_PRESSURE_MIN_INTERVAL:
+        # An extra poll cannot erase an otherwise comparable minute.
+        previous["memory_pressure"] = old
+        result.update(status="measuring", reason="sample_too_soon")
+        return result
+    if elapsed > MEMORY_PRESSURE_MAX_INTERVAL:
+        result["reason"] = "sample_gap"
+        return result
+    prior_counters = last.get("counters")
+    if not isinstance(prior_counters, dict) or any(
+        type(prior_counters.get(key)) is not int or prior_counters[key] < 0
+        for key in MEMORY_PRESSURE_COUNTERS
+    ) or type(last.get("low")) is not bool:
+        result["reason"] = "prior_sample_invalid"
+        return result
+    delta = {key: sample["counters"][key] - prior_counters[key] for key in MEMORY_PRESSURE_COUNTERS}
+    if any(value < 0 for value in delta.values()):
+        result["reason"] = "counter_reset"
+        return result
+    if max(delta["some_us"], delta["full_us"]) > elapsed * 1_050_000:
+        result["reason"] = "psi_interval_invalid"
+        return result
+
+    interval = {
+        **delta,
+        "elapsed": elapsed,
+        "low": sample["low"] and last["low"],
+        "some_hit": sample["some_hit"],
+        "full_hit": sample["full_hit"],
+    }
+    window = _memory_history(old, interval)
+    seconds = sum(row["elapsed"] for row in window)
+    page_kib = os.sysconf("SC_PAGE_SIZE") / 1024
+    totals = {key: sum(row[key] for row in window) for key in MEMORY_PRESSURE_COUNTERS}
+    state["history"] = window
+    result.update(
+        status="measuring", reason="window_warming_up",
+        sample_count=len(window), window_seconds=round(seconds, 1),
+        psi_some_percent=round(min(100.0, totals["some_us"] / seconds / 10_000), 4),
+        psi_full_percent=round(min(100.0, totals["full_us"] / seconds / 10_000), 4),
+        swap_in_kib_s=round(totals["pswpin"] * page_kib / seconds, 2),
+        swap_out_kib_s=round(totals["pswpout"] * page_kib / seconds, 2),
+        oom_kills_window=totals["oom_kill"],
+    )
+
+    previous_clear = old.get("clear")
+    if not isinstance(previous_clear, dict):
+        previous_clear = {}
+    clear = {}
+    for key in ("some_hit", "full_hit"):
+        clean = previous_clear.get(key)
+        if type(clean) not in (int, float) or not 0 <= clean <= MEMORY_PRESSURE_SECONDS:
+            clean = 0
+        corroborated = (sample["low"] or last["low"]) and sample[key]
+        clear[key] = 0 if corroborated else min(MEMORY_PRESSURE_SECONDS, clean + elapsed)
+    state["clear"] = clear
+    if len(window) < MEMORY_PRESSURE_INTERVALS or seconds < MEMORY_PRESSURE_SECONDS:
+        return result
+
+    severity, reason = _memory_pressure_classification(window, active, clear)
+    transition = None
+    if severity in MEMORY_PRESSURE_SEVERITIES and active is None:
+        transition = "pressure_started"
+    elif active == "warning" and severity == "critical":
+        transition = "pressure_aggravated"
+    elif active and severity == "normal":
+        transition = "pressure_recovered"
+    state["severity"] = severity
+    result.update(status="observed", reason=reason, severity=severity, transition=transition)
     return result
 
 
@@ -669,7 +918,8 @@ def run_command(command: list[str]) -> dict[str, str | bool | int | None]:
     }
 
 
-def host_status(now: float | None = None) -> tuple[dict | None, str]:
+def host_status(now: float | None = None, *, max_age: float | None = THROTTLING_STATUS_MAX_AGE_SECONDS
+                ) -> tuple[dict | None, str]:
     """Return (data, reason) from the host collector file; data is None unless it is fresh and well formed."""
     now = time.time() if now is None else now
     try:
@@ -688,7 +938,8 @@ def host_status(now: float | None = None) -> tuple[dict | None, str]:
         int(raw, 16)
     except ValueError:
         return None, "host_status_invalid"
-    if not isinstance(collected, (int, float)) or not 0 <= now - collected <= THROTTLING_STATUS_MAX_AGE_SECONDS:
+    if (type(collected) not in (int, float) or not 0 < collected <= now
+            or max_age is not None and now - collected > max_age):
         return None, "host_status_stale"
     return data, "host_collector"
 
@@ -716,6 +967,98 @@ def _host_section(name: str, now: float | None) -> tuple[dict | None, str, str |
 
 def _number(value, low: float, high: float) -> float | None:
     return float(value) if isinstance(value, (int, float)) and low <= value <= high else None
+
+
+PROJECTS_MCP_ROUTES = ("chatgpt", "claude", "local", "socket")
+PROJECTS_MCP_UNIT_STATES = {"active", "inactive", "failed", "disabled", "unknown", "activating", "deactivating",
+                           "reloading", "maintenance", "refreshing"}
+
+
+def projects_mcp_metrics(now: float) -> dict:
+    """Present the fixed unit observations with their original, fresh sample clock."""
+    data, reason = host_status(now, max_age=150)
+    fallback = dict.fromkeys((*PROJECTS_MCP_ROUTES, "collected_at", "coverage"))
+    fallback.update(status="partial", reason=reason if data is None else "mcp_unit_observation_missing")
+    part = data.get("projects_mcp") if data else None
+    if not isinstance(part, dict):
+        return fallback
+    at = part.get("collected_at")
+    try:
+        at = datetime.fromisoformat(at)
+        if at.tzinfo is None or not 0 <= now - at.timestamp() <= 150 or abs(data["collected_at"] - at.timestamp()) > 20:
+            raise ValueError("sample_clock_invalid")
+    except (TypeError, ValueError, OverflowError):
+        return {**fallback, "reason": "mcp_sample_clock_invalid"}
+    status, reason = part.get("status"), part.get("reason")
+    if (status not in ("units_active", "attention", "partial") or part.get("coverage") != "systemd_units_only"
+            or not isinstance(reason, str) or not re.fullmatch(r"[a-z_]{1,50}", reason)):
+        return {**fallback, "reason": "mcp_unit_observation_invalid"}
+    if any(not isinstance(part.get(key), str) or part[key] not in PROJECTS_MCP_UNIT_STATES for key in PROJECTS_MCP_ROUTES):
+        return {**fallback, "reason": "mcp_unit_observation_invalid"}
+    units = {key: part[key] for key in PROJECTS_MCP_ROUTES}
+    return dict(units, status=status, reason=reason, collected_at=at.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                coverage="systemd_units_only")
+
+
+BOARD_FAN_NUMERIC_FIELDS = {
+    "rpm": 100_000, "pwm_raw": 255, "pwm_enable": 3, "cooling_state": 255,
+    "max_cooling_state": 255, "expected_pwm_raw": 255, "valid_samples": 1_000_000,
+    "demand_without_rpm_seconds": 2_147_483_647,
+}
+BOARD_FAN_STATUS_REASONS = {
+    "idle": {"zero_rpm_at_idle"},
+    "spinning": {"fan_rotation_measured"},
+    "no_rpm_with_demand": {"zero_rpm_with_demand", "zero_rpm_with_demand_boot_unconfirmed"},
+    "sustained_no_rpm_with_demand": {"zero_rpm_with_sustained_demand"},
+    "unknown": {"board_fan_source_unavailable", "demand_unconfirmed", "tachometer_unavailable"},
+}
+
+
+def board_fan_metrics(now: float | None = None) -> dict:
+    """Expose the canonical FAN sample without republishing sysfs paths or boot identifiers."""
+    now = time.time() if now is None else now
+    data, reason = host_status(now, max_age=None)
+    metrics = {key: None for key in BOARD_FAN_NUMERIC_FIELDS}
+    metrics.update(status="unknown", coverage="unavailable", reason=reason, source=None, boot_at=None,
+                   collected_at=None, max_age_seconds=BOARD_FAN_MAX_AGE_SECONDS, recovery_pending=None,
+                   demand="unknown")
+    part = data.get("board_fan") if data else None
+    if isinstance(part, dict):
+        observed = part.get("collected_at")
+        boot = part.get("boot_at")
+        if type(observed) in (int, float) and 0 < observed <= now and observed >= data["collected_at"] - 1:
+            metrics["collected_at"] = datetime.fromtimestamp(observed, timezone.utc).isoformat(timespec="seconds")
+            if type(boot) in (int, float) and 0 < boot <= observed:
+                metrics["boot_at"] = datetime.fromtimestamp(boot, timezone.utc).isoformat(timespec="seconds")
+            if part.get("source") == "linux_sysfs_pwm_fan":
+                metrics["source"] = part["source"]
+            if now - observed > BOARD_FAN_MAX_AGE_SECONDS:
+                metrics["reason"] = "fan_sample_stale"
+            elif not part.get("_boot_id") or not (boot_id := read_text(PROC_ROOT / "sys/kernel/random/boot_id")):
+                metrics["reason"] = "fan_boot_unconfirmed"
+            elif boot_id != part.get("_boot_id"):
+                metrics["reason"] = "fan_boot_changed"
+            else:
+                status, detail, coverage = part.get("status"), part.get("reason"), part.get("coverage")
+                if (isinstance(status, str) and isinstance(detail, str)
+                        and detail in BOARD_FAN_STATUS_REASONS.get(status, ())
+                        and coverage in ("complete", "partial", "unavailable")):
+                    metrics.update(status=status, reason=detail, coverage=coverage)
+                    if type(part.get("recovery_pending")) is bool:
+                        metrics["recovery_pending"] = part["recovery_pending"]
+                    if part.get("demand") in ("active", "idle"):
+                        metrics["demand"] = part["demand"]
+                    for key, maximum in BOARD_FAN_NUMERIC_FIELDS.items():
+                        value = part.get(key)
+                        if type(value) is int and 0 <= value <= maximum:
+                            metrics[key] = value
+                else:
+                    metrics["reason"] = "fan_sample_invalid"
+        else:
+            metrics["reason"] = "fan_sample_invalid"
+    elif data:
+        metrics["reason"] = "fan_section_absent"
+    return {f"board_fan_{key}": value for key, value in metrics.items()}
 
 
 def pmic_metrics(now: float | None = None) -> dict:
@@ -857,7 +1200,13 @@ def health_from(metrics: dict) -> tuple[str, list[str]]:
     above("cpu_temperature_c", 75, 82, "temperature")
     above("cpu_usage_percent", 85, 95, "cpu")
     above("memory_used_percent", 80, 90, "memory")
-    above("swap_used_percent", 25, 50, "swap")
+    pressure = metrics.get("memory_pressure") or {}
+    if pressure.get("severity") == "critical":
+        critical = True
+        issues.append(f"memory pressure critical ({pressure.get('reason')})")
+    elif pressure.get("severity") == "warning":
+        warning = True
+        issues.append(f"memory pressure warning ({pressure.get('reason')})")
     above("disk_used_percent", 70, 90, "storage")
 
     cores = metrics.get("cpu_cores") or 4
@@ -911,7 +1260,9 @@ def main() -> int:
         "cpu_frequency_mhz": cpu_frequency_mhz(),
     }
     metrics.update(load_metrics())
-    metrics.update(memory_metrics())
+    memory = parse_meminfo()
+    metrics.update(memory_metrics(memory))
+    metrics["memory_pressure"] = memory_pressure_metrics(previous, now, memory)
     metrics.update(disk_metrics())
     metrics.update(system_disk_metrics())
     metrics.update(power_supply_metrics())
@@ -921,6 +1272,8 @@ def main() -> int:
     metrics.update(throttling_metrics())
     metrics.update(pmic_metrics(now))
     metrics.update(kernel_storage_metrics(now))
+    metrics.update(board_fan_metrics())
+    metrics["projects_mcp"] = projects_mcp_metrics(now)
     metrics.update(system_disk_io_metrics(previous, now, metrics.get("system_disk_device")))
     metrics.update(uptime_metrics())
     metrics["cpu_usage_percent"] = cpu_percent(previous, now)

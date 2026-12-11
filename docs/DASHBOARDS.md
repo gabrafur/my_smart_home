@@ -12,7 +12,7 @@ Todos ficam em YAML em `homeassistant/dashboards/` e são registrados em
 | Creta (inglês) | `/creta-en` | Só administradores | Overview, Details | `en/vehicle_primary.yaml` (gerado) |
 | Mapa | `/map` (nativo) | Todos | Mapa | `location.yaml`, aplicado por `consolidated_map` |
 | Chat | `/chat-assistants` | Todos | Codex | `chat.yaml` |
-| System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Codex, RTX 4070 | `en/sistema.yaml` (gerado de `sistema.yaml`) |
+| System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Network and backups, Codex, RTX 4070 | `en/sistema.yaml` (gerado de `sistema.yaml`) |
 
 O painel Casa é o padrão do sistema (dado de sistema `frontend` ›
 `core.default_panel = painel-casa`). A conta do administrador usa o perfil em
@@ -59,6 +59,58 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   confirmação.
 - **Pendências técnicas ficam no Sistema** (seção “Pede atenção”, só visível
   quando há algo errado). O painel Casa mostra estado da casa, não do servidor.
+- **Saúde** é o saguão do Sistema: mostra o estado atual e leva às abas de
+  detalhe, em ordem de importância. No topo, “Pede atenção” só quando há
+  pendência (rotina falhou, fonte, throttling ativo, disco, bateria da chave do
+  carro, refletores) e diz desde quando. Depois vêm Servidor (estado e os
+  quatro sinais vitais: CPU, temperatura, memória e disco), Serviços, Backups e
+  restauração, Comandos e, por último, Codex e RTX, lado a lado quando há
+  largura e empilhados no celular. O título de cada bloco abre a aba
+  correspondente; o cabeçalho tem só o alarme. Indicadores atuais de conexão,
+  Node-RED, backup, cofre e MCP aparecem uma vez, em Saúde. O Node-RED fica
+  verde pelo próprio runtime em execução e vermelho só enquanto o watchdog
+  mantém o incidente aberto. A indisponibilidade parcial do Tuya ocupa uma
+  linha discreta em Serviços, só com a contagem; o nome do aparelho e os
+  relógios ficam em Rede e backups. Os quatro comandos pedem confirmação.
+- **Abas de apoio** trazem o detalhe sem repetir o saguão, com ações e estados
+  no topo de cada seção. **Servidor** abre com as rotinas (os botões de
+  execução primeiro), e processamento, memória e armazenamento começam pela
+  história dos sinais vitais cujo valor atual está no saguão; seguem energia e
+  refrigeração, disco do sistema, uso do disco por categoria, comparações de
+  histórico e o diagnóstico das leituras. **Rede e backups** reúne o Tuya (o
+  aparelho fora do ar pelo nome), os relógios de quedas e recuperações, a rede
+  do Raspberry com IP local e externo, cada unidade dos MCPs e do cofre, a
+  agenda, o tamanho e a validade dos backups, e as atualizações com o logotipo
+  de cada integração. **Baterias** mostra os aparelhos fixos da casa e do carro;
+  celulares e o resto ficam no painel nativo **Manutenção**, que o título
+  “Todos os dispositivos” abre, porque o repositório é público e não guarda
+  identificadores pessoais.
+- **Indicadores em vez de tabelas no Sistema.** Percentuais usam barra
+  (`bar-gauge`), grandezas que variam usam minigráfico (`trend-graph`), e os dois
+  ficam em linha, em largura cheia. Meia largura só para valores simples com
+  nome curto. Cada gráfico de histórico tem uma unidade só. Tabelas ficam
+  restritas ao diagnóstico. A cor segue a família do dado quando está tudo
+  normal: azul para processamento, roxo para memória, índigo para
+  armazenamento, ciano para rede, rosa para térmico e energia e roxo-escuro para
+  IA. Verde, âmbar, vermelho e cinza ficam reservados a estado, e baterias usam
+  a cor nativa por carga. Cada cor de estado traduz 1:1 um estado ou
+  `binary_sensor` canônico do produtor, com um tile por estado e `visibility`
+  mutuamente exclusiva. O painel não calcula limite, frescor nem classificação.
+  Medidor sem leitura (crescimento do disco sem histórico, GPU com o PC
+  desligado) some em vez de mostrar “indisponível”.
+- **Tempo no Sistema.** Evento passado aparece em relativo (“há 2 horas”);
+  agenda futura com data e hora (`time_format: datetime`, como o reset semanal
+  do Codex e o próximo backup); duração em total (o servidor “ligado há”); e
+  “desde quando” vem do `last_changed` do próprio estado, mostrado ao lado do
+  estado quando ele sai do normal. Linhas de relógio usam `time_format`, nunca
+  data ISO nem UTC cru. Um relógio que o produtor publica como nulo (por
+  exemplo, a VPN que nunca caiu) fica oculto por uma linha condicional
+  `condition: not` com `state: [null]`, avaliada no servidor; sem isso o
+  frontend mostraria a data zero (“há 57 anos”).
+- **IP externo** vem de `packages/external_ip.yaml`: um `command_line` que
+  consulta um serviço de eco de IP uma vez por hora. É identificador de rede:
+  as regras de exposição da Eva escondem toda entidade `_ip_address` e a
+  projeção somente leitura do painel o omite.
 - **O relé do portão não aparece para ninguém.** `switch.rele_acionador_portao`
   só é pulsado pelo fluxo `garagem` do Node-RED. Ele não entra em nenhum painel
   (teste `test_gate_relay_is_never_shown_on_a_dashboard`), está oculto no

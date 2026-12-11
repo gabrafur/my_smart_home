@@ -9,11 +9,22 @@
   ['power_supply', state_attr(raw, 'power_supply_status'), ['full', 'limited']],
   ['pmic', state_attr(raw, 'pmic_status'), ['ok']],
   ['kernel_storage', state_attr(raw, 'kernel_storage_status'), ['ok']],
-  ['throttling', state_attr(raw, 'throttling_status'), ['ok']]
+  ['throttling', state_attr(raw, 'throttling_status'), ['ok']],
+  ['memory_pressure', states('sensor.raspberry_pi_memory_pressure'), ['observed']]
 ] -%}
 {%- set ns = namespace(out=[]) -%}
 {%- for name, status, good in checks if status not in good -%}
 {%- set ns.out = ns.out + [name ~ ':' ~ (status or 'unavailable')] -%}
 {%- endfor -%}
 {{ (ns.out if states(raw) not in ['unavailable', 'unknown'] else []) | to_json }}
+{%- endmacro %}
+
+{% macro fresh_health_sample(attribute, returns) -%}
+  {%- set raw = state_attr('sensor.raspberry_pi_metrics_raw', attribute) -%}
+  {%- set at = as_timestamp(raw.get('collected_at'), none) if raw is mapping else none -%}
+  {%- if at is not none and 0 <= as_timestamp(now()) - at <= 150 -%}
+    {%- do returns(raw) -%}
+  {%- else -%}
+    {%- do returns({}) -%}
+  {%- endif -%}
 {%- endmacro %}

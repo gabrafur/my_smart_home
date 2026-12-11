@@ -9,7 +9,7 @@ const cwd = fileURLToPath(new URL("./eva-exposure/", import.meta.url));
 test("nightly Eva exposure reconcile passes its synthetic suite", () => {
   const result = spawnSync("python3", ["-B", "-m", "unittest", "test_reconcile"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Ran 9 tests/);
+  assert.match(result.stderr, /Ran 10 tests/);
 });
 
 test("sudo helper accepts no argument other than --dry-run", () => {
