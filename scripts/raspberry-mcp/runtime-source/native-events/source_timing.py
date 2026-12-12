@@ -5,7 +5,9 @@ import math
 import re
 import sqlite3
 
-MAX_ROWS = 4352  # Existing live-event and archive bounds combined.
+MAX_LIVE_EVENTS = 256
+MAX_ARCHIVE_EVENTS = 16_384
+MAX_ROWS = MAX_LIVE_EVENTS + MAX_ARCHIVE_EVENTS
 PHASES = frozenset(('added', 'updated', 'removed'))
 FRAMES = frozenset(('current', 'added', 'updated', 'removed'))
 REASONS = frozenset(('observed', 'metadata_missing', 'metadata_invalid',

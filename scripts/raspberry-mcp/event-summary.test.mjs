@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectSummary,projectEvents} from './runtime-source/repair-control/event_projection.mjs';
+import {projectSummary as projectFrontendSummary} from './runtime-source/frontend/event_projection.mjs';
 const now=1800000000000,iso=n=>new Date(n).toISOString();
 function good(){return {observed_at:iso(now),delivery_summary_version:'notification_summary_v1',
  delivery_queue:{state:'observed',collection_error:null,eligible_event_records:20,notification_groups:2,
@@ -18,6 +19,23 @@ test('closed summary metadata and budget/lease comparison',()=>{
 });
 test('missing or failed collection never becomes empty queue',()=>{
  for(const x of [{}, {...good(),delivery_queue:{state:'unknown'}}])assert.equal(projectSummary(x,now).state,'unknown');
+});
+test('both projections preserve legacy HA counts and accept verified mixed-topic archive totals',()=>{
+ for (const project of [projectSummary, projectFrontendSummary]) {
+  const x=good();
+  assert.equal(project(x,now).state,'observed');
+  assert.equal(Object.hasOwn(project(x,now).queue,'total_archived_event_records'),false);
+  Object.assign(x.delivery_queue,{history_archive_limit:16384,archived_event_records:4200,
+   archive_reasons:{eligibility_window_elapsed:4200},total_archived_event_records:5200});
+  const p=project(x,now);
+  assert.equal(p.state,'observed');
+  assert.equal(p.queue.archived_event_records,4200);
+  assert.equal(p.queue.total_archived_event_records,5200);
+  for (const total of [undefined,4199,16385,'5200']) {
+   x.delivery_queue.total_archived_event_records=total;
+   assert.equal(project(x,now).state,'unknown');
+  }
+ }
 });
 test('conflicting dates, unknown keys and counts rejected',()=>{
  for(const alter of [x=>x.delivery_queue.notification_groups=21,x=>x.delivery_queue.oldest_eligible_age_seconds=999,

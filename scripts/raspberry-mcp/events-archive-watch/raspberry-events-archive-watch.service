@@ -1,0 +1,33 @@
+[Unit]
+Description=Read-only capacity and growth monitor for the Raspberry Events archive
+After=raspberry-mcp-events.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+StateDirectory=raspberry-events-archive-watch
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-events-archive-watch/watch.py
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/raspberry-mcp-events
+InaccessiblePaths=/mnt/data/docker -/run/docker.sock -/run/raspberry-mcp
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+LimitCORE=0
+CPUQuota=15%
+MemoryMax=128M
+TasksMax=24
+TimeoutStartSec=35

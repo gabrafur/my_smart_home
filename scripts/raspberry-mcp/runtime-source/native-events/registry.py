@@ -16,7 +16,7 @@ import stat
 import time
 from delivery_summary import (group_events, make_batch, group_terminal_events, make_terminal_batch, TERMINAL_VERSION, opportunity, VERSION,
     CADENCE_VERSION, MAXIMUM_ATTEMPTS_PER_DAY, MINIMUM_ATTEMPT_SPACING_SECONDS)
-from source_timing import SourceTiming
+from source_timing import MAX_ARCHIVE_EVENTS, MAX_LIVE_EVENTS, SourceTiming
 from webhook import Refused, callback_parts, key_bytes, signed_headers, verify_callback, post
 
 PROJECT = '/mnt/data/docker'
@@ -26,6 +26,7 @@ PHASES = {'added', 'updated', 'removed'}
 SOURCES = {'ha_persistent_notification', 'registered_task_status'}
 EVENT_PAIRS = {'ha_notification': ('ha_persistent_notification', PHASES),
                'task_terminal': ('registered_task_status', {'terminal'})}
+MAX_DATABASE_PAGES = 16_384
 
 
 def canonical(value):
@@ -74,7 +75,7 @@ class Registry:
         self.db = sqlite3.connect(db, timeout=2, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA synchronous=FULL')
-        self.db.execute('PRAGMA max_page_count=4096')
+        self.db.execute(f'PRAGMA max_page_count={MAX_DATABASE_PAGES}')
         self.db.executescript('''
         CREATE TABLE IF NOT EXISTS subscriptions(
           id TEXT PRIMARY KEY, owner TEXT, args TEXT, url TEXT, secret TEXT,
@@ -450,7 +451,7 @@ class Registry:
                 raise Refused('terminal_event_identity_conflict')
             return {'id':eid,'duplicate':True}
         # Fail closed when full; never remove uncertain receipts to permit retries.
-        if self.db.execute('SELECT count(*) FROM events').fetchone()[0] >= 256:
+        if self.db.execute('SELECT count(*) FROM events').fetchone()[0] >= MAX_LIVE_EVENTS:
             raise Refused('event_storage_full')
         body = canonical({'eventId':eid,'name':NAME,'timestamp':iso(occurred_at),'data':data,'cursor':None})
         self.now()
@@ -474,7 +475,7 @@ class Registry:
         try:
             rows = self.db.execute("SELECT * FROM events e WHERE created<? AND NOT EXISTS(SELECT 1 FROM dispatch d WHERE d.event=e.id) AND NOT EXISTS(SELECT 1 FROM delivery_members m JOIN dispatch d ON d.subscription=m.subscription AND d.event=m.batch WHERE m.event=e.id AND d.state='uncertain')", (now-86400,)).fetchall()
             count = self.db.execute('SELECT count(*) FROM event_archive').fetchone()[0]
-            if count+len(rows) > 4096:
+            if count+len(rows) > MAX_ARCHIVE_EVENTS:
                 raise Refused('event_history_archive_full')
             for row in rows:
                 covered = self.db.execute('SELECT 1 FROM delivery_members WHERE event=?', (row['id'],)).fetchone()
@@ -864,7 +865,8 @@ class Registry:
             groups=group_events(rows,now,current)
             times=[r[0] for r in self.db.execute('SELECT at FROM dispatch WHERE at>?',(now-86400,))]
             upcoming=opportunity(times,now,sub['expires'] if sub else None,len(all_rows))
-            archived=self.db.execute("SELECT reason,count(*) FROM event_archive WHERE topic='ha_notification' GROUP BY reason").fetchall()
+            archive_counts=self.db.execute('SELECT topic,reason,count(*) FROM event_archive GROUP BY topic,reason').fetchall()
+            archived={reason: count for topic, reason, count in archive_counts if topic=='ha_notification'}
             batches_data=[json.loads(row[0])['data'] for row in self.db.execute('SELECT body FROM delivery_batches')]
             ha_batches=[data for data in batches_data if data.get('delivery_kind') == VERSION]
             terminal_batches=[data for data in batches_data if data.get('delivery_kind') == TERMINAL_VERSION]
@@ -882,9 +884,9 @@ class Registry:
                       'max_groups_per_delivery':8,'durable_summary_batches':batches,
                       'durable_covered_event_records':members,
                       'covered_revisions_coalesced':members-sum(len(data['notifications']) for data in ha_batches),
-                      'archived_event_records':sum(r[1] for r in archived),
-                      'archive_reasons':{r[0]:r[1] for r in archived},
-                      'history_archive_limit':4096,'archive_full_behavior':'fail_closed_no_silent_discard',
+                      'archived_event_records':sum(archived.values()),'archive_reasons':archived,
+                      'total_archived_event_records':sum(count for _, _, count in archive_counts),
+                      'history_archive_limit':MAX_ARCHIVE_EVENTS,'archive_full_behavior':'fail_closed_no_silent_discard',
                       'existing_intents_excluded_including_uncertain':True},
                     'delivery_opportunity':upcoming}
         except (ValueError,TypeError,KeyError,sqlite3.Error,OverflowError):

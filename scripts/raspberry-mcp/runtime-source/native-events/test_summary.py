@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import delivery_summary as s
 from registry import Registry
@@ -201,12 +202,39 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(self.add('added'),event)
         self.assertEqual(self.reg.db.execute('SELECT count(*) FROM events').fetchone()[0],0)
 
-    def test_archive_full_fails_without_losing_event(self):
-        for i in range(4096):
-            self.reg.db.execute('INSERT INTO event_archive VALUES(?,?,?,?,?,?)',(str(i),'ha_notification','{}',0,0,'eligibility_window_elapsed'))
-        self.add();self.now+=86401
-        with self.assertRaisesRegex(Refused,'event_history_archive_full'):self.reg.prune()
-        self.assertEqual(self.reg.db.execute('SELECT count(*) FROM events').fetchone()[0],1)
+    def test_archive_crosses_legacy_limit_with_both_topics_and_preserves_ids(self):
+        self.assertEqual(self.reg.db.execute('PRAGMA max_page_count').fetchone()[0], 16_384)
+        old_ids = {f'archived-{index}' for index in range(4096)}
+        self.reg.db.executescript('BEGIN')
+        self.reg.db.executemany('INSERT INTO event_archive VALUES(?,?,?,?,?,?)', (
+            (f'archived-{index}', 'ha_notification' if index % 2 else 'task_terminal',
+             '{}', 0, 0, 'eligibility_window_elapsed') for index in range(4096)))
+        self.reg.db.execute('COMMIT')
+        event = self.add()
+        self.now += 86401
+        self.reg.prune()
+        ids = {row[0] for row in self.reg.db.execute('SELECT id FROM event_archive')}
+        self.assertEqual(ids, old_ids | {event})
+        self.assertEqual(self.add(), event)
+        self.assertEqual(self.reg.db.execute('SELECT count(*) FROM events').fetchone()[0], 0)
+        queue = self.reg.delivery_diagnostics(self.now)['delivery_queue']
+        self.assertEqual(queue['history_archive_limit'], 16_384)
+        self.assertEqual(queue['total_archived_event_records'], 4097)
+        self.assertEqual(queue['archived_event_records'], 2049)
+        self.assertEqual(queue['archive_reasons'], {'eligibility_window_elapsed': 2049})
+
+    def test_archive_full_preserves_active_event_and_uncertain_receipt(self):
+        self.reg.db.execute('INSERT INTO event_archive VALUES(?,?,?,?,?,?)',
+                            ('archived', 'task_terminal', '{}', 0, 0, 'eligibility_window_elapsed'))
+        self.reg.db.execute('INSERT INTO dispatch VALUES(?,?,?,?)', ('sub', 'prior', 'uncertain', 0))
+        event = self.add()
+        self.now += 86401
+        with patch('registry.MAX_ARCHIVE_EVENTS', 1):
+            with self.assertRaisesRegex(Refused, 'event_history_archive_full'):
+                self.reg.prune()
+        self.assertEqual(self.reg.db.execute('SELECT id FROM event_archive').fetchone()[0], 'archived')
+        self.assertEqual(self.reg.db.execute('SELECT id FROM events').fetchone()[0], event)
+        self.assertEqual(self.reg.db.execute('SELECT state FROM dispatch WHERE event=?', ('prior',)).fetchone()[0], 'uncertain')
 
     def test_ambiguous_equal_timestamps_and_long_transitions_explicit(self):
         self.add('added',index=0)

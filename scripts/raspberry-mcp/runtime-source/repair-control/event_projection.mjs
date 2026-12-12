@@ -10,10 +10,13 @@ export function projectSummary(status, now=Date.now()) {
  const counts=['eligible_event_records','notification_groups','revisions_coalescible','max_groups_per_delivery',
   'durable_summary_batches','durable_covered_event_records','covered_revisions_coalesced',
   'archived_event_records','history_archive_limit'];
+ const archiveLimit=queue.history_archive_limit, totalArchived=queue.total_archived_event_records;
+ const archiveTotalValid=totalArchived===undefined?archiveLimit===4096:
+  integer(totalArchived)&&totalArchived>=queue.archived_event_records&&totalArchived<=archiveLimit;
  if(counts.some(k=>!integer(queue[k]))||queue.eligible_event_records>256||
   queue.notification_groups>queue.eligible_event_records||queue.max_groups_per_delivery!==8||
   queue.revisions_coalescible!==queue.eligible_event_records-queue.notification_groups||
-  queue.history_archive_limit!==4096||queue.archived_event_records>4096||
+  ![4096,16384].includes(archiveLimit)||queue.archived_event_records>archiveLimit||!archiveTotalValid||
   !queue.archive_reasons||typeof queue.archive_reasons!=='object'||Array.isArray(queue.archive_reasons)||
   Object.entries(queue.archive_reasons).some(([k,v])=>!['covered_by_summary','eligibility_window_elapsed'].includes(k)||!integer(v))||
   Object.values(queue.archive_reasons).reduce((a,b)=>a+b,0)!==queue.archived_event_records)
@@ -42,6 +45,7 @@ export function projectSummary(status, now=Date.now()) {
   return unknown('delivery_opportunity_time_conflicting');
  // Construct a closed response; never spread unreviewed server strings.
  const cleanQueue={state:'observed',collection_error:null};for(const k of counts)cleanQueue[k]=queue[k];
+ if(totalArchived!==undefined)cleanQueue.total_archived_event_records=totalArchived;
  Object.assign(cleanQueue,{oldest_eligible_at:oldest,newest_eligible_at:newest,
   oldest_eligible_age_seconds:queue.oldest_eligible_age_seconds,
   ordering:'current_then_latest_change_desc_no_severity_inferred',archive_reasons:{...queue.archive_reasons},
