@@ -22,10 +22,27 @@ run_stage() {
   stage=$1
   shift
   publish_status "dietpi-maintenance status=running stage=$stage"
-  set +e
-  "$@"
-  stage_status=$?
-  set -e
+  stage_status=0
+  "$@" || stage_status=$?
+
+  case "$stage" in
+    apt-get-upgrade|dietpi-update)
+      # A failed updater may already have replaced the Docker CLI.
+      repin_stage=nodered-docker-cli-repin
+      publish_status "dietpi-maintenance status=running stage=$repin_stage"
+      repin_status=0
+      /usr/bin/python3 -I -S -B /usr/local/lib/smart-home-dietpi-upgrade/repin_docker.py || repin_status=$?
+      if [ "$repin_status" -ne 0 ]; then
+        if [ "$stage_status" -eq 0 ]; then
+          stage=$repin_stage
+          stage_status=$repin_status
+        else
+          echo "dietpi-update status=failed stage=$repin_stage exit_code=$repin_status after_failed_stage=$stage" >&2
+        fi
+      fi
+      ;;
+  esac
+
   if [ "$stage_status" -ne 0 ]; then
     publish_status "dietpi-maintenance status=failed stage=$stage exit_code=$stage_status"
     exit "$stage_status"
@@ -57,15 +74,7 @@ install_stage=$(sed -n '1p' /boot/dietpi/.install_stage 2>/dev/null || true)
   exit 78
 }
 echo "dietpi-update stage=dietpi-update started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-publish_status "dietpi-maintenance status=running stage=dietpi-update"
-set +e
-/usr/bin/timeout 7200 /boot/dietpi/dietpi-update 1 < /dev/null
-dietpi_update_status=$?
-set -e
-if [ "$dietpi_update_status" -ne 0 ]; then
-  publish_status "dietpi-maintenance status=failed stage=dietpi-update exit_code=$dietpi_update_status"
-  exit "$dietpi_update_status"
-fi
+run_stage dietpi-update /usr/bin/timeout 7200 /boot/dietpi/dietpi-update 1 < /dev/null
 
 if [ -f /var/run/reboot-required ]; then
   publish_status "dietpi-maintenance status=success stage=complete reboot_required=true"

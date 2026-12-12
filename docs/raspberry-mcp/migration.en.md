@@ -9,7 +9,7 @@ duplicating the manual.
 
 | Previous path in `docs/` | Destination in `docs/raspberry-mcp/` |
 | --- | --- |
-| [RASPBERRY_MCP_ADMIN_AND_PORTABILITY.md](../RASPBERRY_MCP_ADMIN_AND_PORTABILITY.en.md) | `README.md`, `architecture.md`, `installation.md`, `tools.md`, `operations.md` and thematic references |
+| [RASPBERRY_MCP_ADMIN_AND_PORTABILITY.md](../RASPBERRY_MCP_ADMIN_AND_PORTABILITY.en.md) | `README.md`, `architecture.md`, `installation.md`, `tools.md`, `operations.en.md` and thematic references |
 | `RASPBERRY_READONLY_MCP.md` (removed) | `reference/read-only-base.md` |
 | `RASPBERRY_CODEX_TASKS.md` (removed) | `reference/task-control.md` |
 | [RASPBERRY_MCP_MAINTENANCE_MATRIX.md](../RASPBERRY_MCP_MAINTENANCE_MATRIX.en.md) | `maintenance/matrix.md` |

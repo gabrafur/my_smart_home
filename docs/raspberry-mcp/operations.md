@@ -1,5 +1,7 @@
 # Coordenação, aplicação e recuperação
 
+[Português (principal)](operations.md) · [English](operations.en.md)
+
 ## Ciclo operacional e critérios de conclusão
 
 1. Detectar por produtores e eventos canônicos ou observação MCP. Registrar a
@@ -133,7 +135,7 @@ dos arquivos de composição. Dois eventos quebram essas ligações:
 | `nodered/settings.js` alterado (a ativação e a revisão do núcleo fixam o SHA-256) | `runtime_core_or_settings_drift`, depois `isolated_core_context_review_incomplete` |
 
 A mesma mensagem `metadata_closed_response_required` aparece nos dois primeiros casos; diferencie por
-`python3 scripts/proactive-maintenance-review.mjs` (fonte `nodered.admin_chain_pins`, só booleanos) ou
+`node scripts/proactive-maintenance-review.mjs --dry-run --json` (fonte `nodered.admin_chain_pins`, só booleanos) ou
 comparando o ID do contêiner e o hash do binário com os fixados em `reader.py`. Em 19/11/2026 as duas
 causas estavam presentes ao mesmo tempo (o Docker foi atualizado em 16/11 e o contêiner recriado em 19/11),
 e a leitura só voltou depois de corrigir ambas e de refixar o hash do `settings.js`.
@@ -189,9 +191,19 @@ remova a entrada depois de refazer a revisão e refixar a cadeia; `derive_image(
 mas não julga se a revisão continua válida (o operador deve provar que o pacote do runtime é idêntico ou ter
 evidência nova).
 
-Para um `docker-ce-cli` novo, confirme antes que o pacote está íntegro (`dpkg -V docker-ce-cli` sem saída) e
-use a mesma derivação com o par de digests do Docker (`derive(..., old_docker, new_docker)`): ela troca o
-digest no leitor e na guarda e refaz a mesma cadeia de hashes, sem mexer em identidade nem em rótulo.
+A etapa DietPi usa `repin_docker.py` após a atualização de pacotes pelo APT e após o atualizador do DietPi,
+inclusive quando uma falha pode ter deixado uma atualização parcial. Se o SHA-256 do Docker CLI coincide
+com o valor fixado no leitor, o helper retorna `aligned`. Se diverge, o helper verifica a integridade de
+`docker-ce-cli` com `dpkg -V`, confirma a identidade e a imagem do contêiner em execução e usa
+`derive(..., old_docker, new_docker)` para atualizar as seis referências seladas. A transação guarda a
+configuração anterior em estado privado e reinicia apenas o leitor de metadados. O resultado `repinned`
+exige uma resposta válida do leitor. Uma falha `nodered-docker-cli-repin` deixa a atualização dos hashes
+fixados sem confirmação. Valide a leitura pelo MCP com `nodered_admin_read` na visão `runtime`.
+
+O [instalador do atualizador DietPi](../../scripts/install-dietpi-daily-upgrade-helper.sh) instala o helper e a
+derivação no diretório fixo do root. Para manutenção direta do pacote, rode o mesmo helper como root sob
+`.daily-maintenance.lock`, sem argumentos, e confira a leitura administrativa. Para mudanças de imagem,
+identidade ou composição, siga os procedimentos acima.
 
 Para um `settings.js` novo e autorizado pelo proprietário, a ativação
 (`native-runtime-activation.json`) e a revisão do núcleo (`core-preservation-review.json`) guardam seu

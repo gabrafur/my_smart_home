@@ -144,7 +144,7 @@ Check the mountpoint and the administrative reads after installation.
 4. Start `initialize`, send `notifications/initialized`, discover `tools/list`
    and test `maintenance_capabilities` with `{"host":"raspberry"}`.
 5. Confirm the authorized identity and follow the
-   [new client acceptance](operations.md#aceite-do-novo-cliente) before trusting
+   [new client acceptance](operations.en.md#new-client-acceptance) before trusting
    fixes to the new client.
 
 The relay is not a TCP server and takes no host, path or command from the

@@ -831,9 +831,45 @@ test("the DietPi helper uses update then bounded non-removing upgrade", () => {
   assert.doesNotMatch(source, /dist-upgrade|full-upgrade|autoremove|systemctl\s+reboot|\/sbin\/reboot/);
 
   const installer = fs.readFileSync(installHelper, "utf8");
-  assert.match(installer, /install -o root -g root -m 0755/);
-  assert.match(installer, /NOPASSWD: %s/);
+  assert.match(installer, /installed_repin_dir="\/usr\/local\/lib\/smart-home-dietpi-upgrade"/);
+  const directoryIndex = installer.indexOf('install -d -o root -g root -m 0755 "$installed_repin_dir"');
+  const modulesIndex = installer.indexOf('install -o root -g root -m 0644 "$repin_source_dir/derive.py" "$repin_source_dir/repin_docker.py" "$installed_repin_dir/"');
+  const helperIndex = installer.indexOf('install -o root -g root -m 0755 "$source_helper" "$installed_helper"');
+  assert.ok(directoryIndex >= 0 && modulesIndex > directoryIndex && helperIndex > modulesIndex);
+  assert.match(installer, /NOPASSWD: %s ""/);
   assert.match(installer, /visudo -cf/);
+});
+
+test("DietPi revalidates the Node-RED Docker CLI binding even after an updater fails", () => {
+  const source = fs.readFileSync(dietpiScript, "utf8");
+  const repinCommand = "/usr/bin/python3 -I -S -B /usr/local/lib/smart-home-dietpi-upgrade/repin_docker.py";
+  const runStage = source.slice(source.indexOf("run_stage() {"), source.indexOf('\necho "dietpi-update stage=apt-get-update'));
+  assert.ok(runStage.includes(repinCommand));
+  const script = `
+set -eu
+publish_status() { printf '%s\n' "$1"; }
+test_repin() { echo repin_called; return "$REPIN_STATUS"; }
+${runStage.replace(repinCommand, "test_repin")}
+run_stage "$1" sh -c 'exit "$UPDATE_STATUS"'
+`;
+  for (const stage of ["apt-get-upgrade", "dietpi-update"]) {
+    for (const [updateStatus, repinStatus] of [[0, 0], [42, 0], [0, 43], [42, 43]]) {
+      const result = spawnSync("/bin/sh", ["-c", script, "test", stage], {
+        encoding: "utf8",
+        env: { ...process.env, UPDATE_STATUS: String(updateStatus), REPIN_STATUS: String(repinStatus) },
+      });
+      const expectedStatus = updateStatus || repinStatus;
+      assert.equal(result.status, expectedStatus, result.stderr);
+      assert.match(result.stdout, /stage=nodered-docker-cli-repin\nrepin_called\n/);
+      if (expectedStatus) {
+        const failedStage = updateStatus ? stage : "nodered-docker-cli-repin";
+        assert.ok(result.stdout.includes(`status=failed stage=${failedStage} exit_code=${expectedStatus}\n`));
+      }
+      if (updateStatus && repinStatus) {
+        assert.ok(result.stderr.includes(`stage=nodered-docker-cli-repin exit_code=${repinStatus} after_failed_stage=${stage}`));
+      }
+    }
+  }
 });
 
 test("the cron installer migrates direct update schedules to Node-RED bridges", () => {

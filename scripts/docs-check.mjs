@@ -12,7 +12,6 @@ const i18nManifest = "docs/i18n-manifest.json";
 // gets its English pair, move it to a full pair in the manifest and delete it here. A document not listed here may not be
 // Portuguese-only, so no new Portuguese-only document can be added.
 export const legacyPortugueseOnlyDocuments = new Set([
-  "docs/raspberry-mcp/operations.md",
 ]);
 // Smallest accepted size of the shorter half of a full pair, relative to the longer one, so a stub cannot stand in for a
 // translation.

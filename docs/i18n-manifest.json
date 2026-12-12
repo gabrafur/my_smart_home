@@ -58,7 +58,7 @@
     { "id": "eva-threads", "area": "operations", "strategy": "full pair", "pt": "docs/EVA_THREADS.md", "en": "docs/EVA_THREADS.en.md" },
     { "id": "raspberry-mcp-vault", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/vault.md", "en": "docs/raspberry-mcp/vault.en.md" },
     { "id": "raspberry-mcp-remote-connector", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/remote-connector.md", "en": "docs/raspberry-mcp/remote-connector.en.md" },
-    {"path": "docs/raspberry-mcp/operations.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
+    { "id": "raspberry-mcp-operations", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/operations.md", "en": "docs/raspberry-mcp/operations.en.md" },
     { "id": "raspberry-mcp-reference-backup-verification", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/backup-verification.md", "en": "docs/raspberry-mcp/reference/backup-verification.en.md" },
     { "id": "raspberry-mcp-reference-component-repair", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/component-repair.md", "en": "docs/raspberry-mcp/reference/component-repair.en.md" },
     { "id": "raspberry-mcp-reference-nodered-reader-binding", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/nodered-reader-binding.md", "en": "docs/raspberry-mcp/reference/nodered-reader-binding.en.md" },

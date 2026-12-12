@@ -15,7 +15,7 @@ renew grants or certify the execution of a newly connected client.
 | Connect Claude (app/web) through a public URL with OAuth | [Claude remote connector](remote-connector.md) and [installation prompt](prompts/instalar-conector-remoto.md) |
 | Keep Eva's threads apart from the owner's and retain threads | [Eva's threads](../EVA_THREADS.md) and [instruction for the host AI](prompts/eva-threads.md) |
 | Discover tools and validate arguments | [Tools and schemas](tools.md) |
-| Detect, diagnose, fix, roll back and verify | [Operation and recovery](operations.md) |
+| Detect, diagnose, fix, roll back and verify | [Operation and recovery](operations.en.md) |
 | Understand path changes and evidence preservation | [Documentation migration](migration.md) |
 
 The references are organized by function: [read-only base](reference/read-only-base.md),
