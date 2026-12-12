@@ -1,5 +1,7 @@
 # Observação do servidor no Node-RED
 
+[Português (principal)](HOST_OBSERVER.md) · [English](HOST_OBSERVER.en.md)
+
 O tab `observacao_host` consome somente o relatório protegido do
 [produtor passivo](../../scripts/host-observation/README.md). O Node-RED mantém
 as decisões visíveis: validade, classificação da fonte, thresholds de recursos,

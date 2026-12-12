@@ -1,5 +1,7 @@
 # Prévia integrada do monitor da ponte Zigbee
 
+[Português (principal)](LEIA-ME.md) · [English](LEIA-ME.en.md)
+
 O canvas exercita o caminho do incidente da ponte no Node-RED 5.0.9. Dois nós
 MQTT In nativos recebem o estado e a resposta de saúde no Mosquitto 2.1.4.
 O nó Status nativo informa troca de sessão. O último nó registra os avisos

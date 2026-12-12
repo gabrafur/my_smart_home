@@ -38,6 +38,8 @@
     ]
   },
   "documents": [
+    { "id": "zigbee-mqtt-proof-preview", "area": "historical-case-studies", "strategy": "full pair", "pt": "nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.md", "en": "nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.en.md" },
+    { "id": "nodered-host-observer", "area": "operations", "strategy": "full pair", "pt": "nodered/tools/HOST_OBSERVER.md", "en": "nodered/tools/HOST_OBSERVER.en.md" },
     {"path": "docs/GUIDE_SUMMARIES.en.md", "area": "features", "strategy": "summary pair", "language": "en", "summary": "docs/README.md"},
     { "id": "raspberry-mcp-readme", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/README.md", "en": "docs/raspberry-mcp/README.en.md" },
     { "id": "raspberry-mcp-architecture", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/architecture.md", "en": "docs/raspberry-mcp/architecture.en.md" },

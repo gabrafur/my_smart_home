@@ -38,6 +38,10 @@ const rootHumanDocuments = new Set([
   "CODE_OF_CONDUCT.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.pt-BR.md",
 ]);
 const additionalHumanDocuments = new Set([
+  "nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.md",
+  "nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.en.md",
+  "nodered/tools/HOST_OBSERVER.md",
+  "nodered/tools/HOST_OBSERVER.en.md",
   ".github/PULL_REQUEST_TEMPLATE.md",
   "local-ai-integration/README.md",
   "local-ai-research/README.md",
