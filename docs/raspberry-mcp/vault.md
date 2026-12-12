@@ -1,5 +1,7 @@
 # Cofre do Raspberry (Bitwarden pelo ChatGPT, pelos Dots e pelo Claude)
 
+[Português (principal)](vault.md) · [English](vault.en.md)
+
 O broker do cofre deixa um cliente online (ChatGPT, Dots e, pelo mesmo plugin, Codex; e o
 Claude no app, na web, no celular e no Claude Code, por um conector próprio) pedir em linguagem natural um login, uma alteração num serviço, uma rotação de senha,
 um item novo, uma chave SSH ou uma organização de pastas, com o PC desligado. O cofre
