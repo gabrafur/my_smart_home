@@ -1,5 +1,7 @@
 # Auditoria de armazenamento — fase 2
 
+[Português (principal)](storage-audit-phase-2.md) · [English](storage-audit-phase-2.en.md)
+
 Segunda fase executada em 2026-08-25 no Raspberry Pi, branch `main`, a partir
 do SHA `4f55133cfbc4fe12a85bd85001cfed57a4574350`. O snapshot inicial foi coletado
 às 14:12:43 UTC antes de alterações. O repositório estava alinhado com

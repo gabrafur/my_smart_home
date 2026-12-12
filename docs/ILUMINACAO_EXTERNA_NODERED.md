@@ -1,5 +1,7 @@
 # Iluminacao externa (Node-RED)
 
+[Português (principal)](ILUMINACAO_EXTERNA_NODERED.md) · [English](ILUMINACAO_EXTERNA_NODERED.en.md)
+
 Flow `iluminacao_externa` (`nodered/flows.json`, tab
 `ce258dec9814b96b`). Esta aba controla somente as luzes e nao consulta nem
 recebe eventos do Moni Mobile. O flow `alarme_casa` tambem nao envia comandos

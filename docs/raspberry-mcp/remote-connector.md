@@ -1,5 +1,7 @@
 # Conector remoto do Claude (Tailscale Funnel + OAuth)
 
+[Português (principal)](remote-connector.md) · [English](remote-connector.en.md)
+
 O app e a web do Claude só aceitam um conector remoto: uma **URL HTTPS pública** que os
 servidores da Anthropic chamam, com OAuth. O túnel que atende o ChatGPT é diferente: o
 Raspberry abre uma conexão de saída e não há URL pública. Por isso o transporte local

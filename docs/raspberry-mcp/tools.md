@@ -1,5 +1,7 @@
 # Descoberta, ferramentas e esquemas
 
+[Português (principal)](tools.md) · [English](tools.en.md)
+
 O contrato adicional `operating_policy_v1`, quando carregado na instalação,
 descreve os próximos passos pelas ferramentas existentes. Cada ação distingue
 `ready`, `blocked`, `unsupported` e `requires_confirmation`, com razão e origem
