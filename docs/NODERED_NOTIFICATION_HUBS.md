@@ -241,7 +241,8 @@ identifica a chamada ao hub.
 | `localizacao_pessoas` | `e0b7...` | comando `request_location_update` somente ao secundário, queue first | hub móvel `background_command`, somente `resident_secondary`, queue first |
 | `contexto_vehicle_primary` | refresh manual bloqueado | HA persistente immediate | hub HA `create/immediate`; objeto `notification` e ID iguais |
 | `contexto_vehicle_primary` | falha de refresh | somente móvel primário + HA persistente queued | hubs móvel/HA independentes; `alert.title`, `alert.message` e ID iguais |
-| `contexto_vehicle_primary` | falha de comando remoto | somente móvel primário + HA persistente queued | hubs móvel/HA independentes; gates e dedupe inalterados |
+| `contexto_vehicle_primary` | falha de comando remoto | móvel primário + HA persistente queued | ambos os celulares para climatização, móvel primário nos demais comandos; preserva o diagnóstico e a notificação persistente existente |
+| `contexto_vehicle_primary` | confirmação final de partida ou desligamento remotos pelo Bluelink | ambos os celulares | aviso móvel deduplicado após confirmação do provedor, sem aviso persistente |
 | `contexto_vehicle_primary` | recuperação de refresh | dismiss queued | hub HA `dismiss/queued`; ID igual |
 | `iluminacao_seguranca` | refletor ligado | ambos os celulares | duas chamadas explícitas, uma por papel; texto de produção/TESTE igual |
 | `iluminacao_seguranca` | refletor indisponível | ambos os celulares | duas chamadas explícitas, uma por papel; motivo e título iguais |

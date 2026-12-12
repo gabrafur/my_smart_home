@@ -677,7 +677,7 @@ grouped(executionGroup.id, {
 
 const remoteMonitor = required("vehicle_primary_remote_command_monitor_v1");
 remoteMonitor.func = source("vehicle-primary-remote-command-monitor.js");
-remoteMonitor.name = "Classificar e deduplicar falha";
+remoteMonitor.name = "Classificar e deduplicar resultado";
 const refreshError = required("vehicle_primary_api_error_log_v1");
 refreshError.func = source("vehicle-primary-refresh-error.js");
 for (const [originId, id, file, destination, x, y] of [

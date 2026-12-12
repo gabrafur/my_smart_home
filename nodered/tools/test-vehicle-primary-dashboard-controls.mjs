@@ -188,6 +188,67 @@ function resolvedPolicy(overrides = {}) {
 }
 
 {
+  const request = (command, options = {}) => ({ payload: { state: "accepted", ...options,
+    attributes: { command, result_stage: "confirmed", accepted_at: "2026-08-17T02:59:00Z", ...options.attributes },
+  } });
+  for (const noConfirmation of [
+    request("unlock"), request("climate_on", { state: "requesting" }),
+    request("climate_on", { attributes: { result_stage: "awaiting_confirmation" } }),
+    request("climate_on", { attributes: { accepted_at: null } }),
+  ]) {
+    assert.equal(runtime(remoteCommandMonitor, { now, msg: noConfirmation }).result, null);
+  }
+
+  let values = {};
+  for (const command of ["climate_on", "climate_off"]) {
+    const observed = runtime(remoteCommandMonitor, { now, values, msg: request(command) });
+    values = Object.fromEntries(observed.store);
+    assert.equal(observed.result.payload.event, "vehicle_remote_command_confirmed");
+    assert.equal(observed.result.vehicle_command_notice.climate, true);
+    const formatted = runtime(remoteCommandCatalog, { now, msg: observed.result }).result;
+    assert.equal(formatted.alert.severity, "resolved");
+    assert.match(formatted.alert.message, /O Bluelink confirmou a execução/);
+    assert.match(formatted.alert.translations.en.message, /Bluelink confirmed the remote command/);
+    const guarded = runtime(remoteCommandGuard, { now, msg: formatted }).result;
+    assert.equal(guarded[0], formatted);
+    assert.equal(guarded[1], null);
+    assert.equal(guarded[2], null);
+    assert.equal(runtime(remoteCommandMonitor, { now: now + 1_000, values, msg: request(command) }).result, null);
+  }
+
+  const dryMessage = runtime(remoteCommandMonitor, { now, msg: request("climate_on", { test_mode: true }) }).result;
+  runtime(remoteCommandCatalog, { now, msg: dryMessage });
+  const [mobile, persistent, dry] = runtime(remoteCommandGuard, { now, msg: dryMessage }).result;
+  assert.equal(mobile, null);
+  assert.equal(persistent, null);
+  assert.match(dry.alert.title, /^TESTE/);
+  assert.equal(dry.payload.side_effect, "notify:resident_primary+resident_secondary");
+  assert.equal(dry.payload.dispatched, false);
+}
+
+{
+  for (const failure_stage of ["preflight", "local_concurrency", "request", "confirmation", "confirmation_result"]) {
+    const msg = { payload: { state: "failed", attributes: { command: "climate_on", failure_stage,
+      failed_at: "2026-08-17T02:59:00Z", reason: "Bluelink returned final command status FAILED" },
+      preconditions: { front_left_door: { state: "on" } },
+    } };
+    const observed = runtime(remoteCommandMonitor, { now, msg: structuredClone(msg) });
+    assert.equal(observed.result.vehicle_command_notice.climate, true);
+    assert.equal(observed.result.payload.failure_stage, failure_stage);
+    const formatted = runtime(remoteCommandCatalog, { now, msg: observed.result }).result;
+    assert.match(formatted.alert.message, /porta dianteira esquerda aberta/);
+    assert.match(formatted.alert.message, /Bluelink returned final command status FAILED/);
+    assert.match(formatted.alert.message, /O que fazer:/);
+    assert.match(formatted.alert.translations.en.message, /What to do:/);
+    const [mobile, persistent, dry] = runtime(remoteCommandGuard, { now, msg: formatted }).result;
+    assert.equal(mobile, formatted);
+    assert.equal(persistent, formatted);
+    assert.equal(dry, null);
+    assert.equal(runtime(remoteCommandMonitor, { now, values: Object.fromEntries(observed.store), msg }).result, null);
+  }
+}
+
+{
   const { result } = runtime(manual, {
     now,
     msg: { payload: { event_type: "manual_refresh" } },
@@ -577,7 +638,8 @@ const remoteEvent = flows.find(
 assert.deepEqual(remoteEvent.entities.entity, [
   "sensor.garagem_vehicle_primary_remote_command_status",
 ]);
-assert.equal(remoteEvent.ifState, "failed");
+assert.equal(remoteEvent.ifState, "");
+assert.equal(remoteEvent.outputInitially, false);
 const remoteGuard = flows.find(
   (node) => node.id === "vehicle_primary_remote_command_guard_v1",
 );
@@ -590,7 +652,7 @@ const remoteMobile = flows.find(
   (node) => node.id === "vehicle_primary_remote_command_notify_primary_v1",
 );
 assert.equal(remoteMobile.type, "change");
-assert.match(notificationContract(remoteMobile), /"recipients":\["resident_primary"\]/);
+assert.match(notificationContract(remoteMobile), /vehicle_command_notice\.climate = true \? \["resident_primary","resident_secondary"\] : \["resident_primary"\]/);
 assert.deepEqual(flows.find((node) => node.id === "vehicle_primary_remote_command_notify_primary_v1__hub_call")?.links, ["notification_hub_mobile_in"]);
 const remotePersistent = flows.find(
   (node) => node.id === "vehicle_primary_remote_command_notify_persistent_v1",

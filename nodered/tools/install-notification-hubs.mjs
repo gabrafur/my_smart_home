@@ -82,7 +82,10 @@ export const NOTIFICATION_MIGRATIONS = Object.freeze([
   mobile("e0b7c0ecf1d8ee28", "localizacao_pessoas", "resident_secondary", "background_command", null, '"request_location_update"', null, { testMode: "_location_test = true" }),
   persistent("vehicle_primary_manual_refresh_blocked_notification_v1", "contexto_vehicle_primary", "create", "immediate", "_notification_hub_context.notification.id", "_notification_hub_context.notification.title", "_notification_hub_context.notification.message"),
   mobile("vehicle_primary_refresh_notify_primary_v1", "contexto_vehicle_primary", "resident_primary", "simple", "alert.title", "alert.message", null, { testMode: "_location_test = true" }),
-  mobile("vehicle_primary_remote_command_notify_primary_v1", "contexto_vehicle_primary", "resident_primary", "simple", "alert.title", "alert.message", null, { testMode: "_vehicle_primary_remote_command_test = true" }),
+  mobile("vehicle_primary_remote_command_notify_primary_v1", "contexto_vehicle_primary", "resident_primary", "simple", "alert.title", "alert.message", null, {
+    recipientsExpression: 'vehicle_command_notice.climate = true ? ["resident_primary","resident_secondary"] : ["resident_primary"]',
+    testMode: "_vehicle_primary_remote_command_test = true",
+  }),
   persistent("vehicle_primary_remote_command_notify_persistent_v1", "contexto_vehicle_primary", "create", "queued", "_notification_hub_context.notification.id", "_notification_hub_context.notification.title", "_notification_hub_context.notification.message", { testMode: "_vehicle_primary_remote_command_test = true" }),
   persistent("vehicle_primary_refresh_notify_persistent_v1", "contexto_vehicle_primary", "create", "queued", "_notification_hub_context.notification.id", "_notification_hub_context.notification.title", "_notification_hub_context.notification.message", { testMode: "_location_test = true" }),
   persistent("vehicle_primary_refresh_dismiss_persistent_v1", "contexto_vehicle_primary", "dismiss", "queued", "_notification_hub_context.notification.id", null, null, { testMode: "_location_test = true" }),
@@ -149,7 +152,8 @@ const presentationFields = (migration) => {
 const notificationExpression = (migration) => {
   const fields = [`"source":"${migration.source}"`];
   if (migration.channel === "mobile") {
-    fields.push(`"recipients":["${migration.recipient}"]`, `"profile":"${migration.profile}"`);
+    const recipients = migration.recipientsExpression ? `(${migration.recipientsExpression})` : `["${migration.recipient}"]`;
+    fields.push(`"recipients":${recipients}`, `"profile":"${migration.profile}"`);
     if (migration.title) fields.push(`"title":${migration.title}`);
     if (migration.data) fields.push(`"data":${migration.data}`);
     fields.push(...presentationFields(migration));

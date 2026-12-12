@@ -1,5 +1,23 @@
-const { command, reason, failureStage, blockers, telemetryAgeMinutes } = msg.vehicle_command_notice;
+const { command, climate, confirmed, reason, failureStage, blockers, telemetryAgeMinutes } = msg.vehicle_command_notice;
 const test = msg._vehicle_primary_remote_command_test === true;
+const prefix = test ? "TESTE — " : "";
+if (confirmed) {
+    const starting = command === "climate_on";
+    msg.alert = {
+        severity: "resolved",
+        title: prefix + (starting ? "Creta: partida remota confirmada" : "Creta: desligamento remoto confirmado"),
+        message: starting
+            ? "O Bluelink confirmou a execução do comando remoto para ligar o carro e o ar-condicionado."
+            : "O Bluelink confirmou a execução do comando remoto para desligar o carro e o ar-condicionado.",
+        translations: { en: {
+            title: prefix + (starting ? "Creta: remote start confirmed" : "Creta: remote shutdown confirmed"),
+            message: starting
+                ? "Bluelink confirmed the remote command to start the car and air conditioning."
+                : "Bluelink confirmed the remote command to turn off the car and air conditioning."
+        } }
+    };
+    return msg;
+}
 const commands = {
     unlock: ["destravar as portas", "unlock the doors"],
     lock: ["travar as portas", "lock the doors"],
@@ -22,6 +40,7 @@ const localReasons = {
     preflight_concurrency: "Another remote command is in progress."
 };
 const [ptCommand, enCommand] = commands[command] ?? ["executar um comando remoto", "execute the remote command"];
+const translatedReason = localReasons[failureStage] ?? (reason === "Falha na chamada do serviço" ? "The service call failed." : reason);
 let pt = `Não foi possível ${ptCommand}; o veículo não confirmou a execução.`;
 let en = `The vehicle did not confirm the command to ${enCommand}.`;
 if (blockers.length) {
@@ -33,14 +52,20 @@ if (blockers.length) {
         pt += ` Essa leitura do veículo tinha ${ptMinutes} min quando a falha foi recebida; confirme fisicamente ou atualize os dados antes de repetir.`;
         en += ` The reading was ${enMinutes} minutes old. What to do: check the vehicle or refresh its data before retrying.`;
     }
-} else {
+}
+if (!blockers.length || (climate && reason)) {
     pt += reason ? ` Motivo informado: ${reason}` : " O Bluelink não informou um motivo adicional.";
-    const translatedReason = localReasons[failureStage] ?? (reason === "Falha na chamada do serviço" ? "The service call failed." : reason);
     en += translatedReason ? ` Reason: ${translatedReason}` : " Bluelink provided no further details.";
 }
+if (climate) {
+    const endSentence = (text) => /[.!?]$/.test(text) ? text : `${text}.`;
+    pt = `${endSentence(pt)} O que fazer: confira a condição informada antes de repetir o comando.`;
+    en = `${endSentence(en)} What to do: check the reported condition before retrying the command.`;
+}
 msg.alert = {
-    severity: "critical", title: test ? "TESTE — falha no comando do Creta" : "Falha no comando remoto do Creta", message: pt,
-    translations: { en: { title: `${test ? "TESTE — " : ""}Creta: remote command failed`, message: en } }
+    severity: "critical", title: climate ? `${prefix}Creta: falha no comando remoto`
+        : test ? "TESTE — falha no comando do Creta" : "Falha no comando remoto do Creta", message: pt,
+    translations: { en: { title: `${prefix}Creta: remote command failed`, message: en } }
 };
 Object.assign(msg.notification, msg.alert);
 return msg;

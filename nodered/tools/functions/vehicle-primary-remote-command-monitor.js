@@ -19,13 +19,34 @@ if (msg.payload?.event === "reset") {
 const entity = msg.payload?.entity ?? msg.payload ?? {};
 const state = String(entity.state ?? "unknown").toLowerCase();
 const attributes = entity.attributes ?? {};
-if (state !== "failed") return null;
+const command = String(attributes.command ?? "unknown")
+    .replace(/[^a-zA-Z0-9_-]/g, "") || "unknown";
+const climate = command === "climate_on" || command === "climate_off";
+const acceptedAt = Date.parse(attributes.accepted_at ?? "");
+const confirmed = climate && state === "accepted" && attributes.result_stage === "confirmed" && Number.isFinite(acceptedAt);
+if (state !== "failed" && !confirmed) return null;
+
+const previous = flow.get(KEY, STORE) ?? {};
+msg._vehicle_primary_remote_command_test = TEST_MODE;
+if (confirmed) {
+    const confirmations = previous.confirmed_at ?? {};
+    if (acceptedAt <= (confirmations[command] ?? -Infinity)) return null;
+    flow.set(KEY, { ...previous, version: 1, confirmed_at: { ...confirmations, [command]: acceptedAt } }, STORE);
+    msg.payload = {
+        event: "vehicle_remote_command_confirmed",
+        test_mode: TEST_MODE,
+        command,
+        observed_at: attributes.accepted_at,
+        side_effect: "notify:resident_primary+resident_secondary"
+    };
+    msg.vehicle_command_notice = { command, climate, confirmed: true };
+    msg.notification = {};
+    node.status({ fill: "green", shape: "dot", text: `Bluelink confirmou: ${command}` });
+    return msg;
+}
 
 const preconditions = msg.payload?.preconditions ?? {};
 const stateOf = (value) => String(value?.state ?? "unknown").toLowerCase();
-
-const command = String(attributes.command ?? "unknown")
-    .replace(/[^a-zA-Z0-9_-]/g, "") || "unknown";
 const failureStage = String(attributes.failure_stage ?? "unknown")
     .replace(/[^a-zA-Z0-9_-]/g, "") || "unknown";
 const observedAt = String(
@@ -35,7 +56,6 @@ const observedAt = String(
     "unknown"
 ).slice(0, 64);
 const incidentKey = [command, failureStage, observedAt].join("|");
-const previous = flow.get(KEY, STORE) ?? {};
 if (previous.incident_key === incidentKey) return null;
 
 const reason = String(attributes.reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 280);
@@ -53,6 +73,7 @@ const telemetryAgeMinutes = Number.isFinite(telemetryAt)
     : null;
 
 flow.set(KEY, {
+    ...previous,
     version: 1,
     incident_key: incidentKey,
     command,
@@ -61,16 +82,16 @@ flow.set(KEY, {
     notified_at: Date.now()
 }, STORE);
 
-msg._vehicle_primary_remote_command_test = TEST_MODE;
 msg.payload = {
     event: "vehicle_remote_command_failed",
     test_mode: TEST_MODE,
     command,
     failure_stage: failureStage,
     observed_at: observedAt,
-    side_effect: "notify:resident_primary+persistent_notification"
+    side_effect: climate ? "notify:resident_primary+resident_secondary+persistent_notification"
+        : "notify:resident_primary+persistent_notification"
 };
-msg.vehicle_command_notice = { command, reason, failureStage, blockers, telemetryAgeMinutes };
+msg.vehicle_command_notice = { command, climate, confirmed: false, reason, failureStage, blockers, telemetryAgeMinutes };
 msg.notification = { id: "vehicle_primary_remote_command_failed" };
 
 node.status({

@@ -159,7 +159,23 @@ for (const migration of NOTIFICATION_MIGRATIONS) {
   assert.ok(contract, `${migration.id}: contrato msg.notification ausente`);
   assert.match(contract.to, new RegExp(`"source":"${migration.source}"`));
   if (migration.channel === "mobile") {
-    assert.match(contract.to, new RegExp(`"recipients":\\["${migration.recipient}"\\]`));
+    if (migration.recipientsExpression) {
+      const adapt = jsonata(contract.to);
+      const alert = { title: "Carro: resultado", severity: "critical",
+        translations: { en: { title: "Car: result", message: "Details" } } };
+      for (const [climate, recipients] of [
+        [true, ["resident_primary", "resident_secondary"]],
+        [false, ["resident_primary"]],
+        [undefined, ["resident_primary"]],
+      ]) {
+        const actual = await adapt.evaluate({ alert, vehicle_command_notice: { climate } });
+        assert.deepEqual(actual.recipients, recipients);
+        assert.deepEqual(actual.translations, alert.translations);
+        assert.equal(actual.severity, alert.severity);
+      }
+    } else {
+      assert.match(contract.to, new RegExp(`"recipients":\\["${migration.recipient}"\\]`));
+    }
     assert.doesNotMatch(contract.to, /broadcast|"all"|"both"/i);
   }
   if (migration.channel === "alexa") {

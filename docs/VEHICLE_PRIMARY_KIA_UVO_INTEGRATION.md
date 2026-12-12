@@ -831,6 +831,15 @@ somente `retCode`, `resCode` e `resMsg` escalares, removendo identificadores e
 tokens. Nao existe retry cego de comando remoto: uma resposta perdida nao prova
 que o provedor deixou de executar o primeiro pedido.
 
+Partida e desligamento remotos usam os comandos `climate_on` e `climate_off`.
+Ambos os residentes recebem os avisos móveis de resultado, com o motivo
+informado e as condições observadas quando há falha. Uma confirmação móvel
+exige o estado final `accepted`, a etapa `confirmed` e o horário do retorno
+do Bluelink. O aviso descreve a confirmação do provedor. A leitura do motor
+tem seu próprio horário e pode chegar depois. O aviso persistente de falha
+continua sendo criado com o mesmo ID. No grupo de testes remotos, resetar e
+simular partida confirmada e falha leva os dois casos ao terminal dry-run.
+
 Em 2026-09-12 o caminho completo de producao foi validado ao vivo pelo helper
 de intent: o status passou por `requesting`, foi confirmado como `accepted` e a
 entidade canonica da trava chegou a `locked`. Um erro HTTP transitorio observado
