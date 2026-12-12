@@ -1,5 +1,7 @@
 # Administração geral do Node-RED
 
+[Português (principal)](nodered-administration.md) · [English](nodered-administration.en.md)
+
 O contrato administrativo tem implementação, validação e instalação separadas.
 Publicar ou importar o código não ativa acesso: consulte `nodered_admin_read`
 com `view=policy` para conhecer a concessão real. As fontes e os templates ficam

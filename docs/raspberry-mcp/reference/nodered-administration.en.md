@@ -1,0 +1,385 @@
+# General Node-RED administration
+
+[Português (primary)](nodered-administration.md) · [English](nodered-administration.en.md)
+
+The administrative contract has separate implementation, validation and
+installation. Publishing or importing the code does not enable access: query
+`nodered_admin_read` with `view=policy` to learn the real grant. The sources and
+templates live in `scripts/raspberry-mcp/nodered-admin-candidate/`, a name kept
+for compatibility; the protected `observacao_host` profile stays separate.
+
+## How to call `nodered_admin_read`
+
+Every field is required, including the null ones; an extra or missing field is
+refused with `nodered_admin_parameters_refused`. There are only four `view`
+values: `policy`, `runtime`, `plan_diff` and `node_field` (there is no `node` or
+`summary`).
+
+| `view` | `operation_id` | `node_id` / `field` | `offset` / `expected_sha256` |
+| --- | --- | --- | --- |
+| `policy` | `null` | `null` / `null` | `0` / `null` |
+| `runtime` | `null` | `null` / `null` | page (≤ 9999); 1st page `0`/`null`, following ones with `next_offset` and the snapshot's SHA |
+| `plan_diff` | exact operation ID | `null` / `null` | 1st page `0`/`null`; following ones with the plan's SHA |
+| `node_field` | `null` | node ID / field name | 1st page `0`/`null`; following ones with the node's SHA |
+
+```json
+{"host":"raspberry","view":"policy","operation_id":null,"node_id":null,"field":null,"offset":0,"expected_sha256":null}
+```
+
+State observed on 18/11/2026: `policy` answers normally; `runtime` refuses with
+`metadata_closed_response_required`. The refusal comes from the continuity
+client embedded and sealed in closure 3a (it requires a closed response from
+the Node-RED metadata endpoint); fixing it requires a closure of its own. Until
+then, compare runtime × disk only through the local Node-RED API, with the
+owner's credential.
+
+## Capability and authority
+
+The implementation offers a single administrative contract for the flows of the
+same Node-RED: reading, creating, editing, recoverable disabling, validation,
+deploy and rollback. It does not require creating another component contract
+for each function. Administration can be done by any authorized client; the
+name Eva is not a security identity or a model dependency.
+
+The current diagnostic access and the administrative delegation do not make the
+file catalog an installer: `new_source_edits` stays disabled and
+`file_apply`/`file_revert` stay blocked by `atomic_compare_replace_unavailable`.
+The initial profile protects only `observacao_host`; it will not be artificially
+widened to lighting.
+
+Activation requires the owner's specific confirmation of the security delta.
+After that, ordinary changes within that policy can be reviewed and admitted by
+the delegated executor, without a new grant per function. The client's
+interface approval stays mandatory when required. Optional MCP transport
+metadata (`_meta`) is limited and discarded before application; it does not
+represent a grant, review or effect approval. New effects on sensitive
+equipment need specific authorization; flow administration does not authorize
+switching lights, gate or locks as proof. Static analysis of JavaScript is not a
+sandbox or proof of no effects.
+
+## Proposed operations
+
+| Tool `nodered_admin_*` | Behavior |
+| --- | --- |
+| `read` | Pages of up to 16 nodes, diff or reviewed public field in fragments of up to 8 KiB; snapshot/plan/node bound by hash |
+| `prepare` | Creates a plan with edit by ID, node and snapshot CAS, private beforeimage, diff and effect inventory |
+| `validate` | Requires isolated proofs of syntax, graph, layout, observability, installed types and canonical sources |
+| `preflight` | Revalidates sources, policy, revision, locks, resources, quotas, authorization and guards; does not apply |
+| `apply` | A single `nodes` deploy, API v2, with a mandatory opaque revision; durable receipt before the network |
+| `status` | Queries the same receipt, including after expiry or revocation |
+| `verify` | Rereads configuration and guards; does not turn uncertainty into success nor prove devices |
+| `rollback` | Prepares a new inverse plan of the operation itself; requires its own validation and admission |
+| `revoke` | Closes new sessions/effects, keeping history and observation |
+
+The `policy` view of `read` reports the specific grant, the validity and the
+permission for ordinary maintenance through events, without reading
+credentials. That authorization is separate from the old monitor and does not
+turn health into execution.
+
+Validation consumes a Root attestation bound to the plan's full hash, the
+policy and the effect inventory. The reviewed producer gathers the results of
+syntax, graph, layout, observability, isolated regression, installed types and
+source reconciliation. Admission adds the review of initialization and
+sensitive effects. That admission's identifier references this metadata; the
+confirmation required by the client happens in the MCP apply call.
+
+## Compatibility of the coordination records
+
+The guard checks the exact schema of the task, repair and workflow databases
+before the deploy. Changes to the producer's DDL must update the consumer and
+its hashes in the same revision. The conformance test compares the canonical DDL
+of the task store with the tables and columns the guard recognizes.
+
+When the task store gains tables already present in the installed database,
+the installed guard must be updated before any preflight; otherwise the refusal
+is `ledger_schema_tables_unknown`. The pure derivation
+`scripts/raspberry-mcp/nodered-guard-ledger-schema/derive.py` adds only the
+table entries to the `task` schema and moves the dependent pins: guard,
+administrative policy (hash pinned twice) and template unit. The Root operation
+first checks the columns of the real database in read-only mode and reloads
+only the units; no service is restarted. That is how `history_refs` and
+`profile_transitions`, created by the broad task profile, came in. The same
+holds for the repair ledger: `derive_legacy` admits the new columns of
+`repair_receipts` and the `repair_resume_receipts` table, created by the
+explicit repair resume. Checking the guard's four ledgers against the real
+database before the preflight avoids discovering one divergence at a time.
+
+The checker `scripts/raspberry-mcp/nodered-admin-drift/check.py` runs as Root
+every hour through the `raspberry-nodered-admin-drift` timer. It opens the
+ledgers read-only, compares tables and columns with the guard's schema, checks
+the identity, image, Compose label and address of the Node-RED container against
+the pins and checks whether the policy pins the guard's current hash. The
+sanitized result lives in `/var/lib/raspberry-nodered-admin-drift/status.json`:
+only table names and states, never rows or credentials. The proactive review
+reads that status and recommends the update before the next deploy. Docker
+being unavailable results in `unknown`, never `aligned`. The checker does not
+change the chain.
+
+The same status covers two failures that used to show up only on the next
+deploy:
+
+- `session_cleanup_pins`: native session recovery pins the identity (device,
+  inode, owner and mode) of each directory above the three authentication
+  sources inside the container. Recreating the container, even with the same
+  image, changes the overlay's device and the root's inode. Without a new
+  binding, every recovery fails with `runtime_ancestor_identity_changed`. The
+  new binding uses `scripts/raspberry-mcp/nodered-admin-cleanup-pins/derive.py`:
+  the policy changes only in those pins, and the Root operator reads the live
+  identities after checking the hashes of the three sources.
+- `unrevoked_own_sessions`: own sessions with unconfirmed revocation and without
+  proof of cleanup, between 30 minutes and 7 days old.
+
+The `result_checkpoints` table keeps the hash and the terminal state of results
+and the availability of the text. The guard recognizes its schema and keeps the
+existing state and reconciliation projections. The rows of that checkpoint stay
+out of the coordination queries. The checks of work in progress, uncertain
+result and reconciliation stay mandatory.
+
+The error `ledger_schema_tables_unknown` requires comparing the schemas and the
+installed sources. The audit must report coverage, collection error, column
+differences and sanitized counts under the shared locks. Each guard update must
+close the references of the policy and the unit and plan recovery from a partial
+publication in which those files are at different versions.
+
+## Session closing and ephemeral processes
+
+### Automatic revocation of the own token
+
+The apply holds the locks for almost the whole 45-second budget of the unit and
+usually finishes around 20 seconds. The revocation reserve also ends 20 seconds
+after the process starts. So it only takes another process holding a lock at
+that moment for the revocation to be refused before sending
+(`shared_lock_busy`). The write token stays valid for 7 days, and the MCP starts
+refusing new sessions with `nodered_admin_operation_unconfirmed`. That happened
+in the applies `b69b5659` and `5cf65c14`.
+
+The Root timer `raspberry-nodered-admin-session-cleanup` runs every 10 minutes,
+at second 20 of minutes 3, 13, 23 and so on, and closes that case through the
+same native route, `RootCoordinator.recover_session_native`:
+
+- it handles one own session at a time, with a journal of the token's
+  fingerprint, from 2 minutes of age;
+- it uses a finite 15-minute permission, one storage read and one revocation,
+  without login or access to the flows;
+- once the intent is written, it never repeats: an uncertain result is left for
+  inspection;
+- a refusal before that point, such as a busy lock or outdated pins, is retried
+  at most three times.
+
+Revoking the own token only removes access. The source lives in
+`scripts/raspberry-mcp/nodered-admin-session-cleanup/` and is installed in
+`/usr/local/lib/raspberry-nodered-admin-session-cleanup/`. The records live in
+`/var/lib/raspberry-nodered-admin-session-cleanup/`. If the session stays
+unrevoked after 30 minutes, the drift checker starts flagging it.
+
+The shared locks are acquired as a set: contention releases every descriptor
+before waiting. The operation has up to 8 seconds per acquisition and 12
+seconds in total. Revoking a confirmed token uses a separate reserve of up to
+15 seconds, limited to the 20-second mark since the coordination module
+started. The initial acquisition is attempted even when that deadline has
+already passed. With contention, the remaining margin decides the new attempts.
+The lease stays held during the peer proof and the revocation.
+
+The passive proof admits at most two observations, within 10 seconds, only for
+the three reviewed transient reasons of reading processes and the listener. It
+does not repeat HTTP. The 12-second HTTP timeout limits blocking I/O operations.
+The unit has a 45-second execution limit. Waiting for the locks, process
+discovery, the proof, communication and persisting the receipts must fit in that
+budget. An interruption requires querying the same receipt before deciding the
+next step.
+
+The original receipt stays authoritative and keeps its schema. An append-only
+sidecar records the revocation step, a limited HTTP status, the lock wait and a
+sanitized reason. A refusal before the connection is created is told apart from
+a response lost after dispatch. A failure of that complementary diagnosis never
+prevents writing the receipt. No token, HTTP body or credential is included.
+
+`process_discovery.py` keeps the public core of the reviewed discovery: only
+unselected descendants whose exit the kernel proves can be disregarded. The
+proof uses pidfd and the exit signal, or absence confirmed by pidfd and procfs;
+an isolated ENOENT is not enough. Permission errors stay strict. An unreadable
+init, a changed selected owner, diverging ancestry and two live owners of the
+listener keep blocking. The sealed caller provides the anchor and the reviewed
+metadata reader; importing that module does not authorize adopting a process or
+installing the integration. The bindings and the composition of the installed
+guard stay private; the equivalence of that core is not a statement of full
+equality between the runtime and this directory.
+
+The public regressions cover live, zombie and reaped own children, the selected
+owner's identity, synthetic contention, reserved budget, failure before/after
+dispatch and preservation of the earlier block. Acceptance by Eva requires an
+authorized read and the independent closing receipt; a success without waiting
+for a lock does not prove real contention.
+
+The inputs accept no shell, commands, paths, URLs, credentials, policies or
+approval flags. Types that offer a shell, writing to a free path, module
+installation or new listeners stay out of the initial candidate; existing nodes
+outside the diff are kept. Changing a function's JavaScript is still a powerful
+operation and requires an effect review.
+
+## Transport, executor and data protection
+
+The frontend uses a new fixed AF_UNIX socket on the existing private channel. It
+does not widen the public network, does not change Node-RED authentication and
+does not turn the current reader into a writer. The executor is a Root service
+with sealed code, policy and dependencies, a closed grammar and systemd
+containment; it is not a generic Root tool. That new privileged surface is an
+explicit part of the activation approval, not a privilege already granted to
+the candidate.
+
+The existing Node-RED password arrives only through `LoadCredential`, without a
+Home Assistant token. Sessions use read access to observe and write access to
+apply, with revocation after each request. A refusal before sending is only
+classified as not dispatched when proven by the exact sealed transport; a
+response lost after sending stays uncertain. The underlying user has broad
+administration: compromising the executor or its session can compromise the
+flows. Losing the login receipt or a revocation failure closes new sessions;
+revocation of a token that was never received is not claimed.
+
+The service writes only its private journal, with Root `0600` files, without
+copying a password or credential key into results. Private configuration stays
+in the executor. Opaque fields are kept by hash; readable code is only exported
+after an exact match with a public source reviewed by a Root catalog, without a
+publicity flag provided by the client.
+
+The initial deletion is logical: it keeps the IDs and disables the nodes/tabs.
+There is no purge, volume removal, context reset, key change or credential
+editing. Recovery requires evidence of the installed version; context returned
+by the API may be truncated, and `{}` for a disabled node means unknown
+information. It is not proof of an empty context or of full equality. The guard
+separately identifies preservation by construction of Core, the credentials
+ciphertext and the limits of the observation.
+
+The backend proof is produced inline before each HTTP call, under the real
+locks, bound to PID and birth, network namespace, local IP and the listening
+socket owned by the process. There is no renewer, schedule, reused static proof
+or automatic acceptance of a new identity. That observation does not claim
+authentication; the endpoint's real response proves the login separately.
+
+Ancestors of the five fixed files have complete reviewed identities. Group write
+permission is only eligible with GID0 and an exact pin; public write, another
+group with write, a symlink or a divergence stay blocked. The executor does not
+change runtime permissions to pass the check. That narrow exception and the pins
+are part of the specific activation confirmation.
+
+## Transaction and recovery
+
+Each plan records IDs, fields and before/after hashes, current revision, diff,
+origin and coverage. The full array keeps order, nodes and unedited fields. The
+API revision is **opaque**; SHA-256 is a separate content identity. The
+revision is never omitted to force a deploy. The API answers with a conflict
+when the revision changed; see [GET /flows](https://nodered.org/docs/api/admin/methods/get/flows/)
+and [POST /flows](https://nodered.org/docs/api/admin/methods/post/flows/).
+
+Shared locks stay held during preflight, intent, deploy, verification and
+receipt. Native proofs are bound to the locks' unpredictable generation and to
+the current PID; an old ledger read does not prove exclusion. The Node-RED
+editor does not take part in these locks, which is why CAS stays mandatory.
+Process comparison keeps birth, users/groups, root, namespace and mountinfo; the
+normal alternation between `R` and `S` does not change identity. Both
+observations must stay alive; dead processes and binding divergences stay
+refused.
+
+An uncertain intent or result blocks new effects, including with another key.
+There is no retry, new deploy or automatic rollback. The uncertain receipt
+records in `uncertain_stage` the step where certainty was lost:
+`deploy_response`, `loaded_configuration` or `guard_after`. The error text is
+not exported.
+
+To get out of the block, there is the sealed reconciliation. A Root operator
+writes `reconciliation.json` a single time in the operation's journal, bound to
+the exact hashes of the plan, the intent and the receipt. It starts from a
+recent `nodered_admin_verify` of the same operation, with the loaded
+configuration equal to the afterimage and the credentials and context guard
+approved. The record frees new operations, but the receipt stays `uncertain`:
+it does not become `applied` and does not enable its own rollback. Any
+divergence of producer, hash or guard keeps the block. The first use was in the
+deploy `aeb3158a`, whose nodes restarted in 9 seconds while the receipt lost
+certainty before the reread. The own rollback requires the revision and full
+hash of the later configuration to still be equal; later changes by third
+parties prevent overwriting. Rolling back a creation keeps the new nodes
+disabled, with the same IDs and data. Config nodes without a proven quarantine
+are not removed or presented as a successful rollback; context is not
+eliminated silently.
+
+Even `nodes` stops and starts changed nodes. `initialize`, `finalize`, timers,
+catch/status, reconnections, retained messages, subflows and config node
+dependencies are part of the review. A plan that can trigger sensitive
+equipment cannot be admitted just on a successful syntax test.
+
+## First repair: lighting confirmation
+
+The canonical lighting fix lives in the Node-RED generators, functions and
+tests. `lighting.patch` keeps the review artifact from before the promotion; it
+must not be reapplied to sources that are already fixed. Generation, canvas and
+tests stay available in an isolated public copy. The earlier diagnosis stays
+reconciled and is not repeated. The association between the synthetic defect
+and a real notice is still unproven.
+
+The canonical policy uses a 60-second visual window, longer than the settling
+time and limited to 300 seconds. Confirmation requires the exact pending
+operation, the same emission and a strictly later read, within the window. A
+replaced callback does not change state; success, a valid mismatch and expiry
+close the expectation. A later manual change is not compared with an old
+command. The volatile epoch invalidates a persisted expectation after a restart.
+Expiry is checked on the next callback/event, without a new schedule; old or
+inconclusive data does not produce a mismatch. Recovery after a mismatch
+requires a new confirmed command, without attributing it to a manual change.
+
+The new window control has configuration initialization on deploy. That must be
+in the concrete plan, even without a residential command. The deploy may cancel
+earlier timers of the changed nodes; it does not restart the Node-RED service.
+The repair does not include running test injects in production.
+
+## Activation and acceptance
+
+The proposed scope lasts 48 hours from activation, limited by the existing
+administrative deadline, without automatic renewal. Limits: four deploys per 24
+hours including rollbacks, a 60-second interval, a plan of up to 15 minutes, up
+to 128 nodes/1 MiB per change, 64 operations and 256 MiB of journal. There is no
+automatic purge of beforeimages or receipts. Native proofs have an additional
+64 MiB ceiling, up to 32 lock generations per operation; the authentication
+journal admits up to 1,023 sessions per grant, without deleting receipts to free
+quota.
+
+Before installation, the operator must close the manifest with exact hashes,
+native identities, resources, public sources, policy, new files and the
+frontend's reconnection. The owner confirms that delta. Installation does not
+prove admission: policy, native producer, isolated proofs, guards and the
+operation's approval must actually be available.
+
+Acceptance requires a real MCP query, exact preflight and receipt, a reread of
+the loaded configuration, guards and observation of a natural cycle. An
+isolated test, a commit, a visible catalog or an accepted task do not prove a
+fix in production. Until activation is confirmed and there is concrete
+admission, nothing is applied.
+
+Expiry or revocation of the administrative grant closes new effects and keeps
+receipts. It does not automatically roll back flows already applied.
+
+## Authority and execution blocks
+
+A permanent policy requires `lease_kind=persistent_revocable`,
+`standing_maintenance_authorized=true` and `expires_at=null`, besides the
+activation and the limits validated by the executor. The proofs and admissions
+of each operation keep a finite deadline. The policy query uses the same
+deadline contract as the engine. Validation compares each proof with its finite
+window and with the ceiling that applies to the authority, including public
+review and confirmation of a sensitive effect. Finite policies keep the
+original expiry.
+
+The coordinator's reference implementation tells `authority_revocation_record`
+apart from installation open items, a missing receipt and an unproven session
+close. The matching MCP projection keeps `policy_revoked` for proven revocation
+and returns the specific reviewed codes for the other blocks. All of them still
+prevent the effect. Old adapters that offer only `revoked()` keep the refusal
+with the code `legacy_authority_closed_unclassified`, without claiming a
+revocation receipt exists. Arbitrary exception messages stay protected.
+
+That classification lets the client query the right receipt and dependency. The
+existence of an active policy still requires the operation's concrete admission
+and the mandatory interface confirmations.
+
+Check the hashes and the response of the installed executor before attributing
+that classification to the runtime. Publishing the reference source does not
+install the change.

@@ -1,5 +1,7 @@
 # Catálogo limitado de binding do leitor Node-RED
 
+[Português (principal)](nodered-reader-binding.md) · [English](nodered-reader-binding.en.md)
+
 Esta referência descreve o contrato instalado e as fontes versionadas em `scripts/raspberry-mcp/runtime-source/nodered-reader-binding/`. O mapa de proveniência registra a comparação dos oito módulos e da composição do frontend com as fontes instaladas; isso não comprova autorização atual, saúde da rede ou aplicação, nem execução de qualquer cliente. A capacidade ajusta a permissão de rede de um serviço de diagnóstico existente; não faz deploy do Node-RED nem altera seus fluxos. A política, as identidades de rede, a aprovação e o ledger são externos e não fazem parte da distribuição pública.
 
 ## Contrato e limites
