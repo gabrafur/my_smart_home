@@ -24,13 +24,10 @@ export const legacyPortugueseOnlyDocuments = new Set([
   "docs/ILUMINACAO_SEGURANCA_NODERED.md",
   "docs/NODERED_NOTIFICATION_HUBS.md",
   "docs/LOCAL_AI_RTX_4070.md",
-  "docs/CODEX_PROJECT_MEMORY_AUDIT.md",
-  "docs/MEMORIA_VERSIONADA_AGENTES.md",
   "docs/NODERED_VISUAL_MIGRATION_INVENTORY.md",
   "docs/RASPBERRY_PI_SYSTEM_HEALTH.md",
   "docs/SECURITY_CONTEXT_RECOVERY_STATE_INVENTORY.md",
   "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md",
-  "docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md",
   "docs/LOCAL_AI_BENCHMARK_2026-08-16.md",
 ]);
 // Smallest accepted size of the shorter half of a full pair, relative to the longer one, so a stub cannot stand in for a

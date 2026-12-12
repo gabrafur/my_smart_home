@@ -1,5 +1,7 @@
 # Runbook de atualizacao segura Hyundai / Kia Connect
 
+[Português (principal)](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md) · [English](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.en.md)
+
 ## Objetivo
 
 Atualizar `custom_components/kia_uvo` sem permitir que o HACS sobrescreva o

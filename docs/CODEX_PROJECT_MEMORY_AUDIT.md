@@ -1,5 +1,7 @@
 # Auditoria da memória persistente do projeto
 
+[Português (principal)](CODEX_PROJECT_MEMORY_AUDIT.md) · [English](CODEX_PROJECT_MEMORY_AUDIT.en.md)
+
 Verificação em 2026-09-21, baseline `24ae93e`. Este relatório é evidência datada,
 não inventário de runtime para preload. O contrato vigente é
 [Memória versionada dos agentes](MEMORIA_VERSIONADA_AGENTES.md).

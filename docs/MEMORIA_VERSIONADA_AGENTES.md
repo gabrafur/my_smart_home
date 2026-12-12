@@ -1,5 +1,7 @@
 # Memória versionada dos agentes
 
+[Português (principal)](MEMORIA_VERSIONADA_AGENTES.md) · [English](MEMORIA_VERSIONADA_AGENTES.en.md)
+
 Este contrato define como o repositório mantém conhecimento reutilizável para
 Codex, Claude Code e outros agentes sem transformar histórico privado em
 documentação pública.
@@ -36,6 +38,11 @@ são regras normativas atuais, enquanto memórias são conhecimento recuperável
 baixa autoridade. Os demais conteúdos de `.codex/` continuam sendo runtime
 privado. Cada memória temática deve ser Markdown, ter nome descritivo em
 kebab-case e estar listada nos dois índices.
+
+Os arquivos de agente são bilíngues: a seção em inglês vem primeiro, depois do
+marcador `<!-- lang: en -->`, e a seção em português depois de
+`<!-- lang: pt-BR -->`, com o mesmo conteúdo. Os agentes trabalham pela seção
+em inglês.
 
 ## Contexto de startup e retrieval
 
@@ -153,6 +160,7 @@ varre diretórios privados. O checker verifica:
 - ordem de autoridade no conjunto de instruções do Codex;
 - uso dos caminhos canônicos de instruções e memória no prompt semanal;
 - headings duplicados nas instruções de agente;
+- seções em inglês e em português nos arquivos de agente;
 - ausência de arquivos rastreados nos diretórios privados de runtime, com a
   exceção dos módulos canônicos sob `.codex/instructions/` e de Markdown sob
   `.codex/memories/`.
