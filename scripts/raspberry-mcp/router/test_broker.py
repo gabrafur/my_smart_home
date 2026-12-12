@@ -169,8 +169,36 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual([p['port'] for p in r['ports']], ['wan', 'lan1', 'lan2'])
         self.assertEqual(r['ports'][0]['speed_mbps'], 100)
         self.assertIsNone(r['ports'][2]['speed_mbps'])
+        self.assertEqual(r['ports_coverage'], {'state': 'observed', 'reason': None})
         self.assertEqual(r['clients']['online'], 3)
         self.assertEqual(self.fake.logins, self.fake.logouts)
+
+    def test_connected_wan_refutes_all_down_ports_in_cached_snapshot_and_ha(self):
+        self.call('router_read')
+        snap = self.store.load('snapshot.json', {})
+        snap['ports'] = [dict(port=port, link=False, speed_mbps=None, duplex=None)
+                         for port in broker.PORT_NAMES.values()]
+        self.store.save('snapshot.json', snap)
+        coverage = {'state': 'unknown', 'reason': 'router_port_table_conflicts_with_wan'}
+
+        for view in ('summary', 'ports'):
+            result = self.call('router_read', view=view)
+            self.assertEqual(result['collection']['source'], 'cache')
+            self.assertEqual(result['ports_coverage'], coverage)
+            self.assertEqual([row['link'] for row in result['ports']], [None] * 5)
+        broker.write_status(self.policy, self.store, self.clock)
+        status = json.loads((self.tmp / 'status' / 'snapshot.json').read_text())
+        self.assertTrue(status['wan']['connected'])
+        self.assertEqual(status['ports_coverage'], coverage)
+        self.assertEqual([row['link'] for row in status['ports']], [None] * 5)
+
+    def test_wan_conflict_preserves_a_reported_lan_link(self):
+        block = ['alive 0 0', 'mode 0 0', 'nameId 0 4', 'alive 1 1', 'mode 1 5', 'nameId 1 0']
+        snap = broker.parse_snapshot({'23|1,0,0': ['status 1'], '60|1,0,0': block}, {}, b'test', self.clock())
+        result = broker.public_ports(snap)
+        self.assertEqual(result['ports_coverage']['state'], 'partial')
+        self.assertIsNone(result['ports'][0]['link'])
+        self.assertEqual(result['ports'][1]['speed_mbps'], 1000)
 
     def test_no_secret_mac_or_ip_leaves_the_broker(self):
         text = json.dumps([self.call('router_read'), self.call('router_read', view='clients'), self.call('router_read', view='log')])

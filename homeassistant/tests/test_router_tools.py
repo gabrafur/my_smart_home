@@ -57,6 +57,14 @@ class RouterStatusTest(unittest.TestCase):
         self.assertFalse(STATUS.render('clients', old)['available'])
         self.assertEqual(STATUS.render('internet', {})['state'], 'unavailable')
 
+    def test_unknown_port_coverage_does_not_report_zero_or_disconnected(self):
+        data = snapshot(datetime.now(timezone.utc))
+        data['ports'] = [{'port': 'wan', 'link': None}, {'port': 'lan2', 'link': None}]
+        data['ports_coverage'] = {'state': 'unknown', 'reason': 'router_port_table_conflicts_with_wan'}
+        self.assertEqual(STATUS.render('internet', data)['state'], 'conectada')
+        ports = STATUS.render('ports', data)
+        self.assertEqual((ports['state'], ports['wan'], ports['lan2']), ('unknown', 'desconhecido', 'desconhecido'))
+
 
 class RouterRequestTest(unittest.TestCase):
     def test_valid_and_refused_arguments(self):

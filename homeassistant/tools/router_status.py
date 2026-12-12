@@ -56,9 +56,21 @@ def render(view, data):
                     known=[{'name': c.get('name'), 'client_id': c.get('client_id'), 'online': c.get('online'), 'blocked': c.get('blocked')}
                            for c in sorted(clients, key=lambda c: (c.get('name') or '').casefold())][:80])
     if view == 'ports':
-        ports = {p['port']: ('%s Mbps %s' % (p['speed_mbps'], p['duplex']) if p.get('link') and p.get('speed_mbps') else
-                             ('link' if p.get('link') else 'sem link')) for p in data.get('ports') or []}
-        return dict(base, state=sum(1 for p in data.get('ports') or [] if p.get('link')) if fresh else 'unavailable', **ports)
+        rows = data.get('ports') or []
+        ports = {}
+        for row in rows:
+            if row.get('link') is True:
+                label = '%s Mbps %s' % (row['speed_mbps'], row['duplex']) if row.get('speed_mbps') else 'link'
+            else:
+                label = 'sem link' if row.get('link') is False else 'desconhecido'
+            ports[row['port']] = label
+        coverage = data.get('ports_coverage', {})
+        state = sum(row.get('link') is True for row in rows)
+        if not fresh:
+            state = 'unavailable'
+        elif coverage.get('state') in ('unknown', 'partial') or not rows or any(row.get('link') is None for row in rows):
+            state = 'unknown'
+        return dict(base, state=state, **ports)
     if view == 'actions':
         recent = data.get('recent_actions') or []
         last = recent[0] if recent else None

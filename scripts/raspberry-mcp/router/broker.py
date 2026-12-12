@@ -239,9 +239,10 @@ def parse_snapshot(blocks, auto_channels, key, now):
         if not name:
             continue
         speed = PORT_MODES.get(row.get('mode'))
-        ports.append({'port': name, 'link': row.get('alive') == '1',
-                      'speed_mbps': speed[0] if speed and row.get('alive') == '1' else None,
-                      'duplex': speed[1] if speed and row.get('alive') == '1' else None})
+        link_up = {'0': False, '1': True}.get(row.get('alive'))
+        ports.append({'port': name, 'link': link_up,
+                      'speed_mbps': speed[0] if speed and link_up else None,
+                      'duplex': speed[1] if speed and link_up else None})
     ports.sort(key=lambda p: ['wan', 'lan1', 'lan2', 'lan3', 'lan4'].index(p['port']))
     clients = []
     for row in mer.table(blocks.get('13|1,0,0', [])):
@@ -374,6 +375,21 @@ def snapshot(router, store, clock, max_age=CACHE_SECONDS, with_log=False):
 
 # ---------------------------------------------------------------- public views (never MAC or IP)
 
+def public_ports(snap):
+    ports = snap['ports']
+    reason = None
+    if snap['wan']['connected'] is True and any(p['port'] == 'wan' and p['link'] is False for p in ports):
+        # A connected WAN refutes an all-down switch table. With a mixed table, only the WAN row is refuted.
+        all_down = all(p['link'] is False for p in ports)
+        ports = [dict(p, link=None, speed_mbps=None, duplex=None) if all_down or p['port'] == 'wan' else p for p in ports]
+        reason = 'router_port_table_conflicts_with_wan'
+    known = sum(p['link'] is not None for p in ports)
+    state = 'unknown' if not known else ('partial' if known < len(ports) else 'observed')
+    if reason is None and state != 'observed':
+        reason = 'router_port_status_unreported'
+    return {'ports': ports, 'ports_coverage': {'state': state, 'reason': reason}}
+
+
 def meta(snap, source, error, now):
     observed = snap['observed_at'] if snap else None
     return {'source': source, 'observed_at': iso(observed), 'age_seconds': None if observed is None else max(0, round(now - observed)),
@@ -427,14 +443,15 @@ def view(args, policy, router, store, clock):
         return dict(base, state='observed', firmware=snap['firmware'], hardware=snap['hardware'], wan=snap['wan'],
                     radios=snap['radios'],
                     smart_connect=snap['smart_connect'], access_control=snap['access_control'],
-                    ports=snap['ports'], clients={'online': len(online), 'known_total': len(clients), 'by_band': counts,
+                    clients={'online': len(online), 'known_total': len(clients), 'by_band': counts,
                                                   'new_24h': len(new), 'blocked': sum(1 for c in clients if c['blocked']),
                                                   'weakest_wifi': None if not weakest else {'client_id': weakest['id'], 'name': weakest['name'], 'signal': weakest['signal']}},
-                    note='Wi-Fi clients of the separate access point appear here as wired (the router only sees its cable).')
+                    note='Wi-Fi clients of the separate access point appear here as wired (the router only sees its cable).',
+                    **public_ports(snap))
     if name == 'radios':
         return dict(base, state='observed', radios=snap['radios'], smart_connect=snap['smart_connect'])
     if name == 'ports':
-        return dict(base, state='observed', ports=snap['ports'])
+        return dict(base, state='observed', **public_ports(snap))
     if name == 'log':
         return dict(base, state='observed' if snap.get('log') is not None else 'unknown', log=snap.get('log'),
                     time_basis='relative_to_router_boot')
@@ -670,10 +687,11 @@ def write_status(policy, store, clock):
     out = {'schema': 'router_status_v1', 'written_at': iso(now), 'observed_at': iso(snap['observed_at']) if snap else None,
            'available': bool(snap and now - snap['observed_at'] < 900)}
     if snap:
-        out.update(firmware=snap['firmware'], wan=snap['wan'], radios=snap['radios'], ports=snap['ports'],
+        out.update(firmware=snap['firmware'], wan=snap['wan'], radios=snap['radios'],
                    access_control=snap['access_control'],
                    clients=[public_client(c, reg, now) for c in snap['clients']],
-                   budgets=budgets(policy, ledger, now), recent_actions=[public_ledger_row(r) for r in ledger[-10:]][::-1])
+                   budgets=budgets(policy, ledger, now), recent_actions=[public_ledger_row(r) for r in ledger[-10:]][::-1],
+                   **public_ports(snap))
     folder = Path(policy['home_assistant']['status_dir'])
     tmp = folder / '.snapshot.json.tmp'
     tmp.write_text(json.dumps(out, sort_keys=True, ensure_ascii=False))

@@ -43,7 +43,7 @@ ROUTE_NEW_TAIL = ("// Household router tools (router_read, router_action); see r
                   "  return makeRouterRoute(makeObservationRoute(makePreviousPrivateContentRoute(...args), args[2], args[3]), undefined, args[3]);\n}\n")
 # name -> (sha256 of the repository file, installed path, rendered with the gateway)
 SOURCES = {
-    'broker.py': ('2a0cd1112a01c6e888fc4bd2899b782695f837298f8205e7bb63ee189ebaf0ba', LIB / 'broker.py', False),
+    'broker.py': ('b750bb8c466d3939dea738997bb8b744b3e268fb0b3b0b34c054883b087bf0ac', LIB / 'broker.py', False),
     'mer.py': ('fdf2b9c3a7131de7d2c5db624eb8a9fa16b926a4660d4a0463f1255d20360a70', LIB / 'mer.py', False),
     'requirements.lock': ('d79ba00528d426c9285bb937d22b89c0cabb74a192fbb7a7f8432a6710eb785d', LIB / 'requirements.lock', False),
     'policy.template.json': ('520799262606112f581f2401c35f4ca18d05c933e0f2037e8c0655dcf9b1c464', LIB / 'policy.json', True),
@@ -57,7 +57,8 @@ SOURCES = {
 }
 # Installed bytes of earlier releases that `upgrade` may replace (target name -> accepted SHA-256s).
 PREVIOUS = {
-    'broker.py': {'38f20c0906aebf6fcf92f998213653c09fafee338c9924227b6c8bc6355d2603'},
+    'broker.py': {'38f20c0906aebf6fcf92f998213653c09fafee338c9924227b6c8bc6355d2603',
+                  '2a0cd1112a01c6e888fc4bd2899b782695f837298f8205e7bb63ee189ebaf0ba'},
     'router-route.mjs': {'a5dfb163d403582d4fee587cbc968dc9318aeb419f761cf111ec87d927b403de'},
     'mer.py': {'ba0f0fc5ff2071f51aceb2e4c413b3751337c1a8e7fad917a2a2b2335dad21c0'},
 }

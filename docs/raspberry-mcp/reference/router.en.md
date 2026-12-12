@@ -51,6 +51,12 @@ Every reply carries `collection.source`, `observed_at`, `age_seconds`, `availabl
 stronger, the unit is undocumented (not dBm; 21-63 observed), and it has no measurement timestamp of
 its own. Connected time comes in minutes from the router and is converted to seconds.
 
+`ports_coverage` describes the physical port data. If the table reports all ports down
+while the WAN is connected, the broker publishes `link: null` for those ports with the
+reason `router_port_table_conflicts_with_wan`. If only the WAN row conflicts, the other
+port readings are preserved. Home Assistant shows an unknown count when a reported port's
+link state is indeterminate.
+
 Each client has a stable pseudonymous `client_id` and a `status`:
 - `new`: first seen less than 24 h ago. `new_reason` is `first_time_seen`, or
   `random_address_new_identity` with `identity_uncertain: true`.

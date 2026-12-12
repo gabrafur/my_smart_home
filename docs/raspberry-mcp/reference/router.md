@@ -60,6 +60,12 @@ informou na coleta. O sinal (`signal`) é a média bruta do roteador naquele mom
 forte, e a unidade não é documentada (não é dBm; observado de 21 a 63). Ele não tem horário próprio
 de medição. O tempo conectado vem do roteador em minutos e é convertido para segundos.
 
+`ports_coverage` informa a cobertura do estado físico das portas. Se a tabela inteira indica
+portas desligadas enquanto a WAN está conectada, o broker publica `link: null` nas portas,
+com a razão `router_port_table_conflicts_with_wan`. Quando a contradição é só na WAN,
+as leituras das outras portas são preservadas. O Home Assistant exibe a contagem como
+desconhecida se alguma porta observada tem estado indeterminado.
+
 Por aparelho: nome, `client_id` (pseudônimo estável, HMAC do MAC com chave local),
 banda, online, bloqueado, sinal (só Wi-Fi), taxas do enlace, tempo conectado, primeiro e
 último avistamento, quedas em 24 h e 7 dias e `status`:
