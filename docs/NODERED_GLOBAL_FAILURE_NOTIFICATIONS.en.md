@@ -6,7 +6,7 @@ The `observabilidade_global` tab centralises failures from every functional
 Node-RED tab. Each production incident calls the mobile hub for
 `resident_primary` only and the persistent hub with a stable ID. The details of
 `mobile_primary/notify_3` and `persistent_notification.create` are confined to
-the [canonical hubs](NODERED_NOTIFICATION_HUBS.md) (Portuguese).
+the [canonical hubs](NODERED_NOTIFICATION_HUBS.en.md).
 
 ## Coverage
 
@@ -107,9 +107,9 @@ routes a push to the owner, and creates a persistent Home Assistant
 notification. Persistent incident state prevents repeated pushes on each
 check or redeploy. A new healthy observation removes the existing notice
 without another push. MCP can read the notice through
-[`ha_notifications`](raspberry-mcp/reference/notifications.md) (Portuguese),
+[`ha_notifications`](raspberry-mcp/reference/notifications.en.md),
 and the existing
-[Events](raspberry-mcp/reference/events-and-host-observation.md)
+[Events](raspberry-mcp/reference/events-and-host-observation.en.md)
 subscription can forward notice revisions.
 
 Failures reported while calling the Alexa action also go to the observer with
@@ -163,7 +163,7 @@ containers, DietPi, and the other stages stay with the owner. iCloud errors
 owner.
 
 To ask Eva for something outside an alert, publish a notice in the private
-queue ([private operational notices](raspberry-mcp/reference/notifications.md#avisos-operacionais-privados));
+queue ([private operational notices](raspberry-mcp/reference/notifications.en.md#private-operational-notices));
 never create a Home Assistant persistent notification for her.
 
 ## Detailed cause history
@@ -340,7 +340,7 @@ times. The final gate carries only the canonical fields to production and
 dry-run. Domains that do not yet publish times keep a partial or unknown
 observation; do not infer universal coverage.
 
-The [hub contract](NODERED_NOTIFICATION_HUBS.md#horários-canônicos-e-limites-de-latência)
+The [hub contract](NODERED_NOTIFICATION_HUBS.en.md#canonical-times-and-latency-limits)
 (Portuguese) documents the validation, intervals, and limits. Failure
 classification and gates stay in the canonical producer; the time values do
 not change confirmation, dedupe, lifecycle, or effect selection. No artificial
