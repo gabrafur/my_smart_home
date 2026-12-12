@@ -154,6 +154,17 @@ in `/run` as in the installation, **stop the service**, replace the files in
 of `release.json`, run `daemon-reload` and start again. Edge code changes do not change credentials or tokens
 (`store.json` is kept).
 
+When updating just the units to add activation dependencies, replace the verified unit files and run
+`systemctl enable raspberry-mcp-http.service raspberry-mcp-edge.service` if both services were already
+enabled. This adds the links without restarting the running services. With these links, starting the MCP
+socket after maintenance also starts the enabled gateway and OAuth edge. Use `disable --now` to keep a
+service off across that maintenance cycle.
+
+If Claude reports an OAuth registration error, check the gateway and edge status and the public OAuth
+metadata first. A 502 from the Funnel can mean that the edge is stopped. If the MCP socket is active and
+both services are meant to be enabled, `systemctl start raspberry-mcp-edge.service` starts the edge and
+pulls in the gateway. Then check public discovery and registration before retrying the existing connector.
+
 ## Turn off and revoke
 
 ```sh
