@@ -132,13 +132,15 @@ limited by default to the last 200 lines (about three hours).
 `daily-minimum.log` keeps, for each UTC day of the last 30, the result with the
 lowest available memory; it is only rewritten when the day's minimum drops, and
 makes it possible to check the peak of the early-morning update window.
-`daily-storage.log` keeps, for each UTC day of the last 30, how many reads had a
-slow disk (writes above 500 ms or more than 5 waiting processes, the same limits
-as the SD card notice), how many of those came right after more than 180 s
-without a result (stalls) and the worst values. It is only rewritten on a slow
-read, so a healthy disk adds no writes. The proactive review
-(`docs/raspberry-mcp/reference/proactive-review.md`) sums the last 7 days
-against the 7 before to show the trend.
+`daily-storage.log` keeps slow readings, stalls and worst values by period
+and UTC day for the last 30 days. A slow reading means writes above 500 ms or
+more than 5 waiting processes. A stall is a slow reading after more than 180 s
+between results in the same period. The period combines the observed root disk
+and boot identities. The processor writes only a slow reading with a continuous
+baseline and a confirmed period. Historical totals without a period remain
+unattributed. The [proactive review](raspberry-mcp/reference/proactive-review.en.md)
+uses current-period totals and recent readings to compare the last 7 days with
+the previous 7. Each reading is counted once.
 
 Per container, `scripts/container-memory-peaks.mjs` (cron every 10 minutes,
 installed by `scripts/install-container-memory-peaks-cron.sh`) reads each

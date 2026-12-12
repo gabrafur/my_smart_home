@@ -233,20 +233,32 @@ test("terminal results are retained in a bounded history that a later run cannot
   // Slow readings are counted per day; healthy readings never write the trend file.
   const storage = path.join(trigger, "daily-storage.log");
   assert.ok(!fs.existsSync(storage), "healthy readings add no writes");
-  const reading = (writeMs, blocked) => `console.log('memory-guardian status=healthy available_mib=4096 terminated=0 sd_write_ms=${writeMs} blocked_tasks=${blocked}');\n`;
+  const sd = "aaaaaaaaaaaaaaaa";
+  const usb = "bbbbbbbbbbbbbbbb";
+  const reading = (writeMs, blocked, period = sd) => `console.log('memory-guardian status=healthy available_mib=4096 terminated=0 sd_write_ms=${writeMs} blocked_tasks=${blocked} storage_baseline=continuous storage_period=${period}');\n`;
+  const old = `${new Date().toISOString().slice(0, 10)} slow=20 stalls=8 worst_write_ms=9000 worst_blocked=20`;
+  fs.writeFileSync(storage, `${old}\n`);
   assert.equal(run("request-slow-1", reading(1500, 2)), 0);
   assert.equal(run("request-fast", reading(20, 0)), 0);
   assert.equal(run("request-slow-2", reading(300, 9)), 0);
   let days = fs.readFileSync(storage, "utf8").trim().split("\n");
-  assert.equal(days.length, 1);
-  assert.match(days[0], /^\d{4}-\d\d-\d\d slow=2 stalls=0 worst_write_ms=1500 worst_blocked=9$/);
+  assert.equal(days.length, 2);
+  assert.equal(days[0], old, "historic total is preserved even on the same UTC day");
+  assert.match(days[1], /^\d{4}-\d\d-\d\d slow=2 stalls=0 worst_write_ms=1500 worst_blocked=9 period=aaaaaaaaaaaaaaaa first_at=\S+ last_at=\S+$/);
   // A slow reading after a gap of more than 180 s counts as a stall.
   const lines = fs.readFileSync(path.join(trigger, "result-history.log"), "utf8").trim().split("\n");
   const last = lines.at(-1).replace(/checked_at=\S+/, `checked_at=${new Date(Date.now() - 600000).toISOString().replace(/\.\d+Z$/, "Z")}`);
   fs.writeFileSync(path.join(trigger, "result-history.log"), `${[...lines.slice(0, -1), last].join("\n")}\n`);
   assert.equal(run("request-stall", reading(2500, 1)), 0);
   days = fs.readFileSync(storage, "utf8").trim().split("\n");
-  assert.match(days[0], / slow=3 stalls=1 worst_write_ms=2500 worst_blocked=9$/);
+  assert.match(days[1], / slow=3 stalls=1 worst_write_ms=2500 worst_blocked=9 period=aaaaaaaaaaaaaaaa /);
+  const beforeSwap = fs.readFileSync(path.join(trigger, "result-history.log"), "utf8").trim().split("\n");
+  beforeSwap[beforeSwap.length - 1] = beforeSwap.at(-1).replace(/checked_at=\S+/, `checked_at=${new Date(Date.now() - 600000).toISOString().replace(/\.\d+Z$/, "Z")}`);
+  fs.writeFileSync(path.join(trigger, "result-history.log"), `${beforeSwap.join("\n")}\n`);
+  assert.equal(run("request-new-root", reading(800, 1, usb)), 0);
+  days = fs.readFileSync(storage, "utf8").trim().split("\n");
+  assert.equal(days.length, 3);
+  assert.match(days[2], / slow=1 stalls=0 worst_write_ms=800 worst_blocked=1 period=bbbbbbbbbbbbbbbb /);
 
   // A history that cannot be written never changes the reported outcome.
   fs.rmSync(path.join(trigger, "result-history.log"));

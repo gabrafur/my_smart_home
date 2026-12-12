@@ -134,13 +134,15 @@ O processador conserva os resultados terminais do worker em
 horas). `daily-minimum.log` guarda, para cada dia UTC dos últimos 30, o resultado
 com menor memória disponível; só é regravado quando o mínimo do dia cai, e
 permite conferir o pico da janela de atualizações da madrugada.
-`daily-storage.log` guarda, para cada dia UTC dos últimos 30, quantas leituras
-tiveram o disco lento (escrita acima de 500 ms ou mais de 5 processos em
-espera, os mesmos limites do aviso do cartão SD), quantas dessas vieram logo
-depois de mais de 180 s sem resultado (travas) e os piores valores. Só é
-regravado em leitura lenta, então um disco saudável não acrescenta escrita. A
-revisão proativa (`docs/raspberry-mcp/reference/proactive-review.md`) soma os
-últimos 7 dias contra os 7 anteriores para mostrar a tendência.
+`daily-storage.log` guarda, por dia UTC dos últimos 30 e por período de uso,
+leituras lentas (escrita acima de 500 ms ou mais de 5 processos em espera),
+travas (lentidão após mais de 180 s entre resultados do mesmo período) e os
+piores valores. O período combina a identidade observada do disco raiz e do
+boot. O processador só grava o arquivo quando a leitura lenta tem linha de
+base contínua e período confirmado. Os totais antigos sem período ficam como
+histórico sem atribuição. A [revisão proativa](raspberry-mcp/reference/proactive-review.md)
+usa os totais e as leituras recentes do período atual para comparar os últimos
+7 dias com os 7 anteriores. A mesma leitura entra na soma uma vez.
 
 Por contêiner, `scripts/container-memory-peaks.mjs` (cron de 10 em 10 minutos,
 instalado por `scripts/install-container-memory-peaks-cron.sh`) lê `memory.peak` do

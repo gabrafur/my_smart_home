@@ -137,10 +137,14 @@ fonte negociava só 900 mA havia semanas sem ninguém saber):
   `host.power_supply_limited` quando a fonte negocia menos que
   `power_min_current_ma` (5000, a fonte oficial de 27 W), e
   `host.storage_kernel_errors` (P1 com erro de disco, P2 só com USB).
-- `storage.slowness_trend` soma o `daily-storage.log` do guardião de memória
-  (`docs/HOST_MEMORY_GUARDIAN.md`): P2 `storage.slowness_trend` com alguma trava
-  em 7 dias, P3 com `storage_slow_7d_warn` leituras lentas, comparando com a
-  semana anterior.
+- `storage.slowness_trend` combina os totais diários e as leituras recentes do
+  [guardião de memória](../../HOST_MEMORY_GUARDIAN.md) para o disco raiz e o boot
+  em uso. A recomendação é P2 quando o total de travas em 7 dias atinge
+  `storage_stalls_7d_warn` e P3 quando o total de leituras lentas atinge
+  `storage_slow_7d_warn`. Para cartão SD ativo, `storage.slowness_trend` pode
+  recomendar a migração. Para USB ou NVMe, `storage.active_disk_slowness` pede
+  verificação do disco em uso. A indicação P3 `storage.observation_gap` informa
+  mídia desconhecida ou medições insuficientes.
 - `zigbee.link_quality` lê do recorder a média de 24 h do mapa de rotas por
   módulo. Abre P3 `zigbee.weak_links` para média abaixo de `zigbee_weak_lqi` ou
   módulo sem rota no mapa, deixando de fora quem já está em

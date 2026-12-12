@@ -87,10 +87,9 @@ retain_daily_minimum() {
   } > "$temporary" && mv "$temporary" "$minimum"
 }
 
-# Weekly disk slowness trend (05/12/2026): per UTC day (last 30) count the slow readings
-# (write above 500 ms or more than 5 blocked tasks, the SD card alert limits), the slow
-# readings that came right after a gap of more than 180 s (a stall), and the worst values.
-# Written only on slow readings, so a healthy disk adds no writes.
+# Keep 30 UTC days of slow readings (write above 500 ms or more than 5 blocked tasks).
+# Period-tagged rows are separate from historic untagged totals and from other roots.
+# A healthy reading does not write the trend file.
 retain_daily_storage() {
   storage="$trigger_dir/daily-storage.log"
   temporary="$trigger_dir/daily-storage.$$"
@@ -100,9 +99,16 @@ retain_daily_storage() {
   [ -n "$write_ms" ] && [ -n "$blocked" ] && [ -n "$at" ] || return 0
   [ "$write_ms" -gt 500 ] || [ "$blocked" -gt 5 ] || return 0
   [ ! -L "$storage" ] || return 0
+  case "$1" in
+    *" storage_error="*) return 0 ;;
+    *" storage_baseline=continuous "*) ;;
+    *) return 0 ;;
+  esac
+  period=$(printf '%s\n' "$1" | sed -n 's/.* storage_period=\([a-f0-9]\{16\}\) .*/\1/p')
+  [ -n "$period" ] || return 0
   stall=0
   previous=$(tail -n 2 "$trigger_dir/result-history.log" 2>/dev/null | head -n 1 |
-    sed -n 's/.* checked_at=\([0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:]*Z\) .*/\1/p')
+    sed -n "/ storage_period=$period /s/.* checked_at=\([0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:]*Z\) .*/\1/p")
   if [ -n "$previous" ] && [ "$previous" != "$at" ]; then
     now_s=$(date -u -d "$at" +%s 2>/dev/null || :)
     previous_s=$(date -u -d "$previous" +%s 2>/dev/null || :)
@@ -111,15 +117,24 @@ retain_daily_storage() {
       *) [ "$((now_s - previous_s))" -le 180 ] || stall=1 ;;
     esac
   fi
+  day=${at%%T*}
+  oldest=$(date -u -d "$day 29 days ago" +%F) || return 0
   umask 007
-  { [ -f "$storage" ] && cat "$storage"; } | awk -v d="${at%%T*}" -v w="$write_ms" -v b="$blocked" -v s="$stall" '
-    $1 == d { for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }; next }
-    { print }
+  { [ -f "$storage" ] && cat "$storage"; } | awk -v d="$day" -v oldest="$oldest" -v p="$period" \
+    -v at="$at" -v w="$write_ms" -v b="$blocked" -v s="$stall" '
+    $1 == d && $6 == "period=" p {
+      for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+      next
+    }
+    $1 >= oldest { print }
     END {
+      first = v["first_at"] == "" || at < v["first_at"] ? at : v["first_at"]
+      last = at > v["last_at"] ? at : v["last_at"]
       ww = v["worst_write_ms"] + 0; if (w + 0 > ww) ww = w
       wb = v["worst_blocked"] + 0; if (b + 0 > wb) wb = b
-      printf "%s slow=%d stalls=%d worst_write_ms=%d worst_blocked=%d\n", d, v["slow"] + 1, v["stalls"] + s, ww, wb
-    }' | tail -n 30 > "$temporary" && mv "$temporary" "$storage"
+      printf "%s slow=%d stalls=%d worst_write_ms=%d worst_blocked=%d period=%s first_at=%s last_at=%s\n",
+        d, v["slow"] + 1, v["stalls"] + s, ww, wb, p, first, last
+    }' > "$temporary" && mv "$temporary" "$storage"
 }
 
 publish_result "host-memory-guardian status=running request_id=$request_id checked_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

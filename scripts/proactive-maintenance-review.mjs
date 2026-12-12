@@ -20,6 +20,7 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { resolveSystemDisk, storageIdentity, storagePeriodKey, STORAGE_BASELINE_MAX_MS } from "./host-memory-guardian.mjs";
 import { measureHeadroom } from "./limits-headroom.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -137,6 +138,103 @@ function runCommand(ctx, command, args) {
 
 const parseKeyValue = (text) => Object.fromEntries(text.split("\n").map((line) => line.match(/^([a-z_]+)=(.*)$/))
   .filter(Boolean).map((match) => [match[1], match[2]]));
+
+const STORAGE_MEDIA = { sd_card: "Cartão SD", usb: "Disco USB", nvme: "SSD NVMe" };
+const DAY_MS = 86400000;
+
+function storageCounts(rows) {
+  return rows.reduce((sum, row) => ({
+    slow: sum.slow + row.slow,
+    stalls: sum.stalls + row.stalls,
+    worst_write_ms: Math.max(sum.worst_write_ms, row.worst_write_ms),
+  }), { slow: 0, stalls: 0, worst_write_ms: 0 });
+}
+
+function recentStorageSamples(history, disk, period, now, bootAt) {
+  const samples = [];
+  for (const line of history.trimEnd().split("\n").reverse()) {
+    if (!line.startsWith("host-memory-guardian ")) continue;
+    const fields = Object.fromEntries(line.split(" ").slice(1).map((field) => field.split("=")));
+    const at = Date.parse(fields.checked_at);
+    if (!Number.isFinite(at) || at > now || at < bootAt) continue;
+    if (fields.storage_device !== disk.device || fields.storage_kind !== disk.kind ||
+        fields.storage_error || fields.storage_period !== period) break;
+    const numeric = (value) => /^\d+$/.test(value ?? "");
+    const write = numeric(fields.sd_write_ms) ? Number(fields.sd_write_ms) : null;
+    const blocked = numeric(fields.blocked_tasks) ? Number(fields.blocked_tasks) : null;
+    samples.push({ at, write, blocked, baseline: fields.storage_baseline });
+    if (["media_changed", "boot_changed", "first_sample"].includes(fields.storage_baseline)) break;
+  }
+  return samples.reverse();
+}
+
+function collectStorageTrend(ctx) {
+  const roots = { procRoot: ctx.procPath(""), sysRoot: ctx.sysRoot };
+  const disk = resolveSystemDisk(roots);
+  const activeDisk = Object.hasOwn(STORAGE_MEDIA, disk.kind) ? { device: disk.device, kind: disk.kind } : null;
+  const dir = path.join(ctx.repoRoot, ".local-state", "host-memory-guardian");
+  const maximum = ctx.policy.budget.max_source_bytes;
+  const end = Date.parse(iso(ctx.now).slice(0, 10)) + DAY_MS;
+  const recentWeek = (row) => row.day >= end - 7 * DAY_MS && row.day < end;
+  const previousWeek = (row) => row.day >= end - 14 * DAY_MS && row.day < end - 7 * DAY_MS;
+  let gap = activeDisk ? null : "root_media_unknown";
+  let archive = [];
+  try {
+    const file = path.join(dir, "daily-storage.log");
+    if (fs.existsSync(file)) {
+      archive = boundedTail(file, maximum).text.split("\n").flatMap((line) => {
+        const m = line.match(/^(\d{4}-\d\d-\d\d) slow=(\d+) stalls=(\d+) worst_write_ms=(\d+) worst_blocked=\d+(?: period=([a-f0-9]{16}) first_at=(\S+) last_at=(\S+))?$/);
+        if (!m) return [];
+        const day = Date.parse(m[1]);
+        const first = Date.parse(m[6]);
+        const last = Date.parse(m[7]);
+        if (m[5] && !(day <= first && first <= last && last < day + DAY_MS && last <= ctx.now)) return [];
+        return [{ day, slow: Number(m[2]), stalls: Number(m[3]), worst_write_ms: Number(m[4]), period: m[5], first, last }];
+      });
+    }
+  } catch {
+    gap ??= "storage_history_unavailable";
+  }
+  let samples = [];
+  let attributable = [];
+  if (activeDisk) {
+    try {
+      const period = storagePeriodKey(storageIdentity(disk.device, roots));
+      const boot = fs.readFileSync(ctx.procPath("stat"), "utf8").match(/^btime (\d+)$/m);
+      if (!period || !boot) throw new Error("storage_period_unconfirmed");
+      const bootAt = Number(boot[1]) * 1000;
+      attributable = archive.filter((row) => row.period === period && row.first >= bootAt);
+      const history = boundedTail(path.join(dir, "result-history.log"), maximum);
+      samples = recentStorageSamples(history.text, disk, period, ctx.now, bootAt);
+    } catch {
+      gap ??= "storage_history_unavailable";
+    }
+  }
+  const dailyByDate = new Map(attributable.map((row) => [row.day, row]));
+  const rawSlow = samples.flatMap(({ at, write, blocked, baseline }, index) => {
+    if (!(write !== null && blocked !== null && (write > 500 || blocked > 5))) return [];
+    const day = at - (at % DAY_MS);
+    const daily = dailyByDate.get(day);
+    if (daily && daily.first <= at && at <= daily.last) return [];
+    const sincePrevious = at - samples[index - 1]?.at;
+    return [{ day, slow: 1, stalls: Number(baseline === "continuous" && sincePrevious > 180000), worst_write_ms: write }];
+  });
+  const last = samples.at(-1);
+  if (!gap && (!last || ctx.now - last.at > STORAGE_BASELINE_MAX_MS || last.write === null || last.blocked === null)) {
+    gap = "root_disk_samples_unconfirmed";
+  }
+  const measured = [...attributable, ...rawSlow];
+  return {
+    active_disk: activeDisk, gap,
+    recent_samples: samples.length,
+    recent_from: samples.length ? iso(samples[0].at) : null,
+    recent_until: last ? iso(last.at) : null,
+    last_7d: storageCounts(measured.filter(recentWeek)),
+    previous_7d: storageCounts(measured.filter(previousWeek)),
+    unattributed_last_7d: storageCounts(archive.filter((row) => !row.period && recentWeek(row))),
+    unattributed_previous_7d: storageCounts(archive.filter((row) => !row.period && previousWeek(row))),
+  };
+}
 
 // Every source is registered here. `origin` states where the fact comes from;
 // collectors return plain data and never include file contents beyond the
@@ -556,25 +654,8 @@ export const SOURCES = [
   },
   {
     id: "storage.slowness_trend",
-    origin: "daily slow-disk counters kept by the host memory guardian (daily-storage.log, last 14 days)",
-    collect(ctx) {
-      const dir = path.join(ctx.repoRoot, ".local-state", "host-memory-guardian");
-      // The counters file exists only after a slow reading; a running guardian is what makes its absence healthy.
-      if (!fs.existsSync(path.join(dir, "result-history.log"))) throw new Error("guardian_history_missing");
-      const file = path.join(dir, "daily-storage.log");
-      const days = fs.existsSync(file) ? boundedTail(file, 8192).text.split("\n").map((line) =>
-        line.match(/^(\d{4}-\d\d-\d\d) slow=(\d+) stalls=(\d+) worst_write_ms=(\d+) worst_blocked=(\d+)$/)).filter(Boolean)
-        .map((m) => ({ day: m[1], slow: Number(m[2]), stalls: Number(m[3]), worst_write_ms: Number(m[4]), worst_blocked: Number(m[5]) })) : [];
-      const sum = (from, to) => {
-        const range = days.filter((d) => {
-          const age = (ctx.now - Date.parse(`${d.day}T00:00:00Z`)) / 86400000;
-          return age >= from && age < to;
-        });
-        return { slow: range.reduce((n, d) => n + d.slow, 0), stalls: range.reduce((n, d) => n + d.stalls, 0),
-          worst_write_ms: Math.max(0, ...range.map((d) => d.worst_write_ms)) };
-      };
-      return { last_7d: sum(-1, 7), previous_7d: sum(7, 14), tracked_days: days.length };
-    },
+    origin: "mounted root from procfs and sysfs; host memory guardian result-history.log and daily-storage.log",
+    collect: collectStorageTrend,
   },
   {
     id: "zigbee.link_quality",
@@ -1029,15 +1110,26 @@ export function evaluate(evidence, policy) {
   }
 
   const trend = data("storage.slowness_trend");
-  if (trend && (trend.last_7d.stalls >= t.storage_stalls_7d_warn || trend.last_7d.slow >= t.storage_slow_7d_warn)) {
-    const stalls = trend.last_7d.stalls >= t.storage_stalls_7d_warn;
-    const rising = trend.last_7d.slow > trend.previous_7d.slow;
+  if (trend?.gap) {
     add({
-      key: "storage.slowness_trend", priority: stalls ? "P2" : "P3", risk: "baixo",
-      title: `Disco do sistema lento ${trend.last_7d.slow} vez(es) em 7 dias${stalls ? `, ${trend.last_7d.stalls} trava(s)` : ""} (semana anterior: ${trend.previous_7d.slow}${rising ? ", piorando" : ""})`,
-      benefit: "A tendência mostra o desgaste do cartão antes de uma trava longa da casa.",
-      proposed_action: "Seguir com a troca do cartão pelo SSD USB (skill ssd-usb-migration) e, até lá, evitar trabalhos pesados de disco durante o dia.",
-      bucket: stalls ? "stalls" : "slow", evidence: ["storage.slowness_trend"],
+      key: "storage.observation_gap", priority: "P3", risk: "baixo",
+      title: trend.gap === "root_media_unknown" ? "Mídia do disco raiz não identificada" : "Leituras do disco raiz insuficientes na revisão",
+      benefit: "A recomendação de armazenamento depende de leituras atribuídas ao disco raiz em uso.",
+      proposed_action: "Conferir qual disco sustenta a raiz e se o guardião registra leituras para essa mídia.",
+      bucket: trend.gap, evidence: ["storage.slowness_trend"],
+    });
+  }
+  const media = trend?.active_disk?.kind;
+  if (media && (trend.last_7d.stalls >= t.storage_stalls_7d_warn || trend.last_7d.slow >= t.storage_slow_7d_warn)) {
+    const stalls = trend.last_7d.stalls >= t.storage_stalls_7d_warn;
+    add({
+      key: media === "sd_card" ? "storage.slowness_trend" : "storage.active_disk_slowness",
+      priority: stalls ? "P2" : "P3", risk: "baixo",
+      title: `${STORAGE_MEDIA[media]} do sistema lento em ${trend.last_7d.slow} leitura(s) atribuídas nos últimos 7 dias${stalls ? `, com ${trend.last_7d.stalls} trava(s)` : ""}`,
+      benefit: "Detectar lentidão no disco raiz permite investigar antes de uma interrupção prolongada.",
+      proposed_action: media === "sd_card" ? "Planejar a migração do cartão SD em uso para SSD e evitar carga intensa de disco até a troca."
+        : "Verificar a latência, os erros do kernel e a conexão do disco raiz em uso.",
+      bucket: `${media}:${trend.active_disk.device}:${stalls ? "stalls" : "slow"}`, evidence: ["storage.slowness_trend"],
       detail: { ...trend.last_7d, previous_slow: trend.previous_7d.slow },
     });
   }

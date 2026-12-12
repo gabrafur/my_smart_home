@@ -142,10 +142,14 @@ had been negotiating only 900 mA for weeks without anyone knowing):
   P2 `host.power_supply_limited` when the supply negotiates less than
   `power_min_current_ma` (5000, the official 27 W supply), and
   `host.storage_kernel_errors` (P1 with a disk error, P2 with USB only).
-- `storage.slowness_trend` adds up the memory guardian's `daily-storage.log`
-  (`docs/HOST_MEMORY_GUARDIAN.md`): P2 `storage.slowness_trend` with any stall in
-  7 days, P3 with `storage_slow_7d_warn` slow reads, compared with the previous
-  week.
+- `storage.slowness_trend` combines daily totals and recent readings from the
+  [memory guardian](../../HOST_MEMORY_GUARDIAN.en.md) for the active root disk
+  and boot. The recommendation is P2 when the 7-day stall count reaches
+  `storage_stalls_7d_warn` and P3 when the slow-reading count reaches
+  `storage_slow_7d_warn`. For an active SD card, `storage.slowness_trend` can
+  recommend migration. For USB or NVMe, `storage.active_disk_slowness` calls for
+  checking the disk in use. The P3 `storage.observation_gap` finding identifies
+  unknown media or insufficient measurements.
 - `zigbee.link_quality` reads from the recorder the 24 h average of the route
   map per module. It opens P3 `zigbee.weak_links` for an average below
   `zigbee_weak_lqi` or a module without a route on the map, leaving out the ones

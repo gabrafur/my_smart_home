@@ -12,6 +12,7 @@ import {
   notificationDigest, openRecommendations, readLedger, reconcile, redact, renderNotification,
   rollbackAction, runReview, updateRecommendation, validatePolicy,
 } from "./proactive-maintenance-review.mjs";
+import { storageIdentity, storagePeriodKey } from "./host-memory-guardian.mjs";
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "proactive-maintenance-review.mjs");
 // Host status files must never leak into tests, even when world-readable.
@@ -108,12 +109,16 @@ test("collection errors are explicit and never look like healthy data", () => {
   const evidence = collectEvidence(ctx);
   assert.equal(evidence.length, SOURCES.length);
   for (const item of evidence) {
+    if (item.id === "storage.slowness_trend") {
+      assert.equal(item.data.gap, "root_media_unknown");
+      continue;
+    }
     assert.ok(item.collection_error, item.id);
     assert.equal(item.data, null);
     assert.equal(item.revision, null);
   }
   const findings = evaluate(evidence, value);
-  assert.deepEqual(findings.map((f) => f.key), ["review.collection_gaps"]);
+  assert.deepEqual(findings.map((f) => f.key), ["storage.observation_gap", "review.collection_gaps"]);
 });
 
 test("healthy evidence produces no recommendation", () => {
@@ -723,28 +728,92 @@ test("hardware findings separate power faults, a limited supply and disk errors"
   assert.deepEqual(resets.map((f) => [f.key, f.priority]), [["host.storage_kernel_errors", "P2"]]);
 });
 
-test("slowness trend sums the guardian daily counters and flags stalls", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "trend-"));
-  const state = path.join(dir, ".local-state/host-memory-guardian");
-  const source = SOURCES.find((item) => item.id === "storage.slowness_trend");
-  const ctx = createContext({ policy: policy(), repoRoot: dir, now: NOW });
-  assert.throws(() => source.collect(ctx), /guardian_history_missing/);
+const oldStoragePeriod = "aaaaaaaaaaaaaaaa";
+
+async function previewStorage(t, kind, readings, dailyRows) {
+  const fixture = fixtureRepo();
+  t.after(fixture.cleanup);
+  const state = path.join(fixture.root, ".local-state", "host-memory-guardian");
+  const procRoot = path.join(fixture.root, "proc");
+  const sysRoot = path.join(fixture.root, "sys");
+  const device = kind === "sd_card" ? "mmcblk0" : "sda";
+  const node = path.join(sysRoot, "devices", kind === "usb" ? "usb2" : "mmc", device);
   fs.mkdirSync(state, { recursive: true });
-  fs.writeFileSync(path.join(state, "result-history.log"), "x\n");
-  assert.deepEqual(source.collect(ctx).last_7d, { slow: 0, stalls: 0, worst_write_ms: 0 });
-  fs.writeFileSync(path.join(state, "daily-storage.log"), [
-    "2025-12-29 slow=4 stalls=0 worst_write_ms=700 worst_blocked=2",
-    "2026-01-05 slow=9 stalls=1 worst_write_ms=2500 worst_blocked=8",
-    "2026-01-10 slow=30 stalls=0 worst_write_ms=900 worst_blocked=1",
-    "garbage line",
-  ].join("\n"));
-  const data = source.collect(ctx);
-  assert.deepEqual(data.last_7d, { slow: 39, stalls: 1, worst_write_ms: 2500 });
-  assert.deepEqual(data.previous_7d, { slow: 4, stalls: 0, worst_write_ms: 700 });
-  const found = evaluate(replace(healthy(), "storage.slowness_trend", data), policy());
-  assert.deepEqual(found.map((f) => [f.key, f.priority]), [["storage.slowness_trend", "P2"]]);
-  assert.match(found[0].title, /39 vez\(es\) em 7 dias, 1 trava\(s\) \(semana anterior: 4, piorando\)/);
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(procRoot, "self"), { recursive: true });
+  fs.mkdirSync(path.join(procRoot, "sys/kernel/random"), { recursive: true });
+  fs.writeFileSync(path.join(procRoot, "sys/kernel/random/boot_id"), "test-boot\n");
+  fs.writeFileSync(path.join(procRoot, "stat"), `btime ${(NOW - 10 * 24 * HOUR) / 1000}\n`);
+  fs.writeFileSync(path.join(procRoot, "self/mountinfo"), "23 1 8:2 / / rw - ext4 /dev/root rw\n");
+  if (kind) {
+    const partition = path.join(node, `${device}-partition`);
+    fs.mkdirSync(partition, { recursive: true });
+    fs.writeFileSync(path.join(partition, "partition"), "2\n");
+    fs.mkdirSync(path.join(sysRoot, "dev/block"), { recursive: true });
+    fs.symlinkSync(partition, path.join(sysRoot, "dev/block/8:2"));
+  }
+  const period = storagePeriodKey(storageIdentity(device, { procRoot, sysRoot }));
+  const sample = (minutes, write, fields = {}) => {
+    const values = { storage_kind: kind, storage_device: device, storage_period: period, storage_baseline: "continuous", ...fields };
+    return `host-memory-guardian status=healthy sd_write_ms=${write} blocked_tasks=0 ` +
+      Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => `${key}=${value}`).join(" ") +
+      ` checked_at=${new Date(NOW - minutes * 60000).toISOString()}`;
+  };
+  const legacy = "2026-01-08 slow=441 stalls=1 worst_write_ms=2500 worst_blocked=9";
+  fs.writeFileSync(path.join(state, "result-history.log"), `${readings.map((args) => sample(...args)).join("\n")}\n`);
+  fs.writeFileSync(path.join(state, "daily-storage.log"), `${[legacy, ...dailyRows(period)].join("\n")}\n`);
+  const source = SOURCES.find((item) => item.id === "storage.slowness_trend");
+  const value = fixturePolicy(fixture);
+  const ctx = createContext({ policy: value, repoRoot: fixture.root, now: NOW, procRoot, sysRoot });
+  const result = await runReview({ policy: value, stateDir: fixture.stateDir,
+    ctx: { ...ctx, sources: [source] }, now: NOW, dryRun: true, publishNotification: false });
+  assert.equal(result.state, "dry_run");
+  assert.deepEqual(fs.readdirSync(fixture.stateDir), []);
+  assert.deepEqual(fs.readdirSync(fixture.spool), []);
+  const data = result.evidence[0].data;
+  assert.equal(data.unattributed_last_7d.slow, 441);
+  return { data, findings: result.findings };
+}
+
+test("review recommends migration for slow readings on the active SD root", async (t) => {
+  const { data, findings } = await previewStorage(t, "sd_card", [[5, 10], [1, 1800]], () => []);
+  assert.deepEqual(data.active_disk, { device: "mmcblk0", kind: "sd_card" });
+  assert.deepEqual(data.last_7d, { slow: 1, stalls: 1, worst_write_ms: 1800 });
+  assert.deepEqual(findings.map(({ key, priority }) => [key, priority]), [["storage.slowness_trend", "P2"]]);
+  assert.match(findings[0].proposed_action, /migração do cartão SD em uso para SSD/);
+});
+
+test("review does not count SD or unattributed history toward an active USB SSD", async (t) => {
+  const sd = { storage_kind: "sd_card", storage_device: "mmcblk0", storage_period: oldStoragePeriod };
+  const { data, findings } = await previewStorage(t, "usb", [
+    [8, 2300, sd], [7, 1900, sd], [3, 9000, { storage_period: undefined }], [2, 2], [1, 3],
+  ], () => [
+    `2026-01-10 slow=38 stalls=2 worst_write_ms=3000 worst_blocked=10 period=${oldStoragePeriod} first_at=2026-01-10T10:30:00Z last_at=2026-01-10T11:30:00Z`,
+  ]);
+  assert.deepEqual(data.active_disk, { device: "sda", kind: "usb" });
+  assert.equal(data.recent_samples, 2);
+  assert.deepEqual(data.last_7d, { slow: 0, stalls: 0, worst_write_ms: 0 });
+  assert.deepEqual(findings, []);
+});
+
+test("review retains an actionable USB SSD alert and counts archived readings only once", async (t) => {
+  const { data, findings } = await previewStorage(t, "usb", [[5, 700], [4, 800], [1, 2800]], (period) => [
+    `2026-01-10 slow=32 stalls=1 worst_write_ms=1200 worst_blocked=1 period=${period} first_at=2026-01-10T01:30:00Z last_at=2026-01-10T11:56:00Z`,
+    `2026-01-10 slow=6 stalls=0 worst_write_ms=2000 worst_blocked=1 period=${oldStoragePeriod} first_at=2026-01-10T01:30:00Z last_at=2026-01-10T11:56:00Z`,
+  ]);
+  assert.deepEqual(data.last_7d, { slow: 33, stalls: 1, worst_write_ms: 2800 });
+  assert.deepEqual(findings.map(({ key, priority }) => [key, priority]), [["storage.active_disk_slowness", "P2"]]);
+  assert.match(findings[0].title, /Disco USB do sistema lento/);
+  assert.match(findings[0].proposed_action, /latência.*conexão/);
+  assert.doesNotMatch(findings[0].proposed_action, /migração|troca/);
+});
+
+test("review reports an unknown root medium without proposing migration", async (t) => {
+  const { data, findings } = await previewStorage(t, null, [[1, 2000, { storage_kind: "usb" }]], () => []);
+  assert.equal(data.active_disk, null);
+  assert.equal(data.gap, "root_media_unknown");
+  assert.deepEqual(findings.map(({ key }) => key), ["storage.observation_gap"]);
+  assert.match(findings[0].title, /Mídia do disco raiz não identificada/);
+  assert.doesNotMatch(findings[0].proposed_action, /migração|troca/);
 });
 
 test("weak Zigbee links leave out devices already reported offline", () => {

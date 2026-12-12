@@ -21,6 +21,7 @@ import {
   storageMetrics,
   storageBaseline,
   storageIdentity,
+  storagePeriodKey,
   parseRootMount,
   resolveSystemDisk,
   agentSessionKind,
@@ -462,6 +463,8 @@ test("a run after the SSD cutover never subtracts SD card counters", (t) => {
     "   8       0 sda 900000 0 0 900 900 0 0 900000 0 900 0 0 0 0 0\n");
   fs.writeFileSync(path.join(procRoot, "meminfo"), "MemTotal: 8000000 kB\nMemAvailable: 6000000 kB\n");
   fs.writeFileSync(path.join(procRoot, "uptime"), "100.0 100.0\n");
+  fs.mkdirSync(path.join(procRoot, "sys/kernel/random"), { recursive: true });
+  fs.writeFileSync(path.join(procRoot, "sys/kernel/random/boot_id"), "boot-fixture\n");
   const stateFile = path.join(root, "state.json");
   // Legacy state: SD card counters without a device name, one minute old.
   fs.writeFileSync(stateFile, JSON.stringify({ version: 1, observations: {},
@@ -471,12 +474,15 @@ test("a run after the SSD cutover never subtracts SD card counters", (t) => {
     "--dry-run", "--state-file", stateFile, "--proc-root", procRoot, "--sys-root", sysRoot, "--temporary-root", root],
     { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, / sd_read_ms=unknown sd_write_ms=unknown sd_busy_percent=unknown .* storage_device=sda storage_kind=usb storage_baseline=first_sample$/m);
+  assert.match(run.stdout, / sd_read_ms=unknown sd_write_ms=unknown sd_busy_percent=unknown .* storage_device=sda storage_kind=usb storage_baseline=first_sample storage_period=[a-f0-9]{16}$/m);
   const saved = JSON.parse(fs.readFileSync(stateFile, "utf8")).disk;
   assert.equal(saved.device, "sda");
   // The new baseline carries its boot and medium, so the next run can prove continuity.
   assert.match(saved.media, /^sda:/);
-  assert.equal(typeof saved.boot, "string");
+  assert.equal(saved.boot, "boot-fixture");
+  assert.match(run.stdout, new RegExp(`storage_period=${storagePeriodKey(saved)}`));
+  assert.notEqual(storagePeriodKey(saved), storagePeriodKey({ ...saved, boot: "new-boot" }));
+  assert.notEqual(storagePeriodKey(saved), storagePeriodKey({ ...saved, media: "another-medium" }));
 });
 
 // Idle agent sessions (Claude Code CLI and Codex CLI): synthetic /proc with fd links, cgroup and file mtimes only.

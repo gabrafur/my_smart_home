@@ -443,8 +443,10 @@ class AlertContract(unittest.TestCase):
         attributes = {"system_disk_status": "identified", "system_disk_io_status": "first_sample",
                       "power_supply_status": "full", "pmic_status": "ok", "kernel_storage_status": "ok",
                       "throttling_status": "host_status_stale"}
-        env = jinja2.Environment(loader=jinja2.DictLoader({"raspberry_health.jinja": MACRO}))
-        env.globals.update(state_attr=lambda _e, key: attributes.get(key), states=lambda _e: "ok")
+        env = jinja2.Environment(loader=jinja2.DictLoader({"raspberry_health.jinja": MACRO}),
+                                 extensions=["jinja2.ext.do"])
+        env.globals.update(state_attr=lambda _e, key: attributes.get(key),
+                           states=lambda entity: "observed" if entity == "sensor.raspberry_pi_memory_pressure" else "ok")
         env.filters["to_json"] = lambda value: json.dumps(value)
         out = env.from_string("{% from 'raspberry_health.jinja' import missing_sources %}{{ missing_sources() }}").render()
         self.assertEqual(json.loads(out), ["system_disk_io:first_sample", "throttling:host_status_stale"])

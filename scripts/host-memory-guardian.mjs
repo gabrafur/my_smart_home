@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -331,6 +332,13 @@ export function storageIdentity(device, { procRoot = "/proc", sysRoot = "/sys" }
     media: [device, clean(readText(path.join(block, "device", "model"))), clean(readText(path.join(block, "size")))].join(":"),
     boot: clean(readText(path.join(procRoot, "sys", "kernel", "random", "boot_id"))),
   };
+}
+
+// A new boot or a different medium starts a separate period of observed use.
+export function storagePeriodKey(identity) {
+  return identity && identity.boot !== "unknown"
+    ? createHash("sha256").update(`${identity.boot}|${identity.media}`).digest("hex").slice(0, 16)
+    : null;
 }
 
 export function storageMetrics(current, previous, elapsedMs) {
@@ -849,6 +857,7 @@ export function formatResult(decision, snapshot, terminated = 0, temporary = {},
     `blocked_tasks=${metric(storage.blockedTasks)}`,
     ...("device" in storage ? [`storage_device=${metric(storage.device)}`, `storage_kind=${metric(storage.kind)}`] : []),
     ...(storage.baseline ? [`storage_baseline=${storage.baseline}`] : []),
+    ...(storage.period ? [`storage_period=${storage.period}`] : []),
     ...(storage.error ? [`storage_error=${storage.error}`] : []),
   ];
   return fields.join(" ");
@@ -981,6 +990,7 @@ async function main() {
     ...(systemDisk ? {
       device: systemDisk.device,
       kind: systemDisk.kind,
+      period: storagePeriodKey(identity),
       error: systemDisk.error ?? (disk ? null : "diskstats_device_missing"),
     } : {}),
   };
