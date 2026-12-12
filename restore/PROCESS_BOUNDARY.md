@@ -1,5 +1,7 @@
 # Limites de processos nos ensaios de recuperação
 
+[Português (principal)](PROCESS_BOUNDARY.md) · [English](PROCESS_BOUNDARY.en.md)
+
 `process-boundary.c` é um auxiliar de testes Linux, sem endpoint MCP, instalação
 ou autorização própria. Ele não lê backups nem controla serviços residenciais.
 O chamador precisa fornecer imagem, arquivos, rede, prazo e escopo já revisados.

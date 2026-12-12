@@ -38,6 +38,10 @@ const rootHumanDocuments = new Set([
   "CODE_OF_CONDUCT.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.pt-BR.md",
 ]);
 const additionalHumanDocuments = new Set([
+  "scripts/raspberry-mcp/collector-cadence/collection-budget.md",
+  "scripts/raspberry-mcp/collector-cadence/collection-budget.en.md",
+  "restore/PROCESS_BOUNDARY.md",
+  "restore/PROCESS_BOUNDARY.en.md",
   "nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.md",
   "nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.en.md",
   "nodered/tools/HOST_OBSERVER.md",

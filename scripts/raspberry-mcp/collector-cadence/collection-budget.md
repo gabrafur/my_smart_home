@@ -1,5 +1,7 @@
 # Orçamento do snapshot básico do MCP
 
+[Português (principal)](collection-budget.md) · [English](collection-budget.en.md)
+
 O publicador importa o coletor no mesmo processo Node.js, evitando um segundo
 runtime dentro do limite de memória da unidade. As seis chamadas Docker
 permitidas compartilham um orçamento monotônico de oito segundos; cada chamada
