@@ -294,7 +294,7 @@ Entidade nova elegível depende da próxima revisão da política, que o broker 
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"mcp-diagnostico-passivo-e-trava-diaria","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"2ce9136aed41b427a879f246b35f4482eaae2fd3dfdc37de7d421c477c24933b"},{"file":"scripts/raspberry-mcp/component-passive-diagnosis/derive.py","sha256":"0f80ec43311727eb81fa0306e7b51faac1d07416c2eb1bc9b94707e8ee1c46cd"},{"file":"scripts/systemd/protect-daily-maintenance-lock.py","sha256":"849aa1fae9130b35c432371d854f7ae33a98b52607ffc83ca42a207d4f7fcaa9"},{"file":"scripts/systemd/raspberry-daily-maintenance-lock.service","sha256":"96a6c6820fd6de92922cabb8db982a8a918da28159ac2be8eb331415e9c524c2"}]} -->
+<!-- memory-record {"id":"mcp-diagnostico-passivo-e-trava-diaria","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"d7652dd92723c3d04475d0426512f04960387520e582c5400a00e6cb7b0d4ba0"},{"file":"scripts/raspberry-mcp/component-passive-diagnosis/derive.py","sha256":"0f80ec43311727eb81fa0306e7b51faac1d07416c2eb1bc9b94707e8ee1c46cd"},{"file":"scripts/systemd/protect-daily-maintenance-lock.py","sha256":"849aa1fae9130b35c432371d854f7ae33a98b52607ffc83ca42a207d4f7fcaa9"},{"file":"scripts/systemd/raspberry-daily-maintenance-lock.service","sha256":"96a6c6820fd6de92922cabb8db982a8a918da28159ac2be8eb331415e9c524c2"}]} -->
 ## Diagnóstico passivo do componente e identidade da trava diária
 
 A leitura de diagnóstico da Observação do host continua autenticada quando os pins da política do componente ou do perfil nativo divergem. Ela informa o bloqueio de efeito e conserva os gates de preparação, verificação e aplicação. O perfil amplo de tarefas não substitui o perfil restrito exigido pelo componente.
@@ -326,7 +326,7 @@ A leitura de host expõe a pressão de memória do coletor com relógio original
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"2ce9136aed41b427a879f246b35f4482eaae2fd3dfdc37de7d421c477c24933b"},{"file":".codex/instructions/codex-general.md","sha256":"6b0bb944f8456c10c16e9c378dae2dd3fab96550d244341b50bb32f9dcf62ce6"}]} -->
+<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"d7652dd92723c3d04475d0426512f04960387520e582c5400a00e6cb7b0d4ba0"},{"file":".codex/instructions/codex-general.md","sha256":"6b0bb944f8456c10c16e9c378dae2dd3fab96550d244341b50bb32f9dcf62ce6"}]} -->
 ## Escopo do diagnóstico do instalador MCP
 
 Para diagnosticar a publicação de um pacote, identifique família, alvo e revisão no catálogo e confira a operação no pré-voo correspondente. A validade do bootstrap, a configuração do provedor, a autorização vigente e a confirmação de interface respondem a perguntas distintas. Nomeie a etapa que emitiu a recusa.

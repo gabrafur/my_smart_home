@@ -39,10 +39,9 @@
   },
   "documents": [
     {"path": "docs/GUIDE_SUMMARIES.en.md", "area": "features", "strategy": "summary pair", "language": "en", "summary": "docs/README.md"},
-    {"path": "docs/raspberry-mcp/README.en.md", "area": "operations", "strategy": "summary pair", "language": "en", "summary": "docs/raspberry-mcp/README.md"},
-    {"path": "docs/raspberry-mcp/README.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
+    { "id": "raspberry-mcp-readme", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/README.md", "en": "docs/raspberry-mcp/README.en.md" },
     { "id": "raspberry-mcp-architecture", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/architecture.md", "en": "docs/raspberry-mcp/architecture.en.md" },
-    {"path": "docs/raspberry-mcp/installation.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
+    { "id": "raspberry-mcp-installation", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/installation.md", "en": "docs/raspberry-mcp/installation.en.md" },
     { "id": "raspberry-mcp-maintenance-evidence-stage2", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/maintenance/evidence-stage2.md", "en": "docs/raspberry-mcp/maintenance/evidence-stage2.en.md" },
     { "id": "raspberry-mcp-maintenance-matrix", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/maintenance/matrix.md", "en": "docs/raspberry-mcp/maintenance/matrix.en.md" },
     { "id": "raspberry-mcp-maintenance-proposals", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/maintenance/proposals.md", "en": "docs/raspberry-mcp/maintenance/proposals.en.md" },

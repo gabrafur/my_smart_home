@@ -1,5 +1,7 @@
 # Instalação e conexão de clientes MCP
 
+[Português (principal)](installation.md) · [English](installation.en.md)
+
 ## Instalação da base e autenticação
 
 Para uma instalação nova, revisar o [instalador da base](../../scripts/raspberry-mcp/install-local.py)

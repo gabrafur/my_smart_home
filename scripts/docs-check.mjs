@@ -12,8 +12,6 @@ const i18nManifest = "docs/i18n-manifest.json";
 // gets its English pair, move it to a full pair in the manifest and delete it here. A document not listed here may not be
 // Portuguese-only, so no new Portuguese-only document can be added.
 export const legacyPortugueseOnlyDocuments = new Set([
-  "docs/raspberry-mcp/README.md",
-  "docs/raspberry-mcp/installation.md",
   "docs/raspberry-mcp/vault.md",
   "docs/raspberry-mcp/operations.md",
   "docs/raspberry-mcp/reference/component-repair.md",
