@@ -380,6 +380,11 @@ class SsdSmart(unittest.TestCase):
                                               + ".raspberry_pi_system_disk_" + entity + "\n"), details, entity)
             for entity in ("spare", "data_written", "power_on_hours", "unsafe_shutdowns"):
                 self.assertGreater(section.index("entity: sensor.raspberry_pi_system_disk_" + entity + "\n"), details, entity)
+            # Tiles never print a raw boolean, and the read reason shows only when the read is not ok.
+            self.assertNotIn("- increased_since_last_valid\n", section)
+            self.assertIn("- last_increase_at\n", section)
+            reason = section.index("attribute: reason\n")
+            self.assertIn("state_not: ok\n", section[section.rindex("- type: conditional", 0, reason):reason])
 
     def test_critical_warning_bits_use_the_libnvme_names(self):
         self.assertEqual(self.run_with(self.document())["system_disk_critical_warning_flags"], [])

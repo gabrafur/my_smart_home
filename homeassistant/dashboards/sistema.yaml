@@ -2600,7 +2600,7 @@ views:
               columns: 6
           - type: tile
             entity: sensor.raspberry_pi_system_disk_wear
-            name: Desgaste estimado (não é espaço)
+            name: Desgaste (não é espaço)
             icon: mdi:harddisk-plus
             color: indigo
             grid_options:
@@ -2620,9 +2620,10 @@ views:
             name: Erros de mídia (SMART)
             icon: mdi:harddisk-remove
             color: indigo
+            # O horário do último aumento só aparece depois que o contador sobe (nulo não é exibido).
             state_content:
               - state
-              - increased_since_last_valid
+              - last_increase_at
             grid_options:
               columns: 6
           - type: entities
@@ -2633,10 +2634,16 @@ views:
             entities:
               - entity: sensor.raspberry_pi_system_disk_smart
                 name: Leitura SMART
-              - type: attribute
-                entity: sensor.raspberry_pi_system_disk_smart
-                attribute: reason
-                name: Motivo da leitura
+              # O motivo só existe quando a leitura não está ok; com ok ele seria "Desconhecido".
+              - type: conditional
+                conditions:
+                  - entity: sensor.raspberry_pi_system_disk_smart
+                    state_not: ok
+                row:
+                  type: attribute
+                  entity: sensor.raspberry_pi_system_disk_smart
+                  attribute: reason
+                  name: Motivo da leitura
               - type: attribute
                 entity: sensor.raspberry_pi_system_disk_smart
                 attribute: measured_at

@@ -42,7 +42,8 @@ passivo, que roda sem capacidade nenhuma.
   térmicos (WCTEMP/CCTEMP) vêm do Identify Controller, não deste log.
 - **Painel**: seção própria "Saúde do SSD (SMART)" na aba Servidor, ao lado de "Disco do
   sistema" (`row_span: 4`, medido no navegador a 1366, 1440 e 1920 px). À vista ficam temperatura
-  (com 24 h), aviso crítico com os bits, erros de mídia e desgaste; estado da coleta, reserva e
+  (com 24 h), aviso crítico com os bits, erros de mídia (com o horário do último aumento, quando houver) e
+  desgaste; estado da coleta (o motivo só quando a leitura não está ok), reserva e
   limite, total gravado, horas ligado e desligamentos não seguros ficam no cartão "Detalhes do
   SSD (SMART)". Em Saúde, o aviso crítico aparece em "Pede atenção" só quando liga.
 - **Eva**: as nove entidades estão na semente do `ha_states_read` com `measured_at`; o broker
