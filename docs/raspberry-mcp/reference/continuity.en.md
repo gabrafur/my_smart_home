@@ -55,7 +55,7 @@ prove a host reboot, 24 hours or a natural run by the assistant.
 ## Passive counting of events and samples
 
 `maintenance_capabilities.evidence.data.host_observation.passive_timing` exposes
-the canonical result of the [measurement group in Node-RED](../../../nodered/tools/HOST_OBSERVER.md#medição-passiva-e-janela-de-cobertura).
+the canonical result of the [measurement group in Node-RED](../../../nodered/tools/HOST_OBSERVER.en.md#passive-measurement-and-coverage-window).
 It counts events and healthy samples, besides incidents; producer sequences let
 missing records be declared without turning absence into zero latency. The
 projection keeps limits, conservative maximums, unknowns, epochs and earlier

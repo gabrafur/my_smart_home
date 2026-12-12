@@ -7,7 +7,7 @@ This file keeps old links working; it holds no policy or authorization.
 
 ## Kia native indicators with separate authorization
 
-See the [per-role read contract](raspberry-mcp/reference/component-repair.md#indicadores-nativos-kia-com-autorização-separada).
+See the [per-role read contract](raspberry-mcp/reference/component-repair.en.md#native-kia-indicators-with-separate-authorization).
 
 ## Querying the coordinating conversation through Eva
 

@@ -383,7 +383,7 @@ of the active chats, without title or conversation content.
 
 The helper of the pinned `local-ai-rtx` release only takes bounded first-pass
 tasks and keeps only private metadata telemetry in `.agent-history/`. The guide
-[Codex + Local AI with RTX 4070](LOCAL_AI_RTX_4070.md) describes the network,
+[Codex + Local AI with RTX 4070](LOCAL_AI_RTX_4070.en.md) describes the network,
 the preflight, the delegation policy, the hook approval, the test commands and
 reproduction in a fork.
 

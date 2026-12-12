@@ -400,7 +400,7 @@ Node-RED families also reach it through the
 `shadow` mode: they also stay in the earlier channels until the replacement is
 proven. Node-RED code failures that Eva fixes through the MCP use the
 `nodered_technical_fault` role through the
-[alert audience](../../NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#público-do-alerta)
+[alert audience](../../NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md#alert-audience)
 rule, with escalation to the owner after 24 h. The other technical notices stay
 in the earlier channels.
 

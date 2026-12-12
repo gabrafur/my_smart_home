@@ -63,4 +63,4 @@ The benchmark returns non-zero if any gate fails and emits only hashes, sizes,
 counts and times. The normal-use wrapper is
 `python3 scripts/local-ai/run.py -- COMMAND [ARG ...]`; keep the canonical
 targets and the resource limits of the original command. To undo it, leave out
-the wrapper. See the [operational contract](../../LOCAL_AI_RTX_4070.md).
+the wrapper. See the [operational contract](../../LOCAL_AI_RTX_4070.en.md).

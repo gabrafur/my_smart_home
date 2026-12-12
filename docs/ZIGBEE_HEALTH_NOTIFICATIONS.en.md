@@ -22,7 +22,7 @@ bodies in an isolated sandbox to reproduce this boundary.
 The three tabs read left to right: trigger, collection, state/confirmation,
 failure/recovery, notification, and retained MQTT publication. Each monitor
 fans out visibly to the independent
-[canonical notification hubs](NODERED_NOTIFICATION_HUBS.md): mobile through
+[canonical notification hubs](NODERED_NOTIFICATION_HUBS.en.md): mobile through
 two independent calls with one explicit logical recipient each, Alexa with its logical target, and Home
 Assistant persistent notification. No private phone or Echo entity ID is
 stored in the business flow. Recovery only dismisses the prior failure alert

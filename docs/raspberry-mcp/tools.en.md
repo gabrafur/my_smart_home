@@ -177,13 +177,13 @@ catalog through the frontend routes, not through the schema template.
 | `router_read` | `host` |
 | `zigbee_devices_read` | `host` |
 
-For the Node-RED reader binding, `admin_action_apply`, `admin_action_status` and `admin_action_reconcile` accept the closed actions `nodered_plan_reader_binding`, `nodered_apply_reader_binding`, `nodered_plan_restore_reader_binding` and `nodered_restore_reader_binding`. `admin_action_revoke` accepts only `nodered_revoke_reader_binding` in this family; that action is not accepted by the other three methods. The revocation marker closes new admissions and keeps ledger, history and quotas. The client's separate event policy and its eligibility are in the [reader reference](reference/nodered-reader-binding.md#eventos-do-cliente-e-elegibilidade); its discovery neither proves client execution nor replaces interface confirmation or executor gates.
+For the Node-RED reader binding, `admin_action_apply`, `admin_action_status` and `admin_action_reconcile` accept the closed actions `nodered_plan_reader_binding`, `nodered_apply_reader_binding`, `nodered_plan_restore_reader_binding` and `nodered_restore_reader_binding`. `admin_action_revoke` accepts only `nodered_revoke_reader_binding` in this family; that action is not accepted by the other three methods. The revocation marker closes new admissions and keeps ledger, history and quotas. The client's separate event policy and its eligibility are in the [reader reference](reference/nodered-reader-binding.en.md#client-events-and-eligibility); its discovery neither proves client execution nor replaces interface confirmation or executor gates.
 
 `events_status` may include `latest_delivery_receipt`, without a new argument.
 The field ties the batch to the IDs/revisions of the retained events and to the
 HTTP receipt; it returns up to eight details and declares truncation. The
 association and the HTTP acceptance do not prove assistant execution. Check the
-[receipt semantics](reference/notifications.md#recibo-do-evento-lote-e-transporte)
+[receipt semantics](reference/notifications.en.md#event-batch-and-transport-receipt)
 before attributing delivery, loss or recovery.
 
 

@@ -5,14 +5,14 @@
 ## Base installation and authentication
 
 For a new installation, review the [base installer](../../scripts/raspberry-mcp/install-local.py)
-and the [historical procedure](reference/read-only-base.md#instalação-administrativa-local).
+and the [historical procedure](reference/read-only-base.en.md#local-administrative-installation).
 It prepares the collector, isolation and socket; it does not install every
 current extension, does not configure the tunnel and does not grant the
 administrative profile. Do not reapply this installer over an active
 installation. The [exported sources](../../scripts/raspberry-mcp/runtime-source/SOURCE-MAP.json)
 document the sanitized code, without private policies or bindings.
 
-The [Node-RED reader catalog](reference/nodered-reader-binding.md) includes
+The [Node-RED reader catalog](reference/nodered-reader-binding.en.md) includes
 separate sources and synthetic tests, plus an inventory of files, units,
 sockets, permissions and dependencies. Its guide tells the existing
 installation apart from a reinstallation: it does not distribute private
@@ -52,7 +52,7 @@ depends on the family, the target and the applicable confirmations.
 The current installation adds a Root core with the initial profile
 `observacao_host`. Its admission was read through the real MCP in
 `maintenance_capabilities.evidence.data.protected_component_maintenance`.
-The [contract and use](reference/component-repair.md#núcleo-protegido-instalado-com-perfil-inicial-do-host)
+The [contract and use](reference/component-repair.en.md#protected-core-installed-with-the-hosts-initial-profile)
 separate that acceptance from application, rollback, native replay and Eva's
 action.
 

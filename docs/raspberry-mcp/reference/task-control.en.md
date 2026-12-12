@@ -16,7 +16,7 @@ Current access to the coordinator uses the reference `coordenacao_meta`. Even
 with an old catalog, `maintenance_capabilities({"host":"raspberry"})` exposes
 the metadata and the sanitized work summary in
 `evidence.data.authorized_thread_observations`. See the
-[current access procedure](task-observation.md#consultar-a-tarefa-coordenadora-pelo-cliente-mcp).
+[current access procedure](task-observation.en.md#querying-the-coordinating-task-from-the-mcp-client).
 The summary may be out of date and does not replace execution receipts.
 
 This extension lives in `scripts/raspberry-mcp/task-control/`. The client's

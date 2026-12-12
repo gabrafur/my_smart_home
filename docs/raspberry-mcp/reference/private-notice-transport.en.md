@@ -10,7 +10,7 @@ for a recovery or an expected condition of another domain.
 
 The global monitor also uses the role `nodered_technical_fault` for code
 failures that Eva fixes through the MCP, as in the
-[alert audience](../../NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#público-do-alerta).
+[alert audience](../../NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md#alert-audience).
 That role has no alias in the collector: withdrawal removes the file from the
 queue instead of writing a marker.
 

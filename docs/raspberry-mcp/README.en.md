@@ -11,7 +11,7 @@ renew grants or certify the execution of a newly connected client.
 | --- | --- |
 | Understand boundaries, dependencies and real portability | [Architecture and authority](architecture.md) |
 | Install the base or connect another client, without exposing credentials | [Installation and connection](installation.md) |
-| Use Bitwarden through ChatGPT/Dots/Claude without exposing passwords (login, rotation, items, SSH, folders) | [Raspberry vault](vault.md) |
+| Use Bitwarden through ChatGPT/Dots/Claude without exposing passwords (login, rotation, items, SSH, folders) | [Raspberry vault](vault.en.md) |
 | Connect Claude (app/web) through a public URL with OAuth | [Claude remote connector](remote-connector.md) and [installation prompt](prompts/instalar-conector-remoto.md) |
 | Keep Eva's threads apart from the owner's and retain threads | [Eva's threads](../EVA_THREADS.md) and [instruction for the host AI](prompts/eva-threads.md) |
 | Discover tools and validate arguments | [Tools and schemas](tools.md) |
@@ -21,11 +21,11 @@ renew grants or certify the execution of a newly connected client.
 The references are organized by function: [read-only base](reference/read-only-base.md),
 [tasks](reference/task-control.md) (with the [Codex re-enrollment after an update](reference/codex-peer-reenrollment.md)), [logical host roles](reference/host-identity-roles.md), [coordinator observation](reference/task-observation.md),
 [Git and workers](reference/git-and-workers.md), [host observation](reference/events-and-host-observation.md),
-[Events protocol](reference/events-protocol.md), [notifications](reference/notifications.md),
-[per-component repair](reference/component-repair.md),
+[Events protocol](reference/events-protocol.md), [notifications](reference/notifications.en.md),
+[per-component repair](reference/component-repair.en.md),
 [proactive review](reference/proactive-review.md),
 [collector recovery and incident ledger](reference/collector-recovery.md),
-[Node-RED reader binding](reference/nodered-reader-binding.md), [backup](reference/backup-verification.md)
+[Node-RED reader binding](reference/nodered-reader-binding.en.md), [backup](reference/backup-verification.md)
 and [continuity](reference/continuity.md). The [maintenance stages](maintenance/matrix.md),
 [first delivery](maintenance/stage1.md), [later evidence](maintenance/evidence-stage2.md)
 and [proposals](maintenance/proposals.md) record historical scopes; proposals do
@@ -68,12 +68,12 @@ measurement time, age and availability. The list is reviewed every night with
 expose as the default ([entity exposure for Eva](../EXPOSICAO_ENTIDADES_EVA.md));
 presence, personal content, identifiers, alarm, locks and gate stay out.
 
-The [general Node-RED administration proposal](reference/nodered-administration.md)
+The [general Node-RED administration proposal](reference/nodered-administration.en.md)
 separates the graph, the effect review and the deploy admission. The candidate
 code stays closed and not installed until a specific confirmation; it does not
 widen the protected `observacao_host` profile or authorize tests with equipment.
 
-The [protected per-component core](reference/component-repair.md#núcleo-protegido-instalado-com-perfil-inicial-do-host)
+The [protected per-component core](reference/component-repair.en.md#protected-core-installed-with-the-hosts-initial-profile)
 already exposes real admission through the MCP for the initial `observacao_host`
 profile, using the existing task tools. Other profiles, recurrence, complete
 native replay and Eva's proactive execution are still separate acceptances.
@@ -93,7 +93,7 @@ are also distinct.
 
 ## Capabilities and limits
 
-The [Raspberry vault](vault.md) is a separate broker, tunnel and ChatGPT plugin
+The [Raspberry vault](vault.en.md) is a separate broker, tunnel and ChatGPT plugin
 for the owner's existing Bitwarden vault, plus its own Claude connector: a
 second OAuth edge (`raspberry-vault-edge` at the `/cofre` path of the same
 Funnel port 443, with its own passphrase and authenticator) that sends MCP

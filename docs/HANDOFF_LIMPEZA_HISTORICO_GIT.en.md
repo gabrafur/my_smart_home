@@ -3,7 +3,7 @@
 [Português (primary)](HANDOFF_LIMPEZA_HISTORICO_GIT.md) · [English](HANDOFF_LIMPEZA_HISTORICO_GIT.en.md)
 
 > **Archived.** Names, times, routes and residential observations were removed.
-> The current state is in the [security context](ILUMINACAO_SEGURANCA_NODERED.md),
+> The current state is in the [security context](ILUMINACAO_SEGURANCA_NODERED.en.md),
 > the [recovery inventory](SECURITY_CONTEXT_RECOVERY_STATE_INVENTORY.md) and
 > the [sanitization case](AUDITORIA_SEGURANCA_REPO_PUBLICO.en.md).
 

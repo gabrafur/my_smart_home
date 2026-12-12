@@ -30,7 +30,7 @@ accepts one response and expires at 08:00 or as soon as the engine starts again.
   `input_button.vehicle_primary_lock_now`, the same button the vehicle
   dashboard uses. The existing command flow checks availability and concurrent
   requests and tracks the Bluelink result.
-  [Vehicle remote commands](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md#dashboard-comandos-e-manutencao-segura-atualizado-em-2026-08-16)
+  [Vehicle remote commands](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.en.md#dashboard-commands-and-safe-maintenance-updated-2026-08-16)
 - **Don't lock** closes the current prompt and leaves the lock as it is. The
   flow can ask again if the engine starts and stops within the overnight window.
 

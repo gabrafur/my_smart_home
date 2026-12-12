@@ -67,4 +67,4 @@ the first read and enables the timer; `rollback` disables the timer and removes 
 `homeassistant/tests/test_system_disk_telemetry.py` (`SsdSmart`) and
 `scripts/raspberry-mcp/ha-states/test_broker.py`.
 
-Monitoring overview: [RASPBERRY_PI_SYSTEM_HEALTH.md](RASPBERRY_PI_SYSTEM_HEALTH.md).
+Monitoring overview: [Raspberry Pi system health](RASPBERRY_PI_SYSTEM_HEALTH.en.md).

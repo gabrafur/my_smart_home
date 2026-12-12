@@ -191,7 +191,7 @@ publishes `alexa_text_announcement_requested` and then clears the field, which
 confirms the send and avoids repeating the previous message. Target and
 delivery stay in the Node-RED `hub_notificacoes_alexa` hub, which records each
 accepted text in the notification history of the `alexa` channel (see
-[`NODERED_NOTIFICATION_HUBS.md`](NODERED_NOTIFICATION_HUBS.md)) — the place to
+[`NODERED_NOTIFICATION_HUBS.en.md`](NODERED_NOTIFICATION_HUBS.en.md)) — the place to
 check what was sent when Alexa says something else. The phrases are the same in
 the English copy, because they are what Alexa speaks at home.
 

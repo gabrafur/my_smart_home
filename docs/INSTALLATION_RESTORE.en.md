@@ -225,7 +225,7 @@ availability:
 ```
 
 Also confirm the roles and targets in the three
-[canonical notification hubs](NODERED_NOTIFICATION_HUBS.md) and run
+[canonical notification hubs](NODERED_NOTIFICATION_HUBS.en.md) and run
 `npm --prefix nodered run flows:test-infrastructure`.
 `binary_sensor.internet_connection`, `binary_sensor.zigbee_network`, and
 `binary_sensor.tuya_devices` are discovered through MQTT after Node-RED starts.

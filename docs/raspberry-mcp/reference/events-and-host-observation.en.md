@@ -98,7 +98,7 @@ This proves neither every integration nor a disaster restore.
 The [host fact producer](../../../scripts/host-observation/README.md) was
 installed as an isolated root service: container/unit events and sanitized
 resources, without remote commands or repair effects. The integration with
-[Node-RED](../../../nodered/tools/HOST_OBSERVER.md) policies was deployed and has a
+[Node-RED](../../../nodered/tools/HOST_OBSERVER.en.md) policies was deployed and has a
 separate acceptance; the exposure of the new report through the MCP was
 validated in the real client, as in the next section. The client must not infer
 that coverage just because the service is active. Reconnections, a limited ring
@@ -150,7 +150,7 @@ The context may take up to 30 s to persist. Its age is shown and a context older
 than 60 s stays unknown. An instance/sequence divergence, missing/future dates,
 an invalid policy and a collection failure keep `unknown`. The API exports no
 messages, logs, prompts or credentials. A missing value does not become zero or
-recovery. The [Node-RED](../../../nodered/tools/HOST_OBSERVER.md) monitor stays the
+recovery. The [Node-RED](../../../nodered/tools/HOST_OBSERVER.en.md) monitor stays the
 place for decisions, confirmation, lifecycle and visual limits.
 
 `events_status` and `maintenance_capabilities.evidence.data.events.current_observation.delivery`

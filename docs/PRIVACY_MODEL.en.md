@@ -69,8 +69,7 @@ or SSH hosts). The scanner stores only the length and SHA-256 of the word,
 splits text into letter-only words (including camelCase boundaries) and
 compares hashes. Those values were replaced by the `host_operator` and
 `workstation_primary` roles described in
-[host identity roles](raspberry-mcp/reference/host-identity-roles.md)
-(Portuguese runbook).
+[host identity roles](raspberry-mcp/reference/host-identity-roles.en.md).
 
 An optional private denylist may be supplied through `PRIVACY_DENYLIST_FILE`.
 It is Git-ignored and its values are never printed. Privacy and security scanner

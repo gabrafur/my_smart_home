@@ -9,7 +9,7 @@ version in their language; today both residents and the Home Assistant panel
 use pt-BR.
 
 The implementation lives in the Node-RED hubs
-([hub contract](NODERED_NOTIFICATION_HUBS.md)): the producer sends plain text
+([hub contract](NODERED_NOTIFICATION_HUBS.en.md)): the producer sends plain text
 and the hub applies the layout. The formatter is a pure function,
 [`notification-format.mjs`](../nodered/tools/notification-format.mjs),
 embedded by the generator in the hubs' validation Function nodes.

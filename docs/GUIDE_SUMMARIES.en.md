@@ -1,21 +1,12 @@
-# English summaries of the Portuguese guides
+# English guide summaries
 
 [Documentation index](README.en.md) · [Índice em português](README.md)
 
-Brazilian Portuguese is the project's operating language, so most detailed
-guides are written in it. This page gives an English reader the essentials of
-each one: what it does, the contract it keeps, and how it is tested. Every
-section links to the full Portuguese guide, which remains the source of truth;
-browser translation works well on those pages because code, entity names, and
-commands are left as they are.
+These summaries describe the feature and operations guides, their contracts and
+how they are tested. Each section links to the full English guide. The guides
+link back to the primary Brazilian Portuguese versions.
 
-Guides that already have a complete English version are not repeated here:
-[house alarm](ALARME_CASA_NODERED.en.md),
-[garage gate pulse](PORTAO_GARAGEM_BOTAO_PULSO.en.md),
-[global failure notifications](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md),
-[infrastructure monitoring](ZIGBEE_HEALTH_NOTIFICATIONS.en.md),
-[containers and updates](CONTAINERS.en.md), and
-[restore contract](RESTORE_CONTRACT.en.md).
+For other full guides and runbooks, see the [documentation index](README.en.md).
 
 Shared pattern: every Node-RED tab below keeps its tunable values in a visible
 parameter group with limits (an invalid value is rejected and the last valid
@@ -33,7 +24,7 @@ It asks for confirmation through an actionable notification and disarms only
 after someone taps *Disarm*. Producers keep a 10-minute dedupe in persistent
 storage, so a restart never re-creates a confirmation, and stale or `unknown`
 snapshots never count as an arrival.
-Full guide: [ALARME_DESARME_CHEGADA_NODERED.md](ALARME_DESARME_CHEGADA_NODERED.md).
+Full guide: [ALARME_DESARME_CHEGADA_NODERED.en.md](ALARME_DESARME_CHEGADA_NODERED.en.md).
 
 ### Arrival context and security lighting
 
@@ -42,7 +33,7 @@ Five tabs split responsibilities: people location, vehicle context, the joint
 lighting decision never sees trackers, coordinates, or vehicle details; it
 receives only the canonical context. Restart, event order, and invalid state
 are covered by recovery replays and adversarial cases.
-Full guide: [ILUMINACAO_SEGURANCA_NODERED.md](ILUMINACAO_SEGURANCA_NODERED.md).
+Full guide: [ILUMINACAO_SEGURANCA_NODERED.en.md](ILUMINACAO_SEGURANCA_NODERED.en.md).
 
 ### Exterior lighting
 
@@ -57,7 +48,7 @@ Since 2026-12-05 the flow also closes a per-lamp result once per command (when
 every lamp answered, at the window deadline, or after a restart) from
 Zigbee2MQTT reports and logged radio failures, and sends one deduplicated
 notice naming the lamp and the cause; the command is never repeated.
-Full guide: [ILUMINACAO_EXTERNA_NODERED.md](ILUMINACAO_EXTERNA_NODERED.md).
+Full guide: [ILUMINACAO_EXTERNA_NODERED.en.md](ILUMINACAO_EXTERNA_NODERED.en.md).
 
 ### Hyundai/Kia vehicle integration
 
@@ -67,7 +58,7 @@ and controls as Home Assistant entities used by the arrival flows. The guide
 records the API changes that broke it over time (obsolete endpoints, a new
 status format, an application ID rotated by the vendor) and why each fix was
 made, which is useful to anyone running the same integration.
-Full guide: [VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md).
+Full guide: [VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.en.md](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.en.md).
 
 ### Vehicle integration safe-update runbook
 
@@ -77,7 +68,7 @@ upstream release in a temporary clone and publishes only a candidate branch;
 a separate promoter revalidates it on the host, applies it with backup and
 rollback, confirms one real polling cycle, and only then commits to `main`.
 Audit failures carry a closed set of reason codes, never raw messages or URLs.
-Full guide: [VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md).
+Full guide: [VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.en.md](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.en.md).
 
 ## Dashboards and controls
 
@@ -103,7 +94,7 @@ hidden instead of rendered as the epoch. The external IP comes from an hourly
 projection; phone batteries live in the native Maintenance panel because the
 repository is public. On a computer, tall Server, Codex and RTX sections span several grid rows so
 short ones pack beside them; the phone order is unchanged.
-Full guide: [DASHBOARDS.md](DASHBOARDS.md).
+Full guide: [DASHBOARDS.en.md](DASHBOARDS.en.md).
 
 ### Power control
 
@@ -111,7 +102,7 @@ Home Assistant scripts restart or shut down the Raspberry Pi (through the
 host's systemd D-Bus interface) and a Windows PC (over SSH, with host and user
 kept in `secrets.yaml`). Both paths have `--dry-run` and `--check-only` modes
 so they can be tested without powering anything off.
-Full guide: [CONTROLE_ENERGIA_HOME_ASSISTANT.md](CONTROLE_ENERGIA_HOME_ASSISTANT.md).
+Full guide: [CONTROLE_ENERGIA_HOME_ASSISTANT.en.md](CONTROLE_ENERGIA_HOME_ASSISTANT.en.md).
 
 ### TV Wake-on-LAN
 
@@ -120,7 +111,7 @@ Wake-on-LAN. The replacement is an explicit automation on the integration's
 own `samsungtv.turn_on` trigger that sends a magic packet to a MAC address
 kept in `secrets.yaml`, so dashboards, voice assistants, and automations keep
 working with `media_player.turn_on`.
-Full guide: [WAKE_ON_LAN_TV_SALA.md](WAKE_ON_LAN_TV_SALA.md).
+Full guide: [WAKE_ON_LAN_TV_SALA.en.md](WAKE_ON_LAN_TV_SALA.en.md).
 
 ## Notifications and observability
 
@@ -134,7 +125,7 @@ logical recipients (`resident_primary`, `resident_secondary`), and a profile
 through private bindings and fails closed on an unknown role. The guide also
 covers delivery confirmation, a seven-day private history, and the migration
 equivalence matrix.
-Full guide: [NODERED_NOTIFICATION_HUBS.md](NODERED_NOTIFICATION_HUBS.md).
+Full guide: [NODERED_NOTIFICATION_HUBS.en.md](NODERED_NOTIFICATION_HUBS.en.md).
 
 ### Notification standard
 
@@ -144,7 +135,7 @@ local time instead of ISO UTC, and Markdown sections with an origin footer in
 Home Assistant. Every notification exists in pt-BR and English; each recipient
 gets the version in their language (all residents read pt-BR today). New
 notifications must send the English translation.
-Full guide: [NOTIFICACOES_PADRAO.md](NOTIFICACOES_PADRAO.md).
+Full guide: [NOTIFICACOES_PADRAO.en.md](NOTIFICACOES_PADRAO.en.md).
 
 ### VPN health
 
@@ -162,7 +153,7 @@ keeps the package on hold, installs only a newer candidate, requires the daemon
 Running on the new version with the same serve/funnel configuration, and
 otherwise reinstalls the previous version.
 
-Full guide: [VPN_HEALTH_NOTIFICATIONS.md](VPN_HEALTH_NOTIFICATIONS.md).
+Full guide: [VPN_HEALTH_NOTIFICATIONS.en.md](VPN_HEALTH_NOTIFICATIONS.en.md).
 
 ### Raspberry Pi system health
 
@@ -192,7 +183,7 @@ Since 12/12/2026 the Server tab also shows the system SSD's NVMe health (tempera
 critical warning, media errors and wear), read every 5 minutes by a read-only root unit; Eva
 reads the same values through `ha_states_read`. Guide:
 [RASPBERRY_PI_SSD_HEALTH.en.md](RASPBERRY_PI_SSD_HEALTH.en.md).
-Full guide: [RASPBERRY_PI_SYSTEM_HEALTH.md](RASPBERRY_PI_SYSTEM_HEALTH.md).
+Full guide: [RASPBERRY_PI_SYSTEM_HEALTH.en.md](RASPBERRY_PI_SYSTEM_HEALTH.en.md).
 
 ### Codex usage alerts
 
@@ -201,7 +192,7 @@ of AI-usage alerts (warning at 70 %, critical at 90 %, cache efficiency, extra
 credit balance, cooldowns). Home Assistant only produces raw telemetry and
 displays the canonical level. The cooldown starts only after Home Assistant
 accepts at least one delivery channel; pending deliveries are retried.
-Full guide: [CODEX_ALERTAS_NODERED.md](CODEX_ALERTAS_NODERED.md).
+Full guide: [CODEX_ALERTAS_NODERED.en.md](CODEX_ALERTAS_NODERED.en.md).
 
 ## Operations
 
@@ -214,7 +205,7 @@ file that a minimal host worker picks up and runs with reduced priority. The
 helper fetches but never pulls, so a diverged checkout refuses the backup
 until a person reconciles it. Success, failure, and deferral are separate,
 visible branches with a five-minute retry.
-Full guide: [GIT_BACKUP_NODERED.md](GIT_BACKUP_NODERED.md).
+Full guide: [GIT_BACKUP_NODERED.en.md](GIT_BACKUP_NODERED.en.md).
 
 ### Recorder retention
 
@@ -225,7 +216,7 @@ Purges are rate-limited, and the SQLite repack runs only when enough free pages
 exist (at least 256 MiB and 20 %); otherwise the cycle ends as
 `repack_skipped` without heavy I/O. The daily run starts after the native
 backup window so the two never compete for the Recorder lock.
-Full guide: [RECORDER_RETENTION_NODERED.md](RECORDER_RETENTION_NODERED.md).
+Full guide: [RECORDER_RETENTION_NODERED.en.md](RECORDER_RETENTION_NODERED.en.md).
 
 ### Resume after a power loss
 
@@ -236,7 +227,7 @@ both connections stable for 120 s, measured on the monotonic uptime so a clock
 jump after boot cannot skip the wait, and releases task classes 10 s apart.
 `unknown`, stale, or retained observations never authorize a resume. Safety
 flows (gate, alarm, lighting, cooling, watchdogs) do not wait for it.
-Full guide: [NODERED_STARTUP_RECOVERY.md](NODERED_STARTUP_RECOVERY.md).
+Full guide: [NODERED_STARTUP_RECOVERY.en.md](NODERED_STARTUP_RECOVERY.en.md).
 
 ### Node-RED canvas style guide and migration inventory
 
@@ -247,8 +238,8 @@ and only `x`/`y` (and group size) may change in a visual-only refactor, which
 `validate-layout-only.mjs` enforces. The inventory records the baseline before
 the visual migration (24 tabs, about 1,085 nodes) and where each decision
 moved.
-Full guides: [CANVAS_STYLE_GUIDE.md](node-red/CANVAS_STYLE_GUIDE.md) and
-[NODERED_VISUAL_MIGRATION_INVENTORY.md](NODERED_VISUAL_MIGRATION_INVENTORY.md).
+Full guides: [CANVAS_STYLE_GUIDE.en.md](node-red/CANVAS_STYLE_GUIDE.en.md) and
+[NODERED_VISUAL_MIGRATION_INVENTORY.en.md](NODERED_VISUAL_MIGRATION_INVENTORY.en.md).
 
 ## AI assistants
 
@@ -260,7 +251,7 @@ conversation agent, with one session per conversation. The card shows the
 signed-in user and the operational boundary (this host and what it can reach).
 It has **full shell and Docker access** on the host, so it is meant for an
 owner-administered installation, never for guests.
-Full guide: [CHAT_CLAUDE_CODE_HA.md](CHAT_CLAUDE_CODE_HA.md).
+Full guide: [CHAT_CLAUDE_CODE_HA.en.md](CHAT_CLAUDE_CODE_HA.en.md).
 
 ### Local AI on an RTX GPU
 
@@ -270,7 +261,7 @@ the primary model keeps decisions, security, and final review. The reusable
 runtime lives in its own repository and is installed here from a pinned,
 checksummed release with rollback; the guide covers network exposure,
 telemetry, and how to reproduce it in a fork.
-Full guide: [LOCAL_AI_RTX_4070.md](LOCAL_AI_RTX_4070.md).
+Full guide: [LOCAL_AI_RTX_4070.en.md](LOCAL_AI_RTX_4070.en.md).
 
 ### Versioned agent memory
 
@@ -279,7 +270,7 @@ low-authority notes: code, tests, and current docs always win, and an outdated
 note is corrected rather than the system bent to match it. Notes with
 evidence record file hashes, so `make validate-public` flags a note whose
 source changed; private conversation history is never used as documentation.
-Full guide: [MEMORIA_VERSIONADA_AGENTES.md](MEMORIA_VERSIONADA_AGENTES.md).
+Full guide: [MEMORIA_VERSIONADA_AGENTES.en.md](MEMORIA_VERSIONADA_AGENTES.en.md).
 
 ### Raspberry MCP: architecture, remote connector, and live state
 
@@ -290,7 +281,7 @@ reach the server through a public HTTPS edge with OAuth (PKCE, password plus
 TOTP, rotating tokens, only hashes stored) that forwards just eleven read-only
 tools and never retries a call. `ha_states_read` returns live value, age, and
 availability for a fixed list of status entities; alarm, locks, gate, and
-location are not reachable. See the [MCP English summary](raspberry-mcp/README.en.md).
-Full guides: [architecture](raspberry-mcp/architecture.md),
-[remote connector](raspberry-mcp/remote-connector.md), and
-[Home Assistant state](raspberry-mcp/reference/home-assistant-states.md).
+location are not reachable. See the [MCP English guide](raspberry-mcp/README.en.md).
+Full guides: [architecture](raspberry-mcp/architecture.en.md),
+[remote connector](raspberry-mcp/remote-connector.en.md), and
+[Home Assistant state](raspberry-mcp/reference/home-assistant-states.en.md).

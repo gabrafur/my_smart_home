@@ -95,7 +95,7 @@ inaccessible. Installation by compare-and-swap with
 `scripts/raspberry-mcp/ha-states/upgrade-zigbee-actuators.py` (`prepare`, `apply`,
 `verify`, `rollback`); only `daemon-reload`, without restarting a service. An MCP
 connection opened before the deploy keeps the old route until it reconnects (see
-[renewing the catalog](../../EXPOSICAO_ENTIDADES_EVA.md#renovar-o-catálogo-após-mudar-uma-ferramenta)).
+[renewing the catalog](../../EXPOSICAO_ENTIDADES_EVA.en.md#refresh-the-catalogue-after-changing-a-tool)).
 The rest of the Zigbee inventory stays in `zigbee_devices_read`.
 
 ## v3: honest freshness, meaning and pages (29/11/2026)

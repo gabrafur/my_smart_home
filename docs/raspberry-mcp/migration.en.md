@@ -22,7 +22,7 @@ evidence links per topic. Git history keeps the earlier content. The public
 indexes point to the new destinations; historical memory references keep their
 original hashes and must not be presented as verification of the new bytes. The
 general Raspberry health documentation stays in its own
-[manual](../RASPBERRY_PI_SYSTEM_HEALTH.md), because it also serves producers
+[manual](../RASPBERRY_PI_SYSTEM_HEALTH.en.md), because it also serves producers
 that do not belong to the MCP.
 
 The four maintenance files (`RASPBERRY_MCP_MAINTENANCE_MATRIX.md`,

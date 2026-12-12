@@ -29,7 +29,7 @@ grants no authority; repairs still go through the existing admissions.
    automatically resolves what stopped happening.
 5. Actions from the automatic catalog run within their limits.
 6. If the open set changed, a single private notice, with a stable ID, is
-   written to the [private queue of operational notices](notifications.md#avisos-operacionais-privados).
+   written to the [private queue of operational notices](notifications.en.md#private-operational-notices).
    It follows the existing event path to the client, which reads the text
    through the notification content tool using the exact object and revision.
    The notice does not exist in Home Assistant: it does not show in the frontend

@@ -5,7 +5,7 @@
 The Claude app and web only accept a remote connector: a **public HTTPS URL** that
 Anthropic's servers call, with OAuth. The tunnel serving ChatGPT is different: the
 Raspberry opens an outbound connection and there is no public URL. That is why the local
-transport ([`portable-http`](installation.md#preparar-o-transporte-http-opcional)), which
+transport ([`portable-http`](installation.en.md#preparing-the-optional-http-transport)), which
 only listens on `127.0.0.1` and uses a fixed key, does not serve Claude on its own.
 
 This optional package, [`remote-edge`](../../scripts/raspberry-mcp/remote-edge/edge.py), adds
@@ -49,7 +49,7 @@ Claude (Anthropic) ──HTTPS──> Tailscale Funnel ──> edge 127.0.0.1:87
 ## Limits
 
 - Security depends on the password, the authenticator and keeping `/` of the Funnel's port 443 only for port 8766.
-  The `/cofre` path (and the OAuth discovery with `/cofre`) belongs to the [vault](vault.md#claude): another edge, with its own login.
+  The `/cofre` path (and the OAuth discovery with `/cofre`) belongs to the [vault](vault.en.md#claude): another edge, with its own login.
 - The gateway has one session at a time. A new `initialize` from Claude closes the previous one (two simultaneous
   conversations take turns and, after a 60 s pause, the client reinitializes on its own). If a local client
   already holds the session, Claude gets 503. Calls are serialized, with up to 15 s per call.
@@ -64,7 +64,7 @@ To repeat the installation with a Claude Code session, use the prompt saved in
 
 Prerequisites: the `portable-http` gateway (this version, which creates the restricted key and the
 `raspberry-mcp-edgekey` group) installed and active
-([installation](installation.md#preparar-o-transporte-http-opcional)), Funnel and HTTPS certificates
+([installation](installation.en.md#preparing-the-optional-http-transport)), Funnel and HTTPS certificates
 enabled in the Tailscale admin console (`funnel` attribute in the tailnet policy).
 
 ```sh

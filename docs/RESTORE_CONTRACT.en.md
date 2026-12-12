@@ -195,7 +195,7 @@ reports the real neutral probe and cleanup. No restored service was started.
 This proof does not authorize another key read, transfer, radio access,
 household shutdown or operation after authority expires.
 
-The [process boundary for recovery probes](../restore/PROCESS_BOUNDARY.md) has
+The [process boundary for recovery probes](../restore/PROCESS_BOUNDARY.en.md) has
 separate native evidence for limits, watchdog behavior and guest OOM. Its
 [resource acceptance receipt](../restore/process-boundary.acceptance.json) uses
 only public software, without keys, backups, physical devices or restored
