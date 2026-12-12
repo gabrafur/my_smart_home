@@ -131,3 +131,19 @@ Antes de deploy, commit ou push:
 Reinicie somente o serviço necessário para carregar a integração. Uma
 atualização automática não autoriza reiniciar o host nem remover entidades,
 histórico ou estado persistente.
+
+## Idioma da documentação e das regras / Documentation and rule language
+
+Documentação nova ou alterada e regras (módulos de `.codex/instructions/`) ficam em português
+e inglês, com o mesmo conteúdo. Documentos em `docs/` usam par completo `X.md` + `X.en.md`
+registrado em `docs/i18n-manifest.json` (rode `node scripts/docs-check.mjs`); módulos de
+instruções levam as duas versões no mesmo arquivo. Ao tocar num guia que hoje só tem resumo em
+inglês, acrescente a versão em inglês da parte alterada ou separe-a num par completo.
+
+New or changed documentation and rules (modules in `.codex/instructions/`) are written in
+Portuguese and English with the same content. Documents in `docs/` use a full pair `X.md` +
+`X.en.md` registered in `docs/i18n-manifest.json` (run `node scripts/docs-check.mjs`);
+instruction modules carry both versions in the same file. When touching a guide that today has
+only an English summary, add the English version of the changed part or split it into a full
+pair.
+

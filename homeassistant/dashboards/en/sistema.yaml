@@ -44,6 +44,9 @@ views:
                 entity: binary_sensor.raspberry_pi_system_disk_errors
                 state: "on"
               - condition: state
+                entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+                state: "on"
+              - condition: state
                 entity: sensor.raspberry_pi_system_disk
                 state: unidentified
               - condition: state
@@ -125,6 +128,23 @@ views:
             visibility:
               - condition: state
                 entity: binary_sensor.raspberry_pi_system_disk_errors
+                state: "on"
+          - type: tile
+            entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+            name: SSD SMART critical warning
+            icon: mdi:alert-octagon-outline
+            color: red
+            state_content:
+              - flags
+              - measured_at
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_system_disk_smart_critical
                 state: "on"
           - type: tile
             entity: sensor.raspberry_pi_system_disk
@@ -2470,6 +2490,92 @@ views:
             color: indigo
             grid_options:
               columns: 6
+      - type: grid
+        row_span: 4
+        cards:
+          - type: heading
+            heading: SSD health (SMART)
+            icon: mdi:harddisk
+            badges:
+              - type: entity
+                entity: sensor.raspberry_pi_system_disk_smart
+                show_state: true
+                show_icon: true
+                icon: mdi:pulse
+          - type: history-graph
+            title: SSD temperature · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_system_disk_temperature
+                name: SSD
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_temperature
+            name: SSD temperature
+            icon: mdi:thermometer
+            color: indigo
+            state_content:
+              - state
+              - warning_threshold_c
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_wear
+            name: Estimated wear (not space used)
+            icon: mdi:harddisk-plus
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+            name: SMART critical warning
+            icon: mdi:alert-octagon-outline
+            color: indigo
+            state_content:
+              - state
+              - flags
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_media_errors
+            name: Media errors (SMART)
+            icon: mdi:harddisk-remove
+            color: indigo
+            state_content:
+              - state
+              - increased_since_last_valid
+            grid_options:
+              columns: 6
+          - type: entities
+            title: SSD details (SMART)
+            show_header_toggle: false
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_system_disk_smart
+                name: SMART read
+              - type: attribute
+                entity: sensor.raspberry_pi_system_disk_smart
+                attribute: reason
+                name: Read reason
+              - type: attribute
+                entity: sensor.raspberry_pi_system_disk_smart
+                attribute: measured_at
+                name: Measured at
+              - entity: sensor.raspberry_pi_system_disk_spare
+                name: Available spare
+              - type: attribute
+                entity: sensor.raspberry_pi_system_disk_spare
+                attribute: threshold_percent
+                name: Spare threshold
+                suffix: "%"
+              - entity: sensor.raspberry_pi_system_disk_data_written
+                name: Data written
+              - entity: sensor.raspberry_pi_system_disk_power_on_hours
+                name: Power-on hours
+              - entity: sensor.raspberry_pi_system_disk_unsafe_shutdowns
+                name: Unsafe shutdowns
       - type: grid
         row_span: 2
         cards:

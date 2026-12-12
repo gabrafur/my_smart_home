@@ -12,10 +12,10 @@ const instructionRoot = ".codex/instructions";
 // any action on the live house); every other module is listed with the situation in which it must be read first.
 export const instructionModules = [
   { file: `${instructionRoot}/host-safety.md`, preload: true },
-  { file: `${instructionRoot}/codex-general.md`, when: "antes de commit, push ou publicação; ao escolher modelo, responder confirmações, diagnósticos ou títulos; ao reconciliar integração vendorizada atualizada por HACS" },
+  { file: `${instructionRoot}/codex-general.md`, when: "antes de commit, push ou publicação; ao escolher modelo, responder confirmações, diagnósticos ou títulos; ao reconciliar integração vendorizada atualizada por HACS; ao escrever documentação ou regras (pt e en)" },
   { file: `${instructionRoot}/project-memory.md`, when: "ao ler, criar ou alterar instruções e memórias, e ao concluir uma tarefa com descoberta durável" },
   { file: `${instructionRoot}/node-red.md`, when: "antes de alterar, testar, fazer deploy ou publicar qualquer fluxo Node-RED, e ao criar ou alterar qualquer notificação (celular ou persistente do HA)" },
-  { file: `${instructionRoot}/dashboards.md`, when: "ao criar ou alterar dashboard, card ou número exibido ao usuário" },
+  { file: `${instructionRoot}/dashboards.md`, when: "ao criar ou alterar dashboard, card ou número exibido ao usuário, inclusive para medir o encaixe das seções" },
   { file: `${instructionRoot}/local-ai.md`, when: "ao usar Local AI/RTX, comprimir contexto ou recuperar contexto grande" },
   { file: `${instructionRoot}/eva-threads.md`, when: "ao criar ou responder threads da Eva" },
   { file: `${instructionRoot}/kia-uvo-codex-merge.md`, when: "com o marcador CODEX_UNATTENDED_KIA_UVO_MERGE ou ao alterar a integração Kia UVO" },

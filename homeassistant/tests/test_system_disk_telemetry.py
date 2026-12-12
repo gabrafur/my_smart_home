@@ -266,6 +266,133 @@ class ThrottlingReading(unittest.TestCase):
                 self.assertTrue(all(value is None for value in bits.values()), bits)
 
 
+# Real sample of the system SSD (12/12/2026) as written by scripts/host-ssd-smart/collect.py.
+SSD_SAMPLE = {"measured_at": NOW - 120, "smart_passed": True, "model": "KINGSTON SNV3S500G", "firmware": "ETFKIN.8",
+              "bridge": "rtl9210", "temperature_c": 40, "temperature_warning_c": None, "temperature_critical_c": None,
+              "critical_warning": 0, "available_spare": 100, "available_spare_threshold": 10, "percentage_used": 0,
+              "data_units_read": 313229, "data_units_written": 223709, "power_cycles": 9, "power_on_hours": 6,
+              "unsafe_shutdowns": 7, "media_errors": 0, "num_err_log_entries": 0, "warning_temp_time": 0,
+              "critical_comp_time": 0}
+
+
+class SsdSmart(unittest.TestCase):
+    """SSD health: values only from a valid sample, with the time the disk answered (12/12/2026)."""
+
+    def run_with(self, payload, now=NOW):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ssd_smart.json"
+            if payload is not None:
+                path.write_text(json.dumps(payload) if not isinstance(payload, str) else payload)
+            with patch.object(HEALTH, "SSD_SMART_PATH", path):
+                return HEALTH.ssd_smart_metrics(now)
+
+    def document(self, **changes):
+        document = {"schema": 1, "source": "smartctl_nvme_sntrealtek", "valid_for_seconds": 600,
+                    "attempt": {"at": NOW - 120, "status": "ok", "reason": None}, "sample": dict(SSD_SAMPLE),
+                    "media_errors_increased": False, "media_errors_last_increase_at": None,
+                    "media_errors_baseline": "continuous"}
+        document.update(changes)
+        return document
+
+    def test_real_sample(self):
+        out = self.run_with(self.document())
+        self.assertEqual((out["system_disk_smart_status"], out["system_disk_smart_available"]), ("ok", True))
+        self.assertEqual(out["system_disk_temperature_c"], 40)
+        self.assertIsNone(out["system_disk_temperature_warning_c"])
+        self.assertEqual(out["system_disk_data_written_tb"], 0.115)
+        self.assertEqual((out["system_disk_percentage_used"], out["system_disk_available_spare"],
+                          out["system_disk_available_spare_threshold"]), (0, 100, 10))
+        self.assertEqual((out["system_disk_media_errors"], out["system_disk_media_errors_increased"]), (0, False))
+        self.assertEqual((out["system_disk_power_on_hours"], out["system_disk_unsafe_shutdowns"]), (6, 7))
+        self.assertEqual(out["system_disk_smart_measured_at"], HEALTH._iso(NOW - 120))
+        self.assertEqual(out["system_disk_smart_age_seconds"], 120)
+        self.assertNotIn("system_disk_data_units_written", out)
+
+    def test_missing_field_is_none_never_zero(self):
+        sample = dict(SSD_SAMPLE)
+        del sample["percentage_used"]
+        sample["temperature_c"] = None
+        out = self.run_with(self.document(sample=sample))
+        self.assertEqual(out["system_disk_smart_status"], "ok")
+        self.assertIsNone(out["system_disk_percentage_used"])
+        self.assertIsNone(out["system_disk_temperature_c"])
+        self.assertEqual(out["system_disk_available_spare"], 100)
+
+    def test_stale_sample_publishes_no_value_and_keeps_its_time(self):
+        out = self.run_with(self.document(), now=NOW + 600)
+        self.assertEqual((out["system_disk_smart_status"], out["system_disk_smart_reason"]),
+                         ("stale", "ssd_smart_sample_stale"))
+        self.assertFalse(out["system_disk_smart_available"])
+        self.assertIsNone(out["system_disk_temperature_c"])
+        self.assertIsNone(out["system_disk_media_errors"])
+        self.assertEqual(out["system_disk_smart_measured_at"], HEALTH._iso(NOW - 120))
+        self.assertEqual(out["system_disk_smart_age_seconds"], 720)
+
+    def test_failed_read_unsupported_and_missing_file(self):
+        failed = self.run_with(self.document(attempt={"at": NOW - 10, "status": "failed", "reason": "smartctl_timeout"}))
+        self.assertEqual((failed["system_disk_smart_status"], failed["system_disk_smart_reason"]), ("failed", "smartctl_timeout"))
+        self.assertIsNone(failed["system_disk_temperature_c"])
+        self.assertEqual(failed["system_disk_smart_measured_at"], HEALTH._iso(NOW - 120), "old sample time, not renewed")
+        unsupported = self.run_with({"schema": 1, "source": "smartctl_nvme_sntrealtek", "valid_for_seconds": 600,
+                                     "attempt": {"at": NOW, "status": "unsupported", "reason": "nvme_health_log_not_passed"}})
+        self.assertEqual(unsupported["system_disk_smart_status"], "unsupported")
+        self.assertIsNone(unsupported["system_disk_smart_measured_at"])
+        self.assertEqual(self.run_with(None)["system_disk_smart_reason"], "ssd_smart_file_missing")
+        self.assertEqual(self.run_with("{not json")["system_disk_smart_reason"], "ssd_smart_file_unreadable")
+        self.assertEqual(self.run_with({"schema": 2})["system_disk_smart_reason"], "ssd_smart_file_invalid")
+        keys = set(self.run_with(self.document()))
+        for out in (failed, unsupported, self.run_with(None)):
+            self.assertEqual(set(out), keys)
+            self.assertFalse(out["system_disk_smart_available"])
+
+    def test_media_error_increase_and_threshold_are_passed(self):
+        sample = dict(SSD_SAMPLE, media_errors=3, temperature_warning_c=83)
+        out = self.run_with(self.document(sample=sample, media_errors_increased=True,
+                                          media_errors_last_increase_at=NOW - 120))
+        self.assertTrue(out["system_disk_media_errors_increased"])
+        self.assertEqual(out["system_disk_media_errors_last_increase_at"], HEALTH._iso(NOW - 120))
+        self.assertEqual(out["system_disk_temperature_warning_c"], 83)
+
+    def test_package_entities_follow_the_producer(self):
+        for unique_id in ("raspberry_pi_system_disk_temperature", "raspberry_pi_system_disk_media_errors",
+                          "raspberry_pi_system_disk_wear", "raspberry_pi_system_disk_spare",
+                          "raspberry_pi_system_disk_data_written", "raspberry_pi_system_disk_power_on_hours",
+                          "raspberry_pi_system_disk_unsafe_shutdowns", "raspberry_pi_system_disk_smart_critical"):
+            with self.subTest(entity=unique_id):
+                block = PACKAGE[PACKAGE.index("unique_id: " + unique_id + "\n"):]
+                block = block[:block.find("\n      - name:")]
+                self.assertIn("'system_disk_smart_available') == true", block)
+                self.assertIn("measured_at:", block)
+                self.assertNotIn("severity", block, "no alert for lifetime counters or SMART state")
+        for name in ("sistema.yaml", "en/sistema.yaml"):
+            text = (Path(__file__).parents[1] / "dashboards" / name).read_text(encoding="utf-8")
+            for entity in ("sensor.raspberry_pi_system_disk_temperature", "sensor.raspberry_pi_system_disk_smart",
+                           "binary_sensor.raspberry_pi_system_disk_smart_critical", "sensor.raspberry_pi_system_disk_wear"):
+                self.assertIn("entity: " + entity + "\n", text)
+            start = text.index("Saúde do SSD (SMART)" if name == "sistema.yaml" else "SSD health (SMART)")
+            section = text[start:text.index("\n      - type: grid\n", start)]
+            self.assertNotIn("age_seconds", section)
+            self.assertNotIn("severity", section)
+            # Temperature, alerts and wear in view; the collection state, spare and lifetime counters in details.
+            details = section.index("- type: entities")
+            for entity in ("temperature", "smart_critical", "media_errors", "wear"):
+                self.assertLess(section.index("entity: " + ("binary_sensor" if entity == "smart_critical" else "sensor")
+                                              + ".raspberry_pi_system_disk_" + entity + "\n"), details, entity)
+            for entity in ("spare", "data_written", "power_on_hours", "unsafe_shutdowns"):
+                self.assertGreater(section.index("entity: sensor.raspberry_pi_system_disk_" + entity + "\n"), details, entity)
+
+    def test_critical_warning_bits_use_the_libnvme_names(self):
+        self.assertEqual(self.run_with(self.document())["system_disk_critical_warning_flags"], [])
+        sample = dict(SSD_SAMPLE, critical_warning=0b1010)
+        out = self.run_with(self.document(sample=sample))
+        self.assertEqual(out["system_disk_critical_warning_flags"], ["temperature", "media_read_only"])
+        sample = dict(SSD_SAMPLE, critical_warning=0b1000001)
+        self.assertEqual(self.run_with(self.document(sample=sample))["system_disk_critical_warning_flags"],
+                         ["spare", "reserved_bits"])
+        stale = self.run_with(self.document(sample=sample), now=NOW + 600)
+        self.assertIsNone(stale["system_disk_critical_warning_flags"])
+
+
 PACKAGE = (Path(__file__).parents[1] / "packages" / "raspberry_pi_system_health.yaml").read_text(encoding="utf-8")
 MACRO = (Path(__file__).parents[1] / "custom_templates" / "raspberry_health.jinja").read_text(encoding="utf-8")
 

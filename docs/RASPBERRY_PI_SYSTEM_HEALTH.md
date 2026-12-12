@@ -468,6 +468,14 @@ ocorreu.
 - Interface de rede padrao, estado do link, IP e trafego RX/TX
 - `vcgencmd get_throttled`, quando o runtime e o device de firmware estiverem disponiveis no container
 
+### Saúde NVMe do SSD (SMART)
+
+Desde 12/12/2026 o painel Sistema mostra temperatura, aviso crítico, erros de mídia e desgaste do
+SSD do sistema, lidos a cada 5 min por uma unidade root somente leitura (`raspberry-ssd-smart`).
+A Eva lê os mesmos valores pelo `ha_states_read`. Produtor, campos, painel e limitações:
+[RASPBERRY_PI_SSD_HEALTH.md](RASPBERRY_PI_SSD_HEALTH.md)
+([English](RASPBERRY_PI_SSD_HEALTH.en.md)).
+
 ### Ventoinha conectada à placa
 
 O coletor nativo de um minuto lê o tacômetro da ventoinha do conector FAN,

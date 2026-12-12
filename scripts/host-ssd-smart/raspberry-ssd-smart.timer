@@ -1,0 +1,10 @@
+[Unit]
+Description=System SSD NVMe health read every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

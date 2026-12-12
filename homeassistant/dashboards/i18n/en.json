@@ -639,7 +639,23 @@
     "Git": "Git",
     "Externa": "Offsite",
     "Restauração": "Restore",
-    "Última cópia confirmada": "Last confirmed copy"
+    "Última cópia confirmada": "Last confirmed copy",
+    "Saúde do SSD (SMART)": "SSD health (SMART)",
+    "Leitura SMART": "SMART read",
+    "Temperatura do SSD · 24 h": "SSD temperature · 24 h",
+    "Temperatura do SSD": "SSD temperature",
+    "Aviso crítico SMART": "SMART critical warning",
+    "Erros de mídia (SMART)": "Media errors (SMART)",
+    "Desgaste estimado (não é espaço)": "Estimated wear (not space used)",
+    "Reserva disponível": "Available spare",
+    "Total gravado": "Data written",
+    "Horas ligado": "Power-on hours",
+    "Desligamentos não seguros": "Unsafe shutdowns",
+    "Detalhes do SSD (SMART)": "SSD details (SMART)",
+    "Motivo da leitura": "Read reason",
+    "Medido em": "Measured at",
+    "Limite da reserva": "Spare threshold",
+    "Aviso crítico SMART do SSD": "SSD SMART critical warning"
   },
   "keep": [
     "Alexa Media",
@@ -682,7 +698,8 @@
     "RTX",
     "Reset",
     "Snapshots",
-    "Socket"
+    "Socket",
+    "SSD"
   ],
   "phrases": [
     [

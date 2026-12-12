@@ -402,6 +402,23 @@ class HistoryTests(unittest.TestCase):
         raw['attributes']['collected_at'] = B.utc(NOW + 1)
         self.assertIsNone(B.row_from(summary, policy, raw, NOW)['measured_at'])
 
+    def test_ssd_health_age_is_the_disk_sample_time(self):
+        entity = 'sensor.raspberry_pi_system_disk_temperature'
+        rule = POLICY['entities'][entity]
+        measured, reported = B.utc(NOW - 240), B.utc(NOW - 5)
+        raw = {'state': '40', 'last_reported': reported, 'attributes': {
+            'measured_at': measured, 'source': 'smartctl_nvme_sntrealtek', 'unit_of_measurement': '\u00b0C',
+            'warning_threshold_c': None, 'serial': 'private'}}
+        row = B.row_from(entity, rule, raw, NOW)
+        self.assertEqual((row['state'], row['unit'], row['available'], row['measured_at'], row['age_seconds'],
+                          row['age_basis']), ('40', '\u00b0C', True, measured, 240, 'producer_collected_at'))
+        self.assertNotIn('serial', row['attributes'])
+        stale = B.row_from(entity, rule, {'state': 'unavailable', 'last_reported': reported, 'attributes': {}}, NOW)
+        self.assertEqual((stale['available'], stale['measured_at'], stale['age_seconds']), (False, None, None))
+        for name in B.SSD_SMART_ENTITIES:
+            self.assertIn('measured_at', POLICY['entities'][name]['attributes'], name)
+            self.assertEqual(B.PRODUCER_CLOCKS[name], 'measured_at')
+
     def test_history_prefix_proves_only_first_returned_transition(self):
         first = B.utc(NOW - 3600)
         result = self.read(FakeHA({('history', self.entity): [[{'state': '1', 'last_changed': first}]]}))

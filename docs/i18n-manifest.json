@@ -91,6 +91,7 @@
     { "id": "alarm-house", "area": "features", "strategy": "full pair", "pt": "docs/ALARME_CASA_NODERED.md", "en": "docs/ALARME_CASA_NODERED.en.md" },
     { "id": "eva-entity-exposure", "area": "features", "strategy": "full pair", "pt": "docs/EXPOSICAO_ENTIDADES_EVA.md", "en": "docs/EXPOSICAO_ENTIDADES_EVA.en.md" },
     { "id": "codex-models", "area": "operations", "strategy": "full pair", "pt": "docs/CODEX_MODELOS.md", "en": "docs/CODEX_MODELOS.en.md" },
+    { "id": "raspberry-ssd-health", "area": "operations", "strategy": "full pair", "pt": "docs/RASPBERRY_PI_SSD_HEALTH.md", "en": "docs/RASPBERRY_PI_SSD_HEALTH.en.md" },
     { "id": "tv-wake-on-lan", "area": "features", "strategy": "full pair", "pt": "docs/WAKE_ON_LAN_TV_SALA.md", "en": "docs/WAKE_ON_LAN_TV_SALA.en.md" },
     { "id": "garage-gate-pulse", "area": "features", "strategy": "full pair", "pt": "docs/PORTAO_GARAGEM_BOTAO_PULSO.md", "en": "docs/PORTAO_GARAGEM_BOTAO_PULSO.en.md" },
     { "id": "vehicle-lock-reminder", "area": "features", "strategy": "full pair", "pt": "docs/LEMBRETE_TRAVAR_CARRO_NODERED.md", "en": "docs/VEHICLE_LOCK_REMINDER_NODERED.en.md" },

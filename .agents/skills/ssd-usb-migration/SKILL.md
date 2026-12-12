@@ -176,7 +176,9 @@ these all name the SSD, and record the new hardware in project memory.
   as root reads health, temperature, wear (`percentage_used`), spare and media
   errors. Without root the plain `smartctl` recognises the route and is refused;
   use the reviewed root read, never a write or self-test. First read on
-  10/12/2026: passed, 41 °C, 0 % used, 100 % spare, 0 media errors.
+  10/12/2026: passed, 41 °C, 0 % used, 100 % spare, 0 media errors. Since 12/12/2026 the
+  root unit `raspberry-ssd-smart` reads it every 5 min for the System panel and Eva
+  (docs/RASPBERRY_PI_SYSTEM_HEALTH.md, "Saúde NVMe do SSD").
 - The memory guardian ties its counter baseline to the boot (`boot_id`) and the
   medium (device, model, size). The line ends with `storage_baseline=`
   (`continuous`, `first_sample`, `media_changed`, `boot_changed`, `gap`,

@@ -1116,6 +1116,99 @@ def kernel_storage_metrics(now: float | None = None) -> dict:
     return metrics
 
 
+# 12/12/2026: NVMe health of the system SSD, read every 5 minutes by the root unit raspberry-ssd-smart
+# (scripts/host-ssd-smart/) with a read-only smartctl through the USB bridge. This tool never queries the disk.
+SSD_SMART_PATH = Path(os.environ.get("PI_SSD_SMART_PATH", str(CONFIG_PATH / ".throttling-status" / "ssd_smart.json")))
+SSD_SMART_MAX_BYTES = 16384
+SSD_SMART_DEFAULT_VALID_FOR = 600
+# NVMe data units are 1000 sectors of 512 bytes.
+NVME_DATA_UNIT_BYTES = 512_000
+SSD_SMART_COUNTERS = {"critical_warning": 255, "available_spare": 255, "available_spare_threshold": 255,
+                      "percentage_used": 255, "data_units_written": 2 ** 63, "power_on_hours": 2 ** 63,
+                      "unsafe_shutdowns": 2 ** 63, "power_cycles": 2 ** 63, "media_errors": 2 ** 63,
+                      "num_err_log_entries": 2 ** 63, "warning_temp_time": 2 ** 63, "critical_comp_time": 2 ** 63}
+SSD_SMART_REASON = re.compile(r"[a-z_]{1,50}")
+# Critical Warning bits of the NVMe SMART/Health log (libnvme enum nvme_smart_crit, NVMe base spec).
+SSD_CRITICAL_WARNING_BITS = (("spare", 0), ("temperature", 1), ("degraded", 2), ("media_read_only", 3),
+                             ("volatile_memory_backup", 4), ("pmr_read_only", 5))
+
+
+def _iso(epoch) -> str | None:
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="seconds") if epoch else None
+
+
+def ssd_smart_metrics(now: float | None = None) -> dict:
+    """Canonical SSD health attributes: values, sample time, validity and why a value is unavailable.
+
+    `system_disk_smart_status`: ok, stale (sample older than its validity), failed (last read failed),
+    unsupported (bridge or disk not readable) or missing (no file). Values are published only with `ok`;
+    otherwise they are None and `system_disk_smart_available` is False. The sample time is the time the
+    disk answered; a failed read never renews it.
+    """
+    now = time.time() if now is None else now
+    metrics: dict = {"system_disk_smart_status": "missing", "system_disk_smart_reason": None,
+                     "system_disk_smart_available": False, "system_disk_smart_source": None,
+                     "system_disk_smart_measured_at": None, "system_disk_smart_age_seconds": None,
+                     "system_disk_smart_attempt_at": None, "system_disk_smart_valid_for_seconds": None,
+                     "system_disk_smart_passed": None, "system_disk_temperature_c": None,
+                     "system_disk_temperature_warning_c": None, "system_disk_temperature_critical_c": None,
+                     "system_disk_data_written_tb": None, "system_disk_media_errors_increased": None,
+                     "system_disk_media_errors_last_increase_at": None, "system_disk_media_errors_baseline": None,
+                     "system_disk_critical_warning_flags": None}
+    metrics.update({f"system_disk_{key}": None for key in SSD_SMART_COUNTERS if key != "data_units_written"})
+    try:
+        if SSD_SMART_PATH.stat().st_size > SSD_SMART_MAX_BYTES:
+            return dict(metrics, system_disk_smart_status="failed", system_disk_smart_reason="ssd_smart_file_too_large")
+        data = json.loads(SSD_SMART_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return dict(metrics, system_disk_smart_reason="ssd_smart_file_missing")
+    except (OSError, ValueError):
+        return dict(metrics, system_disk_smart_status="failed", system_disk_smart_reason="ssd_smart_file_unreadable")
+    attempt = data.get("attempt") if isinstance(data, dict) else None
+    sample = data.get("sample") if isinstance(data, dict) and isinstance(data.get("sample"), dict) else {}
+    if not isinstance(attempt, dict) or data.get("schema") != 1:
+        return dict(metrics, system_disk_smart_status="failed", system_disk_smart_reason="ssd_smart_file_invalid")
+    valid_for = data.get("valid_for_seconds")
+    valid_for = valid_for if type(valid_for) is int and 60 <= valid_for <= 3600 else SSD_SMART_DEFAULT_VALID_FOR
+    attempt_at, measured_at = attempt.get("at"), sample.get("measured_at")
+    attempt_at = attempt_at if type(attempt_at) in (int, float) and 0 < attempt_at <= now + 5 else None
+    measured_at = measured_at if type(measured_at) in (int, float) and 0 < measured_at <= now + 5 else None
+    source = data.get("source") if data.get("source") == "smartctl_nvme_sntrealtek" else None
+    metrics.update(system_disk_smart_source=source, system_disk_smart_valid_for_seconds=valid_for,
+                   system_disk_smart_attempt_at=_iso(attempt_at), system_disk_smart_measured_at=_iso(measured_at),
+                   system_disk_smart_age_seconds=max(0, round(now - measured_at)) if measured_at else None)
+    status, reason = attempt.get("status"), attempt.get("reason")
+    reason = reason if isinstance(reason, str) and SSD_SMART_REASON.fullmatch(reason) else None
+    if status in ("failed", "unsupported"):
+        return dict(metrics, system_disk_smart_status=status, system_disk_smart_reason=reason or "ssd_smart_read_failed")
+    if status != "ok" or attempt_at is None or measured_at is None or source is None:
+        return dict(metrics, system_disk_smart_status="failed", system_disk_smart_reason="ssd_smart_file_invalid")
+    if now - measured_at > valid_for:
+        return dict(metrics, system_disk_smart_status="stale", system_disk_smart_reason="ssd_smart_sample_stale")
+    counters = {key: sample.get(key) if type(sample.get(key)) is int and 0 <= sample[key] < maximum else None
+                for key, maximum in SSD_SMART_COUNTERS.items()}
+    written = counters.pop("data_units_written")
+    metrics.update({f"system_disk_{key}": value for key, value in counters.items()})
+    passed = sample.get("smart_passed")
+    increased = data.get("media_errors_increased")
+    baseline = data.get("media_errors_baseline")
+    warning = counters["critical_warning"]
+    metrics["system_disk_critical_warning_flags"] = (
+        [name for name, bit in SSD_CRITICAL_WARNING_BITS if warning >> bit & 1]
+        + (["reserved_bits"] if warning >> 6 else []) if warning is not None else None)
+    metrics.update(system_disk_smart_status="ok", system_disk_smart_available=True,
+                   system_disk_smart_passed=passed if type(passed) is bool else None,
+                   system_disk_temperature_c=_number(sample.get("temperature_c"), -40, 150),
+                   system_disk_temperature_warning_c=_number(sample.get("temperature_warning_c"), 1, 199),
+                   system_disk_temperature_critical_c=_number(sample.get("temperature_critical_c"), 1, 199),
+                   system_disk_data_written_tb=round(written * NVME_DATA_UNIT_BYTES / 1e12, 3) if written is not None else None,
+                   system_disk_media_errors_increased=increased if type(increased) is bool else None,
+                   system_disk_media_errors_last_increase_at=_iso(data.get("media_errors_last_increase_at")
+                                                                  if type(data.get("media_errors_last_increase_at")) in (int, float) else None),
+                   system_disk_media_errors_baseline=baseline if isinstance(baseline, str) and SSD_SMART_REASON.fullmatch(baseline) else None)
+    return metrics
+
+
 def throttling_metrics(now: float | None = None) -> dict:
     result = run_command(["vcgencmd", "get_throttled"])
     metrics: dict[str, bool | str | int | None] = {
@@ -1310,6 +1403,7 @@ def main() -> int:
     metrics.update(throttling_metrics())
     metrics.update(pmic_metrics(now))
     metrics.update(kernel_storage_metrics(now))
+    metrics.update(ssd_smart_metrics(now))
     metrics.update(board_fan_metrics())
     metrics["projects_mcp"] = projects_mcp_metrics(now)
     metrics.update(system_disk_io_metrics(previous, now, metrics.get("system_disk_device")))

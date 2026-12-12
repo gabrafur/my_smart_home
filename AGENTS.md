@@ -42,10 +42,10 @@ Persistência e validação completa não autorizam sacrificar a casa.
 
 # Índice das instruções
 
-- [Políticas gerais do Codex](.codex/instructions/codex-general.md): leia antes de commit, push ou publicação; ao escolher modelo, responder confirmações, diagnósticos ou títulos; ao reconciliar integração vendorizada atualizada por HACS.
+- [Políticas gerais do Codex](.codex/instructions/codex-general.md): leia antes de commit, push ou publicação; ao escolher modelo, responder confirmações, diagnósticos ou títulos; ao reconciliar integração vendorizada atualizada por HACS; ao escrever documentação ou regras (pt e en).
 - [Memória pública e privacidade](.codex/instructions/project-memory.md): leia ao ler, criar ou alterar instruções e memórias, e ao concluir uma tarefa com descoberta durável.
 - [Contratos do Node-RED](.codex/instructions/node-red.md): leia antes de alterar, testar, fazer deploy ou publicar qualquer fluxo Node-RED, e ao criar ou alterar qualquer notificação (celular ou persistente do HA).
-- [Dashboards](.codex/instructions/dashboards.md): leia ao criar ou alterar dashboard, card ou número exibido ao usuário.
+- [Dashboards](.codex/instructions/dashboards.md): leia ao criar ou alterar dashboard, card ou número exibido ao usuário, inclusive para medir o encaixe das seções.
 - [Local AI e compressão de contexto](.codex/instructions/local-ai.md): leia ao usar Local AI/RTX, comprimir contexto ou recuperar contexto grande.
 - [Threads da Eva](.codex/instructions/eva-threads.md): leia ao criar ou responder threads da Eva.
 - [Merge automatizado Kia UVO com Codex](.codex/instructions/kia-uvo-codex-merge.md): leia com o marcador CODEX_UNATTENDED_KIA_UVO_MERGE ou ao alterar a integração Kia UVO.

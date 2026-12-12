@@ -75,6 +75,14 @@ PRESSURE_THRESHOLD = re.compile(r'>= [0-9]{1,3} % for [0-9]{1,3} min')
 MEMORY_PRESSURE_ENTITY = 'sensor.raspberry_pi_memory_pressure'
 PRODUCER_CLOCKS = {MEMORY_PRESSURE_ENTITY: 'collected_at', 'sensor.raspberry_projects_mcp_state': 'collected_at',
                    'sensor.raspberry_vault_state': 'last_checked_at'}
+# 12/12/2026: SSD health is read every 5 minutes; its age is the time the disk answered (measured_at),
+# never Home Assistant's last report, which moves every minute with the raw sensor.
+SSD_SMART_ENTITIES = ('sensor.raspberry_pi_system_disk_smart', 'sensor.raspberry_pi_system_disk_temperature',
+                      'binary_sensor.raspberry_pi_system_disk_smart_critical', 'sensor.raspberry_pi_system_disk_media_errors',
+                      'sensor.raspberry_pi_system_disk_wear', 'sensor.raspberry_pi_system_disk_spare',
+                      'sensor.raspberry_pi_system_disk_data_written', 'sensor.raspberry_pi_system_disk_power_on_hours',
+                      'sensor.raspberry_pi_system_disk_unsafe_shutdowns')
+PRODUCER_CLOCKS.update(dict.fromkeys(SSD_SMART_ENTITIES, 'measured_at'))
 MEMORY_PRESSURE_RULE = 'low_ram_sustained_psi_v1'
 MEMORY_PRESSURE_THRESHOLDS = {
     'binary_sensor.raspberry_pi_swap_warning': 'RAM < 1536 MiB and < 20% with PSI some over 10 min',

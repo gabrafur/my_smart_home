@@ -116,6 +116,35 @@ command_line:
         - system_disk_usb_version
         - system_disk_scsi_error_commands
         - system_disk_scsi_timeouts
+        # 12/12/2026: NVMe health of the system SSD (root unit raspberry-ssd-smart, read every 5 min).
+        - system_disk_smart_status
+        - system_disk_smart_reason
+        - system_disk_smart_available
+        - system_disk_smart_source
+        - system_disk_smart_measured_at
+        - system_disk_smart_age_seconds
+        - system_disk_smart_attempt_at
+        - system_disk_smart_valid_for_seconds
+        - system_disk_smart_passed
+        - system_disk_critical_warning
+        - system_disk_critical_warning_flags
+        - system_disk_temperature_c
+        - system_disk_temperature_warning_c
+        - system_disk_temperature_critical_c
+        - system_disk_media_errors
+        - system_disk_media_errors_increased
+        - system_disk_media_errors_last_increase_at
+        - system_disk_media_errors_baseline
+        - system_disk_num_err_log_entries
+        - system_disk_percentage_used
+        - system_disk_available_spare
+        - system_disk_available_spare_threshold
+        - system_disk_data_written_tb
+        - system_disk_power_on_hours
+        - system_disk_unsafe_shutdowns
+        - system_disk_power_cycles
+        - system_disk_warning_temp_time
+        - system_disk_critical_comp_time
         - storage_maintenance_filesystem_total_bytes
         - storage_maintenance_filesystem_used_bytes
         - storage_maintenance_filesystem_free_bytes
@@ -1118,6 +1147,126 @@ template:
           last_seconds_ago: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_usb_disconnects_last_seconds_ago') }}"
           kernel_log_complete: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'kernel_storage_complete') }}"
 
+      # 12/12/2026: NVMe health of the system SSD (SMART/Health log through the USB bridge, read-only,
+      # every 5 minutes by raspberry-ssd-smart). The values exist only while the producer reports the
+      # sample valid (system_disk_smart_available); a failed or stale read makes them unavailable, never 0.
+      # Kept apart from the kernel USB/SCSI counters above. measured_at is when the disk answered.
+      - name: Raspberry Pi System Disk SMART
+        unique_id: raspberry_pi_system_disk_smart
+        icon: mdi:harddisk
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_status') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_status') in ['ok', 'stale', 'failed', 'unsupported', 'missing'] }}"
+        attributes:
+          reason: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_reason') }}"
+          available: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') }}"
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          attempt_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_attempt_at') }}"
+          valid_for_seconds: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_valid_for_seconds') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+
+      - name: Raspberry Pi System Disk Temperature
+        unique_id: raspberry_pi_system_disk_temperature
+        icon: mdi:thermometer
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_temperature_c') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') == true
+          and state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_temperature_c') is number }}"
+        attributes:
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+          sensor: "temperatura composta do SSD (NVMe), não é a CPU nem o PMIC"
+          warning_threshold_c: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_temperature_warning_c') }}"
+          critical_threshold_c: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_temperature_critical_c') }}"
+          warning_temperature_minutes: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_warning_temp_time') }}"
+          critical_temperature_minutes: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_critical_comp_time') }}"
+
+      - name: Raspberry Pi System Disk Media Errors
+        unique_id: raspberry_pi_system_disk_media_errors
+        icon: mdi:harddisk-remove
+        unit_of_measurement: "erros"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_media_errors') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') == true
+          and state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_media_errors') is number }}"
+        attributes:
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+          scope: "erros de mídia e integridade de dados do SSD (SMART), separados dos erros USB e do kernel"
+          increased_since_last_valid: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_media_errors_increased') }}"
+          last_increase_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_media_errors_last_increase_at') }}"
+          baseline: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_media_errors_baseline') }}"
+          error_log_entries: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_num_err_log_entries') }}"
+
+      - name: Raspberry Pi System Disk Wear
+        unique_id: raspberry_pi_system_disk_wear
+        icon: mdi:harddisk-plus
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_percentage_used') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') == true
+          and state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_percentage_used') is number }}"
+        attributes:
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+          meaning: "desgaste estimado da vida útil (Percentage Used); não é espaço ocupado"
+
+      - name: Raspberry Pi System Disk Spare
+        unique_id: raspberry_pi_system_disk_spare
+        icon: mdi:harddisk-plus
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_available_spare') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') == true
+          and state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_available_spare') is number }}"
+        attributes:
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+          threshold_percent: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_available_spare_threshold') }}"
+
+      - name: Raspberry Pi System Disk Data Written
+        unique_id: raspberry_pi_system_disk_data_written
+        icon: mdi:database-arrow-down
+        device_class: data_size
+        unit_of_measurement: "TB"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_data_written_tb') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') == true
+          and state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_data_written_tb') is number }}"
+        attributes:
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+          scope: "total gravado pelo host na vida do SSD (SMART)"
+
+      - name: Raspberry Pi System Disk Power On Hours
+        unique_id: raspberry_pi_system_disk_power_on_hours
+        icon: mdi:timer-outline
+        device_class: duration
+        unit_of_measurement: "h"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_power_on_hours') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') == true
+          and state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_power_on_hours') is number }}"
+        attributes:
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+          scope: "contador do controlador; este SSD não conta o tempo em economia de energia"
+
+      - name: Raspberry Pi System Disk Unsafe Shutdowns
+        unique_id: raspberry_pi_system_disk_unsafe_shutdowns
+        icon: mdi:power-plug-off-outline
+        unit_of_measurement: "eventos"
+        state_class: total_increasing
+        state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_unsafe_shutdowns') }}"
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_available') == true
+          and state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_unsafe_shutdowns') is number }}"
+        attributes:
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
+          scope: "contador da vida do SSD; inclui desligamentos antigos, não é alerta"
+          power_cycles: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_power_cycles') }}"
+
       # 11/12/2026: the emergency AC plan (Node-RED tab resfriamento_raspberry_pi) seen from outside.
       # ready: armed and the CPU below the trigger; hot: above it, inside the start window; engaged: the
       # plan holds the office AC; not_engaged / not_released: the plan should have acted and did not;
@@ -1454,6 +1603,26 @@ template:
             desconexões {{ state_attr(raw, 'system_disk_usb_disconnects') }}, resets USB {{ state_attr(raw, 'system_disk_usb_resets') }} desde o boot
           threshold: "Erro, timeout ou desconexão na última hora, ou 2+ resets USB com o último na última hora"
           recommended_action: "Evite carga pesada; confira cabo, case e porta USB 3 do SSD e a fonte. Se repetir, planeje o retorno ao cartão SD."
+
+      # 12/12/2026: NVMe critical warning of the system SSD (SMART). On when the controller sets any critical
+      # warning bit or reports SMART as failed. Unavailable while the SMART sample is not valid; no notification.
+      - name: Raspberry Pi System Disk SMART Critical
+        unique_id: raspberry_pi_system_disk_smart_critical
+        device_class: problem
+        state: >-
+          {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+          {{ state_attr(raw, 'system_disk_critical_warning') != 0 or state_attr(raw, 'system_disk_smart_passed') == false }}
+        availability: >-
+          {% set raw = 'sensor.raspberry_pi_metrics_raw' %}
+          {{ state_attr(raw, 'system_disk_smart_available') == true and state_attr(raw, 'system_disk_critical_warning') is number }}
+        attributes:
+          critical_warning: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_critical_warning') }}"
+          # Bits set, named after libnvme nvme_smart_crit: spare, temperature, degraded, media_read_only,
+          # volatile_memory_backup, pmr_read_only. Empty list when no bit is set.
+          flags: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_critical_warning_flags') }}"
+          smart_passed: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_passed') }}"
+          measured_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_measured_at') }}"
+          source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'system_disk_smart_source') }}"
 
       - name: Raspberry Pi PMIC Temperature Warning
         unique_id: raspberry_pi_pmic_temperature_warning

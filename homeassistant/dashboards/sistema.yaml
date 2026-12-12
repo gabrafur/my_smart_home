@@ -62,6 +62,9 @@ views:
                 entity: binary_sensor.raspberry_pi_system_disk_errors
                 state: "on"
               - condition: state
+                entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+                state: "on"
+              - condition: state
                 entity: sensor.raspberry_pi_system_disk
                 state: unidentified
               - condition: state
@@ -143,6 +146,23 @@ views:
             visibility:
               - condition: state
                 entity: binary_sensor.raspberry_pi_system_disk_errors
+                state: "on"
+          - type: tile
+            entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+            name: Aviso crítico SMART do SSD
+            icon: mdi:alert-octagon-outline
+            color: red
+            state_content:
+              - flags
+              - measured_at
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/servidor
+            visibility:
+              - condition: state
+                entity: binary_sensor.raspberry_pi_system_disk_smart_critical
                 state: "on"
           - type: tile
             entity: sensor.raspberry_pi_system_disk
@@ -2543,6 +2563,97 @@ views:
             color: indigo
             grid_options:
               columns: 6
+
+      # 12/12/2026: saúde NVMe do SSD (SMART lido a cada 5 min pela unidade raspberry-ssd-smart), em seção
+      # própria ao lado de "Disco do sistema". À vista: temperatura, alertas e desgaste; o restante fica em
+      # "Detalhes do SSD". Estado, motivo e validade vêm prontos do produtor; os valores ficam
+      # indisponíveis quando a leitura falha ou vence. Separado dos erros USB e do kernel.
+      - type: grid
+        row_span: 4
+        cards:
+          - type: heading
+            heading: Saúde do SSD (SMART)
+            icon: mdi:harddisk
+            badges:
+              - type: entity
+                entity: sensor.raspberry_pi_system_disk_smart
+                show_state: true
+                show_icon: true
+                icon: mdi:pulse
+          - type: history-graph
+            title: Temperatura do SSD · 24 h
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_system_disk_temperature
+                name: SSD
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_temperature
+            name: Temperatura do SSD
+            icon: mdi:thermometer
+            color: indigo
+            state_content:
+              - state
+              - warning_threshold_c
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_wear
+            name: Desgaste estimado (não é espaço)
+            icon: mdi:harddisk-plus
+            color: indigo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+            name: Aviso crítico SMART
+            icon: mdi:alert-octagon-outline
+            color: indigo
+            state_content:
+              - state
+              - flags
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_system_disk_media_errors
+            name: Erros de mídia (SMART)
+            icon: mdi:harddisk-remove
+            color: indigo
+            state_content:
+              - state
+              - increased_since_last_valid
+            grid_options:
+              columns: 6
+          - type: entities
+            title: Detalhes do SSD (SMART)
+            show_header_toggle: false
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.raspberry_pi_system_disk_smart
+                name: Leitura SMART
+              - type: attribute
+                entity: sensor.raspberry_pi_system_disk_smart
+                attribute: reason
+                name: Motivo da leitura
+              - type: attribute
+                entity: sensor.raspberry_pi_system_disk_smart
+                attribute: measured_at
+                name: Medido em
+              - entity: sensor.raspberry_pi_system_disk_spare
+                name: Reserva disponível
+              - type: attribute
+                entity: sensor.raspberry_pi_system_disk_spare
+                attribute: threshold_percent
+                name: Limite da reserva
+                suffix: "%"
+              - entity: sensor.raspberry_pi_system_disk_data_written
+                name: Total gravado
+              - entity: sensor.raspberry_pi_system_disk_power_on_hours
+                name: Horas ligado
+              - entity: sensor.raspberry_pi_system_disk_unsafe_shutdowns
+                name: Desligamentos não seguros
 
       # Uso do disco por categoria (tamanhos lógicos da manutenção de armazenamento), em três
       # blocos lado a lado: Docker (total agregado), host e Home Assistant, e backups no disco.

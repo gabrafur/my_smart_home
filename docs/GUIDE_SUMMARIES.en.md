@@ -188,6 +188,10 @@ marks unavailable through `expire_after` when the flow stops producing.
 The reference host sends an authenticated outbound heartbeat to Healthchecks.
 An accepted heartbeat confirms delivery to the provider. The outage and recovery
 rules and independent alert delivery still need verification.
+Since 12/12/2026 the Server tab also shows the system SSD's NVMe health (temperature,
+critical warning, media errors and wear), read every 5 minutes by a read-only root unit; Eva
+reads the same values through `ha_states_read`. Guide:
+[RASPBERRY_PI_SSD_HEALTH.en.md](RASPBERRY_PI_SSD_HEALTH.en.md).
 Full guide: [RASPBERRY_PI_SYSTEM_HEALTH.md](RASPBERRY_PI_SYSTEM_HEALTH.md).
 
 ### Codex usage alerts

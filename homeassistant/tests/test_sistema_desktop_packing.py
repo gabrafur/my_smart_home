@@ -6,12 +6,16 @@ from pathlib import Path
 import re
 import unittest
 
+# Source: homeassistant/dashboards/sistema.yaml (named by path so scripts/affected-tests.mjs runs this test).
 DASHBOARD = (Path(__file__).parents[1] / "dashboards" / "sistema.yaml").read_text(encoding="utf-8")
 # Measured in the browser on 11/12/2026 at 1366, 1440 and 1920 px: Server 4420 -> 3502 px,
 # Codex 1045 -> 821 px, RTX 2433 -> 1825 px at 1920 px, with the phone layout unchanged.
+# 12/12/2026, SSD SMART section: own section beside "Disco do sistema" (kept at 3) with row_span 4.
+# Servidor gaps per column 186/157/242 px at 1920 (before: 435/99/120), 215/220/209 at 1366 and
+# 186/191/208 at 1440; spans 2 and 3 left more holes, 5 is the same as 4.
 EXPECTED = {
     "servidor": {"Processamento": 3, "Memória": 2, "Armazenamento": 4, "Energia e refrigeração": 2,
-                 "Disco do sistema": 3, "Docker no disco": 2, "Host e Home Assistant": 2},
+                 "Disco do sistema": 3, "Saúde do SSD (SMART)": 4, "Docker no disco": 2, "Host e Home Assistant": 2},
     "uso-codex": {"Limite oficial do plano": 2, "Tendência da janela semanal": 2, "Uso registrado neste computador": 3},
     "uso-rtx": {"Resultado de hoje · UTC": 3, "Total acumulado": 3},
 }

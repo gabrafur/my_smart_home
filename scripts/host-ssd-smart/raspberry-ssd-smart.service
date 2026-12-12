@@ -1,0 +1,43 @@
+[Unit]
+Description=Read the system SSD NVMe health (read-only smartctl) for Home Assistant
+Documentation=file:/mnt/data/docker/docs/RASPBERRY_PI_SYSTEM_HEALTH.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/raspberry-ssd-smart/collect.py
+# Root only for the NVMe pass-through of the USB bridge: smartctl needs CAP_SYS_RAWIO for the SG_IO
+# vendor command and opens the node read-write; it sends only Identify, SMART/Health and error-log reads.
+User=root
+CapabilityBoundingSet=CAP_SYS_RAWIO
+AmbientCapabilities=
+NoNewPrivileges=yes
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/sda rw
+ReadWritePaths=/mnt/data/docker/homeassistant/.throttling-status
+ReadOnlyPaths=/usr/local/lib/raspberry-ssd-smart
+UMask=0022
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=64M
+TasksMax=8
+TimeoutStartSec=45

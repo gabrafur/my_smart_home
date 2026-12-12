@@ -35,7 +35,7 @@ FILES = {
     'recorder-dry-run.mjs': (APP / 'recorder-dry-run.mjs',
         'ha-states/recorder-dry-run.mjs', None, '24b2386a8700dff1b9930bb921efd9ae4d585ae5b763ecd029654a56ad7f5ffc', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
-                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '7a431f4bfc843166252954ceb68034cfa0b60935350c34c193a54c6dc6fcc2cf', 0o644),
+                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '23ae9d73d7bd7e4c04ced24c0fd7f415c258c166d702e1819a6c1b6cf33b019a', 0o644),
     'diagnostics-broker.py': (DIAGNOSTICS / 'broker.py',
         'household-diagnostics/broker.py', None, '83c0cddb3f9dda08e797b822a704550590bb46c83960ae590da89e2a3433f93a', 0o644),
     'raspberry-household-diagnostics.socket': (UNITS / DIAGNOSTICS_UNIT,
@@ -44,7 +44,7 @@ FILES = {
         'household-diagnostics/raspberry-household-diagnostics@.service', None, 'd09ea7cce9c27a6c1d3292ad0bfd765704a7134050551b5816a00e7ae8016b9e', 0o644),
     'reconcile.py': (LIB / 'reconcile.py', 'eva-exposure/reconcile.py', None, '4be9f6cae8457b2c61af8b1bff39c55586a023a00f9354006b6cb62d40a46d05', 0o644),
     'rules.json': (LIB / 'rules.json', 'eva-exposure/rules.json', None, '93b0a933d44e1277d9100fed2821ba0a8ddbfdcbfed4d90bc8bfdd09070b060e', 0o644),
-    'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, 'b77359da77a9b610fefdd16c9911b1c1146fe7587fca0c2a95a66f7eb35041df', 0o644),
+    'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, 'ed9c7af71d04990dbb2c9cbe6026bf26ad786d352c8d7056862863c528419be2', 0o644),
     'smart-home-eva-exposure-reconcile': (HELPER, 'eva-exposure/smart-home-eva-exposure-reconcile', None, '55b7dc80e4038be13a69dd59dc7457de28fcd5b683b145cfd9cd628a1bae1364', 0o755),
 }
 

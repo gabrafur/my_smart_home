@@ -404,6 +404,42 @@
    "label": "Latência de gravação do disco",
    "attributes": []
   },
+  "sensor.raspberry_pi_system_disk_smart": {
+   "label": "Leitura SMART do SSD do sistema (estado da coleta)",
+   "attributes": ["reason", "available", "measured_at", "attempt_at", "valid_for_seconds", "source"]
+  },
+  "sensor.raspberry_pi_system_disk_temperature": {
+   "label": "Temperatura composta do SSD do sistema",
+   "attributes": ["measured_at", "source", "warning_threshold_c", "critical_threshold_c", "warning_temperature_minutes", "critical_temperature_minutes"]
+  },
+  "binary_sensor.raspberry_pi_system_disk_smart_critical": {
+   "label": "Aviso crítico SMART do SSD do sistema",
+   "attributes": ["critical_warning", "flags", "smart_passed", "measured_at", "source"]
+  },
+  "sensor.raspberry_pi_system_disk_media_errors": {
+   "label": "Erros de mídia e integridade do SSD (SMART)",
+   "attributes": ["measured_at", "source", "increased_since_last_valid", "last_increase_at", "baseline", "error_log_entries"]
+  },
+  "sensor.raspberry_pi_system_disk_wear": {
+   "label": "Desgaste estimado do SSD (não é espaço ocupado)",
+   "attributes": ["measured_at", "source"]
+  },
+  "sensor.raspberry_pi_system_disk_spare": {
+   "label": "Reserva disponível do SSD",
+   "attributes": ["measured_at", "source", "threshold_percent"]
+  },
+  "sensor.raspberry_pi_system_disk_data_written": {
+   "label": "Total gravado no SSD",
+   "attributes": ["measured_at", "source"]
+  },
+  "sensor.raspberry_pi_system_disk_power_on_hours": {
+   "label": "Horas ligado do SSD (contador do controlador)",
+   "attributes": ["measured_at", "source"]
+  },
+  "sensor.raspberry_pi_system_disk_unsafe_shutdowns": {
+   "label": "Desligamentos não seguros do SSD (contador)",
+   "attributes": ["measured_at", "source", "power_cycles"]
+  },
   "sensor.raspberry_pi_storage_health_run": {
    "label": "Resultado da coleta Storage Health",
    "attributes": [
