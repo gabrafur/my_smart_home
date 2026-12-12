@@ -11,9 +11,22 @@ const requiredAssets = [
   "docs/assets/smart-home-architecture.mmd",
   "docs/assets/smart-home-architecture.svg",
   "docs/assets/smart-home-overview.svg",
+  "docs/assets/smart-home-overview.pt-BR.svg",
   "docs/assets/github-social-preview.svg",
   "docs/assets/github-social-preview.png",
 ];
+
+// The overview is hand-authored in two languages that share one layout.
+const overviewLabelsByFile = {
+  "docs/assets/smart-home-overview.svg": [
+    "PRIVATE", "INPUTS", "CORE PLATFORM", "WHAT YOU GET", "BACKUP AND RESTORE", "AGENT BOUNDARY",
+    "Home Assistant", "Node-RED", "Mosquitto",
+  ],
+  "docs/assets/smart-home-overview.pt-BR.svg": [
+    "PRIVADO", "ENTRADAS", "NÚCLEO", "O QUE VOCÊ RECEBE", "BACKUP E RESTORE", "FRONTEIRA DE IA",
+    "Home Assistant", "Node-RED", "Mosquitto",
+  ],
+};
 
 function gitFiles(repoRoot) {
   const result = spawnSync("git", ["ls-files", "--cached", "-z", "docs/assets/**"], {
@@ -97,12 +110,10 @@ export function checkAssets({ repoRoot = defaultRepoRoot, trackedFiles } = {}) {
           if (!content.includes(label)) errors.push(`${file}: missing architecture label: ${label}`);
         }
       }
-      if (file === "docs/assets/smart-home-overview.svg") {
+      const overviewLabels = overviewLabelsByFile[file];
+      if (overviewLabels) {
         if (!/<title\b/.test(content)) errors.push(`${file}: overview needs an accessible <title>`);
-        for (const label of [
-          "PRIVATE", "INPUTS", "CORE PLATFORM", "WHAT YOU GET", "BACKUP AND RESTORE", "AGENT BOUNDARY",
-          "Home Assistant", "Node-RED", "Mosquitto",
-        ]) {
+        for (const label of overviewLabels) {
           if (!content.includes(label)) errors.push(`${file}: missing overview label: ${label}`);
         }
       }

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740" role="img" aria-labelledby="title desc">
   <title id="title">Smart home platform overview</title>
-  <desc id="desc">Inputs flow into a Home Assistant, MQTT and Node-RED core. Node-RED drives dashboards and owner alerts, and sends software faults Eva can fix to her private queue. Faults still active after 24 hours escalate to the owner. Nightly updates require a verified off-site backup. Private state stays outside Git and is restored from an encrypted bundle. AI clients have separate connectors for the Projects and Services MCP, which provides scoped household tools, and the Vault MCP, which uses Bitwarden to fill credentials locally on the Raspberry.</desc>
+  <desc id="desc">Devices, optional cloud services and AI clients feed a core of Home Assistant, MQTT and Node-RED. Node-RED decides; dashboards, owner alerts and Eva&#x27;s private fault queue show the result. Nightly updates run only after a verified off-site backup. Private bindings, secrets and runtime state stay outside Git and are restored from an encrypted bundle after plan, verify and human approval. Two Raspberry MCPs give AI clients scoped access: Projects and Services for diagnostics and allow-listed household tools, and Vault for Bitwarden credentials filled locally.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#9fb3c8"/>
@@ -14,149 +14,135 @@
       .s { font-size: 12.5px; fill: #c9d6e3; }
       .lbl { font-size: 12px; fill: #9fb3c8; }
       .edge { stroke: #9fb3c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
-      .edge2 { stroke: #9fb3c8; stroke-width: 2; fill: none; marker-start: url(#arrow); marker-end: url(#arrow); }
+      .both { marker-start: url(#arrow); }
       .dash { stroke-dasharray: 6 5; }
     </style>
   </defs>
-
-  <rect width="1280" height="720" rx="24" fill="#0b1622"/>
-  <text x="40" y="52" class="h1">Self-hosted smart home — how it fits together</text>
-  <text x="40" y="76" class="sub">Facts come in · Node-RED decides · dashboards and alerts show the result · private state never enters Git</text>
-
-  <!-- PRIVATE column -->
-  <rect x="32" y="104" width="232" height="484" rx="16" fill="#2a1c0c" stroke="#ffc76b" stroke-width="1.5"/>
-  <text x="52" y="132" class="band">PRIVATE · NEVER IN GIT</text>
-  <rect x="48" y="148" width="200" height="74" rx="10" fill="#5b3a18"/>
-  <text x="62" y="174" class="t">Bindings</text>
-  <text x="62" y="194" class="s">logical roles → your real</text>
-  <text x="62" y="211" class="s">entities, services, topics</text>
-  <rect x="48" y="234" width="200" height="74" rx="10" fill="#5b3a18"/>
-  <text x="62" y="260" class="t">Secrets</text>
-  <text x="62" y="280" class="s">.env · secrets.yaml ·</text>
-  <text x="62" y="297" class="s">MQTT and Node-RED credentials</text>
-  <rect x="48" y="320" width="200" height="74" rx="10" fill="#5b3a18"/>
-  <text x="62" y="346" class="t">Runtime state</text>
-  <text x="62" y="366" class="s">device registries ·</text>
-  <text x="62" y="383" class="s">databases · history</text>
-  <text x="52" y="428" class="s">Mounted read-only into</text>
-  <text x="52" y="446" class="s">Home Assistant and Node-RED.</text>
-  <text x="52" y="472" class="s">Public code only knows roles</text>
-  <text x="52" y="490" class="s">such as garage_gate or</text>
-  <text x="52" y="508" class="s">security_panel; a missing role</text>
-  <text x="52" y="526" class="s">fails closed.</text>
-
-  <!-- INPUTS row -->
-  <text x="296" y="122" class="band">INPUTS</text>
-  <rect x="296" y="134" width="196" height="72" rx="12" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
-  <text x="312" y="162" class="t">Devices and sensors</text>
-  <text x="312" y="184" class="s">Zigbee · Wi-Fi · Matter</text>
-  <rect x="510" y="134" width="196" height="72" rx="12" fill="#4b304f" stroke="#e9a8f0" stroke-width="1.5"/>
-  <text x="526" y="162" class="t">Cloud (optional)</text>
-  <text x="526" y="184" class="s">vehicle · voice · alarm</text>
-  <rect x="724" y="134" width="248" height="72" rx="12" fill="#4b304f" stroke="#e9a8f0" stroke-width="1.5"/>
-  <text x="740" y="162" class="t">AI clients (optional)</text>
-  <text x="740" y="184" class="s">Claude · ChatGPT · Codex</text>
-
-  <!-- CORE band -->
-  <rect x="284" y="244" width="700" height="196" rx="16" fill="#0c1f33" stroke="#5ee7f2" stroke-width="1.5"/>
-  <text x="300" y="434" class="band">CORE PLATFORM · PUBLIC, VERSIONED, TESTED</text>
-  <rect x="300" y="284" width="140" height="64" rx="10" fill="#3d356b" stroke="#b9a7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="316" y="311" class="t">Zigbee2MQTT</text>
-  <text x="316" y="331" class="s">optional radio</text>
-  <rect x="470" y="284" width="140" height="64" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
-  <text x="486" y="311" class="t">Mosquitto</text>
-  <text x="486" y="331" class="s">MQTT broker</text>
-  <rect x="640" y="284" width="150" height="64" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
-  <text x="656" y="311" class="t">Home Assistant</text>
-  <text x="656" y="331" class="s">state · UI · integrations</text>
-  <rect x="820" y="284" width="148" height="64" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
-  <text x="836" y="311" class="t">Node-RED</text>
-  <text x="836" y="331" class="s">decisions · gates</text>
-  <rect x="640" y="378" width="150" height="48" rx="10" fill="#3d356b" stroke="#b9a7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="656" y="398" class="t">AppDaemon</text>
-  <text x="656" y="416" class="s">optional Python apps</text>
-  <text x="300" y="384" class="s">Every Node-RED tab can run a</text>
-  <text x="300" y="400" class="s">synthetic test_mode that stops</text>
-  <text x="300" y="416" class="s">at a dry-run, never a device.</text>
-  <text x="820" y="388" class="s">Failures of any tab reach</text>
-  <text x="820" y="406" class="s">one global observer.</text>
-
-  <!-- core edges -->
-  <path class="edge" d="M440 316 H466"/>
-  <path class="edge2" d="M614 316 H636"/>
-  <path class="edge2" d="M794 316 H816"/>
-  <path class="edge2" d="M715 352 V374"/>
-  <path class="edge2" d="M556 352 V362 H884 V352"/>
-  <!-- inputs to core -->
-  <path class="edge" d="M370 206 V280"/>
-  <path class="edge" d="M440 206 C440 240 690 236 690 280"/>
-  <path class="edge dash" d="M608 206 C608 244 700 240 700 280"/>
-
-  <!-- MCP boundary -->
-  <rect x="1000" y="134" width="248" height="228" rx="12" fill="#161d33" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="1016" y="157" class="band">AGENT BOUNDARY · MCP</text>
-  <rect x="1016" y="168" width="216" height="74" rx="10" fill="#24334f"/>
-  <text x="1032" y="191" class="t">Raspberry: vault</text>
-  <text x="1032" y="212" class="s">Bitwarden · scoped browser</text>
-  <text x="1032" y="229" class="s">Fills credentials locally</text>
-  <rect x="1016" y="252" width="216" height="86" rx="10" fill="#24334f"/>
-  <text x="1032" y="273" class="t">Raspberry: projects</text>
-  <text x="1032" y="290" class="t">and services</text>
-  <text x="1032" y="311" class="s">Diagnostics · allow-listed tools</text>
-  <text x="1032" y="328" class="s">Confirms actions by readback</text>
-  <text x="1016" y="353" class="s">Own OAuth edges and tunnels</text>
-  <path class="edge" d="M972 160 H992 Q996 160 996 164 V184 Q996 188 1000 188 H1012"/>
-  <path class="edge" d="M972 189 H982 Q986 189 986 193 V265 Q986 269 990 269 H1012"/>
-  <path class="edge dash" d="M1016 316 H1000 Q994 316 994 310 V282 Q994 276 988 276 H790 Q770 276 762 280"/>
-  <text x="872" y="265" class="lbl">scoped calls</text>
-
-  <!-- OUTPUTS row -->
-  <text x="296" y="478" class="band">WHAT YOU GET</text>
-  <rect x="296" y="490" width="216" height="98" rx="12" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
-  <text x="312" y="518" class="t">Dashboards</text>
-  <text x="312" y="540" class="s">Casa for everyone, Sistema</text>
-  <text x="312" y="557" class="s">for admins, each in the</text>
-  <text x="312" y="574" class="s">viewer's profile language</text>
-  <rect x="528" y="490" width="216" height="98" rx="12" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
-  <text x="544" y="518" class="t">Alerts</text>
-  <text x="544" y="540" class="s">Owner alerts via hubs</text>
-  <text x="544" y="557" class="s">Private fault queue for Eva</text>
-  <text x="544" y="574" class="s">Open faults escalate at 24 h</text>
-  <rect x="760" y="490" width="224" height="98" rx="12" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
-  <text x="776" y="518" class="t">Nightly chain</text>
-  <text x="776" y="540" class="s">Git backup → off-site backup</text>
-  <text x="776" y="557" class="s">Updates require a verified</text>
-  <text x="776" y="574" class="s">off-site backup</text>
-  <path class="edge" d="M700 440 C700 466 470 462 470 486"/>
-  <path class="edge" d="M870 440 C870 466 636 462 636 486"/>
-  <path class="edge" d="M894 440 V486"/>
-
-  <!-- RECOVERY column -->
-  <rect x="1000" y="372" width="248" height="216" rx="16" fill="#0e2a20" stroke="#68e0a8" stroke-width="1.5"/>
-  <text x="1016" y="398" class="band">BACKUP AND RESTORE</text>
-  <rect x="1016" y="412" width="216" height="56" rx="10" fill="#174f3b"/>
-  <text x="1032" y="436" class="t">Encrypted bundle</text>
-  <text x="1032" y="455" class="s">private state, off-site</text>
-  <rect x="1016" y="482" width="216" height="90" rx="10" fill="#174f3b"/>
-  <text x="1032" y="506" class="t">plan → verify → apply</text>
-  <text x="1032" y="526" class="s">plan and verify are read-only;</text>
-  <text x="1032" y="543" class="s">apply needs human approval</text>
-  <text x="1032" y="560" class="s">and prepares a rollback</text>
-  <path class="edge" d="M1124 468 V478"/>
-  <path class="edge" d="M984 520 C994 520 994 440 1012 440"/>
-
-  <!-- restore back to private -->
-  <path class="edge dash" d="M1124 588 V630 H148 V592"/>
-  <text x="560" y="622" class="lbl">restores private state after a failure or a host migration</text>
-
-  <!-- legend -->
-  <g transform="translate(40 662)">
-    <rect width="16" height="16" rx="4" fill="#0b5f73" stroke="#5ee7f2"/><text x="24" y="13" class="s">core</text>
-    <rect x="80" width="16" height="16" rx="4" fill="#3d356b" stroke="#b9a7ff" stroke-dasharray="3 2"/><text x="104" y="13" class="s">optional module</text>
-    <rect x="232" width="16" height="16" rx="4" fill="#4b304f" stroke="#e9a8f0"/><text x="256" y="13" class="s">external, optional</text>
-    <rect x="392" width="16" height="16" rx="4" fill="#5b3a18" stroke="#ffc76b"/><text x="416" y="13" class="s">private</text>
-    <rect x="484" width="16" height="16" rx="4" fill="#174f3b" stroke="#68e0a8"/><text x="508" y="13" class="s">backup and recovery</text>
-    <rect x="652" width="16" height="16" rx="4" fill="#161d33" stroke="#9db7ff" stroke-dasharray="3 2"/><text x="676" y="13" class="s">AI boundary</text>
-    <path d="M790 8 H826" stroke="#9fb3c8" stroke-width="2" stroke-dasharray="6 5"/><text x="834" y="13" class="s">optional or scoped flow</text>
-  </g>
+<rect width="1280" height="740" rx="18" fill="#0b1622"/>
+<text x="40" y="48" class="h1">Self-hosted smart home — how it fits together</text>
+<text x="40" y="74" class="sub">Facts come in · Node-RED decides · dashboards and alerts show the result · private state never enters Git</text>
+<rect x="32" y="100" width="236" height="500" rx="14" fill="#2a1c0c" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="48" y="124" class="band">PRIVATE · NEVER IN GIT</text>
+<rect x="48" y="140" width="204" height="74" rx="10" fill="#5b3a18" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="62" y="164" class="t" style="font-size:16px">Bindings</text>
+<text x="62" y="184" class="s">logical roles → your</text>
+<text x="62" y="201" class="s">entities and topics</text>
+<rect x="48" y="226" width="204" height="74" rx="10" fill="#5b3a18" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="62" y="250" class="t" style="font-size:16px">Secrets</text>
+<text x="62" y="270" class="s">.env · secrets.yaml ·</text>
+<text x="62" y="287" class="s">service credentials</text>
+<rect x="48" y="312" width="204" height="74" rx="10" fill="#5b3a18" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="62" y="336" class="t" style="font-size:16px">Runtime state</text>
+<text x="62" y="356" class="s">device registries ·</text>
+<text x="62" y="373" class="s">databases · history</text>
+<text x="52" y="420" class="s">Mounted read-only into</text>
+<text x="52" y="439" class="s">Home Assistant and</text>
+<text x="52" y="458" class="s">Node-RED. Public code</text>
+<text x="52" y="477" class="s">only knows roles such</text>
+<text x="52" y="496" class="s">as garage_gate; a</text>
+<text x="52" y="515" class="s">missing role fails closed.</text>
+<text x="296" y="118" class="band">INPUTS</text>
+<rect x="296" y="130" width="212" height="62" rx="10" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
+<text x="310" y="154" class="t" style="font-size:15px">Devices and sensors</text>
+<text x="310" y="174" class="s">Zigbee · Wi-Fi · Matter</text>
+<rect x="530" y="130" width="212" height="62" rx="10" fill="#4b304f" stroke="#e9a8f0" stroke-width="1.5"/>
+<text x="544" y="154" class="t" style="font-size:16px">Cloud (optional)</text>
+<text x="544" y="174" class="s">vehicle · voice · alarm</text>
+<rect x="764" y="130" width="212" height="62" rx="10" fill="#4b304f" stroke="#e9a8f0" stroke-width="1.5"/>
+<text x="778" y="154" class="t" style="font-size:16px">AI clients</text>
+<text x="778" y="174" class="s">Claude · ChatGPT · Codex</text>
+<rect x="284" y="222" width="704" height="214" rx="14" fill="#0c1f33" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="300" y="426" class="band">CORE PLATFORM · PUBLIC, VERSIONED, TESTED</text>
+<rect x="300" y="268" width="132" height="60" rx="10" fill="#3d356b" stroke="#b9a7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="314" y="292" class="t" style="font-size:15px">Zigbee2MQTT</text>
+<text x="314" y="312" class="s">optional radio</text>
+<rect x="466" y="268" width="140" height="60" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="480" y="292" class="t" style="font-size:16px">Mosquitto</text>
+<text x="480" y="312" class="s">MQTT broker</text>
+<rect x="642" y="268" width="158" height="60" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="656" y="292" class="t" style="font-size:15px">Home Assistant</text>
+<text x="656" y="312" class="s">state · UI</text>
+<rect x="836" y="268" width="136" height="60" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="850" y="292" class="t" style="font-size:16px">Node-RED</text>
+<text x="850" y="312" class="s">decisions · gates</text>
+<rect x="642" y="356" width="158" height="56" rx="10" fill="#3d356b" stroke="#b9a7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="656" y="380" class="t" style="font-size:16px">AppDaemon</text>
+<text x="656" y="400" class="s">optional apps</text>
+<text x="300" y="370" class="lbl">Every Node-RED tab has a</text>
+<text x="300" y="386" class="lbl">synthetic test_mode that</text>
+<text x="300" y="402" class="lbl">stops at a dry-run.</text>
+<text x="836" y="370" class="lbl">Any tab failure</text>
+<text x="836" y="386" class="lbl">reaches one global</text>
+<text x="836" y="402" class="lbl">observer.</text>
+<text x="296" y="474" class="band">WHAT YOU GET</text>
+<rect x="296" y="486" width="212" height="102" rx="10" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
+<text x="310" y="510" class="t" style="font-size:16px">Dashboards</text>
+<text x="310" y="530" class="s">Casa for everyone,</text>
+<text x="310" y="547" class="s">Sistema for admins,</text>
+<text x="310" y="564" class="s">in the viewer&#x27;s language</text>
+<rect x="530" y="486" width="212" height="102" rx="10" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
+<text x="544" y="510" class="t" style="font-size:16px">Alerts</text>
+<text x="544" y="530" class="s">Owner alerts via hubs</text>
+<text x="544" y="547" class="s">Private queue for Eva</text>
+<text x="544" y="564" class="s">Escalation after 24 h</text>
+<rect x="764" y="486" width="212" height="102" rx="10" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="778" y="510" class="t" style="font-size:16px">Nightly chain</text>
+<text x="778" y="530" class="s">Git backup → off-site</text>
+<text x="778" y="547" class="s">Updates only after a</text>
+<text x="778" y="564" class="s">verified backup</text>
+<rect x="1000" y="100" width="252" height="276" rx="14" fill="#161d33" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1016" y="124" class="band">AGENT BOUNDARY · MCP</text>
+<rect x="1012" y="136" width="228" height="102" rx="10" fill="#24334f" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1026" y="160" class="t" style="font-size:16px">Projects and services</text>
+<text x="1026" y="180" class="s">Raspberry MCP</text>
+<text x="1026" y="197" class="s">Diagnostics · allow-listed</text>
+<text x="1026" y="214" class="s">tools · readback</text>
+<rect x="1012" y="252" width="228" height="86" rx="10" fill="#24334f" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1026" y="276" class="t" style="font-size:16px">Vault</text>
+<text x="1026" y="296" class="s">Raspberry MCP · Bitwarden</text>
+<text x="1026" y="313" class="s">Fills credentials locally</text>
+<text x="1016" y="362" class="lbl">Own OAuth connectors and tunnels</text>
+<rect x="1000" y="400" width="252" height="200" rx="14" fill="#0e2a20" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="1016" y="424" class="band">BACKUP AND RESTORE</text>
+<rect x="1012" y="436" width="228" height="58" rx="10" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="1026" y="460" class="t" style="font-size:16px">Encrypted bundle</text>
+<text x="1026" y="480" class="s">private state, off-site</text>
+<rect x="1012" y="506" width="228" height="88" rx="10" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="1026" y="530" class="t" style="font-size:15px">plan → verify → apply</text>
+<text x="1026" y="550" class="s">plan/verify are read-only;</text>
+<text x="1026" y="567" class="s">apply needs a human and</text>
+<text x="1026" y="584" class="s">prepares a rollback</text>
+<path class="edge" d="M375 192 V264"/>
+<path class="edge" d="M470 192 C470 232 680 226 680 264"/>
+<path class="edge dash" d="M720 192 V264"/>
+<path class="edge" d="M976 161 H1000"/>
+<path class="edge dash" d="M1012 220 H992 V256 H760 V264"/>
+<text x="880" y="250" class="lbl" text-anchor="middle">scoped calls</text>
+<path class="edge" d="M432 298 H462"/>
+<path class="edge both" d="M610 298 H638"/>
+<path class="edge both" d="M804 298 H832"/>
+<path class="edge both" d="M536 332 V344 H904 V332"/>
+<path class="edge both" d="M721 332 V352"/>
+<path class="edge dash" d="M268 300 H280"/>
+<path class="edge" d="M490 436 V482"/>
+<path class="edge" d="M636 436 V482"/>
+<path class="edge" d="M870 436 V482"/>
+<path class="edge" d="M976 537 H988 V465 H1008"/>
+<path class="edge" d="M1126 494 V502"/>
+<path class="edge dash" d="M1126 600 V630 H150 V604"/>
+<text x="640" y="622" class="lbl" text-anchor="middle">restores private state after a failure or a host migration</text>
+<rect x="40" y="672" width="16" height="16" rx="4" fill="#0b5f73" stroke="#5ee7f2"/>
+<text x="64" y="685" class="lbl">core</text>
+<rect x="118" y="672" width="16" height="16" rx="4" fill="#3d356b" stroke="#b9a7ff" stroke-dasharray="3 2"/>
+<text x="142" y="685" class="lbl">optional module</text>
+<rect x="276" y="672" width="16" height="16" rx="4" fill="#4b304f" stroke="#e9a8f0"/>
+<text x="300" y="685" class="lbl">external, optional</text>
+<rect x="455" y="672" width="16" height="16" rx="4" fill="#5b3a18" stroke="#ffc76b"/>
+<text x="479" y="685" class="lbl">private</text>
+<rect x="555" y="672" width="16" height="16" rx="4" fill="#174f3b" stroke="#68e0a8"/>
+<text x="579" y="685" class="lbl">backup and recovery</text>
+<rect x="741" y="672" width="16" height="16" rx="4" fill="#24334f" stroke="#9db7ff" stroke-dasharray="3 2"/>
+<text x="765" y="685" class="lbl">AI boundary</text>
+<path d="M870 680 H906" stroke="#9fb3c8" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="916" y="685" class="lbl">optional or scoped flow</text>
 </svg>

@@ -16,7 +16,7 @@ observabilidade e manutenção assistida por agentes. Dois servidores opcionais
 do Model Context Protocol (MCP) no Raspberry Pi dão aos assistentes acesso
 limitado à operação da casa e ao Bitwarden. O estado da residência fica privado.
 
-![Visão geral da plataforma com o core de automação, o estado privado, a recuperação e dois MCPs: projetos e serviços e cofre](docs/assets/smart-home-overview.svg)
+![Visão geral da plataforma: entradas, núcleo de automação, o que você recebe, estado privado, backup e restore e os dois MCPs do Raspberry (projetos e serviços, cofre)](docs/assets/smart-home-overview.pt-BR.svg)
 
 [O que acrescenta ao Home Assistant](#o-que-isto-acrescenta-ao-home-assistant) ·
 [O que faz](#o-que-faz) · [Como funciona](#como-funciona) ·
@@ -116,7 +116,7 @@ separados.
 ### Quem decide o quê
 
 Produtores informam fatos; o Node-RED é dono das decisões; painéis apenas
-exibem resultados. Todo tab funcional pode ser exercitado com um `test_mode`
+exibem resultados. Toda aba funcional pode ser exercitado com um `test_mode`
 sintético que atravessa os mesmos gates da produção e termina num terminal
 dry-run.
 
@@ -125,7 +125,7 @@ flowchart LR
   subgraph Produtores
     S[Sensores · integrações · MQTT]
   end
-  subgraph NR[Tab do Node-RED]
+  subgraph NR[Aba do Node-RED]
     direction LR
     N[Normaliza e valida] --> P[Parâmetros visíveis]
     P --> D[Decide]
@@ -262,7 +262,7 @@ e tudo que identifica uma casa fica em arquivos ignorados pelo Git.
 5. **Adapte o que é específico desta casa.** Os painéis ficam em
    `homeassistant/dashboards/` (fonte em português mais um catálogo em inglês,
    regenerado por `node scripts/dashboard-i18n.mjs`); limites ajustáveis ficam
-   em grupos nomeados de parâmetros dentro de cada tab do Node-RED; integrações
+   em grupos nomeados de parâmetros dentro de cada aba do Node-RED; integrações
    cloud (veículo, alarme, Alexa, iCloud), a Local AI com RTX e os dois MCPs do
    Raspberry são opcionais.
 6. **Suba o core** e depois acrescente perfis de módulos:
@@ -286,13 +286,13 @@ O que continua privado no seu fork: `.env`, `.local-secrets/`,
 [fronteira pública e privada](docs/PUBLIC_PRIVATE_BOUNDARY.md) e o
 [modelo de privacidade](docs/PRIVACY_MODEL.md) explicam o contrato completo.
 
-## Engineering highlights
+## Destaques de engenharia
 
-| Capability | Evidência | Por que importa |
+| Capacidade | Evidência | Por que importa |
 | --- | --- | --- |
 | Core modular | [`modules/features.json`](modules/features.json), [`compose.modules.yml`](compose.modules.yml), [teste](scripts/modules-check.mjs) | um clone começa com três serviços e adiciona módulos sem dependências implícitas |
 | Flows com recovery | [`flows.json`](nodered/flows.json), [guia visual dos canvases](docs/node-red/CANVAS_STYLE_GUIDE.md), [inventário da migração visual](docs/NODERED_VISUAL_MIGRATION_INVENTORY.md), [replays](nodered/tools/test-security-recovery-flow.mjs), [casos adversariais](nodered/tools/test-security-recovery-adversarial.mjs) | restart, ordem de eventos e estado inválido falham de forma segura |
-| Flows testáveis | [política de teste manual](nodered/tools/manual-test-policy.json), [replay do observador global](nodered/tools/test-global-flow-observer.mjs) | todo tab declara como é testado sem ocorrência real nem efeito físico |
+| Flows testáveis | [política de teste manual](nodered/tools/manual-test-policy.json), [replay do observador global](nodered/tools/test-global-flow-observer.mjs) | toda aba declara como é testado sem ocorrência real nem efeito físico |
 | Observabilidade | [monitoramento](docs/ZIGBEE_HEALTH_NOTIFICATIONS.md), [saúde das VPNs](docs/VPN_HEALTH_NOTIFICATIONS.md), [falhas globais do Node-RED](docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md), [alertas Codex](docs/CODEX_ALERTAS_NODERED.md), [saúde do host](docs/RASPBERRY_PI_SYSTEM_HEALTH.md), [testes de runtime](nodered/tools/test-infrastructure-monitoring-runtime.mjs) | falha, recuperação e deduplicação são estados testáveis, não só logs |
 | Ferramentas de IA limitadas | [arquitetura de projetos e serviços](docs/raspberry-mcp/architecture.md), [ações da casa](docs/raspberry-mcp/reference/household-lights.md), [estado ao vivo](docs/raspberry-mcp/reference/home-assistant-states.md), [isolamento do cofre](docs/raspberry-mcp/vault.md#separação-de-permissões) | a política local limita as operações da casa, e o broker isolado do cofre controla o uso de credenciais |
 | Políticas operacionais | [retenção do Recorder](docs/RECORDER_RETENTION_NODERED.md), [revisão semanal](docs/REVISAO_DOCUMENTACAO_SEMANAL.md), [contrato de restore](docs/RESTORE_CONTRACT.md) | agendas, limites e responsabilidade pela recuperação ficam versionados e revisáveis |
@@ -325,7 +325,7 @@ confiabilidade/privacidade e uma inspeção de 15 minutos da implementação.
 | MCP do cofre | fluxos do Bitwarden mediados pelo broker e pelo navegador isolados | ferramentas da casa e exportação de credenciais ficam fora do seu escopo |
 | Agentes/Local AI | opcionais, com contexto público permitido | não recebem segredos nem aprovam produção, segurança ou ações destrutivas |
 
-## Restore
+## Backup e restore
 
 O repositório é a camada pública; o estado necessário para recuperar uma
 instalação vive num bundle privado criptografado. Use os alvos `backup-plan`,
@@ -377,7 +377,7 @@ forneça aos destinatários o código-fonte correspondente e os avisos exigidos
 pela GPL. Componentes vendorizados preservam licenças e autoria próprias; veja
 os [avisos de terceiros](THIRD_PARTY_NOTICES.pt-BR.md).
 
-## Disclaimer
+## Aviso legal
 
 Projeto independente de engenharia e portfólio. Não é produto de segurança,
 serviço de emergência nem imagem pronta para qualquer residência. Integrações

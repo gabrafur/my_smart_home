@@ -7,10 +7,13 @@ Editable sources are versioned beside their renders.
 
 ## Overview
 
-- source and render: `smart-home-overview.svg`, hand-authored (no generator);
+- source and render: `smart-home-overview.svg` (English) and
+  `smart-home-overview.pt-BR.svg` (Portuguese), hand-authored (no generator) with
+  the same layout; when you change one, change the other;
 - main image of the root READMEs: inputs, core, outputs, private state,
   backup/restore, and the AI boundary with both MCPs. Its background keeps it
-  legible in light and dark themes;
+  legible in light and dark themes. `assets-check` requires the layer labels in
+  each language;
 - edit the SVG directly, keeping coordinates from overlapping, and check the
   result in a browser; the weekly documentation review may also update it.
 

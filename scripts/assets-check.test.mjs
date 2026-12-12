@@ -34,6 +34,7 @@ function fixture(t, pngData = png()) {
     "docs/assets/smart-home-architecture.mmd": "PUBLIC REPOSITORY\nPRIVATE RUNTIME STATE\nPHYSICAL DEVICES\nOPTIONAL CLOUD SERVICES\nBACKUP / RESTORE\nAGENT / LOCAL-AI BOUNDARY\nHome Assistant\nNode-RED\n",
     "docs/assets/smart-home-architecture.svg": "<svg>PUBLIC REPOSITORY PRIVATE RUNTIME STATE PHYSICAL DEVICES OPTIONAL CLOUD SERVICES BACKUP / RESTORE AGENT / LOCAL-AI BOUNDARY Home Assistant Node-RED Optional agent bridge Private bindings and secrets Encrypted private restore bundle</svg>",
     "docs/assets/smart-home-overview.svg": "<svg><title>Overview</title>PRIVATE INPUTS CORE PLATFORM WHAT YOU GET BACKUP AND RESTORE AGENT BOUNDARY Home Assistant Node-RED Mosquitto</svg>",
+    "docs/assets/smart-home-overview.pt-BR.svg": "<svg><title>Visão geral</title>PRIVADO ENTRADAS NÚCLEO O QUE VOCÊ RECEBE BACKUP E RESTORE FRONTEIRA DE IA Home Assistant Node-RED Mosquitto</svg>",
     "docs/assets/github-social-preview.svg": "<svg width=\"1280\" height=\"640\">Self-hosted Smart Home Platform Security · Observability · Recovery · Local AI</svg>",
   };
   for (const [file, content] of Object.entries(files)) {
@@ -59,6 +60,16 @@ test("requires the hand-authored overview with a title and its layer labels", (t
   const missing = fixture(t);
   missing.trackedFiles = missing.trackedFiles.filter((file) => !file.endsWith("smart-home-overview.svg"));
   assert.ok(checkAssets(missing).errors.some((error) => error.includes("smart-home-overview.svg: required asset")));
+});
+
+test("checks the Portuguese overview against its own labels", (t) => {
+  const input = fixture(t);
+  fs.writeFileSync(path.join(input.repoRoot, "docs/assets/smart-home-overview.pt-BR.svg"), "<svg><title>x</title>PRIVATE INPUTS Home Assistant</svg>");
+  const errors = checkAssets(input).errors;
+  assert.ok(errors.some((error) => error.includes("smart-home-overview.pt-BR.svg: missing overview label: FRONTEIRA DE IA")));
+  const missing = fixture(t);
+  missing.trackedFiles = missing.trackedFiles.filter((file) => !file.endsWith("smart-home-overview.pt-BR.svg"));
+  assert.ok(checkAssets(missing).errors.some((error) => error.includes("smart-home-overview.pt-BR.svg: required asset")));
 });
 
 test("rejects social-preview dimensions, alpha, and metadata", (t) => {

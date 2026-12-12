@@ -7,10 +7,13 @@ residência. As fontes editáveis são versionadas ao lado dos renders.
 
 ## Visão geral
 
-- fonte e render: `smart-home-overview.svg`, escrito à mão (sem gerador);
+- fonte e render: `smart-home-overview.svg` (inglês) e
+  `smart-home-overview.pt-BR.svg` (português), escritos à mão (sem gerador) com
+  o mesmo layout; ao mudar um, mude o outro;
 - imagem principal dos READMEs da raiz: entradas, core, saídas, estado
   privado, backup/restore e fronteira de IA com os dois MCPs. O fundo próprio
-  mantém a leitura nos temas claro e escuro;
+  mantém a leitura nos temas claro e escuro. O `assets-check` exige os rótulos
+  das camadas em cada idioma;
 - edite o SVG diretamente, mantendo coordenadas que não se sobreponham, e
   confira o resultado num navegador; a revisão semanal da documentação também
   pode atualizá-lo.

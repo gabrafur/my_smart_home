@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740" role="img" aria-labelledby="title desc">
+  <title id="title">Visão geral da plataforma de smart home</title>
+  <desc id="desc">Dispositivos, serviços de nuvem opcionais e clientes de IA alimentam um núcleo de Home Assistant, MQTT e Node-RED. O Node-RED decide; painéis, alertas ao dono e a fila privada de falhas da Eva mostram o resultado. As atualizações noturnas só rodam depois de um backup externo verificado. Bindings, segredos e estado de execução ficam fora do Git e são restaurados de um pacote criptografado após plano, verificação e aprovação humana. Dois MCPs do Raspberry dão aos clientes de IA acesso limitado: projetos e serviços para diagnósticos e ferramentas da casa permitidas, e cofre para credenciais do Bitwarden preenchidas localmente.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#9fb3c8"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; fill: #e6edf3; }
+      .h1 { font-size: 26px; font-weight: 700; }
+      .sub { font-size: 14px; fill: #9fb3c8; }
+      .band { font-size: 12px; font-weight: 700; letter-spacing: 1.5px; fill: #9fb3c8; }
+      .t { font-size: 16px; font-weight: 700; }
+      .s { font-size: 12.5px; fill: #c9d6e3; }
+      .lbl { font-size: 12px; fill: #9fb3c8; }
+      .edge { stroke: #9fb3c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .both { marker-start: url(#arrow); }
+      .dash { stroke-dasharray: 6 5; }
+    </style>
+  </defs>
+<rect width="1280" height="740" rx="18" fill="#0b1622"/>
+<text x="40" y="48" class="h1">Smart home self-hosted — como as peças se encaixam</text>
+<text x="40" y="74" class="sub">Fatos entram · o Node-RED decide · painéis e alertas mostram o resultado · o estado privado nunca entra no Git</text>
+<rect x="32" y="100" width="236" height="500" rx="14" fill="#2a1c0c" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="48" y="124" class="band">PRIVADO · FORA DO GIT</text>
+<rect x="48" y="140" width="204" height="74" rx="10" fill="#5b3a18" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="62" y="164" class="t" style="font-size:16px">Bindings</text>
+<text x="62" y="184" class="s">papéis lógicos → suas</text>
+<text x="62" y="201" class="s">entidades e tópicos</text>
+<rect x="48" y="226" width="204" height="74" rx="10" fill="#5b3a18" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="62" y="250" class="t" style="font-size:16px">Segredos</text>
+<text x="62" y="270" class="s">.env · secrets.yaml ·</text>
+<text x="62" y="287" class="s">credenciais dos serviços</text>
+<rect x="48" y="312" width="204" height="74" rx="10" fill="#5b3a18" stroke="#ffc76b" stroke-width="1.5"/>
+<text x="62" y="336" class="t" style="font-size:16px">Estado de execução</text>
+<text x="62" y="356" class="s">registros de dispositivos</text>
+<text x="62" y="373" class="s">· bancos · histórico</text>
+<text x="52" y="420" class="s">Montados só para leitura</text>
+<text x="52" y="439" class="s">no Home Assistant e no</text>
+<text x="52" y="458" class="s">Node-RED. O código</text>
+<text x="52" y="477" class="s">público só conhece papéis</text>
+<text x="52" y="496" class="s">como garage_gate; papel</text>
+<text x="52" y="515" class="s">ausente falha fechado.</text>
+<text x="296" y="118" class="band">ENTRADAS</text>
+<rect x="296" y="130" width="212" height="62" rx="10" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
+<text x="310" y="154" class="t" style="font-size:15px">Dispositivos e sensores</text>
+<text x="310" y="174" class="s">Zigbee · Wi-Fi · Matter</text>
+<rect x="530" y="130" width="212" height="62" rx="10" fill="#4b304f" stroke="#e9a8f0" stroke-width="1.5"/>
+<text x="544" y="154" class="t" style="font-size:16px">Nuvem (opcional)</text>
+<text x="544" y="174" class="s">veículo · voz · alarme</text>
+<rect x="764" y="130" width="212" height="62" rx="10" fill="#4b304f" stroke="#e9a8f0" stroke-width="1.5"/>
+<text x="778" y="154" class="t" style="font-size:16px">Clientes de IA</text>
+<text x="778" y="174" class="s">Claude · ChatGPT · Codex</text>
+<rect x="284" y="222" width="704" height="214" rx="14" fill="#0c1f33" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="300" y="426" class="band">NÚCLEO · PÚBLICO, VERSIONADO, TESTADO</text>
+<rect x="300" y="268" width="132" height="60" rx="10" fill="#3d356b" stroke="#b9a7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="314" y="292" class="t" style="font-size:15px">Zigbee2MQTT</text>
+<text x="314" y="312" class="s">rádio opcional</text>
+<rect x="466" y="268" width="140" height="60" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="480" y="292" class="t" style="font-size:16px">Mosquitto</text>
+<text x="480" y="312" class="s">broker MQTT</text>
+<rect x="642" y="268" width="158" height="60" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="656" y="292" class="t" style="font-size:15px">Home Assistant</text>
+<text x="656" y="312" class="s">estado · UI</text>
+<rect x="836" y="268" width="136" height="60" rx="10" fill="#0b5f73" stroke="#5ee7f2" stroke-width="1.5"/>
+<text x="850" y="292" class="t" style="font-size:16px">Node-RED</text>
+<text x="850" y="312" class="s">decisões · gates</text>
+<rect x="642" y="356" width="158" height="56" rx="10" fill="#3d356b" stroke="#b9a7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="656" y="380" class="t" style="font-size:16px">AppDaemon</text>
+<text x="656" y="400" class="s">apps opcionais</text>
+<text x="300" y="370" class="lbl">Toda aba do Node-RED tem</text>
+<text x="300" y="386" class="lbl">um test_mode sintético que</text>
+<text x="300" y="402" class="lbl">termina num dry-run.</text>
+<text x="836" y="370" class="lbl">Falha de qualquer</text>
+<text x="836" y="386" class="lbl">aba chega a um</text>
+<text x="836" y="402" class="lbl">observador global.</text>
+<text x="296" y="474" class="band">O QUE VOCÊ RECEBE</text>
+<rect x="296" y="486" width="212" height="102" rx="10" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
+<text x="310" y="510" class="t" style="font-size:16px">Painéis</text>
+<text x="310" y="530" class="s">Casa para todos,</text>
+<text x="310" y="547" class="s">Sistema para admins,</text>
+<text x="310" y="564" class="s">no idioma de quem vê</text>
+<rect x="530" y="486" width="212" height="102" rx="10" fill="#102b46" stroke="#7bb8ef" stroke-width="1.5"/>
+<text x="544" y="510" class="t" style="font-size:16px">Alertas</text>
+<text x="544" y="530" class="s">Avisos ao dono via hubs</text>
+<text x="544" y="547" class="s">Fila privada da Eva</text>
+<text x="544" y="564" class="s">Escala após 24 h</text>
+<rect x="764" y="486" width="212" height="102" rx="10" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="778" y="510" class="t" style="font-size:16px">Cadeia noturna</text>
+<text x="778" y="530" class="s">Backup Git → externo</text>
+<text x="778" y="547" class="s">Updates só depois de</text>
+<text x="778" y="564" class="s">backup verificado</text>
+<rect x="1000" y="100" width="252" height="276" rx="14" fill="#161d33" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1016" y="124" class="band">FRONTEIRA DE IA · MCP</text>
+<rect x="1012" y="136" width="228" height="102" rx="10" fill="#24334f" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1026" y="160" class="t" style="font-size:16px">Projetos e serviços</text>
+<text x="1026" y="180" class="s">MCP do Raspberry</text>
+<text x="1026" y="197" class="s">Diagnósticos · ferramentas</text>
+<text x="1026" y="214" class="s">permitidas · conferência</text>
+<rect x="1012" y="252" width="228" height="86" rx="10" fill="#24334f" stroke="#9db7ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1026" y="276" class="t" style="font-size:16px">Cofre</text>
+<text x="1026" y="296" class="s">MCP do Raspberry · Bitwarden</text>
+<text x="1026" y="313" class="s">Preenche logins localmente</text>
+<text x="1016" y="362" class="lbl">OAuth e túneis próprios por MCP</text>
+<rect x="1000" y="400" width="252" height="200" rx="14" fill="#0e2a20" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="1016" y="424" class="band">BACKUP E RESTORE</text>
+<rect x="1012" y="436" width="228" height="58" rx="10" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="1026" y="460" class="t" style="font-size:16px">Pacote criptografado</text>
+<text x="1026" y="480" class="s">estado privado, externo</text>
+<rect x="1012" y="506" width="228" height="88" rx="10" fill="#174f3b" stroke="#68e0a8" stroke-width="1.5"/>
+<text x="1026" y="530" class="t" style="font-size:15px">plan → verify → apply</text>
+<text x="1026" y="550" class="s">plan/verify só leem;</text>
+<text x="1026" y="567" class="s">apply exige uma pessoa</text>
+<text x="1026" y="584" class="s">e prepara rollback</text>
+<path class="edge" d="M375 192 V264"/>
+<path class="edge" d="M470 192 C470 232 680 226 680 264"/>
+<path class="edge dash" d="M720 192 V264"/>
+<path class="edge" d="M976 161 H1000"/>
+<path class="edge dash" d="M1012 220 H992 V256 H760 V264"/>
+<text x="880" y="250" class="lbl" text-anchor="middle">chamadas limitadas</text>
+<path class="edge" d="M432 298 H462"/>
+<path class="edge both" d="M610 298 H638"/>
+<path class="edge both" d="M804 298 H832"/>
+<path class="edge both" d="M536 332 V344 H904 V332"/>
+<path class="edge both" d="M721 332 V352"/>
+<path class="edge dash" d="M268 300 H280"/>
+<path class="edge" d="M490 436 V482"/>
+<path class="edge" d="M636 436 V482"/>
+<path class="edge" d="M870 436 V482"/>
+<path class="edge" d="M976 537 H988 V465 H1008"/>
+<path class="edge" d="M1126 494 V502"/>
+<path class="edge dash" d="M1126 600 V630 H150 V604"/>
+<text x="640" y="622" class="lbl" text-anchor="middle">restaura o estado privado após uma falha ou migração de host</text>
+<rect x="40" y="672" width="16" height="16" rx="4" fill="#0b5f73" stroke="#5ee7f2"/>
+<text x="64" y="685" class="lbl">núcleo</text>
+<rect x="133" y="672" width="16" height="16" rx="4" fill="#3d356b" stroke="#b9a7ff" stroke-dasharray="3 2"/>
+<text x="157" y="685" class="lbl">módulo opcional</text>
+<rect x="291" y="672" width="16" height="16" rx="4" fill="#4b304f" stroke="#e9a8f0"/>
+<text x="315" y="685" class="lbl">externo, opcional</text>
+<rect x="463" y="672" width="16" height="16" rx="4" fill="#5b3a18" stroke="#ffc76b"/>
+<text x="487" y="685" class="lbl">privado</text>
+<rect x="563" y="672" width="16" height="16" rx="4" fill="#174f3b" stroke="#68e0a8"/>
+<text x="587" y="685" class="lbl">backup e recuperação</text>
+<rect x="757" y="672" width="16" height="16" rx="4" fill="#24334f" stroke="#9db7ff" stroke-dasharray="3 2"/>
+<text x="781" y="685" class="lbl">fronteira de IA</text>
+<path d="M915 680 H951" stroke="#9fb3c8" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="961" y="685" class="lbl">fluxo opcional ou limitado</text>
+</svg>
