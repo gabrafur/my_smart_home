@@ -1,5 +1,7 @@
 # Bake-off quality-first de modelos locais — 2026-08-25
 
+[Português (principal)](LOCAL_AI_QUALITY_BAKEOFF_2026-08-25.md) · [English](LOCAL_AI_QUALITY_BAKEOFF_2026-08-25.en.md)
+
 ## Veredito
 
 Nenhum candidato demonstrou vantagem operacional suficiente para promoção em

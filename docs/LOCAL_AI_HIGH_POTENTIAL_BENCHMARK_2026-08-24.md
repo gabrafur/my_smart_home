@@ -1,5 +1,7 @@
 # Benchmark RTX de atividades de alto potencial — revisão metodológica
 
+[Português (principal)](LOCAL_AI_HIGH_POTENTIAL_BENCHMARK_2026-08-24.md) · [English](LOCAL_AI_HIGH_POTENTIAL_BENCHMARK_2026-08-24.en.md)
+
 - Data da inferência original: 24/08/2026
 - Schema publicado: `local-ai-high-potential-v2`
 - Execução original: `local-ai`, `qwen2.5-coder:14b`
@@ -269,7 +271,7 @@ Artefatos v2:
 - `docs/benchmarks/local-ai-high-potential/latest.json`;
 - `cases.csv`, `activity-table.csv`, `classification-confusion-matrix.csv`;
 - `events.jsonl`;
-- schema `scripts/local-ai/benchmarks/high-potential/schemas/report-v2.json`.
+- schema `local-ai-research/benchmarks/high-potential/schemas/report-v2.json`.
 
 Hashes do artefato recalculado são publicados em `artifact_hashes`. O dataset
 permanece `321e9ee4aae5c6df2da714797b1c22bd711fd1cc1d90657dcdbc4cbe6c8872dc` e o

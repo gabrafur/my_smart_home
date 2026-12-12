@@ -18,7 +18,6 @@ export const legacyPortugueseOnlyDocuments = new Set([
   "docs/raspberry-mcp/operations.md",
   "docs/raspberry-mcp/reference/component-repair.md",
   "docs/raspberry-mcp/reference/nodered-reader-binding.md",
-  "docs/raspberry-mcp/reference/events-and-host-observation.md",
   "docs/raspberry-mcp/reference/incident-observation.md",
   "docs/raspberry-mcp/reference/notifications.md",
   "docs/raspberry-mcp/reference/proactive-review.md",
@@ -31,7 +30,6 @@ export const legacyPortugueseOnlyDocuments = new Set([
   "docs/ILUMINACAO_SEGURANCA_NODERED.md",
   "docs/NODERED_NOTIFICATION_HUBS.md",
   "docs/LOCAL_AI_RTX_4070.md",
-  "docs/LOCAL_AI_QUALITY_BAKEOFF_2026-08-25.md",
   "docs/LOCAL_AI_RESTRICTED_PIVOT_2026-08-25.md",
   "docs/CODEX_PROJECT_MEMORY_AUDIT.md",
   "docs/MEMORIA_VERSIONADA_AGENTES.md",
@@ -43,7 +41,6 @@ export const legacyPortugueseOnlyDocuments = new Set([
   "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md",
   "docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md",
   "docs/LOCAL_AI_BENCHMARK_2026-08-16.md",
-  "docs/LOCAL_AI_HIGH_POTENTIAL_BENCHMARK_2026-08-24.md",
 ]);
 // Smallest accepted size of the shorter half of a full pair, relative to the longer one, so a stub cannot stand in for a
 // translation.

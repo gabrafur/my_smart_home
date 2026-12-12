@@ -1,5 +1,7 @@
 # Eventos e observação do host
 
+[Português (principal)](events-and-host-observation.md) · [English](events-and-host-observation.en.md)
+
 Referência temática de implementação e aceites históricos. Datas identificam
 evidências; não são autorização vigente nem prova de cobertura atual. Consulte
 o [índice operacional](../README.md) e as capacidades reais antes de agir.
