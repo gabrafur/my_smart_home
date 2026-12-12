@@ -79,6 +79,7 @@ for (const id of [
   "weekly_docs_review_alert_out",
   "notification_hub_mobile_observer_out",
   "notification_hub_alexa_observer_out",
+  "notification_hub_alexa_probe_observer_out",
   "notification_hub_persistent_observer_out",
 ]) assert.ok(dispatchInput.links.includes(id), `entrada de domínio não referencia ${id}`);
 assert.deepEqual(input.wires, [["global_observer_ingest", "global_observer_events_in_diagnostic_out"]]);

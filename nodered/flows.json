@@ -11884,7 +11884,7 @@
     },
     {
         "finalize": "",
-        "func": "// Matching cached states are not a fresh command acknowledgement or a failure.\nconst testMode = msg._external_command?.test_mode === true || msg._external_lighting_test === true;\nconst expected = msg.expected_state || msg.payload?.expected_state;\nconst issuedAt = Number(msg.external_issued_at);\nconst now = Date.now();\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst pendingKey = 'external_pending_v1' + suffix;\nconst pending = flow.get(pendingKey, store);\nconst discard = reason => {\n    msg.external_confirmation = { operation_id: typeof msg.external_operation_id === 'string' ? msg.external_operation_id : null,\n        issued_at: Number.isFinite(issuedAt) ? issuedAt : null, observed_at: now,\n        status: 'unconfirmed', expectation_status: 'discarded', reason, devices: [],\n        coverage: ['current_command_expectation_only', 'not_device_failure_or_recovery'] };\n    return [null, null];\n};\nif (!pending) return discard('no_pending_expectation');\nconst epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');\nconst valid = pending.version === 2 && typeof pending.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) && ['on', 'off'].includes(pending.expected) &&\n    Number.isFinite(pending.issued_at) && Number.isFinite(pending.verify_after) && Number.isFinite(pending.expires_at) &&\n    pending.issued_at < pending.verify_after && pending.verify_after < pending.expires_at &&\n    pending.issued_at <= now && typeof epoch === 'string' && pending.runtime_epoch === epoch;\nconst close = (status, reason) => {\n    flow.set(pendingKey, null, store);\n    flow.set('external_confirmation_expectation_v2' + suffix, { version: 2,\n        operation_id: typeof pending.operation_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) ? pending.operation_id : null,\n        status, reason, closed_at: now }, store);\n};\nif (!valid) {\n    close('discarded', 'legacy_or_runtime_context_invalid');\n    return discard('legacy_or_runtime_context_invalid');\n}\nif (now >= pending.expires_at) {\n    close('expired', 'deadline_elapsed');\n    const result = discard('deadline_elapsed');\n    msg.external_confirmation.expectation_status = 'expired';\n    return result;\n}\nif (msg.external_operation_id !== pending.operation_id || expected !== pending.expected ||\n    issuedAt !== pending.issued_at || Number(msg.external_verify_after) !== pending.verify_after ||\n    Number(msg.external_expires_at) !== pending.expires_at) return discard('replaced_or_unbound_callback');\nif (now < pending.verify_after) return discard('settle_window_not_reached');\nconst labels = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem',\n    refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };\nconst observations = msg.payload?.observations ?? {};\nconst devices = Object.entries(labels).map(([id, label]) => {\n    const report = observations[id];\n    const state = ['on', 'off', 'unknown', 'unavailable'].includes(report?.state) ? report.state : 'unknown';\n    const at = Date.parse(report?.observed_at);\n    const reason = !report ? 'missing' : state === 'unavailable' ? 'unavailable' :\n        state === 'unknown' ? 'unknown' : !Number.isFinite(at) || at <= issuedAt || at > now || at >= pending.expires_at ? 'stale' :\n        state !== expected ? 'mismatch' : 'confirmed';\n    return { id, label, expected, state, observed_at: Number.isFinite(at) ? at : null, reason };\n});\n// Per-target Home Assistant reading of this operation, consumed by the per-target result.\nflow.set('external_ha_observation_v1' + suffix, { version: 1, operation_id: pending.operation_id, observed_at: now,\n    devices: Object.fromEntries(devices.map(d => [d.id, d.reason])) }, store);\nconst failed = devices.filter(d => d.reason !== 'confirmed');\nconst matching = devices.every(d => d.state === expected);\n// An unavailable/unknown/missing/stale report is inconclusive, not a failed light.\nconst actionable = failed.filter(d => d.reason === 'mismatch');\nconst expectationStatus = !failed.length ? 'confirmed' : actionable.length ? 'mismatch' : 'pending';\nmsg.external_confirmation = { operation_id: pending.operation_id, issued_at: issuedAt, observed_at: now, devices,\n    verify_after: pending.verify_after, expires_at: pending.expires_at, expectation_status: expectationStatus,\n    status: failed.length ? 'unconfirmed' : 'confirmed', matching_reported_states: matching,\n    coverage: ['ha_entity_report_after_command', 'not_physical_light_or_human_ack'] };\nconst key = testMode ? 'external_confirmation_incident_v1__test' : 'external_confirmation_incident_v1';\nconst previous = testMode ? flow.get(key) : flow.get(key, 'persistent');\nif (previous?.issued_at > issuedAt) return [null, null];\nif (expectationStatus !== 'pending') close(expectationStatus, expectationStatus === 'confirmed' ? 'fresh_reports_match' : 'fresh_mismatch');\nconst actionableSignature = actionable.map(d => `${d.id}:${d.reason}:${d.state}`).join('|');\n// Only a fresh on/off mismatch opens an incident. Migrate known mismatch\n// signatures, but never turn legacy unavailable/stale notices into recoveries.\nconst previousIncident = previous?.expected === expected && (previous?.version >= 3\n    ? previous.incident_open === true && previous.incident_kind === 'fresh_mismatch'\n    : previous?.failed === true && previous.signature?.split('|').some(item => /:mismatch:(on|off)$/.test(item)));\nconst signature = actionableSignature || (failed.length && previousIncident ? previous.signature : '');\nconst incidentOpen = actionable.length > 0 || failed.length > 0 && previousIncident === true;\nconst current = { operation_id: pending.operation_id, issued_at: issuedAt, expected, failed: actionable.length > 0, signature,\n    incident_open: incidentOpen, incident_kind: incidentOpen ? 'fresh_mismatch' : null,\n    awaiting_fresh_report: expectationStatus === 'pending', observed_at: now, version: 4 };\nif (testMode) flow.set(key, current); else flow.set(key, current, 'persistent');\n// Persistent lifecycle: startup alone never emits a recovery. A change of intention\n// supersedes the old incident instead of claiming its original command succeeded.\nif (matching && failed.length) return [null, null];\nconst recovered = !failed.length && previousIncident === true;\nconst duplicate = previous?.expected === expected && previous?.signature === signature &&\n    (actionable.length ? previousIncident === true : previous?.failed === current.failed);\nif (actionable.length && !duplicate || recovered) {\n    const intention = expected === 'on' ? 'ligar' : 'desligar';\n    const detail = actionable.map(d => `${d.label}: esperado ${expected}, encontrado ${d.state} (${d.reason})`).join('; ');\n    const guidance = 'Uma leitura válida posterior ao comando difere do esperado; verifique o dispositivo.';\n    const message = failed.length\n        ? `Iluminação externa: não foi possível confirmar ${intention}. ${detail}. ${guidance} O comando não foi repetido.`\n        : `Iluminação externa: novos estados de todos os destinos confirmam ${intention}. Isso confirma o estado informado pelos dispositivos, não a emissão de luz.`;\n    const alertMsg = { ...msg, _global_observer_test: testMode,\n        payload: { test_mode: testMode, observer_kind: 'external_lighting_confirmation',\n            incident_key: 'exterior_light', recovery: recovered, mobile_notification: true },\n        alert: { title: recovered ? 'Iluminação externa confirmada' : 'Iluminação externa com estado diferente', message } };\n    return [null, alertMsg];\n}\nif (failed.length || duplicate || msg.source === 'sunrise') return [null, null];\nif (testMode) return [null, { ...msg, _global_observer_test: true, payload: { test_mode: true, observer_kind: 'external_lighting_confirmation', simulated: true, dispatched: false } }];\nmsg.notify_text = msg.notify_success || 'O estado informado da iluminação externa foi confirmado';\nreturn [msg, null];",
+        "func": "// A matching cached state does not acknowledge a new command.\nconst testMode = msg._external_command?.test_mode === true || msg._external_lighting_test === true;\nconst expected = msg.expected_state || msg.payload?.expected_state;\nconst issuedAt = Number(msg.external_issued_at);\nconst now = Date.now();\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst pendingKey = 'external_pending_v1' + suffix;\nconst pending = flow.get(pendingKey, store);\nconst discard = reason => {\n    msg.external_confirmation = { operation_id: typeof msg.external_operation_id === 'string' ? msg.external_operation_id : null,\n        issued_at: Number.isFinite(issuedAt) ? issuedAt : null, observed_at: now,\n        status: 'unconfirmed', expectation_status: 'discarded', reason, devices: [],\n        coverage: ['current_command_expectation_only', 'not_device_failure_or_recovery'] };\n    return [null, null];\n};\nif (!pending) return discard('no_pending_expectation');\nconst epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');\nconst valid = pending.version === 2 && typeof pending.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) && ['on', 'off'].includes(pending.expected) &&\n    Number.isFinite(pending.issued_at) && Number.isFinite(pending.verify_after) && Number.isFinite(pending.expires_at) &&\n    pending.issued_at < pending.verify_after && pending.verify_after < pending.expires_at &&\n    pending.issued_at <= now && typeof epoch === 'string' && pending.runtime_epoch === epoch;\nconst close = (status, reason) => {\n    flow.set(pendingKey, null, store);\n    flow.set('external_confirmation_expectation_v2' + suffix, { version: 2,\n        operation_id: typeof pending.operation_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(pending.operation_id) ? pending.operation_id : null,\n        status, reason, closed_at: now }, store);\n};\nif (!valid) {\n    close('discarded', 'legacy_or_runtime_context_invalid');\n    return discard('legacy_or_runtime_context_invalid');\n}\nif (now >= pending.expires_at) {\n    close('expired', 'deadline_elapsed');\n    const result = discard('deadline_elapsed');\n    msg.external_confirmation.expectation_status = 'expired';\n    return result;\n}\nif (msg.external_operation_id !== pending.operation_id || expected !== pending.expected ||\n    issuedAt !== pending.issued_at || Number(msg.external_verify_after) !== pending.verify_after ||\n    Number(msg.external_expires_at) !== pending.expires_at) return discard('replaced_or_unbound_callback');\nif (now < pending.verify_after) return discard('settle_window_not_reached');\nconst labels = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem',\n    refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };\nconst observations = msg.payload?.observations ?? {};\nconst devices = Object.entries(labels).map(([id, label]) => {\n    const report = observations[id];\n    const state = ['on', 'off', 'unknown', 'unavailable'].includes(report?.state) ? report.state : 'unknown';\n    const at = Date.parse(report?.observed_at);\n    const reason = !report ? 'missing' : state === 'unavailable' ? 'unavailable' :\n        state === 'unknown' ? 'unknown' : !Number.isFinite(at) || at <= issuedAt || at > now || at >= pending.expires_at ? 'stale' :\n        state !== expected ? 'mismatch' : 'confirmed';\n    return { id, label, expected, state, observed_at: Number.isFinite(at) ? at : null, reason };\n});\n// Save fresh HA evidence for the per-target result.\nflow.set('external_ha_observation_v1' + suffix, { version: 1, operation_id: pending.operation_id, observed_at: now,\n    devices: Object.fromEntries(devices.map(d => [d.id, d.reason])) }, store);\nconst failed = devices.filter(d => d.reason !== 'confirmed');\nconst matching = devices.every(d => d.state === expected);\n// Only a fresh opposite state is actionable here.\nconst actionable = failed.filter(d => d.reason === 'mismatch');\nconst expectationStatus = !failed.length ? 'confirmed' : actionable.length ? 'mismatch' : 'pending';\nmsg.external_confirmation = { operation_id: pending.operation_id, issued_at: issuedAt, observed_at: now, devices,\n    verify_after: pending.verify_after, expires_at: pending.expires_at, expectation_status: expectationStatus,\n    status: failed.length ? 'unconfirmed' : 'confirmed', matching_reported_states: matching,\n    coverage: ['ha_entity_report_after_command', 'not_physical_light_or_human_ack'] };\nconst key = testMode ? 'external_confirmation_incident_v1__test' : 'external_confirmation_incident_v1';\nconst previous = testMode ? flow.get(key) : flow.get(key, 'persistent');\nif (previous?.issued_at > issuedAt) return [null, null];\nif (expectationStatus !== 'pending') close(expectationStatus, expectationStatus === 'confirmed' ? 'fresh_reports_match' : 'fresh_mismatch');\nconst actionableSignature = actionable.map(d => `${d.id}:${d.reason}:${d.state}`).join('|');\n// Restore only prior incidents with a known fresh mismatch.\nconst previousIncident = previous?.expected === expected && (previous?.version >= 3\n    ? previous.incident_open === true && previous.incident_kind === 'fresh_mismatch'\n    : previous?.failed === true && previous.signature?.split('|').some(item => /:mismatch:(on|off)$/.test(item)));\nconst signature = actionableSignature || (failed.length && previousIncident ? previous.signature : '');\nconst incidentOpen = actionable.length > 0 || failed.length > 0 && previousIncident === true;\nconst current = { operation_id: pending.operation_id, issued_at: issuedAt, expected, failed: actionable.length > 0, signature,\n    incident_open: incidentOpen, incident_kind: incidentOpen ? 'fresh_mismatch' : null,\n    awaiting_fresh_report: expectationStatus === 'pending', observed_at: now, version: 4 };\nif (testMode) flow.set(key, current); else flow.set(key, current, 'persistent');\n// A new intention supersedes the previous incident.\nif (matching && failed.length) return [null, null];\nconst recovered = !failed.length && previousIncident === true;\nconst duplicate = previous?.expected === expected && previous?.signature === signature &&\n    (actionable.length ? previousIncident === true : previous?.failed === current.failed);\nif (actionable.length && !duplicate || recovered) {\n    const intention = expected === 'on' ? 'ligar' : 'desligar';\n    const detail = actionable.map(d => `${d.label}: esperado ${expected}, encontrado ${d.state} (${d.reason})`).join('; ');\n    const guidance = 'Uma leitura válida posterior ao comando difere do esperado; verifique o dispositivo.';\n    const message = failed.length\n        ? `Iluminação externa: não foi possível confirmar ${intention}. ${detail}. ${guidance} O comando não foi repetido.`\n        : `Iluminação externa: novos estados de todos os destinos confirmam ${intention}. Isso confirma o estado informado pelos dispositivos, não a emissão de luz.`;\n    const alertMsg = { ...msg, _global_observer_test: testMode,\n        payload: { test_mode: testMode, observer_kind: 'external_lighting_confirmation',\n            incident_key: 'exterior_light', recovery: recovered, mobile_notification: true },\n        alert: { title: recovered ? 'Iluminação externa confirmada' : 'Iluminação externa com estado diferente', message } };\n    return [null, alertMsg];\n}\n// Sunset speech uses the per-target result.\nif (failed.length || duplicate || pending.trigger === 'sunrise' || msg.source === 'sunrise' ||\n    pending.sunset_announcement === true) return [null, null];\nif (testMode) return [null, { ...msg, _global_observer_test: true, payload: { test_mode: true, observer_kind: 'external_lighting_confirmation', simulated: true, dispatched: false } }];\nmsg.notify_text = msg.notify_success || 'O estado informado da iluminação externa foi confirmado';\nreturn [msg, null];",
         "g": "external_lighting_full_flow_group",
         "id": "ext_build_alexa_message",
         "initialize": "",
@@ -12307,7 +12307,7 @@
     },
     {
         "finalize": "",
-        "func": "const data = msg._external_command;\nconst testMode = data.test_mode === true;\nconst settleSeconds = Number(data.policy.confirmation_settle_seconds);\nconst windowSeconds = Number(data.policy.confirmation_window_seconds);\nif (!Number.isInteger(settleSeconds) || settleSeconds < 1 || settleSeconds > 30 ||\n    !Number.isInteger(windowSeconds) || windowSeconds <= settleSeconds || windowSeconds > 300 ||\n    !['on', 'off'].includes(msg.expected_state) ||\n    typeof msg._msgid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(msg._msgid)) {\n    node.error('external_lighting_confirmation_policy_or_identity_missing', { _global_observer_test: testMode, payload: { test_mode: testMode } });\n    return null;\n}\nmsg.delay = settleSeconds * 1000;\nmsg.external_issued_at = Date.now();\nmsg.external_operation_id = msg._msgid;\nmsg.external_verify_after = msg.external_issued_at + msg.delay;\nmsg.external_expires_at = msg.external_issued_at + windowSeconds * 1000;\nmsg.external_confirmation_scope = testMode ? 'test' : 'production';\nconst epochKey = 'external_confirmation_epoch_v2' + (testMode ? '__test' : '');\nlet epoch = flow.get(epochKey, 'memoryOnly');\nif (typeof epoch !== 'string') {\n    epoch = `${msg.external_issued_at}:${msg.external_operation_id}`;\n    flow.set(epochKey, epoch, 'memoryOnly');\n}\n// The trigger is recorded so a reader can tell sunset/sunrise from a manual command; anything else is\n// kept as \"unrecorded\" instead of guessed. Test commands are always \"test\".\nconst TRIGGERS = ['manual', 'sunset', 'sunrise'];\nconst trigger = testMode ? 'test' : (TRIGGERS.includes(msg.source) ? msg.source : 'unrecorded');\nconst pending = { version: 2, expected: msg.expected_state, issued_at: msg.external_issued_at,\n    verify_after: msg.external_verify_after, expires_at: msg.external_expires_at,\n    operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger };\nif (testMode) flow.set('external_pending_v1__test', pending);\nelse flow.set('external_pending_v1', pending, 'persistent');\n// Durable record of the last command for read-only audits: confirmation closes the pending expectation,\n// this record stays until the next command and is never read by the confirmation lifecycle.\n// expires_at and runtime_epoch let the per-target result close by its deadline or after a restart.\nconst lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,\n    expected: msg.expected_state, trigger, expires_at: msg.external_expires_at, runtime_epoch: epoch };\nif (testMode) flow.set('external_last_operation_v1__test', lastOperation);\nelse flow.set('external_last_operation_v1', lastOperation, 'persistent');\ndelete msg.reset;\nreturn msg;",
+        "func": "const data = msg._external_command;\nconst testMode = data.test_mode === true;\nconst settleSeconds = Number(data.policy.confirmation_settle_seconds);\nconst windowSeconds = Number(data.policy.confirmation_window_seconds);\nif (!Number.isInteger(settleSeconds) || settleSeconds < 1 || settleSeconds > 30 ||\n    !Number.isInteger(windowSeconds) || windowSeconds <= settleSeconds || windowSeconds > 300 ||\n    !['on', 'off'].includes(msg.expected_state) ||\n    typeof msg._msgid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(msg._msgid)) {\n    node.error('external_lighting_confirmation_policy_or_identity_missing', { _global_observer_test: testMode, payload: { test_mode: testMode } });\n    return null;\n}\nmsg.delay = settleSeconds * 1000;\nmsg.external_issued_at = Date.now();\nmsg.external_operation_id = msg._msgid;\nmsg.external_verify_after = msg.external_issued_at + msg.delay;\nmsg.external_expires_at = msg.external_issued_at + windowSeconds * 1000;\nmsg.external_confirmation_scope = testMode ? 'test' : 'production';\nconst epochKey = 'external_confirmation_epoch_v2' + (testMode ? '__test' : '');\nlet epoch = flow.get(epochKey, 'memoryOnly');\nif (typeof epoch !== 'string') {\n    epoch = `${msg.external_issued_at}:${msg.external_operation_id}`;\n    flow.set(epochKey, epoch, 'memoryOnly');\n}\n// The trigger is recorded so a reader can tell sunset/sunrise from a manual command; anything else is\n// kept as \"unrecorded\" instead of guessed. Test commands are always \"test\".\nconst TRIGGERS = ['manual', 'sunset', 'sunrise'];\nconst trigger = testMode ? 'test' : (TRIGGERS.includes(msg.source) ? msg.source : 'unrecorded');\nconst sunset = msg.source === 'sunset' && msg.external_lighting_recovery_confirmed !== true;\nconst pending = { version: 2, expected: msg.expected_state, issued_at: msg.external_issued_at,\n    verify_after: msg.external_verify_after, expires_at: msg.external_expires_at,\n    operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger, ...(sunset ? { sunset_announcement: true } : {}) };\nif (testMode) flow.set('external_pending_v1__test', pending);\nelse flow.set('external_pending_v1', pending, 'persistent');\n// Durable record of the last command for read-only audits: confirmation closes the pending expectation,\n// this record stays until the next command and is never read by the confirmation lifecycle.\n// expires_at and runtime_epoch let the per-target result close by its deadline or after a restart.\nconst lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,\n    expected: msg.expected_state, trigger, expires_at: msg.external_expires_at, runtime_epoch: epoch,\n    ...(sunset ? { sunset_announcement: true } : {}) };\nif (testMode) flow.set('external_last_operation_v1__test', lastOperation);\nelse flow.set('external_last_operation_v1', lastOperation, 'persistent');\ndelete msg.reset;\nreturn msg;",
         "g": "external_lighting_full_flow_group",
         "id": "external_visual_command_allowed",
         "initialize": "",
@@ -12458,7 +12458,8 @@
         "g": "external_lighting_full_flow_group",
         "id": "external_visual_alexa_in",
         "links": [
-            "external_visual_alexa_out"
+            "external_visual_alexa_out",
+            "external_confirmation_sunset_alexa_out"
         ],
         "name": "Receber aviso confirmado",
         "type": "link in",
@@ -12758,12 +12759,13 @@
     {
         "g": "external_visual_test_group",
         "id": "external_visual_test_note",
-        "name": "Ordem: reset; online; offline; mismatch; unknown; recovery; 8 e depois 9 em até 60 s. Sem MQTT, push ou Alexa.",
+        "name": "Ordem: reset; 2 e aguarde o prazo; 8 e 9 dentro da janela. TESTE sem MQTT, push ou Alexa.",
         "type": "comment",
         "wires": [],
         "x": 2020,
         "y": 660,
-        "z": "ce258dec9814b96b"
+        "z": "ce258dec9814b96b",
+        "info": "TESTE 2: pôr do sol com as quatro luzes confirmadas. TESTES 8 e 9: pôr do sol com falha de rota no abajur. Confira o texto de cada anúncio na saída TESTE FINAL. Os demais cenários são independentes."
     },
     {
         "crontab": "",
@@ -12812,7 +12814,7 @@
         "crontab": "",
         "g": "external_visual_test_group",
         "id": "external_visual_test_online",
-        "name": "TESTE 2: Zigbee online",
+        "name": "TESTE 2: pôr do sol confirmado",
         "once": false,
         "onceDelay": 0.1,
         "payload": "",
@@ -12832,6 +12834,11 @@
                 "p": "_external_lighting_test",
                 "v": "true",
                 "vt": "bool"
+            },
+            {
+                "p": "source",
+                "v": "sunset",
+                "vt": "str"
             },
             {
                 "p": "_external_test_zigbee_state",
@@ -12966,7 +12973,8 @@
         "links": [
             "external_visual_command_dry_out",
             "external_visual_notification_dry_out",
-            "external_visual_recovery_dry_out"
+            "external_visual_recovery_dry_out",
+            "external_confirmation_sunset_dry_out"
         ],
         "name": "Receber efeitos simulados",
         "type": "link in",
@@ -12981,7 +12989,7 @@
     },
     {
         "finalize": "",
-        "func": "const result = { version: 1, simulated: true, dispatched: false,\n    mqtt_sent: false, alexa_called: false, mobile_notification_sent: false,\n    reason: msg.zigbee_error ? \"zigbee_offline\" : msg.external_lighting_recovery_candidate ? \"recovery_prompt\" : \"command_confirmed\",\n    completed_at: Date.now() };\nflow.set(\"external_lighting_last_dry_run_v1\", result);\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE: ${result.reason}; nenhum efeito` });\nreturn null;",
+        "func": "const result = { version: 1, simulated: true, dispatched: false,\n    mqtt_sent: false, alexa_called: false, mobile_notification_sent: false,\n    reason: msg.external_sunset_result ? \"sunset_announcement\" : msg.zigbee_error ? \"zigbee_offline\"\n        : msg.external_lighting_recovery_candidate ? \"recovery_prompt\" : \"command_confirmed\",\n    completed_at: Date.now() };\nif (msg.external_sunset_result) {\n    result.outcome = msg.external_sunset_result.outcome;\n    result.announcement = msg.notify_text;\n}\nflow.set(\"external_lighting_last_dry_run_v1\", result);\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE: ${result.reason}; nenhum efeito` });\nreturn null;",
         "g": "external_visual_test_group",
         "id": "external_visual_dry_terminal",
         "initialize": "",
@@ -41753,6 +41761,7 @@
             "daily_update_kia_audit_alert_out",
             "notification_hub_mobile_observer_out",
             "notification_hub_alexa_observer_out",
+            "notification_hub_alexa_probe_observer_out",
             "notification_hub_persistent_observer_out",
             "mq_native_test_global_out"
         ],
@@ -76726,7 +76735,7 @@
     },
     {
         "finalize": "",
-        "func": "const notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];",
+        "func": "function notificationHubFailure() {\nconst notification = msg.notification ?? {};\nconst channel = String(msg._notification_hub_channel ?? \"unknown\");\nconst source = String(notification.source ?? \"unknown\").slice(0, 100);\nconst detail = String(\n    msg._notification_hub_failure_reason ??\n    msg._notification_hub_prior_failure ??\n    msg.error?.message ??\n    \"channel_service_failed\"\n).replace(/[\\r\\n]+/g, \" \").slice(0, 180);\n\nmsg.notification_delivery = {\n    version: 1,\n    status: \"failed\",\n    channel,\n    recipient: msg._notification_hub_recipient ?? null,\n    target: msg._notification_hub_target ?? null,\n    operation: notification.operation ?? null,\n    source,\n    reason: detail,\n    failed_at: Date.now()\n};\nmsg.error ??= {\n    message: detail,\n    source: { id: `notification_hub_${channel}`, type: \"notification-hub\" }\n};\nnode.status({ fill: \"red\", shape: \"ring\", text: `${channel}: entrega falhou` });\nnode.warn(`NOTIFICATION_HUB_FAILED channel=${channel} source=${source}`);\n\nconst readiness = typeof global !== \"undefined\" && typeof global.get === \"function\"\n    ? global.get(\"startup_readiness_v1\", \"memoryOnly\")\n    : null;\nconst internetState = String(readiness?.internet_state ?? \"unknown\").toLowerCase();\nconst expectedWanFailure = channel === \"mobile\" &&\n    new Set([\"offline\", \"recovering\"]).has(internetState);\n\nconst observer = source === \"observabilidade_global\" || expectedWanFailure ? null : {\n    payload: {\n        observer_kind: \"notification_hub_failure\",\n        incident_key: `${channel}:${source}`,\n        notification_channel: channel,\n        notification_source: source\n    },\n    alert: {\n        title: `Falha no hub de notificações ${channel}`,\n        message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`\n    },\n    _notification_hub_no_observer: true\n};\n\nconst original = msg._notification_hub_context;\nif (original && Object.hasOwn(original, \"payload\")) msg.payload = original.payload;\nif (original?.had_notification === true) msg.notification = original.notification;\nelse delete msg.notification;\ndelete msg._notification_hub_context;\ndelete msg._notification_hub_channel;\ndelete msg._notification_hub_recipient;\ndelete msg._notification_hub_target;\ndelete msg._notification_hub_failure_reason;\ndelete msg._notification_hub_formatted;\ndelete msg._notification_hub_language;\ndelete msg._notification_hub_prior_failure;\nreturn [msg, observer];\n}\nconst [response, observer] = notificationHubFailure();\nif (!observer || flow.get(\"alexa_connector_incident_v1\", \"persistent\")?.open === true) return [response, null];\n\nobserver.observer_alert = { audience: \"owner\" };\nobserver.alert = {\n    title: \"Alexa: falha ao solicitar anúncio\",\n    message: \"O Home Assistant retornou um erro ao solicitar um anúncio. O que fazer: confira Alexa Media Player em Configurações → Dispositivos e serviços e verifique se o alto-falante está online.\",\n    severity: \"warning\",\n    translations: { en: {\n        title: \"Alexa: announcement request failed\",\n        message: \"Home Assistant returned an error while requesting an announcement. What to do: check Alexa Media Player under Settings → Devices & services and check that the speaker is online.\"\n    } }\n};\nreturn [response, observer];",
         "g": "notification_hub_alexa_main_group",
         "id": "notification_hub_alexa_failure",
         "initialize": "",
@@ -107847,6 +107856,11 @@
                 "vt": "str"
             },
             {
+                "p": "source",
+                "v": "sunset",
+                "vt": "str"
+            },
+            {
                 "p": "_external_test_scenario",
                 "v": "route_failure",
                 "vt": "str"
@@ -107945,7 +107959,8 @@
             "external_confirmation_restart_close",
             "external_confirmation_target_close",
             "external_confirmation_target_alert_out",
-            "external_confirmation_target_alert_catalog"
+            "external_confirmation_target_alert_catalog",
+            "external_confirmation_sunset_result_out"
         ],
         "x": 64,
         "y": 1079,
@@ -108162,8 +108177,8 @@
         "z": "ce258dec9814b96b",
         "g": "external_confirmation_target_group",
         "name": "Fechar resultado por lâmpada",
-        "func": "// Closes the per-target result of the last command exactly once: when every target answered, at the end of the\n// confirmation window, or on the first start after a restart that lost the live window. A radio failure opens one\n// deduplicated notice; a later command confirmed by those targets dismisses it. The command is never repeated.\nconst TARGETS = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem', refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };\nconst CAUSES = { nwk_no_route: 'sem rota na rede Zigbee', mac_no_ack: 'o aparelho não respondeu',\n    mac_channel_access_failure: 'canal de rádio ocupado', delivery_failed: 'entrega falhou', timeout: 'tempo esgotado',\n    command_failed_unclassified: 'falha não classificada' };\nconst testMode = msg._external_lighting_test === true;\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst get = key => flow.get(key + suffix, store);\nconst put = (key, value) => flow.set(key + suffix, value, store);\nconst reason = msg.external_close_reason;\nif (!['all_targets_concluded', 'deadline', 'runtime_restarted'].includes(reason)) return null;\n// The durable last-operation record (since 05/12/2026) or, for commands issued before it existed, the pending\n// expectation: the newer of the two is the operation to judge.\nconst last = ['external_last_operation_v1', 'external_pending_v1'].map(get).filter(v => v && typeof v.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(v.operation_id) && ['on', 'off'].includes(v.expected) && Number.isFinite(v.issued_at))\n    .sort((a, b) => b.issued_at - a.issued_at)[0];\nif (!last) return null;\nconst expiresAt = Number.isFinite(last.expires_at) ? last.expires_at : last.issued_at + 60000;\nif (get('external_operation_result_v1')?.operation_id === last.operation_id) return null;\nif (reason !== 'runtime_restarted' && msg.external_operation_id !== last.operation_id) return null;\nconst now = Date.now();\nif (reason === 'runtime_restarted') {\n    // A window still live in this runtime closes by its own deadline; records from before the restart close now.\n    const epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');\n    if (typeof epoch === 'string' && last.runtime_epoch === epoch && now < expiresAt) return null;\n}\nconst evidence = get('external_target_evidence_v1');\nconst zigbee = evidence?.operation_id === last.operation_id ? evidence.targets ?? {} : {};\nconst ha = get('external_ha_observation_v1');\nconst reports = ha?.operation_id === last.operation_id ? ha.devices ?? {} : {};\nconst targets = Object.entries(TARGETS).map(([id, label]) => {\n    const z = zigbee[id] ?? {};\n    const [verdict, why] = z.reported === last.expected ? ['confirmed', 'zigbee_reported_expected_state_after_command']\n        : z.failure ? ['failed', 'command_failed_at_radio']\n        : z.reported ? ['mismatch', 'zigbee_reported_opposite_state']\n        : reports[id] === 'confirmed' ? ['confirmed', 'home_assistant_fresh_report_matches']\n        : reports[id] === 'mismatch' ? ['mismatch', 'home_assistant_fresh_report_differs']\n        : ['no_report', 'no_zigbee_or_fresh_home_assistant_report_in_window'];\n    return { id, label, verdict, reason: why, failure_code: z.failure ?? null,\n        reported: z.reported ?? null, reported_at: z.reported_at ?? null, failure_at: z.failure_at ?? null };\n});\nconst failed = targets.filter(t => t.verdict === 'failed');\nconst outcome = failed.length ? 'target_failure' : targets.some(t => t.verdict === 'mismatch') ? 'target_mismatch'\n    : targets.every(t => t.verdict === 'confirmed') ? 'all_confirmed' : 'partial_evidence';\nconst pending = get('external_pending_v1');\nif (pending?.operation_id === last.operation_id) {\n    put('external_pending_v1', null);\n    put('external_confirmation_expectation_v2', { version: 2, operation_id: last.operation_id,\n        status: 'closed_by_target_result', reason, closed_at: now });\n}\nconst result = { version: 1, operation_id: last.operation_id, issued_at: last.issued_at, expected: last.expected,\n    trigger: last.trigger ?? null, closed_at: now, close_reason: reason, outcome, targets, command_repeated: false,\n    notice: 'none' };\nconst incident = get('external_target_incident_v1');\nconst signature = failed.map(t => `${t.id}:${t.failure_code}`).join('|');\nconst intention = last.expected === 'on' ? 'ligar' : 'desligar';\nlet alert = null;\nif (failed.length) {\n    const duplicate = incident?.open === true && incident.signature === signature && incident.expected === last.expected;\n    put('external_target_incident_v1', { version: 1, open: true, signature, expected: last.expected,\n        targets: failed.map(t => t.id), opened_at: duplicate ? incident.opened_at : now, last_operation_id: last.operation_id });\n    result.notice = duplicate ? 'duplicate_of_open_incident' : 'failure_notice';\n    if (!duplicate) {\n        const names = failed.map(t => `${t.label} (${CAUSES[t.failure_code] ?? CAUSES.command_failed_unclassified})`).join(', ');\n        const ok = targets.filter(t => t.verdict === 'confirmed').map(t => t.label);\n        alert = { title: (testMode ? 'TESTE — ' : '') + 'Iluminação externa: lâmpada sem confirmação',\n            message: `${testMode ? 'TESTE: ' : ''}Comando de ${intention}: ${names} não ${failed.length > 1 ? 'confirmaram' : 'confirmou'}` +\n                ` no rádio Zigbee.${ok.length ? ` Confirmaram: ${ok.join(', ')}.` : ''} O comando não foi repetido;` +\n                ' verifique o aparelho e a rota Zigbee.' };\n        alert = { _global_observer_test: testMode, observer_now: now,\n            external_target_notice: { expected: last.expected, targets },\n            payload: { test_mode: testMode, observer_kind: 'external_lighting_target_failure', incident_key: 'exterior_light_targets',\n                persistent_notification_operation: 'create', mobile_notification: true, recovery: false,\n                first_detected_at: new Date(now).toISOString(), policy_decided_at: new Date(now).toISOString(),\n                source_observed_at: new Date(Math.min(...failed.map(t => t.failure_at ?? now))).toISOString(),\n                source_time_kind: 'flow_receipt_of_bridge_log' },\n            alert };\n    }\n} else if (incident?.open === true && incident.targets?.length &&\n    incident.targets.every(id => targets.find(t => t.id === id)?.verdict === 'confirmed')) {\n    // Resolved condition: dismiss the notice, never a persistent \"recovered\" notice.\n    put('external_target_incident_v1', { ...incident, open: false, closed_at: now, closed_by_operation_id: last.operation_id });\n    result.notice = 'dismissed_after_targets_confirmed';\n    alert = { _global_observer_test: testMode, observer_now: now,\n        payload: { test_mode: testMode, observer_kind: 'domain_recovery', persistent_incident_kind: 'external_lighting_target_failure',\n            persistent_notification_operation: 'dismiss', mobile_notification: false, incident_key: 'exterior_light_targets',\n            resolution: 'later_command_confirmed_by_targets' },\n        alert: { title: 'Iluminação externa confirmada', message: 'Um comando posterior foi confirmado pelas lâmpadas que tinham falhado.' } };\n}\nput('external_operation_result_v1', result);\nnode.status({ fill: failed.length ? 'red' : outcome === 'all_confirmed' ? 'green' : 'yellow', shape: 'dot',\n    text: `${testMode ? 'TESTE: ' : ''}${outcome} (${reason})` });\nreturn alert;",
-        "outputs": 1,
+        "func": "// Closes the per-target result of the last command exactly once: when every target answered, at the end of the\n// confirmation window, or on the first start after a restart that lost the live window. A radio failure opens one\n// deduplicated notice; a later command confirmed by those targets dismisses it. The command is never repeated.\nconst TARGETS = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem', refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };\nconst CAUSES = { nwk_no_route: 'sem rota na rede Zigbee', mac_no_ack: 'o aparelho não respondeu',\n    mac_channel_access_failure: 'canal de rádio ocupado', delivery_failed: 'entrega falhou', timeout: 'tempo esgotado',\n    command_failed_unclassified: 'falha não classificada' };\nconst testMode = msg._external_lighting_test === true;\nconst suffix = testMode ? '__test' : '';\nconst store = testMode ? undefined : 'persistent';\nconst get = key => flow.get(key + suffix, store);\nconst put = (key, value) => flow.set(key + suffix, value, store);\nconst reason = msg.external_close_reason;\nif (!['all_targets_concluded', 'deadline', 'runtime_restarted'].includes(reason)) return null;\n// The durable last-operation record (since 05/12/2026) or, for commands issued before it existed, the pending\n// expectation: the newer of the two is the operation to judge.\nconst last = ['external_last_operation_v1', 'external_pending_v1'].map(get).filter(v => v && typeof v.operation_id === 'string' &&\n    /^[A-Za-z0-9_-]{1,128}$/.test(v.operation_id) && ['on', 'off'].includes(v.expected) && Number.isFinite(v.issued_at))\n    .sort((a, b) => b.issued_at - a.issued_at)[0];\nif (!last) return null;\nconst expiresAt = Number.isFinite(last.expires_at) ? last.expires_at : last.issued_at + 60000;\nif (get('external_operation_result_v1')?.operation_id === last.operation_id) return null;\nif (reason !== 'runtime_restarted' && msg.external_operation_id !== last.operation_id) return null;\nconst now = Date.now();\nconst epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');\nif (reason === 'runtime_restarted') {\n    // A window still live in this runtime closes by its own deadline; records from before the restart close now.\n    if (typeof epoch === 'string' && last.runtime_epoch === epoch && now < expiresAt) return null;\n}\nconst evidence = get('external_target_evidence_v1');\nconst zigbee = evidence?.operation_id === last.operation_id ? evidence.targets ?? {} : {};\nconst ha = get('external_ha_observation_v1');\nconst reports = ha?.operation_id === last.operation_id ? ha.devices ?? {} : {};\nconst targets = Object.entries(TARGETS).map(([id, label]) => {\n    const z = zigbee[id] ?? {};\n    const [verdict, why] = z.reported === last.expected ? ['confirmed', 'zigbee_reported_expected_state_after_command']\n        : z.failure ? ['failed', 'command_failed_at_radio']\n        : z.reported ? ['mismatch', 'zigbee_reported_opposite_state']\n        : reports[id] === 'confirmed' ? ['confirmed', 'home_assistant_fresh_report_matches']\n        : reports[id] === 'mismatch' ? ['mismatch', 'home_assistant_fresh_report_differs']\n        : ['no_report', 'no_zigbee_or_fresh_home_assistant_report_in_window'];\n    return { id, label, verdict, reason: why, failure_code: z.failure ?? null,\n        reported: z.reported ?? null, reported_at: z.reported_at ?? null, failure_at: z.failure_at ?? null };\n});\nconst failed = targets.filter(t => t.verdict === 'failed');\nconst outcome = failed.length ? 'target_failure' : targets.some(t => t.verdict === 'mismatch') ? 'target_mismatch'\n    : targets.every(t => t.verdict === 'confirmed') ? 'all_confirmed' : 'partial_evidence';\nconst pending = get('external_pending_v1');\nif (pending?.operation_id === last.operation_id) {\n    put('external_pending_v1', null);\n    put('external_confirmation_expectation_v2', { version: 2, operation_id: last.operation_id,\n        status: 'closed_by_target_result', reason, closed_at: now });\n}\nconst result = { version: 1, operation_id: last.operation_id, issued_at: last.issued_at, expected: last.expected,\n    trigger: last.trigger ?? null, closed_at: now, close_reason: reason, outcome, targets, command_repeated: false,\n    notice: 'none' };\nconst incident = get('external_target_incident_v1');\nconst signature = failed.map(t => `${t.id}:${t.failure_code}`).join('|');\nconst intention = last.expected === 'on' ? 'ligar' : 'desligar';\nlet alert = null;\nif (failed.length) {\n    const duplicate = incident?.open === true && incident.signature === signature && incident.expected === last.expected;\n    put('external_target_incident_v1', { version: 1, open: true, signature, expected: last.expected,\n        targets: failed.map(t => t.id), opened_at: duplicate ? incident.opened_at : now, last_operation_id: last.operation_id });\n    result.notice = duplicate ? 'duplicate_of_open_incident' : 'failure_notice';\n    if (!duplicate) {\n        const names = failed.map(t => `${t.label} (${CAUSES[t.failure_code] ?? CAUSES.command_failed_unclassified})`).join(', ');\n        const ok = targets.filter(t => t.verdict === 'confirmed').map(t => t.label);\n        alert = { title: (testMode ? 'TESTE — ' : '') + 'Iluminação externa: lâmpada sem confirmação',\n            message: `${testMode ? 'TESTE: ' : ''}Comando de ${intention}: ${names} não ${failed.length > 1 ? 'confirmaram' : 'confirmou'}` +\n                ` no rádio Zigbee.${ok.length ? ` Confirmaram: ${ok.join(', ')}.` : ''} O comando não foi repetido;` +\n                ' verifique o aparelho e a rota Zigbee.' };\n        alert = { _global_observer_test: testMode, observer_now: now,\n            external_target_notice: { expected: last.expected, targets },\n            payload: { test_mode: testMode, observer_kind: 'external_lighting_target_failure', incident_key: 'exterior_light_targets',\n                persistent_notification_operation: 'create', mobile_notification: true, recovery: false,\n                first_detected_at: new Date(now).toISOString(), policy_decided_at: new Date(now).toISOString(),\n                source_observed_at: new Date(Math.min(...failed.map(t => t.failure_at ?? now))).toISOString(),\n                source_time_kind: 'flow_receipt_of_bridge_log' },\n            alert };\n    }\n} else if (incident?.open === true && incident.targets?.length &&\n    incident.targets.every(id => targets.find(t => t.id === id)?.verdict === 'confirmed')) {\n    // Resolved condition: dismiss the notice, never a persistent \"recovered\" notice.\n    put('external_target_incident_v1', { ...incident, open: false, closed_at: now, closed_by_operation_id: last.operation_id });\n    result.notice = 'dismissed_after_targets_confirmed';\n    alert = { _global_observer_test: testMode, observer_now: now,\n        payload: { test_mode: testMode, observer_kind: 'domain_recovery', persistent_incident_kind: 'external_lighting_target_failure',\n            persistent_notification_operation: 'dismiss', mobile_notification: false, incident_key: 'exterior_light_targets',\n            resolution: 'later_command_confirmed_by_targets' },\n        alert: { title: 'Iluminação externa confirmada', message: 'Um comando posterior foi confirmado pelas lâmpadas que tinham falhado.' } };\n}\nput('external_operation_result_v1', result);\nnode.status({ fill: failed.length ? 'red' : outcome === 'all_confirmed' ? 'green' : 'yellow', shape: 'dot',\n    text: `${testMode ? 'TESTE: ' : ''}${outcome} (${reason})` });\nconst sunset = last.sunset_announcement === true && last.expected === 'on' && reason !== 'runtime_restarted' &&\n    typeof epoch === 'string' && last.runtime_epoch === epoch\n    ? { _external_lighting_test: testMode, external_sunset_result: result }\n    : null;\nreturn alert || sunset ? [alert, sunset] : null;",
+        "outputs": 2,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -108174,6 +108189,9 @@
         "wires": [
             [
                 "external_confirmation_target_alert_catalog"
+            ],
+            [
+                "external_confirmation_sunset_result_out"
             ]
         ]
     },
@@ -116120,5 +116138,517 @@
         "x": 2285,
         "y": 130,
         "wires": []
+    },
+    {
+        "id": "external_confirmation_sunset_result_out",
+        "type": "link out",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_target_group",
+        "name": "Resultado do pôr do sol → anúncio",
+        "mode": "link",
+        "links": [
+            "external_confirmation_sunset_result_in"
+        ],
+        "x": 1260,
+        "y": 1230,
+        "wires": []
+    },
+    {
+        "id": "external_confirmation_sunset_group",
+        "type": "group",
+        "z": "ce258dec9814b96b",
+        "name": "5. Pôr do sol — anúncio do resultado",
+        "style": {
+            "label": true,
+            "color": "#7c3aed"
+        },
+        "nodes": [
+            "external_confirmation_sunset_result_in",
+            "external_confirmation_sunset_announcement",
+            "external_confirmation_sunset_gate",
+            "external_confirmation_sunset_dry_out",
+            "external_confirmation_sunset_alexa_out"
+        ],
+        "x": 1425,
+        "y": 1079,
+        "w": 1050,
+        "h": 202
+    },
+    {
+        "id": "external_confirmation_sunset_result_in",
+        "type": "link in",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_sunset_group",
+        "name": "Receber resultado do pôr do sol",
+        "links": [
+            "external_confirmation_sunset_result_out"
+        ],
+        "x": 1490,
+        "y": 1190,
+        "wires": [
+            [
+                "external_confirmation_sunset_announcement"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_sunset_announcement",
+        "type": "function",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_sunset_group",
+        "name": "Dizer quais luzes confirmaram ou falharam",
+        "func": "const result = msg.external_sunset_result;\nif (result.outcome === 'all_confirmed') {\n    msg.notify_text = 'Pôr do sol. A iluminação externa foi ligada.';\n    return msg;\n}\n\nconst labels = {\n    lampada_varanda: 'a luz da varanda',\n    lampadas_garagem: 'as luzes da garagem',\n    refletores_jardim: 'os refletores do jardim',\n    abajour_sala_de_estar: 'o abajur da sala'\n};\nconst list = new Intl.ListFormat('pt-BR');\nconst names = verdict => list.format(result.targets.filter(target => target.verdict === verdict).map(target => labels[target.id]));\nconst confirmed = names('confirmed');\nconst failed = names('failed');\nconst mismatch = names('mismatch');\nconst missing = names('no_report');\nmsg.notify_text = [\n    'Pôr do sol.',\n    confirmed ? `O acendimento foi confirmado para ${confirmed}.` : 'Nenhuma luz teve o acendimento confirmado.',\n    failed ? `Houve falha no comando para ${failed}.` : '',\n    mismatch ? `Foi informado o estado desligado para ${mismatch}.` : '',\n    missing ? `Fiquei sem confirmação para ${missing}.` : ''\n].filter(Boolean).join(' ');\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1740,
+        "y": 1190,
+        "wires": [
+            [
+                "external_confirmation_sunset_gate"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_sunset_gate",
+        "type": "switch",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_sunset_group",
+        "name": "Anúncio simulado?",
+        "property": "_external_lighting_test",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 2040,
+        "y": 1190,
+        "wires": [
+            [
+                "external_confirmation_sunset_dry_out"
+            ],
+            [
+                "external_confirmation_sunset_alexa_out"
+            ]
+        ]
+    },
+    {
+        "id": "external_confirmation_sunset_dry_out",
+        "type": "link out",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_sunset_group",
+        "name": "Anúncio TESTE → terminal",
+        "mode": "link",
+        "links": [
+            "external_visual_dry_in"
+        ],
+        "x": 2300,
+        "y": 1150,
+        "wires": []
+    },
+    {
+        "id": "external_confirmation_sunset_alexa_out",
+        "type": "link out",
+        "z": "ce258dec9814b96b",
+        "g": "external_confirmation_sunset_group",
+        "name": "Anúncio do pôr do sol → Alexa",
+        "mode": "link",
+        "links": [
+            "external_visual_alexa_in"
+        ],
+        "x": 2300,
+        "y": 1230,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_alexa_probe_group",
+        "type": "group",
+        "z": "notification_hub_alexa_tab",
+        "name": "Saúde do conector Alexa e replay seguro",
+        "style": {
+            "label": true,
+            "color": "#c2410c",
+            "fill": "#fff7ed"
+        },
+        "nodes": [
+            "notification_hub_alexa_probe_note",
+            "notification_hub_alexa_probe_tick",
+            "notification_hub_alexa_probe_target",
+            "notification_hub_alexa_probe_registry",
+            "notification_hub_alexa_probe_catch",
+            "notification_hub_alexa_probe_state",
+            "notification_hub_alexa_probe_incident",
+            "notification_hub_alexa_probe_observer_out",
+            "notification_hub_alexa_probe_test_reset",
+            "notification_hub_alexa_probe_test_missing",
+            "notification_hub_alexa_probe_test_unavailable",
+            "notification_hub_alexa_probe_test_unknown",
+            "notification_hub_alexa_probe_test_available",
+            "notification_hub_alexa_probe_test_out",
+            "notification_hub_alexa_probe_test_in"
+        ],
+        "x": 1460,
+        "y": 520,
+        "w": 1580,
+        "h": 550
+    },
+    {
+        "id": "notification_hub_alexa_probe_note",
+        "type": "comment",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "A cada 60 s: ler registro e estado; duas falhas iguais abrem incidente",
+        "info": "O target privado fica apenas no adaptador. Cadastro ou estado desconhecido não encerra incidente. Uma leitura disponível encerra. TESTE: Reset → Ausente ou Indisponível duas vezes → repetir → Desconhecido → Disponível. Nenhum serviço de voz ou notificação é chamado no TESTE.",
+        "x": 2010,
+        "y": 575,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_alexa_probe_tick",
+        "type": "inject",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Ler saúde a cada 60 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "once": true,
+        "onceDelay": "25",
+        "repeat": "60",
+        "crontab": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1610,
+        "y": 655,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_target"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_target",
+        "type": "function",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Resolver vínculo de voz",
+        "func": "const service = global.get(\"publicBindings\")?.roles?.mobile_primary?.services?.notify?.target_service;\nconst name = typeof service === \"string\" ? /^notify\\.([a-z0-9_]+)$/.exec(service)?.[1] : null;\nconst device = name?.match(/^alexa_media_(?!last_called(?:_|$))([a-z0-9_]+)$/)?.[1];\nmsg._alexa_probe = { service: name ?? null, entity: device ? `media_player.${device}` : null };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1840,
+        "y": 655,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_registry"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_registry",
+        "type": "ha-api",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Ler ações e estado no HA",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "debugenabled": false,
+        "protocol": "websocket",
+        "method": "get",
+        "path": "",
+        "data": "{\"type\":\"get_services\"}",
+        "dataType": "json",
+        "responseType": "json",
+        "outputProperties": [
+            {
+                "property": "_alexa_probe_services",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "results"
+            },
+            {
+                "property": "_alexa_probe_entity_state",
+                "propertyType": "msg",
+                "value": "_alexa_probe.entity ? $entities(_alexa_probe.entity).state : null",
+                "valueType": "jsonata"
+            }
+        ],
+        "x": 2070,
+        "y": 655,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_state"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_catch",
+        "type": "catch",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Leitura HA inconclusiva",
+        "scope": [
+            "notification_hub_alexa_probe_registry"
+        ],
+        "uncaught": false,
+        "x": 2070,
+        "y": 715,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_state"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_state",
+        "type": "function",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Classificar estado Alexa",
+        "func": "const testMode = msg._alexa_probe_test === true;\nif (testMode && msg._alexa_probe_fixture === \"reset\") return { _alexa_probe_test: true, _alexa_probe_reset: true };\n\n// Synthetic samples use the same classification as the Home Assistant response.\nconst fixture = msg._alexa_probe_fixture;\nconst service = testMode ? \"alexa_media_example\" : msg._alexa_probe?.service;\nconst services = testMode ? (fixture === \"unknown\" ? null : {\n    public_bindings: { call: {} }, notify: fixture === \"missing\" ? {} : { [service]: {} }\n}) : msg._alexa_probe_services;\nconst entityRequired = testMode || Boolean(msg._alexa_probe?.entity);\nconst entityState = testMode ? (fixture === \"unavailable\" ? \"unavailable\" : \"standing_by\") : msg._alexa_probe_entity_state;\n\nlet state = \"unknown\";\nlet reason = \"ha_registry_unconfirmed\";\nif (services?.public_bindings?.call) {\n    if (!service) {\n        state = \"offline\";\n        reason = \"binding_missing\";\n    } else if (!Object.hasOwn(services.notify ?? {}, service)) {\n        state = \"offline\";\n        reason = \"notify_service_missing\";\n    } else if (entityRequired && entityState === \"unavailable\") {\n        state = \"offline\";\n        reason = \"speaker_unavailable\";\n    } else if (!entityRequired || (typeof entityState === \"string\" && entityState !== \"unknown\" && entityState.length > 0)) {\n        state = \"online\";\n        reason = \"connector_available\";\n    } else {\n        reason = \"speaker_state_unconfirmed\";\n    }\n}\nreturn { _alexa_probe_test: testMode, alexa_probe: { state, reason } };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2310,
+        "y": 655,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_incident"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_incident",
+        "type": "function",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Confirmar, deduplicar e encerrar",
+        "func": "const testMode = msg._alexa_probe_test === true;\nconst key = \"alexa_connector_incident_v1\" + (testMode ? \"__test\" : \"\");\nconst sampleKey = \"alexa_connector_sample_v1\" + (testMode ? \"__test\" : \"\");\nconst store = testMode ? \"memoryOnly\" : \"persistent\";\nif (testMode && msg._alexa_probe_reset === true) {\n    flow.set(key, null, store);\n    flow.set(sampleKey, null, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"TESTE: incidente reiniciado\" });\n    return null;\n}\n\nconst { state, reason } = msg.alexa_probe;\nconst now = Date.now();\nconst previous = flow.get(sampleKey, \"memoryOnly\") ?? {};\nconst consecutive = state === \"offline\" && previous.reason === reason && now - previous.observed_at <= 150000;\nconst open = flow.get(key, store)?.open === true;\nconst failed = state === \"offline\" && consecutive;\nconst recovery = state === \"online\" && open;\nconst firstSeen = consecutive ? previous.first_seen_at : now;\nflow.set(sampleKey, { reason, observed_at: now, first_seen_at: firstSeen }, \"memoryOnly\");\n\nif (!testMode && previous.reason !== reason) node.log(`ALEXA_CONNECTOR_HEALTH state=${state} reason=${reason}`);\nnode.status({ fill: state === \"online\" ? \"green\" : failed ? \"red\" : \"yellow\", shape: \"ring\",\n    text: `${testMode ? \"TESTE: \" : \"\"}${reason}` });\nif ((!failed || open) && !recovery) return null;\nflow.set(key, { open: !recovery, reason, observed_at: now }, store);\n\nconst causes = {\n    binding_missing: [\"O vínculo de voz no Home Assistant está ausente.\", \"The Home Assistant voice binding is missing.\"],\n    notify_service_missing: [\"O serviço de voz configurado deixou de aparecer no Home Assistant.\", \"The configured voice service is missing from Home Assistant.\"],\n    speaker_unavailable: [\"O alto-falante configurado está indisponível no Home Assistant.\", \"The configured speaker is unavailable in Home Assistant.\"]\n};\nconst [pt, en] = causes[reason] ?? [\"O conector voltou a ficar disponível no Home Assistant.\", \"The connector is available again in Home Assistant.\"];\nconst prefix = testMode ? \"TESTE — \" : \"\";\nconst kind = \"alexa_connector_unavailable\";\nreturn {\n    _global_observer_test: testMode,\n    observer_alert: { audience: \"owner\" },\n    payload: {\n        test_mode: testMode, observer_kind: recovery ? \"domain_recovery\" : kind,\n        persistent_incident_kind: kind, incident_key: \"voice_assistant_primary\", reason,\n        persistent_notification_operation: recovery ? \"dismiss\" : \"create\", mobile_notification: !recovery,\n        first_detected_at: new Date(firstSeen).toISOString(), policy_decided_at: new Date(now).toISOString()\n    },\n    alert: {\n        severity: recovery ? \"resolved\" : \"warning\",\n        title: prefix + (recovery ? \"Alexa: conector disponível\" : \"Alexa: conector indisponível\"),\n        message: recovery ? pt : `${pt} Os anúncios podem ficar sem áudio. O que fazer: confira Alexa Media Player em Configurações → Dispositivos e serviços e verifique se o alto-falante está online.`,\n        translations: { en: {\n            title: prefix + (recovery ? \"Alexa: connector available\" : \"Alexa: connector unavailable\"),\n            message: recovery ? en : `${en} Announcements may be silent. What to do: check Alexa Media Player under Settings → Devices & services and check that the speaker is online.`\n        } }\n    }\n};",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2560,
+        "y": 655,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_observer_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_observer_out",
+        "type": "link out",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Saúde Alexa → observador global",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 2780,
+        "y": 655,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_alexa_probe_test_reset",
+        "type": "inject",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "TESTE: Reset",
+        "props": [
+            {
+                "p": "_alexa_probe_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_alexa_probe_fixture",
+                "v": "reset",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "x": 1650,
+        "y": 790,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_test_missing",
+        "type": "inject",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "TESTE: Serviço ausente",
+        "props": [
+            {
+                "p": "_alexa_probe_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_alexa_probe_fixture",
+                "v": "missing",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "x": 1650,
+        "y": 845,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_test_unavailable",
+        "type": "inject",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "TESTE: Alto-falante indisponível",
+        "props": [
+            {
+                "p": "_alexa_probe_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_alexa_probe_fixture",
+                "v": "unavailable",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "x": 1650,
+        "y": 900,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_test_unknown",
+        "type": "inject",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "TESTE: Leitura inconclusiva",
+        "props": [
+            {
+                "p": "_alexa_probe_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_alexa_probe_fixture",
+                "v": "unknown",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "x": 1650,
+        "y": 955,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_test_available",
+        "type": "inject",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "TESTE: Vínculo e estado disponíveis",
+        "props": [
+            {
+                "p": "_alexa_probe_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_alexa_probe_fixture",
+                "v": "available",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "x": 1650,
+        "y": 1010,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_probe_test_out",
+        "type": "link out",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Amostras TESTE → classificação real",
+        "mode": "link",
+        "links": [
+            "notification_hub_alexa_probe_test_in"
+        ],
+        "x": 1880,
+        "y": 900,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_alexa_probe_test_in",
+        "type": "link in",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_probe_group",
+        "name": "Amostras sintéticas",
+        "links": [
+            "notification_hub_alexa_probe_test_out"
+        ],
+        "x": 2200,
+        "y": 780,
+        "wires": [
+            [
+                "notification_hub_alexa_probe_state"
+            ]
+        ]
     }
 ]

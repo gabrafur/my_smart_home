@@ -91,6 +91,38 @@ returned to the caller, but it does not create another push or persistent
 notification about the channel itself. `unknown` and `checking` are not treated
 as confirmation of an outage and keep the delivery alert.
 
+## Alexa connector availability
+
+The `hub_notificacoes_alexa` tab checks the availability of
+`voice_assistant_primary` every 60 s, even when no flow requests speech. A
+successful Home Assistant service list read lets the monitor check the exact
+action configured in the private binding. When the action maps to an
+identifiable `media_player`, the monitor also checks the entity's reported
+availability. The check is passive. An inconclusive read stays diagnostic and
+does not confirm an outage or recovery.
+
+Two consecutive unavailable observations with the same reason confirm an
+`alexa_connector_unavailable` incident. The observer records the reason,
+routes a push to the owner, and creates a persistent Home Assistant
+notification. Persistent incident state prevents repeated pushes on each
+check or redeploy. A new healthy observation removes the existing notice
+without another push. MCP can read the notice through
+[`ha_notifications`](raspberry-mcp/reference/notifications.md) (Portuguese),
+and the existing
+[Events](raspberry-mcp/reference/events-and-host-observation.md)
+subscription can forward notice revisions.
+
+Failures reported while calling the Alexa action also go to the observer with
+guidance for checking the connector. An `accepted` receipt records that the
+action returned without an error in Home Assistant. Confirmation of speech
+from the device requires separate observation.
+
+In the Alexa hub test group, reset the test state and inject the same
+unavailability scenario twice. Check for one incident at the observer terminal.
+Repeat the failure to verify deduplication. Inject an inconclusive reading to
+check that the incident stays open, then inject recovery and check the
+simulated removal. The results carry `simulated: true` and `dispatched: false`.
+
 ## Alert audience
 
 Every alert has one audience: the owner (Home Assistant panel and phone) or

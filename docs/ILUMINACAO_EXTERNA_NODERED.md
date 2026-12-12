@@ -120,8 +120,7 @@ automatica.
    comando exige observação válida estritamente posterior à intenção, recebida
    dentro da janela vigente. Timestamp igual ao comando permanece inconclusivo. Um estado `on` que
    permaneceu `on`, com data anterior ao comando, não comprova falha nem um novo
-   aceite do comando: se todos os estados coincidem com o solicitado, o fluxo
-   permanece silencioso e a confirmação continua `unconfirmed`.
+   aceite do comando. Nesse ramo, a confirmação continua `unconfirmed`.
 9. Somente uma leitura válida posterior ao comando, com `on` ou `off` oposto
    ao esperado, gera aviso de divergência. `unknown`, `unavailable`, ausência ou
    data antiga permanecem `unconfirmed`, sem aviso de falha e sem repetir o
@@ -130,8 +129,9 @@ automatica.
    recuperação quando a leitura volta. Dentro da janela, dados inconclusivos
    mantêm a expectativa pendente e silenciosa. Uma divergência nova válida encerra
    essa expectativa e abre ou mantém o incidente real, sem repetir o comando.
-   Confirmação integral também encerra a expectativa. O prazo vencido encerra a
-   expectativa silenciosamente; expiração não acusa falha física nem recuperação.
+   Confirmação integral também encerra a expectativa. O vencimento encerra a
+   expectativa sem classificar falha física ou recuperação. O anúncio do pôr
+   do sol usa o resultado por lâmpada descrito em [Avisos](#avisos).
    Após qualquer encerramento, mudanças manuais e callbacks antigos são ignorados.
    Uma recuperação de incidente anterior exige uma nova intenção explícita e
    observações novas de todos os destinos; não atribui uma mudança manual ao
@@ -151,6 +151,16 @@ Os avisos desta aba chamam o hub Alexa com o target lógico
 `voice_assistant_primary`. Somente o hub conhece a ação allowlisted
 `mobile_primary/notify`. O flow `alarme_casa` possui seu próprio adaptador para
 o mesmo hub, evitando fios diretos entre fluxos de negócio.
+
+Ao anoitecer, o resultado fechado por lâmpada prepara um único anúncio para o
+comando de ligar. Se todos os destinos confirmaram, o fluxo solicita a mensagem
+habitual. Se algum destino ficou sem confirmação, a mensagem descreve o
+resultado observado e termina com os nomes das lâmpadas sem confirmação. O
+aviso de falha Zigbee continua seguindo o observador global. O encerramento
+do comando de desligar ao amanhecer não gera esse anúncio.
+
+A disponibilidade do canal Alexa é monitorada pelo próprio hub. Veja
+[Disponibilidade do conector Alexa](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#disponibilidade-do-conector-alexa).
 
 ## Historico relevante
 

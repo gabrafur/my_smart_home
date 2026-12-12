@@ -124,9 +124,7 @@ compensated with an automatic turn-on.
    the four targets. Confirming the command requires a valid observation strictly
    after the intent, received within the current window. A timestamp equal to the
    command stays inconclusive. An `on` state that stayed `on`, dated before the
-   command, proves neither a failure nor a new acceptance of the command: if
-   every state matches the requested one, the flow stays silent and the
-   confirmation stays `unconfirmed`.
+   command, leaves confirmation `unconfirmed` on this branch.
 9. Only a valid read after the command, with `on` or `off` opposite to the
    expected one, produces a mismatch notice. `unknown`, `unavailable`, absence or
    an old date stay `unconfirmed`, without a failure notice and without repeating
@@ -135,8 +133,9 @@ compensated with an automatic turn-on.
    recovery when the read comes back. Within the window, inconclusive data keep
    the expectation pending and silent. A new valid mismatch ends that expectation
    and opens or keeps the real incident, without repeating the command. Full
-   confirmation also ends the expectation. The expired deadline ends the
-   expectation silently; expiry claims neither a physical failure nor recovery.
+   confirmation also ends the expectation. Expiry ends the expectation without
+   classifying a physical failure or recovery. The sunset announcement uses the
+   per-bulb result described in [Notices](#notices).
    After any ending, manual changes and old callbacks are ignored. Recovery from
    an earlier incident requires a new explicit intent and new observations from
    every target; it does not attribute a manual change to the old command. Legacy
@@ -155,6 +154,16 @@ This tab's notices call the Alexa hub with the logical target
 `voice_assistant_primary`. Only the hub knows the allowlisted action
 `mobile_primary/notify`. The `alarme_casa` flow has its own adapter for the same
 hub, avoiding direct wires between business flows.
+
+At sunset, the completed per-bulb result produces one announcement request for
+the turn-on command. When every target confirms, the flow requests the usual
+message. Otherwise, the message describes the observed result and ends with the
+names of the unconfirmed lights. The separate Zigbee
+failure notice still goes to the global observer. Closing the sunrise turn-off
+command does not produce this announcement.
+
+The hub monitors Alexa availability. See
+[Alexa connector availability](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md#alexa-connector-availability).
 
 ## Relevant history
 

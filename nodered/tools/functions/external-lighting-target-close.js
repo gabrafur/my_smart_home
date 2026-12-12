@@ -22,9 +22,9 @@ const expiresAt = Number.isFinite(last.expires_at) ? last.expires_at : last.issu
 if (get('external_operation_result_v1')?.operation_id === last.operation_id) return null;
 if (reason !== 'runtime_restarted' && msg.external_operation_id !== last.operation_id) return null;
 const now = Date.now();
+const epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');
 if (reason === 'runtime_restarted') {
     // A window still live in this runtime closes by its own deadline; records from before the restart close now.
-    const epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');
     if (typeof epoch === 'string' && last.runtime_epoch === epoch && now < expiresAt) return null;
 }
 const evidence = get('external_target_evidence_v1');
@@ -93,4 +93,8 @@ if (failed.length) {
 put('external_operation_result_v1', result);
 node.status({ fill: failed.length ? 'red' : outcome === 'all_confirmed' ? 'green' : 'yellow', shape: 'dot',
     text: `${testMode ? 'TESTE: ' : ''}${outcome} (${reason})` });
-return alert;
+const sunset = last.sunset_announcement === true && last.expected === 'on' && reason !== 'runtime_restarted' &&
+    typeof epoch === 'string' && last.runtime_epoch === epoch
+    ? { _external_lighting_test: testMode, external_sunset_result: result }
+    : null;
+return alert || sunset ? [alert, sunset] : null;

@@ -23,13 +23,16 @@ function harness() {
     };
     const allowed = build('external-lighting-command-allowed');
     const policy = { confirmation_settle_seconds: 5, confirmation_window_seconds: 60 };
-    const command = (id, testMode = false, expected = 'on') => {
-        const msg = { _msgid: id, expected_state: expected, source: 'sunset', _external_command: { test_mode: testMode, policy } };
+    const command = (id, testMode = false, expected = 'on', source = 'sunset', recoveryConfirmed = false) => {
+        const msg = { _msgid: id, expected_state: expected, source, external_lighting_recovery_confirmed: recoveryConfirmed,
+            _external_command: { test_mode: testMode, policy } };
         assert.equal(allowed(msg), msg);
         return msg;
     };
     return { flow, persistent, memory, errors, command, evidence: build('external-lighting-target-evidence'),
         deadline: build('external-lighting-target-deadline'), close: build('external-lighting-target-close'),
+        announcement: build('external-lighting-sunset-announcement'), dryRun: build('external-lighting-dry-run'),
+        validateAlexa: build('notification-hub-alexa-validate'),
         catalog: build('external-lighting-incident-catalog'),
         confirm: build('external-lighting-confirmation-message'), synth: build('external-lighting-target-test-evidence'),
         advance: ms => { now += ms; }, now: () => now };
@@ -45,7 +48,7 @@ test('three reports and one route failure close the result early with one failur
     assert.equal(h.evidence({ ...report('lampada_varanda', 'OFF'), retain: true }), null, 'retained messages are ignored');
     const done = h.evidence(failure('abajour_sala_de_estar'));
     assert.deepEqual(JSON.parse(JSON.stringify(done)), { _external_lighting_test: false, external_close_reason: 'all_targets_concluded', external_operation_id: 'op-a' });
-    const alert = h.close(done);
+    const [alert, speech] = h.close(done);
     const result = h.persistent.get('external_operation_result_v1');
     assert.equal(result.outcome, 'target_failure');
     assert.equal(result.command_repeated, false);
@@ -62,6 +65,9 @@ test('three reports and one route failure close the result early with one failur
     assert.match(copy.translations.en.message, /living-room lamp \(no Zigbee route\)/);
     assert.match(copy.translations.en.message, /The command was not repeated/);
     assert.equal(alert._global_observer_test, false);
+    const text = h.announcement(speech).notify_text;
+    assert.match(text, /O acendimento foi confirmado para a luz da varanda, as luzes da garagem e os refletores do jardim\./);
+    assert.match(text, /Houve falha no comando para o abajur da sala\.$/);
     // Closing is once per operation: the deadline after an early close does nothing.
     const late = h.deadline(cmd);
     h.advance(late.delay);
@@ -70,7 +76,7 @@ test('three reports and one route failure close the result early with one failur
     assert.equal(h.errors.length, 0);
 });
 
-test('deadline closes silently with no_report, and Home Assistant fresh reports count per target', () => {
+test('the deadline announces missing sunset reports, while the Zigbee incident stays silent', () => {
     const h = harness(), cmd = h.command('op-b');
     const wait = h.deadline(cmd);
     assert.equal(wait.delay, 60_000);
@@ -79,7 +85,9 @@ test('deadline closes silently with no_report, and Home Assistant fresh reports 
         { state: 'on', observed_at: new Date(i < 2 ? h.now() - 1 : h.now() - 600_000).toISOString() }])) } });
     assert.ok(h.persistent.get('external_pending_v1'), 'stale reports keep the HA expectation open');
     h.advance(54_000);
-    assert.equal(h.close(wait), null);
+    const [alert, speech] = h.close(wait);
+    assert.equal(alert, null);
+    assert.match(h.announcement(speech).notify_text, /Fiquei sem confirmação para os refletores do jardim e o abajur da sala\.$/);
     const result = h.persistent.get('external_operation_result_v1');
     assert.equal(result.close_reason, 'deadline');
     assert.deepEqual(result.targets.map(t => t.reason), ['home_assistant_fresh_report_matches', 'home_assistant_fresh_report_matches',
@@ -87,6 +95,68 @@ test('deadline closes silently with no_report, and Home Assistant fresh reports 
     assert.equal(result.outcome, 'partial_evidence');
     assert.equal(result.notice, 'none');
     assert.equal(h.persistent.get('external_pending_v1'), null);
+});
+
+test('the sunset result announces full confirmation once and suppresses the earlier HA announcement', () => {
+    const h = harness(), cmd = h.command('sunset-fresh');
+    const wait = h.deadline(cmd);
+    h.advance(6000);
+    const observed_at = new Date(h.now()).toISOString();
+    const [earlySpeech] = h.confirm({ ...cmd, source: 'state_reconciliation', payload: { observations: Object.fromEntries(
+        targets.map(id => [id, { state: 'on', observed_at }])) } });
+    assert.equal(earlySpeech, null);
+    h.advance(54_000);
+    const [alert, speech] = h.close(wait);
+    assert.equal(alert, null);
+    assert.equal(h.announcement(speech).notify_text, 'Pôr do sol. A iluminação externa foi ligada.');
+    assert.equal(h.close(wait), null);
+});
+
+test('opposite and missing states stay distinct, even when no target confirms sunset', () => {
+    const h = harness(), cmd = h.command('sunset-none');
+    h.advance(6000);
+    h.evidence(report(targets[0], 'OFF'));
+    h.evidence(failure(targets[3]));
+    const close = h.deadline(cmd);
+    h.advance(close.delay);
+    const [, speech] = h.close(close);
+    const text = h.announcement(speech).notify_text;
+    assert.match(text, /Nenhuma luz teve o acendimento confirmado\./);
+    assert.match(text, /Houve falha no comando para o abajur da sala\./);
+    assert.match(text, /Foi informado o estado desligado para a luz da varanda\./);
+    assert.match(text, /Fiquei sem confirmação para as luzes da garagem e os refletores do jardim\.$/);
+});
+
+test('every per-target verdict combination fits the Alexa hub contract', () => {
+    const h = harness();
+    const verdicts = ['confirmed', 'failed', 'mismatch', 'no_report'];
+    const combinations = targets.reduce(rows => rows.flatMap(row => verdicts.map(verdict => [...row, verdict])), [[]]);
+    for (const states of combinations) {
+        const { notify_text } = h.announcement({ external_sunset_result: {
+            outcome: states.every(state => state === 'confirmed') ? 'all_confirmed' : 'partial_evidence',
+            targets: targets.map((id, index) => ({ id, verdict: states[index] }))
+        } });
+        const [valid, error] = h.validateAlexa({ payload: notify_text,
+            notification: { source: 'iluminacao_externa', mode: 'announce', targets: ['voice_assistant_primary'] } });
+        assert.ok(valid, notify_text);
+        assert.equal(error, null);
+    }
+});
+
+test('manual and recovery commands retain their own announcements and sunrise reconciliation stays quiet', () => {
+    for (const [source, recoveryConfirmed, expected] of [
+        ['manual', false, 'on'], ['sunset', true, 'on'], ['sunrise', false, 'off']
+    ]) {
+        const h = harness(), cmd = h.command('non-sunset', false, expected, source, recoveryConfirmed);
+        const wait = h.deadline(cmd);
+        h.advance(6000);
+        const observed_at = new Date(h.now()).toISOString();
+        const [earlySpeech] = h.confirm({ ...cmd, source: 'state_reconciliation', payload: { observations: Object.fromEntries(
+            targets.map(id => [id, { state: expected, observed_at }])) } });
+        assert.equal(Boolean(earlySpeech), source !== 'sunrise');
+        h.advance(wait.delay - 6000);
+        assert.equal(h.close(wait), null);
+    }
 });
 
 test('a replaced command and evidence outside the window are ignored', () => {
@@ -110,14 +180,16 @@ test('the same failure again is deduplicated; targets confirmed later dismiss th
         const done = h.evidence(abajur === 'fail' ? failure('abajour_sala_de_estar') : report('abajour_sala_de_estar'));
         const out = h.close(done); h.advance(3_600_000); return out;
     };
-    assert.equal(run('op-e', 'fail').payload.persistent_notification_operation, 'create');
-    assert.equal(run('op-f', 'fail'), null);
+    assert.equal(run('op-e', 'fail')[0].payload.persistent_notification_operation, 'create');
+    const [duplicate, speech] = run('op-f', 'fail');
+    assert.equal(duplicate, null);
+    assert.ok(speech, 'a separate sunset command speaks even when the technical notice is deduplicated');
     assert.equal(h.persistent.get('external_operation_result_v1').notice, 'duplicate_of_open_incident');
-    const dismiss = run('op-g', 'ok');
+    const [dismiss] = run('op-g', 'ok');
     assert.deepEqual([dismiss.payload.persistent_notification_operation, dismiss.payload.mobile_notification,
         dismiss.payload.persistent_incident_kind], ['dismiss', false, 'external_lighting_target_failure']);
     assert.equal(h.persistent.get('external_target_incident_v1').open, false);
-    assert.equal(run('op-h', 'ok'), null, 'no second dismissal');
+    assert.equal(run('op-h', 'ok')[0], null, 'no second dismissal');
 });
 
 test('restart closes a window from the previous runtime but never a live one', () => {
@@ -125,7 +197,7 @@ test('restart closes a window from the previous runtime but never a live one', (
     h.command('op-i');
     assert.equal(h.close({ external_close_reason: 'runtime_restarted' }), null, 'live window keeps its own deadline');
     h.memory.delete('external_confirmation_epoch_v2');
-    h.close({ external_close_reason: 'runtime_restarted' });
+    assert.equal(h.close({ external_close_reason: 'runtime_restarted' }), null, 'restart never speaks');
     assert.equal(h.persistent.get('external_operation_result_v1').close_reason, 'runtime_restarted');
     // A record written before expires_at existed (legacy) also closes, with no evidence and no notice.
     const legacy = harness();
@@ -159,12 +231,16 @@ test('TEST evidence crosses the same nodes with separate keys and ends in a test
     assert.equal(messages.length, 4);
     let done = null;
     for (const m of messages) done = h.evidence(m) ?? done;
-    const alert = h.close(done);
+    const [alert, speech] = h.close(done);
     assert.equal(alert._global_observer_test, true);
     assert.equal(alert.payload.test_mode, true);
     assert.equal(h.memory.get('external_operation_result_v1__test').outcome, 'target_failure');
     assert.equal(h.persistent.get('external_operation_result_v1'), undefined, 'production untouched');
     assert.equal(h.persistent.get('external_target_incident_v1'), undefined);
+    h.dryRun(h.announcement(speech));
+    const dry = h.memory.get('external_lighting_last_dry_run_v1');
+    assert.deepEqual([dry.reason, dry.simulated, dry.dispatched, dry.alexa_called], ['sunset_announcement', true, false, false]);
+    assert.match(dry.announcement, /Houve falha no comando para o abajur da sala\./);
 });
 
 test('canvas: the command path schedules the deadline, Zigbee2MQTT feeds the record and alerts reach the central channel', () => {
@@ -180,11 +256,18 @@ test('canvas: the command path schedules the deadline, Zigbee2MQTT feeds the rec
     for (const id of ['external_confirmation_target_reports', 'external_confirmation_target_failures', 'external_confirmation_test_evidence'])
         assert.deepEqual(node(id).wires, [['external_confirmation_target_evidence']]);
     assert.equal(node('external_confirmation_restart_close').once, true);
-    assert.deepEqual(node('external_confirmation_target_close').wires, [['external_confirmation_target_alert_catalog']]);
+    assert.deepEqual(node('external_confirmation_target_close').wires, [['external_confirmation_target_alert_catalog'],
+        ['external_confirmation_sunset_result_out']]);
     assert.deepEqual(node('external_confirmation_target_alert_catalog').wires, [['external_confirmation_target_alert_out']]);
     assert.ok(node('global_observer_alert_to_dispatch_in').links.includes('external_confirmation_target_alert_out'));
     // No new path may publish to a device: nothing in group 4 wires to an mqtt out.
     const group = node('external_confirmation_target_group').nodes;
     for (const id of group) for (const wire of node(id).wires ?? []) for (const to of wire) assert.notEqual(by.get(to)?.type, 'mqtt out');
     assert.ok(node('external_confirmation_target_close').func.includes("command_repeated: false"));
+    assert.deepEqual(node('external_confirmation_sunset_result_out').links, ['external_confirmation_sunset_result_in']);
+    assert.deepEqual(node('external_confirmation_sunset_result_in').wires, [['external_confirmation_sunset_announcement']]);
+    assert.deepEqual(node('external_confirmation_sunset_gate').wires,
+        [['external_confirmation_sunset_dry_out'], ['external_confirmation_sunset_alexa_out']]);
+    assert.deepEqual(node('external_confirmation_sunset_dry_out').links, ['external_visual_dry_in']);
+    assert.deepEqual(node('external_confirmation_sunset_alexa_out').links, ['external_visual_alexa_in']);
 });
