@@ -17,8 +17,6 @@ export const legacyPortugueseOnlyDocuments = new Set([
   "docs/HOST_MEMORY_GUARDIAN.md",
   "docs/ILUMINACAO_SEGURANCA_NODERED.md",
   "docs/LOCAL_AI_RTX_4070.md",
-  "docs/NODERED_VISUAL_MIGRATION_INVENTORY.md",
-  "docs/RASPBERRY_PI_SYSTEM_HEALTH.md",
   "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md",
   "docs/LOCAL_AI_BENCHMARK_2026-08-16.md",
 ]);

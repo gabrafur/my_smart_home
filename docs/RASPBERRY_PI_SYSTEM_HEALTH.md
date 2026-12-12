@@ -1,5 +1,7 @@
 # Raspberry Pi - System Health
 
+[Português (principal)](RASPBERRY_PI_SYSTEM_HEALTH.md) · [English](RASPBERRY_PI_SYSTEM_HEALTH.en.md)
+
 ## Ambiente identificado
 
 - Hardware: Raspberry Pi 5 Model B Rev 1.1

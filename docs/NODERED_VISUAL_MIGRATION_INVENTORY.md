@@ -1,5 +1,7 @@
 # Inventário da migração visual do Node-RED
 
+[Português (principal)](NODERED_VISUAL_MIGRATION_INVENTORY.md) · [English](NODERED_VISUAL_MIGRATION_INVENTORY.en.md)
+
 Este documento registra o baseline observado antes da refatoração visual. Ele
 é deliberadamente um mapa de migração, não uma segunda fonte de políticas. Os
 valores operacionais canônicos devem aparecer no canvas e nos contratos
