@@ -1,0 +1,23 @@
+[Unit]
+Description=Archive the local system journal to private SSD storage
+After=systemd-journald.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/raspberry-journal-archive/archive.py
+StateDirectory=raspberry-journal-archive
+StateDirectoryMode=0700
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=10
+IOWeight=10
+MemoryMax=64M
+TimeoutStartSec=25s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
