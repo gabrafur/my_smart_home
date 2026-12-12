@@ -310,10 +310,13 @@ e o `@bitwarden/cli` do broker atualizados, sem passar pelo `apt` nem pelo `npm`
   `install.py` de [`update-root.py`](../../scripts/raspberry-vault/update-root.py).
 - O helper só aceita versões publicadas há pelo menos 7 dias e nunca volta versão: Node 22
   pelo índice oficial do nodejs.org, conferido pelo `SHASUMS256.txt`; `@bitwarden/cli` estável
-  do registro npm, instalado como `nobody` com `--ignore-scripts`. Monta a árvore nova ao lado,
-  troca, e exige que o `bw` responda com a versão nova e o mesmo estado de antes (destravado
-  continua destravado, com a sessão guardada). Se não, repõe a árvore anterior (`.node.prev`,
-  `.cli.prev`) e confere de novo.
+  do registro npm, instalado como `nobody` com `--ignore-scripts`. O CLI aplica pisos
+  revisados para as dependências com avisos de segurança e reconstrói a mesma versão se
+  a árvore ativa não passar nessa verificação. Cada chamada do `bw` resolve `cli-current`
+  para uma árvore versionada e usa essa árvore até terminar. A troca do link é atômica
+  e mantém disponíveis as árvores anteriores. O helper exige que o CLI responda com a versão
+  esperada e o mesmo estado de bloqueio. Em caso de falha, restaura o link anterior e
+  confirma o estado. A atualização do Node mantém a reversão em `.node.prev`.
 - O resultado traz só versões e códigos (`vault`, `node_from`, `node_to`, `cli_from`, `cli_to`,
   `check`, `rollback`, `reason`). Versão atual é silenciosa; falha avisa pelo observador
   global, dizendo se a volta foi conferida. O grupo TESTE (T1–T3 e reset) vai até o dry-run;

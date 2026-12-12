@@ -3,6 +3,7 @@ import datetime
 import importlib.util
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -27,7 +28,7 @@ class Fake(helper.Host):
     """Trees are directories holding a VERSION file; bw answers from the live trees."""
 
     def __init__(self, node='v22.23.5', cli='2026.11.1', state='unlocked', index=None, doc=None,
-                 broken=(), fetch_error=False):
+                 broken=(), fetch_error=False, insecure=False):
         self.dir = Path(tempfile.mkdtemp(prefix='vault-update-test-'))
         super().__init__(self.dir / 'lib', self.dir / 'state')
         self.root.mkdir()
@@ -38,6 +39,7 @@ class Fake(helper.Host):
         self.index = index if index is not None else node_index(('v22.23.5', '2026-11-01'))
         self.doc = doc if doc is not None else cli_doc(**{'2026.11.1': '2026-11-10T00:00:00Z'})
         self.built = []
+        self.insecure = insecure
 
     def now(self):
         return NOW
@@ -51,7 +53,10 @@ class Fake(helper.Host):
         return (Path(tree or self.root / 'node') / 'VERSION').read_text()
 
     def cli_version(self, tree=None):
-        return (Path(tree or self.root / 'cli') / 'VERSION').read_text()
+        return (Path(tree or self.cli_tree()) / 'VERSION').read_text()
+
+    def cli_secure(self, tree=None):
+        return not self.insecure or Path(tree or self.cli_tree()) != self.root / 'cli'
 
     def bw_state(self, **trees):
         if self.node_version() in self.broken or self.cli_version() in self.broken:
@@ -111,7 +116,16 @@ class Runs(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual((out['vault'], out['node_to'], out['cli_to'], out['check']), ('updated', 'v22.23.9', '2026.12.0', 'ok'))
         self.assertEqual((host.root / '.node.prev' / 'VERSION').read_text(), 'v22.23.5')
-        self.assertEqual((host.root / '.cli.prev' / 'VERSION').read_text(), '2026.11.1')
+        self.assertEqual((host.root / 'cli' / 'VERSION').read_text(), '2026.11.1')
+        self.assertEqual((host.cli_tree() / 'VERSION').read_text(), '2026.12.0')
+
+    def test_rebuilds_same_version_when_installed_dependencies_are_affected(self):
+        host = Fake(insecure=True)
+        status, out = run(host)
+        self.assertEqual((status, out['vault'], out['cli_from'], out['cli_to']),
+                         (0, 'updated', '2026.11.1', '2026.11.1'))
+        self.assertTrue(host.cli_secure())
+        self.assertEqual(run(host)[1]['vault'], 'current')
 
     def test_broken_cli_is_rolled_back_and_verified(self):
         host = Fake(doc=cli_doc(**{'2026.12.0': '2026-12-01T00:00:00Z'}), broken={'2026.12.0'})
@@ -120,6 +134,20 @@ class Runs(unittest.TestCase):
                          (70, 'failed', 'cli_check_failed', 'verified', 'failed'))
         self.assertEqual(host.cli_version(), '2026.11.1')
         self.assertFalse((host.root / '.cli.failed').exists())
+
+    def test_candidate_cli_timeout_restores_previous_generation(self):
+        host = Fake(doc=cli_doc(**{'2026.12.0': '2026-12-01T00:00:00Z'}))
+        baseline = host.bw_state
+
+        def timed_candidate(**trees):
+            if host.cli_version() == '2026.12.0':
+                raise subprocess.TimeoutExpired('bw status', 1)
+            return baseline(**trees)
+
+        host.bw_state = timed_candidate
+        status, out = run(host)
+        self.assertEqual((status, out['reason'], out['rollback']), (70, 'cli_check_failed', 'verified'))
+        self.assertEqual(host.cli_version(), '2026.11.1')
 
     def test_lost_unlock_counts_as_failure(self):
         host = Fake(index=node_index(('v22.23.9', '2026-12-01')))

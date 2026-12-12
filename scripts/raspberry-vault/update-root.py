@@ -8,8 +8,10 @@ the vault broker that come from outside the repository, the private Node 22 runt
 
 * only releases published at least MIN_AGE_DAYS ago (a fresh release gets time to be pulled);
 * Node: newest v22 of nodejs.org; the tarball must match SHASUMS256.txt of the same release;
-* CLI: exact version installed with `npm install --ignore-scripts` by the unprivileged `nobody`
-  account into a scratch tree, then copied root-owned next to the live one;
+* CLI: exact version with reviewed dependency floors, installed with `npm install --ignore-scripts`
+  by the unprivileged `nobody` account into a scratch tree;
+* CLI activation replaces a symlink atomically. Each request keeps using the generation it
+  started with. The original installation and previous generations stay available for rollback;
 * every swap keeps the previous tree. After it the helper requires the new version and the same
   `bw status` the broker account saw before (still `unlocked` with the kept session when it was);
   otherwise it puts the previous tree back and checks again.
@@ -43,6 +45,7 @@ NODE_ARCH = 'linux-arm64'
 NODE_LINE = 'v22.'
 CLI_PACKAGE = '@bitwarden/cli'
 CLI_REGISTRY = 'https://registry.npmjs.org/@bitwarden%2fcli'
+CLI_DEPENDENCY_FLOORS = {'node-forge': '1.4.4', 'multer': '2.5.0', 'tmp': '0.2.7'}
 MIN_AGE_DAYS = 7
 MAX_DOWNLOAD = 80 * 1024 * 1024
 NODE_VERSION = re.compile(r'^v22\.[0-9]{1,3}\.[0-9]{1,3}$')
@@ -103,6 +106,11 @@ def shasum_for(text, filename):
     return None
 
 
+def cli_package(version):
+    return {'name': 'raspberry-vault-cli', 'private': True, 'dependencies': {CLI_PACKAGE: version},
+            'overrides': {name: '^' + floor for name, floor in CLI_DEPENDENCY_FLOORS.items()}}
+
+
 class Host:
     """Every side effect of the helper, so tests can replace them."""
 
@@ -130,16 +138,43 @@ class Host:
 
     def cli_version(self, tree=None):
         try:
-            data = json.loads((Path(tree or self.root / 'cli') / 'node_modules' / '@bitwarden' / 'cli' /
+            data = json.loads((Path(tree or self.cli_tree()) / 'node_modules' / '@bitwarden' / 'cli' /
                                'package.json').read_text())
         except (OSError, ValueError):
             return None
         version = data.get('version')
         return version if isinstance(version, str) and CLI_VERSION.match(version) else None
 
+    def cli_tree(self):
+        pointer = self.root / 'cli-current'
+        return pointer.resolve(strict=True) if pointer.is_symlink() else self.root / 'cli'
+
+    def cli_secure(self, tree=None):
+        tree = Path(tree or self.cli_tree())
+        try:
+            packages = json.loads((tree / 'package-lock.json').read_text())['packages']
+            if packages['node_modules/' + CLI_PACKAGE]['version'] != self.cli_version(tree):
+                return False
+            versions = {name: [] for name in CLI_DEPENDENCY_FLOORS}
+            for relative, entry in packages.items():
+                _, separator, name = relative.rpartition('node_modules/')
+                if separator and name in versions:
+                    path = Path(relative)
+                    if path.is_absolute() or '..' in path.parts:
+                        return False
+                    installed = json.loads((tree / path / 'package.json').read_text())['version']
+                    if installed != entry['version']:
+                        return False
+                    versions[name].append(installed)
+            return all(all(re.fullmatch(r'\d+\.\d+\.\d+', version) and
+                           key(version) >= key(CLI_DEPENDENCY_FLOORS[name]) for version in found)
+                       for name, found in versions.items())
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            return False
+
     def bw(self, *args, node_tree=None, cli_tree=None):
         node = Path(node_tree or self.root / 'node') / 'bin' / 'node'
-        script = Path(cli_tree or self.root / 'cli') / 'node_modules' / '@bitwarden' / 'cli' / 'build' / 'bw.js'
+        script = Path(cli_tree or self.cli_tree()) / 'node_modules' / '@bitwarden' / 'cli' / 'build' / 'bw.js'
         env = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'HOME': str(self.state),
                'BITWARDENCLI_APPDATA_DIR': str(self.state / 'bw'), 'BW_NOINTERACTION': 'true'}
         try:
@@ -174,18 +209,35 @@ class Host:
         os.chmod(tree, 0o755)
 
     def swap(self, name, new_tree):
+        if name == 'cli':
+            self.previous_cli = self.cli_tree()
+            generation = Path(tempfile.mkdtemp(prefix='cli-release-', dir=self.root))
+            os.replace(new_tree, generation)
+            self.point_cli(generation)
+            return
         live, previous = self.root / name, self.root / ('.' + name + '.prev')
         shutil.rmtree(previous, ignore_errors=True)
         os.rename(live, previous)
         os.rename(new_tree, live)
 
     def restore(self, name):
+        if name == 'cli':
+            self.point_cli(self.previous_cli)
+            return
         live, previous = self.root / name, self.root / ('.' + name + '.prev')
         failed = self.root / ('.' + name + '.failed')
         shutil.rmtree(failed, ignore_errors=True)
         os.rename(live, failed)
         os.rename(previous, live)
         shutil.rmtree(failed, ignore_errors=True)
+
+    def point_cli(self, tree):
+        if tree.parent != self.root or not tree.is_dir():
+            raise OSError('cli_generation_invalid')
+        with tempfile.TemporaryDirectory(prefix='.cli-link-', dir=self.root) as tmp:
+            link = Path(tmp) / 'next'
+            link.symlink_to(tree.name)
+            os.replace(link, self.root / 'cli-current')
 
     def build_node(self, version):
         filename = 'node-%s-%s.tar.xz' % (version, NODE_ARCH)
@@ -215,8 +267,7 @@ class Host:
         work = Path(tempfile.mkdtemp(prefix='raspberry-vault-cli-', dir='/var/tmp'))
         try:
             nobody = pwd.getpwnam('nobody')
-            (work / 'package.json').write_text(json.dumps(
-                {'name': 'raspberry-vault-cli', 'private': True, 'dependencies': {CLI_PACKAGE: version}}))
+            (work / 'package.json').write_text(json.dumps(cli_package(version)))
             for path in (work, work / 'package.json'):
                 os.chown(path, nobody.pw_uid, nobody.pw_gid)
             env = {'PATH': '%s:/usr/bin:/bin' % node_bin, 'HOME': str(work), 'LC_ALL': 'C',
@@ -241,23 +292,33 @@ class Host:
             shutil.rmtree(work, ignore_errors=True)
 
 
-def update(host, name, current, wanted, build, check):
+def update(host, name, current, wanted, build, check, *, rebuild=False):
     """Build, swap, check; on a failed check restore the previous tree and check again."""
-    if wanted == current:
+    if wanted == current and not rebuild:
         return False
     tree = build(wanted)
+    if name == 'cli' and not host.cli_secure(tree):
+        raise Stop('failed', 'cli_dependency_floor_unconfirmed', 70)
     try:
         host.swap(name, tree)
     except OSError:
         shutil.rmtree(tree, ignore_errors=True)
         raise Stop('failed', name + '_swap_failed', 70)
-    if check():
-        return True
+    try:
+        if check():
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
     try:
         host.restore(name)
     except OSError:
         raise Stop('failed', name + '_check_failed', 71, 'unconfirmed')
-    raise Stop('failed', name + '_check_failed', 70, 'verified' if check(restored=True) else 'unconfirmed')
+    try:
+        verified = check(restored=True)
+    except (OSError, subprocess.SubprocessError):
+        verified = False
+    raise Stop('failed', name + '_check_failed', 70 if verified else 71,
+               'verified' if verified else 'unconfirmed')
 
 
 def main(host=None):
@@ -291,11 +352,12 @@ def main(host=None):
                     return False
                 if kind == 'node':
                     return host.node_version() == want
-                return version == want and host.cli_version() == want
+                return version == want and host.cli_version() == want and (restored or host.cli_secure())
             return check
 
         changed = update(host, 'node', node_from, node_to, host.build_node, healthy('node', node_to, node_from))
-        changed |= update(host, 'cli', cli_from, cli_to, host.build_cli, healthy('cli', cli_to, cli_from))
+        changed |= update(host, 'cli', cli_from, cli_to, host.build_cli, healthy('cli', cli_to, cli_from),
+                          rebuild=not host.cli_secure())
         fields.update(vault='updated' if changed else 'current', check='ok' if changed else 'skipped')
         status = 0
     except Stop as stop:

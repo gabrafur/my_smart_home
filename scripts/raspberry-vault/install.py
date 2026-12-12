@@ -60,8 +60,13 @@ EDGE_ADMIN_CMD = Path('/usr/local/sbin/raspberry-vault-edge')
 # Owner decision of 05/12/2026: never lock by time; keep the session across restarts; lock only on request.
 OWNER_POLICY = {'idle_lock_seconds': 0, 'max_session_seconds': 0, 'persist_session': True}
 OWNER_UID = 1001
-BW_WRAPPER = ('#!/bin/sh\nexec /usr/local/lib/raspberry-vault/node/bin/node '
-              '/usr/local/lib/raspberry-vault/cli/node_modules/@bitwarden/cli/build/bw.js "$@"\n')
+BW_WRAPPER = ('#!/bin/sh\n'
+              'root=/usr/local/lib/raspberry-vault\n'
+              'cli="$root/cli"\n'
+              'if [ -L "$root/cli-current" ]; then\n'
+              '    cli=$(/usr/bin/readlink -e "$root/cli-current") || exit 1\n'
+              'fi\n'
+              'exec "$root/node/bin/node" "$cli/node_modules/@bitwarden/cli/build/bw.js" "$@"\n')
 ADMIN_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/vault_admin.py "$@"\n'
 EDGE_ADMIN_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/vault_edge_admin.py "$@"\n'
 LOCAL_WRAPPER = '#!/bin/sh\nexec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-vault/local_tools.py %s "$@"\n'
