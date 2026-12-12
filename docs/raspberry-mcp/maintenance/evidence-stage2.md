@@ -1,5 +1,7 @@
 # Raspberry: projetos e serviços — evidências, contrato 1.1.0
 
+[Português (principal)](evidence-stage2.md) · [English](evidence-stage2.en.md)
+
 > Referência histórica da etapa ou candidato descrito. O catálogo e a admissão
 > vigentes devem ser consultados no [índice operacional](../README.md).
 

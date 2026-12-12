@@ -1,6 +1,6 @@
 # Recuperação e backup do coordenador Zigbee
 
-[Português (principal)](ZIGBEE_COORDINATOR_RECOVERY.md) · [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md)
+[Português (principal)](ZIGBEE_COORDINATOR_RECOVERY.md) · [English](ZIGBEE_COORDINATOR_RECOVERY.en.md)
 
 A aba `recuperacao_zigbee` é a fonte das decisões de recuperação. O adaptador
 nativo coleta fatos sanitizados a cada 30 segundos e executa somente pedidos

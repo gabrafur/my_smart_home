@@ -1,5 +1,7 @@
 # Benchmark RTX de atividades de alto potencial — 2026-08-24
 
+[Português (principal)](technical-report.md) · [English](technical-report.en.md)
+
 ## 1. Veredito executivo
 
 A RTX não deve ser promovida para nenhuma atividade avaliada além de

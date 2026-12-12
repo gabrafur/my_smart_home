@@ -1,5 +1,7 @@
 # Coordenador SMLIGHT SLZB-MRW10U
 
+[Português (principal)](SLZB_COORDINATOR.md) · [English](SLZB_COORDINATOR.en.md)
+
 O coordenador Zigbee da casa é um SMLIGHT SLZB-MRW10U ligado por cabo de rede.
 Ele tem dois rádios: o CC2674P10 (Z-Stack) é o coordenador Zigbee usado pelo
 Zigbee2MQTT por socket TCP; o EFR32ZG23 (Z-Wave) não está em uso. Este documento

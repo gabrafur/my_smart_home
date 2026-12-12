@@ -1,5 +1,7 @@
 # Arquitetura e autoridade do MCP Raspberry
 
+[Português (principal)](architecture.md) · [English](architecture.en.md)
+
 | Camada | Contrato e limite |
 | --- | --- |
 | Cliente e modelo de IA | Escolhem objetivos e interpretam respostas; sua identidade não amplia permissões |

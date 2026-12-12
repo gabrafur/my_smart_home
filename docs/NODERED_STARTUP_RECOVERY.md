@@ -1,5 +1,7 @@
 # Retomada dos fluxos após falta de energia
 
+[Português (principal)](NODERED_STARTUP_RECOVERY.md) · [English](NODERED_STARTUP_RECOVERY.en.md)
+
 O tab `retomada_servicos` publica a autorização canônica para retomar tarefas
 externas. Internet e VPN continuam sendo avaliadas pelos monitores existentes;
 o coordenador consome seus estados, sem repetir pings, sondar peers ou tentar

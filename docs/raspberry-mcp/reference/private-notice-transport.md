@@ -1,5 +1,7 @@
 # Transporte de incidentes técnicos privados
 
+[Português (principal)](private-notice-transport.md) · [English](private-notice-transport.en.md)
+
 O canvas `observacao_host` classifica explicitamente cinco incidentes técnicos
 para o operador: monitor de processos, coleta MCP, heartbeat externo, bridge
 e leitura do relatório do host. Demais incidentes preservam seus destinos.

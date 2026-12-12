@@ -1,5 +1,7 @@
 # Guia de estilo dos canvases Node-RED
 
+[Português (principal)](CANVAS_STYLE_GUIDE.md) · [English](CANVAS_STYLE_GUIDE.en.md)
+
 Este documento é a convenção canônica de organização visual dos flows deste repositório. O layout representa a topologia existente; não autoriza alterar comportamento, arquitetura, conexões ou contratos para obter um desenho mais simples.
 
 ## Princípios

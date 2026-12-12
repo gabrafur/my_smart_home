@@ -1,5 +1,7 @@
 # Estado do Home Assistant pelo MCP (somente leitura)
 
+[Português (principal)](home-assistant-states.md) · [English](home-assistant-states.en.md)
+
 A Eva lê o valor **ao vivo** de um conjunto fixo de entidades de status do Home
 Assistant pela ferramenta `ha_states_read`, sem navegador, sem senha e sem
 depender de nenhum computador ligado. Ela fecha a lacuna entre ler a
