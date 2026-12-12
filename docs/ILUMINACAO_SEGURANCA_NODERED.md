@@ -1,5 +1,7 @@
 # Contexto de chegada e iluminação de segurança no Node-RED
 
+[Português (principal)](ILUMINACAO_SEGURANCA_NODERED.md) · [English](ILUMINACAO_SEGURANCA_NODERED.en.md)
+
 Os flows relacionados ficam em `nodered/flows.json` e são divididos em cinco
 abas:
 

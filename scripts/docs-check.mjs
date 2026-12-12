@@ -13,8 +13,6 @@ const i18nManifest = "docs/i18n-manifest.json";
 // Portuguese-only, so no new Portuguese-only document can be added.
 export const legacyPortugueseOnlyDocuments = new Set([
   "docs/raspberry-mcp/operations.md",
-  "docs/ILUMINACAO_SEGURANCA_NODERED.md",
-  "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md",
 ]);
 // Smallest accepted size of the shorter half of a full pair, relative to the longer one, so a stub cannot stand in for a
 // translation.

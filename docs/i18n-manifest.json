@@ -139,7 +139,7 @@
     { "id": "git-backup-nodered", "area": "operations", "strategy": "full pair", "pt": "docs/GIT_BACKUP_NODERED.md", "en": "docs/GIT_BACKUP_NODERED.en.md" },
     { "id": "host-memory-guardian", "area": "operations", "strategy": "full pair", "pt": "docs/HOST_MEMORY_GUARDIAN.md", "en": "docs/HOST_MEMORY_GUARDIAN.en.md" },
     { "id": "iluminacao-externa-nodered", "area": "features", "strategy": "full pair", "pt": "docs/ILUMINACAO_EXTERNA_NODERED.md", "en": "docs/ILUMINACAO_EXTERNA_NODERED.en.md" },
-    { "path": "docs/ILUMINACAO_SEGURANCA_NODERED.md", "area": "features", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },
+    { "id": "iluminacao-seguranca-nodered", "area": "features", "strategy": "full pair", "pt": "docs/ILUMINACAO_SEGURANCA_NODERED.md", "en": "docs/ILUMINACAO_SEGURANCA_NODERED.en.md" },
     { "id": "integracao-moni-mobile-intelbras", "area": "features", "strategy": "full pair", "pt": "docs/INTEGRACAO_MONI_MOBILE_INTELBRAS.md", "en": "docs/INTEGRACAO_MONI_MOBILE_INTELBRAS.en.md" },
     { "id": "nodered-notification-hubs", "area": "architecture", "strategy": "full pair", "pt": "docs/NODERED_NOTIFICATION_HUBS.md", "en": "docs/NODERED_NOTIFICATION_HUBS.en.md" },
     { "id": "notificacoes-padrao", "area": "architecture", "strategy": "full pair", "pt": "docs/NOTIFICACOES_PADRAO.md", "en": "docs/NOTIFICACOES_PADRAO.en.md" },
@@ -160,7 +160,7 @@
     { "id": "operations-storage-audit", "area": "operations", "strategy": "full pair", "pt": "docs/operations/storage-audit.md", "en": "docs/operations/storage-audit.en.md" },
     { "id": "operations-storage-audit-phase-2", "area": "operations", "strategy": "full pair", "pt": "docs/operations/storage-audit-phase-2.md", "en": "docs/operations/storage-audit-phase-2.en.md" },
     { "id": "security-context-recovery-state-inventory", "area": "security", "strategy": "full pair", "pt": "docs/SECURITY_CONTEXT_RECOVERY_STATE_INVENTORY.md", "en": "docs/SECURITY_CONTEXT_RECOVERY_STATE_INVENTORY.en.md" },
-    { "path": "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md", "area": "features", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },
+    { "id": "vehicle-primary-kia-uvo-integration", "area": "features", "strategy": "full pair", "pt": "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md", "en": "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.en.md" },
     { "id": "vehicle-primary-kia-uvo-update-runbook", "area": "operations", "strategy": "full pair", "pt": "docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md", "en": "docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.en.md" },
     { "id": "vpn-health-notifications", "area": "operations", "strategy": "full pair", "pt": "docs/VPN_HEALTH_NOTIFICATIONS.md", "en": "docs/VPN_HEALTH_NOTIFICATIONS.en.md" },
 

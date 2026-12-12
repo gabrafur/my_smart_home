@@ -1,5 +1,7 @@
 # Integracao vehicle_primary (kia_uvo / Hyundai Bluelink Brasil)
 
+[Português (principal)](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md) · [English](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.en.md)
+
 ## O que e
 
 `custom_components/kia_uvo` (fork local, nao HACS puro) conecta ao Hyundai
