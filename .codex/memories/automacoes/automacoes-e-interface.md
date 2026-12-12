@@ -421,7 +421,7 @@ No detalhamento Rede e backups do Sistema, vincule o firmware Zigbee ao rádio i
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"tailscale-etapa-propria-com-hold","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-03","evidence":[{"file":"scripts/tailscale-upgrade-root.py","sha256":"af9d58158d0ad9571d369964116ce406f7930308610ede5d555c5340bb507ca0"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"2516ec5e3c62b1e642b478172e4da1a5b1c208a4500654d5cbfcfd5c4f2db80b"}]} -->
+<!-- memory-record {"id":"tailscale-etapa-propria-com-hold","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-03","evidence":[{"file":"scripts/tailscale-upgrade-root.py","sha256":"af9d58158d0ad9571d369964116ce406f7930308610ede5d555c5340bb507ca0"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"d89c5d35c3086457a34b8538f1e1c9791d6e12d08eda690e9fec6c1e2368dbfc"}]} -->
 ## Tailscale tem etapa própria e fica em hold
 
 O pacote `tailscale` fica em `apt-mark hold` de propósito: a etapa DietPi não o troca. Só a etapa `tailscale` do canvas atualizacoes_diarias atualiza, pelo helper root `smart-home-tailscale-upgrade`. Ela instala só candidata mais nova, exige daemon `Running` na versão nova com a mesma configuração serve/funnel e, se algo faltar, reinstala a versão anterior. Não remova o hold para "destravar" o apt: o upgrade genérico perderia a conferência do acesso remoto.

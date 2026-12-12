@@ -1,5 +1,7 @@
 # Handoff histórico: privacidade e recovery do fluxo de chegada
 
+[Português (principal)](HANDOFF_LIMPEZA_HISTORICO_GIT.md) · [English](HANDOFF_LIMPEZA_HISTORICO_GIT.en.md)
+
 > **Arquivado.** Nomes, horários, trajetos e observações residenciais foram
 > removidos. O estado atual está em
 > [contexto de segurança](ILUMINACAO_SEGURANCA_NODERED.md), no

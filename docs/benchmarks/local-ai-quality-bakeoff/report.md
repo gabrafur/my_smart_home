@@ -1,5 +1,7 @@
 # Bake-off quality-first de modelos locais
 
+[Português (principal)](report.md) · [English](report.en.md)
+
 - Execução: `9b798bb9-612e-4d98-96ca-dca47063c32e`
 - Data: 2026-08-25 (UTC)
 - Veredito: `NOT_DEMONSTRATED`

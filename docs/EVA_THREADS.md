@@ -1,5 +1,7 @@
 # Threads da Eva e do proprietário
 
+[Português (principal)](EVA_THREADS.md) · [English](EVA_THREADS.en.md)
+
 A Eva é a assistente do proprietário que opera o Raspberry pelo MCP. Ela é
 hospedada hoje no ChatGPT, mas a IA hospedeira pode mudar (Claude, Grok ou
 outra). Este documento define onde ficam as threads que ela cria, como elas

@@ -1,5 +1,7 @@
 # Benchmark Local AI — atividades de alto potencial (schema v2)
 
+[Português (principal)](report.md) · [English](report.en.md)
+
 Execução original: `7cfc9f52-17f3-4eb7-94ce-4faf0a9fba9b` · modelo `qwen2.5-coder:14b` · artefato recalculado: `True`.
 
 ## 1. Veredito executivo revisado

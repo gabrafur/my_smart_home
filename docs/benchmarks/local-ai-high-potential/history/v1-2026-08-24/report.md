@@ -1,5 +1,7 @@
 # Benchmark Local AI — atividades de alto potencial
 
+[Português (principal)](report.md) · [English](report.en.md)
+
 Execução: `7cfc9f52-17f3-4eb7-94ce-4faf0a9fba9b` · modelo `qwen2.5-coder:14b` · modo `benchmark`.
 
 `summarize-log` foi excluído da métrica principal e nenhuma atividade foi habilitada em produção.

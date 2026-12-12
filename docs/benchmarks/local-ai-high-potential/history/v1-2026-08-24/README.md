@@ -1,5 +1,7 @@
 # Evidência histórica — schema v1
 
+[Português (principal)](README.md) · [English](README.en.md)
+
 Esta pasta preserva, sem reinterpretação, os artefatos publicados pela execução
 Local AI de 24/08/2026 (`local-ai-high-potential-v1`). O `latest.json` v2 na pasta
 pai foi recalculado a partir destes resultados por caso e eventos; nenhuma nova

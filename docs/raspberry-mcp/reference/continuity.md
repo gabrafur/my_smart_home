@@ -1,5 +1,7 @@
 # Continuidade, cadência e observação passiva
 
+[Português (principal)](continuity.md) · [English](continuity.en.md)
+
 Referência temática de implementação e aceites históricos. Datas identificam
 evidências; não são autorização vigente nem prova de cobertura atual. Consulte
 o [índice operacional](../README.md) e as capacidades reais antes de agir.

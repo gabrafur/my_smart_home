@@ -1,5 +1,7 @@
 # Monitoramento e notificações das VPNs
 
+[Português (principal)](VPN_HEALTH_NOTIFICATIONS.md) · [English](VPN_HEALTH_NOTIFICATIONS.en.md)
+
 O tab `monitoramento_vpn` acompanha as VPNs instaladas no host residencial e
 notifica quando um túnel deixa de operar mesmo com a internet disponível. No
 inventário de implantação de 2026-08-30, a única VPN instalada é o Tailscale,

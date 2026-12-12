@@ -1,5 +1,7 @@
 # Backup Git no Node-RED
 
+[Português (principal)](GIT_BACKUP_NODERED.md) · [English](GIT_BACKUP_NODERED.en.md)
+
 O backup diário do repositório é agendado na aba `backup_git` do Node-RED às
 **01:00 no fuso `TZ` configurado para o container**. Na instalação residencial
 atual, `TZ=America/Sao_Paulo`, portanto o horário corresponde a 04:00 UTC.

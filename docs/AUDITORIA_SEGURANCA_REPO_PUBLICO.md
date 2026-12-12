@@ -1,5 +1,7 @@
 # Case histórico: saneamento do repositório público
 
+[Português (principal)](AUDITORIA_SEGURANCA_REPO_PUBLICO.md) · [English](AUDITORIA_SEGURANCA_REPO_PUBLICO.en.md)
+
 > **Arquivado.** Este registro explica uma decisão passada. Para o contrato
 > atual, use [Modelo de privacidade](PRIVACY_MODEL.md),
 > [Fronteira pública/privada](PUBLIC_PRIVATE_BOUNDARY.md), `.gitignore` e os
