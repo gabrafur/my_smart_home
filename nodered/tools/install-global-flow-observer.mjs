@@ -37,6 +37,7 @@ const externalEventOutIds = [
   "daily_update_kia_audit_alert_out",
   "notification_hub_mobile_observer_out",
   "notification_hub_alexa_observer_out",
+  "notification_hub_alexa_probe_observer_out",
   "notification_hub_persistent_observer_out",
   "mq_native_test_global_out",
 ];

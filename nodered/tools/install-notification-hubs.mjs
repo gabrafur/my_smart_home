@@ -347,7 +347,10 @@ function alexaHubNodes() {
   const groups = new Map();
   const main = group("notification_hub_alexa_main_group", z, "Contrato, target lógico e anúncio", 64, 40, 1880, 440, "#7c3aed", "#ede9fe");
   const test = group("notification_hub_alexa_test_group", z, "TESTES — target, mensagem do painel e rejeições", 64, 540, 1320, 340, "#0891b2", "#cffafe");
-  nodes.push(main, test); groups.set(main.id, main); groups.set(test.id, test); const add = (node) => addGrouped(nodes, groups, node);
+  const probe = group("notification_hub_alexa_probe_group", z, "Saúde do conector Alexa e replay seguro", 1460, 520, 1580, 550, "#c2410c", "#fff7ed");
+  nodes.push(main, test, probe);
+  for (const item of [main, test, probe]) groups.set(item.id, item);
+  const add = (node) => addGrouped(nodes, groups, node);
   add(comment("notification_hub_alexa_contract", z, main.id, "payload=mensagem | target obrigatório | nunca todas as Alexas", "O target voice_assistant_primary mantém exatamente public_bindings mobile_primary/notify. Dados adicionais são repassados sem escolher outro dispositivo.", 690, 80));
   add(linkIn(NOTIFICATION_HUBS.alexa.input, z, main.id, "Entrada canônica Alexa", [], 120, 150, [["notification_hub_alexa_mark_channel"]]));
   add(linkIn("notification_hub_alexa_test_in", z, main.id, "Receber TESTE do próprio hub", ["notification_hub_alexa_test_out"], 120, 210, [["notification_hub_alexa_mark_channel"]]));
@@ -361,7 +364,9 @@ function alexaHubNodes() {
   add(fn("notification_hub_alexa_success", z, main.id, "Registrar aceite do canal Alexa", "notification-hub-success.js", 1, 1650, 200, [["notification_hub_alexa_return_success"]]));
   add(linkOut("notification_hub_alexa_return_success", z, main.id, "Retornar aceite ao chamador", [], 1900, 200, "return"));
   add({ id: "notification_hub_alexa_service_catch", type: "catch", z, g: main.id, name: "Capturar falha do serviço Alexa", scope: ["notification_hub_alexa_service"], uncaught: false, x: 1120, y: 360, wires: [["notification_hub_alexa_failure"]] });
-  add(fn("notification_hub_alexa_failure", z, main.id, "Retornar falha e observar", "notification-hub-failure.js", 2, 1390, 360, [["notification_hub_alexa_return_failure"], ["notification_hub_alexa_observer_out"]]));
+  const alexaFailure = fn("notification_hub_alexa_failure", z, main.id, "Retornar falha e observar", "notification-hub-alexa-failure.js", 2, 1390, 360, [["notification_hub_alexa_return_failure"], ["notification_hub_alexa_observer_out"]]);
+  alexaFailure.func = `function notificationHubFailure() {\n${source("notification-hub-failure.js")}\n}\n${alexaFailure.func}`;
+  add(alexaFailure);
   add(linkOut("notification_hub_alexa_return_failure", z, main.id, "Retornar falha ao chamador", [], 1660, 330, "return"));
   add(linkOut("notification_hub_alexa_observer_out", z, main.id, "Falha Alexa → observador global", [OBSERVER_INPUT], 1660, 390));
   add(fn("notification_hub_alexa_reject", z, main.id, "Rejeitar sem anunciar", "notification-hub-reject.js", 1, 1120, 270, [["notification_hub_alexa_return_reject"]]));
@@ -389,6 +394,32 @@ function alexaHubNodes() {
   add(dashboardAlexaInject("notification_hub_alexa_dashboard_test_valid", z, test.id, "TESTE: mensagem do painel", "TESTE — mensagem digitada", 230, 790, [["notification_hub_alexa_dashboard_test_out"]]));
   add(dashboardAlexaInject("notification_hub_alexa_dashboard_test_empty", z, test.id, "TESTE: mensagem vazia", "   ", 230, 850, [["notification_hub_alexa_dashboard_test_out"]]));
   add(linkOut("notification_hub_alexa_dashboard_test_out", z, test.id, "Pedido do painel → adaptador real", ["notification_hub_alexa_dashboard_test_in"], 520, 820));
+  add(comment("notification_hub_alexa_probe_note", z, probe.id, "A cada 60 s: ler registro e estado; duas falhas iguais abrem incidente",
+    "O target privado fica apenas no adaptador. Cadastro ou estado desconhecido não encerra incidente. Uma leitura disponível encerra. TESTE: Reset → Ausente ou Indisponível duas vezes → repetir → Desconhecido → Disponível. Nenhum serviço de voz ou notificação é chamado no TESTE.", 2010, 575));
+  add({ id: "notification_hub_alexa_probe_tick", type: "inject", z, g: probe.id, name: "Ler saúde a cada 60 s", props: [{ p: "payload" }],
+    once: true, onceDelay: "25", repeat: "60", crontab: "", payload: "", payloadType: "date", x: 1610, y: 655, wires: [["notification_hub_alexa_probe_target"]] });
+  add(fn("notification_hub_alexa_probe_target", z, probe.id, "Resolver vínculo de voz", "notification-hub-alexa-probe-target.js", 1, 1840, 655, [["notification_hub_alexa_probe_registry"]]));
+  add({ id: "notification_hub_alexa_probe_registry", type: "ha-api", z, g: probe.id, name: "Ler ações e estado no HA", server: SERVER, version: 1,
+    debugenabled: false, protocol: "websocket", method: "get", path: "", data: '{"type":"get_services"}', dataType: "json", responseType: "json",
+    outputProperties: [
+      { property: "_alexa_probe_services", propertyType: "msg", value: "", valueType: "results" },
+      { property: "_alexa_probe_entity_state", propertyType: "msg", value: "_alexa_probe.entity ? $entities(_alexa_probe.entity).state : null", valueType: "jsonata" },
+    ], x: 2070, y: 655, wires: [["notification_hub_alexa_probe_state"]] });
+  add({ id: "notification_hub_alexa_probe_catch", type: "catch", z, g: probe.id, name: "Leitura HA inconclusiva", scope: ["notification_hub_alexa_probe_registry"],
+    uncaught: false, x: 2070, y: 715, wires: [["notification_hub_alexa_probe_state"]] });
+  add(fn("notification_hub_alexa_probe_state", z, probe.id, "Classificar estado Alexa", "notification-hub-alexa-probe-state.js", 1, 2310, 655, [["notification_hub_alexa_probe_incident"]]));
+  add(fn("notification_hub_alexa_probe_incident", z, probe.id, "Confirmar, deduplicar e encerrar", "notification-hub-alexa-probe-incident.js", 1, 2560, 655, [["notification_hub_alexa_probe_observer_out"]]));
+  add(linkOut("notification_hub_alexa_probe_observer_out", z, probe.id, "Saúde Alexa → observador global", [OBSERVER_INPUT], 2780, 655));
+  for (const [fixture, label, y] of [
+    ["reset", "Reset", 790], ["missing", "Serviço ausente", 845], ["unavailable", "Alto-falante indisponível", 900],
+    ["unknown", "Leitura inconclusiva", 955], ["available", "Vínculo e estado disponíveis", 1010],
+  ]) {
+    add({ id: `notification_hub_alexa_probe_test_${fixture}`, type: "inject", z, g: probe.id, name: `TESTE: ${label}`,
+      props: [{ p: "_alexa_probe_test", v: "true", vt: "bool" }, { p: "_alexa_probe_fixture", v: fixture, vt: "str" }],
+      repeat: "", crontab: "", once: false, onceDelay: 0.1, x: 1650, y, wires: [["notification_hub_alexa_probe_test_out"]] });
+  }
+  add(linkOut("notification_hub_alexa_probe_test_out", z, probe.id, "Amostras TESTE → classificação real", ["notification_hub_alexa_probe_test_in"], 1880, 900));
+  add(linkIn("notification_hub_alexa_probe_test_in", z, probe.id, "Amostras sintéticas", ["notification_hub_alexa_probe_test_out"], 2200, 780, [["notification_hub_alexa_probe_state"]]));
   return nodes;
 }
 
@@ -994,6 +1025,7 @@ export function installNotificationHubs(inputFlows, options = {}) {
   const observerOutputs = [
     "notification_hub_mobile_observer_out",
     "notification_hub_alexa_observer_out",
+    "notification_hub_alexa_probe_observer_out",
     "notification_hub_persistent_observer_out",
   ];
   if (observerInput) observerInput.links = [...new Set([...(observerInput.links ?? []), ...observerOutputs])];
@@ -1034,7 +1066,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
   const timingAdapters = new Set(["notification_hub_mobile_success", "notification_hub_alexa_success", "notification_hub_persistent_success",
     "notification_hub_mobile_dry_run_terminal", "notification_hub_alexa_dry_run_terminal", "notification_hub_persistent_dry_run_terminal",
     "notification_hub_mobile_dry_run_assert", "notification_hub_alexa_dry_run_assert", "notification_hub_persistent_dry_run_assert"]);
-  const owned = (node) => historyNode(node) || startupIds.has(node.id) || timingAdapters.has(node.id);
+  const owned = (node) => historyNode(node) || startupIds.has(node.id) || timingAdapters.has(node.id) || node.id.startsWith("notification_hub_alexa_probe_");
   const reconciled = reconcileGeneratedFlows(flows, migrated, { isOwned: owned, shouldUpdate: (node) => owned(node) || changedIds.has(node.id), preserveLayout: true });
   for (const node of reconciled) {
     if (node.type === "link call" && Object.values(NOTIFICATION_HUBS).some(hub => node.links?.includes(hub.input))) {

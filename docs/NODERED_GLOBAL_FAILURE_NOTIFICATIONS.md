@@ -85,6 +85,38 @@ chamador, mas não gera outro push nem outra notificação persistente sobre o
 próprio canal. Estados `unknown` e `checking` não são tratados como confirmação
 de queda e preservam o alerta de entrega.
 
+## Disponibilidade do conector Alexa
+
+O tab `hub_notificacoes_alexa` consulta a disponibilidade de
+`voice_assistant_primary` a cada 60 s, mesmo quando nenhum fluxo solicita um
+anúncio. Uma leitura bem-sucedida da lista de serviços do Home Assistant
+permite conferir a ação exata configurada no binding privado. Quando a ação
+corresponde a um `media_player` identificável, o monitor também usa a
+disponibilidade informada pela entidade. A sondagem é passiva. Uma leitura
+inconclusiva fica como diagnóstico e não confirma queda nem recuperação.
+
+Duas observações consecutivas com o mesmo motivo de indisponibilidade
+confirmam o incidente `alexa_connector_unavailable`. O observador registra o
+motivo, encaminha um push ao proprietário e cria uma notificação persistente
+no Home Assistant. O estado do incidente é persistente e evita repetir o push
+a cada consulta ou redeploy. Uma nova observação saudável remove o aviso
+existente sem outro push. O MCP pode consultar o aviso pelo
+[`ha_notifications`](raspberry-mcp/reference/notifications.md) e a assinatura
+[Events](raspberry-mcp/reference/events-and-host-observation.md) existente
+pode encaminhar as revisões do aviso.
+
+Falhas reportadas ao executar a ação Alexa também passam pelo observador com
+orientação para verificar o conector. O recibo `accepted` registra que a ação
+voltou sem erro no Home Assistant. A confirmação da fala no aparelho exige
+observação separada.
+
+No grupo de teste do hub Alexa, faça o reset e injete o mesmo cenário de
+indisponibilidade duas vezes. Confira um único incidente no terminal do
+observador. Repita a falha para verificar a deduplicação. Injete uma leitura
+inconclusiva para verificar que o incidente permanece aberto e depois injete a
+recuperação para conferir a remoção simulada. Os resultados têm
+`simulated: true` e `dispatched: false`.
+
 ## Público do alerta
 
 Cada alerta tem um público: o proprietário (painel do Home Assistant e celular)

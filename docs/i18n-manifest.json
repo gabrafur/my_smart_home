@@ -139,7 +139,7 @@
     { "path": "docs/CONTROLE_ENERGIA_HOME_ASSISTANT.md", "area": "features", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },
     { "path": "docs/GIT_BACKUP_NODERED.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },
     { "path": "docs/HOST_MEMORY_GUARDIAN.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/README.en.md" },
-    { "path": "docs/ILUMINACAO_EXTERNA_NODERED.md", "area": "features", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },
+    { "id": "iluminacao-externa-nodered", "area": "features", "strategy": "full pair", "pt": "docs/ILUMINACAO_EXTERNA_NODERED.md", "en": "docs/ILUMINACAO_EXTERNA_NODERED.en.md" },
     { "path": "docs/ILUMINACAO_SEGURANCA_NODERED.md", "area": "features", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },
     { "path": "docs/INTEGRACAO_MONI_MOBILE_INTELBRAS.md", "area": "features", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/README.en.md" },
     { "path": "docs/NODERED_NOTIFICATION_HUBS.md", "area": "architecture", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },

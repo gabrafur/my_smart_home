@@ -317,14 +317,14 @@ const functionSources = migrated
 assert.doesNotMatch(functionSources, /persistent_notification\.(?:create|dismiss)|mobile_app|notify_actionable|notify_[23]/,
   "Function Node de negócio não pode esconder uma saída de notificação");
 
-function executeFunction(filename, msg, globalValues = {}) {
+function executeFunction(filename, msg, globalValues = {}, store = new Map()) {
   const code = withNotificationFormatSource(withNotificationTimingSource(fs.readFileSync(new URL(`./functions/${filename}`, import.meta.url), "utf8")));
   const warnings = [];
-  const store = new Map();
   const sandbox = {
     msg: structuredClone(msg),
     node: { status() {}, warn: (value) => warnings.push(value), error() {}, log() {} },
-    flow: { get: (key) => store.get(key), set: (key, value) => store.set(key, value) },
+    flow: { get: (key, scope) => store.get(scope ? `${scope}:${key}` : key),
+      set: (key, value, scope) => store.set(scope ? `${scope}:${key}` : key, value) },
     global: { get: (key) => globalValues[key] },
     Date, Set, Object, Array, String, JSON,
   };
@@ -420,6 +420,79 @@ const alexaTooLong = executeFunction("notification-hub-alexa-validate.js", {
   notification: { source: "test", targets: ["voice_assistant_primary"], mode: "announce" },
 });
 assert.equal(alexaTooLong.result[0], null);
+
+{
+  const expectedTarget = { service: "alexa_media_example", entity: "media_player.example" };
+  const binding = { roles: { mobile_primary: { services: { notify: { target_service: "notify.alexa_media_example" } } } } };
+  const target = executeFunction("notification-hub-alexa-probe-target.js", {}, { publicBindings: binding });
+  assert.deepEqual(JSON.parse(JSON.stringify(target.result._alexa_probe)), expectedTarget);
+  const registry = node("notification_hub_alexa_probe_registry");
+  assert.equal(JSON.parse(registry.data).type, "get_services");
+  assert.match(registry.outputProperties[1].value, /\$entities\(_alexa_probe.entity\).state/);
+  const inspect = (msg) => executeFunction("notification-hub-alexa-probe-state.js", msg).result;
+  const store = new Map();
+  const observe = (msg) => executeFunction("notification-hub-alexa-probe-incident.js", inspect(msg), {}, store).result;
+  const available = { _alexa_probe: expectedTarget, _alexa_probe_entity_state: "idle",
+    _alexa_probe_services: { public_bindings: { call: {} }, notify: { alexa_media_example: {} } } };
+  const unavailable = { ...available, _alexa_probe_entity_state: "unavailable" };
+  const missing = { ...available, _alexa_probe_services: { public_bindings: { call: {} } } };
+  assert.equal(inspect(available).alexa_probe.state, "online");
+  assert.equal(inspect(missing).alexa_probe.reason, "notify_service_missing");
+  assert.equal(inspect({ ...available, _alexa_probe_entity_state: "unknown" }).alexa_probe.state, "unknown");
+  assert.equal(inspect({ ...available, _alexa_probe_services: null }).alexa_probe.state, "unknown");
+  assert.equal(observe(unavailable), null);
+  assert.equal(observe(missing), null, "two different reasons cannot confirm an incident");
+  assert.equal(observe({}), null, "inconclusive HA observation breaks confirmation");
+  assert.equal(observe(unavailable), null);
+  const incident = observe(unavailable);
+  assert.equal(incident.observer_alert.audience, "owner");
+  assert.equal(incident.payload.observer_kind, "alexa_connector_unavailable");
+  assert.equal(incident.payload.reason, "speaker_unavailable");
+  assert.equal(incident.payload.persistent_notification_operation, "create");
+  assert.equal(incident.payload.mobile_notification, true);
+  assert.match(incident.alert.translations.en.message, /What to do:/);
+  assert.doesNotMatch(JSON.stringify(incident), /alexa_media_example|media_player.example/);
+  const owner = executeFunction("global-flow-observer-dispatch-guard.js", incident).result;
+  assert.ok(owner[0] && owner[1], "owner gets phone and HA persistent notice used by MCP");
+  const failCall = (context) => vm.runInNewContext(`(function () { ${node("notification_hub_alexa_failure").func}\n})()`, {
+    msg: { _notification_hub_channel: "alexa", error: { message: "synthetic service failure" },
+      notification: { source: "test", targets: ["voice_assistant_primary"] } },
+    flow: { get: (key, scope) => context.get(`${scope}:${key}`) },
+    node: { status() {}, warn() {} },
+  });
+  assert.match(failCall(new Map())[1].alert.message, /O que fazer:/);
+  assert.equal(failCall(store)[0].notification_delivery.status, "failed");
+  assert.equal(failCall(store)[1], null, "one owner alert while the known connector incident is open");
+  assert.equal(observe(unavailable), null);
+  store.delete("memoryOnly:alexa_connector_sample_v1");
+  assert.equal(observe({}), null, "restart and inconclusive state do not dismiss");
+  assert.equal(observe(unavailable), null);
+  assert.equal(observe(unavailable), null, "open incident survives startup");
+  const recovery = observe(available);
+  assert.equal(recovery.payload.incident_key, incident.payload.incident_key);
+  const dismissed = executeFunction("global-flow-observer-dispatch-guard.js", recovery).result;
+  assert.equal(owner[1]._observer_persistent_notification_id, dismissed[1]._observer_persistent_notification_id);
+  assert.equal(dismissed[1].payload.persistent_notification_operation, "dismiss");
+  assert.equal(dismissed[0], null);
+  assert.equal(observe(available), null);
+
+  const synthetic = (fixture) => observe({ _alexa_probe_test: true, _alexa_probe_fixture: fixture });
+  assert.equal(synthetic("reset"), null);
+  assert.equal(synthetic("missing"), null);
+  const testIncident = synthetic("missing");
+  assert.equal(node("notification_hub_alexa_probe_observer_out").links[0], "global_observer_alert_to_dispatch_in");
+  assert.ok(sourceById.get("global_observer_alert_to_dispatch_in").links.includes("notification_hub_alexa_probe_observer_out"));
+  const dry = executeFunction("global-flow-observer-dispatch-guard.js", testIncident).result;
+  assert.equal(dry[0], null);
+  assert.equal(dry[1], null);
+  const terminal = executeFunction("global-flow-observer-dry-run.js", dry[2]);
+  assert.equal(terminal.store.get("global_flow_observer_last_dry_run_v1").simulated, true);
+  assert.equal(terminal.store.get("global_flow_observer_last_dry_run_v1").dispatched, false);
+  assert.equal(synthetic("unknown"), null);
+  assert.equal(synthetic("missing"), null);
+  assert.equal(synthetic("available").payload.persistent_notification_operation, "dismiss");
+  assert.equal(store.get("persistent:alexa_connector_incident_v1").open, false);
+}
 
 const dashboardAlexa = executeFunction("notification-hub-alexa-dashboard-request.js", {
   payload: { message: "  Olá pela Alexa  ", origin: "manual_test" },

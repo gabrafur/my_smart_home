@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const flowsPath = new URL("../flows.json", import.meta.url);
+const flowsPath = process.argv[2] ?? new URL("../flows.json", import.meta.url);
 const flows = JSON.parse(fs.readFileSync(flowsPath, "utf8"));
 const byId = new Map(flows.map((node) => [node.id, node]));
 const tabId = "ce258dec9814b96b";
@@ -387,7 +387,7 @@ assert.deepEqual(
   ["external_visual_notification_mode", "ext_wait_confirm"],
 );
 assert.deepEqual(getNode("ext_commit_recovery_confirmation").wires, [[]]);
-assert.deepEqual(getNode("external_visual_alexa_in").links, ["external_visual_alexa_out"]);
+assert.deepEqual(getNode("external_visual_alexa_in").links, ["external_visual_alexa_out", "external_confirmation_sunset_alexa_out"]);
 
 const buildMessage = compileFunction(getNode("ext_build_alexa_message"));
 function confirmationCase(expected, states, source) {
