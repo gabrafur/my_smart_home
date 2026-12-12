@@ -1,5 +1,7 @@
 # Bloqueios de validação Node-RED preexistentes
 
+[Português (principal)](node-red-layout-validation-blockers-2026-09.md) · [English](node-red-layout-validation-blockers-2026-09.en.md)
+
 Baseline funcional: snapshot anterior à reorganização visual, SHA-256 `3411d46c3b20e1e8c3b0e4aa0eec801749e9622609678c2808b4f4a09cf14412`.
 
 Os itens abaixo já falhavam nesse baseline e continuam fora do escopo exclusivamente visual. A correção exigiria alterar flows funcionais, políticas ou geradores; por segurança, nenhuma dessas mudanças foi feita.

@@ -1,5 +1,7 @@
 # Auditoria de layout dos canvases Node-RED
 
+[Português (principal)](node-red-layout-audit-2026-09.md) · [English](node-red-layout-audit-2026-09.en.md)
+
 ## Escopo e método
 
 Baseline auditado: snapshot temporário anterior à mudança (SHA-256 `3411d46c3b20e1e8c3b0e4aa0eec801749e9622609678c2808b4f4a09cf14412`).
