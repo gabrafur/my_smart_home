@@ -1,5 +1,7 @@
 # Observação de incidentes no Raspberry
 
+[Português (principal)](incident-observation.md) · [English](incident-observation.en.md)
+
 O catálogo efetivo vem de `tools/list` de uma conexão nova. Confira a publicação
 no conector usado para a chamada. A tabela histórica de manutenção e o estado
 de admissão de operações têm finalidades próprias. Uma ferramenta listada pode

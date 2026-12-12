@@ -1,5 +1,7 @@
 # Tarefas e threads Codex pelo MCP do Raspberry
 
+[Português (principal)](task-control.md) · [English](task-control.en.md)
+
 > Referência histórica da etapa ou candidato descrito. O catálogo e a admissão
 > vigentes devem ser consultados no [índice operacional](../README.md).
 

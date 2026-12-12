@@ -1,5 +1,7 @@
 # MCP de leitura do Raspberry
 
+[Português (principal)](read-only-base.md) · [English](read-only-base.en.md)
+
 > Referência histórica da etapa ou candidato descrito. O catálogo e a admissão
 > vigentes devem ser consultados no [índice operacional](../README.md).
 
