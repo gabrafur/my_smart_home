@@ -1,5 +1,7 @@
 # Observação nativa de metadados MQTT
 
+[Português (principal)](MQTT_SOURCE_OBSERVER.md) · [English](MQTT_SOURCE_OBSERVER.en.md)
+
 Esta é uma implementação candidata, desligada por padrão. Publicar as fontes
 não instala o leitor, não carrega o plugin e não amplia permissões do MCP.
 A instalação ainda exige pacote selado com aplicação, consulta, revogação e
