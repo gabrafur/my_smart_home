@@ -1,5 +1,7 @@
 # Auditoria de armazenamento do Raspberry Pi
 
+[Português (principal)](storage-audit.md) · [English](storage-audit.en.md)
+
 Auditoria executada em 2026-08-25 no host `DietPi`, repositório
 `/mnt/data/docker`, branch `main`, a partir do SHA
 `602922b3680b2566a027f9a661f098e2737c2ddc`. O remoto foi registrado de forma

@@ -1,0 +1,236 @@
+# Home Assistant dashboards
+
+[Português (primary)](DASHBOARDS.md) · [English](DASHBOARDS.en.md)
+
+The dashboards are split by audience and frequency of use, not by technology.
+All of them are YAML in `homeassistant/dashboards/` and are registered in
+`lovelace.dashboards` of `homeassistant/configuration.yaml`.
+
+| Dashboard | Route | Who sees it | Tabs | File |
+| --- | --- | --- | --- | --- |
+| Casa | `/painel-casa` (system default) | Everyone | Início, Ambientes, Segurança, Rotina | `casa.yaml` |
+| Home | `/casa-en` | Administrators only | Home, Rooms, Security, Routine | `en/casa.yaml` (generated) |
+| Creta | `/creta-viagens` | Everyone | Visão geral, Detalhes | `vehicle_primary.yaml` |
+| Creta (English) | `/creta-en` | Administrators only | Overview, Details | `en/vehicle_primary.yaml` (generated) |
+| Map | `/map` (native) | Everyone | Map | `location.yaml`, applied by `consolidated_map` |
+| Chat | `/chat-assistants` | Everyone | Codex | `chat.yaml` |
+| System | `/painel-sistema` | Administrators only (`require_admin`) | Health, Server, Network and backups, Codex, RTX 4070 | `en/sistema.yaml` (generated from `sistema.yaml`) |
+
+The Casa dashboard is the system default (system data `frontend` ›
+`core.default_panel = painel-casa`). The administrator's account uses the
+English profile, with the personal default `casa-en` and the Portuguese
+dashboards hidden from its sidebar; the residents use the Portuguese profile and
+do not see the English copies. Energy, Calendar, To-do lists, History and
+Logbook stay native.
+
+## Languages
+
+Native Home Assistant texts (states, menus, dialogs) follow each person's
+profile language. The texts written in the dashboards do not change per user in
+Lovelace, so each dashboard has a Portuguese source and an English copy:
+
+- **Source**: `homeassistant/dashboards/*.yaml`, in Portuguese. Every change is
+  made here.
+- **Catalog**: `homeassistant/dashboards/i18n/en.json` — `exact` for titles,
+  names and confirmations; `keep` for what is the same in both languages;
+  `phrases` for Markdown/Jinja fragments; `navigation` to point links to the
+  copies.
+- **Generator**: `node scripts/dashboard-i18n.mjs` writes
+  `homeassistant/dashboards/en/*.yaml`. `--check` (part of
+  `make validate-homeassistant`) fails if the copy is out of date, if
+  Portuguese text is left over or if the translation changes entities, actions,
+  conditions or template logic.
+- The Codex chat card picks Portuguese or English from the profile language.
+- These stay as they are: texts produced by sensors and by Node-RED, entity
+  names, the Map dashboard (English by project decision) and the phrases Alexa
+  speaks.
+
+## Design rules
+
+- **`casa` theme** (`homeassistant/themes/casa.yaml`), light and dark modes,
+  set as the server's default theme (`frontend.set_theme`). Blue is the
+  interface color; brass marks what is lit; green, amber and red are reserved
+  for states.
+- **Sections layout** with the native grid: half-width tiles for commands, full
+  width for climate, vacuum, alarm and lists. On the computer, the tall
+  sections of Server, Codex and RTX take more than one grid row (`row_span`,
+  with `dense_section_placement`), and the short ones fit beside them instead
+  of leaving holes; on RTX, the accumulated total, the GPU samples and the
+  explanation are sections of their own so they fit under "Agora" (now). On
+  the phone, with one column, the order does not change. The values were
+  measured in the browser between 1366 and 1920 px; when adding or removing a
+  section in these tabs, measure again.
+- **One title per section** (`heading` card); the cards below do not repeat a
+  title.
+- **Short names on the card**, without renaming entities: Alexa, Node-RED and
+  automations keep seeing the original names.
+- **A physical action confirms or opens the native dialog.** The gate confirms
+  everywhere; the alarm opens the keypad that requires a code; the Creta lock
+  leads to the car dashboard, where commands go through the coordinator.
+  Restarting or shutting down the Raspberry and the PC lives in System, with
+  confirmation.
+- **Technical open items live in System** (section “Pede atenção”, needs
+  attention, only visible when something is wrong). The Casa dashboard shows
+  the state of the house, not the server.
+- **Health** is System's lobby: it shows the current state and leads to the
+  detail tabs, in order of importance. At the top, “Pede atenção” only when
+  there is an open item (a routine failed, power supply, active throttling,
+  disk, car key battery, floodlights) and says since when. Then come Server
+  (state and the four vital signs: CPU, temperature, memory and disk),
+  Services, Backups and restore, Commands and, last, Codex and RTX, side by
+  side when there is width and stacked on the phone. Each block's title opens
+  the matching tab; the header has only the alarm. Current indicators of
+  connection, Node-RED, backup, vault and MCP appear once, in Health. Node-RED
+  is green from its own running runtime and red only while the watchdog keeps
+  the incident open. When a Tuya device is offline, Services gets an amber
+  block "Aparelhos Tuya fora do ar" (Tuya devices offline), in the same format
+  as the other services, with the confirmed count and since when; with all of
+  Tuya online the block goes away. The device name and the clocks are in
+  Network and backups. The four commands ask for confirmation.
+- **Support tabs** bring the detail without repeating the lobby, with actions
+  and states at the top of each section. **Server** opens with the routines, one
+  row per routine: the color is the result of the last run (green ran as
+  planned, amber skipped, partial, late or retrying, red failed), the time comes
+  from the run's own time and not from `last_changed`, which a reload resets,
+  and next to it is what changed or the Run button, which asks for
+  confirmation. Processing, memory and storage start with the history of the
+  vital signs whose current value is in the lobby; then come power and
+  cooling, the emergency air conditioner (the Node-RED plan that turns on the
+  office air conditioner: green ready, amber CPU above the trigger, blue holding
+  the air on, red when it should have acted and did not or the air
+  conditioner, the reading or Node-RED is missing; below, the rule in force
+  now, the last peak above the trigger with how long it lasted and the last
+  activation), system disk, disk usage per category, history comparisons and
+  the diagnosis of the readings. **Network and backups** brings together Tuya
+  (the offline device by name), the outage and recovery clocks, the
+  Raspberry's network with local and external IP, each unit of the MCPs and
+  the vault, the backups (one row per copy, with the color of the last attempt,
+  its time and the reason when it did not complete, plus the schedule and size
+  of the HA backup; the last confirmed copy only shows when the last attempt
+  did not confirm) and the updates with each integration's logo. **Batteries**
+  shows the fixed devices of the house and the car (on Sundays at 10:00 the
+  `aviso_semanal_baterias` flow sends a push to the primary phone only if one
+  of them is below 25% or has no reading); phones and the rest live in the
+  native **Maintenance** dashboard, which the title “Todos os dispositivos”
+  (all devices) opens, because the repository is public and keeps no personal
+  identifiers.
+- **Indicators instead of tables in System.** Percentages use a bar
+  (`bar-gauge`), quantities that vary use a mini graph (`trend-graph`), and both
+  sit in a row, at full width. Half width only for simple values with a short
+  name. Each history graph has a single unit. Tables are limited to
+  diagnostics. The color follows the data's family when everything is normal:
+  blue for processing, purple for memory, indigo for storage, cyan for network,
+  pink for thermal and power and dark purple for AI. Green, amber, red and gray
+  are reserved for state, and batteries use the native color by charge. Each
+  state color maps 1:1 to a canonical state or `binary_sensor` of the producer,
+  with one tile per state and mutually exclusive `visibility`. The dashboard
+  computes no threshold, freshness or classification. A gauge without a reading
+  (disk growth without history, GPU with the PC off) disappears instead of
+  showing “unavailable”.
+- **Time in System.** A past event shows as relative (“2 hours ago”); a future
+  schedule with date and time (`time_format: datetime`, like the weekly Codex
+  reset and the next backup); a duration as a total (the server “up for”); and
+  “since when” comes from the state's own `last_changed`, shown next to the
+  state when it leaves normal. Clock rows use `time_format`, never an ISO date
+  or raw UTC. A clock the producer publishes as null (for example, the VPN that
+  never dropped) is hidden by a conditional row `condition: not` with
+  `state: [null]`, evaluated on the server; without it the frontend would show
+  the zero date (“57 years ago”).
+- **External IP** comes from `packages/external_ip.yaml`: a `command_line` that
+  queries an IP echo service once an hour. It is a network identifier: Eva's
+  exposure rules hide every `_ip_address` entity and the dashboard's read-only
+  projection omits it.
+- **The gate relay shows up for no one.** `switch.rele_acionador_portao` is only
+  pulsed by the Node-RED `garagem` flow. It enters no dashboard (test
+  `test_gate_relay_is_never_shown_on_a_dashboard`), is hidden in the entity
+  registry (`hidden_by: user`, it disappears from the automatic area pages) and
+  is not exposed to Assist, so neither conversation nor voice triggers it.
+  Eva's broker also refuses it. Whoever wants to open the gate uses
+  `button.acionar_portao_da_garagem`, which confirms and goes through the
+  flow's guards. To revert: Settings › Entities › relay › Visible, and Settings
+  › Voice assistants › Expose.
+- **Public roles**: people appear through the role trackers
+  `device_tracker.resident_*_location`; devices with a personal name come in
+  through an area card, without citing the `entity_id` in the repository.
+
+## Office air conditioner
+
+The air conditioner has its own section in Início and an identical one in
+Ambientes › Escritório, without depending on Home Assistant's default dialog
+(the owner's requests on 28 and 29/11/2026):
+
+- the title shows the temperature measured in the room;
+- **main card** (full width): mode and measured temperature; **tap turns it on
+  or off** (`climate.toggle`, returns to the last mode) and **hold** opens the
+  native dialog; mode buttons (off, cool, dry, fan) and target temperature with
+  − and +;
+- **2×2 grid of half width** right below: fan and swing as lists that show the
+  current value, display light with a switch and an off timer with − and +.
+  Each has a control at the bottom, so the rows have the same height, and none
+  repeats the value in a state line (`hide_state`), because the control itself
+  already shows it (the timer without a schedule would show as "Unknown").
+- in **Início**, the section takes two columns on the computer
+  (`column_span: 2`): the main card on the left and the 2×2 grid on the right,
+  so the section is almost half as tall and opens no gaps next to "Acesso
+  rápido" (quick access) and "Luzes" (lights). On the phone Home Assistant
+  shrinks the section to one column and the order does not change.
+
+The test `test_office_ac_is_fully_controlled_without_the_default_dialog` keeps
+any of these controls from disappearing or going back to full width.
+
+## Speaking on Alexa
+
+The Início tab section has the text field, the **Falar agora** (speak now)
+button and quick phrases ("O jantar está pronto!", "Estou chegando em casa." and
+"Desce aqui, por favor."). The phrases are short statements: on 20/11/2026
+Alexa read the question form "Pode descer aqui, por favor?" as another phrase,
+although the hub recorded the exact text. A quick phrase only fills the field;
+the button is always what speaks. The button
+(`button.ler_mensagem_na_alexa`, package `alexa_text_announcements.yaml`)
+publishes `alexa_text_announcement_requested` and then clears the field, which
+confirms the send and avoids repeating the previous message. Target and
+delivery stay in the Node-RED `hub_notificacoes_alexa` hub, which records each
+accepted text in the notification history of the `alexa` channel (see
+[`NODERED_NOTIFICATION_HUBS.md`](NODERED_NOTIFICATION_HUBS.md)) — the place to
+check what was sent when Alexa says something else. The phrases are the same in
+the English copy, because they are what Alexa speaks at home.
+
+## Pet feeder
+
+In the Rotina tab, **Servir ração** (serve food) opens the native dialog of the
+entity `number.paf_a07_feed` (1 to 40 portions): choosing the amount serves the
+food right away, with no other confirmation, like any HA numeric control. The
+tiles next to it show whether it is serving and the last portion.
+
+## Accounts and preferences
+
+- **System default:** the Casa dashboard (`frontend.system_data` ›
+  `core.default_panel = painel-casa`), for whoever has not chosen another.
+- **Administrator (English profile):** personal default `casa-en`; sidebar with
+  Home, Creta, Map, Chat, System, Energy, Calendar, To-do, History, Logbook and
+  Media, and Overview, Casa and the Portuguese Creta hidden.
+- **Residents (Portuguese profile):** Casa, Creta, Mapa, Chat and the native
+  dashboards. Dashboards with `require_admin` do not show up for them.
+- **Theme:** `casa` as the server default, light and dark following the device.
+- The owner account created at installation has no password or tokens and
+  cannot be deleted by Home Assistant; it stays as it is.
+
+Sidebar order and the personal default dashboard are each user's preferences
+(Profile); the administrator does not change other people's.
+
+## Tests
+
+`homeassistant/tests/test_casa_dashboard.py` ensures the house controls stay on
+the Casa dashboard, that the gate always confirms, that alarm and lock do not
+act on a tap, that the gate relay shows on no dashboard, that server commands
+only exist in System and that System and the English copies require an
+administrator. `node scripts/dashboard-i18n.mjs --check` (in
+`make validate-homeassistant`) ensures the English copies are up to date. The
+backup, formatting, RTX and Alexa tests read `sistema.yaml` and `casa.yaml`.
+
+## Rollback
+
+Each change is a commit; `git revert` followed by a Home Assistant restart
+restores the previous dashboards. The system default goes back to Overview in
+Settings › Dashboards, and the theme in Profile › Theme or with
+`frontend.set_theme` (`name: default`).

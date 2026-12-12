@@ -1,5 +1,7 @@
 # Painéis do Home Assistant
 
+[Português (principal)](DASHBOARDS.md) · [English](DASHBOARDS.en.md)
+
 Os painéis são divididos por público e frequência de uso, não por tecnologia.
 Todos ficam em YAML em `homeassistant/dashboards/` e são registrados em
 `lovelace.dashboards` de `homeassistant/configuration.yaml`.

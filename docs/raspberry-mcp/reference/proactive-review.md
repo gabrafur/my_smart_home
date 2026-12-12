@@ -1,5 +1,7 @@
 # Revisão proativa de manutenção
 
+[Português (principal)](proactive-review.md) · [English](proactive-review.en.md)
+
 A revisão proativa examina periodicamente o servidor, o repositório e os
 arquivos operacionais, registra recomendações acompanháveis e anuncia somente
 o que mudou. Ela é independente do cliente de IA: qualquer cliente MCP, o

@@ -1,5 +1,7 @@
 # Pivot restrito do Local AI — 25/08/2026
 
+[Português (principal)](LOCAL_AI_RESTRICTED_PIVOT_2026-08-25.md) · [English](LOCAL_AI_RESTRICTED_PIVOT_2026-08-25.en.md)
+
 ## Veredito
 
 O pivot interrompe a busca ampla por LLMs generativos maiores e mantém a RTX
