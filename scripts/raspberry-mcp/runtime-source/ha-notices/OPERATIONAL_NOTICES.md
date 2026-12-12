@@ -1,5 +1,7 @@
 # Avisos operacionais persistentes
 
+[Português (principal)](OPERATIONAL_NOTICES.md) · [English](OPERATIONAL_NOTICES.en.md)
+
 O complemento `operational_notices.cjs` reconhece o aviso de crescimento de
 armazenamento e os avisos de projeção e recuperação do Codex. Título exato e
 corpo completo revisado produzem apenas códigos do catálogo

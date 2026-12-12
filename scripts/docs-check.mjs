@@ -38,6 +38,8 @@ const rootHumanDocuments = new Set([
   "CODE_OF_CONDUCT.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.pt-BR.md",
 ]);
 const additionalHumanDocuments = new Set([
+  "scripts/raspberry-mcp/runtime-source/ha-notices/OPERATIONAL_NOTICES.md",
+  "scripts/raspberry-mcp/runtime-source/ha-notices/OPERATIONAL_NOTICES.en.md",
   "scripts/raspberry-mcp/collector-cadence/collection-budget.md",
   "scripts/raspberry-mcp/collector-cadence/collection-budget.en.md",
   "restore/PROCESS_BOUNDARY.md",
