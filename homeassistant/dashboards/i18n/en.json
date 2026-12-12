@@ -358,7 +358,7 @@
     "Última execução da limpeza": "Last cleanup run",
     "Última inicialização": "Last boot",
     "Última limpeza segura": "Last safe cleanup",
-    "Última porção": "Last portion",
+    "Última porção reportada": "Last reported portion",
     "Última queda da internet": "Last internet outage",
     "Última queda do Zigbee": "Last Zigbee outage",
     "Última recuperação da internet": "Last internet recovery",
@@ -807,8 +807,8 @@
       "{{ 'Good morning' if h < 12 else ('Good afternoon' if h < 18 else 'Good evening') }}"
     ],
     [
-      "Toque em **Servir ração** e escolha a quantidade de porções. O comedouro serve assim que você solta o controle, sem outra confirmação.",
-      "Tap **Dispense food** and choose the number of portions. The feeder dispenses as soon as you release the control, with no further confirmation."
+      "Última porção reportada, sem confirmação de novo registro. **Servir ração** dispensa na hora ao soltar o controle na quantidade escolhida.",
+      "Last reported portion, with no confirmed new report. **Dispense food** runs immediately when you release the slider at the selected amount."
     ],
     [
       "{{ 'Em uso' if engine else 'Estacionado' }}",

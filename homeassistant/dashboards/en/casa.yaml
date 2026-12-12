@@ -665,8 +665,8 @@ views:
             icon: mdi:timer-sand
           - type: tile
             entity: sensor.paf_a07_last_amount
-            name: Last portion
-            icon: mdi:counter
+            name: Last reported portion
+            icon: mdi:clipboard-text-outline
           - type: tile
             entity: number.paf_a07_feed
             name: Dispense food
@@ -679,7 +679,7 @@ views:
             text_only: true
             grid_options:
               columns: 12
-            content: Tap **Dispense food** and choose the number of portions. The feeder dispenses as soon as you release the control, with no further confirmation.
+            content: Last reported portion, with no confirmed new report. **Dispense food** runs immediately when you release the slider at the selected amount.
       - type: grid
         cards:
           - type: heading
