@@ -1,5 +1,7 @@
 # Benchmark Local AI — 2026-08-16 (atualizado em 2026-08-24)
 
+[Português (principal)](LOCAL_AI_BENCHMARK_2026-08-16.md) · [English](LOCAL_AI_BENCHMARK_2026-08-16.en.md)
+
 Decisão vigente: `qwen2.5-coder:14b` permanece como gerador instalado. O perfil
 extrativo `deterministic-log-anchors-v1` foi promovido no runtime 1.3.3 somente
 para `summarize-log` a partir de 3.000 tokens; os demais perfis operacionais

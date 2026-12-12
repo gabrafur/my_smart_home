@@ -166,7 +166,7 @@
 
     { "id": "auditoria-seguranca-repo-publico", "area": "historical-case-studies", "strategy": "full pair", "pt": "docs/AUDITORIA_SEGURANCA_REPO_PUBLICO.md", "en": "docs/AUDITORIA_SEGURANCA_REPO_PUBLICO.en.md" },
     { "id": "handoff-limpeza-historico-git", "area": "historical-case-studies", "strategy": "full pair", "pt": "docs/HANDOFF_LIMPEZA_HISTORICO_GIT.md", "en": "docs/HANDOFF_LIMPEZA_HISTORICO_GIT.en.md" },
-    { "path": "docs/LOCAL_AI_BENCHMARK_2026-08-16.md", "area": "historical-case-studies", "strategy": "archived", "language": "pt-BR" },
+    { "id": "local-ai-benchmark-2026-08-16", "area": "historical-case-studies", "strategy": "full pair", "pt": "docs/LOCAL_AI_BENCHMARK_2026-08-16.md", "en": "docs/LOCAL_AI_BENCHMARK_2026-08-16.en.md" },
     { "id": "local-ai-high-potential-benchmark-2026-08-24", "area": "historical-case-studies", "strategy": "full pair", "pt": "docs/LOCAL_AI_HIGH_POTENTIAL_BENCHMARK_2026-08-24.md", "en": "docs/LOCAL_AI_HIGH_POTENTIAL_BENCHMARK_2026-08-24.en.md" },
     { "id": "benchmarks-local-ai-high-potential-report", "area": "historical-case-studies", "strategy": "full pair", "pt": "docs/benchmarks/local-ai-high-potential/report.md", "en": "docs/benchmarks/local-ai-high-potential/report.en.md" },
     { "id": "benchmarks-local-ai-quality-bakeoff-report", "area": "historical-case-studies", "strategy": "full pair", "pt": "docs/benchmarks/local-ai-quality-bakeoff/report.md", "en": "docs/benchmarks/local-ai-quality-bakeoff/report.en.md" },

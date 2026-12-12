@@ -17,7 +17,6 @@ export const legacyPortugueseOnlyDocuments = new Set([
   "docs/ILUMINACAO_SEGURANCA_NODERED.md",
   "docs/LOCAL_AI_RTX_4070.md",
   "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md",
-  "docs/LOCAL_AI_BENCHMARK_2026-08-16.md",
 ]);
 // Smallest accepted size of the shorter half of a full pair, relative to the longer one, so a stub cannot stand in for a
 // translation.
