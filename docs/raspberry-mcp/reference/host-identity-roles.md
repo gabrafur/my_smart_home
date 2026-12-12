@@ -1,5 +1,7 @@
 # Papéis lógicos no lugar de identificadores pessoais
 
+[Português (principal)](host-identity-roles.md) · [English](host-identity-roles.en.md)
+
 Fontes executáveis rastreadas não nomeiam pessoas, contas nem máquinas pessoais.
 Dois papéis lógicos substituem esses valores:
 

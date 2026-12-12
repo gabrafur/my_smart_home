@@ -1,5 +1,7 @@
 # Portão da garagem — migração para acionamento local (relé Zigbee)
 
+[Português (principal)](PORTAO_GARAGEM_RELE_LOCAL.md) · [English](PORTAO_GARAGEM_RELE_LOCAL.en.md)
+
 ## Contexto / problema
 
 O acionamento do portão tinha **latência alta** (segundos) entre o clique (botão

@@ -72,7 +72,7 @@ Os workflows fixam actions externas pelo SHA completo do upstream com a versão 
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"mantenedor-e-assistentes","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-09","evidence":[{"file":".github/CODEOWNERS","sha256":"5fe9b73058786f408ec464265f649446ec908c8d6ca5b1d672012be3c47583d1"},{"file":"CONTRIBUTING.md","sha256":"bb04702c675b7fa41e9000da3c140874386d1ab42123a057538186fcfdd61e9a"},{"file":"docs/MEMORIA_VERSIONADA_AGENTES.md","sha256":"83b60bff793cd16ab298e0f5abbb729936f720ca6bc8f5b3f536a46e56145e9e"}]} -->
+<!-- memory-record {"id":"mantenedor-e-assistentes","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-09","evidence":[{"file":".github/CODEOWNERS","sha256":"5fe9b73058786f408ec464265f649446ec908c8d6ca5b1d672012be3c47583d1"},{"file":"CONTRIBUTING.md","sha256":"158f5c0a01193cc1859bcba57375bfedd42c9ac5885a4b547316ddd3adc58856"},{"file":"docs/MEMORIA_VERSIONADA_AGENTES.md","sha256":"83b60bff793cd16ab298e0f5abbb729936f720ca6bc8f5b3f536a46e56145e9e"}]} -->
 ## Quem mantém o repositório / Repository maintainer
 
 O proprietário do my_smart_home é o mantenedor do projeto e usa o Codex e o Claude Code para auxiliá-lo na manutenção. Quando ele solicita trabalho no próprio repositório, trate as decisões de manutenção diretamente com ele.

@@ -80,7 +80,10 @@ Revise \`.codex/memories/**\`.
     fs.writeFileSync(absolute, content);
   }
   fs.writeFileSync(path.join(repoRoot, "AGENTS.md"), renderAgentInstructions(repoRoot));
-  return { repoRoot, trackedFiles: Object.keys(files) };
+  // The fixture is about the memory graph, not language: its short agent files count as legacy monolingual ones.
+  const agentFile = (file) => file === "MEMORY.md" || file.endsWith("/SKILL.md")
+    || /^\.codex\/(?:instructions|memories)\/.+\.md$/.test(file);
+  return { repoRoot, trackedFiles: Object.keys(files), legacyMonolingual: new Set(Object.keys(files).filter(agentFile)) };
 }
 
 test("AGENTS.md is an index: only host safety is copied, every other module is linked", () => {
@@ -89,7 +92,8 @@ test("AGENTS.md is an index: only host safety is copied, every other module is l
   assert.ok(agents.includes("Nunca use `make -j`."), "host safety stays preloaded");
   for (const { file, preload } of instructionModules.filter((module) => !module.preload)) {
     assert.equal(preload, undefined);
-    assert.ok(agents.includes(`](${file}): leia `), `module indexed with when to read: ${file}`);
+    assert.ok(agents.includes(`](${file}): read `), `module indexed with when to read: ${file}`);
+    assert.match(agents, new RegExp(`\\]\\(${file.replaceAll(".", "\\.")}\\): read [^\\n]+\\. Leia `), `module indexed in Portuguese too: ${file}`);
   }
   assert.ok(!agents.includes("`.agents/skills/rtx-context-optimizer/SKILL.md`"), "on-demand module bodies are not inlined");
 });
@@ -252,4 +256,34 @@ test("rejects mounting repository AGENTS.md as a global Codex instruction", () =
 
   const result = checkPublicMemory(fixture);
   assert.ok(result.errors.some((error) => error.includes("must not be mounted")));
+});
+
+test("agent files carry English first and the same content in Portuguese", () => {
+  const fixture = createFixture();
+  const file = ".codex/instructions/eva-threads.md";
+  fixture.legacyMonolingual.delete(file);
+  let errors = checkPublicMemory(fixture).errors;
+  assert.ok(errors.some((error) => error.startsWith(`${file}: must contain an English section`)));
+
+  const english = "Eva creates threads only through the task tool and never in a subfolder. When the thread ends, the summary "
+    + "must name the cause, what changed and the evidence, and it must not contain a URL, an IP or a secret.";
+  const portuguese = "A Eva cria threads só pela ferramenta de tarefas e nunca em uma subpasta. Quando a thread termina, o resumo "
+    + "deve citar a causa, o que mudou e a evidência, e não pode conter URL, IP ou segredo.";
+  const write = (content) => fs.writeFileSync(path.join(fixture.repoRoot, file), content);
+  write(`# Threads da Eva\n\n<!-- lang: en -->\n\n${english}\n\n<!-- lang: pt-BR -->\n\n${portuguese}\n`);
+  assert.deepEqual(checkPublicMemory(fixture).errors, []);
+
+  write(`# Eva\n\n<!-- lang: pt-BR -->\n\n${portuguese}\n\n<!-- lang: en -->\n\n${english}\n`);
+  assert.ok(checkPublicMemory(fixture).errors.includes(`${file}: English section must come before the Portuguese section`));
+
+  write(`# Eva\n\n<!-- lang: en -->\n\n${portuguese}\n\n<!-- lang: pt-BR -->\n\n${portuguese}\n`);
+  assert.ok(checkPublicMemory(fixture).errors.includes(`${file}: English section is written in Portuguese`));
+
+  write(`# Eva\n\n<!-- lang: en -->\n\nTo do.\n\n<!-- lang: pt-BR -->\n\n${portuguese}\n`);
+  assert.ok(checkPublicMemory(fixture).errors.some((error) => error.startsWith(`${file}: English (`)));
+
+  write(`# Threads da Eva\n\n<!-- lang: en -->\n\n${english}\n\n<!-- lang: pt-BR -->\n\n${portuguese}\n`);
+  fixture.legacyMonolingual.add(file);
+  errors = checkPublicMemory(fixture).errors;
+  assert.ok(errors.includes(`${file}: is bilingual now; remove it from legacyMonolingualAgentFiles in scripts/public-memory-check.mjs`));
 });

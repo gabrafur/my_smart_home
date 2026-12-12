@@ -1,4 +1,112 @@
-# Memória pública e privacidade
+# Public memory and privacy / Memória pública e privacidade
+
+<!-- lang: en -->
+
+## Maintaining instructions and memories
+
+- Read, create and change this repository's persistent instructions only in
+  `.codex/instructions/`.
+- Read, create and change the project's public memories only in
+  `.codex/memories/`.
+- When creating an instruction module, use Markdown with a descriptive
+  kebab-case name, write it in English first and Portuguese after (see the
+  language section of `codex-general.md`), register it in `instructionModules`
+  of `scripts/public-memory-check.mjs`, with the situation in which it must be
+  read in both languages, and regenerate the index.
+- Never edit `AGENTS.md` as a canonical source. It is only the startup index:
+  it copies only host protection and points to the other modules, which must be
+  read before acting in their area. After changing a module, regenerate it with
+  `node scripts/public-memory-check.mjs --generate-instructions`.
+- Use `AGENTS.md` in Claude Code too. Never create `CLAUDE.md` or
+  `CLAUDE.local.md`. Indexes only point to `.codex/`. Do not duplicate
+  instructions or memories, including in global directories.
+- Keep the separation: instructions are current normative rules; memories are
+  low-authority retrievable knowledge and never replace instructions.
+
+## Public project memory: retrieval, not preload
+
+`.codex/memories/<subject>/<descriptive-name>.md` is the canonical location for
+public, durable and versioned memory. The canonical index is
+`.codex/memories/projeto/indice.md`; `MEMORY.md` is only a short compatibility
+index. Current operational documentation remains the source of truth for
+current behavior.
+
+When they diverge, apply this order of authority:
+
+1. current executable code and configuration;
+2. executable tests and contracts;
+3. current operational documentation;
+4. current architectural decisions;
+5. the agents' versioned memory.
+
+Fix stale memory instead of changing the system to confirm it. A historical
+decision only remains when it is explicitly historical and points to the source
+that replaced it. The full contract is in
+`docs/MEMORIA_VERSIONADA_AGENTES.md`.
+
+For each task, before loading project documentation or memory:
+
+1. determine whether it really depends on repository history;
+2. if it does not, record `memory-route <topic> --outcome skipped` only when
+   telemetry is appropriate and go on without retrieving memory;
+3. if it does, consult the index first and use `rg`, file names, headings,
+   `find` and metadata to locate only the needed topic;
+4. read only the needed files/sections, preferring current canonical
+   documentation to duplicated or historical notes;
+5. for large retrieval, apply the `rtx-context-optimizer` skill: no generative
+   profile is promoted; reduce deterministically and use the primary model,
+   without calling `summarize-memory` operationally;
+6. do not load RCAs, architecture, history or memory of other subsystems in
+   simple tasks, and do not read `.agent-history/`, `.claude/`, non-public
+   runtime content of `.codex/` or `.local-secrets/` as an automatic source.
+
+The current flow is task -> index/search -> minimal thematic evidence -> primary
+model. `local-ai memory-audit` measures observable context, not actual use by
+Codex. `memory_context.py retrieve` selects files without inference. The
+canonical skill defines paths, limits and fallback. Do not create a cache or
+another copy of memory; telemetry records only metadata.
+
+When finishing work with a durable discovery, assess whether the thematic memory
+became stale or incomplete. Confirm the decision in current public sources and
+update only what is needed. For notes with verifiable evidence, use the
+reconciler `scripts/memory-candidate.mjs`, as in
+`docs/MEMORIA_VERSIONADA_AGENTES.md`. Do not promote a request, hypothesis or
+transcript to a fact. No change is also a valid result. The `UserPromptSubmit`
+hook in `scripts/memory-review.mjs`, when approved and active in the client,
+provides the checkpoint in internal context. Finish the review silently before
+the final answer; do not announce the review or publish a token, progress or
+confirmation in the chat. The `Stop` hook checks the receipt without creating a
+continuation prompt; real failures stay explicit. Record `updated`,
+`already_current` or `no_durable_discovery`; `unverified` is an explicit
+pending item. Never invent a note to pass the gate or declare the hook active
+just because its file exists. See the contract for activation and limits.
+
+## Memory maintenance and privacy
+
+- Name each thematic file descriptively in kebab-case; never use a generic
+  `memoria.md`. Every new topic must appear in both indexes.
+- Write memories in English first and Portuguese after, like the other agent
+  files; while a memory file is still listed in `legacyMonolingualAgentFiles`,
+  translating it whole is part of any change to it.
+- Record only reusable decisions, invariants, recurring risks, recovery and
+  reasons for non-obvious behavior; keep notes concise and verified against
+  code, tests or current documentation.
+- Use only logical roles, such as `resident_primary`, `mobile_primary`,
+  `vehicle_primary`, `garage_gate`, `exterior_light` and `security_panel`.
+  Never record names, private identifiers, routines, logs, transcripts,
+  locations, credentials or temporary authorizations.
+- Bridge prompts and conversations live in `.agent-history/turns.jsonl`: they
+  are private data, must not be versioned or used as automatic documentation.
+  If some knowledge exists only there, answer `knowledge_not_versioned` and
+  require a sanitized public decision.
+- When reviewing or continuing an explicitly requested Home Assistant
+  conversation, locate it with `node scripts/agent-history.mjs list`, load it
+  with `node scripts/agent-history.mjs show <conversation_id> [claude|codex]`
+  and do not reproduce secrets.
+- After changing instructions, indexes or memories, run
+  `make validate-public`.
+
+<!-- lang: pt-BR -->
 
 ## Manutenção de instruções e memórias
 
@@ -7,9 +115,10 @@
 - Leia, crie e altere memórias públicas do projeto exclusivamente em
   `.codex/memories/`.
 - Ao criar um módulo de instruções, use Markdown com nome descritivo em
-  kebab-case, registre-o em `instructionModules` de
-  `scripts/public-memory-check.mjs`, com a situação em que deve ser lido, e
-  regenere o índice.
+  kebab-case, escreva-o em inglês primeiro e em português depois (veja a seção
+  de idioma de `codex-general.md`), registre-o em `instructionModules` de
+  `scripts/public-memory-check.mjs`, com a situação em que deve ser lido nos
+  dois idiomas, e regenere o índice.
 - Nunca edite `AGENTS.md` como fonte canônica. Ele é somente o índice de
   startup: copia apenas a proteção do host e aponta os demais módulos, que
   devem ser lidos antes de agir na área. Após alterar um módulo, regenere-o com
@@ -82,6 +191,10 @@ seu arquivo existe. Consulte o contrato para ativação e limites.
 
 - Nomeie cada arquivo temático de modo descritivo em kebab-case; nunca use
   `memoria.md` genérico. Todo novo tema deve constar nos dois índices.
+- Escreva memórias em inglês primeiro e em português depois, como os demais
+  arquivos de agentes; enquanto um arquivo de memória ainda constar em
+  `legacyMonolingualAgentFiles`, traduzi-lo inteiro faz parte de qualquer
+  mudança nele.
 - Registre somente decisões reutilizáveis, invariantes, riscos recorrentes,
   recovery e razões para comportamento não óbvio; mantenha notas concisas e
   verificadas contra código, testes ou documentação atual.

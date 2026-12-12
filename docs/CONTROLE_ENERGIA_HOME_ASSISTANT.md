@@ -1,5 +1,7 @@
 # Controle de energia pelo Home Assistant
 
+[Português (principal)](CONTROLE_ENERGIA_HOME_ASSISTANT.md) · [English](CONTROLE_ENERGIA_HOME_ASSISTANT.en.md)
+
 ## Entidades criadas
 
 - `script.raspberry_reiniciar`

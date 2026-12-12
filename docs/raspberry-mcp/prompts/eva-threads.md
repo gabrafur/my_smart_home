@@ -1,5 +1,7 @@
 # Instrução para a IA que hospeda a Eva
 
+[Português (principal)](eva-threads.md) · [English](eva-threads.en.md)
+
 Cole o texto abaixo nas instruções do projeto ou do assistente, em qualquer IA
 que hospede a Eva (ChatGPT, Claude, Grok ou outra). Contrato completo em
 [EVA_THREADS.md](../../EVA_THREADS.md).

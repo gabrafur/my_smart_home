@@ -1,5 +1,7 @@
 # MCP Raspberry: matriz de manutenção e entrega incremental
 
+[Português (principal)](matrix.md) · [English](matrix.en.md)
+
 > Referência histórica da etapa ou candidato descrito. O catálogo e a admissão
 > vigentes devem ser consultados no [índice operacional](../README.md).
 

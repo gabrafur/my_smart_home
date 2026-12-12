@@ -1,4 +1,31 @@
-# Merge automatizado Kia UVO com Codex
+# Automated Kia UVO merge with Codex / Merge automatizado Kia UVO com Codex
+
+<!-- lang: en -->
+
+The exact marker `CODEX_UNATTENDED_KIA_UVO_MERGE` identifies a non-interactive,
+explicitly authorized run of the worker `scripts/kia-uvo-codex-merge.mjs`. Run
+the merge without asking for confirmation, fully respecting the versioned
+prompt and the limits below.
+
+- Work only in the temporary clone created by the worker.
+- Preserve the local customizations and incorporate the requested upstream
+  version.
+- Change only `homeassistant/custom_components/kia_uvo/**` and
+  `scripts/kia-uvo-upstream.json`.
+- Do not access secrets, Docker, Home Assistant or private files.
+- Do not install the integration, do not restart services and do not change the
+  live checkout.
+- Do not commit or push. The worker validates, creates the commit and may
+  publish only one unique candidate branch under `codex/kia-uvo-*`; `main` is
+  never a direct destination of the Codex worker.
+- After the worker succeeds, `scripts/promote-kia-uvo-candidate.mjs` must
+  revalidate the candidate on the host, require a clean checkout, apply with
+  backup and rollback, confirm the runtime and only then commit and push
+  `main`.
+- If a safe merge cannot be proven, stop with a failure and leave the installed
+  version intact.
+
+<!-- lang: pt-BR -->
 
 O marcador exato `CODEX_UNATTENDED_KIA_UVO_MERGE` identifica uma execução
 não interativa, explicitamente autorizada, do worker

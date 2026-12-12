@@ -14,6 +14,7 @@ export function fixture(t) {
   const trackedFiles = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: repo, encoding: "utf8" }).split("\0").filter(Boolean);
   // Copy only the public checker inputs, never runtime or residential data.
   const inputs = trackedFiles.filter((f) => f.startsWith(".codex/memories/") || f.startsWith(".codex/instructions/") ||
+    /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(f) ||
     ["AGENTS.md", "MEMORY.md", "Makefile", "docker-compose.yml", "scripts/weekly-docs-review.prompt.md"].includes(f));
   const evidenceSources = inputs.filter((f) => f.startsWith(".codex/memories/")).flatMap((f) =>
     records(fs.readFileSync(path.join(repo, f), "utf8")).flatMap((r) => r.metadata.evidence.map((e) => e.file)));

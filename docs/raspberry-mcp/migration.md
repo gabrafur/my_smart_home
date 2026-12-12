@@ -1,5 +1,7 @@
 # Caminhos permanentes e preservação de evidências
 
+[Português (principal)](migration.md) · [English](migration.en.md)
+
 O ponto de entrada permanente é [README.md](README.md). Os nomes operacionais
 não levam datas; datas de observação ficam no conteúdo ou nos recibos a que ele
 se refere. Referências antigas continuam resolvendo por arquivos curtos de

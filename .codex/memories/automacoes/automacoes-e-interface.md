@@ -457,7 +457,7 @@ Use o cabeçalho compacto, os badges nativos da Home e os cartões de uma camada
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"catalogos-bilingues-dos-produtores-de-notificacao","category":"ARCHITECTURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"docs/NOTIFICACOES_PADRAO.md","sha256":"df0ab73693639309461508d6a1de8cd4d03821f7703bd6f7e3a64c8c2d78ac70"},{"file":"nodered/tools/test-notification-format.mjs","sha256":"c2f3d7338e503b316792092e6c1f1148eca5855bdcc345c0e625975385d30fe1"}]} -->
+<!-- memory-record {"id":"catalogos-bilingues-dos-produtores-de-notificacao","category":"ARCHITECTURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"docs/NOTIFICACOES_PADRAO.md","sha256":"068e29c406804a587483c15ad5b1e00734381cbb9e1ac2d06186611e0a91286e"},{"file":"nodered/tools/test-notification-format.mjs","sha256":"c2f3d7338e503b316792092e6c1f1148eca5855bdcc345c0e625975385d30fe1"}]} -->
 ## Catálogos bilíngues dos produtores de notificação
 
 Os produtores compõem título e mensagem em pt-BR e inglês em passos visuais de apresentação que recebem os fatos das etapas de decisão. Os hubs recebem pt-BR como texto principal, severity e translations.en e escolhem a versão pelo papel do destinatário. Diagnósticos operacionais do catch podem usar copy_kind e copy_facts para o catálogo visual do observador. A macro nativa do Home Assistant é gerada do mesmo mapa, funciona sem o Node-RED e mantém o watchdog independente. Comandos silenciosos, remoções de avisos e anúncios do hub de voz ficam fora desse contrato de texto. O histórico registra translation_missing quando é necessário usar o fallback.

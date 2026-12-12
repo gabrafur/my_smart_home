@@ -1,5 +1,7 @@
 # Reinscrição do executável Codex após atualização
 
+[Português (principal)](codex-peer-reenrollment.md) · [English](codex-peer-reenrollment.en.md)
+
 O atestador `raspberry-task-peer-attest` refaz a prova do peer de controle de
 tarefas a cada minuto e fixa o executável exato (`executable_sha256` e
 `executable_size`) do processo `app-server` que atende o socket. Reinício do

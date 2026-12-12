@@ -1,5 +1,7 @@
 # Desarme confirmado do alarme na chegada
 
+[Português (principal)](ALARME_DESARME_CHEGADA_NODERED.md) · [English](ALARME_DESARME_CHEGADA_NODERED.en.md)
+
 O flow `alarme_desarme_chegada` solicita confirmacao por uma notificacao
 acionavel do Home Assistant quando uma chegada real de resident_primary, resident_secondary ou do
 vehicle_primary e detectada. O binding publico `alarm_control_panel.security_panel` so e desarmado

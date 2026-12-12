@@ -1,7 +1,60 @@
 # Dashboards
 
-Português primeiro; a versão em inglês segue abaixo e tem o mesmo conteúdo.
-Portuguese first; the English version below has the same content.
+<!-- lang: en -->
+
+## Number formatting in dashboards
+
+Every number shown to the user in a dashboard follows the pt-BR convention: `.` as
+thousands separator and `,` as decimal separator. Keep canonical states as numbers for
+calculations, history and automations; never store preformatted values as a sensor state.
+Numeric sensors used by native cards must declare a suitable `unit_of_measurement` and
+`state_class` so the frontend localizes them. Numbers rendered in Markdown/Jinja must import
+and use `custom_templates/formatting.jinja::format_number_ptbr`. When creating or changing a
+dashboard, update the regression tests that check this contract.
+
+## Producers, decisions and presentation
+
+Do not force every displayed value to originate in Node-RED. Home Assistant integrations,
+MQTT, passive sensors and sanitized workers may remain the producers of the raw facts that
+truly belong to them. Operational policies and automation decisions belong to the canonical
+Node-RED flow; dashboards and cards are consumers.
+
+In every new or materially changed dashboard or card:
+
+- consume canonical entities, states, reasons and attributes that are already published;
+- limit Jinja and JavaScript to formatting, localization, layout, tables, charts, labels
+  directly derived from the canonical state, and local interface state;
+- an age may be turned into readable text, but its classification as `fresh`, `stale`,
+  `available` or equivalent must come ready from the canonical producer, with no local
+  threshold;
+- do not recompute distance, radius, source selection, availability, stale, threshold,
+  cooldown, dedupe, retry, backoff, lifecycle or effect authorization;
+- a button may represent an explicit user intent, but Node-RED must validate, decide,
+  deduplicate, apply gates and run or simulate the effect;
+- custom card JavaScript may keep drafts, visual history, loading and interface preferences,
+  but must not implement household policy;
+- add a regression that proves the canonical producer exists and rejects reintroducing the
+  same decision in the dashboard.
+
+If a displayed value needs operational interpretation, also publish the canonical
+classification and reason. Do not hide that interpretation in text, color or an icon computed
+only in the frontend.
+
+## Section packing on a computer
+
+Every dashboard change that adds, removes, moves or changes the height of a card or section
+requires reviewing how the sections pack on a computer. This applies even to one more card in
+an existing section.
+
+- Measure the changed tab in the browser at 1366, 1440 and 1920 px. Use the owner's computer
+  browser, not batch screenshots on the Raspberry.
+- Adjust `row_span` so short sections fit beside long ones, without holes.
+- Do not raise a section's `row_span` to fit new content; prefer a section of its own.
+- Update the expected values in `homeassistant/tests/test_sistema_desktop_packing.py` (or in
+  the dashboard's layout test) and run that test, even when `affected-tests` does not list it.
+- Also check the phone order, which does not change.
+
+<!-- lang: pt-BR -->
 
 ## Formatação numérica dos dashboards
 
@@ -62,60 +115,3 @@ cartão a mais numa seção existente.
   `homeassistant/tests/test_sistema_desktop_packing.py` (ou no teste de layout
   do painel) e rode esse teste, mesmo que `affected-tests` não o liste.
 - Confira também a ordem no celular, que não muda.
-
----
-
-# Dashboards (English)
-
-## Number formatting in dashboards
-
-Every number shown to the user in a dashboard follows the pt-BR convention: `.` as
-thousands separator and `,` as decimal separator. Keep canonical states as numbers for
-calculations, history and automations; never store preformatted values as a sensor state.
-Numeric sensors used by native cards must declare a suitable `unit_of_measurement` and
-`state_class` so the frontend localizes them. Numbers rendered in Markdown/Jinja must import
-and use `custom_templates/formatting.jinja::format_number_ptbr`. When creating or changing a
-dashboard, update the regression tests that check this contract.
-
-## Producers, decisions and presentation
-
-Do not force every displayed value to originate in Node-RED. Home Assistant integrations,
-MQTT, passive sensors and sanitized workers may remain the producers of the raw facts that
-truly belong to them. Operational policies and automation decisions belong to the canonical
-Node-RED flow; dashboards and cards are consumers.
-
-In every new or materially changed dashboard or card:
-
-- consume canonical entities, states, reasons and attributes that are already published;
-- limit Jinja and JavaScript to formatting, localization, layout, tables, charts, labels
-  directly derived from the canonical state, and local interface state;
-- an age may be turned into readable text, but its classification as `fresh`, `stale`,
-  `available` or equivalent must come ready from the canonical producer, with no local
-  threshold;
-- do not recompute distance, radius, source selection, availability, stale, threshold,
-  cooldown, dedupe, retry, backoff, lifecycle or effect authorization;
-- a button may represent an explicit user intent, but Node-RED must validate, decide,
-  deduplicate, apply gates and run or simulate the effect;
-- custom card JavaScript may keep drafts, visual history, loading and interface preferences,
-  but must not implement household policy;
-- add a regression that proves the canonical producer exists and rejects reintroducing the
-  same decision in the dashboard.
-
-If a displayed value needs operational interpretation, also publish the canonical
-classification and reason. Do not hide that interpretation in text, color or an icon computed
-only in the frontend.
-
-## Section packing on a computer
-
-Every dashboard change that adds, removes, moves or changes the height of a card or section
-requires reviewing how the sections pack on a computer. This applies even to one more card in
-an existing section.
-
-- Measure the changed tab in the browser at 1366, 1440 and 1920 px. Use the owner's computer
-  browser, not batch screenshots on the Raspberry.
-- Adjust `row_span` so short sections fit beside long ones, without holes.
-- Do not raise a section's `row_span` to fit new content; prefer a section of its own.
-- Update the expected values in `homeassistant/tests/test_sistema_desktop_packing.py` (or in
-  the dashboard's layout test) and run that test, even when `affected-tests` does not list it.
-- Also check the phone order, which does not change.
-

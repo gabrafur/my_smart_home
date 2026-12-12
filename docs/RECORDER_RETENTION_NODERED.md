@@ -1,5 +1,7 @@
 # Retenção do Recorder no Node-RED
 
+[Português (principal)](RECORDER_RETENTION_NODERED.md) · [English](RECORDER_RETENTION_NODERED.en.md)
+
 A aba `recorder_retention` é a fonte canônica da política de compactação e
 purga seletiva do histórico. Os alvos continuam visíveis em um nó `change` e
 os serviços continuam sendo `recorder.purge_entities` e `recorder.purge`.

@@ -1,5 +1,7 @@
 # Integracao Moni Mobile / Intelbras
 
+[Português (principal)](INTEGRACAO_MONI_MOBILE_INTELBRAS.md) · [English](INTEGRACAO_MONI_MOBILE_INTELBRAS.en.md)
+
 Hoje a central em `alarmsystem.dyndns.biz:7000` aceita conexao TCP, mas nao respondeu a HTTP nem TLS. Isso indica que o aplicativo Moni Mobile provavelmente usa um protocolo TCP proprio.
 
 Para integrar com o Home Assistant com controle real de zonas, armar e desarmar, o caminho confirmado e mapear o protocolo TCP proprietario do aplicativo.

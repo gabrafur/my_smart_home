@@ -36,7 +36,7 @@ function fixture(t) {
     fs.mkdirSync(path.dirname(absolute), { recursive: true });
     fs.writeFileSync(absolute, content);
   }
-  return { repoRoot, trackedFiles: Object.keys(files) };
+  return { repoRoot, trackedFiles: Object.keys(files), legacyPortugueseOnly: new Set() };
 }
 
 test("accepts a recursive, bilingual and reachable documentation graph", (t) => {
@@ -144,6 +144,7 @@ test("the English landing page links only to documents with an English version",
   fs.writeFileSync(path.join(input.repoRoot, "docs/ONLY_PT.md"), "# Só português\n\n[Resumo](SUMMARIES.en.md)\n");
   fs.writeFileSync(path.join(input.repoRoot, "docs/SUMMARIES.en.md"), "# Summaries\n\n## Only PT\n\n[Full guide](ONLY_PT.md)\n");
   input.trackedFiles.push("docs/ONLY_PT.md", "docs/SUMMARIES.en.md");
+  input.legacyPortugueseOnly = new Set(["docs/ONLY_PT.md"]);
   fs.appendFileSync(path.join(input.repoRoot, "README.md"), "\n[Guide](docs/ONLY_PT.md)\n");
   let result = checkDocumentation(input);
   assert.ok(result.errors.some((error) => error.startsWith("README.md:") && error.includes("without an English version: docs/ONLY_PT.md")));
@@ -152,4 +153,38 @@ test("the English landing page links only to documents with an English version",
   fs.writeFileSync(path.join(input.repoRoot, "README.md"), readme.replace("docs/ONLY_PT.md", "docs/SUMMARIES.en.md#only-pt"));
   result = checkDocumentation(input);
   assert.deepEqual(result.errors, []);
+});
+
+test("refuses a new Portuguese-only document and keeps the legacy list shrinking", (t) => {
+  const input = fixture(t);
+  const manifestPath = path.join(input.repoRoot, "docs/i18n-manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  manifest.documents.push(
+    { path: "docs/NOVO.md", area: "getting-started", strategy: "summary pair", language: "pt-BR", summary: "docs/README.en.md" },
+  );
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+  fs.writeFileSync(path.join(input.repoRoot, "docs/NOVO.md"), "# Novo\n\n[English](README.en.md)\n");
+  input.trackedFiles.push("docs/NOVO.md");
+  fs.appendFileSync(path.join(input.repoRoot, "docs/README.md"), "\n[Novo](NOVO.md)\n");
+  assert.ok(checkDocumentation(input).errors.some((error) => error.startsWith("docs/NOVO.md: new Portuguese-only document")));
+
+  input.legacyPortugueseOnly = new Set(["docs/NOVO.md"]);
+  assert.deepEqual(checkDocumentation(input).errors, []);
+
+  input.legacyPortugueseOnly = new Set(["docs/NOVO.md", "docs/GUIDE.md"]);
+  const errors = checkDocumentation(input).errors;
+  assert.ok(errors.some((error) => error.startsWith("docs/GUIDE.md: now has an English pair")));
+  assert.ok(errors.some((error) => error.startsWith("docs/GUIDE.md: listed in legacyPortugueseOnlyDocuments")));
+});
+
+test("refuses an English pair written in Portuguese or reduced to a stub", (t) => {
+  const input = fixture(t);
+  const portuguese = "# Guia\n\n[Português](GUIDE.md)\n\n## Valid section\n\nEste guia explica como a casa funciona quando o alarme está armado e o portão não fecha. "
+    + "Para cada evento, o fluxo deve registrar a causa e não repetir a notificação que já foi enviada para o celular da casa.\n";
+  fs.writeFileSync(path.join(input.repoRoot, "docs/GUIDE.en.md"), portuguese);
+  fs.writeFileSync(path.join(input.repoRoot, "docs/GUIDE.md"), portuguese.replace("[Português](GUIDE.md)", "[English](GUIDE.en.md)").replace("Valid section", "Seção válida"));
+  assert.ok(checkDocumentation(input).errors.some((error) => error === "docs/GUIDE.en.md: English pair is written in Portuguese"));
+
+  fs.writeFileSync(path.join(input.repoRoot, "docs/GUIDE.en.md"), "# Guide\n\n[Português](GUIDE.md)\n\n## Valid section\n\nTo do.\n");
+  assert.ok(checkDocumentation(input).errors.some((error) => error.startsWith("docs/GUIDE.md: pair sizes differ too much")));
 });

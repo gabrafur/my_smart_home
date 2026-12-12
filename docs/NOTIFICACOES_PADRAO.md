@@ -1,5 +1,7 @@
 # Padrão de notificações (celular e Home Assistant)
 
+[Português (principal)](NOTIFICACOES_PADRAO.md) · [English](NOTIFICACOES_PADRAO.en.md)
+
 Regra do proprietário (11/12/2026): notificações do celular e persistentes do
 Home Assistant seguem o mesmo padrão de layout e texto, e toda notificação
 existe em **português (pt-BR) e inglês (en)**. Cada destinatário recebe a versão

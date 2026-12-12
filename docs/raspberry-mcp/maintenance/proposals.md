@@ -1,5 +1,7 @@
 # Propostas operacionais — ainda não habilitadas
 
+[Português (principal)](proposals.md) · [English](proposals.en.md)
+
 > Referência histórica da etapa ou candidato descrito. O catálogo e a admissão
 > vigentes devem ser consultados no [índice operacional](../README.md).
 

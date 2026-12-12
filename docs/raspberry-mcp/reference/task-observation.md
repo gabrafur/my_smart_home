@@ -1,5 +1,7 @@
 # Observação da tarefa coordenadora
 
+[Português (principal)](task-observation.md) · [English](task-observation.en.md)
+
 Referência temática de implementação e aceites históricos. Datas identificam
 evidências; não são autorização vigente nem prova de cobertura atual. Consulte
 o [índice operacional](../README.md) e as capacidades reais antes de agir.

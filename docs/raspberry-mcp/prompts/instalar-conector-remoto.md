@@ -1,5 +1,7 @@
 # Prompt: instalar o conector remoto do Claude
 
+[Português (principal)](instalar-conector-remoto.md) · [English](instalar-conector-remoto.en.md)
+
 Prompt reutilizável para uma sessão do Claude Code aberta em `/mnt/data/docker`. Foi usado em
 19/11/2026 e funcionou de ponta a ponta; esta versão incorpora o que faltou naquela execução
 (verificar o Tailscale antes de pedir ação, explicar o autenticador, não gravar o nome da tailnet).

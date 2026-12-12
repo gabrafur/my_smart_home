@@ -1,5 +1,7 @@
 # Recuperação dos coletores e livro de incidentes
 
+[Português (principal)](collector-recovery.md) · [English](collector-recovery.en.md)
+
 Primeiro procedimento de manutenção autorizado e verificável da Eva
 (05/12/2026). Recupera somente os coletores somente leitura que alimentam a
 Eva e o `household_status_read`, e registra cada falha num livro de incidentes.

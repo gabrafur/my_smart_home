@@ -1,5 +1,7 @@
 # Comunicação com threads existentes
 
+[Português (principal)](workspace-communication.md) · [English](workspace-communication.en.md)
+
 O cliente pode encaminhar mensagens a threads do mesmo projeto e daemon
 quando a política Root `workspace_thread_communication` estiver habilitada.
 `codex_task_list` informa essa admissão e seu prazo. A aprovação de comunicação

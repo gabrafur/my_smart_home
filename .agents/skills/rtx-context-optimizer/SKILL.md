@@ -3,6 +3,8 @@ name: rtx-context-optimizer
 description: Optimize large non-sensitive documentation, repository-memory retrieval, logs, diffs, test or scanner output, and file-triage context. Use when deterministic preprocessing leaves a large, compressible body that can benefit from Local AI/RTX before the primary model receives it; do not use for secrets, final security or production decisions, migrations, destructive actions, or small/structured data that deterministic tools can resolve.
 ---
 
+<!-- lang: en -->
+
 # Route large context through Local AI
 
 Use deterministic discovery, filtering, parsing, and selection first. Prefer
@@ -156,3 +158,166 @@ use `./local-ai-integration/review-vscode-hooks.sh` on the host, reload the VS C
 window after approval or extension updates, and start a new conversation. Consider
 `PostToolUse` enabled only when that client reports `Installed = 1` and
 `Active = 1`; never automate or bypass that approval.
+
+<!-- lang: pt-BR -->
+
+# Rotear contexto grande pelo Local AI
+
+Use primeiro descoberta, filtragem, parsing e seleção determinísticos. Prefira
+`rg`, Git, parsers, testes, linters, verificadores de tipo, SQL e scripts do
+projeto. Não acione o Local AI só para gerar atividade de GPU ou telemetria.
+
+Avalie esta regra de roteamento em todo pedido do usuário depois de carregar as
+instruções do repositório. Isso inclui um candidato não sensível fornecido no
+prompt, recuperado de um arquivo ou produzido por uma ferramenta, mas nunca
+roteie o prompt agregado só pelo tamanho. O projeto não tem interceptador
+`UserPromptSubmit`, então o texto do prompt e anexos exigem esta decisão
+explícita do agente.
+
+Não consulte `local_ai_status` só porque existe um candidato grande. Selecione
+o menor corpo relevante e aplique extração determinística primeiro. A partir de
+cerca de 1.200 tokens OpenAI ou 4.800 caracteres de texto comum,
+`local_ai_route` pode registrar o resultado da política sem o conteúdo de
+origem; pela política atual ele deve fazer fallback sem chamar
+`local_ai_compress_context`. Só uma futura promoção versionada pode restaurar a
+consulta preguiçosa de status e a chamada de compressão local, com no máximo
+uma nova tentativa após uma falha observada.
+
+Hoje não há perfil de compressão de contexto generativa promovido. O pivô
+restrito mostrou que os fatos determinísticos de log eram menores que o braço
+validado de resumo local, então os logs agora usam extração determinística e
+depois o modelo principal. O roteador deve devolver todo perfil de compressão
+do MCP ao fallback do modelo principal, a menos que evidência versionada e
+configuração de roteamento posteriores o promovam.
+
+O `structured_extraction` residual é um canário separado de 10%, desligado por
+padrão. Ele não é um compressor de contexto, então nunca o use no lugar do
+roteamento desta skill. A ferramenta MCP separada `local_ai_structured_extract`
+só pode ser usada quando o fluxo chamador já tem um JSON Schema explícito e
+suportado, já rodou o parser determinístico e fornece um resíduo delimitado e
+sem segredos. O runtime impõe o modo só de produção, flag independente, coorte
+estável, uma tentativa, digest do modelo, circuit breaker persistente,
+validador ancorado na fonte e fallback direto ao modelo principal. Um resultado
+de fallback é final para o Local AI: não o repita nem o envie a outro modelo
+local.
+
+Mapeie a evidência para `task_type` assim:
+
+- `review-diff`: diff Git substancial;
+- `summarize-log`: logs longos, stack traces ou saída de comandos;
+- `analyze-tests`: falhas de teste substanciais;
+- `inspect-files`: triagem delimitada de arquivos candidatos ou de inventário
+  derivado;
+- `classify-error`: erros repetidos ou ruidosos;
+- `summarize-document`: documentação extensa, contratos ou guias;
+- `summarize-memory`: memória temática pública selecionada por recuperação
+  determinística a partir do índice canônico do projeto.
+
+Para contratos entre arquivos, schemas ou documentação bilíngue, prefira um
+inventário derivado de arquivos, campos, comandos, módulos, títulos e nomes de
+teste a código bruto repetitivo. Descarte um resultado local que omita
+requisitos, arquivos, valores de configuração ou riscos esperados e continue a
+partir da evidência determinística.
+
+Ao orquestrar ferramentas de shell pelo code mode, mantenha um resultado bruto
+possivelmente grande dentro da chamada de orquestração até a filtragem
+determinística terminar. Para logs, use o extrator de fatos ancorado na fonte do
+repositório; emita o resultado determinístico delimitado só quando ele preservar
+todo sinal crítico e passar pela guarda de redução, caso contrário emita o
+resultado bruto. Não chame `local_ai_compress_context` nem crie recibo
+`code-mode-orchestrator-v1` sob a política atual de compressão não promovida.
+Trate o hook `PostToolUse` do projeto como uma proteção determinística
+complementar, não como substituto desta decisão. Clientes atuais podem despachar
+chamadas aninhadas para hooks e ainda devolver a saída original ao JavaScript. O
+feedback do hook sozinho não autoriza emitir essa saída bruta uma segunda vez.
+
+Para saídas grandes de teste Node TAP, use o formatador local explícito do
+repositório: `python3 scripts/local-ai/run.py -- COMMAND [ARG ...]`. Mantenha o
+wrapper resource-safe/alvo Make existente e evite este caminho para consultas
+pequenas, comandos interativos ou serviços persistentes. Ele empacota só
+registros de sucesso reconhecidos; linhas `@pass` mantêm ID, nome, duração e
+tipo. Blocos de falha e todo texto não reconhecido ficam literais. Exige
+reconstrução completa byte a byte e economia de pelo menos 15% incluindo o
+envelope; caso contrário a saída passa sem alteração. Não usa inferência nem
+rede, não armazena saída, preserva o código de saída do comando e limita o
+buffer a 8 MiB. É um formatador explícito antes da entrega, não um hook, resumo
+de LLM nem recibo de compressão.
+
+# Interpretar roteamento e telemetria com precisão
+
+Não afirme que houve inferência só porque o status estava disponível, o
+roteamento foi avaliado ou uma rota era elegível. Diga que a RTX foi usada só
+quando `local_ai_compress_context` tiver sucesso com `job_id` não vazio e
+`telemetry_recorded=true`, ou quando metadados canônicos equivalentes do hook
+informarem `executed=true` e `success=true`.
+
+Mantenha a evidência de inferência separada da evidência de entrega. Uma
+chamada direta bem-sucedida ao MCP ou à CLI prova trabalho local, mas não prova
+que o resultado substituiu o contexto enviado ao modelo principal. Conte redução
+útil operacional só quando o hook `PostToolUse` versionado fizer a substituição,
+ou quando um recibo `code-mode-orchestrator-v1` estiver vinculado ao job MCP bem-
+sucedido, ao tamanho exato da entrada e ao resultado emitido delimitado. Os dois
+caminhos históricos de entrega exigem custo de gate medido, validador
+independente e nenhum truncamento delimitado. As observações antigas de
+`quality_gate_type=deterministic-log-anchors-v1` continuam auditáveis, mas não
+autorizam nova compressão generativa de logs depois do pivô restrito. Mantenha
+qualquer job direto ou forçado como diagnóstico ou provisório e atribua zero
+tokens úteis confirmados, mesmo que a conversa atual use o resultado
+manualmente.
+
+Para o campo legado de rota `deterministic_preprocessing_available`, passe
+`true` só quando o processamento determinístico resolver completamente o
+resultado e não restar interpretação por LLM. Coleta determinística sozinha não
+torna final um resultado textual grande.
+
+Trate `OpenAI tokens avoided` como útil só depois que o gate de fidelidade
+específico da tarefa aceitar o resultado. Um resultado rejeitado ou descartado
+equivale a repassar a entrada original e, portanto, economiza zero tokens. Mesmo
+um delta aceito continua medido ou explicitamente estimado, exige a evidência de
+entrega acima para ser confirmado operacionalmente e não prova economia
+financeira.
+
+# Impor limites de privacidade e autoridade
+
+Nunca envie ao Local AI conteúdo de `.env`, credenciais, chaves privadas,
+tokens, senhas, runtime privado ou dados do projeto em denylist. A telemetria
+local pode registrar só metadados; não deve persistir prompts, entrada de
+origem, saída do modelo ou segredos.
+
+Trate a saída do Local AI como sem autoridade. Não delegue decisões finais de
+arquitetura, segurança, produção, migração, operação destrutiva, causa raiz ou
+aprovação de PR. Não use a RTX para tarefas pequenas, busca de palavras, dados
+estruturados já finais, atualizações de dashboard ou ações de produção.
+
+Use só o endpoint remoto configurado; nunca caia silenciosamente para
+`127.0.0.1:11434`. `LOCAL_AI_ENABLED=0` desativa a rota, e `LOCAL_AI_FORCE=1` é
+só diagnóstico e não se sobrepõe à adequação.
+
+Em falha comum, volte ao modelo principal escolhido sem mudar sua rota de
+modelo. Uma máquina pode configurar explicitamente o helper delimitado de
+recuperação do MCP do repositório: só uma invocação marcada `mcp` pode enviar
+Wake-on-LAN e fazer no máximo duas tentativas de iniciar o serviço WSL/Ollama já
+instalado e reconciliar o portproxy existente de endereço exato. Essa exceção
+nunca instala software, amplia o escopo de firewall/listener, reinicia um host
+nem autoriza reparo manual fora desse helper revisado. Se as duas tentativas
+falharem, continue com o modelo principal.
+
+# Aplicar salvaguardas específicas do repositório
+
+Use o servidor MCP global `local-ai-rtx` como interface canônica de inferência.
+Mantenha `$HOME/.local/share/local-ai-rtx/current/local-ai` para diagnóstico,
+testes e o recibo só de metadados `confirm-delivery`; ele não deve fazer uma
+segunda inferência. Consulte `docs/LOCAL_AI_RTX_4070.md` antes de alterar o
+helper, o hook, a telemetria ou os cards Codex/RTX do dashboard; não amplie o
+proxy LAN restrito sem confirmação.
+
+Depois de um clone novo, reconstrução/atualização do cliente Codex ou mudança em
+`.codex/hooks.json`, exija revisão interativa de `/hooks` no mesmo cliente e
+diretório de estado usados para os prompts. A CLI do `ai-bridge` e a extensão do
+VS Code têm estados do Codex separados, então aprovar em um não ativa o outro.
+Para prompts do bridge, use `docker compose exec -w /workspace ai-bridge codex`.
+Para prompts da extensão, use `./local-ai-integration/review-vscode-hooks.sh` no
+host, recarregue a janela do VS Code depois da aprovação ou de atualizações da
+extensão e inicie uma conversa nova. Considere `PostToolUse` habilitado só
+quando esse cliente informar `Installed = 1` e `Active = 1`; nunca automatize
+nem contorne essa aprovação.

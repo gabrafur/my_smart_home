@@ -1,5 +1,7 @@
 # Bluetooth e Matter no Home Assistant
 
+[Português (principal)](BLUETOOTH_MATTER.md) · [English](BLUETOOTH_MATTER.en.md)
+
 ## Requisitos no host (Raspberry Pi / DietPi)
 
 O adaptador Bluetooth onboard (Broadcom BCM4345C0/BCM43438-BT) precisa do

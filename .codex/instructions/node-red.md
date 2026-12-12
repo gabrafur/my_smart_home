@@ -1,4 +1,214 @@
-# Contratos do Node-RED
+# Node-RED contracts / Contratos do Node-RED
+
+<!-- lang: en -->
+
+## Mandatory organization of Node-RED canvases
+
+Before a Node-RED deploy, commit or push, organize groups and reading
+direction; do not overlap nodes/groups or leave nodes outside a group. Also
+change the generating source and regenerate `nodered/flows.json`. Run
+`npm --prefix nodered run flows:validate-layout` and render/inspect the changed
+tabs with `npm --prefix nodered run flows:render -- <tab...>`.
+`validate-node-red` includes this gate in `pre-push`; never skip or remove it.
+
+In new or changed tabs, replace with named `link out`/`link in` pairs any wire
+that passes over another node/group, crosses several lanes or is longer than
+500 px. Place the `link out` next to the source and the `link in` next to the
+destination, keeping the reading direction. Use
+`npm --prefix nodered run flows:render-strict -- <tab...>` and allow no
+regression relative to `nodered/tools/flow-layout-benchmark.json`. The canvases
+approved on 2026-08-29 are the initial benchmark; visual inspection remains
+mandatory to catch crossings that are not measured geometrically.
+
+Every versioned Node-RED canvas must keep a left margin of at least 64 px
+before the first group, using `contexto_vehicle_primary` as the reference.
+Run `npm --prefix nodered run flows:apply-left-margin` after regenerating the
+flows; `flows:validate-layout` blocks any regression. When fixing a legacy
+canvas, shift the whole set to keep spacing, alignment and reading direction;
+do not squeeze the groups against the edge.
+
+Fit groups to their content, with visible padding and gutters.
+Keep the main path short and left to right; stack alternatives, errors and
+terminals. Break wide canvases into rows without reversing wires. Preserve the
+approved geometry in `nodered/tools/flow-layout-overrides.json`; it never
+replaces wires, functional properties or generators.
+
+## Mandatory testability of Node-RED flows
+
+Every new or materially changed functional tab must plan how it will be tested
+without depending on a real occurrence. The versioned policy lives in
+`nodered/tools/manual-test-policy.json` and is validated by
+`npm --prefix nodered run flows:validate-manual-tests`.
+
+- When there are states relevant to the decision (`on`/`off`, zones,
+  availability, armed/disarmed), include manual controls for the nominal and
+  negative states, an explicit reset and ordering instructions on the canvas.
+- Prefer cumulative synthetic state with `test_mode`, separate context keys and
+  logical roles. A test must never overwrite production entities or persistent
+  memory.
+- The synthetic test must go through the same normalization, decisions, gates,
+  dedupe and lifecycle as production, up to the final side-effect boundary. Do
+  not end it early at a gate just to avoid the action.
+- At the final boundary, production and `test_mode` must be split: production
+  goes on to the devices; the test goes to a dry-run terminal that records
+  `simulated: true` and `dispatched: false`, without calling a service, MQTT,
+  HTTP, `exec`, notification, disarm, opening or any device.
+- Only exception: when the user explicitly asks to test the delivery of a
+  notification, the push may be the effect under test; it must carry `TESTE` in
+  the title and the message, declare `notification_delivery_under_test` in the
+  manifest and keep every other device in dry-run.
+- For new or materially changed tabs, use the `manual_full_dry_run` strategy in
+  the manifest and declare the terminals in `dry_run_terminal_ids`. Legacy
+  manual strategies are not a model for new implementations and must be
+  migrated when their tab is modified.
+- Each tab must declare a strategy in the manifest: safe manual test, manual
+  test with an explicit effect, automated replay or not applicable. The last two
+  require a justification; unsafe effects must not get a manual button just to
+  satisfy the gate.
+- Change the generating source, regenerate `nodered/flows.json`, add an
+  automated regression and document the manual sequence. Turn confirmed manual
+  results into reusable automated cases, without recording private data from
+  the residential test.
+
+## Mandatory observability and notification
+
+Every versioned functional tab must take part in the global failure observer.
+Node errors, persistent unavailability status and loss of the connection to
+Home Assistant or MQTT must converge on the central channel that notifies
+`resident_primary` through the logical binding `mobile_primary`. Unavailability
+of Node-RED itself must be detected by a native watchdog in Home Assistant,
+independent of the observed runtime.
+
+- After creating, removing or materially changing a tab, run
+  `npm --prefix nodered run flows:update-global-observer` and regenerate
+  `nodered/flows.json`. The generator must stay idempotent.
+- Run `npm --prefix nodered run flows:validate-observability`; the gate must
+  fail if any tab lacks `catch`, `status`, tab identification and a named route
+  to the central monitor. Never exclude a functional tab to make the gate pass.
+- The monitor must deduplicate incidents, confirm transient status before the
+  push and prevent recursion if the notification channel itself fails. When
+  Home Assistant is unavailable, keep `queue: all`; the alert can only be
+  delivered when the service returns, and this limitation must stay documented.
+- An isolated red status, a domain condition or a service call error do not
+  prove that the shared connection is down. Home Assistant and MQTT incidents
+  must require explicit disconnection or unavailability text and have a
+  regression that prevents a duplicated error alert plus a false global outage.
+- Every new or materially changed tab must keep an automated replay of failure
+  and unavailability up to the shared dry-run terminal, without producing
+  residential effects.
+- Every new or changed alert declares its audience by the
+  [alert audience](../../docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md#alert-audience)
+  rule: Eva only when she fixes it through MCP, with no owner action and no lost
+  house function; the owner in any other case or when in doubt. Declare
+  `observer_alert.audience` (`"eva"` or `"owner"`) in the producer; escalation
+  to the owner after 24 h is mandatory. A new technical tab joins the monitor's
+  list only if none of its code failures requires the owner. Requests to Eva go
+  through the private queue, never through a persistent Home Assistant
+  notification.
+- Every new or changed notification (phone or persistent, Node-RED or native
+  HA YAML) follows the [notification standard](../../docs/NOTIFICACOES_PADRAO.md):
+  title `Area: subject`, body with the fact, the effect and `O que fazer:`
+  (`What to do:` in English), no manual emoji (the hub adds the severity
+  marker), a declared `severity` and text in pt-BR **and** en
+  (`translations.en`). Each recipient gets the language from the
+  `NOTIFICATION_LANGUAGES` map; the current residents read pt-BR. When touching
+  a producer listed in `NOTIFICATION_TRANSLATION_PENDING_SOURCES`, translate it
+  and remove it from the list.
+- The canonical inject `TESTE 5: enviar push real` of the
+  `observabilidade_global` tab is optional. Use it only when the user asks for
+  end-to-end confirmation or when the notification delivery route itself is
+  materially changed. Running it is not a requirement for deploying, committing
+  or pushing other Node-RED changes. When run, confirm
+  `NODERED_GLOBAL_NOTIFICATION_ACCEPTED ... delivery_test=true` in the log and
+  ask the user for visual confirmation on the phone. The title and the message
+  must contain `TESTE`; do not use individual production nodes for this smoke
+  test.
+
+## Canonical boundary of data and decisions
+
+Node-RED is the canonical source of the policies and decisions that belong to
+automation, but it does not need to replace natural producers of raw facts.
+Home Assistant integrations, MQTT, passive sensors and sanitized workers may
+produce observations; the canvas must make source selection, validation,
+configuration, decision, gates, dedupe, lifecycle, effects and observability
+visible. Consumers receive the finished result.
+
+In every new or materially changed tab:
+
+- keep tunable parameters in their own groups, with name, unit, default value,
+  purpose, limits and rejection without overwriting the last valid value;
+- use a single definition for each rule and route every consumer to the same
+  contract through named links or subflows;
+- leave JavaScript only for protocol adaptation, structural validation,
+  serialization, normalization or calculation that is safer and more readable
+  in code;
+- keep each function small, single-purpose, without hidden operational
+  parameters and without a direct residential side effect; test it in isolation
+  and document its justification;
+- keep production and `test_mode` on the same path up to the final gate, with
+  separate state, dedupe and context keys.
+
+## Canonical update orchestration
+
+Every recurring or detectable update of the house must appear in the
+`atualizacoes_diarias` tab; do not create a parallel cron, watcher, dashboard or
+JavaScript that installs updates without going through this canvas. Each
+surface uses its own visual subflow, even when it shares a privileged bridge:
+
+- DietPi and host packages;
+- Home Assistant Core, isolated from the other containers;
+- the other container images;
+- versioned npm dependencies of the repository, with their own audit, lock
+  update and rollback;
+- versioned HACS integrations;
+- Kia UVO/Hyundai Bluelink with its own staging, overlay, rollback and
+  promotion;
+- firmware of physical equipment;
+- still unknown sources, which must fail closed.
+
+The `update.*` inventory belongs to Home Assistant as a fact producer; the
+classification, authorization, dedupe and choice of effect belong to Node-RED.
+Integrations present in `homeassistant/custom_components/` may never receive a
+generic `update.install`: the update requires an audit against upstream,
+preservation of license/provenance, minimal reapplication of the local deltas,
+tests and runtime validation. Physical firmware installs the latest version
+automatically, with a freshness gate, dedupe, in-progress lock and dry-run;
+without per-version approval. The compatible mode `docker-auto-update.mjs daily`
+may exist for operational rollback, but the normal schedule must use the
+separate visual stages.
+
+## Expected availability of external dependencies
+
+Model `online`, `offline` and `unknown` separately when a responsibility depends
+on another machine or service. A passive probe must never wake, restart,
+reconfigure or change the dependency. `unknown` cannot be treated as
+confirmation of either `online` or `offline`.
+
+A normal domain state must not pretend to be a node error: do not create
+`msg.error`, do not call `node.error()` and do not use the `node_error` route to
+represent intentionally switched-off equipment, a blocked gate or another
+expected condition. When a real degradation needs central coordination,
+publish an explicit domain alert, with `observer_kind`, `incident_key`, reason
+and severity, directly at the observer's dispatch input.
+
+Dependency alerts must:
+
+- confirm that the prerequisite is available before declaring the dependent
+  responsibility unavailable;
+- be deduplicated once per incident, with an explicit reset on recovery or on
+  the transition that ends the responsibility;
+- persist the production lifecycle across restarts and keep tests only in
+  separate memory;
+- have a replay for online, offline, unknown, duplicate, recovery, restart and
+  delivery dry-run.
+
+In the `recuperacao_rtx` tab, a computer that is `offline` is an expected and
+silent state; a computer that is `online` with the RTX endpoint unavailable
+raises one actionable alert per incident; `unknown` stays diagnostic without an
+alert. Recovery stays manual and explicit because it may interfere with the VPN
+and the remote environment.
+
+<!-- lang: pt-BR -->
 
 ## Organização obrigatória dos canvases Node-RED
 

@@ -1,5 +1,7 @@
 # Alertas Codex canônicos no Node-RED
 
+[Português (principal)](CODEX_ALERTAS_NODERED.md) · [English](CODEX_ALERTAS_NODERED.en.md)
+
 O tab `alertas_codex` é a única fonte das decisões de nível e entrega dos
 alertas do Codex. O Home Assistant continua produzindo telemetria bruta e
 mantém as entidades históricas; `sensor.codex_nivel_de_alerta` apenas consome o

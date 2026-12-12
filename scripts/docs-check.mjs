@@ -4,9 +4,80 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { detectLanguage, proseOf } from "./language-detect.mjs";
 
 const defaultRepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const i18nManifest = "docs/i18n-manifest.json";
+// Documents that predate the bilingual rule and still exist only in Portuguese. This list only shrinks: when a document
+// gets its English pair, move it to a full pair in the manifest and delete it here. A document not listed here may not be
+// Portuguese-only, so no new Portuguese-only document can be added.
+export const legacyPortugueseOnlyDocuments = new Set([
+  "docs/raspberry-mcp/README.md",
+  "docs/raspberry-mcp/architecture.md",
+  "docs/raspberry-mcp/installation.md",
+  "docs/raspberry-mcp/maintenance/evidence-stage2.md",
+  "docs/raspberry-mcp/maintenance/stage1.md",
+  "docs/EVA_THREADS.md",
+  "docs/raspberry-mcp/vault.md",
+  "docs/raspberry-mcp/remote-connector.md",
+  "docs/raspberry-mcp/operations.md",
+  "docs/raspberry-mcp/reference/component-repair.md",
+  "docs/raspberry-mcp/reference/nodered-reader-binding.md",
+  "docs/raspberry-mcp/reference/continuity.md",
+  "docs/raspberry-mcp/reference/events-and-host-observation.md",
+  "docs/raspberry-mcp/reference/incident-observation.md",
+  "docs/raspberry-mcp/reference/events-protocol.md",
+  "docs/raspberry-mcp/reference/git-and-workers.md",
+  "docs/raspberry-mcp/reference/notifications.md",
+  "docs/raspberry-mcp/reference/proactive-review.md",
+  "docs/raspberry-mcp/reference/private-notice-transport.md",
+  "docs/raspberry-mcp/reference/read-only-base.md",
+  "docs/raspberry-mcp/reference/task-control.md",
+  "docs/raspberry-mcp/reference/nodered-administration.md",
+  "docs/raspberry-mcp/reference/home-assistant-states.md",
+  "docs/raspberry-mcp/tools.md",
+  "docs/MQTT_SOURCE_OBSERVER.md",
+  "docs/ZIGBEE_COORDINATOR_RECOVERY.md",
+  "docs/SLZB_COORDINATOR.md",
+  "docs/NODERED_STARTUP_RECOVERY.md",
+  "docs/CHAT_CLAUDE_CODE_HA.md",
+  "docs/GIT_BACKUP_NODERED.md",
+  "docs/HOST_MEMORY_GUARDIAN.md",
+  "docs/ILUMINACAO_EXTERNA_NODERED.md",
+  "docs/ILUMINACAO_SEGURANCA_NODERED.md",
+  "docs/NODERED_NOTIFICATION_HUBS.md",
+  "docs/node-red/CANVAS_STYLE_GUIDE.md",
+  "docs/LOCAL_AI_RTX_4070.md",
+  "docs/LOCAL_AI_QUALITY_BAKEOFF_2026-08-25.md",
+  "docs/LOCAL_AI_RESTRICTED_PIVOT_2026-08-25.md",
+  "docs/CODEX_PROJECT_MEMORY_AUDIT.md",
+  "docs/MEMORIA_VERSIONADA_AGENTES.md",
+  "docs/NODERED_VISUAL_MIGRATION_INVENTORY.md",
+  "docs/RASPBERRY_PI_SYSTEM_HEALTH.md",
+  "docs/DASHBOARDS.md",
+  "docs/operations/storage-audit.md",
+  "docs/operations/storage-audit-phase-2.md",
+  "docs/SECURITY_CONTEXT_RECOVERY_STATE_INVENTORY.md",
+  "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md",
+  "docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md",
+  "docs/VPN_HEALTH_NOTIFICATIONS.md",
+  "docs/AUDITORIA_SEGURANCA_REPO_PUBLICO.md",
+  "docs/HANDOFF_LIMPEZA_HISTORICO_GIT.md",
+  "docs/LOCAL_AI_BENCHMARK_2026-08-16.md",
+  "docs/LOCAL_AI_HIGH_POTENTIAL_BENCHMARK_2026-08-24.md",
+  "docs/benchmarks/local-ai-high-potential/report.md",
+  "docs/benchmarks/local-ai-quality-bakeoff/report.md",
+  "docs/benchmarks/local-ai-restricted-pivot/error-similarity/report.md",
+  "docs/benchmarks/local-ai-restricted-pivot/retrieval-reranking/report.md",
+  "docs/benchmarks/local-ai-restricted-pivot/structured-extraction-promotion/report.md",
+  "docs/benchmarks/local-ai-restricted-pivot/summarize-log-validation/report.md",
+  "docs/benchmarks/local-ai-high-potential/history/v1-2026-08-24/README.md",
+  "docs/benchmarks/local-ai-high-potential/history/v1-2026-08-24/report.md",
+  "docs/benchmarks/local-ai-high-potential/history/v1-2026-08-24/technical-report.md",
+]);
+// Smallest accepted size of the shorter half of a full pair, relative to the longer one, so a stub cannot stand in for a
+// translation.
+const minimumPairRatio = 0.55;
 const markdownExtensions = new Set([".md", ".markdown"]);
 const assetExtensions = new Set([".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"]);
 const repoPrefixes = [
@@ -161,7 +232,9 @@ function trackedPathExists(candidate, tracked) {
   return tracked.has(cleaned) || [...tracked].some((file) => file.startsWith(`${cleaned.replace(/\/$/, "")}/`));
 }
 
-export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } = {}) {
+export function checkDocumentation({
+  repoRoot = defaultRepoRoot, trackedFiles, legacyPortugueseOnly = legacyPortugueseOnlyDocuments,
+} = {}) {
   const tracked = new Set((trackedFiles ?? gitFiles(repoRoot)).map(normalizePath));
   const markdownFiles = [...tracked].filter(isHumanDocument).sort();
   const graphFiles = markdownFiles.filter(isDocumentationGraphFile);
@@ -220,6 +293,20 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
             if (tracked.has(document.en) && !readTracked(document.en).includes(path.basename(document.pt))) {
               errors.push(`${document.en}: missing reference to Portuguese pair ${path.basename(document.pt)}`);
             }
+            if (tracked.has(document.pt) && tracked.has(document.en)) {
+              const ptText = readTracked(document.pt);
+              const enText = readTracked(document.en);
+              if (detectLanguage(enText) === "pt-BR") errors.push(`${document.en}: English pair is written in Portuguese`);
+              if (detectLanguage(ptText) === "en") errors.push(`${document.pt}: Portuguese pair is written in English`);
+              const ptSize = proseOf(ptText).length;
+              const enSize = proseOf(enText).length;
+              if (Math.min(ptSize, enSize) < Math.max(ptSize, enSize) * minimumPairRatio) {
+                errors.push(`${document.pt}: pair sizes differ too much (${ptSize} vs ${enSize} chars in ${document.en}); translate the whole document`);
+              }
+            }
+            if (legacyPortugueseOnly.has(document.pt)) {
+              errors.push(`${document.pt}: now has an English pair; remove it from legacyPortugueseOnlyDocuments in scripts/docs-check.mjs`);
+            }
             continue;
           }
 
@@ -240,6 +327,12 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
           classify(document.path);
           if (document.language === "en") englishDocuments.add(document.path);
           if (!tracked.has(document.path)) errors.push(`missing tracked i18n document: ${document.path}`);
+          if (document.language === "pt-BR" && !legacyPortugueseOnly.has(document.path)) {
+            errors.push(`${document.path}: new Portuguese-only document; write the English version as a full pair (${document.path.replace(/\.md$/, ".en.md")}) — see docs/i18n-manifest.json`);
+          }
+          if (document.language === "en" && tracked.has(document.path) && detectLanguage(readTracked(document.path)) === "pt-BR") {
+            errors.push(`${document.path}: declared English but written in Portuguese`);
+          }
           if (document.strategy === "summary pair") {
             if (typeof document.summary !== "string" || !tracked.has(document.summary)) {
               errors.push(`${i18nManifest}: summary pair for ${document.path} requires a tracked summary`);
@@ -257,6 +350,11 @@ export function checkDocumentation({ repoRoot = defaultRepoRoot, trackedFiles } 
           const count = classified.get(file) ?? 0;
           if (count === 0) errors.push(`${file}: human documentation is not classified in ${i18nManifest}`);
           if (count > 1) errors.push(`${file}: human documentation has ${count} i18n classifications`);
+        }
+        for (const file of legacyPortugueseOnly) {
+          if (!documents.some((document) => document?.path === file && document.language === "pt-BR")) {
+            errors.push(`${file}: listed in legacyPortugueseOnlyDocuments but no longer Portuguese-only in ${i18nManifest}; remove it from the list`);
+          }
         }
         for (const file of classified.keys()) {
           if (!markdownFiles.includes(file)) errors.push(`${i18nManifest}: classified path is outside human documentation scope: ${file}`);

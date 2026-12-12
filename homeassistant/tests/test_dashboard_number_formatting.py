@@ -635,7 +635,8 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         module = AGENT_RULES.with_name(".codex") / "instructions" / "dashboards.md"
         rules = module.read_text(encoding="utf-8")
 
-        self.assertIn("](.codex/instructions/dashboards.md): leia", index)
+        self.assertIn("](.codex/instructions/dashboards.md): read", index)
+        self.assertIn("## Number formatting in dashboards", rules)
         self.assertIn("## Formatação numérica dos dashboards", rules)
         self.assertIn("format_number_ptbr", rules)
 

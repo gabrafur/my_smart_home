@@ -1,5 +1,7 @@
 # Auditoria do MCP e motivo de `operation_unavailable`
 
+[Português (principal)](audit-resilience.md) · [English](audit-resilience.en.md)
+
 Em 29/11 a Eva leu seis páginas de um painel (`project_read`) e a sétima voltou como
 `observation_unconfirmed`. A sétima chamada não chegou ao broker de arquivos: falhou no
 frontend, onde o único código possível era `operation_unavailable`. A prova direta se perdeu

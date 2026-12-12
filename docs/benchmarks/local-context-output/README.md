@@ -1,5 +1,7 @@
 # Formatação local de saídas de testes
 
+[Português (principal)](README.md) · [English](README.en.md)
+
 Medição de 05/10/2026. O [agregado](summary.json) contém somente metadados;
 nenhuma saída de teste ou dado residencial foi incorporado ao relatório.
 

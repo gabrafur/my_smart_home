@@ -1,4 +1,6 @@
-# Políticas gerais do Codex
+# General Codex policies / Políticas gerais do Codex
+
+<!-- lang: en -->
 
 After MCP deploys, test the previously blocked capability with Eva; follow `.agents/skills/desktop-browser-maintenance/SKILL.md` for this and authorized browser work.
 
@@ -61,25 +63,31 @@ manual repeats.
 
 No initial confirmation gate; `continue` is ordinary input unless a risky action independently needs confirmation.
 
-## Conclusao
+## Conclusion
 
-Siga docs/ESTRATEGIA_DE_TESTES.md.
+Follow `docs/TESTING_STRATEGY.en.md` (`docs/ESTRATEGIA_DE_TESTES.md`).
 
-## Diagnósticos claros
+## Clear diagnostics
 
-Em diagnósticos do instalador MCP, identifique a família, o alvo, a revisão e a etapa consultada. Verifique o catálogo e a admissão efetiva antes de classificar um serviço como desabilitado. Uma recusa ou validade expirada do bootstrap descreve somente aquela rota. Consulte o [procedimento de diagnóstico](../../docs/raspberry-mcp/installation.md#diagnóstico-do-instalador-em-uma-instalação-ativa).
+In MCP installer diagnostics, identify the family, the target, the revision and
+the stage consulted. Check the catalog and the effective admission before
+classifying a service as disabled. A refusal or an expired bootstrap validity
+describes only that route. See the
+[diagnostic procedure](../../docs/raspberry-mcp/installation.md#diagnóstico-do-instalador-em-uma-instalação-ativa).
 
-Respostas MCP e notificações citam a causa concreta (ex.: créditos de IA esgotados e reset), com códigos estáticos, sem dados privados.
+MCP replies and notifications cite the concrete cause (e.g. AI credits used up
+and the reset), with static codes and no private data.
 
-## Branch
+## Branches
 
-Em tarefas interativas, trabalhe e publique direto na `main`, sem pull requests.
+In interactive tasks, work and publish directly on `main`, without pull
+requests.
 
-Publique via `python3 scripts/git-publication-evidence.py publish`, depois
-`observe` sem reenviar; CI vermelho em `main` se corrige antes de publicar.
-Antes do commit, rode `node scripts/affected-tests.mjs --run`: executa, um por
-vez, os testes de qualquer área que leem os arquivos alterados (em 05/12 dois
-pushes foram recusados por testes de outra área que liam `AGENTS.md`).
+Publish with `python3 scripts/git-publication-evidence.py publish`, then
+`observe` without pushing again; a red CI on `main` is fixed before publishing.
+Before the commit, run `node scripts/affected-tests.mjs --run`: it runs, one at
+a time, the tests of every area that reads the changed files (on 05/12 two
+pushes were refused by tests of another area that read `AGENTS.md`).
 
 ## Commit message policy
 
@@ -107,6 +115,171 @@ the style of `fix: make Codex card loading deterministic`:
 Do not imitate legacy commit subjects that predate this policy. Automated
 commits made by repository scripts must follow the same format.
 
+## Automatic updates of vendored integrations
+
+When HACS or another updater changes an integration whose code is versioned in
+the repository, treat the mutation as an upstream update not yet reconciled; do
+not silently revert it or publish it without an audit.
+
+Before a deploy, commit or push:
+
+- resolve the exact tag, commit and, when it exists, tag object;
+- compare the versioned directory byte by byte with upstream and enumerate each
+  local delta;
+- preserve and validate the upstream license, notices and provenance documents;
+- reapply local deltas minimally, with a specific regression test;
+- do not assume that every new entity class exposes coordinator attributes;
+  subscribe by explicit capability and keep independently polled entities out
+  of the coordinated set;
+- validate the Home Assistant configuration, run the affected tests and observe
+  at least one native polling cycle without the error repeating;
+- confirm that entity registries and the Recorder were preserved before ending
+  the task.
+
+Restart only the service needed to load the integration. An automatic update
+does not authorize restarting the host or removing entities, history or
+persistent state.
+
+## Language of documentation, rules and memory
+
+The project is bilingual (English and Portuguese) so that anyone can use it in
+the language they prefer, and agents work in English. Replies to the
+household keep the language each person uses.
+
+- Agent files — instruction modules in `.codex/instructions/`, skills in
+  `.agents/skills/*/SKILL.md`, memories in `.codex/memories/` and `MEMORY.md` —
+  carry the English version first, after `<!-- lang: en -->`, and the same
+  content in Portuguese after `<!-- lang: pt-BR -->`. Read and reason from the
+  English section; change both sections in the same edit.
+- Documents in `docs/` use a full pair `X.md` (Portuguese) + `X.en.md`
+  (English) registered in `docs/i18n-manifest.json`, each linking to the other.
+  Root documents use `README.md` (English) + `README.pt-BR.md`.
+- Never add content in only one language. `node scripts/docs-check.mjs` and
+  `node scripts/public-memory-check.mjs` (both in `make validate-public` and in
+  `pre-push`) refuse a new Portuguese-only document, an English half written in
+  Portuguese, halves of very different size and agent files without both
+  sections.
+- The documents and memories that predate this rule are listed in
+  `legacyPortugueseOnlyDocuments` (`scripts/docs-check.mjs`) and
+  `legacyMonolingualAgentFiles` (`scripts/public-memory-check.mjs`). These lists
+  only shrink: when you touch a listed file, translate it whole, register it as
+  bilingual and remove it from the list. Never add an entry to them.
+- Code identifiers, logs and commit messages are in English. Text shown to
+  residents (dashboards, notifications) follows the language contract of each
+  surface: notifications carry pt-BR and `translations.en`.
+
+<!-- lang: pt-BR -->
+
+Depois de deploys do MCP, teste com a Eva a capacidade que estava bloqueada; siga `.agents/skills/desktop-browser-maintenance/SKILL.md` para isso e para trabalho autorizado no navegador.
+
+## Processamento de prompts e roteamento de modelo
+
+Execute os pedidos diretamente, sem confirmação inicial nem reescrita automática.
+
+## Melhoria de prompts
+
+Para pedidos explícitos de melhoria, reescrita, estruturação ou versão pronta para copiar de prompts, use
+`.agents/skills/prompt-improver/SKILL.md`. Preserve a intenção, o escopo, as
+restrições, o contexto técnico e a opcionalidade do pedido.
+
+## Política de títulos de conversa
+
+Só quando pedido, sugira um título específico (não genérico) de 3–8 palavras no
+idioma do usuário; nunca renomeie a conversa.
+
+## Política de roteamento de modelos
+
+Modelo mais novo por categoria: `docs/CODEX_MODELOS.md`.
+
+Use a opção mais barata com alta probabilidade de concluir a tarefa corretamente, considerando ferramentas determinísticas, scripts locais e IA local/Ollama antes de escalar o modelo.
+
+### Luna
+
+Use para mudanças claras, pequenas ou localizadas, transformações mecânicas ou
+fáceis de validar, extração, documentação simples, boilerplate e testes.
+Prefira `low`; `medium` para trabalho comum delimitado; `high` só com
+justificativa concreta.
+
+### Terra
+
+Use para engenharia substancial ou em vários arquivos, depuração,
+implementação com testes, refatoração, trabalho de repositório/Git/CI,
+infraestrutura, integrações, arquitetura moderada e análise de PR. Prefira
+`medium`; `high` para depuração em várias etapas ou arquitetura; `xhigh` só se
+for incomumente difícil.
+
+### Sol
+
+Use para trabalho materialmente difícil ou ambíguo, depuração complexa não
+resolvida, análise ampla, migrações de alto risco, raciocínio sensível à
+segurança, arquitetura complexa, RCA de vários sistemas ou limitações
+demonstradas do Terra. Esforço: `medium` se claro, `high` complexo, `xhigh`
+muito difícil, `max` excepcional.
+
+Não escolha um modelo mais forte só porque a tarefa envolve código, um prompt
+longo, um repositório grande ou muitos arquivos.
+
+Não crie, repare, instale, reinicie nem reconfigure a infraestrutura do Ollama como parte do roteamento de modelo.
+
+Única exceção: o `recover-endpoint.mjs` fixado do `local-ai-rtx`, quando a
+configuração privada da máquina o habilitar, pode enviar Wake-on-LAN e fazer no
+máximo duas tentativas idempotentes de iniciar o serviço WSL/Ollama existente e
+reconciliar o portproxy `11435` configurado, mantendo a verificação estrita de
+host SSH e o escopo do firewall. Nunca instale, abra listener curinga, reinicie
+nem o execute para sondagem passiva de saúde; depois de duas falhas use o
+fallback da OpenAI, nunca repetições manuais.
+
+## Política de confirmação e continuação
+
+Sem gate de confirmação inicial; `continue` é entrada comum, a menos que uma ação arriscada exija confirmação por si só.
+
+## Conclusão
+
+Siga docs/ESTRATEGIA_DE_TESTES.md.
+
+## Diagnósticos claros
+
+Em diagnósticos do instalador MCP, identifique a família, o alvo, a revisão e a etapa consultada. Verifique o catálogo e a admissão efetiva antes de classificar um serviço como desabilitado. Uma recusa ou validade expirada do bootstrap descreve somente aquela rota. Consulte o [procedimento de diagnóstico](../../docs/raspberry-mcp/installation.md#diagnóstico-do-instalador-em-uma-instalação-ativa).
+
+Respostas MCP e notificações citam a causa concreta (ex.: créditos de IA esgotados e reset), com códigos estáticos, sem dados privados.
+
+## Branch
+
+Em tarefas interativas, trabalhe e publique direto na `main`, sem pull requests.
+
+Publique via `python3 scripts/git-publication-evidence.py publish`, depois
+`observe` sem reenviar; CI vermelho em `main` se corrige antes de publicar.
+Antes do commit, rode `node scripts/affected-tests.mjs --run`: executa, um por
+vez, os testes de qualquer área que leem os arquivos alterados (em 05/12 dois
+pushes foram recusados por testes de outra área que liam `AGENTS.md`).
+
+## Política de mensagens de commit
+
+Use Conventional Commits em inglês em todo commit criado pelo Codex, no estilo de
+`fix: make Codex card loading deterministic`:
+
+```text
+<type>[(optional-scope)][!]: <imperative description>
+```
+
+- Use um de `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build`,
+  `perf` ou `revert`.
+- Comece a descrição com palavra minúscula, no imperativo, mantenha o assunto
+  completo com no máximo 72 caracteres e não o termine com pontuação.
+- Acrescente um escopo minúsculo só quando ele deixar o subsistema afetado
+  materialmente mais claro. Use `!` e um rodapé `BREAKING CHANGE:` para
+  mudanças incompatíveis.
+- Mantenha o assunto focado em uma mudança. Coloque motivação, notas de migração
+  e detalhes de verificação no corpo quando forem úteis.
+- Antes do commit, execute `node scripts/commit-message-check.mjs --subject
+  '<subject>'`. Depois do commit, `make validate-commit-message` valida o
+  `HEAD` e `make validate-public` inclui a mesma verificação.
+- Mantenha os hooks versionados ativos com `make install-git-hooks`. Nunca
+  contorne o hook `commit-msg` com `--no-verify` num commit criado pelo Codex.
+
+Não imite assuntos de commit legados anteriores a esta política. Commits
+automáticos feitos por scripts do repositório seguem o mesmo formato.
+
 ## Atualizações automáticas de integrações vendorizadas
 
 Quando HACS ou outro atualizador alterar uma integração cujo código está
@@ -132,18 +305,30 @@ Reinicie somente o serviço necessário para carregar a integração. Uma
 atualização automática não autoriza reiniciar o host nem remover entidades,
 histórico ou estado persistente.
 
-## Idioma da documentação e das regras / Documentation and rule language
+## Idioma da documentação, das regras e da memória
 
-Documentação nova ou alterada e regras (módulos de `.codex/instructions/`) ficam em português
-e inglês, com o mesmo conteúdo. Documentos em `docs/` usam par completo `X.md` + `X.en.md`
-registrado em `docs/i18n-manifest.json` (rode `node scripts/docs-check.mjs`); módulos de
-instruções levam as duas versões no mesmo arquivo. Ao tocar num guia que hoje só tem resumo em
-inglês, acrescente a versão em inglês da parte alterada ou separe-a num par completo.
+O projeto é bilíngue (inglês e português) para que qualquer pessoa o use no
+idioma que preferir, e os agentes trabalham em inglês. As respostas aos
+moradores mantêm o idioma que cada pessoa usa.
 
-New or changed documentation and rules (modules in `.codex/instructions/`) are written in
-Portuguese and English with the same content. Documents in `docs/` use a full pair `X.md` +
-`X.en.md` registered in `docs/i18n-manifest.json` (run `node scripts/docs-check.mjs`);
-instruction modules carry both versions in the same file. When touching a guide that today has
-only an English summary, add the English version of the changed part or split it into a full
-pair.
-
+- Arquivos de agentes — módulos de instrução em `.codex/instructions/`, skills
+  em `.agents/skills/*/SKILL.md`, memórias em `.codex/memories/` e `MEMORY.md` —
+  trazem a versão em inglês primeiro, depois de `<!-- lang: en -->`, e o mesmo
+  conteúdo em português depois de `<!-- lang: pt-BR -->`. Leia e raciocine pela
+  seção em inglês; altere as duas seções na mesma edição.
+- Documentos em `docs/` usam par completo `X.md` (português) + `X.en.md`
+  (inglês) registrado em `docs/i18n-manifest.json`, cada um com link para o
+  outro. Documentos da raiz usam `README.md` (inglês) + `README.pt-BR.md`.
+- Nunca acrescente conteúdo em um só idioma. `node scripts/docs-check.mjs` e
+  `node scripts/public-memory-check.mjs` (ambos em `make validate-public` e no
+  `pre-push`) recusam documento novo só em português, metade em inglês escrita
+  em português, metades de tamanho muito diferente e arquivos de agentes sem as
+  duas seções.
+- Documentos e memórias anteriores a esta regra estão listados em
+  `legacyPortugueseOnlyDocuments` (`scripts/docs-check.mjs`) e
+  `legacyMonolingualAgentFiles` (`scripts/public-memory-check.mjs`). Essas listas
+  só diminuem: ao tocar um arquivo listado, traduza-o inteiro, registre-o como
+  bilíngue e remova-o da lista. Nunca acrescente entradas.
+- Identificadores de código, logs e mensagens de commit ficam em inglês. Texto
+  exibido aos moradores (dashboards, notificações) segue o contrato de idioma de
+  cada superfície: notificações levam pt-BR e `translations.en`.

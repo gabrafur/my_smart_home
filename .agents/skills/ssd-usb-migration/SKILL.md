@@ -3,6 +3,8 @@ name: ssd-usb-migration
 description: Move the Raspberry Pi 5 system from the SD card to the USB-attached NVMe SSD (enclosure on a blue USB 3 port), keeping the SD card as an untouched rollback copy. Use when the owner asks to migrate to the SSD, swap the SD card, or check the new power supply or enclosure.
 ---
 
+<!-- lang: en -->
+
 # SD card to USB SSD migration
 
 The host is the live house. Every step must leave the house running on the SD card
@@ -194,3 +196,213 @@ these all name the SSD, and record the new hardware in project memory.
 - PMIC telemetry (`vcgencmd pmic_read_adc`) needs `/dev/vcio`; the root
   collector `raspberry-throttling-collect` reads it and the kernel log, and Home
   Assistant reads its status file. There is no input current, so no input power.
+
+<!-- lang: pt-BR -->
+
+# Migração do cartão SD para o SSD USB
+
+O host é a casa ativa. Cada etapa deve deixar a casa rodando no cartão SD até a
+virada única aprovada pelo proprietário; o cartão SD nunca é escrito depois da
+cópia final, então continua sendo um rollback consistente. Responda ao
+proprietário em pt-BR.
+
+## Fatos fixos (reverifique, não presuma)
+
+- Raspberry Pi 5, DietPi sobre Debian. A raiz e `/boot/firmware` são `mmcblk0p2`
+  e `mmcblk0p1`, montadas por `PARTUUID=` em `/etc/fstab` e em
+  `/boot/firmware/cmdline.txt` (`root=PARTUUID=...`). `/mnt/data` fica na raiz.
+- Hardware de destino: SSD NVMe num gabinete USB 3 numa porta USB-A azul, mais
+  a fonte oficial de 27 W. O case não tem espaço para um HAT M.2.
+- Ações de root só pela convenção revisada de operador root
+  (`run_root.py <name> <sha256> <verb> <seq>`, uma invocação por verbo e seq,
+  nunca repetindo um resultado incerto). `run_root.py` interrompe um verbo após
+  170 s, então trabalho longo roda numa unidade transitória `systemd-run` que o
+  operador inicia e o verbo `status` lê.
+
+## Etapa 1: pré-verificação (só leitura, a qualquer hora)
+
+Escreva o operador `ssd-usb-migration-<YYYYMMDD>` com um verbo `prepare` que só lê e
+relata. Pare e diga ao proprietário o bloqueio exato se alguma verificação falhar:
+
+1. Energia: `/proc/device-tree/chosen/power/max_current` deve ser `5000`. Um
+   valor como `900` significa que a fonte oficial de 27 W não está instalada ou
+   não está negociando; as portas USB ficam então limitadas a 600 mA e o SSD não
+   deve ser usado. Nunca contorne isso com `usb_max_current_enable`.
+2. Exatamente um disco novo com `TRAN=usb` (nunca `mmcblk*`), com tamanho de
+   pelo menos o dobro do espaço usado em `/`. Fixe-o pelo caminho
+   `/dev/disk/by-id/usb-*` e pelo número de série; todo verbo seguinte
+   reverifica essa identidade.
+3. Ponte do gabinete pelo `lsusb`: Realtek `0bda:9210`/`0bda:9220` ou ASMedia
+   `174c:2362` são aceitas; JMicron `152d:0583` (JMS583) é recusada. O driver
+   deve ser `uas` (`lsusb -t`), sem linhas de `reset`/`I/O error` desse
+   dispositivo no `dmesg`.
+4. Partições existentes no SSD: relate-as; apagar um disco que não esteja vazio
+   exige confirmação explícita do proprietário na conversa atual.
+5. Host: `free -h` com pelo menos 2 GiB disponíveis, nenhuma trava de
+   manutenção diária, publicação ou validação ativa, nenhuma janela de update
+   em execução.
+6. Bootloader: registre `rpi-eeprom-config` (`BOOT_ORDER` atual) e a versão da
+   EEPROM. Dígitos do Pi 5: `1` SD, `4` armazenamento USB, `6` NVMe, `f`
+   reiniciar.
+
+## Etapa 2: primeira cópia (a casa continua rodando no cartão SD)
+
+Verbo `apply`, depois de uma pré-verificação limpa:
+
+1. Particione o SSD fixado com `sfdisk` (rótulo DOS, novo id de disco
+   aleatório): p1 com 512 MiB tipo `c`, p2 com o resto tipo `83`.
+   `mkfs.vfat -F 32 -n bootfs` e `mkfs.ext4 -L rootfs`. Registre os novos
+   PARTUUIDs.
+2. Monte em `/mnt/ssd-migration/{root,boot}` e inicie uma unidade transitória
+   com `Nice=19` e `IOSchedulingClass=idle`:
+   `rsync -aHAXx --numeric-ids --delete / /mnt/ssd-migration/root/` e
+   `rsync -rt --delete /boot/firmware/ /mnt/ssd-migration/boot/`.
+   `-x` deixa de fora `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/var/log` e o zram.
+   Registre log só no diretório privado do operador.
+3. `status` relata o estado da unidade, o código de saída e o fim do log. Se
+   SSH, Home Assistant ou Node-RED degradarem durante a cópia, pare a unidade;
+   ela pode ser retomada depois porque o rsync é incremental.
+
+Esta etapa não muda nada no cartão SD e não exige indisponibilidade.
+
+## Etapa 3: virada (só com a autorização explícita do proprietário)
+
+Peça ao proprietário uma janela de horário e avise que a casa ficará fora do ar
+por alguns minutos. Faça a virada só depois que ele confirmar na conversa
+atual; registre essa confirmação no recibo do operador. O verbo `upgrade` inicia
+uma unidade transitória que, em ordem:
+
+1. para os escritores: `cron`, depois `docker.socket` e `docker` (todos os
+   containers param de forma limpa);
+2. roda as passadas finais de `rsync` da etapa 2 (delta pequeno);
+3. só no SSD, reescreve `PARTUUID=` em `etc/fstab` e `root=PARTUUID=` em
+   `cmdline.txt` para os novos ids e verifica os dois lendo-os de volta;
+4. define `BOOT_ORDER=0xf14` (USB primeiro, depois SD) com `rpi-eeprom-config
+   --apply`;
+5. reinicia.
+
+Se qualquer passo antes do reboot falhar, a unidade reinicia `docker` e `cron`,
+deixa a EEPROM inalterada e registra a falha: a casa volta ao cartão SD
+exatamente como antes.
+
+## Etapa 4: verificar depois do reboot
+
+- `findmnt /` e `findmnt /boot/firmware` mostram os PARTUUIDs do SSD; o cartão
+  SD não está montado.
+- Todos os containers estão rodando; Home Assistant, Node-RED, MQTT e a ponte
+  Zigbee estão saudáveis; o guardião de memória devolve resultados recentes;
+  nenhum aviso de erro novo.
+- O `dmesg` não tem resets USB nem erros de I/O do SSD.
+- Então diga ao proprietário para remover o cartão SD (ele está desmontado, não
+  é preciso desligar) e guardá-lo etiquetado como cópia de rollback por 2 a 4
+  semanas.
+
+## Rollback
+
+- O SSD não dá boot ou a casa não volta em 10 minutos: o proprietário
+  desconecta o SSD e religa a energia; o Pi dá boot pelo cartão SD, consistente
+  até a virada.
+- Deu boot pelo SSD mas é preciso voltar: restaure `BOOT_ORDER` ao valor
+  registrado e reinicie com o cartão SD inserido. Tudo o que foi escrito depois
+  da virada existe só no SSD; diga isso antes de fazer.
+
+Volta planejada ao cartão SD (ainda não ensaiada; exige uma janela, a
+autorização do proprietário e o proprietário junto ao Pi para religar ou
+desconectar o SSD se o cartão SD não voltar):
+
+1. Primeiro só leitura: `rpi-eeprom-config` mostra `BOOT_ORDER=0xf14` (USB,
+   depois SD). A ordem original, registrada antes da virada, é `0xf461` (SD,
+   NVMe, USB). Confira onde está o cartão SD: em 10/12/2026, depois da virada,
+   ele ainda estava no slot e desmontado (`lsblk` lista `mmcblk0` e suas duas
+   partições sem ponto de montagem). Se ele foi removido desde então, o
+   proprietário o insere. Confirme que é a cópia de rollback etiquetada e que
+   ainda tem seus próprios PARTUUIDs em `cmdline.txt` e `/etc/fstab`.
+2. Preserve o que foi escrito desde a virada. Com o cartão SD no slot enquanto a
+   casa roda no SSD, monte a partição raiz dele em leitura e escrita num caminho
+   temporário; depois, na janela, pare a stack e copie só as árvores de dados
+   que mudaram (`/mnt/data/docker` sem os objetos `.git` que já estão no
+   remoto, e o banco do Home Assistant) com `rsync -aHAX --bwlimit`. Nunca
+   copie `/etc/fstab`, `cmdline.txt` ou a partição de boot do SSD por cima das do
+   cartão SD. `sync`, desmonte e mantenha o SSD intocado como cópia de
+   referência. Se o proprietário preferir não copiar, diga quais dias de
+   histórico e backups existem só no SSD.
+3. Defina `BOOT_ORDER=0xf461` com `rpi-eeprom-config --apply` e um arquivo de
+   configuração explícito (a mesma imagem de EEPROM, sem upgrade), desligue,
+   desconecte o SSD e ligue.
+4. Verifique como na Etapa 4 com os papéis trocados: `/` em `mmcblk0`,
+   `sensor.raspberry_pi_system_disk` = `sd_card`, linha do guardião
+   `storage_kind=sd_card`, nenhum aviso de erro novo. A tendência de
+   armazenamento e os contadores de disco lento recomeçam sozinhos para o
+   cartão SD.
+
+## Depois da migração
+
+Desde 10/12/2026 o monitoramento de armazenamento segue sozinho o disco por trás de `/`:
+`scripts/host-memory-guardian.mjs` e `scripts/raspberry-mcp/maintenance_evidence.py`
+o resolvem a partir de `/proc/self/mountinfo` e `/sys/dev/block`, a linha do guardião
+termina com `storage_device=` e `storage_kind=`, e o aviso do Node-RED tem o
+título "Disco do sistema do Raspberry Pi lento" (mesmo id de notificação). O Home
+Assistant mostra a mídia ativa em `sensor.raspberry_pi_system_disk`. Nenhuma
+mudança de código é necessária para a virada ou um rollback. Depois da virada,
+confira que todos eles apontam o SSD e registre o novo hardware na memória do
+projeto.
+
+## Lições da preparação de 10/12/2026
+
+- Com o driver `uas`, o udev informa `ID_BUS=ata`, não `usb`. Fixe o disco por
+  número de série, modelo, quantidade de setores, vendor:product USB e um
+  caminho sysfs com `/usb`.
+- O disco raiz usa `mq-deadline`, que ignora `IOSchedulingClass=idle`. Limite a
+  cópia com `rsync --bwlimit` (25 MB/s manteve a casa responsiva) e
+  `MemoryHigh=` na unidade.
+- `rpi-eeprom-config --apply <file>` sem imagem grava a imagem de EEPROM mais
+  nova do diretório de firmware, então a virada também pode atualizar o
+  bootloader. Informe ao proprietário a mudança de versão antes da janela.
+
+## Lições do primeiro dia no SSD (10/12/2026)
+
+- Uma unidade de boot ordenada `Before=` um socket não pode manter o
+  `After=basic.target` padrão: sockets iniciam antes de `basic.target`, então o
+  systemd fecha um ciclo de ordenação e descarta os jobs do socket no boot. A
+  unidade de trava da manutenção diária agora usa `DefaultDependencies=no`. Rode
+  `systemd-analyze verify graphical.target` para qualquer mudança de unidade que
+  mexa na ordenação de sockets.
+- O histórico de armazenamento e o alerta de disco lento devem seguir a
+  identidade do disco. Uma tendência que misturou amostras do SD e do SSD
+  mostrou um falso −52,8 pp; os contadores de disco lento podiam somar uma
+  leitura do SD a uma do SSD. Os dois agora recomeçam numa troca de disco e
+  mantêm o histórico antigo.
+- O snapshot de manutenção mantém o tamanho antigo do sistema de arquivos até a
+  próxima execução, então qualquer fração derivada dele deve dividir pelo
+  tamanho atual do sistema de arquivos.
+- O `ioerr_cnt` SCSI do SSD conta todo comando que o dispositivo rejeitou,
+  inclusive consultas não suportadas de ferramentas de diagnóstico. Ele marcou
+  5 no primeiro dia sem nenhum erro de I/O, reset ou timeout no log do kernel
+  para o disco ou sua porta USB. Trate-o como falha de disco só quando crescer
+  junto com erros do kernel (`binary_sensor.raspberry_pi_system_disk_errors`).
+- O gabinete (ponte Realtek) repassa o SMART do NVMe: `smartctl -d sntrealtek`
+  como root lê saúde, temperatura, desgaste (`percentage_used`), reserva e erros
+  de mídia. Sem root, o `smartctl` simples reconhece a rota e é recusado; use a
+  leitura root revisada, nunca escrita nem autoteste. Primeira leitura em
+  10/12/2026: aprovado, 41 °C, 0 % usado, 100 % de reserva, 0 erros de mídia.
+  Desde 12/12/2026 a unidade root `raspberry-ssd-smart` faz a leitura a cada
+  5 min para o painel Sistema e a Eva (docs/RASPBERRY_PI_SYSTEM_HEALTH.md,
+  "Saúde NVMe do SSD").
+- O guardião de memória amarra a linha de base dos contadores ao boot
+  (`boot_id`) e à mídia (dispositivo, modelo, tamanho). A linha termina com
+  `storage_baseline=` (`continuous`, `first_sample`, `media_changed`,
+  `boot_changed`, `gap`, `counter_reset`); sem `continuous` não há latência, e o
+  alerta de disco lento nunca conta o silêncio antes de uma troca de disco como
+  travamento.
+- Gateways root fixam arquivos de trava por `dev` e `ino`, não só pelo caminho.
+  A cópia dá a cada trava uma nova identidade, então o gateway do catálogo
+  recusou o despacho e a entrega de eventos da Eva parou com
+  `client_standing_unconfirmed` (11/12/2026). Depois da virada, compare
+  `native.locks` em `/etc/raspberry-maintenance/install-enrollment.json` com o
+  `stat` de cada trava (nunca sonde uma trava com `flock`). Refixe só `dev` e
+  `ino` quando uid, gid e modo ainda coincidirem, com escrita compare-and-swap e
+  uma cópia guardada para rollback.
+- A telemetria do PMIC (`vcgencmd pmic_read_adc`) precisa de `/dev/vcio`; o
+  coletor root `raspberry-throttling-collect` a lê junto com o log do kernel, e o
+  Home Assistant lê seu arquivo de status. Não há corrente de entrada, então não
+  há potência de entrada.

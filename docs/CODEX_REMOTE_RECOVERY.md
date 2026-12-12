@@ -1,5 +1,7 @@
 # Recuperação automática do acesso remoto ao Codex
 
+[Português (principal)](CODEX_REMOTE_RECOVERY.md) · [English](CODEX_REMOTE_RECOVERY.en.md)
+
 O acesso remoto ao Codex neste host é observado pelo tab
 `monitoramento_internet`. O tab `monitoramento_vpn` continua sendo o único
 responsável pela saúde e pela recuperação do Tailscale; o fluxo descrito aqui

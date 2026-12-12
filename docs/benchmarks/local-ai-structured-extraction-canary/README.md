@@ -1,5 +1,7 @@
 # Canário de extração estruturada residual
 
+[Português (principal)](README.md) · [English](README.en.md)
+
 Esta pasta registra somente evidência sanitizada e agregada da ativação
 operacional controlada de 2026-08-25. O canário cobre exclusivamente residuais
 de `structured_extraction`, usa `qwen2.5-coder:14b`, coorte estável de 10%,

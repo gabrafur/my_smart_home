@@ -63,15 +63,22 @@ real I/O.
 ## Pull request
 
 1. Mantenha o escopo pequeno e explique o problema, a decisão e a evidência.
-2. Atualize PT-BR e inglês quando o documento estiver marcado como `full pair`
-   em `docs/i18n-manifest.json`.
+2. Escreva toda documentação nova em PT-BR e inglês, como par completo
+   registrado em `docs/i18n-manifest.json`; regras, skills e memórias de agentes
+   levam inglês primeiro e português depois no mesmo arquivo. Ao tocar um
+   documento ainda só em português, traduza-o inteiro. `make validate-public`
+   recusa conteúdo em um só idioma.
 3. Atualize testes e documentação na mesma mudança quando alterar contratos.
 4. Rode `make validate-public`, `scripts/security-scan.sh --staged` e
    `make privacy-check-staged`.
 5. Marque claramente integrações opcionais, efeitos externos e passos manuais.
 
-Keep the scope focused; explain the problem, decision, and evidence. Update
-both languages for full pairs, change tests and docs with their contracts, run
+Keep the scope focused; explain the problem, decision, and evidence. Write
+every new document in English and Portuguese as a full pair registered in
+`docs/i18n-manifest.json`; agent rules, skills and memories carry English first
+and Portuguese after in the same file. When touching a document that is still
+Portuguese-only, translate it whole; `make validate-public` refuses content in a
+single language. Change tests and docs with their contracts, run
 the checks above, and label optional integrations, external effects, and human
 approval boundaries.
 

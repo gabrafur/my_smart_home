@@ -1,5 +1,7 @@
 # Cadeia de incidente: evento, tarefa, conclusão e verificação
 
+[Português (principal)](incident-chain.md) · [English](incident-chain.en.md)
+
 `incident_chain_read` liga, pelo mesmo ID, o aviso do Home Assistant que originou um
 pedido, a tarefa enviada por causa dele, como ela terminou e se o aviso sumiu
 depois. Foi pedido pela Eva: `events_status` confirma o recebimento do webhook e

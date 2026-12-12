@@ -1,5 +1,7 @@
 # Motor de layout ELK para Node-RED
 
+[Português (principal)](ELK_LAYOUT_ENGINE.md) · [English](ELK_LAYOUT_ENGINE.en.md)
+
 Este motor reorganiza somente a geometria versionada dos canvases. O arquivo
 ativo continua sendo `nodered/flows.json`, e
 `nodered/tools/flow-layout-overrides.json` registra a geometria aprovada que os
