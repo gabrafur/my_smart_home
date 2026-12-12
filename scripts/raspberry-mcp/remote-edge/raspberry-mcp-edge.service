@@ -37,4 +37,4 @@ StandardError=journal
 Restart=no
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target raspberry-mcp-http.service

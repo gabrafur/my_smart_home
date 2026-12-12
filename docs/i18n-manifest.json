@@ -52,7 +52,7 @@
     {"path": "docs/raspberry-mcp/prompts/eva-threads.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/EVA_THREADS.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/vault.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
-    {"path": "docs/raspberry-mcp/remote-connector.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
+    { "id": "raspberry-mcp-remote-connector", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/remote-connector.md", "en": "docs/raspberry-mcp/remote-connector.en.md" },
     {"path": "docs/raspberry-mcp/operations.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/reference/backup-verification.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},
     {"path": "docs/raspberry-mcp/reference/component-repair.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/raspberry-mcp/README.en.md"},

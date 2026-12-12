@@ -1,5 +1,7 @@
 # Conector remoto do Claude (Tailscale Funnel + OAuth)
 
+[Português (principal)](remote-connector.md) · [English](remote-connector.en.md)
+
 O app e a web do Claude só aceitam um conector remoto: uma **URL HTTPS pública** que os
 servidores da Anthropic chamam, com OAuth. O túnel que atende o ChatGPT é diferente: o
 Raspberry abre uma conexão de saída e não há URL pública. Por isso o transporte local
@@ -150,6 +152,18 @@ edge ou do gateway: rode `build_release.py` e os testes, revise o diff, copie o 
 como na instalação, **pare o serviço**, substitua os arquivos em `/usr/local/lib/raspberry-mcp-edge/` (ou
 `-http/`) e a unidade em `/etc/systemd/system/` conferindo os hashes de `release.json`, rode `daemon-reload`
 e inicie de novo. Mudanças de código do edge não alteram credenciais nem tokens (o `store.json` é mantido).
+
+Ao atualizar apenas as unidades para adicionar as dependências de ativação, substitua os arquivos
+conferidos e execute `systemctl enable raspberry-mcp-http.service raspberry-mcp-edge.service` se ambos
+os serviços já estavam habilitados. Isso cria os links sem reiniciar os serviços em execução. Com os links,
+subir o socket do MCP após a manutenção também sobe o gateway e o edge OAuth habilitados. Use
+`disable --now` para manter um serviço desligado durante esse ciclo de manutenção.
+
+Se o Claude informar erro de registro OAuth, confira primeiro o estado do gateway e do edge e os
+metadados OAuth públicos. Um 502 do Funnel pode indicar que o edge está parado. Se o socket do MCP estiver
+ativo e os dois serviços deveriam estar habilitados, `systemctl start raspberry-mcp-edge.service` sobe
+o edge e aciona o gateway. Confira então a descoberta e o registro públicos antes de tentar novamente no
+conector existente.
 
 ## Desligar e revogar
 

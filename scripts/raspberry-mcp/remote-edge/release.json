@@ -3,7 +3,7 @@
   "files": {
     "edge.py": "a023778fcab301a8f93b0886bd33e569dba9a113c6f42adbac4f35ec19e03276",
     "edge_admin.py": "ae42a8bb3aa5746cdd9d6b131ba57521713ad88a633d28f149ea23daf0d6435d",
-    "raspberry-mcp-edge.service": "4d1d4edf7d7bf3682913e5846a98984494200bc473ae5c3988289cc039a00cb3"
+    "raspberry-mcp-edge.service": "b0074d333be7df156cef38d1d6592a21087c568591118eb6e13d33e8334fbac5"
   },
   "loopback_only": true,
   "automatic_activation": false,

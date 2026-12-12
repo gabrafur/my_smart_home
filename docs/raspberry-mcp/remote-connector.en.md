@@ -1,0 +1,207 @@
+# Claude remote connector (Tailscale Funnel + OAuth)
+
+[Português (primary)](remote-connector.md) · [English](remote-connector.en.md)
+
+The Claude app and web only accept a remote connector: a **public HTTPS URL** that
+Anthropic's servers call, with OAuth. The tunnel serving ChatGPT is different: the
+Raspberry opens an outbound connection and there is no public URL. That is why the local
+transport ([`portable-http`](installation.md#preparar-o-transporte-http-opcional)), which
+only listens on `127.0.0.1` and uses a fixed key, does not serve Claude on its own.
+
+This optional package, [`remote-edge`](../../scripts/raspberry-mcp/remote-edge/edge.py), adds
+the missing layer. It was activated on 2026-11-19 (see [Activation result](#activation-result)); the versioned package is still installed by `install.py` in "prepared, not activated" mode.
+
+```
+Claude (Anthropic) ──HTTPS──> Tailscale Funnel ──> edge 127.0.0.1:8766 ──> gateway 127.0.0.1:8765 ──> MCP socket
+                                                    OAuth + tool list
+```
+
+## What the edge does
+
+- Publishes the OAuth metadata, dynamic client registration, `/authorize`, `/token` and `/mcp`.
+- Accepts registration only with Claude's redirects (`https://claude.ai/api/mcp/auth_callback` and
+  `https://claude.com/api/mcp/auth_callback`), up to 100 clients. A client that never got a token expires
+  in 1 h and is the first to be removed when the ceiling fills up; clients with a token are never removed for that.
+- Requires PKCE `S256` and, if present, `resource` equal to the URL of its own `/mcp`. The owner identifies with
+  a **password and a TOTP code** (authenticator). The code is valid once, even after a restart. A wrong password
+  never locks anyone out (there is only a limit of 10 attempts per minute, for any caller); five code errors
+  **after the password is right** block authorization for 15 minutes. That way an anonymous caller cannot lock
+  the owner out. The authorization page shows how long ago the client was registered and warns when it was
+  never authorized.
+- Issues 1 h access and 30-day refresh, with rotation. Presenting an already used refresh revokes all of the
+  client's tokens. Keeps only hashes in `/var/lib/raspberry-mcp-edge/state/store.json`.
+- Does not keep the full gateway key. It uses a **restricted key** (`/var/lib/raspberry-mcp-edgekey/token`,
+  created by the gateway installer) that the gateway itself limits to the same 11 read-only tools.
+  If the edge is compromised, the attacker still cannot reach writes, restarts or Codex tasks.
+- Forwards to the local gateway only `initialize`, `tools/list`, `tools/call`, `ping` and the `initialized`
+  notification, and only these **read-only** tools: `service_health`, `service_versions`,
+  `disk_space`, `backup_results`, `log_summary`, `maintenance_capabilities`, `host_diagnostics`,
+  `service_diagnostics`, `operation_status`, `events_status`, `admin_action_status`.
+  Editing, restarting, applying a change, Codex tasks, administrative actions and file reading
+  are refused before reaching the gateway. To widen the list, change `ALLOWED_TOOLS` and review
+  again (the test checks that every released tool is read-only in the catalog).
+- At most 16 simultaneous connections (the others get 503 right away), 5 s of idleness per connection and
+  `MemoryMax=96M`; password hashing runs at most 2 at a time. An attacker can still take up the connections with
+  slow clients and delay login; in that case close the Funnel.
+- Never repeats a call. An uncertain answer returns 504 and requires querying the original operation.
+- Does not log URLs, codes, tokens or bodies. Runs without root, without Docker and without access to `/mnt/data/docker`.
+
+## Limits
+
+- Security depends on the password, the authenticator and keeping `/` of the Funnel's port 443 only for port 8766.
+  The `/cofre` path (and the OAuth discovery with `/cofre`) belongs to the [vault](vault.md#claude): another edge, with its own login.
+- The gateway has one session at a time. A new `initialize` from Claude closes the previous one (two simultaneous
+  conversations take turns and, after a 60 s pause, the client reinitializes on its own). If a local client
+  already holds the session, Claude gets 503. Calls are serialized, with up to 15 s per call.
+- Without the Funnel (`tailscale funnel --https=443 off`) or without the service, the connector stops right away.
+  `tailscale funnel reset` also closes the vault connector (`/cofre`).
+- Tested against the real Claude on 2026-11-19 (see below).
+
+## Prepare and activate
+
+To repeat the installation with a Claude Code session, use the prompt saved in
+[prompts/instalar-conector-remoto.md](prompts/instalar-conector-remoto.md). The steps below are its basis.
+
+Prerequisites: the `portable-http` gateway (this version, which creates the restricted key and the
+`raspberry-mcp-edgekey` group) installed and active
+([installation](installation.md#preparar-o-transporte-http-opcional)), Funnel and HTTPS certificates
+enabled in the Tailscale admin console (`funnel` attribute in the tailnet policy).
+
+```sh
+sudo /usr/bin/install -d -o root -g root -m 0755 /run/raspberry-mcp-edge-review
+cd scripts/raspberry-mcp/remote-edge
+sudo /usr/bin/install -o root -g root -m 0644 edge.py edge_admin.py raspberry-mcp-edge.service release.json install.py /run/raspberry-mcp-edge-review/
+sudo /usr/bin/python3 -I -S -B /run/raspberry-mcp-edge-review/install.py   # receipt: prepared_not_activated
+```
+
+Credentials and URL (in the owner's terminal, never in the chat):
+
+```sh
+sudo /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-mcp-edge/edge_admin.py set-owner
+sudo /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-mcp-edge/edge_admin.py configure https://NOME.TAILNET.ts.net
+```
+
+Activation, in this order:
+
+```sh
+sudo /usr/bin/systemd-analyze verify /etc/systemd/system/raspberry-mcp-edge.service
+sudo /usr/bin/systemctl daemon-reload
+sudo /usr/bin/systemctl enable --now raspberry-mcp-edge.service
+curl -fsS http://127.0.0.1:8766/.well-known/oauth-authorization-server
+sudo tailscale funnel --bg 8766
+curl -fsS https://NOME.TAILNET.ts.net/.well-known/oauth-authorization-server
+```
+
+### Tailscale (Funnel and HTTPS)
+
+Check before asking for any action: `tailscale status --json` must have `Self.CertDomains` and, in
+`Self.Capabilities`, `https` and `funnel`. If anything is missing:
+
+- admin console (login.tailscale.com/admin) → **DNS**: turn on MagicDNS and **Enable HTTPS**;
+- **Access controls**: a `nodeAttrs` block with `"attr": ["funnel"]`. Prefer the node itself (or a tag)
+  over `autogroup:member`. The policy applies to the whole tailnet: review the snippet before saving.
+
+On 19/11/2026 the policy already had the attribute for `autogroup:member` and HTTPS was already on, so
+nothing had to be saved. The console login is always the owner's.
+
+### Password and authenticator
+
+`set-owner` runs in the owner's terminal and shows a **Manual key** (and an `otpauth://`). It **is not a
+code**: register it in an authenticator app (add account → enter setup key → time based). The app then
+shows the 6-digit code the authorization page asks for; it changes every 30 s and is valid once. If the
+code is refused with the right password, check the phone's automatic time. Lost the key or the password:
+run `set-owner` again (it deletes the tokens and restarts the edge if active).
+
+In Claude: Settings → Connectors → Add custom connector →
+`https://NOME.TAILNET.ts.net/mcp`. Log in with the password and the authenticator code when the page opens.
+
+## Home Assistant web access for Eva (tailnet, HTTPS)
+
+**Disabled on 20/11/2026** at the owner's request: Eva reads the live state through the MCP
+([`ha_states_read`](reference/home-assistant-states.md)), with no browser, no password and without
+depending on a computer being on. The `eva-web` user was deactivated (not removed), port 8443 left
+`tailscale serve` and the stored password was deleted. The text below is historical, for re-enabling if
+needed (requires a new password).
+
+Home Assistant only serves plain HTTP on port 8123, so an HTTPS address gave a certificate error. Since
+19/11/2026 there is an HTTPS address **only on the tailnet**, at `https://<node name>.<tailnet>.ts.net:8443/` (the
+name stays out of Git; `tailscale status --json`, field `Self.DNSName`). It works on any tailnet device; the
+public internet does not reach 8443 (the Funnel stays only on port 443, for the Claude connector).
+
+- **How it is published:** `tailscale serve --bg --tls-terminated-tcp=8443 tcp://127.0.0.1:8123`. Tailscale
+  terminates TLS with the node certificate and passes plain TCP to Home Assistant, without HTTP headers. The
+  `serve https` variant (HTTP proxy) returned 400: Home Assistant 2026.11.2 kept treating `X-Forwarded-For` as an
+  unconfigured proxy even with `http.use_x_forwarded_for` and `trusted_proxies` valid in `check_config`, so the
+  configuration was reverted. With plain TCP Home Assistant sees the client as `127.0.0.1`.
+- **User:** `eva-web`, **without administration**, group `system-users`, `local_only` off (tailnet addresses do
+  not count as local network). The password was generated on the machine and lives in
+  `.local-secrets/eva-ha-web-password.txt` (mode 600, outside Git); the owner hands it to Eva through a channel
+  of their own, never through chat or Git.
+- **Important limit:** Home Assistant does not restrict a user per entity. Whoever logs in can trigger
+  interface entities, including sensitive ones (gate, locks, alarm). Eva's access is for **reading panels**;
+  triggering equipment still depends on the owner's specific authorizations, and the gate is never triggered.
+- **From the Raspberry itself** the public name resolves to the Funnel and 8443 is refused; test from a tailnet
+  device, or with `curl --resolve <name>:8443:$(tailscale ip -4) https://<name>:8443/`.
+- **Turn off:** `sudo tailscale serve --tls-terminated-tcp=8443 off` and, if desired, remove the `eva-web` user
+  in Settings → People.
+
+## Updating an existing installation
+
+`install.py` refuses files different from the installed ones, on purpose. To publish a new version of the
+edge or the gateway: run `build_release.py` and the tests, review the diff, copy the package to the staging
+in `/run` as in the installation, **stop the service**, replace the files in
+`/usr/local/lib/raspberry-mcp-edge/` (or `-http/`) and the unit in `/etc/systemd/system/` checking the hashes
+of `release.json`, run `daemon-reload` and start again. Edge code changes do not change credentials or tokens
+(`store.json` is kept).
+
+When updating just the units to add activation dependencies, replace the verified unit files and run
+`systemctl enable raspberry-mcp-http.service raspberry-mcp-edge.service` if both services were already
+enabled. This adds the links without restarting the running services. With these links, starting the MCP
+socket after maintenance also starts the enabled gateway and OAuth edge. Use `disable --now` to keep a
+service off across that maintenance cycle.
+
+If Claude reports an OAuth registration error, check the gateway and edge status and the public OAuth
+metadata first. A 502 from the Funnel can mean that the edge is stopped. If the MCP socket is active and
+both services are meant to be enabled, `systemctl start raspberry-mcp-edge.service` starts the edge and
+pulls in the gateway. Then check public discovery and registration before retrying the existing connector.
+
+## Turn off and revoke
+
+```sh
+sudo tailscale funnel reset                                         # takes it off the internet
+sudo /usr/bin/systemctl disable --now raspberry-mcp-edge.service    # stops the edge
+sudo /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-mcp-edge/edge_admin.py revoke-all   # stops, deletes clients and tokens and only restarts if it was active
+```
+
+Changing the password or the authenticator: `set-owner` again; it deletes the tokens and restarts the edge if
+active. The restricted key rotates like the gateway's ([installation.md](installation.md)), in
+`/var/lib/raspberry-mcp-edgekey/token`; restart the gateway and the edge afterwards.
+
+## Validate
+
+```sh
+./scripts/run-resource-safe.sh python3 -B -m unittest discover -s scripts/raspberry-mcp/remote-edge -p 'test_*.py'
+python3 scripts/raspberry-mcp/remote-edge/build_release.py   # after any change, before preparing
+```
+
+## Activation result
+
+Activated on 2026-11-19 on the Raspberry node, following this script.
+
+Tested and working:
+
+- Package tests (24) and `build_release.py` without changing `release.json`.
+- `portable-http` gateway installed and active only on `127.0.0.1:8765`; edge active only on `127.0.0.1:8766`.
+- Tailscale: HTTPS/certificates and the `funnel` attribute present on the node; `tailscale funnel --bg 8766` exposes only port 8766.
+- `.well-known/oauth-authorization-server` returned 200 through the local route and the public URL; `/mcp` without a token returned 401 on both.
+- Connector added in Claude, login with password and authenticator code completed and a successful `service_health` call (homeassistant and nodered services healthy).
+- The tool list exposed to Claude has only the 11 read-only ones; `change_apply` and the other write tools do not show up.
+
+Not tested:
+
+- A direct call of a write tool through the connector to see the refusal (they do not even appear in the list; the refusal is covered only by the unit tests).
+- Expiry and refresh of the access token (1 h), revocation with `revoke-all` and the 15-minute block for code errors.
+- Two simultaneous conversations and the behavior of the gateway's session limit.
+- Claude reconnecting after 60 s of idleness (the gateway ends the session).
+
+The public URL contains the tailnet name and stays out of Git.
