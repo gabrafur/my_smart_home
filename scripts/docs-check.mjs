@@ -13,11 +13,9 @@ const i18nManifest = "docs/i18n-manifest.json";
 // Portuguese-only, so no new Portuguese-only document can be added.
 export const legacyPortugueseOnlyDocuments = new Set([
   "docs/raspberry-mcp/operations.md",
-  "docs/raspberry-mcp/reference/component-repair.md",
   "docs/MQTT_SOURCE_OBSERVER.md",
   "docs/HOST_MEMORY_GUARDIAN.md",
   "docs/ILUMINACAO_SEGURANCA_NODERED.md",
-  "docs/NODERED_NOTIFICATION_HUBS.md",
   "docs/LOCAL_AI_RTX_4070.md",
   "docs/NODERED_VISUAL_MIGRATION_INVENTORY.md",
   "docs/RASPBERRY_PI_SYSTEM_HEALTH.md",

@@ -1,5 +1,7 @@
 # Hubs canônicos de notificação do Node-RED
 
+[Português (principal)](NODERED_NOTIFICATION_HUBS.md) · [English](NODERED_NOTIFICATION_HUBS.en.md)
+
 Os flows de negócio não chamam celulares, Alexa nem
 `persistent_notification` diretamente. A fronteira de saída fica em três tabs
 independentes e visualmente explícitos:

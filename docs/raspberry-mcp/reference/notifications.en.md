@@ -337,7 +337,7 @@ effect was created.
 
 ## Notification times in Node-RED
 
-The [hubs' time contract](../../NODERED_NOTIFICATION_HUBS.md#horários-canônicos-e-limites-de-latência)
+The [hubs' time contract](../../NODERED_NOTIFICATION_HUBS.en.md#canonical-times-and-latency-limits)
 keeps the source observation, first detection and decision, when available, up
 to the Home Assistant receipt and the private history. There is a single
 structural definition incorporated by the generators; it requires no new
