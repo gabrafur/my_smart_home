@@ -268,23 +268,37 @@ O escalonador do cartão SD é mq-deadline, que atende RT e best-effort antes da
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"cofre-no-claude-pela-porta-443","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-06","evidence":[{"file":"scripts/raspberry-vault/vault_edge.py","sha256":"a3eb13c795fd1153ad0871009c6c1bc133c50cbcb1b15f0c2fa91076d06cccde"},{"file":"scripts/raspberry-vault/install.py","sha256":"a25c5844dddc1bd7c863770ecb61c306e4a39b8350ca5772b483223f3bf72bbb"},{"file":"scripts/raspberry-vault/tests/test_vault_edge.py","sha256":"0c52319838f6c7bc7066219f8c3cc73a49252c8de80d07b6ffe9c9dff6c1553a"},{"file":"scripts/raspberry-vault/vault_broker.py","sha256":"ae980e2ac1fb5e44923c98f12025fafbb3c06d15d050a842761b18e4ff750939"},{"file":"docs/raspberry-mcp/vault.md","sha256":"44fe4cc073025dc63bb3f9f147d5df6f7ab8e273b1c6961edf14411a949e2f23"}]} -->
+<!-- memory-record {"id":"cofre-no-claude-pela-porta-443","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-vault/vault_edge.py","sha256":"a3eb13c795fd1153ad0871009c6c1bc133c50cbcb1b15f0c2fa91076d06cccde"},{"file":"scripts/raspberry-vault/install.py","sha256":"c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003"},{"file":"scripts/raspberry-vault/tests/test_vault_edge.py","sha256":"0c52319838f6c7bc7066219f8c3cc73a49252c8de80d07b6ffe9c9dff6c1553a"},{"file":"scripts/raspberry-vault/vault_broker.py","sha256":"ae980e2ac1fb5e44923c98f12025fafbb3c06d15d050a842761b18e4ff750939"},{"file":"docs/raspberry-mcp/vault.md","sha256":"e563672e7855208b30e3801b588c17fc10782fef884c151a467027a4ec604309"}]} -->
 ## Cofre do Raspberry no Claude pela porta 443
 
 O cofre do Raspberry (Bitwarden) chega ao ChatGPT pelo túnel da OpenAI e ao Claude por um edge OAuth próprio, nunca pelo edge residencial, que continua só com ferramentas de leitura. Conectores personalizados do Claude só alcançam a porta 443: uma URL com outra porta (8443) dá "Não houve resposta desta URL". Como a 443 do Funnel já serve o edge residencial em /, o edge do cofre fica no caminho /cofre. O Funnel tira o prefixo montado e acrescenta o resto ao destino, então também são montados os três endereços de descoberta OAuth com /cofre inserido (oauth-protected-resource, oauth-authorization-server e openid-configuration), e o edge reescreve a ação do formulário de autorização para /cofre/authorize; sem isso o login cairia no edge residencial. O edge tem usuário, porta, armazenamento de tokens e senha com autenticador próprios, e reaproveita o código OAuth residencial como cópia instalada, refeita a cada upgrade do cofre. O broker distingue o túnel do ChatGPT e o edge do Claude pelo UID do socket (claude_uids), nunca por argumento do pedido, para registrar quem travou o cofre. Toda integração nova de assistente deve ter o caminho do Claude planejado desde o início.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"cofre-reconciliacao-de-pasta","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-06","evidence":[{"file":"docs/raspberry-mcp/vault.md","sha256":"44fe4cc073025dc63bb3f9f147d5df6f7ab8e273b1c6961edf14411a949e2f23"}]} -->
+<!-- memory-record {"id":"cofre-reconciliacao-de-pasta","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"docs/raspberry-mcp/vault.md","sha256":"e563672e7855208b30e3801b588c17fc10782fef884c151a467027a4ec604309"}]} -->
 ## Reconciliação de uma mudança de pasta pessoal
 
 Uma edição de pasta pessoal pode chegar ao servidor antes de o CLI falhar ao interpretar a resposta. Uma leitura do cache pode então mostrar a pasta anterior. O broker força a sincronização e compara o item completo com a mudança aprovada antes de declarar sucesso. Um plano consumido exige nova prévia para continuar após falha parcial. A exclusão de pasta pessoal usa o ID e o nome exato, preserva os itens e depende da ausência do ID após sincronização para confirmar o efeito.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"cofre-busca-sem-pasta","category":"CONSTRAINT","kind":"PROJECT_DECISION","last_verified":"2026-12-06","evidence":[{"file":"docs/raspberry-mcp/vault.md","sha256":"44fe4cc073025dc63bb3f9f147d5df6f7ab8e273b1c6961edf14411a949e2f23"}]} -->
+<!-- memory-record {"id":"cofre-busca-sem-pasta","category":"CONSTRAINT","kind":"PROJECT_DECISION","last_verified":"2026-12-11","evidence":[{"file":"docs/raspberry-mcp/vault.md","sha256":"e563672e7855208b30e3801b588c17fc10782fef884c151a467027a4ec604309"}]} -->
 ## Cobertura da busca de itens sem pasta
 
 O broker identifica itens sem pasta pelo folderId ausente ou nulo. A primeira página depende de sincronização e leitura integral bem-sucedidas. As continuações usam a mesma observação em memória, mesmo após mudanças no cofre. Falhas de coleta ou expiração do cursor não produzem contagem zero.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"cofre-cli-troca-atomica-de-geracao","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-vault/update-root.py","sha256":"304b00286a8730cb0876ebc0060ec5643b53f0a028ef03ec901dd3b059dfda8c"},{"file":"scripts/raspberry-vault/install.py","sha256":"c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003"},{"file":"scripts/raspberry-vault/tests/test_update_root.py","sha256":"f25651be43c153f48150a7c01644676ab7ea3332ee26e661a0289ec575975863"},{"file":"docs/raspberry-mcp/vault.md","sha256":"e563672e7855208b30e3801b588c17fc10782fef884c151a467027a4ec604309"}]} -->
+## Atualização do CLI do cofre por geração
+
+O atualizador do CLI aplica os pisos revisados de dependência e pode reconstruir a mesma versão do CLI. Cada chamada resolve o ponteiro `cli-current` para uma geração estável antes de abrir o CLI. A troca usa um link atômico e preserva as árvores anteriores. Falha na verificação de versão ou de estado de bloqueio restaura o ponteiro anterior e confirma a volta, sem reiniciar o broker.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"b750bb8c466d3939dea738997bb8b744b3e268fb0b3b0b34c054883b087bf0ac"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"f4700aae39ace605ce49b42aa50b4833810ade272ab89843f4c439939058a53b"},{"file":"homeassistant/tools/router_status.py","sha256":"5dea43fa2240fe66907feca1e58866b2cfc17adfb4965436bf5da6984b290d27"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"0f49fb89b2b363ebd9514c207880a1e0e350cc275154096335d81ff113b39973"}]} -->
+## Contradição na tabela de portas do roteador
+
+Quando a tabela física indica todas as portas desligadas durante uma sessão WAN conectada, o broker retorna estados de link desconhecidos e explica a contradição em `ports_coverage`. Se a divergência se limitar à WAN, ele conserva as observações das demais portas. O Home Assistant usa estado desconhecido para a contagem física enquanto houver uma porta indeterminada.
 
 <!-- /memory-record -->

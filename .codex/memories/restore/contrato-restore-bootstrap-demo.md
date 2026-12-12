@@ -111,3 +111,10 @@ O worker emite um único backup/generate. A consulta backup/info expõe o últim
 A última tentativa e a última cópia protegida têm recibos separados. Uma falha de retenção após a prova remota mantém a cópia confirmada e bloqueia a continuação diária. O recibo de teste de restauração cobre arquivos em destino isolado. A recuperação funcional exige prova própria. Desde 11/12/2026 o ciclo noturno roda esse teste sozinho a cada 28 dias, logo após a prova remota, com piso de 3 GiB de memória livre e sem nunca falhar o backup; o status dos backups considera o recibo de restauração fresco por 32 dias.
 
 <!-- /memory-record -->
+
+<!-- memory-record {"id":"backup-compose-avulso-e-recibo","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/run-daily-host-update.sh","sha256":"22d776eda804ff235e0fd48c22be6e45c61397f5e384a1f097271b9fac1b529f"},{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"scripts/rollback_cloud_locks.py","sha256":"8e29515ba8f6b25c26b2e3b21a572e9401b8cbee83bfdb79f8d8fd52ad340603"},{"file":"scripts/process-update-stage-request.sh","sha256":"f11454e6dc566d9bc66ff614cf4700315459d245eaa19e8b8efeed2b0b2da93d"}]} -->
+## Backup Compose avulso com o lock diário
+
+Com a pausa aprovada e a política offsite ativa, a etapa isolada `scripts/run-daily-host-update.sh offsite-backup` sob o lock diário existente e a proteção de recursos executa a captura consistente e aguarda a prontidão antes da geração remota. Ela grava o recibo da nova cópia protegida. O resultado agendado do Node-RED tem cronologia própria. A retenção Compose observa elegibilidade sem podar. A retirada de imagens exige o chamador exato do worker agendado e recusa a execução avulsa, preservando as imagens. Confira o recibo e a leitura do agente correto para confirmar a nova cópia.
+
+<!-- /memory-record -->
