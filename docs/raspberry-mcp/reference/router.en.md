@@ -95,6 +95,13 @@ Package `homeassistant/packages/roteador.yaml`:
 
 Node-RED calls those scripts with `origem: nodered`.
 
+The status snapshot becomes unavailable after 15 minutes without collection.
+WAN status requires an explicit reading from the firmware. A missing or
+indeterminate value leaves the sensor unavailable. If Home Assistant reads
+an observation that is still valid again, `observed_at` retains the original
+sample time. The collector uses that time to establish freshness even when
+`written_at` advances. Resumed collection alone does not confirm WAN reconnection.
+
 ## Install and test
 
 Root operator `scripts/raspberry-mcp/router/install.py`

@@ -17,7 +17,7 @@ UNITS = Path('/etc/systemd/system')
 LIB = Path('/usr/local/lib/raspberry-collector-recovery')
 NEW = {
     'broker.py': (LIB / 'broker.py', 'collector-recovery/broker.py',
-                  'a18bf9c9fdc12ff4d631da9b259fbefe31011ed4117c7f7f4b222be60ff51a99'),
+                  '8f3e4904ecafba1e7eb70c1461a998e148c5e01cd7fdf52092a434ad26b7057f'),
     'raspberry-collector-recovery.socket': (UNITS / 'raspberry-collector-recovery.socket', 'collector-recovery/raspberry-collector-recovery.socket',
                                             'ab8cbe171c1355c7c30d95e180b25877163828da4ef4ed041b56cea119fbfe54'),
     'raspberry-collector-recovery@.service': (UNITS / 'raspberry-collector-recovery@.service', 'collector-recovery/raspberry-collector-recovery@.service',

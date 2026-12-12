@@ -382,6 +382,13 @@ class BrokerTest(unittest.TestCase):
 
 
 class MerParsingTest(unittest.TestCase):
+    def test_wan_requires_explicit_status(self):
+        for raw, expected in (([], None), (['status '], None), (['status 2'], None),
+                              (['status 0'], False), (['status 1'], True)):
+            with self.subTest(raw=raw):
+                snap = broker.parse_snapshot({'23|1,0,0': raw}, {}, b'test', 1_800_000_000)
+                self.assertIs(snap['wan']['connected'], expected)
+
     def test_blocks_fields_and_tables(self):
         text = '00000\r\nid 23|1,0,0\r\nstatus 1\r\nupTime 100\r\nid 60|1,0,0\r\nalive 0 1\r\nmode 0 5\r\nnameId 0 4\r\n'
         blocks = mer.parse_blocks(text)

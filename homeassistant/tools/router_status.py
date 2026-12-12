@@ -18,19 +18,27 @@ def age(observed):
         then = datetime.datetime.fromisoformat(observed)
     except (TypeError, ValueError):
         return None
-    return max(0, round((datetime.datetime.now(datetime.timezone.utc) - then).total_seconds()))
+    if then.utcoffset() is None:
+        return None
+    seconds = (datetime.datetime.now(datetime.timezone.utc) - then).total_seconds()
+    return seconds if seconds >= 0 else None
 
 
 def render(view, data):
     observed = data.get('observed_at')
     seconds = age(observed)
-    fresh = bool(data.get('available')) and seconds is not None and seconds < STALE_SECONDS
-    base = {'observed_at': observed, 'age_seconds': seconds, 'available': fresh}
-    if not data.get('wan'):
-        return dict(base, state='unavailable')
+    fresh = data.get('available') is True and seconds is not None and seconds < STALE_SECONDS
+    base = {'observed_at': observed, 'age_seconds': round(seconds) if seconds is not None else None,
+            'available': fresh}
+    wan = data.get('wan')
+    if not isinstance(wan, dict) or not wan:
+        return dict(base, state='unavailable', available=False)
     if view == 'internet':
-        wan = data['wan']
-        state = ('conectada' if wan.get('connected') else 'desconectada') if fresh else 'unavailable'
+        connected = wan.get('connected')
+        state = 'unavailable'
+        if fresh and type(connected) is bool:
+            state = 'conectada' if connected else 'desconectada'
+        base['available'] = state != 'unavailable'
         return dict(base, state=state, link_type=wan.get('link_type'), uptime_seconds=wan.get('uptime_seconds'),
                     pppoe_failed_dials=wan.get('pppoe_failed_dials'), firmware=data.get('firmware'))
     if view in ('wifi_2g', 'wifi_5g'):

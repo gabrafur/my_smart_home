@@ -285,6 +285,52 @@ class FreshnessAndPagingTests(unittest.TestCase):
         self.assertEqual((row['age_seconds'], row['age_basis'], row['last_changed']),
                          (10, 'home_assistant_last_report', '2026-01-15T06:00:00+00:00'))
 
+    def test_wan_uses_snapshot_time_across_ha_reports_and_read_modes(self):
+        entity = 'sensor.roteador_internet'
+        other = 'sensor.office_temp'
+        policy = v2_policy({entity: {'label': 'WAN', 'attributes': []}, other: {'label': 'T', 'attributes': []}})
+        measured, reported = B.utc(NOW - 240), B.utc(NOW - 47)
+        raw = {'state': 'conectada', 'last_reported': reported,
+               'attributes': {'observed_at': measured, 'firmware': 'private'}}
+        ha = FakeHA({entity: raw, other: dict(raw, state='27')})
+        first = B.handle(req(entity_id=entity), policy, ha, clock=lambda: NOW)['entities'][0]
+        self.assertEqual((first['state'], first['measured_at'], first['age_seconds'], first['age_basis']),
+                         ('conectada', measured, 240, 'producer_collected_at'))
+        self.assertEqual((first['reported_at'], first['report_age_seconds'], first['attributes']), (reported, 47, {}))
+
+        new_report = B.utc(NOW - 1)
+        raw['last_reported'] = new_report
+        rows = B.handle(req(entity_ids=[entity, other]), policy, ha, clock=lambda: NOW)['entities']
+        rows = {row['entity_id']: row for row in rows}
+        repeated = rows[entity]
+        self.assertEqual((repeated['state'], repeated['measured_at'], repeated['age_seconds']),
+                         ('conectada', measured, 240))
+        self.assertEqual((repeated['reported_at'], repeated['report_age_seconds']), (new_report, 1))
+        self.assertEqual((rows[other]['measured_at'], rows[other]['age_basis']), (reported, 'home_assistant_last_report'))
+
+        disconnected_at = B.utc(NOW - 20)
+        raw.update(state='desconectada', attributes={'observed_at': disconnected_at})
+        disconnected = B.handle(req(entity_id=entity), policy, ha, clock=lambda: NOW)['entities'][0]
+        self.assertEqual((disconnected['state'], disconnected['measured_at'], disconnected['age_seconds']),
+                         ('desconectada', disconnected_at, 20))
+
+    def test_wan_never_uses_ha_report_as_a_missing_or_invalid_sample(self):
+        entity = 'sensor.roteador_internet'
+        policy = v2_policy({entity: {'label': 'WAN', 'attributes': []}})
+        reported = B.utc(NOW - 1)
+        for state, attributes in (('conectada', {}), ('conectada', {'observed_at': 'invalid'}),
+                                  ('conectada', {'observed_at': '2026-01-15T08:00:00'}),
+                                  ('desconectada', {'observed_at': B.utc(NOW + 1)}),
+                                  ('indeterminada', {'observed_at': B.utc(NOW - 60)}),
+                                  ('unavailable', {'observed_at': B.utc(NOW - 60)})):
+            with self.subTest(state=state, attributes=attributes):
+                ha = FakeHA({entity: {'state': state, 'last_reported': reported, 'attributes': attributes}})
+                row = B.handle(req(entity_id=entity), policy, ha, clock=lambda: NOW)['entities'][0]
+                self.assertEqual((row['measured_at'], row['age_seconds'], row['age_basis']),
+                                 (None, None, 'producer_sample_time_unconfirmed'))
+                self.assertFalse(row['available'])
+                self.assertEqual((row['reported_at'], row['report_age_seconds']), (reported, 1))
+
     def test_lock_binary_sensor_meaning(self):
         policy = v2_policy({'binary_sensor.car_locked': {'label': 'Car', 'attributes': []},
                             'binary_sensor.front_door': {'label': 'Door', 'attributes': []}})

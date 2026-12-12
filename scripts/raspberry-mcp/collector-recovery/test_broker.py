@@ -4,11 +4,37 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('collector_broker', Path(__file__).with_name('broker.py'))
 broker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(broker)
 H = {'host': 'raspberry'}
+
+
+class RouterEvidenceTest(unittest.TestCase):
+    def test_rewriting_an_old_snapshot_does_not_restore_collection(self):
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'snapshot.json'
+            with patch.dict(broker.COLLECTORS['router'], path=str(path)):
+                for age, available, expected in ((900, True, 'stale'), (10, False, 'stale'),
+                                                 (-1, True, 'unknown'), (10, True, 'fresh')):
+                    with self.subTest(age=age, available=available):
+                        path.write_text(json.dumps({'written_at': broker.utc(now),
+                                                   'observed_at': broker.utc(now - age),
+                                                   'available': available}))
+                        evidence = broker.read_evidence('router', now)
+                        self.assertEqual(evidence['state'], expected)
+                        if expected != 'unknown':
+                            self.assertEqual(evidence['observed_ts'], now - age)
+
+                for observed in ('2027-01-15T08:00:00', now - 10):
+                    with self.subTest(observed=observed):
+                        path.write_text(json.dumps({'written_at': broker.utc(now),
+                                                   'observed_at': observed, 'available': True}))
+                        self.assertEqual(broker.read_evidence('router', now),
+                                         {'state': 'unknown', 'reason': 'evidence_timestamp_invalid'})
 
 
 class FakeHost:

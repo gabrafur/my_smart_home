@@ -46,7 +46,7 @@ COLLECTORS = {
     'mcp_snapshot': {'path': '/run/raspberry-mcp/snapshot.json', 'field': 'observed_at', 'stale_after': 300,
                      'cadence_seconds': 55, 'unit': 'raspberry-mcp-collect.service', 'timer': 'raspberry-mcp-collect.timer',
                      'recoverable': True, 'consumers': ['service_health', 'household_status_read']},
-    'router': {'path': '/mnt/data/docker/homeassistant/.router-status/snapshot.json', 'field': 'written_at', 'stale_after': 900,
+    'router': {'path': '/mnt/data/docker/homeassistant/.router-status/snapshot.json', 'field': 'observed_at', 'stale_after': 900,
                'cadence_seconds': 300, 'unit': 'raspberry-router-collect.service', 'timer': 'raspberry-router-collect.timer',
                'recoverable': True, 'consumers': ['router_read', 'household_status_read', 'sensor.roteador_internet']},
     'throttling': {'path': '/mnt/data/docker/homeassistant/.throttling-status/status.json', 'field': 'collected_at',
@@ -68,12 +68,13 @@ def utc(ts):
     return datetime.fromtimestamp(ts, timezone.utc).isoformat() if type(ts) in (int, float) else None
 
 
-def parse_time(value):
-    if type(value) in (int, float) and value > 0:
+def parse_time(value, *, require_offset=False):
+    if not require_offset and type(value) in (int, float) and value > 0:
         return float(value)
     if type(value) is str and len(value) <= 40:
         try:
-            return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+            return parsed.timestamp() if not require_offset or parsed.utcoffset() is not None else None
         except ValueError:
             return None
     return None
@@ -95,11 +96,15 @@ def read_evidence(name, now):
         return {'state': 'stale', 'reason': 'evidence_missing', 'observed_at': None, 'age_seconds': None}
     except (OSError, ValueError):
         return {'state': 'unknown', 'reason': 'evidence_unreadable'}
-    at = parse_time(data.get(spec['field'])) if type(data) is dict else None
+    at = parse_time(data.get(spec['field']), require_offset=name == 'router') if type(data) is dict else None
     if at is None:
         return {'state': 'unknown', 'reason': 'evidence_timestamp_invalid'}
+    if name == 'router' and at > now:
+        return {'state': 'unknown', 'reason': 'evidence_timestamp_in_future'}
     age = round(max(0.0, now - at), 1)
     out = {'observed_at': utc(at), 'age_seconds': age, 'observed_ts': at}
+    if name == 'router' and (now - at >= spec['stale_after'] or data.get('available') is not True):
+        return dict(out, state='stale', reason='router_snapshot_unavailable_or_stale')
     if age > spec['stale_after']:
         return dict(out, state='stale', reason='evidence_older_than_stale_after')
     if name == 'external_heartbeat' and data.get('last_sample_state') != 'provider_accepted':

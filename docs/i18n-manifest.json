@@ -38,6 +38,7 @@
     ]
   },
   "documents": [
+    { "id": "raspberry-mcp-broker-pair-preview", "area": "operations", "strategy": "full pair", "pt": "scripts/raspberry-mcp/broker-pair-preview.md", "en": "scripts/raspberry-mcp/broker-pair-preview.en.md" },
     { "id": "raspberry-mcp-operational-notices", "area": "operations", "strategy": "full pair", "pt": "scripts/raspberry-mcp/runtime-source/ha-notices/OPERATIONAL_NOTICES.md", "en": "scripts/raspberry-mcp/runtime-source/ha-notices/OPERATIONAL_NOTICES.en.md" },
     { "id": "raspberry-mcp-collection-budget", "area": "operations", "strategy": "full pair", "pt": "scripts/raspberry-mcp/collector-cadence/collection-budget.md", "en": "scripts/raspberry-mcp/collector-cadence/collection-budget.en.md" },
     { "id": "restore-process-boundary", "area": "restore", "strategy": "full pair", "pt": "restore/PROCESS_BOUNDARY.md", "en": "restore/PROCESS_BOUNDARY.en.md" },

@@ -554,7 +554,7 @@ pointer and confirms recovery while the broker keeps running.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"b750bb8c466d3939dea738997bb8b744b3e268fb0b3b0b34c054883b087bf0ac"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"f4700aae39ace605ce49b42aa50b4833810ade272ab89843f4c439939058a53b"},{"file":"homeassistant/tools/router_status.py","sha256":"5dea43fa2240fe66907feca1e58866b2cfc17adfb4965436bf5da6984b290d27"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"0f49fb89b2b363ebd9514c207880a1e0e350cc275154096335d81ff113b39973"}]} -->
+<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"5896a1813e531043485cc3d435da6b86fbdc446066dc3240f6c7e1bc7000f0c5"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"461ac693c9572b56d86670b1376e9dda475bd84903eb6af4d498dac36b806f6f"},{"file":"homeassistant/tools/router_status.py","sha256":"dd6ced12e2df01c616a8ec52cd9bd1c1443ea17914d9cd5abd473357e9988143"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"c745038a77f9cbd7eb17e6a885baf02c8b44ce5f7dfb1a84854e4aaf680ff722"}]} -->
 ## Contradiction in the router port table
 
 When the physical table shows all ports down during a connected WAN session,
@@ -562,6 +562,11 @@ the broker returns unknown link states and explains the contradiction in
 `ports_coverage`. When the discrepancy is limited to WAN, it preserves other
 port observations. Home Assistant keeps the physical count unknown while any
 port is indeterminate.
+
+A WAN read requires an explicit firmware value and a valid sample. An absent or
+indeterminate field leaves outage status unconfirmed. When rereading a cached
+sample, preserve its original timestamp to distinguish collection resuming from
+a WAN reconnection.
 
 <!-- /memory-record -->
 
@@ -865,9 +870,11 @@ O atualizador do CLI aplica os pisos revisados de dependência e pode reconstrui
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"b750bb8c466d3939dea738997bb8b744b3e268fb0b3b0b34c054883b087bf0ac"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"f4700aae39ace605ce49b42aa50b4833810ade272ab89843f4c439939058a53b"},{"file":"homeassistant/tools/router_status.py","sha256":"5dea43fa2240fe66907feca1e58866b2cfc17adfb4965436bf5da6984b290d27"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"0f49fb89b2b363ebd9514c207880a1e0e350cc275154096335d81ff113b39973"}]} -->
+<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"5896a1813e531043485cc3d435da6b86fbdc446066dc3240f6c7e1bc7000f0c5"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"461ac693c9572b56d86670b1376e9dda475bd84903eb6af4d498dac36b806f6f"},{"file":"homeassistant/tools/router_status.py","sha256":"dd6ced12e2df01c616a8ec52cd9bd1c1443ea17914d9cd5abd473357e9988143"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"c745038a77f9cbd7eb17e6a885baf02c8b44ce5f7dfb1a84854e4aaf680ff722"}]} -->
 ## Contradição na tabela de portas do roteador
 
 Quando a tabela física indica todas as portas desligadas durante uma sessão WAN conectada, o broker retorna estados de link desconhecidos e explica a contradição em `ports_coverage`. Se a divergência se limitar à WAN, ele conserva as observações das demais portas. O Home Assistant usa estado desconhecido para a contagem física enquanto houver uma porta indeterminada.
+
+A leitura WAN exige um valor explícito do firmware e uma amostra válida. Campo ausente ou indeterminado não confirma queda. Ao voltar a ler uma amostra em cache, preserve o horário original para distinguir retomada da coleta de reconexão WAN.
 
 <!-- /memory-record -->

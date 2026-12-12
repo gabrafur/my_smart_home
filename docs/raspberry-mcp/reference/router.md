@@ -123,6 +123,11 @@ Pacote [`roteador.yaml`](../../../homeassistant/packages/roteador.yaml):
   confirmação é do fluxo; os limites e o histórico continuam no host.
 
 As duas pastas ficam fora do Git (`.gitignore`). O retrato é marcado indisponível depois de 15 min sem coleta.
+O estado WAN exige uma leitura explícita do firmware. Um campo ausente ou
+indeterminado deixa o sensor indisponível. Se o Home Assistant voltar a ler
+um retrato ainda válido, `observed_at` continua sendo o horário original da
+amostra. O coletor usa esse horário para comprovar frescor, mesmo quando
+`written_at` avança. A retomada da coleta, por si só, não comprova reconexão WAN.
 
 ## Instalar, verificar, reverter
 

@@ -205,7 +205,7 @@ def parse_snapshot(blocks, auto_channels, key, now):
     status = mer.fields(blocks.get('23|1,0,0', []))
     dial = mer.fields(blocks.get('27|1,0,0', []))
     uptime = to_int(status.get('upTime'))
-    wan = {'connected': status.get('status') == '1' if 'status' in status else None,
+    wan = {'connected': {'1': True, '0': False}.get(status.get('status')),
            'link_type': LINK_TYPES.get(link.get('linkType'), 'unknown'),
            'uptime_seconds': None if uptime is None else uptime // 100,
            'rx_rate_raw': to_int(status.get('inRates')), 'tx_rate_raw': to_int(status.get('outRates')),

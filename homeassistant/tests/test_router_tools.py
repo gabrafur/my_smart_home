@@ -57,6 +57,25 @@ class RouterStatusTest(unittest.TestCase):
         self.assertFalse(STATUS.render('clients', old)['available'])
         self.assertEqual(STATUS.render('internet', {})['state'], 'unavailable')
 
+    def test_wan_requires_an_explicit_boolean_and_a_valid_sample_time(self):
+        now = datetime.now(timezone.utc)
+        for wan in (None, {}, 'invalid', {'connected': None}, {'connected': 0}, {'connected': '1'}):
+            with self.subTest(wan=wan):
+                result = STATUS.render('internet', dict(snapshot(now), wan=wan))
+                self.assertEqual((result['state'], result['available']), ('unavailable', False))
+
+        for observed in (now.replace(tzinfo=None), now + timedelta(minutes=1), now - timedelta(seconds=900)):
+            with self.subTest(observed=observed):
+                result = STATUS.render('internet', snapshot(observed))
+                self.assertEqual((result['state'], result['available']), ('unavailable', False))
+
+        data = snapshot(now)
+        data['wan']['connected'] = False
+        data['written_at'] = (now + timedelta(minutes=1)).isoformat()
+        result = STATUS.render('internet', data)
+        self.assertEqual((result['state'], result['available'], result['observed_at']),
+                         ('desconectada', True, now.isoformat()))
+
     def test_unknown_port_coverage_does_not_report_zero_or_disconnected(self):
         data = snapshot(datetime.now(timezone.utc))
         data['ports'] = [{'port': 'wan', 'link': None}, {'port': 'lan2', 'link': None}]

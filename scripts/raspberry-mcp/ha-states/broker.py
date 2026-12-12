@@ -73,8 +73,9 @@ SAFE_TEXT = re.compile(r'[\w ._:+%/°µ,()-]{0,64}')
 PRESSURE_RULE_ENTITY = re.compile(r'binary_sensor\.raspberry_pi_(?:cpu|memory|swap)_(?:warning|critical)')
 PRESSURE_THRESHOLD = re.compile(r'>= [0-9]{1,3} % for [0-9]{1,3} min')
 MEMORY_PRESSURE_ENTITY = 'sensor.raspberry_pi_memory_pressure'
+ROUTER_INTERNET_ENTITY = 'sensor.roteador_internet'
 PRODUCER_CLOCKS = {MEMORY_PRESSURE_ENTITY: 'collected_at', 'sensor.raspberry_projects_mcp_state': 'collected_at',
-                   'sensor.raspberry_vault_state': 'last_checked_at'}
+                   'sensor.raspberry_vault_state': 'last_checked_at', ROUTER_INTERNET_ENTITY: 'observed_at'}
 # 12/12/2026: SSD health is read every 5 minutes; its age is the time the disk answered (measured_at),
 # never Home Assistant's last report, which moves every minute with the raw sensor.
 SSD_SMART_ENTITIES = ('sensor.raspberry_pi_system_disk_smart', 'sensor.raspberry_pi_system_disk_temperature',
@@ -568,13 +569,20 @@ def row_from(entity_id, rule, raw, now):
     measured_ts = reported_ts if available else None
     basis = ('home_assistant_last_report' if reported_ts is not None else 'unknown') if available else 'no_valid_value'
     if entity_id in PRODUCER_CLOCKS:
-        collected_at = safe_attributes.get(PRODUCER_CLOCKS[entity_id])
+        clock_attribute = PRODUCER_CLOCKS[entity_id]
+        collected_at = safe_attributes.get(clock_attribute)
+        if entity_id == ROUTER_INTERNET_ENTITY:
+            # The WAN sensor carries the snapshot time even when its policy exports no attributes.
+            collected_at = scalar(attributes.get(clock_attribute))
         collected_ts = stamp(collected_at)
         pressure_known = entity_id != MEMORY_PRESSURE_ENTITY or state in ('observed', 'measuring', 'partial')
-        if available and pressure_known and collected_ts is not None and collected_ts <= now:
+        wan_known = entity_id != ROUTER_INTERNET_ENTITY or state in ('conectada', 'desconectada')
+        if available and pressure_known and wan_known and collected_ts is not None and collected_ts <= now:
             measured_at, measured_ts, basis = collected_at, collected_ts, 'producer_collected_at'
         else:
             measured_at, measured_ts, basis = None, None, 'producer_sample_time_unconfirmed'
+            if entity_id == ROUTER_INTERNET_ENTITY:
+                available = False
     row.update(state=state, unit=scalar(attributes.get('unit_of_measurement')), device_class=device_class, meaning=meaning,
                reported_at=reported, report_age_seconds=None if reported_ts is None else max(0, round(now - reported_ts)),
                measured_at=measured_at, age_seconds=None if measured_ts is None else max(0, round(now - measured_ts)),
