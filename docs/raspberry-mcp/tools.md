@@ -201,6 +201,9 @@ antes de atribuir entrega, perda ou recuperação.
 - `nodered_flow_errors_read` lista abas do inventário e permite filtrar pelo
   ID ou pelo rótulo. A observação do erro usa o índice sanitizado do
   observador global, limitado aos registros recentes que ainda estão nele.
+  Se o índice omitir a aba, a ferramenta pode vinculá-la pelo identificador
+  exato da notificação e pelo inventário de nós, desde que a associação seja
+  única. O horário da fonte indica a última gravação do índice de erros.
   Ausência de registro deixa o estado do erro desconhecido.
 
 Para continuar uma paginação, reenvie `window_end`, `next_offset` como

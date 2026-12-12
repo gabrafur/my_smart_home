@@ -14,6 +14,8 @@ ROOT = Path('/mnt/data/docker')
 DEVICE_NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z')
 HARDWARE_ALIAS = re.compile(r'(?:0x)?[a-f0-9]{16}|(?:[a-f0-9]{2}-){5,7}[a-f0-9]{2}', re.I)
 FLOW_ID = re.compile(r'[a-z0-9_]{1,96}\Z')
+NODE_ID = re.compile(r'[a-zA-Z0-9_.-]{1,128}\Z')
+NOTIFICATION_DIGEST = re.compile(r'[a-f0-9]{64}\Z')
 LOG_START = re.compile(r'^\[?(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.\d+)?\]?\s+(?:error|warning|warn|info):\s+(?:z2m|zh):', re.I)
 LOG_CODES = {
     'MAC_NO_ACK': 'mac_no_ack', 'NWK_NO_ROUTE': 'nwk_no_route',
@@ -107,15 +109,38 @@ def page(rows, args, window_end):
             'digest': digest, 'window_end': utc(window_end)}
 
 
+def notification_flow_matches(nodes, tab_ids, notification_ids):
+    if not notification_ids:
+        return {}
+    matches = {}
+    for node in nodes:
+        if type(node) is not dict:
+            continue
+        tab_id, node_id = node.get('z'), node.get('id')
+        if type(tab_id) is not str or tab_id not in tab_ids or type(node_id) is not str or not NODE_ID.fullmatch(node_id):
+            continue
+        # Reproduce the global observer's exact notification identity. A match
+        # restores only the already published tab ID, even when context omitted it.
+        raw_id = f'nodered_observabilidade_global_node_error_{tab_id}_{node_id}'
+        raw_id = re.sub(r'[^a-zA-Z0-9_-]+', '_', raw_id)[:255]
+        digest = hashlib.sha256(raw_id.encode()).hexdigest()
+        if digest in notification_ids:
+            matches[digest] = tab_id if matches.get(digest, tab_id) == tab_id else None
+    return matches
+
+
 def flow_errors(root, args, end):
-    tabs = safe_source(root, TABS, 8 * 1024 * 1024, list)
-    if tabs is None:
+    nodes = safe_source(root, TABS, 8 * 1024 * 1024, list)
+    if nodes is None:
         return {'state': 'unavailable', 'collection_error': 'flows_inventory_unavailable', 'items': []}
+    tabs = {node['id']: node for node in nodes if type(node) is dict and node.get('type') == 'tab'
+            and type(node.get('id')) is str and FLOW_ID.fullmatch(node['id']) and type(node.get('label')) is str}
     index = safe_source(root, INDEX, 65536)
     records = index.get('records') if index and index.get('schema_version') == 1 else None
     observed = stamp(index.get('observed_at')) if index else None
     valid = type(records) is list and observed is not None
-    history = {}
+    recent = []
+    ids_to_match = set()
     for record in records[:32] if valid else []:
         if type(record) is not dict:
             continue
@@ -124,22 +149,26 @@ def flow_errors(root, args, end):
         if timestamp is None or not end - 86400 <= timestamp <= end or type(context) is not dict or type(error) is not dict:
             continue
         flow = context.get('flow')
+        notification_id = record.get('notification_id')
+        if flow is None and type(notification_id) is str and NOTIFICATION_DIGEST.fullmatch(notification_id):
+            ids_to_match.add(notification_id)
+        recent.append((flow, notification_id, timestamp, error))
+
+    matches = notification_flow_matches(nodes, tabs, ids_to_match)
+    history = {}
+    for flow, notification_id, timestamp, error in recent:
+        if flow is None and type(notification_id) is str:
+            flow = matches.get(notification_id)
         reasons = error.get('reason_codes')
-        if type(flow) is not str or not FLOW_ID.fullmatch(flow):
+        if type(flow) is not str or flow not in tabs:
             continue
         if flow not in history or timestamp > history[flow][0]:
             codes = sorted({code for code in reasons if type(code) is str and code in ERROR_CODES}) if type(reasons) is list else []
             history[flow] = timestamp, codes or ['error_unclassified']
     search = args.get('search', '').casefold()
     rows = []
-    for tab in tabs:
-        if type(tab) is not dict or tab.get('type') != 'tab':
-            continue
-        key = tab.get('id')
-        label = tab.get('label')
-        if type(key) is not str or not FLOW_ID.fullmatch(key) or type(label) is not str:
-            continue
-        if search not in (key + ' ' + label).casefold():
+    for key, tab in tabs.items():
+        if search not in (key + ' ' + tab['label']).casefold():
             continue
         error = history.get(key)
         rows.append({'flow_id': key, 'enabled': tab.get('disabled') is not True,
@@ -150,6 +179,7 @@ def flow_errors(root, args, end):
             'collection_error': None if valid else 'flow_error_index_unavailable',
             'source_timestamp': utc(observed) if observed is not None and observed <= end else None,
             'age_seconds': round(end - observed, 1) if observed is not None and observed <= end else None,
+            'freshness_basis': 'last_error_index_write_not_heartbeat',
             'coverage': ['versioned_tab_inventory', 'sanitized_recent_index_budget_32', 'absence_not_proof_of_no_errors'],
             **envelope}
 

@@ -41,7 +41,7 @@ demais entidades. Uma lacuna sem recibo de remoção não recebe causa presumida
 | --- | --- |
 | `host` | Horário do produtor, métricas observadas, relógio e cobertura do anel |
 | `scheduled_jobs` | Último disparo e próximo horário dos timers systemd revisados. O último disparo não comprova sucesso |
-| `nodered_comparison` | SHA-256 canônico carregado e salvo. A resposta indica `not_comparable` se o runtime não responder ou a fonte salva mudar durante a leitura |
+| `nodered_comparison` | SHA-256 canônico carregado e salvo. O cálculo inclui a ordem dos nós na lista. `different` pede investigação da configuração e, por si só, não comprova mudança funcional. A resposta indica `not_comparable` se o runtime não responder ou a fonte salva mudar durante a leitura |
 | `recorder_cycle` | Último ciclo do fluxo com marcador persistente e resultado da checagem da fila. Um repack enfileirado ainda precisa de confirmação própria |
 | `nodered_simulation` | Cenários sintéticos `queue_ready`, `queue_pending`, `metrics_missing` e `below_threshold`. O resultado passa pelo gate real do Recorder com contexto isolado e `dispatched: false` |
 | `storage_trends` | Até 48 amostras recentes de swap e o histórico limitado de latência do SD produzido pelo guardião existente |

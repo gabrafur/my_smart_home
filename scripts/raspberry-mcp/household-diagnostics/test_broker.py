@@ -1,4 +1,5 @@
 """Exercise only synthetic inventories, retained diagnostics and logs."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -127,6 +128,30 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(second['items'][0]['error_state'], 'unknown')
         self.assertEqual(self.request('nodered_flow_errors_read', search='missing')['state'], 'empty')
         self.assertEqual(self.request('nodered_flow_errors_read', offset=1)['state'], 'refused')
+
+    def test_flow_errors_attribute_only_unambiguous_retained_notification_identity(self):
+        self.write(b.TABS, [
+            {'type': 'tab', 'id': 'tab', 'label': 'First'},
+            {'type': 'tab', 'id': 'tab_a', 'label': 'Second'},
+            {'type': 'function', 'id': 'private.node', 'z': 'tab_a'},
+            {'type': 'function', 'id': 'a_b', 'z': 'tab'},
+            {'type': 'function', 'id': 'b', 'z': 'tab_a'},
+        ])
+        matching = hashlib.sha256(b'nodered_observabilidade_global_node_error_tab_a_private_node').hexdigest()
+        ambiguous = hashlib.sha256(b'nodered_observabilidade_global_node_error_tab_a_b').hexdigest()
+        self.write(b.INDEX, {'schema_version': 1, 'observed_at': b.utc(NOW - 90), 'records': [
+            {'notification_id': ambiguous, 'observed_at': b.utc(NOW - 90), 'context': {'flow': None},
+             'error': {'reason_codes': ['connection_refused']}},
+            {'notification_id': matching, 'observed_at': b.utc(NOW - 120), 'context': {'flow': None},
+             'error': {'reason_codes': ['timeout', 'private_reason']}},
+        ]})
+        result = self.request('nodered_flow_errors_read')
+        self.assertEqual(result['age_seconds'], 90)
+        self.assertEqual(result['freshness_basis'], 'last_error_index_write_not_heartbeat')
+        self.assertEqual(result['items'][0]['error_state'], 'unknown')
+        self.assertEqual(result['items'][1]['latest_error'], {'at': b.utc(NOW - 120), 'codes': ['timeout']})
+        self.assertNotIn(matching, json.dumps(result))
+        self.assertNotIn('private', json.dumps(result))
 
 
 class AutomationRunTest(DiagnosticsTest):
