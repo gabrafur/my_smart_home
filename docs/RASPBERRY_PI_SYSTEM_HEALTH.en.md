@@ -511,7 +511,7 @@ The limits were tuned for the Raspberry Pi 5:
 - CPU: warning `>= 85% for 10 min`; critical `>= 95% for 15 min`
 - Load 5m: warning `>= 1.2x cores for 10 min`; critical `>= 2x cores for 10 min`
 - Memory: warning `>= 80% for 10 min`; critical `>= 90% for 5 min`
-- Memory pressure: reuses from the [guardian](HOST_MEMORY_GUARDIAN.md) the
+- Memory pressure: reuses from the [guardian](HOST_MEMORY_GUARDIAN.en.md) the
   reference of available RAM below **1,536 MiB and 20%**. The warning requires
   continuous low availability and PSI `some` of at least 0.01% (the smallest
   positive `avg60` reading) in eight of the last ten intervals, with at least

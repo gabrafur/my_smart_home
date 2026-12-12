@@ -1,5 +1,7 @@
 # Guardião de memória do host
 
+[Português (principal)](HOST_MEMORY_GUARDIAN.md) · [English](HOST_MEMORY_GUARDIAN.en.md)
+
 O tab `guardiao_memoria_host` do Node-RED protege a disponibilidade do servidor
 sem conceder ao container acesso a `/proc`, ao namespace de PIDs, a `sudo` ou
 à capability `CAP_KILL`. O Node-RED solicita uma avaliação a cada 60 segundos;
