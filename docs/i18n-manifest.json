@@ -145,7 +145,7 @@
     { "id": "notificacoes-padrao", "area": "architecture", "strategy": "full pair", "pt": "docs/NOTIFICACOES_PADRAO.md", "en": "docs/NOTIFICACOES_PADRAO.en.md" },
     { "id": "node-red-canvas-style-guide", "area": "architecture", "strategy": "full pair", "pt": "docs/node-red/CANVAS_STYLE_GUIDE.md", "en": "docs/node-red/CANVAS_STYLE_GUIDE.en.md" },
     { "id": "node-red-elk-layout-engine", "area": "architecture", "strategy": "full pair", "pt": "docs/node-red/ELK_LAYOUT_ENGINE.md", "en": "docs/node-red/ELK_LAYOUT_ENGINE.en.md" },
-    { "path": "docs/LOCAL_AI_RTX_4070.md", "area": "operations", "strategy": "summary pair", "language": "pt-BR", "summary": "docs/GUIDE_SUMMARIES.en.md" },
+    { "id": "local-ai-rtx-4070", "area": "operations", "strategy": "full pair", "pt": "docs/LOCAL_AI_RTX_4070.md", "en": "docs/LOCAL_AI_RTX_4070.en.md" },
     { "id": "local-ai-quality-bakeoff-2026-08-25", "area": "operations", "strategy": "full pair", "pt": "docs/LOCAL_AI_QUALITY_BAKEOFF_2026-08-25.md", "en": "docs/LOCAL_AI_QUALITY_BAKEOFF_2026-08-25.en.md" },
     { "id": "local-ai-restricted-pivot-2026-08-25", "area": "operations", "strategy": "full pair", "pt": "docs/LOCAL_AI_RESTRICTED_PIVOT_2026-08-25.md", "en": "docs/LOCAL_AI_RESTRICTED_PIVOT_2026-08-25.en.md" },
     { "path": "local-ai-integration/README.md", "area": "operations", "strategy": "summary pair", "language": "en", "summary": "docs/LOCAL_AI_RTX_4070.md" },

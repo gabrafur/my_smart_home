@@ -1,5 +1,7 @@
 # Codex + Local AI com RTX 4070
 
+[Português (principal)](LOCAL_AI_RTX_4070.md) · [English](LOCAL_AI_RTX_4070.en.md)
+
 ## Finalidade e escopo
 
 Esta integração acrescenta inferência local como **primeira passagem limitada**
