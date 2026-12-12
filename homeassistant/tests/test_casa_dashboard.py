@@ -66,6 +66,21 @@ class CasaDashboardTest(unittest.TestCase):
             with self.subTest(entity=entity):
                 self.assertIn(f"entity: {entity}\n", casa)
 
+    def test_feeder_tile_shows_the_reported_value_without_confirming_a_new_portion(self) -> None:
+        for path, heading, label, note in (
+            (CASA, "Comedouro dos cachorros", "Última porção reportada", "sem confirmação de novo registro"),
+            (DASHBOARDS / "en" / "casa.yaml", "Dog feeder", "Last reported portion", "with no confirmed new report"),
+        ):
+            with self.subTest(path=path):
+                dashboard = path.read_text(encoding="utf-8")
+                section = dashboard.split(f"heading: {heading}\n", 1)[1].split("\n      - type: grid", 1)[0]
+                blocks = tile_blocks(section, "sensor.paf_a07_last_amount")
+                self.assertEqual(len(blocks), 1)
+                self.assertIn(f"name: {label}\n", blocks[0])
+                self.assertNotIn("state_content:", blocks[0])
+                self.assertNotIn("hide_state:", blocks[0])
+                self.assertIn(note, section)
+
     def test_network_and_backups_uses_the_active_zigbee_radio_for_firmware_status(self) -> None:
         for path in (SISTEMA, DASHBOARDS / "en" / "sistema.yaml"):
             with self.subTest(path=path):
