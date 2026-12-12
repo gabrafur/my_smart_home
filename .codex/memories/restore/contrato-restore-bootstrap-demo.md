@@ -1,3 +1,194 @@
+<!-- lang: en -->
+
+# Restore, bootstrap, and demo contract
+
+`restore/private-state-manifest.yaml` defines the current contract and
+`restore/schema.json` validates it. See `docs/RESTORE_CONTRACT.md` for bundle
+format, plan, verify, apply, rollback, and limits.
+
+- Plan and verify leave containers stopped and never read private values for
+  display.
+- Apply requires explicit confirmation, rejects unsafe destinations, and
+  prepares rollback. External agent state requires a separate procedure.
+- `make restore-test` uses only a synthetic bundle and temporary destinations.
+- `make bootstrap` creates missing private templates without overwriting
+  anything and leaves specific credentials and identities for manual setup.
+- `modules/features.json` defines `core` as Home Assistant, Node-RED, and
+  Mosquitto. The `compose.modules.yml` overlay makes additional services
+  selectable while preserving the main Compose file.
+- `make demo` runs only logical events in memory, with no network, credentials,
+  or device dispatch. The scenario covers arrival coordination, deduplication,
+  rejection of stale and out-of-order data, health signals, and synthetic
+  context reload after restart. Tests verify the published output.
+- `scripts/ai-context-recovery.mjs` verifies AGENTS, indexes, and memories
+  against the commit without consulting private runtime. Knowledge present
+  only in that runtime is `knowledge_not_versioned`. The result proves that
+  files are available. Reading or use by another Codex session needs its own
+  evidence. `agent_context_ready` remains as a compatibility field only.
+
+For installation, modules, and the demo, also consult
+`docs/INSTALACAO_RESTAURACAO_SMART_HOME.md` and `docs/BOOTSTRAP_DEMO.md`.
+
+## Separate offsite backup with strict Compose retention
+
+Home Assistant uses the official OneDrive integration, scoped to the app
+folder with encryption enabled and permanent deletion disabled. Other services'
+state forms a dated canonical bundle, captured only in approved downtime
+windows and validated against the manifest's dependency closure. The bundle
+is included in a native protected, remote-only Home Assistant backup within
+`Files.ReadWrite.AppFolder`. `rclone` remains an unconfigured fallback. `sync`
+and generic deletion remain prohibited. The routine can remove only its own
+Compose series through retention. Agent authentication volumes and SSH identity
+require separate approval. Home Assistant can validate connection, availability,
+protection, and backup presence via its already authenticated WebSocket API,
+using the credential opaquely and publishing only sanitized results. Backup
+must fail closed before creation if the destination is unprotected and finishes
+only when the same ID appears in OneDrive as `protected: true`. On 2026-10-13,
+two local backups were preserved and two remote backups confirmed: the complete
+Home Assistant backup and the envelope of 13 components. Both were downloaded
+and decrypted. The first passed archive, registry, and SQLite integrity checks.
+The second passed checksum and isolated file restore checks. No restored service
+was started. The Node-RED routine blocks updates without that receipt. The first
+scheduled run, on 2026-10-14, failed before the offsite copy because Home
+Assistant's Backup Manager was still `blocked` after consistent capture. It
+created no new copy and ran no retention or updates. The worker now waits up to
+180 seconds for `backup/info` to report `idle`, before one `backup/generate`.
+Versioned configuration moves the chain to 01:00 in Node-RED's `TZ` (BRT in
+this installation), ahead of the 03:00 routines, Home Assistant's automatic
+window at about 04:45–05:45, and 06:23 storage maintenance. It keeps the
+10-minute limit. The flow loaded on 2026-10-14. The first automatic cycle in
+that window had yet to be observed. Approved retention caps the daily Compose
+series at 90 copies or 90 days and runs only after verification of a new offsite
+copy. Eligible IDs must come from the routine and appear in its private record.
+Older Home Assistant backups and other files stay outside the scope. Retention
+preserves the newest copy and moves removals only to the OneDrive recycle bin.
+Permanent deletion and emptying the bin are prohibited. The activation dry-run
+had zero candidates and zero removals. The active series is estimated at
+38.4 GB excluding the recycle bin. Thirty days in the bin can temporarily add
+12.8 GB. Insufficient quota or a discrepancy must preserve copies and block
+updates. The emergency kit and password are stored outside the destination.
+
+<!-- memory-record {"id":"ensaio-neutro-nao-comprova-recuperacao-de-servicos","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-09","evidence":[{"file":"restore/service-recovery-contract.mjs","sha256":"71c8dd8e0c29e5a86f047283a27ee95184421c0fbac723322e888d49e921586e"},{"file":"scripts/service-recovery-isolation-probe.mjs","sha256":"0716e957312e8dd3add37bf2b1213acc7e84a9a011c548d990c33174f9cad35e"},{"file":"scripts/service-recovery-contract.test.mjs","sha256":"3c518fd1bb856f5c6b2aea06605b8de2e0a82ccbb01c6aca4d1d07767330e0b7"},{"file":"restore/service-recovery-isolation.acceptance.json","sha256":"5b32e4c8a022eda4bb2d3a171232b9eeb52a94ec7b8540d96d4db4ba3cd1af73"},{"file":"docs/RESTORE_CONTRACT.md","sha256":"b39061a47f427d0c1dd118b849bb742d673ab20d416278595d10340d3da14178"},{"file":"restore/process-boundary.c","sha256":"51e6723fb8560d2d237a5e50674f65e41d6e1bd84ec104fbada35a9a3c849a8d"},{"file":"restore/fixtures/process-boundary-probe.py","sha256":"67ecbf691ac368360edaae2c98b74d8218ea4608af69a8bb6c7a8f148816b3e8"},{"file":"scripts/service-recovery-process-boundary.test.mjs","sha256":"289b23b8759a7fd15d4f490509630412a883aaee2f01fe41d8b25c508a8299a1"},{"file":"restore/PROCESS_BOUNDARY.md","sha256":"6fbc1acdcf465d16c8a4f6af1cfff29b5a7090a607e2fac3659ce33a900c5c7f"},{"file":"restore/process-boundary.acceptance.json","sha256":"eb5b20c8b3114360dee613b7c5200ed638c2b4b437f1f677f9f13b1aa81288ab"},{"file":"restore/guest_archive.py","sha256":"0f6a1e566f3a4152286ac10d4cfb4000988e1a7fb962dacca04d2d3c98a74a53"},{"file":"restore/test_guest_archive.py","sha256":"2f7af5153b02d279d6abcea19b682b1af9050e2cf443cce5a68cab8ac6903524"},{"file":"scripts/guest-archive.test.mjs","sha256":"5a1a4f3b50136128bd63adbf6e3ef2a9a3f6a4080bea7ff8d4ace526292b1568"},{"file":"scripts/restore.mjs","sha256":"b8a4995f0169e9e613b5f56d4373b5b0823cd82adb1be77588c0986ff0531515"},{"file":"scripts/restore.test.mjs","sha256":"458c3cbe93c3d1750125b32bc7882d32a7613b25c54e7a7eb51dbcb17c7c3d70"},{"file":"restore/qemu_io.py","sha256":"72216dd4f968528cc755e439c6824b885a09f9f760367fcce4b9da301d4065a7"},{"file":"restore/test_qemu_io.py","sha256":"2a0cb4f5ac20e51d3105ffbe2be26518dcd5a4b95b9c705616ac0aa6235c91ac"},{"file":"scripts/service-recovery-qemu-io.test.mjs","sha256":"099fb75e11e51ac49a25c9db74ca7cc7da0b34b7827aeb9e4d633fa5c46d7520"},{"file":"docs/RESTORE_CONTRACT.en.md","sha256":"b20a98ec8c3c78696dfa8f88017dd43beb8110afe24fff4c34b49eb568e3c1cd"}]} -->
+## Separate evidence for neutral isolation and restored-service readiness
+
+The readiness contract preserves the canonical criteria for the seven services.
+Its pure evaluator receives observations. Collection and recovery proof come
+from separate steps. The neutral exercise runs only two fixed Python programs,
+with no backup, mounts, or devices, in a namespace with no routes and with
+loopback communication. Sanitized acceptance records actual evidence and
+cleanup, with zero restored services. The default backend requires a memory
+cgroup. `python_rlimit_as` is an explicit preparation limited to the fixed
+program, with a verified hard limit and rejection of oversized allocations.
+It has no automatic fallback and does not extend to restored applications. The
+Docker CLI rejects `ulimit as`. The caller must seal the sources, verify
+authority and resources, and persist exclusive intents. Uncertain effects block
+replay. A consumed key, physical radio, and functional restore still need their
+respective scopes and evidence.
+
+The C test helper requires a user without capabilities, adds seccomp, and
+limits address space per thread group. VM profiles add a separate PID1
+supervisor with its own cap and a monotonic watchdog. Only one host child may
+run the emulator. The explicit exercise with public software confirmed OOM in
+the guest cgroup, native limits for both processes, and cleanup without KVM.
+This demonstrates resource controls. Application recovery and TCG guest
+security require separate proof, including review of external containment. The
+single-process option cannot represent applications with children. Application
+sizing, additional backup or key access, and the radio remain pending. Directly
+executed ELF loaders need execute permission. Limit readers tolerate trailing
+spaces, and Unix sockets require short paths tied to their own directory.
+
+The guest archive parser keeps the Compose bundle and complete Home Assistant
+snapshot in separate destinations. It requires identity records and a nonempty
+Recorder in the Home Assistant snapshot. Nested backups participate in
+authenticated reading and are left unextracted. The parser rejects links,
+special objects, sparse files, duplicates, unsafe paths, and expansion beyond
+the limits. Sealing requires securetar v3 and consumption of the entire tail.
+Failure quarantines output without starting services or authorizing replay.
+Private archive authentication and actual recovery require evidence beyond
+synthetic tests.
+
+For highly compressed gzip members, use incremental decompression with
+`gzip.GzipFile` before tar streaming and an adapter with bounded cryptographic
+buffering. `tarfile`'s internal gzip streaming reads can repeatedly copy large
+expanded buffers when skipping members. The parser verifies the gzip CRC and
+trailer, then drains the same buffer to the authenticated end before sealing.
+The optimization preserves consumed scopes and VM limits.
+
+In the isolated guest, `restorePlan` and `applyRestore` accept programmatic
+`targetFacts` with complete identity obtained independently and sealed by the
+launcher. The architecture must match the process. A known revision and a
+nonempty digest map covering every registered service are required. This mode
+runs without local Git or Compose. Differences still block apply, with no
+bypass and with the same confirmation, manifest, coverage, free space, and
+rollback requirements. Derive target identity independently of the backup.
+
+The pure `qemu_io` adapter restricts only the known slot of the finite disk to
+one I/O thread and two precreated workers. It requires the existing sandbox with
+`spawn=deny` and rejects a duplicate slot, different path, or existing profile.
+The launcher remains responsible for running the VM, granting access, sealing
+sources and images, checking containment, and recording each operation. Argument
+tests leave functional recovery unverified.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"retencao-de-rollback-com-prova-remota","category":"ARCHITECTURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/rollback_cloud_policy.py","sha256":"1a598271a6bce3a6b0279e32a41aa81a4c23b63acb5bfdf3a2144bed13379602"},{"file":"scripts/rollback_cloud_cycle.py","sha256":"fcb62552b4375c771ac68671e22633720654a9da2877002567ab607f0ee8cafa"},{"file":"scripts/rollback_cloud_local.py","sha256":"fd750c4073e4762185f8c269b9caf8c38854644f9eaa34c0cf29b03450c1f06a"},{"file":"scripts/rollback_cloud_daily.py","sha256":"4234f88f6f792a71d99562ef2f75cfff61c9f869a53cb990681031b0b96aedfa"},{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"docs/RESTORE_CONTRACT.md","sha256":"b39061a47f427d0c1dd118b849bb742d673ab20d416278595d10340d3da14178"}]} -->
+## Rollback retention requires remote evidence for each image
+
+Offsite backup continuation uses stable operations per image ID, locks from the
+existing cycle, and durable receipts. Eligibility protects running and stopped
+containers, Compose, versioned references, and restore images. Removal requires
+an intact exported archive, validated manifest and blobs, a full OneDrive
+download with matching SHA256, and a fresh read of references. An uncertain
+outcome requires observing that same operation.
+
+The policy caps each 24-hour period at two images and 2 GiB compressed, with RAM
+and load gates. Temporary local staging requires 6 GiB free and maintains a
+4 GiB floor. Cleanup requires a durable record of image removal and verification
+of the staging file's identity and hash. Desktop transport loads only for the
+explicitly enabled alternative. Preview queries inventory without exporting,
+sending, or removing images. Scheduled execution and functional recovery each
+have their own receipts.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"backup-externo-reconcilia-recibo-exato-do-ha","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"scripts/offsite-backup.test.mjs","sha256":"f424acc9075f5aade4268cd759ce9c3a2be82e03b86f845ad273fa57731ac127"},{"file":"scripts/offsite-command-result.test.mjs","sha256":"c862c325ae79072049c36891f59332fbec8f331122ac9628e726e6283cdafe0f"}]} -->
+## Verifying the offsite backup receipt
+
+The worker sends `backup/generate` once. `backup/info` exposes Backup Manager's
+latest global event without a job ID. Two consecutive reads end the wait with
+`backup_receipt_missing_after_failure` when neither has an agent error, the
+manager is `idle`, generation recently failed, and the requested ID is absent.
+A valid receipt for the exact ID and protected agent takes precedence. The
+reason leaves the internal failure stage unknown. To distinguish archiving from
+upload failure, correlate the receipt time with the Home Assistant log.
+Without a verified receipt, retention and updates stay blocked.
+
+The last attempt and last protected copy have separate receipts. A retention
+failure after remote proof preserves the confirmed copy and blocks daily
+continuation. The restore-test receipt covers files in an isolated destination.
+Functional recovery requires its own evidence. Since 2026-12-11 the nightly
+cycle runs the test independently every 28 days, immediately after remote
+proof, with at least 3 GiB of free memory. The test cannot fail the backup.
+Backup status treats a restore receipt as fresh for 32 days.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"backup-compose-avulso-e-recibo","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/run-daily-host-update.sh","sha256":"22d776eda804ff235e0fd48c22be6e45c61397f5e384a1f097271b9fac1b529f"},{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"scripts/rollback_cloud_locks.py","sha256":"8e29515ba8f6b25c26b2e3b21a572e9401b8cbee83bfdb79f8d8fd52ad340603"},{"file":"scripts/process-update-stage-request.sh","sha256":"f11454e6dc566d9bc66ff614cf4700315459d245eaa19e8b8efeed2b0b2da93d"}]} -->
+## Standalone Compose backup under the daily lock
+
+With the approved pause and active offsite policy, the standalone
+`scripts/run-daily-host-update.sh offsite-backup` stage runs under the existing
+daily lock and resource protection. It captures consistent state and waits for
+readiness before remote generation. It writes the receipt for the new protected
+copy. The scheduled Node-RED result has its own chronology. Compose retention
+checks eligibility without pruning. Image removal requires the exact scheduled
+worker caller and refuses standalone execution, preserving images. Confirm the
+new copy using the receipt and the correct agent's observation.
+
+<!-- /memory-record -->
+
+<!-- lang: pt-BR -->
+
 # Contrato de restore, bootstrap e demo
 
 O contrato vigente está em `restore/private-state-manifest.yaml`, validado por
@@ -76,7 +267,7 @@ candidatos e zero remoções. A série ativa é estimada em 38,4 GB, sem lixeira
 divergência deve preservar cópias e bloquear os updates. Kit de emergência e
 senha ficam guardados fora do destino.
 
-<!-- memory-record {"id":"ensaio-neutro-nao-comprova-recuperacao-de-servicos","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-09","evidence":[{"file":"restore/service-recovery-contract.mjs","sha256":"71c8dd8e0c29e5a86f047283a27ee95184421c0fbac723322e888d49e921586e"},{"file":"scripts/service-recovery-isolation-probe.mjs","sha256":"0716e957312e8dd3add37bf2b1213acc7e84a9a011c548d990c33174f9cad35e"},{"file":"scripts/service-recovery-contract.test.mjs","sha256":"3c518fd1bb856f5c6b2aea06605b8de2e0a82ccbb01c6aca4d1d07767330e0b7"},{"file":"restore/service-recovery-isolation.acceptance.json","sha256":"5b32e4c8a022eda4bb2d3a171232b9eeb52a94ec7b8540d96d4db4ba3cd1af73"},{"file":"docs/RESTORE_CONTRACT.md","sha256":"b39061a47f427d0c1dd118b849bb742d673ab20d416278595d10340d3da14178"},{"file":"restore/process-boundary.c","sha256":"51e6723fb8560d2d237a5e50674f65e41d6e1bd84ec104fbada35a9a3c849a8d"},{"file":"restore/fixtures/process-boundary-probe.py","sha256":"67ecbf691ac368360edaae2c98b74d8218ea4608af69a8bb6c7a8f148816b3e8"},{"file":"scripts/service-recovery-process-boundary.test.mjs","sha256":"289b23b8759a7fd15d4f490509630412a883aaee2f01fe41d8b25c508a8299a1"},{"file":"restore/PROCESS_BOUNDARY.md","sha256":"6fbc1acdcf465d16c8a4f6af1cfff29b5a7090a607e2fac3659ce33a900c5c7f"},{"file":"restore/process-boundary.acceptance.json","sha256":"eb5b20c8b3114360dee613b7c5200ed638c2b4b437f1f677f9f13b1aa81288ab"},{"file":"restore/guest_archive.py","sha256":"0f6a1e566f3a4152286ac10d4cfb4000988e1a7fb962dacca04d2d3c98a74a53"},{"file":"restore/test_guest_archive.py","sha256":"2f7af5153b02d279d6abcea19b682b1af9050e2cf443cce5a68cab8ac6903524"},{"file":"scripts/guest-archive.test.mjs","sha256":"5a1a4f3b50136128bd63adbf6e3ef2a9a3f6a4080bea7ff8d4ace526292b1568"},{"file":"scripts/restore.mjs","sha256":"b8a4995f0169e9e613b5f56d4373b5b0823cd82adb1be77588c0986ff0531515"},{"file":"scripts/restore.test.mjs","sha256":"458c3cbe93c3d1750125b32bc7882d32a7613b25c54e7a7eb51dbcb17c7c3d70"},{"file":"restore/qemu_io.py","sha256":"72216dd4f968528cc755e439c6824b885a09f9f760367fcce4b9da301d4065a7"},{"file":"restore/test_qemu_io.py","sha256":"2a0cb4f5ac20e51d3105ffbe2be26518dcd5a4b95b9c705616ac0aa6235c91ac"},{"file":"scripts/service-recovery-qemu-io.test.mjs","sha256":"099fb75e11e51ac49a25c9db74ca7cc7da0b34b7827aeb9e4d633fa5c46d7520"},{"file":"docs/RESTORE_CONTRACT.en.md","sha256":"c925c38bd0d56d8d684c0ae5d7d37bcb2ce9b0812c37ffc1482a45799c2d94bc"}]} -->
+<!-- memory-record {"id":"ensaio-neutro-nao-comprova-recuperacao-de-servicos-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-09","evidence":[{"file":"restore/service-recovery-contract.mjs","sha256":"71c8dd8e0c29e5a86f047283a27ee95184421c0fbac723322e888d49e921586e"},{"file":"scripts/service-recovery-isolation-probe.mjs","sha256":"0716e957312e8dd3add37bf2b1213acc7e84a9a011c548d990c33174f9cad35e"},{"file":"scripts/service-recovery-contract.test.mjs","sha256":"3c518fd1bb856f5c6b2aea06605b8de2e0a82ccbb01c6aca4d1d07767330e0b7"},{"file":"restore/service-recovery-isolation.acceptance.json","sha256":"5b32e4c8a022eda4bb2d3a171232b9eeb52a94ec7b8540d96d4db4ba3cd1af73"},{"file":"docs/RESTORE_CONTRACT.md","sha256":"b39061a47f427d0c1dd118b849bb742d673ab20d416278595d10340d3da14178"},{"file":"restore/process-boundary.c","sha256":"51e6723fb8560d2d237a5e50674f65e41d6e1bd84ec104fbada35a9a3c849a8d"},{"file":"restore/fixtures/process-boundary-probe.py","sha256":"67ecbf691ac368360edaae2c98b74d8218ea4608af69a8bb6c7a8f148816b3e8"},{"file":"scripts/service-recovery-process-boundary.test.mjs","sha256":"289b23b8759a7fd15d4f490509630412a883aaee2f01fe41d8b25c508a8299a1"},{"file":"restore/PROCESS_BOUNDARY.md","sha256":"6fbc1acdcf465d16c8a4f6af1cfff29b5a7090a607e2fac3659ce33a900c5c7f"},{"file":"restore/process-boundary.acceptance.json","sha256":"eb5b20c8b3114360dee613b7c5200ed638c2b4b437f1f677f9f13b1aa81288ab"},{"file":"restore/guest_archive.py","sha256":"0f6a1e566f3a4152286ac10d4cfb4000988e1a7fb962dacca04d2d3c98a74a53"},{"file":"restore/test_guest_archive.py","sha256":"2f7af5153b02d279d6abcea19b682b1af9050e2cf443cce5a68cab8ac6903524"},{"file":"scripts/guest-archive.test.mjs","sha256":"5a1a4f3b50136128bd63adbf6e3ef2a9a3f6a4080bea7ff8d4ace526292b1568"},{"file":"scripts/restore.mjs","sha256":"b8a4995f0169e9e613b5f56d4373b5b0823cd82adb1be77588c0986ff0531515"},{"file":"scripts/restore.test.mjs","sha256":"458c3cbe93c3d1750125b32bc7882d32a7613b25c54e7a7eb51dbcb17c7c3d70"},{"file":"restore/qemu_io.py","sha256":"72216dd4f968528cc755e439c6824b885a09f9f760367fcce4b9da301d4065a7"},{"file":"restore/test_qemu_io.py","sha256":"2a0cb4f5ac20e51d3105ffbe2be26518dcd5a4b95b9c705616ac0aa6235c91ac"},{"file":"scripts/service-recovery-qemu-io.test.mjs","sha256":"099fb75e11e51ac49a25c9db74ca7cc7da0b34b7827aeb9e4d633fa5c46d7520"},{"file":"docs/RESTORE_CONTRACT.en.md","sha256":"b20a98ec8c3c78696dfa8f88017dd43beb8110afe24fff4c34b49eb568e3c1cd"}]} -->
 ## Isolamento neutro e prontidão restaurada têm evidências separadas
 
 O contrato de prontidão preserva os critérios canônicos dos sete serviços; seu avaliador puro recebe observações e não coleta nem comprova recuperação. O ensaio neutro executa somente dois programas Python fixos, sem backup, mounts ou dispositivos, em namespace sem rotas e com comunicação por loopback. O aceite sanitizado registra prova e limpeza reais, com zero serviços restaurados. O backend padrão exige cgroup de memória; python_rlimit_as é uma preparação explícita limitada ao programa fixo, com limite hard verificado e rejeição de alocação maior, sem fallback automático nem extensão para aplicações restauradas. A CLI Docker rejeita ulimit as. O chamador deve selar fontes, conferir autoridade e recursos e persistir intents exclusivos; efeitos incertos não são repetidos. Chave consumida, rádio físico e restauração funcional continuam exigindo os respectivos escopos e provas.
@@ -94,7 +285,7 @@ O adaptador puro qemu_io limita somente o slot conhecido do disco finito a um I/
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"retencao-de-rollback-com-prova-remota","category":"ARCHITECTURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/rollback_cloud_policy.py","sha256":"1a598271a6bce3a6b0279e32a41aa81a4c23b63acb5bfdf3a2144bed13379602"},{"file":"scripts/rollback_cloud_cycle.py","sha256":"fcb62552b4375c771ac68671e22633720654a9da2877002567ab607f0ee8cafa"},{"file":"scripts/rollback_cloud_local.py","sha256":"fd750c4073e4762185f8c269b9caf8c38854644f9eaa34c0cf29b03450c1f06a"},{"file":"scripts/rollback_cloud_daily.py","sha256":"4234f88f6f792a71d99562ef2f75cfff61c9f869a53cb990681031b0b96aedfa"},{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"docs/RESTORE_CONTRACT.md","sha256":"b39061a47f427d0c1dd118b849bb742d673ab20d416278595d10340d3da14178"}]} -->
+<!-- memory-record {"id":"retencao-de-rollback-com-prova-remota-pt-br","category":"ARCHITECTURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/rollback_cloud_policy.py","sha256":"1a598271a6bce3a6b0279e32a41aa81a4c23b63acb5bfdf3a2144bed13379602"},{"file":"scripts/rollback_cloud_cycle.py","sha256":"fcb62552b4375c771ac68671e22633720654a9da2877002567ab607f0ee8cafa"},{"file":"scripts/rollback_cloud_local.py","sha256":"fd750c4073e4762185f8c269b9caf8c38854644f9eaa34c0cf29b03450c1f06a"},{"file":"scripts/rollback_cloud_daily.py","sha256":"4234f88f6f792a71d99562ef2f75cfff61c9f869a53cb990681031b0b96aedfa"},{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"docs/RESTORE_CONTRACT.md","sha256":"b39061a47f427d0c1dd118b849bb742d673ab20d416278595d10340d3da14178"}]} -->
 ## Retenção de rollback exige prova remota por imagem
 
 A continuação do backup offsite usa operações estáveis por image ID, locks do ciclo existente e recibos duráveis. A elegibilidade protege contêineres ativos e parados, Compose, referências versionadas e imagens de restauração. A retirada requer arquivo exportado íntegro, manifesto e blobs validados, download OneDrive integral com SHA256 coincidente e releitura das referências. Resultado incerto exige observar a mesma operação.
@@ -103,7 +294,7 @@ A política fixa duas imagens e 2 GiB comprimidos por 24 horas, com gates de RAM
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"backup-externo-reconcilia-recibo-exato-do-ha","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"scripts/offsite-backup.test.mjs","sha256":"f424acc9075f5aade4268cd759ce9c3a2be82e03b86f845ad273fa57731ac127"},{"file":"scripts/offsite-command-result.test.mjs","sha256":"c862c325ae79072049c36891f59332fbec8f331122ac9628e726e6283cdafe0f"}]} -->
+<!-- memory-record {"id":"backup-externo-reconcilia-recibo-exato-do-ha-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"scripts/offsite-backup.test.mjs","sha256":"f424acc9075f5aade4268cd759ce9c3a2be82e03b86f845ad273fa57731ac127"},{"file":"scripts/offsite-command-result.test.mjs","sha256":"c862c325ae79072049c36891f59332fbec8f331122ac9628e726e6283cdafe0f"}]} -->
 ## Verificação do recibo do backup externo
 
 O worker emite um único backup/generate. A consulta backup/info expõe o último evento global do Backup Manager sem ID do job. Duas leituras consecutivas, sem erro de agente, com o gerenciador idle, falha recente de geração e ausência do ID solicitado encerram a espera com backup_receipt_missing_after_failure. Um recibo válido do ID exato e do agente protegido tem precedência. O motivo não identifica a etapa interna da falha. Para distinguir falha de arquivamento e de envio, correlacione o horário do recibo com o log do Home Assistant. Sem recibo verificado, retenção e atualizações permanecem bloqueadas.
@@ -112,7 +303,7 @@ A última tentativa e a última cópia protegida têm recibos separados. Uma fal
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"backup-compose-avulso-e-recibo","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/run-daily-host-update.sh","sha256":"22d776eda804ff235e0fd48c22be6e45c61397f5e384a1f097271b9fac1b529f"},{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"scripts/rollback_cloud_locks.py","sha256":"8e29515ba8f6b25c26b2e3b21a572e9401b8cbee83bfdb79f8d8fd52ad340603"},{"file":"scripts/process-update-stage-request.sh","sha256":"f11454e6dc566d9bc66ff614cf4700315459d245eaa19e8b8efeed2b0b2da93d"}]} -->
+<!-- memory-record {"id":"backup-compose-avulso-e-recibo-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/run-daily-host-update.sh","sha256":"22d776eda804ff235e0fd48c22be6e45c61397f5e384a1f097271b9fac1b529f"},{"file":"scripts/offsite-backup.mjs","sha256":"897ea1edd2c9fb15b919700fbb279a6667000846e314f73cc381ac818d836441"},{"file":"scripts/rollback_cloud_locks.py","sha256":"8e29515ba8f6b25c26b2e3b21a572e9401b8cbee83bfdb79f8d8fd52ad340603"},{"file":"scripts/process-update-stage-request.sh","sha256":"f11454e6dc566d9bc66ff614cf4700315459d245eaa19e8b8efeed2b0b2da93d"}]} -->
 ## Backup Compose avulso com o lock diário
 
 Com a pausa aprovada e a política offsite ativa, a etapa isolada `scripts/run-daily-host-update.sh offsite-backup` sob o lock diário existente e a proteção de recursos executa a captura consistente e aguarda a prontidão antes da geração remota. Ela grava o recibo da nova cópia protegida. O resultado agendado do Node-RED tem cronologia própria. A retenção Compose observa elegibilidade sem podar. A retirada de imagens exige o chamador exato do worker agendado e recusa a execução avulsa, preservando as imagens. Confira o recibo e a leitura do agente correto para confirmar a nova cópia.

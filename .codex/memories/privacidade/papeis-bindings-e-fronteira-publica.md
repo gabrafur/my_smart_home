@@ -1,3 +1,37 @@
+<!-- lang: en -->
+
+# Roles, bindings and the public boundary
+
+- Public logic uses the roles `resident_primary`, `resident_secondary`,
+  `mobile_primary`, `mobile_secondary`, `vehicle_primary`, `garage_gate`,
+  `exterior_light` and `security_panel`. A logical role identifies a capability
+  separately from its `entity_id`.
+- Executable sources use `host_operator` for the Codex or checkout Linux
+  account on the Raspberry and `workstation_primary` for the main PC in place
+  of personal names. The operator resolves through `HOME`,
+  `RASPBERRY_HOST_OPERATOR` or `SUDO_USER`, or through the UID in the sealed
+  enrollment. Units are templates rendered at installation. See
+  `docs/raspberry-mcp/reference/host-identity-roles.md`. The
+  `retired-personal-identifier` privacy check blocks the retired name by hash.
+- The current contract is in `bindings/public-bindings.schema.json` and the
+  synthetic example is in `bindings/private-bindings.example.json`.
+- Real values belong exclusively under `bindings/private/`. Git ignores it,
+  and it is mounted read-only at `/run/private-bindings`.
+- Home Assistant consumes the bindings through
+  `homeassistant/custom_components/public_bindings`. Node-RED loads them into
+  `publicBindings` through `nodered/settings.js`. Missing or invalid bindings
+  must degrade safely without automatically migrating registries.
+- `make privacy-check` scans the tracked tree and `make privacy-check-staged`
+  scans the index. Findings never print parts of the values they detect.
+- Tracked public memory and private runtime are distinct sources. Report
+  content found only in runtime as `knowledge_not_versioned`.
+
+The current sources are `docs/PRIVACY_MODEL.md` and
+`docs/PUBLIC_PRIVATE_BOUNDARY.md`. They supersede residential aliases and
+earlier instructions tied directly to installation IDs.
+
+<!-- lang: pt-BR -->
+
 # Papéis, bindings e fronteira pública
 
 - A lógica pública usa os papéis `resident_primary`, `resident_secondary`,

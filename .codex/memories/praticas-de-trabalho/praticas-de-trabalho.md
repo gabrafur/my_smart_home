@@ -1,3 +1,116 @@
+<!-- lang: en -->
+
+# Working practices
+
+## Communication and scope
+
+- Reply in Brazilian Portuguese unless the user asks for another language.
+  Established conventions for code, documentation, and integrations take
+  precedence.
+- When adding a similar integration, automation, or assistant, keep the
+  existing one. Removal or replacement requires an explicit request.
+
+## Changes and documentation
+
+- Every nontrivial change to flows, Home Assistant packages, integrations, or
+  tools must update the related guide in `docs/` or add one in the repository's
+  style.
+- When changing a Node-RED node's logic, also update its names, comments, and
+  canvas text describing that behavior.
+
+## Git
+
+- Group independent accumulated changes into commits by topic and review
+  the index before each commit.
+- New commit messages use English Conventional Commits, with a lowercase
+  imperative description and a subject of at most 72 characters. The current
+  contract is in `AGENTS.md` and `CONTRIBUTING.md` and checked by
+  `scripts/commit-message-check.mjs`. Enable the versioned hooks with
+  `make install-git-hooks`. The `commit-msg` hook blocks invalid manual
+  messages, and `pre-push` runs `make validate-public` on a clean tree.
+- Immediately before `git push`, check `git status` and the branch's recent
+  history. If an unexpected commit appears, confirm scope with the user
+  before publishing or discarding it.
+
+## Automated documentation review
+
+- The `revisao_documental_semanal` Node-RED tab owns scheduling and manual
+  triggering. `scripts/weekly-docs-review.mjs` remains the canonical worker.
+  The prompt instructs the agent, and the worker retains authority over the
+  allowlist, validation, commit, and push.
+- `isAllowedReviewPath` defines the documentation scope, covering the root,
+  `docs/`, i18n manifest, changelog, Markdown next to code, GitHub templates,
+  and memories. Agent instructions, prompts, frozen benchmarks, vendored
+  components, and the detailed architecture diagram source and SVG are
+  excluded. The worker lacks the pinned Mermaid CLI. The hand-written
+  `docs/assets/smart-home-overview.svg` overview is included. The worker logs
+  items requiring code without blocking documentation work.
+- In the current CLI, `codex exec --approve-for-me` already applies automatic
+  approval review with the `workspace-write` sandbox. Use it by itself
+  without `--sandbox`. Regression coverage is in
+  `scripts/weekly-docs-review.test.mjs`.
+- The agent's checkout is a detached HEAD worktree pinned to the worker's
+  verified baseline. Completion requires the transient JSON receipt. An exit
+  code of zero without the receipt, or with a blocker, cannot yield
+  `no_changes`.
+- `remote_authentication_failed` can mask a DNS failure before SSH. Before
+  changing credentials, check container DNS, key validity, and remote read
+  access separately.
+- If only `docs-review-scheduler` retained stale resolvers, recreate only that
+  service and verify DNS, remote reads, and `next_run`. Keep the residential
+  stack running.
+
+<!-- memory-record {"id":"serializar-worktree-com-promotor-residencial","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-11","evidence":[{"file":"scripts/install-daily-update-nodered-bridge.sh","sha256":"6ad69c1ec4dd5c0bcf75d060c46b3d8d6644c1b8f019aff1fdc4f46c3c637d8d"},{"file":"scripts/promote-kia-uvo-candidate.mjs","sha256":"7b6b6b0d27b22ece31cedd25b2d270c55c120174daf88de7f03658ea1843819c"},{"file":"scripts/promote-kia-uvo-candidate.test.mjs","sha256":"33b91918ce17a82e79b2e40203c5256876b10fcf7a385d07822236ac2206a104"},{"file":"nodered/tools/install-daily-host-update-flow.mjs","sha256":"4972e05255f7b4842b4deb0146f729e94da6e60b10c797121a1442422a81d12f"},{"file":"nodered/tools/test-daily-host-update-flow.mjs","sha256":"6df1beb2715c8116940cd799f426019c0f30fba88d584c95996ac29b89a10906"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"6aeeaed3106a90d3cad18f8d5d7991003b3828574ad593bb6dc2451deb7849cf"},{"file":"scripts/process-git-backup-request.sh","sha256":"f7e17ba33962db854755694ba8ff88c3ab7c1fb3d7b6413b1eabcfc97cc77792"},{"file":"scripts/git-backup-request.test.mjs","sha256":"0d41f325535920a086551d49e2b15336d061d5af47c6298de7f88d0be51be7b9"},{"file":"scripts/weekly-docs-review.mjs","sha256":"602bf531851ef495af5016fefc7ca2db73306584d9e700d48931660dff4f465e"},{"file":"scripts/weekly-docs-review.test.mjs","sha256":"39d714c4404a65fc77ed08bae305c910e6fdf040496990cf21fa075ac1ed0701"},{"file":"nodered/tools/install-weekly-docs-review-flow.mjs","sha256":"b3040113efa2fe2e447b3119294da2496ad185e15608086036d05154f2a933f9"},{"file":"docs/REVISAO_DOCUMENTACAO_SEMANAL.md","sha256":"96160a768b2f1fc56bb65d5f99c9de363b7cec477ba961f0dd1bd59167dfca2e"}]} -->
+## Serialize Git maintenance with the residential promoter
+
+Updates, the Kia promoter, the Git backup bridge, and documentation review
+hold .daily-maintenance.lock throughout the transaction, including validation
+and push. Interactive work that leaves the worktree temporarily clean must
+respect the same lock because cron can treat a clean tree as authorization to
+start an already approved promotion. Restoring another session's changes
+during runtime validation prevents the candidate commit. If the runtime is
+already applied, compare its bytes to the candidate and resume only the Git
+step. A publication failure alone needs no reinstallation. Reconcile changes
+already published with origin/main before resuming while preserving concurrent
+work. The promoter preserves applied_pending_git during other host updates.
+worktree_changed and main_behind_remote are typed deferrals. The
+atualizacoes_diarias tab receives enumerated codes, shows waiting in yellow,
+and keeps git_publication_failed observable as a failure. The regression uses
+temporary Git repositories through publication without reinstalling. The canvas
+offers reset, Git busy, and completion controls through the dry-run terminal.
+
+Documentation review uses a separate window from residential maintenance.
+Both windows still require the lock. On contention, backup and review requests
+remain pending, without starting Git or Codex until release. Review keeps its
+request in the existing watcher until a slot is available. A backup called
+from within an update already holds the lock. The independent bridge acquires
+it before calling git-backup.sh to avoid self-deadlock.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"github-actions-e-dependabot-ci","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-11-29","evidence":[{"file":".github/dependabot.yml","sha256":"806f25b8fdc24d6d73daed173dca2b3350d5017103308f8aa557b11ef73783db"},{"file":"docs/GITHUB_REPOSITORY_SETTINGS.md","sha256":"6fa39a5b27658c3ba02f3c13bf6c4d166fd8f35271682eaba3aec5b67b7a3a21"},{"file":"scripts/github-audit-export.test.mjs","sha256":"5d8709076fe520b045c77aae4c200fdffe7cb8fc85ff2f7e2e9b26e29bcb559d"}]} -->
+## CI dependency updates
+
+Workflows pin external actions to the full upstream SHA with a version comment
+on the same line. Dependabot proposes weekly PRs for actions and direct
+minor and patch dependencies in validation/. Review these PRs with Canonical
+public validation. The audit export that records the ID on main reacts only
+to pushes on that branch, preserving PR review on update branches. The
+Node-RED npm routine remains in atualizacoes_diarias.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"mantenedor-e-assistentes","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-09","evidence":[{"file":".github/CODEOWNERS","sha256":"5fe9b73058786f408ec464265f649446ec908c8d6ca5b1d672012be3c47583d1"},{"file":"CONTRIBUTING.md","sha256":"158f5c0a01193cc1859bcba57375bfedd42c9ac5885a4b547316ddd3adc58856"},{"file":"docs/MEMORIA_VERSIONADA_AGENTES.md","sha256":"5e8e972a895b4cce887bcdf4deec05dffc054475b455302ef149b38cf8a3b225"}]} -->
+## Repository maintainer
+
+The owner of my_smart_home maintains the project and uses Codex and Claude Code
+to help with maintenance. When the owner requests work on this repository,
+discuss maintenance decisions directly with them.
+
+<!-- /memory-record -->
+
+<!-- lang: pt-BR -->
+
 # Práticas de trabalho
 
 ## Comunicação e escopo
@@ -56,7 +169,7 @@
   esse serviço e confirme DNS, leitura remota e `next_run`; não reinicie a
   stack residencial.
 
-<!-- memory-record {"id":"serializar-worktree-com-promotor-residencial","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-11","evidence":[{"file":"scripts/install-daily-update-nodered-bridge.sh","sha256":"6ad69c1ec4dd5c0bcf75d060c46b3d8d6644c1b8f019aff1fdc4f46c3c637d8d"},{"file":"scripts/promote-kia-uvo-candidate.mjs","sha256":"7b6b6b0d27b22ece31cedd25b2d270c55c120174daf88de7f03658ea1843819c"},{"file":"scripts/promote-kia-uvo-candidate.test.mjs","sha256":"33b91918ce17a82e79b2e40203c5256876b10fcf7a385d07822236ac2206a104"},{"file":"nodered/tools/install-daily-host-update-flow.mjs","sha256":"4972e05255f7b4842b4deb0146f729e94da6e60b10c797121a1442422a81d12f"},{"file":"nodered/tools/test-daily-host-update-flow.mjs","sha256":"6df1beb2715c8116940cd799f426019c0f30fba88d584c95996ac29b89a10906"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"6aeeaed3106a90d3cad18f8d5d7991003b3828574ad593bb6dc2451deb7849cf"},{"file":"scripts/process-git-backup-request.sh","sha256":"f7e17ba33962db854755694ba8ff88c3ab7c1fb3d7b6413b1eabcfc97cc77792"},{"file":"scripts/git-backup-request.test.mjs","sha256":"0d41f325535920a086551d49e2b15336d061d5af47c6298de7f88d0be51be7b9"},{"file":"scripts/weekly-docs-review.mjs","sha256":"602bf531851ef495af5016fefc7ca2db73306584d9e700d48931660dff4f465e"},{"file":"scripts/weekly-docs-review.test.mjs","sha256":"39d714c4404a65fc77ed08bae305c910e6fdf040496990cf21fa075ac1ed0701"},{"file":"nodered/tools/install-weekly-docs-review-flow.mjs","sha256":"b3040113efa2fe2e447b3119294da2496ad185e15608086036d05154f2a933f9"},{"file":"docs/REVISAO_DOCUMENTACAO_SEMANAL.md","sha256":"96160a768b2f1fc56bb65d5f99c9de363b7cec477ba961f0dd1bd59167dfca2e"}]} -->
+<!-- memory-record {"id":"serializar-worktree-com-promotor-residencial-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-11","evidence":[{"file":"scripts/install-daily-update-nodered-bridge.sh","sha256":"6ad69c1ec4dd5c0bcf75d060c46b3d8d6644c1b8f019aff1fdc4f46c3c637d8d"},{"file":"scripts/promote-kia-uvo-candidate.mjs","sha256":"7b6b6b0d27b22ece31cedd25b2d270c55c120174daf88de7f03658ea1843819c"},{"file":"scripts/promote-kia-uvo-candidate.test.mjs","sha256":"33b91918ce17a82e79b2e40203c5256876b10fcf7a385d07822236ac2206a104"},{"file":"nodered/tools/install-daily-host-update-flow.mjs","sha256":"4972e05255f7b4842b4deb0146f729e94da6e60b10c797121a1442422a81d12f"},{"file":"nodered/tools/test-daily-host-update-flow.mjs","sha256":"6df1beb2715c8116940cd799f426019c0f30fba88d584c95996ac29b89a10906"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"6aeeaed3106a90d3cad18f8d5d7991003b3828574ad593bb6dc2451deb7849cf"},{"file":"scripts/process-git-backup-request.sh","sha256":"f7e17ba33962db854755694ba8ff88c3ab7c1fb3d7b6413b1eabcfc97cc77792"},{"file":"scripts/git-backup-request.test.mjs","sha256":"0d41f325535920a086551d49e2b15336d061d5af47c6298de7f88d0be51be7b9"},{"file":"scripts/weekly-docs-review.mjs","sha256":"602bf531851ef495af5016fefc7ca2db73306584d9e700d48931660dff4f465e"},{"file":"scripts/weekly-docs-review.test.mjs","sha256":"39d714c4404a65fc77ed08bae305c910e6fdf040496990cf21fa075ac1ed0701"},{"file":"nodered/tools/install-weekly-docs-review-flow.mjs","sha256":"b3040113efa2fe2e447b3119294da2496ad185e15608086036d05154f2a933f9"},{"file":"docs/REVISAO_DOCUMENTACAO_SEMANAL.md","sha256":"96160a768b2f1fc56bb65d5f99c9de363b7cec477ba961f0dd1bd59167dfca2e"}]} -->
 ## Serializar manutenção Git com o promotor residencial
 
 Atualizações, promotor Kia, ponte de backup Git e revisão documental compartilham .daily-maintenance.lock durante toda a transação, incluindo validação e push. Operações interativas que tornem a worktree temporariamente limpa devem respeitar esse mesmo lock: o cron pode interpretar a limpeza como autorização para iniciar uma promoção já aprovada. Restaurar alterações alheias durante a validação do runtime impede o commit da candidata. Se o runtime já foi aplicado, confira os bytes contra a candidata e retome apenas a etapa Git; não reinstale por causa de falha de publicação. Reconcilie alterações já publicadas com origin/main antes de retomar, preservando trabalho concorrente. O promotor preserva applied_pending_git durante outra atualização do host; worktree_changed e main_behind_remote são adiamentos tipados. O tab atualizacoes_diarias recebe códigos enumerados, mostra espera em amarelo e mantém git_publication_failed como falha observável. A regressão usa Git temporário até publicação sem reinstalar; o canvas oferece reset, Git ocupado e conclusão até o terminal dry-run.
@@ -65,18 +178,16 @@ A revisão documental usa uma janela separada da manutenção residencial; horá
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"github-actions-e-dependabot-ci","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-11-29","evidence":[{"file":".github/dependabot.yml","sha256":"806f25b8fdc24d6d73daed173dca2b3350d5017103308f8aa557b11ef73783db"},{"file":"docs/GITHUB_REPOSITORY_SETTINGS.md","sha256":"6fa39a5b27658c3ba02f3c13bf6c4d166fd8f35271682eaba3aec5b67b7a3a21"},{"file":"scripts/github-audit-export.test.mjs","sha256":"5d8709076fe520b045c77aae4c200fdffe7cb8fc85ff2f7e2e9b26e29bcb559d"}]} -->
+<!-- memory-record {"id":"github-actions-e-dependabot-ci-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-11-29","evidence":[{"file":".github/dependabot.yml","sha256":"806f25b8fdc24d6d73daed173dca2b3350d5017103308f8aa557b11ef73783db"},{"file":"docs/GITHUB_REPOSITORY_SETTINGS.md","sha256":"6fa39a5b27658c3ba02f3c13bf6c4d166fd8f35271682eaba3aec5b67b7a3a21"},{"file":"scripts/github-audit-export.test.mjs","sha256":"5d8709076fe520b045c77aae4c200fdffe7cb8fc85ff2f7e2e9b26e29bcb559d"}]} -->
 ## Atualizações de dependências do CI
 
 Os workflows fixam actions externas pelo SHA completo do upstream com a versão em comentário na mesma linha. O Dependabot propõe PRs semanais para as actions e dependências diretas de validation/ em versões minor e patch. Revise os PRs com Canonical public validation. A exportação de auditoria que grava o identificador na main reage apenas a pushes nessa branch, preservando a revisão de PRs em branches de atualização. A rotina npm do Node-RED continua no tab atualizacoes_diarias.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"mantenedor-e-assistentes","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-09","evidence":[{"file":".github/CODEOWNERS","sha256":"5fe9b73058786f408ec464265f649446ec908c8d6ca5b1d672012be3c47583d1"},{"file":"CONTRIBUTING.md","sha256":"158f5c0a01193cc1859bcba57375bfedd42c9ac5885a4b547316ddd3adc58856"},{"file":"docs/MEMORIA_VERSIONADA_AGENTES.md","sha256":"eb807a1da76349d8efd8c1ca959ec8ec1d78641d52daecdf3ccdf46b046e40ab"}]} -->
-## Quem mantém o repositório / Repository maintainer
+<!-- memory-record {"id":"mantenedor-e-assistentes-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-09","evidence":[{"file":".github/CODEOWNERS","sha256":"5fe9b73058786f408ec464265f649446ec908c8d6ca5b1d672012be3c47583d1"},{"file":"CONTRIBUTING.md","sha256":"158f5c0a01193cc1859bcba57375bfedd42c9ac5885a4b547316ddd3adc58856"},{"file":"docs/MEMORIA_VERSIONADA_AGENTES.md","sha256":"5e8e972a895b4cce887bcdf4deec05dffc054475b455302ef149b38cf8a3b225"}]} -->
+## Quem mantém o repositório
 
 O proprietário do my_smart_home é o mantenedor do projeto e usa o Codex e o Claude Code para auxiliá-lo na manutenção. Quando ele solicita trabalho no próprio repositório, trate as decisões de manutenção diretamente com ele.
-
-The owner of my_smart_home maintains the project and uses Codex and Claude Code to help with maintenance. When the owner requests work on this repository, discuss maintenance decisions directly with them.
 
 <!-- /memory-record -->

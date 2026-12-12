@@ -29,6 +29,7 @@ export function fixture(t) {
     id: "synthetic-adapter", title: "Synthetic adapter", category: "IMPORTANT_DISCOVERY", kind: "VERIFIED_FACT",
     last_verified: "2026-09-21", evidence: [{ file: source, sha256: digest(fs.readFileSync(path.join(root, source))) }],
     body: "The synthetic adapter is blue.",
+    translations: { "pt-BR": { title: "Adaptador sintético", body: "O adaptador sintético é azul." } },
   });
   return { root, trackedFiles, candidate, read: () => fs.readFileSync(path.join(root, target), "utf8") };
 }

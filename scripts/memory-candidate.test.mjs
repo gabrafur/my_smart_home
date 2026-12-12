@@ -17,6 +17,7 @@ test("candidate validates before writing, persists, deduplicates and is read by 
   assert.deepEqual(applyCandidate(f.root, f.candidate(), { ...f, apply: true }), { changed: true, applied: true });
   const persisted = f.read();
   assert.equal(records(persisted).filter((r) => r.metadata.id === "synthetic-adapter").length, 1);
+  assert.equal(records(persisted).filter((r) => r.metadata.id === "synthetic-adapter-pt-br").length, 1);
   assert.deepEqual(applyCandidate(f.root, { ...f.candidate(), last_verified: "2026-09-22" }, { ...f, apply: true }), { changed: false, applied: false });
   assert.equal(f.read(), persisted);
   const observed = execFileSync(process.execPath, ["--input-type=module", "-e", "import fs from 'node:fs';process.stdout.write(fs.readFileSync(process.argv[1],'utf8'))", path.join(f.root, target)], { encoding: "utf8" });
@@ -29,9 +30,38 @@ test("changed code invalidates evidence and a verified replacement updates the s
   fs.writeFileSync(path.join(f.root, source), 'export const adapter = "green";\n');
   const audit = checkPublicMemory({ repoRoot: f.root, trackedFiles: f.trackedFiles });
   assert.ok(audit.errors.some((e) => e.includes("evidence_changed")));
-  applyCandidate(f.root, { ...f.candidate(), body: "The synthetic adapter is green." }, { ...f, apply: true });
+  applyCandidate(f.root, {
+    ...f.candidate(), body: "The synthetic adapter is green.",
+    translations: { "pt-BR": { title: "Adaptador sintético", body: "O adaptador sintético é verde." } },
+  }, { ...f, apply: true });
   assert.doesNotMatch(f.read(), /synthetic adapter is blue/);
   assert.equal(records(f.read()).filter((r) => r.metadata.id === "synthetic-adapter").length, 1);
+});
+
+test("both translations share provenance and are updated as one note", (t) => {
+  const f = fixture(t);
+  const before = f.read();
+  assert.throws(() => applyCandidate(f.root, { ...f.candidate(), translations: {} }, { ...f, apply: true }),
+    /requires translations.pt-BR/);
+  assert.equal(f.read(), before);
+  applyCandidate(f.root, f.candidate(), { ...f, apply: true });
+  const candidate = f.candidate();
+  candidate.last_verified = "2026-09-22";
+  candidate.translations["pt-BR"].body = "O adaptador sintético apresenta a cor azul.";
+  applyCandidate(f.root, candidate, { ...f, apply: true });
+  const [en, pt] = records(f.read()).filter((r) => r.metadata.id.startsWith("synthetic-adapter"));
+  assert.equal(en.metadata.last_verified, candidate.last_verified);
+  assert.deepEqual(pt.metadata, { ...en.metadata, id: "synthetic-adapter-pt-br" });
+  assert.match(pt.body, /apresenta a cor azul/);
+
+  for (const [replacement, error] of [
+    ["", /missing Portuguese memory record/],
+    [pt.raw.replace(candidate.last_verified, "2026-09-23"), /bilingual memory record metadata differ/],
+  ]) {
+    const contentsOverrides = new Map([[target, f.read().replace(pt.raw, replacement)]]);
+    const result = checkPublicMemory({ repoRoot: f.root, trackedFiles: f.trackedFiles, contentsOverrides });
+    assert.ok(result.errors.some((message) => error.test(message)));
+  }
 });
 
 test("privacy, poisoning and obsolete evidence are rejected without persistence", (t) => {
@@ -99,7 +129,10 @@ test("records sharing changed evidence are revalidated together in one batch", (
   // One at a time, each candidate is refused because the other is still stale.
   assert.throws(() => applyCandidate(f.root, f.candidate(), { ...f, apply: true }), /evidence_changed/);
   assert.throws(() => applyCandidate(f.root, secondCandidate(f), { ...f, apply: true }), /evidence_changed/);
-  const batch = [{ ...f.candidate(), body: "The synthetic adapter is green." }, secondCandidate(f)];
+  const batch = [{
+    ...f.candidate(), body: "The synthetic adapter is green.",
+    translations: { "pt-BR": { title: "Adaptador sintético", body: "O adaptador sintético é verde." } },
+  }, secondCandidate(f)];
   assert.deepEqual(applyCandidates(f.root, batch, f), { changed: true, applied: false });
   assert.deepEqual(applyCandidates(f.root, batch, { ...f, apply: true }), { changed: true, applied: true });
   assert.match(f.read(), /synthetic adapter is green/);
@@ -113,7 +146,7 @@ test("two records in the same file are reconciled from one expected digest", (t)
   const third = { ...f.candidate(), id: "synthetic-adapter-three", title: "Synthetic adapter three" };
   assert.deepEqual(applyCandidates(f.root, [f.candidate(), third], { ...f, apply: true }), { changed: true, applied: true });
   assert.deepEqual(records(f.read()).map((r) => r.metadata.id).filter((id) => id.startsWith("synthetic")).sort(),
-    ["synthetic-adapter", "synthetic-adapter-three"]);
+    ["synthetic-adapter", "synthetic-adapter-pt-br", "synthetic-adapter-three", "synthetic-adapter-three-pt-br"]);
 });
 
 test("a rejected or stale batch writes nothing in any file", (t) => {

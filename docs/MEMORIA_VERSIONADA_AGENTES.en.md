@@ -201,6 +201,11 @@ dependency.
 The candidate contains `file`, `expected_memory_sha256` of the current
 Markdown, a stable kebab-case `id`, `title`, `body`, `category`, `kind`,
 `last_verified` (YYYY-MM-DD) and `evidence` with `{file, sha256}` objects.
+Use English for `title` and `body` and provide the Portuguese title and body
+in `translations["pt-BR"]`. Both versions share the evidence and verification
+date. The English record uses the canonical `id`, and its Portuguese record
+uses the same ID with the reserved `-pt-br` suffix. Submit one candidate per
+pair, using the canonical ID.
 SHA-256 hashes are of the current bytes of the versioned public sources.
 Accepted categories: `LONG_LIVED_DECISION`, `ARCHITECTURE`, `CONSTRAINT`,
 `IMPORTANT_DISCOVERY`, `OPERATING_PROCEDURE`, `KNOWN_FAILURE_MODE`,

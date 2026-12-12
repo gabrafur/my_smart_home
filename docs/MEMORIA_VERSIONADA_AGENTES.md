@@ -203,7 +203,13 @@ contornar essa dependência.
 
 O candidato contém `file`, `expected_memory_sha256` do Markdown atual, `id`
 estável em kebab-case, `title`, `body`, `category`, `kind`, `last_verified`
-(AAAA-MM-DD) e `evidence` com objetos `{file, sha256}`. Hashes SHA-256 são dos
+(AAAA-MM-DD) e `evidence` com objetos `{file, sha256}`.
+Escreva `title` e `body` em inglês e inclua o título e o corpo em português
+em `translations["pt-BR"]`. As duas versões compartilham a evidência e a data
+de verificação. A nota em inglês usa o `id` canônico, e a versão em português
+usa o mesmo ID com o sufixo reservado `-pt-br`. Envie um candidato por par,
+com o ID canônico.
+Hashes SHA-256 são dos
 bytes atuais das fontes públicas versionadas. Categorias aceitas:
 `LONG_LIVED_DECISION`, `ARCHITECTURE`, `CONSTRAINT`, `IMPORTANT_DISCOVERY`,
 `OPERATING_PROCEDURE`, `KNOWN_FAILURE_MODE`, `PROJECT_CONVENTION`. Somente

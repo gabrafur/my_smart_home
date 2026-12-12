@@ -48,18 +48,7 @@ arquivo; não mantenha cópia global. Os agentes trabalham pela seção em ingl�
 de cada arquivo; a seção em português tem o mesmo conteúdo.`;
 // Agent-facing files written before the bilingual rule. Each still has to gain its English section; the list only
 // shrinks, and every agent file not listed here must carry English first and the same content in Portuguese.
-export const legacyMonolingualAgentFiles = new Set([
-  "MEMORY.md",
-  ".codex/memories/automacoes/automacoes-e-interface.md",
-  ".codex/memories/codex-local-ai/codex-e-local-ai.md",
-  ".codex/memories/integracoes/integracoes-e-operacao.md",
-  ".codex/memories/privacidade/papeis-bindings-e-fronteira-publica.md",
-  ".codex/memories/praticas-de-trabalho/praticas-de-trabalho.md",
-  ".codex/memories/projeto/governanca-da-memoria.md",
-  ".codex/memories/projeto/indice.md",
-  ".codex/memories/restore/contrato-restore-bootstrap-demo.md",
-  ".codex/memories/seguranca/seguranca-e-dados-locais.md",
-]);
+export const legacyMonolingualAgentFiles = new Set();
 const memoryRoot = ".codex/memories";
 const canonicalIndex = `${memoryRoot}/projeto/indice.md`;
 export const maxAgentInstructionBytes = 32 * 1024;
