@@ -70,7 +70,7 @@ summary in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md):
 ## Feature guides
 
 Brazilian Portuguese is the system's primary operating language. The house alarm, garage
-gate pulse button, and TV Wake-on-LAN guides below have full English versions.
+gate pulse button, vehicle lock reminder, and TV Wake-on-LAN guides below have full English versions.
 The other guides are in Portuguese, with English summaries in [GUIDE_SUMMARIES.en.md](GUIDE_SUMMARIES.en.md)
 and short notes further down:
 
@@ -81,6 +81,7 @@ and short notes further down:
 - [Alarm disarm on arrival](ALARME_DESARME_CHEGADA_NODERED.md)
 - [Moni Mobile / Intelbras integration](INTEGRACAO_MONI_MOBILE_INTELBRAS.md)
 - [Hyundai/Kia integration](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md)
+- [Nightly vehicle lock reminder](VEHICLE_LOCK_REMINDER_NODERED.en.md) · [Português](LEMBRETE_TRAVAR_CARRO_NODERED.md)
 - [Hyundai/Kia safe-update runbook (Portuguese)](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md)
 - [Garage gate: local relay](PORTAO_GARAGEM_RELE_LOCAL.md)
 - [Garage gate: pulse button](PORTAO_GARAGEM_BOTAO_PULSO.en.md)

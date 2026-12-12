@@ -1,6 +1,26 @@
 {
   "version": 2,
   "tabs": {
+    "vehicle_lock_reminder_tab": {
+      "strategy": "manual_full_dry_run",
+      "evidence_node_ids": [
+        "vehicle_lock_reminder_test_group",
+        "vehicle_lock_reminder_test_reset",
+        "vehicle_lock_reminder_test_schedule",
+        "vehicle_lock_reminder_test_engine_on",
+        "vehicle_lock_reminder_test_engine_off",
+        "vehicle_lock_reminder_test_unlocked",
+        "vehicle_lock_reminder_test_locked",
+        "vehicle_lock_reminder_test_unavailable",
+        "vehicle_lock_reminder_test_confirm",
+        "vehicle_lock_reminder_test_decline"
+      ],
+      "automated_test": "test-vehicle-lock-reminder-flow.mjs",
+      "dry_run_terminal_ids": [
+        "vehicle_lock_reminder_dry_run"
+      ],
+      "reason": "A agenda, as mudanças de motor e a trava sintética passam pelo mesmo lifecycle. O hub simula a pergunta, e somente a confirmação válida com motor desligado e trava destravada chega ao comando simulado."
+    },
     "notification_hub_mobile_tab": {
       "strategy": "manual_full_dry_run",
       "evidence_node_ids": [

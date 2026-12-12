@@ -41105,6 +41105,7 @@
             "global_observer_coverage__shared_integrations_tab__out",
             "global_observer_coverage__startup_readiness_tab__out",
             "global_observer_coverage__storage_health_tab__out",
+            "global_observer_coverage__vehicle_lock_reminder_tab__out",
             "global_observer_coverage__weekly_docs_review_tab__out",
             "global_observer_coverage__zigbee_coordinator_recovery_tab__out",
             "global_observer_test_event_out"
@@ -114824,5 +114825,1300 @@
         "initialize": "",
         "finalize": "",
         "libs": []
+    },
+    {
+        "id": "vehicle_lock_reminder_tab",
+        "type": "tab",
+        "label": "lembrete_travar_carro",
+        "disabled": false,
+        "info": "Verifica a trava às 21:30 locais e acompanha o motor até 08:00. O aviso exige motor desligado e fechadura destravada. Cada novo ciclo observado rearma o aviso. TESTE não envia push nem chama o veículo.",
+        "env": [
+            {
+                "name": "REMINDER_START_TIME",
+                "value": "21:30",
+                "type": "str"
+            },
+            {
+                "name": "REMINDER_END_TIME",
+                "value": "08:00",
+                "type": "str"
+            }
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_policy",
+        "type": "group",
+        "z": "vehicle_lock_reminder_tab",
+        "name": "0. Agenda e mudanças reportadas pelo carro",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_lock_reminder_policy_notes",
+            "vehicle_lock_reminder_schedule",
+            "vehicle_lock_reminder_changes",
+            "vehicle_lock_reminder_state_out"
+        ],
+        "x": 64,
+        "y": 20,
+        "w": 915,
+        "h": 165
+    },
+    {
+        "id": "vehicle_lock_reminder_policy_notes",
+        "type": "comment",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_policy",
+        "name": "Janela noturna • 21:30 até 08:00",
+        "info": "A agenda diária usa o fuso local do Node-RED. A janela termina às 08h00, inclusive para responder. Ajuste a agenda na fonte geradora. Cada novo ciclo observado do motor permite outro aviso quando estacionado e destravado.",
+        "x": 312,
+        "y": 55,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_schedule",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_policy",
+        "name": "Agenda diária • 21:30",
+        "props": [
+            {
+                "p": "reminder_event",
+                "v": "schedule",
+                "vt": "str"
+            },
+            {
+                "p": "test_mode",
+                "v": "false",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "30 21 * * *",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 110,
+        "wires": [
+            [
+                "vehicle_lock_reminder_state_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_changes",
+        "type": "server-state-changed",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_policy",
+        "name": "Motor ou trava mudou",
+        "server": "4126427d5e161a03",
+        "version": 6,
+        "outputs": 1,
+        "exposeAsEntityConfig": "",
+        "entities": {
+            "entity": [
+                "binary_sensor.vehicle_primary_engine",
+                "lock.vehicle_primary_door_lock"
+            ],
+            "substring": [],
+            "regex": []
+        },
+        "outputInitially": true,
+        "outputOnlyOnStateChange": true,
+        "stateType": "str",
+        "ifState": "",
+        "ifStateType": "str",
+        "ifStateOperator": "is",
+        "for": "0",
+        "forType": "num",
+        "forUnits": "minutes",
+        "ignorePrevStateNull": false,
+        "ignorePrevStateUnknown": false,
+        "ignorePrevStateUnavailable": false,
+        "ignoreCurrentStateUnknown": false,
+        "ignoreCurrentStateUnavailable": false,
+        "outputProperties": [
+            {
+                "property": "reminder_event",
+                "propertyType": "msg",
+                "value": "observe",
+                "valueType": "str"
+            },
+            {
+                "property": "test_mode",
+                "propertyType": "msg",
+                "value": "false",
+                "valueType": "bool"
+            }
+        ],
+        "x": 245,
+        "y": 150,
+        "wires": [
+            [
+                "vehicle_lock_reminder_state_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_state_out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_policy",
+        "name": "Agenda ou mudança → ler carro",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_read_in"
+        ],
+        "x": 550,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_read_group",
+        "type": "group",
+        "z": "vehicle_lock_reminder_tab",
+        "name": "1. Ler motor e fechadura; revalidar antes de travar",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_lock_reminder_read_in",
+            "vehicle_lock_reminder_read",
+            "vehicle_lock_reminder_snapshot",
+            "vehicle_lock_reminder_synthetic_in",
+            "vehicle_lock_reminder_phase",
+            "vehicle_lock_reminder_still_unlocked",
+            "vehicle_lock_reminder_confirm_out",
+            "vehicle_lock_reminder_check_out"
+        ],
+        "x": 64,
+        "y": 235,
+        "w": 1510,
+        "h": 165
+    },
+    {
+        "id": "vehicle_lock_reminder_read_in",
+        "type": "link in",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "Receber pedido de leitura",
+        "links": [
+            "vehicle_lock_reminder_state_out",
+            "vehicle_lock_reminder_reread_out"
+        ],
+        "x": 115,
+        "y": 295,
+        "wires": [
+            [
+                "vehicle_lock_reminder_read"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_read",
+        "type": "ha-get-entities",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "Ler motor e trava no cache do HA",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "rules": [
+            {
+                "condition": "state_object",
+                "property": "entity_id",
+                "logic": "includes",
+                "value": "binary_sensor.vehicle_primary_engine, lock.vehicle_primary_door_lock",
+                "valueType": "str"
+            }
+        ],
+        "outputType": "array",
+        "outputEmptyResults": true,
+        "outputLocationType": "msg",
+        "outputLocation": "reminder_entities",
+        "outputResultsCount": 1,
+        "blockInputOverrides": true,
+        "x": 300,
+        "y": 295,
+        "wires": [
+            [
+                "vehicle_lock_reminder_snapshot"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_snapshot",
+        "type": "change",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "Extrair estado das duas entidades",
+        "rules": [
+            {
+                "t": "set",
+                "p": "reminder_reading",
+                "pt": "msg",
+                "to": "{\n      \"engine\": reminder_entities[entity_id = \"binary_sensor.vehicle_primary_engine\"][0].state,\n      \"lock\": reminder_entities[entity_id = \"lock.vehicle_primary_door_lock\"][0].state\n    }",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 610,
+        "y": 295,
+        "wires": [
+            [
+                "vehicle_lock_reminder_phase"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_synthetic_in",
+        "type": "link in",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "Receber leitura sintética",
+        "links": [
+            "vehicle_lock_reminder_synthetic_out"
+        ],
+        "x": 685,
+        "y": 360,
+        "wires": [
+            [
+                "vehicle_lock_reminder_phase"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_phase",
+        "type": "switch",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "É confirmação?",
+        "property": "reminder_event",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "confirm",
+                "vt": "str"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 885,
+        "y": 295,
+        "wires": [
+            [
+                "vehicle_lock_reminder_still_unlocked"
+            ],
+            [
+                "vehicle_lock_reminder_check_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_still_unlocked",
+        "type": "switch",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "Motor desligado e destravado?",
+        "property": "reminder_reading.engine = \"off\" and reminder_reading.lock = \"unlocked\"",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 1,
+        "x": 1170,
+        "y": 270,
+        "wires": [
+            [
+                "vehicle_lock_reminder_confirm_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_confirm_out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "Confirmou com motor desligado e destravado → efeito",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_confirm_in"
+        ],
+        "x": 1440,
+        "y": 270,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_check_out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_read_group",
+        "name": "Estado do carro → decidir aviso",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_check_in"
+        ],
+        "x": 1140,
+        "y": 345,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_notice_group",
+        "type": "group",
+        "z": "vehicle_lock_reminder_tab",
+        "name": "2. Acompanhar ciclos, correlacionar resposta e avisar",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_lock_reminder_answer_event",
+            "vehicle_lock_reminder_answer_adapter",
+            "vehicle_lock_reminder_check_in",
+            "vehicle_lock_reminder_test_lifecycle_in",
+            "vehicle_lock_reminder_lifecycle",
+            "vehicle_lock_reminder_notice",
+            "vehicle_lock_reminder_mobile_hub",
+            "vehicle_lock_reminder_reread_gate",
+            "vehicle_lock_reminder_reread_out",
+            "vehicle_lock_reminder_test_reread_out"
+        ],
+        "x": 64,
+        "y": 450,
+        "w": 1410,
+        "h": 260
+    },
+    {
+        "id": "vehicle_lock_reminder_answer_event",
+        "type": "server-events",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Resposta da notificação",
+        "server": "4126427d5e161a03",
+        "version": 3,
+        "eventType": "mobile_app_notification_action",
+        "eventData": "",
+        "exposeAsEntityConfig": "",
+        "waitForRunning": true,
+        "outputProperties": [
+            {
+                "property": "payload",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "eventData"
+            }
+        ],
+        "x": 210,
+        "y": 555,
+        "wires": [
+            [
+                "vehicle_lock_reminder_answer_adapter"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_answer_adapter",
+        "type": "change",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Extrair ação do celular",
+        "rules": [
+            {
+                "t": "set",
+                "p": "reminder_event",
+                "pt": "msg",
+                "to": "answer",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "test_mode",
+                "pt": "msg",
+                "to": "false",
+                "tot": "bool"
+            },
+            {
+                "t": "set",
+                "p": "reminder_action",
+                "pt": "msg",
+                "to": "$exists(payload.event.action) ? payload.event.action : payload.action",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 460,
+        "y": 555,
+        "wires": [
+            [
+                "vehicle_lock_reminder_lifecycle"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_check_in",
+        "type": "link in",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Receber estado do carro",
+        "links": [
+            "vehicle_lock_reminder_check_out"
+        ],
+        "x": 465,
+        "y": 495,
+        "wires": [
+            [
+                "vehicle_lock_reminder_lifecycle"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_lifecycle_in",
+        "type": "link in",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Receber escolha ou reset de TESTE",
+        "links": [
+            "vehicle_lock_reminder_test_lifecycle_out"
+        ],
+        "x": 465,
+        "y": 660,
+        "wires": [
+            [
+                "vehicle_lock_reminder_lifecycle"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_lifecycle",
+        "type": "function",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Aviso por ciclo e resposta válida",
+        "func": "// A night starts at the evening check and retains its identity after midnight.\n// Only an observed ignition cycle can rearm the reminder after the initial check.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\n\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = \"vehicle_lock_reminder_v1\";\nif (test && msg.reminder_event === \"reset\") {\n    flow.set(key, null, store);\n    flow.set(\"vehicle_lock_reminder_test_reading\", null, store);\n    flow.set(\"vehicle_lock_reminder_last_dry_run\", null, store);\n    return null;\n}\n\nconst now = test && Number.isFinite(msg.reminder_now) ? msg.reminder_now : Date.now();\nconst timeZone = env.get(\"TZ\") || \"America/Sao_Paulo\";\nconst [day, minute] = new Intl.DateTimeFormat(\"sv-SE\", {\n    timeZone, year: \"numeric\", month: \"2-digit\", day: \"2-digit\",\n    hour: \"2-digit\", minute: \"2-digit\", hourCycle: \"h23\",\n}).format(now).split(\" \");\nconst start = env.get(\"REMINDER_START_TIME\");\nconst end = env.get(\"REMINDER_END_TIME\");\nif (minute < start && minute >= end) return null;\n\nconst night = minute >= start ? day\n    : new Date(Date.parse(day + \"T00:00:00Z\") - 86_400_000).toISOString().slice(0, 10);\nconst saved = flow.get(key, store);\nconst previous = saved?.night === night ? saved : null;\n\nif (msg.reminder_event === \"answer\") {\n    if (!previous?.token) return null;\n    const action = test ? `${previous.token}_${msg.reminder_choice}` : msg.reminder_action;\n    const confirm = action === `${previous.token}_LOCK`;\n    if (!confirm && action !== `${previous.token}_DECLINE`) return null;\n    // Consume before rereading to prevent parallel callbacks from dispatching twice.\n    flow.set(key, { ...previous, token: null }, store);\n    if (!confirm) return null;\n    msg.reminder_event = \"confirm\";\n    return [null, msg];\n}\n\nconst scheduled = msg.reminder_event === \"schedule\";\nif (scheduled && !test && minute !== start) return null;\nif (!scheduled && msg.reminder_event !== \"observe\") return null;\n\nconst { engine, lock } = msg.reminder_reading ?? {};\nconst state = previous ?? { night, phase: scheduled ? \"initial\" : \"idle\", token: null };\nlet next = state;\nif (engine === \"on\") {\n    if (state.phase !== \"driving\") next = { night, phase: \"driving\", token: null };\n} else if (engine === \"off\") {\n    if (state.phase === \"driving\") next = { ...state, phase: \"after_drive\" };\n    if (next.phase === \"initial\" && lock === \"locked\") next = { ...next, phase: \"idle\" };\n    if ([\"initial\", \"after_drive\"].includes(next.phase) && lock === \"unlocked\" && msg._msgid) {\n        const token = `VEHICLE_LOCK_REMINDER_${msg._msgid}`;\n        flow.set(key, { night, phase: \"idle\", token }, store);\n        msg.reminder_token = token;\n        return [msg, null];\n    }\n}\nif (next !== previous && (previous || scheduled || next.phase !== \"idle\")) flow.set(key, next, store);\nreturn null;",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 740,
+        "y": 555,
+        "wires": [
+            [
+                "vehicle_lock_reminder_notice"
+            ],
+            [
+                "vehicle_lock_reminder_reread_gate"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_notice",
+        "type": "change",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Montar aviso bilíngue e opções",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "O último estado informado indica que as portas do carro estão destravadas. O que fazer: toque e segure esta notificação para escolher Travar ou Não travar.",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "notification",
+                "pt": "msg",
+                "to": "{\n    \"source\": \"lembrete_travar_carro\",\n    \"recipients\": [\"resident_primary\"],\n    \"profile\": \"actionable\",\n    \"title\": \"Carro: portas destravadas\",\n    \"severity\": \"warning\",\n    \"test_mode\": test_mode,\n    \"translations\": {\n      \"en\": {\n        \"title\": \"Car: doors unlocked\",\n        \"message\": \"The car last reported that its doors were unlocked. What to do: press and hold this notification to choose Lock or Don't lock.\"\n      }\n    },\n    \"data\": {\n      \"tag\": \"vehicle_lock_reminder\",\n      \"actions\": [\n        {\"action\": reminder_token & \"_LOCK\", \"title\": \"Travar\"},\n        {\"action\": reminder_token & \"_DECLINE\", \"title\": \"Não travar\"}\n      ]\n    }\n  }",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1035,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_lock_reminder_mobile_hub"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_mobile_hub",
+        "type": "link call",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Hub móvel → resident_primary",
+        "linkType": "static",
+        "links": [
+            "notification_hub_mobile_in"
+        ],
+        "timeout": "180",
+        "x": 1325,
+        "y": 520,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_reread_gate",
+        "type": "switch",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Confirmação de TESTE?",
+        "property": "test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "false"
+            },
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 1045,
+        "y": 610,
+        "wires": [
+            [
+                "vehicle_lock_reminder_reread_out"
+            ],
+            [
+                "vehicle_lock_reminder_test_reread_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_reread_out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Confirmou → reler fechadura",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_read_in"
+        ],
+        "x": 1310,
+        "y": 595,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_test_reread_out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_notice_group",
+        "name": "Confirmou TESTE → reler simulação",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_test_reread_in"
+        ],
+        "x": 1310,
+        "y": 650,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_effect_group",
+        "type": "group",
+        "z": "vehicle_lock_reminder_tab",
+        "name": "3. Encaminhar a intenção ao comando existente ou ao dry-run",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_lock_reminder_confirm_in",
+            "vehicle_lock_reminder_effect_gate",
+            "vehicle_lock_reminder_press",
+            "vehicle_lock_reminder_dry_run"
+        ],
+        "x": 64,
+        "y": 760,
+        "w": 865,
+        "h": 155
+    },
+    {
+        "id": "vehicle_lock_reminder_confirm_in",
+        "type": "link in",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_effect_group",
+        "name": "Receber confirmação com fechadura destravada",
+        "links": [
+            "vehicle_lock_reminder_confirm_out"
+        ],
+        "x": 114,
+        "y": 825,
+        "wires": [
+            [
+                "vehicle_lock_reminder_effect_gate"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_effect_gate",
+        "type": "switch",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_effect_group",
+        "name": "Comando de produção ou TESTE?",
+        "property": "test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "false"
+            },
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 355,
+        "y": 825,
+        "wires": [
+            [
+                "vehicle_lock_reminder_press"
+            ],
+            [
+                "vehicle_lock_reminder_dry_run"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_press",
+        "type": "api-call-service",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_effect_group",
+        "name": "Pedir TRAVAR pelo controle do carro",
+        "server": "4126427d5e161a03",
+        "version": 7,
+        "debugenabled": false,
+        "action": "input_button.press",
+        "floorId": [],
+        "areaId": [],
+        "deviceId": [],
+        "entityId": [
+            "input_button.vehicle_primary_lock_now"
+        ],
+        "labelId": [],
+        "data": "",
+        "dataType": "json",
+        "mergeContext": "",
+        "mustacheAltTags": false,
+        "outputProperties": [],
+        "queue": "none",
+        "blockInputOverrides": true,
+        "domain": "input_button",
+        "service": "press",
+        "x": 730,
+        "y": 805,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_dry_run",
+        "type": "function",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_effect_group",
+        "name": "TESTE: registrar pedido simulado",
+        "func": "flow.set(\n    \"vehicle_lock_reminder_last_dry_run\",\n    { action: \"lock\", simulated: true, dispatched: false },\n    \"memoryOnly\"\n);\nnode.status({ fill: \"blue\", shape: \"dot\", text: \"travar simulado; nenhum serviço chamado\" });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 730,
+        "y": 865,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_group",
+        "type": "group",
+        "z": "vehicle_lock_reminder_tab",
+        "name": "4. TESTE manual sem notificação ou comando real",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_lock_reminder_test_help",
+            "vehicle_lock_reminder_test_schedule",
+            "vehicle_lock_reminder_test_unlocked",
+            "vehicle_lock_reminder_test_locked",
+            "vehicle_lock_reminder_test_unavailable",
+            "vehicle_lock_reminder_test_engine_on",
+            "vehicle_lock_reminder_test_engine_off",
+            "vehicle_lock_reminder_test_reset",
+            "vehicle_lock_reminder_test_confirm",
+            "vehicle_lock_reminder_test_decline",
+            "vehicle_lock_reminder_test_reading",
+            "vehicle_lock_reminder_test_reread_in",
+            "vehicle_lock_reminder_synthetic_out",
+            "vehicle_lock_reminder_test_lifecycle_out"
+        ],
+        "x": 64,
+        "y": 965,
+        "w": 1120,
+        "h": 520
+    },
+    {
+        "id": "vehicle_lock_reminder_test_help",
+        "type": "comment",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: reset → estado → agenda → resposta",
+        "info": "Relógio sintético fixo em uma noite às 21h30. Reset → Destravado → Agenda → Travar: pedido simulado. Reset → Motor ligado → Destravado → Agenda: sem aviso até Motor desligado. Outro ciclo Motor ligado → Motor desligado rearma. Se Travado ao desligar, Destravado avisa. Não travar encerra a pergunta. Ao confirmar depois de Travado, Indisponível ou Motor ligado, nenhum comando. Repetir resposta também não comanda.",
+        "x": 345,
+        "y": 1005,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_test_schedule",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: agenda 21h30",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "schedule",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1060,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_unlocked",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: destravado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "observe",
+                "vt": "str"
+            },
+            {
+                "p": "reminder_test_lock",
+                "v": "unlocked",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1105,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_locked",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: travado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "observe",
+                "vt": "str"
+            },
+            {
+                "p": "reminder_test_lock",
+                "v": "locked",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1150,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_unavailable",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: trava indisponível",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "observe",
+                "vt": "str"
+            },
+            {
+                "p": "reminder_test_lock",
+                "v": "unavailable",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1195,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_engine_on",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: motor ligado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "observe",
+                "vt": "str"
+            },
+            {
+                "p": "reminder_test_engine",
+                "v": "on",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1240,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_engine_off",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: motor desligado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "observe",
+                "vt": "str"
+            },
+            {
+                "p": "reminder_test_engine",
+                "v": "off",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1285,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_reset",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: reset",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "reset",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1345,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_lifecycle_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_confirm",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: Travar",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "answer",
+                "vt": "str"
+            },
+            {
+                "p": "reminder_choice",
+                "v": "LOCK",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1390,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_lifecycle_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_decline",
+        "type": "inject",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "TESTE: Não travar",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reminder_now",
+                "v": "1785717000000",
+                "vt": "num"
+            },
+            {
+                "p": "reminder_event",
+                "v": "answer",
+                "vt": "str"
+            },
+            {
+                "p": "reminder_choice",
+                "v": "DECLINE",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1435,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_lifecycle_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_reading",
+        "type": "function",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "Acumular e reler estado sintético",
+        "func": "if (msg.test_mode !== true) return null;\n\nconst key = \"vehicle_lock_reminder_test_reading\";\nconst reading = flow.get(key, \"memoryOnly\") ?? { lock: \"locked\", engine: \"off\" };\nif (msg.reminder_test_lock) reading.lock = msg.reminder_test_lock;\nif (msg.reminder_test_engine) reading.engine = msg.reminder_test_engine;\nflow.set(key, reading, \"memoryOnly\");\nmsg.reminder_reading = { ...reading };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 675,
+        "y": 1165,
+        "wires": [
+            [
+                "vehicle_lock_reminder_synthetic_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_test_reread_in",
+        "type": "link in",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "Reler estado de TESTE",
+        "links": [
+            "vehicle_lock_reminder_test_reread_out"
+        ],
+        "x": 465,
+        "y": 1290,
+        "wires": [
+            [
+                "vehicle_lock_reminder_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_synthetic_out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "Leitura de TESTE → avaliar",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_synthetic_in"
+        ],
+        "x": 1050,
+        "y": 1165,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_test_lifecycle_out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "vehicle_lock_reminder_test_group",
+        "name": "Ação de TESTE → lifecycle",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_test_lifecycle_in"
+        ],
+        "x": 535,
+        "y": 1390,
+        "wires": []
+    },
+    {
+        "id": "global_observer_coverage__vehicle_lock_reminder_tab__group",
+        "type": "group",
+        "z": "vehicle_lock_reminder_tab",
+        "name": "Observabilidade global: erros e indisponibilidade",
+        "style": {
+            "label": true,
+            "color": "#d97b72"
+        },
+        "nodes": [
+            "global_observer_coverage__vehicle_lock_reminder_tab__catch",
+            "global_observer_coverage__vehicle_lock_reminder_tab__status",
+            "global_observer_coverage__vehicle_lock_reminder_tab__annotate",
+            "global_observer_coverage__vehicle_lock_reminder_tab__out"
+        ],
+        "x": 1620,
+        "y": 40,
+        "w": 720,
+        "h": 162
+    },
+    {
+        "id": "global_observer_coverage__vehicle_lock_reminder_tab__catch",
+        "type": "catch",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "global_observer_coverage__vehicle_lock_reminder_tab__group",
+        "name": "Capturar erros de toda a aba",
+        "scope": null,
+        "uncaught": false,
+        "x": 1760,
+        "y": 100,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_lock_reminder_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_lock_reminder_tab__status",
+        "type": "status",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "global_observer_coverage__vehicle_lock_reminder_tab__group",
+        "name": "Observar indisponibilidade da aba",
+        "scope": null,
+        "x": 1770,
+        "y": 160,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_lock_reminder_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_lock_reminder_tab__annotate",
+        "type": "function",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "global_observer_coverage__vehicle_lock_reminder_tab__group",
+        "name": "Identificar fluxo observado",
+        "func": "msg._global_observer = {\"flow_id\":\"vehicle_lock_reminder_tab\",\"flow_label\":\"lembrete_travar_carro\"};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2040,
+        "y": 130,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_lock_reminder_tab__out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_lock_reminder_tab__out",
+        "type": "link out",
+        "z": "vehicle_lock_reminder_tab",
+        "g": "global_observer_coverage__vehicle_lock_reminder_tab__group",
+        "name": "Falha da aba → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_events_in"
+        ],
+        "x": 2285,
+        "y": 130,
+        "wires": []
     }
 ]

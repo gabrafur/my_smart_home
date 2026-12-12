@@ -93,6 +93,7 @@
     { "id": "codex-models", "area": "operations", "strategy": "full pair", "pt": "docs/CODEX_MODELOS.md", "en": "docs/CODEX_MODELOS.en.md" },
     { "id": "tv-wake-on-lan", "area": "features", "strategy": "full pair", "pt": "docs/WAKE_ON_LAN_TV_SALA.md", "en": "docs/WAKE_ON_LAN_TV_SALA.en.md" },
     { "id": "garage-gate-pulse", "area": "features", "strategy": "full pair", "pt": "docs/PORTAO_GARAGEM_BOTAO_PULSO.md", "en": "docs/PORTAO_GARAGEM_BOTAO_PULSO.en.md" },
+    { "id": "vehicle-lock-reminder", "area": "features", "strategy": "full pair", "pt": "docs/LEMBRETE_TRAVAR_CARRO_NODERED.md", "en": "docs/VEHICLE_LOCK_REMINDER_NODERED.en.md" },
     { "id": "global-failure-observer", "area": "operations", "strategy": "full pair", "pt": "docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md", "en": "docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md" },
     { "id": "mcp-household-tools", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/household-lights.md", "en": "docs/raspberry-mcp/reference/household-lights.en.md" },
     { "id": "mcp-household-router", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/router.md", "en": "docs/raspberry-mcp/reference/router.en.md" },
