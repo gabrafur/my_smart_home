@@ -43,8 +43,9 @@ fit in the passive collector, which runs with no capability at all.
   thermal thresholds (WCTEMP/CCTEMP) come from Identify Controller, not from this log.
 - **Dashboard**: own section "Saúde do SSD (SMART)" / "SSD health (SMART)" on the Server tab,
   beside "System disk" (`row_span: 4`, measured in the browser at 1366, 1440 and 1920 px). In
-  view: temperature (with 24 h), the critical warning with its bits, media errors and wear; the
-  collection state, spare and its threshold, data written, power-on hours and unsafe shutdowns
+  view: temperature (with 24 h), the critical warning with its bits, media errors (with the time
+  of the last increase, once there is one) and wear; the collection state (its reason only when
+  the read is not ok), spare and its threshold, data written, power-on hours and unsafe shutdowns
   are in the "SSD details (SMART)" card. On Health, the critical warning shows under "Needs
   attention" only while it is on.
 - **Eva**: the nine entities are in the `ha_states_read` seed with `measured_at`; the broker uses

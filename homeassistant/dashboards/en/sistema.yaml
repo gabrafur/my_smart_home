@@ -2522,7 +2522,7 @@ views:
               columns: 6
           - type: tile
             entity: sensor.raspberry_pi_system_disk_wear
-            name: Estimated wear (not space used)
+            name: Wear (not space used)
             icon: mdi:harddisk-plus
             color: indigo
             grid_options:
@@ -2544,7 +2544,7 @@ views:
             color: indigo
             state_content:
               - state
-              - increased_since_last_valid
+              - last_increase_at
             grid_options:
               columns: 6
           - type: entities
@@ -2555,10 +2555,15 @@ views:
             entities:
               - entity: sensor.raspberry_pi_system_disk_smart
                 name: SMART read
-              - type: attribute
-                entity: sensor.raspberry_pi_system_disk_smart
-                attribute: reason
-                name: Read reason
+              - type: conditional
+                conditions:
+                  - entity: sensor.raspberry_pi_system_disk_smart
+                    state_not: ok
+                row:
+                  type: attribute
+                  entity: sensor.raspberry_pi_system_disk_smart
+                  attribute: reason
+                  name: Read reason
               - type: attribute
                 entity: sensor.raspberry_pi_system_disk_smart
                 attribute: measured_at
