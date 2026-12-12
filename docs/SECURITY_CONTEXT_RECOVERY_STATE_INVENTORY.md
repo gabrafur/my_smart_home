@@ -1,5 +1,7 @@
 # Inventário de estado e recovery dos flows de segurança
 
+[Português (principal)](SECURITY_CONTEXT_RECOVERY_STATE_INVENTORY.md) · [English](SECURITY_CONTEXT_RECOVERY_STATE_INVENTORY.en.md)
+
 Este inventário cobre `localizacao_pessoas`, `contexto_vehicle_primary`,
 `contexto_chegadas` e `iluminacao_seguranca`. A regra arquitetural é:
 

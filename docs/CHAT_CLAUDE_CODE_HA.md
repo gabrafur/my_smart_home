@@ -1,5 +1,7 @@
 # Chat "Claude Code (Full Access)" dentro do Home Assistant
 
+[Português (principal)](CHAT_CLAUDE_CODE_HA.md) · [English](CHAT_CLAUDE_CODE_HA.en.md)
+
 ## O que é
 
 Dois assistentes de desenvolvimento no HA, separados do
