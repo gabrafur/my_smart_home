@@ -10,5 +10,6 @@ const cwd = fileURLToPath(new URL("./router/", import.meta.url));
 test("household router broker passes its synthetic suite", () => {
   const result = spawnSync("python3", ["-B", "-m", "unittest", "test_broker"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Ran 20 tests/);
+  const executed = /^Ran (\d+) tests in /m.exec(result.stderr);
+  assert.ok(executed && Number(executed[1]) >= 22, result.stderr);
 });
