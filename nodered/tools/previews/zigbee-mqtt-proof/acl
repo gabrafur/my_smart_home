@@ -1,0 +1,12 @@
+user bridge
+topic write zigbee2mqtt/bridge/state
+topic write zigbee2mqtt/bridge/response/health_check
+topic read zigbee2mqtt/bridge/request/health_check
+
+user collector
+topic read zigbee2mqtt/bridge/state
+topic read zigbee2mqtt/bridge/response/health_check
+topic write zigbee2mqtt/bridge/request/health_check
+
+user other
+topic read preview/unused

@@ -32,6 +32,10 @@ test uses a temporary isolated Node-RED container with a synthetic flow and no
 household volumes, credentials, or network. `npm --prefix ia-bridge test` uses
 the Node Test Runner's recursive discovery for all relevant `*.test.js` files.
 
+The [isolated MQTT proof preview](../nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.md)
+exercises live and retained Zigbee state delivery through the Node-RED MQTT
+node. The manual lab uses synthetic data and records alerts in dry-run mode.
+
 Node.js tests under `scripts/` are recursively discovered by
 `scripts/test-all.mjs`. Restore, bootstrap, and demo are explicit categories
 run by `make restore-test`, `make bootstrap-test`, and `make demo-test`.

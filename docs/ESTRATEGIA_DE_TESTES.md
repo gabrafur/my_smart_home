@@ -33,6 +33,10 @@ Node-RED temporário, isolado, com flow sintético e sem volumes, credenciais ou
 rede da residência. `npm --prefix ia-bridge test` usa a descoberta recursiva do
 Node Test Runner para todos os `*.test.js` pertinentes.
 
+A [prévia isolada de prova MQTT](../nodered/tools/previews/zigbee-mqtt-proof/LEIA-ME.md)
+exercita a entrega viva e retida do estado Zigbee pelo nó MQTT do Node-RED.
+O laboratório manual usa dados sintéticos e registra os alertas em dry-run.
+
 Os testes Node.js de `scripts/` são descobertos recursivamente por
 `scripts/test-all.mjs`. Restore, bootstrap e demo são categorias explícitas e
 rodam pelos alvos `make restore-test`, `make bootstrap-test` e `make demo-test`.
