@@ -120,18 +120,28 @@ test('receipt distinguishes webhook acceptance from assistant processing and res
   assert.equal(reply.result.structuredContent.assistant_final_result, 'unknown');
 });
 
+function throttlingRow(mask = '0x0', measured_at = new Date(now - 30000).toISOString()) {
+  return {entity_id: 'sensor.raspberry_pi_throttled_hex', state: mask, available: true,
+    measured_at, age_basis: 'producer_collected_at', attributes: {throttling_status: 'ok'},
+    last_observation: {value: mask, measured_at}};
+}
+
+function hardwareClock(measured_at) {
+  return {measured_at, age_basis: 'producer_collected_at', attributes: {reading_status: 'ok'}};
+}
+
 function statusFixture(overrides = {}, pauses = []) {
   const calls = [];
   const at = '2026-01-01T08:29:50.000Z';
   const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(m => ['warning', 'critical']
-    .map(s => ({entity_id: `binary_sensor.raspberry_pi_${m}_${s}`, state: m === 'swap' && s === 'warning' ? 'on' : 'off', available: true})));
+    .map(s => ({entity_id: `binary_sensor.raspberry_pi_${m}_${s}`, state: m === 'swap' && s === 'warning' ? 'on' : 'off', available: true,
+      ...(m === 'hardware' ? hardwareClock(at) : {attributes: {}})})));
   const replies = {
     service_health: {observed_at: at, data: [{service: 'homeassistant', state: 'running', health: 'healthy'},
       {service: 'nodered', state: 'running', health: 'healthy'}, {service: 'mosquitto', state: 'running', health: 'not_configured'}]},
     host_diagnostics: {evidence: {temperature: {data: {celsius: 61}}, memory: {data: {MemAvailable: 2, MemTotal: 8, SwapFree: 0, SwapTotal: 2}},
       throttling: {collection_error: 'device_unavailable_to_unprivileged_private_devices_broker', data: null}}},
-    ha_states_read: {state: 'observed', observed_at: at, entities: [...sensors,
-      {entity_id: 'sensor.raspberry_pi_throttled_hex', state: '0x0', available: true}]},
+    ha_states_read: {state: 'observed', observed_at: at, entities: [...sensors, throttlingRow()]},
     backup_results: {data: {
       git: {status: 'success', reason: 'none', evidence: {source: 'git_backup.result', observed_at: '2026-01-01T04:00:10Z', state: 'unknown',
         freshness: {policy: 'producer_cadence_v1', max_age_seconds: 93600}}},
@@ -333,14 +343,15 @@ test('host and host_pressure retain canonical window evidence with original cloc
 });
 
 test('household status reports the producer pressure rule rather than mistaking swap occupancy for an incident', async () => {
+  const at = new Date(now - 12000).toISOString();
   const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(metric =>
     ['warning', 'critical'].map(severity => ({entity_id: `binary_sensor.raspberry_pi_${metric}_${severity}`,
       state: metric === 'swap' && severity === 'warning' ? 'on' : 'off', available: true,
-      attributes: metric === 'swap' ? {threshold: '>= 25 % for 10 min'} : {}})));
-  const at = new Date(now - 12000).toISOString();
+      ...(metric === 'hardware' ? hardwareClock(at)
+        : {attributes: metric === 'swap' ? {threshold: '>= 25 % for 10 min'} : {}})})));
   async function hostFor(state, attrs) {
     const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: now / 1000, entities: [...sensors,
-      {entity_id: 'sensor.raspberry_pi_throttled_hex', state: '0x0', available: true},
+      throttlingRow(),
       {entity_id: 'sensor.raspberry_pi_memory_pressure', state, available: true, attributes: {collected_at: at, ...attrs}}]}});
     const res = (await route(request('household_status_read', {}))).result.structuredContent;
     return res.components.find(item => item.component === 'host');
@@ -362,18 +373,98 @@ test('household status says throttling is not observable when Home Assistant has
       .map(s => ({entity_id: `binary_sensor.raspberry_pi_${m}_${s}`, state: 'off', available: true}))),
     {entity_id: 'sensor.raspberry_pi_throttled_hex', state: 'not_supported', available: true}]}});
   const host = (await route(request('household_status_read', {}))).result.structuredContent.components[0];
-  assert.deepEqual([host.state, host.certainty], ['ok', 'medium']);
-  assert.deepEqual(host.reasons, ['no_home_assistant_host_warning', 'throttling_not_observable']);
+  assert.deepEqual([host.state, host.certainty], ['unknown', 'medium']);
+  assert.deepEqual(host.reasons, ['throttling_not_observable']);
   assert.equal(host.facts.throttling_source, 'unavailable');
   assert.equal(host.age_seconds, 30);
   assert.equal(host.observed_at, new Date(observed * 1000).toISOString());
+});
+
+test('stale flags stay historical even while CPU temperature and the HA response are fresh', async () => {
+  const historicalAt = new Date(now - 11 * 3600000).toISOString();
+  const temperatureAt = new Date(now - 7000).toISOString();
+  const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(metric =>
+    ['warning', 'critical'].map(severity => ({entity_id: `binary_sensor.raspberry_pi_${metric}_${severity}`,
+      state: 'off', available: true, ...(metric === 'hardware' ? hardwareClock(historicalAt) : {})})));
+  async function hostFor(hex, criticalState, temperatureWarning = false) {
+    const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: now / 1000,
+      entities: [...sensors.map(row => ({...row,
+        state: row.entity_id.endsWith('hardware_critical') ? criticalState
+          : row.entity_id.endsWith('temperature_warning') && temperatureWarning ? 'on' : 'off'})), hex]},
+    host_diagnostics: {evidence: {temperature: {data: {celsius: 60.6}, observed_at: temperatureAt},
+      throttling: {source: 'vcgencmd.get_throttled', data: null, collection_error: 'unavailable_or_invalid'}}}});
+    return (await route(request('household_status_read', {}))).result.structuredContent.components[0];
+  }
+  for (const hex of [
+    throttlingRow('0x80000', historicalAt),
+    {...throttlingRow('0x80000', historicalAt), state: 'unknown', available: false, measured_at: null,
+      age_basis: 'producer_sample_time_unconfirmed', attributes: {throttling_status: 'host_status_stale'}},
+    {...throttlingRow('0x80000', historicalAt), measured_at: new Date(now - 5000).toISOString(),
+      age_basis: 'home_assistant_last_report'},
+  ]) {
+    for (const hardwareState of ['off', 'on']) {
+      const host = await hostFor(hex, hardwareState);
+      assert.deepEqual([host.state, host.reasons], ['unknown', ['throttling_not_observable']]);
+      assert.deepEqual([host.facts.throttled_hex, host.facts.throttling_active_flags, host.facts.throttling_active_cause],
+        [null, null, null]);
+      assert.deepEqual([host.facts.throttling_last_observed_hex, host.facts.throttling_historical_flags,
+        host.facts.throttling_observed_at, host.facts.throttling_age_seconds], ['0x80000', 8, historicalAt, 39600]);
+      assert.deepEqual([host.facts.temperature_celsius, host.facts.temperature_observed_at,
+        host.facts.temperature_age_seconds], [60.6, temperatureAt, 7]);
+    }
+  }
+  const concurrentWarning = await hostFor(throttlingRow('0x80000', historicalAt), 'off', true);
+  assert.deepEqual([concurrentWarning.state, concurrentWarning.reasons],
+    ['attention', ['temperature_warning', 'throttling_not_observable']]);
+});
+
+test('fresh firmware flags are decoded separately from sticky history and keep the HA alert route', async () => {
+  const collectedAt = new Date(now - 30000).toISOString();
+  const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(metric =>
+    ['warning', 'critical'].map(severity => ({entity_id: `binary_sensor.raspberry_pi_${metric}_${severity}`,
+      state: 'off', available: true, ...(metric === 'hardware' ? hardwareClock(collectedAt) : {})})));
+  const cases = [
+    ['0x80008', 'thermal', 8, 8],
+    ['0x8', 'thermal', 8, 0], ['0x1', 'undervoltage', 1, 0], ['0x90009', 'thermal_and_undervoltage', 9, 9],
+    ['0x4', 'undetermined', 4, 0], ['0x80000', 'none', 0, 8], ['0x10000', 'none', 0, 1],
+  ];
+  for (const [hex, cause, active, history] of cases) {
+    const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: now / 1000,
+      entities: [...sensors.map(row => ({...row,
+        state: row.entity_id.endsWith('hardware_critical') && active ? 'on' : 'off'})), throttlingRow(hex, collectedAt)]}});
+    const host = (await route(request('household_status_read', {}))).result.structuredContent.components[0];
+    assert.deepEqual([host.facts.throttled_hex, host.facts.throttling_active_cause,
+      host.facts.throttling_active_flags, host.facts.throttling_historical_flags], [hex, cause, active, history]);
+    assert.equal(host.state, active ? 'critical' : 'ok');
+  }
+});
+
+test('direct firmware diagnostics require a valid independent source clock', async () => {
+  const historicalAt = new Date(now - 11 * 3600000).toISOString();
+  const firmwareAt = new Date(now - 2000).toISOString();
+  async function hostFor(observed_at) {
+    const {route} = statusFixture({ha_states_read: {state: 'observed', observed_at: now / 1000,
+      entities: [throttlingRow('0x10000', historicalAt)]},
+    host_diagnostics: {evidence: {throttling: {source: 'vcgencmd.get_throttled', observed_at, state: 'unknown',
+      data: {raw_mask: 0x90009}}}}});
+    return (await route(request('household_status_read', {}))).result.structuredContent.components[0];
+  }
+  const current = await hostFor(firmwareAt);
+  assert.deepEqual([current.facts.throttling_source, current.facts.throttling_observed_at,
+    current.facts.throttling_active_cause, current.facts.throttled_hex],
+  ['host_diagnostics_vcgencmd', firmwareAt, 'thermal_and_undervoltage', '0x90009']);
+  for (const at of [undefined, new Date(now + 1000).toISOString(), new Date(now - 121000).toISOString()]) {
+    const host = await hostFor(at);
+    assert.deepEqual([host.state, host.facts.throttling_active_cause, host.facts.throttling_historical_flags],
+      ['unknown', null, 1]);
+  }
 });
 
 test('canonical incomplete host coverage cannot be summarized as ok', async () => {
   const sensors = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'].flatMap(m => ['warning', 'critical']
     .map(s => ({entity_id: `binary_sensor.raspberry_pi_${m}_${s}`, state: 'off', available: true})));
   const {route} = statusFixture({ha_states_read: {state: 'observed', entities: [...sensors,
-    {entity_id: 'sensor.raspberry_pi_throttled_hex', state: '0x0', available: true},
+    throttlingRow(),
     {entity_id: 'sensor.raspberry_pi_health', state: 'incomplete', available: true,
       attributes: {classification_reason: 'partial_metrics', missing_sources: ['pmic:stale']}}]}});
   const host = (await route(request('household_status_read', {}))).result.structuredContent.components[0];

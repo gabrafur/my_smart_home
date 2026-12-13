@@ -727,6 +727,20 @@ that reason, and without a valid reading every `*_now` and `*_occurred` bit is
 null, never `false`: an unread condition is not a recovery. Installation:
 `scripts/host-throttling/install.py` (Root operator, `rollback`).
 
+Use `collected_at` on `sensor.raspberry_pi_throttled_hex` to determine the age
+of the firmware sample. The timestamp on `sensor.raspberry_pi_metrics_raw`
+tracks the cycle that reads CPU temperature. The projected sensor's
+`last_updated` may stay fixed while the reading stays the same. An expired
+firmware sample remains visible as `last_observed_hex` for diagnostics. Current
+flags become unknown and health coverage is incomplete unless another rule
+confirms an alert. A recent temperature can be evaluated against its own threshold.
+
+For the [active firmware flags](https://www.raspberrypi.com/documentation/computers/os.html#get_throttled),
+`0x8` indicates a thermal limit, `0x1` indicates undervoltage, and together
+they indicate both conditions. `0x2` or `0x4` alone indicates limiting with
+an undetermined cause. The critical notification records the cause,
+hexadecimal flags, and time from the sample that triggered the alert.
+
 The "occurred" bits (16 to 19) are sticky and only clear on reboot; the
 `raspberrypi_hwmon` driver does not clear bit 19. Until 11/12/2026, a one-minute
 spike at the soft temperature limit (`0x80000`) left
@@ -738,7 +752,9 @@ for the first time in the last hour becomes a warning. A bit already on without 
 record of the current boot (deploy in the middle of the boot or lost state) only
 gets a date if the boot is less than an hour old; otherwise it stays with an
 unknown time and counts only as history. Without a reading or without `boot_id`,
-`throttling_event_recent` is null and the alert keeps the last state.
+`throttling_event_recent` is null and the alert keeps the last state. The
+recent-event notification describes the history, and its closure marks the
+end of the one-hour warning window.
 
 ### Raspberry Pi offline
 

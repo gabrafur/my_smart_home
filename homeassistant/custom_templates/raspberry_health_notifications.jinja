@@ -8,6 +8,30 @@
   {{- labels.get(metric, metric) -}}
 {%- endmacro %}
 
+{%- macro raspberry_firmware_cause(cause, language) -%}
+  {%- set labels = {
+    'thermal': ['limite térmico', 'thermal limit'],
+    'undervoltage': ['subtensão', 'undervoltage'],
+    'thermal_and_undervoltage': ['limite térmico e subtensão', 'thermal limit and undervoltage'],
+    'undetermined': ['limitação do firmware com causa indeterminada', 'firmware limitation with undetermined cause']
+  } -%}
+  {{- labels.get(cause, labels.undetermined)[1 if language == 'en' else 0] -}}
+{%- endmacro %}
+
+{%- macro raspberry_firmware_action(cause, language) -%}
+  {%- set actions = {
+    'thermal': ['Verifique a ventilação, a ventoinha e a carga da CPU.',
+                'Check airflow, the fan, and CPU load.'],
+    'undervoltage': ['Verifique a alimentação USB-C e o cabo.',
+                     'Check the USB-C power supply and cable.'],
+    'thermal_and_undervoltage': ['Verifique a ventilação, a ventoinha, a alimentação USB-C e o cabo.',
+                                 'Check airflow, the fan, the USB-C power supply, and the cable.'],
+    'undetermined': ['Consulte as flags do firmware e as medições no painel Saúde do Raspberry Pi.',
+                     'Review the firmware flags and measurements on the Raspberry Pi health dashboard.']
+  } -%}
+  {{- actions.get(cause, actions.undetermined)[1 if language == 'en' else 0] -}}
+{%- endmacro %}
+
 {%- macro raspberry_health_threshold_en(entity, value) -%}
   {%- set thresholds = {
     'binary_sensor.raspberry_pi_power_supply_limited': 'Below 5000 mA for 2 min',

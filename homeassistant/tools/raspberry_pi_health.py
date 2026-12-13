@@ -36,6 +36,7 @@ THROTTLING_STATUS_PATH = Path(
     os.environ.get("PI_THROTTLING_STATUS_PATH", str(CONFIG_PATH / ".throttling-status" / "status.json"))
 )
 THROTTLING_STATUS_MAX_AGE_SECONDS = 300
+THROTTLED_HEX = re.compile(r"0x[0-9a-fA-F]{1,8}")
 # Since 10/12/2026 the same host file (schema 2) also carries "pmic" and "kernel_storage" sections.
 HOST_STATUS_MAX_BYTES = 16384
 # The FAN uses the existing minute timer, with room for scheduling jitter.
@@ -920,7 +921,7 @@ def run_command(command: list[str]) -> dict[str, str | bool | int | None]:
 
 def host_status(now: float | None = None, *, max_age: float | None = THROTTLING_STATUS_MAX_AGE_SECONDS
                 ) -> tuple[dict | None, str]:
-    """Return (data, reason) from the host collector file; data is None unless it is fresh and well formed."""
+    """Read a valid host snapshot, requiring freshness unless max_age is None."""
     now = time.time() if now is None else now
     try:
         if THROTTLING_STATUS_PATH.stat().st_size > HOST_STATUS_MAX_BYTES:
@@ -932,22 +933,12 @@ def host_status(now: float | None = None, *, max_age: float | None = THROTTLING_
         return None, "host_status_unreadable"
     raw = data.get("throttled_hex") if isinstance(data, dict) else None
     collected = data.get("collected_at") if isinstance(data, dict) else None
-    if not isinstance(raw, str) or not raw.startswith("0x") or not 3 <= len(raw) <= 10:
-        return None, "host_status_invalid"
-    try:
-        int(raw, 16)
-    except ValueError:
+    if not isinstance(raw, str) or not THROTTLED_HEX.fullmatch(raw):
         return None, "host_status_invalid"
     if (type(collected) not in (int, float) or not 0 < collected <= now
             or max_age is not None and now - collected > max_age):
         return None, "host_status_stale"
     return data, "host_collector"
-
-
-def host_throttling_status(now: float | None = None) -> tuple[str | None, str]:
-    """Return (raw hex, reason) from the host collector file; raw is None unless it is fresh and well formed."""
-    data, reason = host_status(now)
-    return (data["throttled_hex"], reason) if data else (None, reason)
 
 
 def _host_section(name: str, now: float | None) -> tuple[dict | None, str, str | None]:
@@ -1209,8 +1200,19 @@ def ssd_smart_metrics(now: float | None = None) -> dict:
     return metrics
 
 
+def throttling_cause(undervoltage: bool, thermal: bool, other_limit: bool) -> str:
+    if undervoltage and thermal:
+        return "thermal_and_undervoltage"
+    if thermal:
+        return "thermal"
+    if undervoltage:
+        return "undervoltage"
+    return "undetermined" if other_limit else "none"
+
+
 def throttling_metrics(now: float | None = None) -> dict:
     result = run_command(["vcgencmd", "get_throttled"])
+    now = time.time() if now is None else now
     metrics: dict[str, bool | str | int | None] = {
         "vcgencmd_available": bool(result["ok"]),
         "vcgencmd_error": None if result["ok"] else str(result["stderr"] or result["stdout"] or "unavailable"),
@@ -1219,33 +1221,36 @@ def throttling_metrics(now: float | None = None) -> dict:
         # _invalid...). Without a fresh reading every bit is null, never false: an unread condition
         # is not a recovery, and the HA alerts keep their last confirmed state.
         "throttling_status": None,
+        "throttling_collected_at": None,
+        "throttling_last_observed_hex": None,
+        "throttling_active_cause": None,
         "throttled_hex": None,
         "throttled_value": None,
-        "under_voltage_now": False,
-        "frequency_capped_now": False,
-        "throttled_now": False,
-        "soft_temperature_limit_now": False,
-        "under_voltage_occurred": False,
-        "frequency_capped_occurred": False,
-        "throttling_occurred": False,
-        "soft_temperature_limit_occurred": False,
+        "under_voltage_now": None,
+        "frequency_capped_now": None,
+        "throttled_now": None,
+        "soft_temperature_limit_now": None,
+        "under_voltage_occurred": None,
+        "frequency_capped_occurred": None,
+        "throttling_occurred": None,
+        "soft_temperature_limit_occurred": None,
     }
-    unread = {key: None for key in metrics if key.endswith(("_now", "_occurred"))}
-    if result["ok"] and "=" in str(result["stdout"]):
-        raw = str(result["stdout"]).split("=", 1)[1].strip()
-        metrics["throttling_source"] = "vcgencmd"
+    raw = str(result["stdout"]).removeprefix("throttled=").strip() if result["ok"] else ""
+    if THROTTLED_HEX.fullmatch(raw):
+        source, collected = "vcgencmd", now
     else:
-        raw, source = host_throttling_status(now)
-        metrics["throttling_source"] = source
-        if raw is None:
-            metrics.update(unread, throttling_status=source)
+        snapshot, source = host_status(now, max_age=None)
+        if snapshot is None:
+            metrics.update(throttling_source=source, throttling_status=source)
             return metrics
-    try:
-        value = int(raw, 16)
-    except ValueError:
-        metrics.update(unread, throttling_status="throttled_hex_invalid")
+        raw, collected = snapshot["throttled_hex"], snapshot["collected_at"]
+    raw = raw.lower()
+    metrics.update(throttling_collected_at=_iso(collected), throttling_last_observed_hex=raw)
+    if now - collected > THROTTLING_STATUS_MAX_AGE_SECONDS:
+        metrics.update(throttling_source="host_status_stale", throttling_status="host_status_stale")
         return metrics
-    metrics["throttling_status"] = "ok"
+    value = int(raw, 16)
+    metrics.update(throttling_source=source, throttling_status="ok")
 
     metrics.update(
         {
@@ -1261,6 +1266,10 @@ def throttling_metrics(now: float | None = None) -> dict:
             "soft_temperature_limit_occurred": bool(value & (1 << 19)),
         }
     )
+    metrics["throttling_active_cause"] = throttling_cause(
+        metrics["under_voltage_now"], metrics["soft_temperature_limit_now"],
+        metrics["frequency_capped_now"] or metrics["throttled_now"],
+    )
     return metrics
 
 
@@ -1275,7 +1284,7 @@ STICKY_THROTTLING_BITS = ("under_voltage", "frequency_capped", "throttling", "so
 
 
 def throttling_event_metrics(previous: dict, now: float, metrics: dict, boot_id: str | None) -> dict:
-    unread = {"throttling_event_first_seen_at": None, "throttling_event_recent": None}
+    unread = {"throttling_event_first_seen_at": None, "throttling_event_recent": None, "throttling_event_cause": None}
     if metrics.get("throttling_status") != "ok" or not boot_id:
         return unread
     record = previous.get("throttling_events")
@@ -1285,6 +1294,8 @@ def throttling_event_metrics(previous: dict, now: float, metrics: dict, boot_id:
         record = {"boot_id": boot_id, "first_seen": {}}
     uptime = metrics.get("uptime_seconds")
     young_boot = isinstance(uptime, (int, float)) and 0 <= uptime < THROTTLING_EVENT_WINDOW_SECONDS
+    sample_at = metrics.get("throttling_collected_at")
+    observed_at = datetime.fromisoformat(sample_at).timestamp() if sample_at else now
     first_seen: dict = {}
     for name in STICKY_THROTTLING_BITS:
         if metrics.get(f"{name}_occurred") is not True:
@@ -1292,13 +1303,17 @@ def throttling_event_metrics(previous: dict, now: float, metrics: dict, boot_id:
         if name in record["first_seen"]:
             first_seen[name] = record["first_seen"][name]
         else:
-            first_seen[name] = now if not fresh or young_boot else None
+            first_seen[name] = observed_at if not fresh or young_boot else None
     previous["throttling_events"] = {"boot_id": boot_id, "first_seen": first_seen}
     dated = [at for at in first_seen.values() if isinstance(at, (int, float)) and at <= now]
+    recent = {name for name, at in first_seen.items()
+              if isinstance(at, (int, float)) and 0 <= now - at < THROTTLING_EVENT_WINDOW_SECONDS}
     return {
-        "throttling_event_first_seen_at": (
-            datetime.fromtimestamp(max(dated), timezone.utc).isoformat(timespec="seconds") if dated else None),
-        "throttling_event_recent": any(now - at < THROTTLING_EVENT_WINDOW_SECONDS for at in dated),
+        "throttling_event_first_seen_at": _iso(max(dated)) if dated else None,
+        "throttling_event_recent": bool(recent),
+        "throttling_event_cause": throttling_cause(
+            "under_voltage" in recent, "soft_temperature_limit" in recent,
+            "frequency_capped" in recent or "throttling" in recent),
     }
 
 
@@ -1350,14 +1365,16 @@ def health_from(metrics: dict) -> tuple[str, list[str]]:
             warning = True
             issues.append(f"load warning ({load_5m})")
 
-    if metrics.get("throttling_status") not in (None, "ok"):
+    throttling_unread = metrics.get("throttling_status") not in (None, "ok")
+    if throttling_unread:
         issues.append(f"throttling reading unavailable ({metrics['throttling_status']})")
-    if metrics.get("under_voltage_now") or metrics.get("throttled_now") or metrics.get("soft_temperature_limit_now"):
+    active_cause = metrics.get("throttling_active_cause")
+    if active_cause not in (None, "none"):
         critical = True
-        issues.append("active Raspberry Pi throttling/power condition")
+        issues.append(f"active Raspberry Pi firmware limitation ({active_cause})")
     elif metrics.get("throttling_event_recent"):
         warning = True
-        issues.append("Raspberry Pi throttling/power event in the last hour")
+        issues.append("Raspberry Pi firmware limitation recorded in the last hour")
 
     if metrics.get("power_supply_status") == "limited":
         warning = True
@@ -1374,7 +1391,7 @@ def health_from(metrics: dict) -> tuple[str, list[str]]:
         return "critical", issues
     if warning:
         return "warning", issues
-    return "normal", issues
+    return ("incomplete" if throttling_unread else "normal"), issues
 
 
 def main() -> int:
@@ -1409,7 +1426,7 @@ def main() -> int:
     metrics.update(system_disk_io_metrics(previous, now, metrics.get("system_disk_device")))
     metrics.update(uptime_metrics())
     metrics.update(throttling_event_metrics(
-        previous, now, metrics, read_text(PROC_ROOT / "sys/kernel/random/boot_id")))
+        previous, time.time(), metrics, read_text(PROC_ROOT / "sys/kernel/random/boot_id")))
     metrics["cpu_usage_percent"] = cpu_percent(previous, now)
     health, issues = health_from(metrics)
     metrics["health"] = health

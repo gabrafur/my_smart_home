@@ -199,6 +199,9 @@ command_line:
         - vcgencmd_error
         - throttling_source
         - throttling_status
+        - throttling_collected_at
+        - throttling_last_observed_hex
+        - throttling_active_cause
         - throttled_hex
         - throttled_value
         - under_voltage_now
@@ -211,6 +214,7 @@ command_line:
         - soft_temperature_limit_occurred
         - throttling_event_first_seen_at
         - throttling_event_recent
+        - throttling_event_cause
         - uptime_seconds
         - last_boot
         - health
@@ -845,8 +849,13 @@ template:
         attributes:
           throttling_source: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_source') }}"
           throttling_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') }}"
+          collected_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_collected_at') }}"
+          last_observed_hex: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_last_observed_hex') }}"
+          active_cause: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_active_cause') }}"
+          event_first_seen_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_event_first_seen_at') }}"
           under_voltage_now: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_now') }}"
           under_voltage_occurred: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_occurred') }}"
+          frequency_capped_now: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'frequency_capped_now') }}"
           throttled_now: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_now') }}"
           soft_temperature_limit_now: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'soft_temperature_limit_now') }}"
 
@@ -1509,36 +1518,34 @@ template:
         attributes:
           severity: warning
           metric: Raspberry Pi throttling event
-          current_value: "{{ states('sensor.raspberry_pi_throttled_hex') }}"
+          current_value: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_hex') }}"
           first_seen_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_event_first_seen_at') }}"
-          threshold: "Undervoltage/throttling bit first seen in the last 60 min"
+          collected_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_collected_at') }}"
+          cause: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_event_cause') }}"
+          threshold: "Historical firmware flag first seen in the last 60 min"
           reading_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') or 'unavailable' }}"
-          recommended_action: "Inspect power supply and cooling. Older events stay in the hex value until the next reboot."
+          recommended_action: "Review the recorded firmware flags on the Raspberry Pi health dashboard."
 
       - name: Raspberry Pi Hardware Critical
         unique_id: raspberry_pi_hardware_critical
         device_class: problem
         state: >-
-          {% if state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') != 'ok' %}
-            {{ this.state == 'on' }}
-          {% else %}
-          {{ state_attr('sensor.raspberry_pi_metrics_raw', 'under_voltage_now') == true
-             or state_attr('sensor.raspberry_pi_metrics_raw', 'frequency_capped_now') == true
-             or state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_now') == true
-             or state_attr('sensor.raspberry_pi_metrics_raw', 'soft_temperature_limit_now') == true }}
-          {% endif %}
-        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') == 'ok' or this.state in ['on', 'off'] }}"
+          {% set cause = state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_active_cause') %}
+          {{ cause != 'none' if cause is not none else this.state == 'on' }}
+        availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_active_cause') is not none or this.state in ['on', 'off'] }}"
         delay_on:
           minutes: 1
         delay_off:
           minutes: 2
         attributes:
           severity: critical
-          metric: Raspberry Pi active throttling/power condition
-          current_value: "{{ states('sensor.raspberry_pi_throttled_hex') }}"
-          threshold: "Any active undervoltage/throttling bit for 1 min"
+          metric: Raspberry Pi active firmware limitation
+          current_value: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttled_hex') }}"
+          collected_at: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_collected_at') }}"
+          cause: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_active_cause') }}"
+          threshold: "Any active firmware limitation flag for 1 min"
           reading_status: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'throttling_status') or 'unavailable' }}"
-          recommended_action: "Check the USB-C power supply, cable, fan and case airflow immediately."
+          recommended_action: "Review the active firmware flags on the Raspberry Pi health dashboard."
 
       # 10/12/2026: "unknown" (device tree unreadable) is unavailable, never a recovery; routed by
       # raspberry_pi_health_problem_notification and its recovery like the other hardware alerts.
@@ -1783,14 +1790,15 @@ automation:
     actions:
       - variables:
           host: "{{ state_attr('sensor.raspberry_pi_health', 'hostname') or 'Raspberry Pi' }}"
+          firmware_notice: >-
+            {{ {'binary_sensor.raspberry_pi_hardware_warning': 'history',
+                'binary_sensor.raspberry_pi_hardware_critical': 'active'}.get(trigger.entity_id, '') }}
           severity: "{{ state_attr(trigger.entity_id, 'severity') | default('warning', true) }}"
           metric: >-
             {% set raw = state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) %}
             {% set pt = {'CPU temperature': 'temperatura da CPU', 'CPU usage': 'uso de CPU',
                          'Load average 5m': 'carga média (5 min)', 'Memory usage': 'uso de memória',
-                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco',
-                         'Raspberry Pi throttling event': 'evento de limitação de energia',
-                         'Raspberry Pi active throttling/power condition': 'limitação de energia ativa'} %}
+                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco'} %}
             {{ pt.get(raw, raw) }}
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('unknown', true) }}"
           threshold: "{{ state_attr(trigger.entity_id, 'threshold') | default('unknown', true) }}"
@@ -1816,13 +1824,49 @@ automation:
             Valor atual: {{ current_value }}. Limite: {{ threshold }}.
             Duração: {{ duration }}. Horário: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
             O que fazer: {{ action_text }}
-          title_pt: "Raspberry Pi: {{ metric }} {{ level }}"
-          title_en: "Raspberry Pi: {{ metric_en }} {{ 'critical' if severity == 'critical' else 'warning' }}"
+          title_pt: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause -%}
+            Raspberry Pi: {% if firmware_notice == 'active' %}{{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'pt-BR') }} em alerta crítico
+            {%- elif firmware_notice == 'history' %}registro de {{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'pt-BR') }}
+            {%- else %}{{ metric }} {{ level }}{% endif %}
+          title_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause -%}
+            Raspberry Pi: {% if firmware_notice == 'active' %}{{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'en') }} critical
+            {%- elif firmware_notice == 'history' %}recorded {{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'en') }}
+            {%- else %}{{ metric_en }} {{ 'critical' if severity == 'critical' else 'warning' }}{% endif %}
           message_en: >-
             {{ host }}: {{ metric_en }} {{ 'is critical' if severity == 'critical' else 'has reached a warning level' }}.
             Current value: {{ current_value_en }}. Threshold: {{ threshold_en }}.
             Duration: {{ duration }}. Time: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
             What to do: {{ action_text_en }}
+          firmware_message_pt: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause, raspberry_firmware_action -%}
+            {%- if firmware_notice in ['active', 'history'] -%}
+              {%- set sample = trigger.to_state.attributes -%}
+              {{ host }}: o firmware indicou {{ raspberry_firmware_cause(sample.cause, 'pt-BR') }}
+              {% if firmware_notice == 'active' -%}
+                nas flags ativas durante ao menos 1 min. Flags {{ sample.current_value }}, amostra de {{ sample.collected_at }}.
+                O desempenho pode cair enquanto a condição persistir.
+              {%- else -%}
+                no histórico desde o boot. Primeiro registro observado em {{ sample.first_seen_at }}.
+                Flags {{ sample.current_value }}, amostra de {{ sample.collected_at }}.
+              {%- endif %}
+              O que fazer: {{ raspberry_firmware_action(sample.cause, 'pt-BR') }}
+            {%- endif %}
+          firmware_message_en: >-
+            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause, raspberry_firmware_action -%}
+            {%- if firmware_notice in ['active', 'history'] -%}
+              {%- set sample = trigger.to_state.attributes -%}
+              {{ host }}: the firmware reported {{ raspberry_firmware_cause(sample.cause, 'en') }}
+              {% if firmware_notice == 'active' -%}
+                in active flags for at least 1 min. Flags {{ sample.current_value }}, sampled at {{ sample.collected_at }}.
+                Performance may drop while the condition persists.
+              {%- else -%}
+                in its history since boot. First observed at {{ sample.first_seen_at }}.
+                Flags {{ sample.current_value }}, sampled at {{ sample.collected_at }}.
+              {%- endif %}
+              What to do: {{ raspberry_firmware_action(sample.cause, 'en') }}
+            {%- endif %}
       - action: persistent_notification.create
         data:
           title: >-
@@ -1830,8 +1874,8 @@ automation:
             {{ notification_text('persistent', title_pt, title_en) }}
           message: >-
             {%- from 'notification_languages.jinja' import notification_text -%}
-            {{ notification_text('persistent', message ~ '\n\n_Origem: Saúde do Raspberry Pi_',
-              (message_en | replace(' What to do:', '\n\n**What to do:**')) ~ '\n\n_Source: Raspberry Pi health_') }}
+            {{ notification_text('persistent', (firmware_message_pt or message) ~ '\n\n_Origem: Saúde do Raspberry Pi_',
+              ((firmware_message_en or message_en) | replace(' What to do:', '\n\n**What to do:**')) ~ '\n\n_Source: Raspberry Pi health_') }}
           notification_id: "raspberry_pi_health_{{ trigger.entity_id | replace('.', '_') }}"
       - action: public_bindings.call
         continue_on_error: true
@@ -1844,7 +1888,7 @@ automation:
               {{ marker }} {{ notification_text('resident_primary', title_pt, title_en) }}
             message: >-
               {%- from 'notification_languages.jinja' import notification_text -%}
-              {{ notification_text('resident_primary', message, message_en) }}
+              {{ notification_text('resident_primary', firmware_message_pt or message, firmware_message_en or message_en) }}
       - action: public_bindings.call
         continue_on_error: true
         data:
@@ -1856,7 +1900,7 @@ automation:
               {{ marker }} {{ notification_text('resident_secondary', title_pt, title_en) }}
             message: >-
               {%- from 'notification_languages.jinja' import notification_text -%}
-              {{ notification_text('resident_secondary', message, message_en) }}
+              {{ notification_text('resident_secondary', firmware_message_pt or message, firmware_message_en or message_en) }}
 
   - id: raspberry_pi_health_recovery_notification
     alias: Raspberry Pi - recuperacao de saude
@@ -1885,13 +1929,14 @@ automation:
     actions:
       - variables:
           host: "{{ state_attr('sensor.raspberry_pi_health', 'hostname') or 'Raspberry Pi' }}"
+          firmware_notice: >-
+            {{ {'binary_sensor.raspberry_pi_hardware_warning': 'history',
+                'binary_sensor.raspberry_pi_hardware_critical': 'active'}.get(trigger.entity_id, '') }}
           metric: >-
             {% set raw = state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) %}
             {% set pt = {'CPU temperature': 'temperatura da CPU', 'CPU usage': 'uso de CPU',
                          'Load average 5m': 'carga média (5 min)', 'Memory usage': 'uso de memória',
-                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco',
-                         'Raspberry Pi throttling event': 'evento de limitação de energia',
-                         'Raspberry Pi active throttling/power condition': 'limitação de energia ativa'} %}
+                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco'} %}
             {{ pt.get(raw, raw) }}
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('normal', true) }}"
           metric_en: >-
@@ -1901,14 +1946,32 @@ automation:
             {%- from 'raspberry_health_notifications.jinja' import raspberry_health_value_en -%}
             {{ raspberry_health_value_en(trigger.entity_id, current_value) }}
           message: >-
+            {% if firmware_notice == 'history' %}
+            {{ host }}: encerrou a janela de atenção de 1 h. O registro permanece no histórico do firmware.
+            {% elif firmware_notice == 'active' %}
+            {{ host }}: a leitura que encerrou o alerta estava sem flags ativas de limitação do firmware.
+            {% else %}
             {{ host }}: {{ metric }} voltou ao normal.
             Valor atual: {{ current_value }}.
+            {% endif %}
             Horário: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
-          title_pt: "🟢 Raspberry Pi: {{ metric }} normalizado"
-          title_en: "🟢 Raspberry Pi: {{ metric_en }} back to normal"
+          title_pt: >-
+            🟢 Raspberry Pi:
+            {{ 'janela do registro encerrada' if firmware_notice == 'history' else
+               'alerta de limitação encerrado' if firmware_notice == 'active' else metric ~ ' normalizado' }}
+          title_en: >-
+            🟢 Raspberry Pi:
+            {{ 'recorded event window closed' if firmware_notice == 'history' else
+               'firmware limitation alert cleared' if firmware_notice == 'active' else metric_en ~ ' back to normal' }}
           message_en: >-
+            {% if firmware_notice == 'history' %}
+            {{ host }}: the one-hour warning window ended. The record remains in the firmware history.
+            {% elif firmware_notice == 'active' %}
+            {{ host }}: the reading that cleared the alert showed no active firmware limitation flags.
+            {% else %}
             {{ host }}: {{ metric_en }} returned to normal.
             Current value: {{ current_value_en }}.
+            {% endif %}
             Time: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
       # A resolved condition leaves nothing in Home Assistant: remove the alert
       # (and any recovery notice left by older versions); the phones still get it.

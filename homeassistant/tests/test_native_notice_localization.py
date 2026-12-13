@@ -115,3 +115,71 @@ class NativeNoticeRendering(unittest.TestCase):
             self.assertIn(f"system disk errors {suffix}", title)
             self.assertIn("I/O errors 1, timeouts 2, disconnects 3, USB resets 4 since boot", message)
             self.assertNotIn("desconexões", message)
+
+    def raspberry_hardware_notice(self, entity, snapshot, previous=None):
+        self.setup_rendering("resident_secondary", attributes={
+            (entity, "current_value"): "0x10",
+            (entity, "cause"): "none",
+            (entity, "reading_status"): "ok",
+        })
+        automations = self.package("raspberry_pi_system_health")["automation"]
+        recovery = previous is not None
+        suffix = "recovery" if recovery else "problem"
+        automation = next(item for item in automations if item["id"] == f"raspberry_pi_health_{suffix}_notification")
+        facts = {"trigger": {
+            "entity_id": entity,
+            "from_state": {"name": "Raspberry Pi hardware", "state": "on" if recovery else "off",
+                           "attributes": previous or {}},
+            "to_state": {"name": "Raspberry Pi hardware", "state": "off" if recovery else "on",
+                         "attributes": snapshot},
+        }}
+        for key, template in automation["actions"][0]["variables"].items():
+            facts[key] = self.render(template, facts) if isinstance(template, str) else template
+        primary, secondary = [step["data"] for step in automation["actions"]
+                              if step.get("action") == "public_bindings.call"]
+        return tuple(self.pair(recipient["data"], facts) for recipient in (primary, secondary))
+
+    def test_raspberry_hardware_critical_uses_trigger_snapshot_for_both_languages(self):
+        cases = {
+            "thermal": ("0x80008", ("térmic",), ("therm",)),
+            "undervoltage": ("0x1", ("subtensão",), ("undervoltage",)),
+            "thermal_and_undervoltage": ("0x90009", ("térmic", "subtensão"), ("therm", "undervoltage")),
+            "undetermined": ("0x4", ("indetermin",), ("undetermin",)),
+        }
+        entity = "binary_sensor.raspberry_pi_hardware_critical"
+        for cause, (hex_value, cause_pt, cause_en) in cases.items():
+            with self.subTest(cause=cause):
+                notices = self.raspberry_hardware_notice(entity, {
+                    "cause": cause, "current_value": hex_value, "reading_status": "ok",
+                    "collected_at": "2000-01-01T04:01:50+00:00", "severity": "critical",
+                    "metric": "Raspberry Pi active throttling",
+                    "threshold": "Any active throttling firmware bit for 1 min",
+                })
+                for (title, body), words in zip(notices, (cause_pt, cause_en)):
+                    self.assertIn("Raspberry Pi:", title)
+                    self.assertIn(hex_value, body)
+                    self.assertNotIn("0x10", body)
+                    for word in words:
+                        self.assertIn(word, f"{title} {body}".casefold())
+                self.assertIn("O que fazer:", notices[0][1])
+                self.assertIn("What to do:", notices[1][1])
+
+    def test_raspberry_hardware_warning_is_history_and_does_not_claim_current_recovery(self):
+        entity = "binary_sensor.raspberry_pi_hardware_warning"
+        historical = {
+            "cause": "thermal", "current_value": "0x80000", "reading_status": "ok",
+            "collected_at": "2000-01-01T04:01:50+00:00", "first_seen_at": "2000-01-01T03:30:00+00:00",
+            "severity": "warning", "metric": "Raspberry Pi throttling event",
+            "threshold": "Firmware bit first observed in the last 60 min",
+        }
+        notices = self.raspberry_hardware_notice(entity, historical)
+        texts = tuple(f"{title} {body}".casefold() for title, body in notices)
+        self.assertRegex(texts[0], r"históric|registr")
+        self.assertRegex(texts[1], r"histor|record|observ")
+        self.assertIn("térmic", texts[0])
+        self.assertIn("therm", texts[1])
+        for _, body in notices:
+            self.assertIn("0x80000", body)
+        recovered = self.raspberry_hardware_notice(entity, dict(historical, cause="none"), previous=historical)
+        for title, body in recovered:
+            self.assertNotIn("normal", f"{title} {body}".casefold())

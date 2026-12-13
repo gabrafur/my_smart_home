@@ -74,6 +74,12 @@ PRESSURE_RULE_ENTITY = re.compile(r'binary_sensor\.raspberry_pi_(?:cpu|memory|sw
 PRESSURE_THRESHOLD = re.compile(r'>= [0-9]{1,3} % for [0-9]{1,3} min')
 MEMORY_PRESSURE_ENTITY = 'sensor.raspberry_pi_memory_pressure'
 ROUTER_INTERNET_ENTITY = 'sensor.roteador_internet'
+THROTTLING_ENTITY = 'sensor.raspberry_pi_throttled_hex'
+THROTTLING_ALERT_ENTITIES = ('binary_sensor.raspberry_pi_hardware_warning', 'binary_sensor.raspberry_pi_hardware_critical')
+THROTTLING_ENTITIES = (THROTTLING_ENTITY, *THROTTLING_ALERT_ENTITIES)
+THROTTLING_MASK = re.compile(r'0x[0-9a-f]{1,8}', re.IGNORECASE)
+# Matches the host collector's validity window in raspberry_pi_health.py.
+THROTTLING_MAX_AGE = 300
 PRODUCER_CLOCKS = {MEMORY_PRESSURE_ENTITY: 'collected_at', 'sensor.raspberry_projects_mcp_state': 'collected_at',
                    'sensor.raspberry_vault_state': 'last_checked_at', ROUTER_INTERNET_ENTITY: 'observed_at'}
 # 12/12/2026: SSD health is read every 5 minutes; its age is the time the disk answered (measured_at),
@@ -418,6 +424,8 @@ def coverage_view(args, policy, ha, now, zigbee, sources):
         state = raw.get('state') if type(raw) is dict else None
         reported = (raw.get('last_reported') or raw.get('last_updated')) if type(raw) is dict else None
         reported_ts = stamp(reported)
+        if path == 'ha_states_read' and entity_id in THROTTLING_ENTITIES:
+            state = row_from(entity_id, policy['entities'][entity_id], raw, now)['state']
         if reason:
             status = 'out_of_scope'
         elif raw is None or state in ('unknown', None):
@@ -531,6 +539,44 @@ def actuator_row(entity_id, raw, zigbee, now):
     return row
 
 
+def throttling_observation(row, producer_attributes, now):
+    attrs = row['attributes']
+    collected = producer_attributes.get('collected_at')
+    collected_ts = stamp(collected)
+    is_mask = row['entity_id'] == THROTTLING_ENTITY
+    status_key = 'throttling_status' if is_mask else 'reading_status'
+    value = row['state']
+    valid_state = (type(value) is str and bool(THROTTLING_MASK.fullmatch(value))) if is_mask else value in ('on', 'off')
+    known_clock = collected_ts is not None and collected_ts <= now
+    fresh = known_clock and now - collected_ts <= THROTTLING_MAX_AGE
+    if is_mask and (collected_ts is None or known_clock):
+        saved = producer_attributes.get('last_observed_hex')
+        last_mask = (value if valid_state else saved)
+        if type(last_mask) is str and THROTTLING_MASK.fullmatch(last_mask):
+            row['last_observation'] = {'value': last_mask, 'measured_at': collected if known_clock else None}
+    if valid_state and attrs.get(status_key) == 'ok' and fresh:
+        row.update(measured_at=collected, age_seconds=round(now - collected_ts), age_basis='producer_collected_at')
+        return row
+
+    if is_mask:
+        for name in ('under_voltage_now', 'throttled_now', 'soft_temperature_limit_now'):
+            if name in attrs:
+                attrs[name] = None
+    elif value in ('on', 'off'):
+        row['last_home_assistant_state'] = value
+    if not known_clock:
+        reason = 'firmware_sample_time_unconfirmed'
+    elif not fresh:
+        reason = 'firmware_sample_stale'
+    else:
+        reason = 'firmware_sample_unavailable'
+    if status_key in attrs and attrs[status_key] in (None, 'ok'):
+        attrs[status_key] = reason
+    row.update(state='unknown', available=False, meaning=None, collection_error=reason, measured_at=None,
+               age_seconds=None, age_basis='producer_sample_time_unconfirmed')
+    return row
+
+
 def row_from(entity_id, rule, raw, now):
     row = {'entity_id': entity_id, 'label': rule['label'], 'state': None, 'unit': None, 'device_class': None,
            'meaning': None, 'attributes': {}, 'last_changed': None, 'last_updated': None, 'last_reported': None,
@@ -589,7 +635,7 @@ def row_from(entity_id, rule, raw, now):
                age_basis=basis,
                available=available,
                attributes=safe_attributes)
-    return row
+    return throttling_observation(row, attributes, now) if entity_id in THROTTLING_ENTITIES else row
 
 
 def describe(entity_id, rule, ha, now):

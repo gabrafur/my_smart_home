@@ -160,7 +160,8 @@ class HostSections(unittest.TestCase):
             status = Path(directory) / "status.json"
             status.write_text(json.dumps({**self.BASE, "pmic": self.PMIC, "kernel_storage": self.KERNEL}))
             with patch.object(HEALTH, "THROTTLING_STATUS_PATH", status):
-                self.assertEqual(HEALTH.host_throttling_status(NOW), ("0x0", "host_collector"))
+                snapshot, source = HEALTH.host_status(NOW)
+                self.assertEqual((snapshot["throttled_hex"], source), ("0x0", "host_collector"))
 
 
 class StorageSnapshot(unittest.TestCase):

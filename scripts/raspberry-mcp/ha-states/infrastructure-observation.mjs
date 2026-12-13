@@ -83,8 +83,13 @@ const code = /^[a-z][a-z0-9_]{1,63}$/;
 // dependencies and certainty. A source that cannot be read stays unknown, never ok.
 const statusTool = 'household_status_read';
 const HOST_METRICS = ['temperature', 'cpu', 'load', 'memory', 'swap', 'storage', 'hardware'];
+const THROTTLING_ENTITY = 'sensor.raspberry_pi_throttled_hex';
+const THROTTLING_MASK = /^0x[0-9a-f]{1,8}$/i;
+// Validity windows of raspberry_pi_health.py and maintenance_diagnostics.py, respectively.
+const HA_THROTTLING_MAX_AGE_MS = 300000;
+const DIAGNOSTIC_THROTTLING_MAX_AGE_MS = 120000;
 const HOST_ENTITIES = [...HOST_METRICS.flatMap(m => [`binary_sensor.raspberry_pi_${m}_warning`,
-  `binary_sensor.raspberry_pi_${m}_critical`]), 'sensor.raspberry_pi_throttled_hex'];
+  `binary_sensor.raspberry_pi_${m}_critical`]), THROTTLING_ENTITY];
 const SERVICE_DEPENDENCIES = {homeassistant: ['host'], nodered: ['host', 'homeassistant', 'mosquitto'], mosquitto: ['host']};
 const BRIDGE = 'binary_sensor.zigbee2mqtt_bridge_connection_state';
 const BRIDGE_VERSION = 'sensor.zigbee2mqtt_bridge_version';
@@ -138,24 +143,65 @@ function serviceComponents(health, now, probe) {
   });
 }
 
+const freshClock = (observed, now, limit) => observed <= now && now - observed <= limit;
+
+function throttlingCause(active) {
+  if (active === null) return null;
+  if (active & 8) return active & 1 ? 'thermal_and_undervoltage' : 'thermal';
+  if (active & 1) return 'undervoltage';
+  return active ? 'undetermined' : 'none';
+}
+
+function throttlingObservation(row, direct, now) {
+  const attrs = row?.attributes;
+  const haAt = time(row?.measured_at);
+  const directAt = time(direct?.observed_at);
+  const validHA = row?.available && row.age_basis === 'producer_collected_at' && attrs?.throttling_status === 'ok'
+    && typeof row.state === 'string' && THROTTLING_MASK.test(row.state)
+    && freshClock(haAt, now, HA_THROTTLING_MAX_AGE_MS);
+  const directMask = direct?.data?.raw_mask;
+  const validDirect = direct?.source === 'vcgencmd.get_throttled' && !direct.collection_error && direct.state !== 'stale'
+    && Number.isSafeInteger(directMask) && directMask >= 0 && directMask <= 0xffffffff
+    && freshClock(directAt, now, DIAGNOSTIC_THROTTLING_MAX_AGE_MS);
+  const fromDirect = validDirect && (!validHA || directAt >= haAt);
+  const currentHex = fromDirect ? `0x${directMask.toString(16)}` : validHA ? row.state : null;
+  const savedAt = time(row?.last_observation?.measured_at);
+  const saved = row?.last_observation?.value;
+  const savedHex = typeof saved === 'string' && THROTTLING_MASK.test(saved) && !(savedAt > now) ? saved : null;
+  const observed = fromDirect ? directAt : validHA ? haAt : savedHex === null ? NaN : savedAt;
+  const active = currentHex === null ? null : Number.parseInt(currentHex, 16) & 15;
+  const latestHex = currentHex ?? savedHex;
+  return {
+    throttled_hex: currentHex,
+    throttling_source: fromDirect ? 'host_diagnostics_vcgencmd' : validHA ? 'home_assistant_raspberry_pi_metrics' : 'unavailable',
+    throttling_observed_at: observed <= now ? iso(observed) : null,
+    throttling_age_seconds: observed <= now ? Math.round((now - observed) / 1000) : null,
+    throttling_active_flags: active,
+    throttling_active_cause: throttlingCause(active),
+    throttling_historical_flags: latestHex === null ? null : (Number.parseInt(latestHex, 16) >>> 16) & 15,
+    throttling_last_observed_hex: latestHex,
+  };
+}
+
 function hostComponent(states, diagnostics, pressure, now, diagnosticsFailure) {
   const byId = Object.fromEntries(rows(states?.entities).map(row => [row?.entity_id, row]));
   const reasons = [];
   let unknown = 0;
   let level = 0;
-  const throttling = diagnostics?.evidence?.throttling;
-  const hex = byId['sensor.raspberry_pi_throttled_hex'];
-  const vcgencmd = Boolean(throttling?.data) && !throttling.collection_error;
-  // The hardware sensors read throttling bits that Home Assistant takes from vcgencmd; with throttled_hex
-  // not_supported those bits are absent and an `off` hardware sensor proves nothing (B8, 02/12/2026).
-  const hexKnown = Boolean(hex?.available) && /^0x[0-9a-f]{1,8}$/i.test(hex.state ?? '');
-  const throttlingObservable = vcgencmd || hexKnown;
+  const throttling = throttlingObservation(byId[THROTTLING_ENTITY], diagnostics?.evidence?.throttling, now);
+  const throttlingObservable = throttling.throttling_active_flags !== null;
   const activePressureRule = pressure.producer_state !== null || hasMemoryPressureRule(byId);
   for (const metric of HOST_METRICS) {
     if (metric === 'hardware' && !throttlingObservable) continue;
     if (metric === 'swap' && activePressureRule) continue;
     for (const [severity, rank] of [['critical', 2], ['warning', 1]]) {
       const row = byId[`binary_sensor.raspberry_pi_${metric}_${severity}`];
+      if (metric === 'hardware' && (row?.age_basis !== 'producer_collected_at'
+        || !['on', 'off'].includes(row.state) || row.attributes?.reading_status !== 'ok'
+        || !freshClock(time(row?.measured_at), now, HA_THROTTLING_MAX_AGE_MS))) {
+        unknown += 1;
+        continue;
+      }
       if (!row?.available) unknown += 1;
       else if (row.state === 'on') { reasons.push(`${metric}_${severity}`); level = Math.max(level, rank); }
     }
@@ -168,6 +214,7 @@ function hostComponent(states, diagnostics, pressure, now, diagnosticsFailure) {
   }
   const memory = diagnostics?.evidence?.memory?.data;
   const filesystem = diagnostics?.evidence?.filesystem?.data;
+  const temperature = diagnostics?.evidence?.temperature;
   const canonical = byId[HOST_HEALTH];
   const classification = canonical?.attributes?.classification_reason;
   const canonicalState = canonical?.available && ['normal', 'incomplete', 'warning', 'critical'].includes(canonical.state)
@@ -179,13 +226,14 @@ function hostComponent(states, diagnostics, pressure, now, diagnosticsFailure) {
     reasons.push(`home_assistant_host_${canonicalState}`);
   }
   const facts = {
-    temperature_celsius: diagnostics?.evidence?.temperature?.data?.celsius ?? null,
+    temperature_celsius: temperature?.data?.celsius ?? null,
+    temperature_observed_at: stampOf(temperature?.observed_at),
+    temperature_age_seconds: age(temperature?.observed_at, now),
     memory_available_bytes: memory?.MemAvailable ?? null, memory_total_bytes: memory?.MemTotal ?? null,
     swap_free_bytes: memory?.SwapFree ?? null, swap_total_bytes: memory?.SwapTotal ?? null,
     memory_pressure: pressure,
     filesystem_available_bytes: filesystem?.available_bytes ?? null, filesystem_total_bytes: filesystem?.total_bytes ?? null,
-    throttled_hex: hex?.available ? hex.state : null,
-    throttling_source: vcgencmd ? 'host_diagnostics_vcgencmd' : hexKnown ? 'home_assistant_raspberry_pi_metrics' : 'unavailable',
+    ...throttling,
     canonical_health_state: canonicalState,
     canonical_collection_at: stampOf(canonical?.attributes?.collected_at),
     missing_sources: Array.isArray(canonical?.attributes?.missing_sources) ? canonical.attributes.missing_sources : null,
@@ -196,7 +244,8 @@ function hostComponent(states, diagnostics, pressure, now, diagnosticsFailure) {
   if (read && !throttlingObservable) reasons.push('throttling_not_observable');
   // Without host_diagnostics the facts are empty and only Home Assistant's sensors decide: say so.
   if (!diagnostics) reasons.push(`host_diagnostics_${diagnosticsFailure ?? 'unavailable'}`);
-  const state = !read ? 'unknown' : level === 2 ? 'critical' : level === 1 ? 'attention' : unknown || incomplete || pressureIncomplete ? 'unknown' : 'ok';
+  const state = !read ? 'unknown' : level === 2 ? 'critical' : level === 1 ? 'attention'
+    : unknown || incomplete || pressureIncomplete || !throttlingObservable ? 'unknown' : 'ok';
   if (state === 'ok') reasons.unshift('no_home_assistant_host_warning');
   return component('host', {state, reasons,
     certainty: !read ? 'low' : unknown || incomplete || pressureIncomplete || !throttlingObservable || !diagnostics ? 'medium' : 'high',
@@ -583,7 +632,7 @@ function collectorsComponent(ledger, now) {
       detections: i.detections, reason: i.reason}))});
 }
 
-async function householdStatus(read, local, now, pause, recover) {
+async function householdStatus(read, local, now, pause, recover, clock) {
   const failed = {};
   const retried = [];
   async function source(tool, arguments_) {
@@ -613,7 +662,7 @@ async function householdStatus(read, local, now, pause, recover) {
   } catch {
     ledger = {reason: 'collector_ledger_unavailable'};
   }
-  const components = [hostComponent(states, diagnostics, pressure, now, failed.host_diagnostics), boardFanComponent(fan, now),
+  const components = [hostComponent(states, diagnostics, pressure, clock(), failed.host_diagnostics), boardFanComponent(fan, now),
     ...serviceComponents(health, now, mqtt),
     backupComponent('git_backup', backups?.data?.git, now), backupComponent('offsite_backup', backups?.data?.offsite, now, linkage),
     eventsComponent(events, now), zigbee2mqttComponent(states, network, now), coordinatorComponent(network, now),
@@ -918,7 +967,7 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
     }
     let value;
     if (incident) value = await timeline(window, args.window_minutes, read, local);
-    else if (status) value = await householdStatus(read, local, now, pause, recover);
+    else if (status) value = await householdStatus(read, local, now, pause, recover, clock);
     else if (receipt) {
       try {
         value = await eventReceipt(args.batch_id);

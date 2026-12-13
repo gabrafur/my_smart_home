@@ -285,6 +285,66 @@ class FreshnessAndPagingTests(unittest.TestCase):
         self.assertEqual((row['age_seconds'], row['age_basis'], row['last_changed']),
                          (10, 'home_assistant_last_report', '2026-01-15T06:00:00+00:00'))
 
+    def test_throttling_reads_use_firmware_clock_and_keep_stale_value_as_history(self):
+        mask = B.THROTTLING_ENTITY
+        critical = 'binary_sensor.raspberry_pi_hardware_critical'
+        cpu = 'sensor.raspberry_pi_cpu_temperature'
+        measured = B.utc(NOW - 39600)
+        reported = B.utc(NOW - 7)
+        ha = FakeHA({
+            mask: {'state': '0x80000', 'last_reported': reported, 'attributes': {
+                'collected_at': measured, 'throttling_status': 'ok', 'active_cause': 'none', 'under_voltage_now': False,
+                'last_observed_hex': 'invalid', 'unlisted_detail': 'internal detail'}},
+            critical: {'state': 'off', 'last_reported': reported, 'attributes': {
+                'device_class': 'problem', 'collected_at': measured, 'reading_status': 'ok'}},
+            cpu: {'state': '60.6', 'last_reported': reported, 'attributes': {'unit_of_measurement': '°C'}},
+        })
+        rows = B.handle(req(entity_ids=[mask, critical, cpu]), POLICY, ha, clock=lambda: NOW)['entities']
+        by_id = {row['entity_id']: row for row in rows}
+        self.assertEqual((by_id[cpu]['state'], by_id[cpu]['age_seconds']), ('60.6', 7))
+        for entity in (mask, critical):
+            row = by_id[entity]
+            self.assertEqual((row['state'], row['available'], row['meaning'], row['measured_at'], row['age_seconds']),
+                             ('unknown', False, None, None, None))
+            self.assertEqual((row['reported_at'], row['collection_error']), (reported, 'firmware_sample_stale'))
+            self.assertEqual(set(row['attributes']), set(POLICY['entities'][entity]['attributes']))
+            self.assertNotIn('collected_at', row['attributes'])
+        self.assertEqual(by_id[mask]['last_observation'], {'value': '0x80000', 'measured_at': measured})
+        self.assertFalse({'active_cause', 'last_observed_hex', 'unlisted_detail'} & by_id[mask]['attributes'].keys())
+        self.assertIsNone(by_id[mask]['attributes']['under_voltage_now'])
+        self.assertEqual(by_id[critical]['last_home_assistant_state'], 'off')
+
+        ha.rows[mask].update(state='not_supported')
+        ha.rows[mask]['attributes'].update(throttling_status='host_status_stale', last_observed_hex='0x80000')
+        stale = B.handle(req(entity_id=mask), POLICY, ha, clock=lambda: NOW)['entities'][0]
+        self.assertEqual((stale['state'], stale['last_observation']),
+                         ('unknown', {'value': '0x80000', 'measured_at': measured}))
+
+        ha.rows[critical]['state'] = 'on'
+        held = B.handle(req(entity_id=critical), POLICY, ha, clock=lambda: NOW)['entities'][0]
+        self.assertEqual((held['state'], held['meaning'], held['last_home_assistant_state']),
+                         ('unknown', None, 'on'))
+
+    def test_fresh_throttling_remains_available_with_independent_report_clock(self):
+        mask = B.THROTTLING_ENTITY
+        measured = B.utc(NOW - 40)
+        reported = B.utc(NOW - 5)
+        ha = FakeHA({mask: {'state': '0x8', 'last_reported': reported, 'attributes': {
+            'collected_at': measured, 'throttling_status': 'ok', 'active_cause': 'thermal',
+            'soft_temperature_limit_now': True}}})
+        row = B.handle(req(entity_id=mask), POLICY, ha, clock=lambda: NOW)['entities'][0]
+        self.assertEqual((row['state'], row['measured_at'], row['age_seconds'], row['age_basis']),
+                         ('0x8', measured, 40, 'producer_collected_at'))
+        self.assertEqual((row['reported_at'], row['report_age_seconds'], row['attributes']['soft_temperature_limit_now']),
+                         (reported, 5, True))
+        self.assertEqual(row['last_observation'], {'value': '0x8', 'measured_at': measured})
+        self.assertEqual(set(row['attributes']), set(POLICY['entities'][mask]['attributes']))
+        for clock in (None, B.utc(NOW + 1)):
+            ha.rows[mask]['attributes']['collected_at'] = clock
+            row = B.handle(req(entity_id=mask), POLICY, ha, clock=lambda: NOW)['entities'][0]
+            self.assertEqual((row['state'], row['measured_at'], row['collection_error']),
+                             ('unknown', None, 'firmware_sample_time_unconfirmed'))
+
     def test_wan_uses_snapshot_time_across_ha_reports_and_read_modes(self):
         entity = 'sensor.roteador_internet'
         other = 'sensor.office_temp'
