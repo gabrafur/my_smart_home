@@ -570,6 +570,13 @@ a WAN reconnection.
 
 <!-- /memory-record -->
 
+<!-- memory-record {"id":"bluelink-range-and-fuel-observation","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-13","evidence":[{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"5fdde6e6280c7b5f4e10e3bd9aa15e6a545dc10595057ce90454cfb9ed2ecbf3"},{"file":"homeassistant/custom_components/kia_uvo/coordinator.py","sha256":"f018d8f50404e15ebd08cb754ee33d8eba3ae79654e939de6388aa5d832c285c"},{"file":"homeassistant/custom_components/kia_uvo/sensor.py","sha256":"06b991a85bb4f5621d035d30c0a8a68d66267e9357dba536bee183416ab42956"},{"file":"homeassistant/tests/test_vehicle_primary_consumption.py","sha256":"10cd4646931cac0b352020477c32cce053e5b2f5bc19ca69758db9f6e29c819e"}]} -->
+## Bluelink fuel and range from one measurement
+
+The Brazilian CCS2 fuel sensor carries the tank percentage and range from one response in a single Recorder attribute with the provider measurement time. Older rows without this evidence cannot contribute to the paired estimate. Count repeated cached responses once. The nominal tank is 50 L. Preserve the provider range and require independent, verifiable fuel consumption before showing a separately calculated range.
+
+<!-- /memory-record -->
+
 <!-- lang: pt-BR -->
 
 # Integrações e operação
@@ -876,5 +883,12 @@ O atualizador do CLI aplica os pisos revisados de dependência e pode reconstrui
 Quando a tabela física indica todas as portas desligadas durante uma sessão WAN conectada, o broker retorna estados de link desconhecidos e explica a contradição em `ports_coverage`. Se a divergência se limitar à WAN, ele conserva as observações das demais portas. O Home Assistant usa estado desconhecido para a contagem física enquanto houver uma porta indeterminada.
 
 A leitura WAN exige um valor explícito do firmware e uma amostra válida. Campo ausente ou indeterminado não confirma queda. Ao voltar a ler uma amostra em cache, preserve o horário original para distinguir retomada da coleta de reconexão WAN.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"bluelink-range-and-fuel-observation-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-13","evidence":[{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"5fdde6e6280c7b5f4e10e3bd9aa15e6a545dc10595057ce90454cfb9ed2ecbf3"},{"file":"homeassistant/custom_components/kia_uvo/coordinator.py","sha256":"f018d8f50404e15ebd08cb754ee33d8eba3ae79654e939de6388aa5d832c285c"},{"file":"homeassistant/custom_components/kia_uvo/sensor.py","sha256":"06b991a85bb4f5621d035d30c0a8a68d66267e9357dba536bee183416ab42956"},{"file":"homeassistant/tests/test_vehicle_primary_consumption.py","sha256":"10cd4646931cac0b352020477c32cce053e5b2f5bc19ca69758db9f6e29c819e"}]} -->
+## Combustível e autonomia da mesma medição do Bluelink
+
+O sensor de combustível do CCS2 brasileiro registra o percentual do tanque e a autonomia da mesma resposta em um único atributo do Recorder com o horário de medição do provedor. Registros antigos sem essa evidência ficam fora do cálculo pareado. Respostas repetidas do cache contam uma vez. O tanque nominal tem 50 L. Preserve a autonomia do provedor e exija consumo independente e verificável antes de exibir uma autonomia calculada à parte.
 
 <!-- /memory-record -->

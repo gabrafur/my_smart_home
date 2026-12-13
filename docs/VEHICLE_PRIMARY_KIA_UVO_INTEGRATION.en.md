@@ -833,9 +833,13 @@ backend.
 Displayed trips come from `sensor.garagem_vehicle_primary_recent_trip_info`
 and cover today and yesterday. Fuel efficiency in km/L uses the median of the
 implied efficiency from paired readings of range and fuel level from the
-vehicle itself. Only pairs from the same refresh, with a gap of no more than
-five minutes and the tank between 20% and 80%, enter the calculation. Extreme
-values are excluded because the whole-number, nonlinear fuel sender is
+vehicle itself. For Bluelink BR, the fuel sensor records both values from one
+CCS2 response with its measurement timestamp. The estimator skips older rows
+without this attribute and counts each measurement timestamp once. The nominal
+tank capacity is 50 L. The displayed range comes directly from Bluelink. A separate
+range estimate requires a verified consumption measurement independent of that
+range. The estimator only uses fuel levels between 20% and 80% because the
+whole-number, nonlinear fuel sender is
 especially inaccurate near full and reserve. The estimate requires at least
 five samples and an observed range of 10 percentage points. This avoids
 attributing a fuel level drop hours later to a short trip, which used to give

@@ -858,9 +858,13 @@ posicao GPS atual nem o avanca sem uma nova coordenada confirmada pelo backend.
 As viagens renderizadas vem de
 `sensor.garagem_vehicle_primary_recent_trip_info` e cobrem hoje e ontem. O consumo em
 km/L usa a mediana da eficiencia implicita nas leituras pareadas de autonomia e
-nivel de combustivel do proprio veiculo. Apenas pares do mesmo refresh (gap
-maximo de cinco minutos) e com tanque entre 20% e 80% entram no calculo; os
-extremos sao descartados porque a boia inteira e nao linear fica especialmente
+nível de combustível do próprio veículo. No Bluelink BR, o sensor de combustível
+grava os dois valores da mesma resposta CCS2 com o horário da medição. O cálculo
+descarta registros antigos sem esse atributo e conta cada horário de medição uma
+vez. A capacidade nominal do tanque é de 50 L. A autonomia exibida vem diretamente
+do Bluelink. Uma segunda estimativa de autonomia exige uma medição de consumo
+verificável e independente dessa autonomia. O cálculo usa níveis entre 20% e
+80% porque a boia inteira e não linear fica especialmente
 imprecisa perto do cheio e da reserva. Sao exigidas pelo menos cinco amostras e
 uma faixa observada de 10 pontos percentuais. Isso evita atribuir a uma viagem
 curta uma queda de combustivel ocorrida horas depois, causa que produzia medias

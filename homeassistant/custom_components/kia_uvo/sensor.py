@@ -33,7 +33,10 @@ from hyundai_kia_connect_api import Vehicle
 from hyundai_kia_connect_api.const import ENGINE_TYPES
 
 from .const import CHARGING_CURRENTS, DOMAIN, DYNAMIC_UNIT
-from .coordinator import HyundaiKiaConnectDataUpdateCoordinator
+from .coordinator import (
+    BLUELINK_FUEL_OBSERVATION,
+    HyundaiKiaConnectDataUpdateCoordinator,
+)
 from .entity import HyundaiKiaConnectEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -885,6 +888,10 @@ class HyundaiKiaConnectSensor(RestoreSensor, SensorEntity, HyundaiKiaConnectEnti
             return {"address": self.vehicle._geocode_address}
         elif self.entity_description.key == "dtc_count":
             return {"DTC Text": self.vehicle.dtc_descriptions}
+        if self._key == "fuel_level":
+            observation = getattr(self.vehicle, "_bluelink_fuel_observation", None)
+            if observation is not None:
+                return {BLUELINK_FUEL_OBSERVATION: observation}
         return {}
 
 

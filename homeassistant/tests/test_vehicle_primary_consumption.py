@@ -37,6 +37,7 @@ def _load_coordinator_without_home_assistant():
         CONF_PIN="pin",
         CONF_REGION="region",
         CONF_SCAN_INTERVAL="scan_interval",
+        UnitOfLength=SimpleNamespace(KILOMETERS="km"),
         CONF_USERNAME="username",
     )
     _module("homeassistant.core", HomeAssistant=type("HomeAssistant", (), {}))
@@ -87,6 +88,15 @@ def _load_coordinator_without_home_assistant():
         DEFAULT_TIME_ZONE=UTC,
     )
 
+    _module(
+        "homeassistant.util.unit_conversion",
+        DistanceConverter=SimpleNamespace(
+            convert=lambda distance, source, target: (
+                distance if source == target else distance * 1609344 / 1000000
+            )
+        ),
+    )
+
     api_types = {
         name: type(name, (), {"from_dict": staticmethod(lambda _value: None)})
         for name in (
@@ -102,6 +112,10 @@ def _load_coordinator_without_home_assistant():
     }
     _module("hyundai_kia_connect_api", **api_types)
     _module("hyundai_kia_connect_api.svm_image", render_views=lambda *_args, **_kwargs: {})
+    _module(
+        "hyundai_kia_connect_api.utils",
+        parse_datetime=lambda value, tz: dt.datetime.strptime(value, "%Y%m%d%H%M%S").replace(tzinfo=tz),
+    )
     _module(
         "hyundai_kia_connect_api.const",
         ORDER_STATUS=Enum(
@@ -285,6 +299,7 @@ def reading(at: str, value: float):
     return SimpleNamespace(
         last_updated=dt.datetime.fromisoformat(at).replace(tzinfo=UTC),
         state=str(value),
+        attributes={},
     )
 
 
@@ -311,13 +326,13 @@ def trip(
     }
 
 
-async def estimate(trips, fuel_readings, range_readings, trip_snapshots=None):
+async def estimate(trips, fuel_readings, range_readings, trip_snapshots=None, *, api=None):
     """Run the production estimator with deterministic recorder history."""
 
     coordinator = SimpleNamespace(
         hass=FakeHass(),
         vehicle_manager=SimpleNamespace(
-            vehicles={VEHICLE_ID: SimpleNamespace(id="vehicle_primary")}
+            vehicles={VEHICLE_ID: SimpleNamespace(id="vehicle_primary")}, api=api,
         ),
         recent_trip_info={
             VEHICLE_ID: {
@@ -334,6 +349,7 @@ async def estimate(trips, fuel_readings, range_readings, trip_snapshots=None):
         "sensor.vehicle_primary_recent_trip_info": trip_snapshots or [],
     }
     with (
+        patch("custom_components.kia_uvo.coordinator.dt_util.utcnow", return_value=dt.datetime(1999, 1, 2, tzinfo=UTC)),
         patch("custom_components.kia_uvo.coordinator.er.async_get", return_value=FakeRegistry()),
         patch("custom_components.kia_uvo.coordinator.get_instance", return_value=FakeRecorder()),
         patch(
@@ -517,6 +533,57 @@ async def main() -> None:
 class VehiclePrimaryConsumptionTest(unittest.IsolatedAsyncioTestCase):
     async def test_recorder_estimate_and_refresh_scenarios(self):
         await main()
+
+    async def test_bluelink_requires_a_complete_single_response(self):
+        api = type("HyundaiBlueLinkApiBR", (), {})()
+        # Adjacent old Recorder rows—even when almost simultaneous—carry no
+        # proof of a common status response. A missing value also fails closed.
+        unpaired = reading("1999-01-01T08:00:00", 60)
+        nearby_range = reading("1999-01-01T08:00:00.001", 300)
+        partial = reading("1999-01-01T08:01:00", 55)
+        partial.attributes["bluelink_fuel_observation"] = {
+            "observed_at": "1999-01-01T08:01:00+00:00", "fuel_percent": 55,
+        }
+        result = await estimate([trip()], [unpaired, partial], [nearby_range], api=api)
+        self.assertEqual(result["samples_used"], 0)
+        self.assertIsNone(result["km_per_l"])
+
+        snapshots = []
+        for hour, fuel in enumerate((80, 77.5, 75, 72.5, 70), 9):
+            # Same recorded state throughout: changes in the observation
+            # attribute carry the distinct status responses.
+            snapshot = reading(f"1999-01-01T{hour:02}:00:00.001", 80)
+            vehicle = SimpleNamespace(
+                total_driving_range=5 * fuel, total_driving_range_unit="km"
+            )
+            snapshot.attributes["bluelink_fuel_observation"] = (
+                HyundaiKiaConnectDataUpdateCoordinator._bluelink_fuel_observation(
+                    f"19990101{hour:02}0000", fuel, vehicle,
+                )
+            )
+            snapshots.append(snapshot)
+
+        repeated = reading("1999-01-01T18:00:00", 80)
+        repeated.attributes = snapshots[-1].attributes
+        result = await estimate(
+            [trip()], [unpaired, partial, *snapshots, repeated], [nearby_range], api=api
+        )
+        self.assertEqual(result["samples_used"], 5)
+        self.assertEqual(result["tank_liters"], 50.0)
+        self.assertEqual(result["km_per_l"], 10.0)
+        self.assertEqual(result["sample_window_end"], "1999-01-01T13:00:00+00:00")
+        self.assertEqual(result["sample_source"], "bluelink_ccs2_snapshot")
+
+    def test_bluelink_fuel_observation_requires_a_date_fuel_and_valid_range(self):
+        capture = HyundaiKiaConnectDataUpdateCoordinator._bluelink_fuel_observation
+        vehicle = SimpleNamespace(total_driving_range=100, total_driving_range_unit="mi")
+        self.assertAlmostEqual(capture("19990101120000", 50, vehicle)["range_km"], 160.9344)
+        self.assertIsNone(capture(None, 50, vehicle))
+        self.assertIsNone(capture("bad date", 50, vehicle))
+        self.assertIsNone(capture("19990101120000", None, vehicle))
+        self.assertIsNone(capture("19990101120000", True, vehicle))
+        vehicle.total_driving_range = None
+        self.assertIsNone(capture("19990101120000", 50, vehicle))
 
     async def test_unload_cancels_coordinator_background_tasks(self):
         cancelled = []

@@ -27,6 +27,7 @@ from homeassistant.const import (
     CONF_REGION,
     CONF_SCAN_INTERVAL,
     CONF_USERNAME,
+    UnitOfLength,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
@@ -35,6 +36,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import DistanceConverter
 from hyundai_kia_connect_api import (
     ClimateRequestOptions,
     POIInfo,
@@ -53,6 +55,7 @@ from hyundai_kia_connect_api.exceptions import (
     UnsupportedControlError,
 )
 from hyundai_kia_connect_api.svm_image import render_views
+from hyundai_kia_connect_api.utils import parse_datetime
 from .const import (
     CONF_BRAND,
     CONF_ENABLE_GEOLOCATION_ENTITY,
@@ -114,6 +117,7 @@ MAX_EFFICIENCY_FUEL_PERCENT = 80.0
 MIN_EFFICIENCY_FUEL_SPAN_PERCENT = 10.0
 MIN_EFFICIENCY_SAMPLES = 5
 MAX_EFFICIENCY_SAMPLE_GAP = timedelta(minutes=5)
+BLUELINK_FUEL_OBSERVATION = "bluelink_fuel_observation"
 MIN_PLAUSIBLE_KM_PER_L = 3.0
 MAX_PLAUSIBLE_KM_PER_L = 25.0
 
@@ -1281,10 +1285,9 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
         """Estimate km/L from the vehicle's range model over Recorder history.
 
         Fuel level is an integer, non-linear gauge. A drop around a short trip
-        cannot be converted reliably to liters and can also include driving
-        outside that trip. Instead, use the median implied efficiency from
-        range and fuel readings captured by the same status update, excluding
-        the tank extremes where reserve/full-gauge behavior is least linear.
+        cannot be converted reliably to liters. For Bluelink BR, use only
+        pairs captured together in one CCS2 response. Keep the estimate away
+        from the tank extremes where reserve/full-gauge behavior is least linear.
         """
         vehicle = self.vehicle_manager.vehicles[vehicle_id]
         registry = er.async_get(self.hass)
@@ -1297,13 +1300,17 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
         recent_trip_entity_id = registry.async_get_entity_id(
             "sensor", DOMAIN, f"{DOMAIN}-recent-trip-info-{vehicle.id}"
         )
-        if not fuel_entity_id or not range_entity_id:
+        is_bluelink_br = type(self.vehicle_manager.api).__name__ == "HyundaiBlueLinkApiBR"
+        if not fuel_entity_id or (not is_bluelink_br and not range_entity_id):
             return
 
         recorder = get_instance(self.hass)
         lookback_days = max(1, recorder.keep_days)
-        start = dt_util.utcnow() - timedelta(days=lookback_days)
-        entity_ids = [fuel_entity_id, range_entity_id]
+        end = dt_util.utcnow()
+        start = end - timedelta(days=lookback_days)
+        entity_ids = [fuel_entity_id]
+        if not is_bluelink_br:
+            entity_ids.append(range_entity_id)
         if recent_trip_entity_id:
             entity_ids.append(recent_trip_entity_id)
         states = await recorder.async_add_executor_job(
@@ -1311,6 +1318,7 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
                 self.hass,
                 start,
                 entity_ids=entity_ids,
+                significant_changes_only=not is_bluelink_br,
                 no_attributes=False,
             )
         )
@@ -1324,8 +1332,38 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
                     continue
             return result
 
-        fuel_readings = numeric(fuel_entity_id)
-        range_readings = numeric(range_entity_id)
+        if is_bluelink_br:
+            # The attribute contains both values from one response, even if
+            # Recorder writes a different entity later or its value stays fixed.
+            samples = {}
+            for state in states.get(fuel_entity_id, []):
+                if state.last_updated <= start:
+                    continue
+                captured = state.attributes.get(BLUELINK_FUEL_OBSERVATION)
+                if not isinstance(captured, dict):
+                    continue
+                try:
+                    measured_at = dt.datetime.fromisoformat(captured["observed_at"])
+                    fuel_percent = float(captured["fuel_percent"])
+                    range_km = float(captured["range_km"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if measured_at.tzinfo is not None and start <= measured_at <= end:
+                    samples[measured_at] = (fuel_percent, range_km)
+            pairs = [(at, *values) for at, values in samples.items()]
+            fuel_samples_available = range_samples_available = len(pairs)
+        else:
+            fuel_readings = numeric(fuel_entity_id)
+            range_readings = numeric(range_entity_id)
+            fuel_samples_available = len(fuel_readings)
+            range_samples_available = len(range_readings)
+            pairs = []
+            for fuel_at, fuel_percent in fuel_readings:
+                nearest_range = min(
+                    range_readings, key=lambda item: abs(item[0] - fuel_at), default=None
+                )
+                if nearest_range and abs(nearest_range[0] - fuel_at) <= MAX_EFFICIENCY_SAMPLE_GAP:
+                    pairs.append((fuel_at, fuel_percent, nearest_range[1]))
         # /tripinfo returns one day per request and is rate-limited. Each
         # current two-day response is already recorded with full attributes,
         # so merge those retained snapshots instead of issuing one API call
@@ -1356,25 +1394,15 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
             trip.pop("estimated_km_per_l", None)
             trip.pop("consumption_source", None)
         observations: list[tuple[dt.datetime, float, float, float]] = []
-        for fuel_at, fuel_percent in fuel_readings:
+        for fuel_at, fuel_percent, range_km in pairs:
             if not MIN_EFFICIENCY_FUEL_PERCENT <= fuel_percent <= MAX_EFFICIENCY_FUEL_PERCENT:
                 continue
-            nearest_range = min(
-                range_readings,
-                key=lambda item: abs(item[0] - fuel_at),
-                default=None,
-            )
-            if (
-                nearest_range is None
-                or abs(nearest_range[0] - fuel_at) > MAX_EFFICIENCY_SAMPLE_GAP
-            ):
-                continue
             remaining_liters = fuel_percent * FUEL_TANK_LITERS / 100
-            km_per_liter = nearest_range[1] / remaining_liters
+            km_per_liter = range_km / remaining_liters
             if not MIN_PLAUSIBLE_KM_PER_L <= km_per_liter <= MAX_PLAUSIBLE_KM_PER_L:
                 continue
             observations.append(
-                (fuel_at, fuel_percent, nearest_range[1], km_per_liter)
+                (fuel_at, fuel_percent, range_km, km_per_liter)
             )
 
         fuel_span = (
@@ -1457,15 +1485,18 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
                 else None
             ),
             "trips_available": len(available_trips),
-            "fuel_samples_available": len(fuel_readings),
-            "range_samples_available": len(range_readings),
+            "fuel_samples_available": fuel_samples_available,
+            "range_samples_available": range_samples_available,
             "samples_used": len(observations),
             "trips_modeled": len(modeled_trips),
             "fuel_span_percent": round(fuel_span, 1),
             "minimum_fuel_percent": MIN_EFFICIENCY_FUEL_PERCENT,
             "maximum_fuel_percent": MAX_EFFICIENCY_FUEL_PERCENT,
             "maximum_sample_gap_minutes": (
-                MAX_EFFICIENCY_SAMPLE_GAP.total_seconds() / 60
+                0 if is_bluelink_br else MAX_EFFICIENCY_SAMPLE_GAP.total_seconds() / 60
+            ),
+            "sample_source": (
+                "bluelink_ccs2_snapshot" if is_bluelink_br else "recorder_state_times"
             ),
             "method": (
                 "Mediana da autonomia restante ÷ combustível estimado no tanque; "
@@ -1840,11 +1871,8 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
         def _parse_ccs2(api_self, vehicle, state):
             parser_state = copy.deepcopy(state)
             previous_updated_at = getattr(vehicle, "last_updated_at", None)
-            dte = (
-                parser_state.get("Drivetrain", {})
-                .get("FuelSystem", {})
-                .get("DTE", {})
-            )
+            fuel_system = parser_state.get("Drivetrain", {}).get("FuelSystem", {})
+            dte = fuel_system.get("DTE", {})
             if dte.get("Unit") not in (0, 1, None):
                 _LOGGER.warning(
                     "CRETA_DATA_ANOMALY invalid_dte_unit=%s normalized_to=km",
@@ -1920,7 +1948,43 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
                     vehicle.total_driving_range,
                     vehicle.total_driving_range_unit,
                 )
+            # Use the response Date and know that the two inputs were present
+            # in this payload. The public range entity keeps its original value.
+            vehicle._bluelink_fuel_observation = (
+                HyundaiKiaConnectDataUpdateCoordinator._bluelink_fuel_observation(
+                    parser_state.get("Date"), fuel_system.get("FuelLevel"), vehicle
+                )
+                if dte.get("Total") is not None
+                else None
+            )
         api._update_vehicle_properties_ccs2 = types.MethodType(_parse_ccs2, api)
+
+    @staticmethod
+    def _bluelink_fuel_observation(
+        source_date: str | None, fuel_level: Any, vehicle: Vehicle
+    ) -> dict[str, str | float] | None:
+        """Capture one complete CCS2 fuel and range observation."""
+        distance = vehicle.total_driving_range
+        unit = vehicle.total_driving_range_unit
+        if (
+            distance is None
+            or unit not in ("km", "mi")
+            or not isinstance(source_date, str)
+            or isinstance(fuel_level, bool)
+        ):
+            return None
+        try:
+            measured_at = parse_datetime(source_date, dt.UTC)
+            fuel_percent = float(fuel_level)
+        except (TypeError, ValueError):
+            return None
+        if measured_at is None or not 0 <= fuel_percent <= 100 or not math.isfinite(distance):
+            return None
+        return {
+            "observed_at": measured_at.isoformat(),
+            "fuel_percent": fuel_percent,
+            "range_km": DistanceConverter.convert(distance, unit, UnitOfLength.KILOMETERS),
+        }
 
     async def async_check_and_refresh_token(self) -> None:
         """Refresh token if needed via library."""
