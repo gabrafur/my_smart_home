@@ -1,9 +1,12 @@
 """Exercise the published PBEV reference template with synthetic fuel levels."""
 
+import runpy
 import unittest
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parents[1] / "tools" / "vehicle_primary_pbev_range.jinja"
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "homeassistant" / "tools" / "vehicle_primary_pbev_range.jinja"
+BROKER = ROOT / "scripts" / "raspberry-mcp" / "ha-states" / "broker.py"
 
 
 class VehiclePrimaryPbevRangeTest(unittest.TestCase):
@@ -27,11 +30,16 @@ class VehiclePrimaryPbevRangeTest(unittest.TestCase):
     def test_each_fuel_uses_its_own_reference_bounds(self):
         self.assertEqual(
             self.render("50"),
-            "Etanol 178–228 km · Gasolina 252–315 km",
+            "Etanol 178-228 km / Gasolina 252-315 km",
         )
 
+    def test_mcp_preserves_rendered_range(self):
+        scalar = runpy.run_path(str(BROKER))["scalar"]
+        value = self.render("68")
+        self.assertEqual(scalar(value), value)
+
     def test_empty_tank_is_an_observation(self):
-        self.assertEqual(self.render("0"), "Etanol 0–0 km · Gasolina 0–0 km")
+        self.assertEqual(self.render("0"), "Etanol 0-0 km / Gasolina 0-0 km")
 
     def test_missing_and_out_of_domain_values_are_unavailable(self):
         for fuel in ("unknown", "unavailable", "", "NaN", "inf", "-1", "101"):

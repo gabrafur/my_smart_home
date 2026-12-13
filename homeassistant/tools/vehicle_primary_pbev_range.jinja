@@ -2,7 +2,7 @@
 {%- set fuel_percent = states('sensor.vehicle_primary_fuel_level') | float(none) -%}
 {%- if fuel_percent is not none and 0 <= fuel_percent <= 100 -%}
   {%- set liters = 50 * fuel_percent / 100 -%}
-  Etanol {{ (liters * 7.1) | round | int }}–{{ (liters * 9.1) | round | int }} km · Gasolina {{ (liters * 10.1) | round | int }}–{{ (liters * 12.6) | round | int }} km
+  Etanol {{ (liters * 7.1) | round | int }}-{{ (liters * 9.1) | round | int }} km / Gasolina {{ (liters * 10.1) | round | int }}-{{ (liters * 12.6) | round | int }} km
 {%- else -%}
   unavailable
 {%- endif -%}
