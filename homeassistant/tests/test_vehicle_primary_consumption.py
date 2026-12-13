@@ -558,7 +558,7 @@ class VehiclePrimaryConsumptionTest(unittest.IsolatedAsyncioTestCase):
             )
             snapshot.attributes["bluelink_fuel_observation"] = (
                 HyundaiKiaConnectDataUpdateCoordinator._bluelink_fuel_observation(
-                    f"19990101{hour:02}0000", fuel, vehicle,
+                    f"19990101{hour:02}0000", fuel, vehicle, UTC,
                 )
             )
             snapshots.append(snapshot)
@@ -577,13 +577,25 @@ class VehiclePrimaryConsumptionTest(unittest.IsolatedAsyncioTestCase):
     def test_bluelink_fuel_observation_requires_a_date_fuel_and_valid_range(self):
         capture = HyundaiKiaConnectDataUpdateCoordinator._bluelink_fuel_observation
         vehicle = SimpleNamespace(total_driving_range=100, total_driving_range_unit="mi")
-        self.assertAlmostEqual(capture("19990101120000", 50, vehicle)["range_km"], 160.9344)
-        self.assertIsNone(capture(None, 50, vehicle))
-        self.assertIsNone(capture("bad date", 50, vehicle))
-        self.assertIsNone(capture("19990101120000", None, vehicle))
-        self.assertIsNone(capture("19990101120000", True, vehicle))
+        self.assertAlmostEqual(capture("19990101120000", 50, vehicle, UTC)["range_km"], 160.9344)
+        self.assertIsNone(capture(None, 50, vehicle, UTC))
+        self.assertIsNone(capture("bad date", 50, vehicle, UTC))
+        self.assertIsNone(capture("19990101120000", None, vehicle, UTC))
+        self.assertIsNone(capture("19990101120000", True, vehicle, UTC))
         vehicle.total_driving_range = None
-        self.assertIsNone(capture("19990101120000", 50, vehicle))
+        self.assertIsNone(capture("19990101120000", 50, vehicle, UTC))
+
+    def test_bluelink_fuel_observation_normalizes_known_provider_clock_shift(self):
+        capture = HyundaiKiaConnectDataUpdateCoordinator._bluelink_fuel_observation
+        vehicle = SimpleNamespace(total_driving_range=300, total_driving_range_unit="km")
+        zone = dt.timezone(dt.timedelta(hours=-3))
+        with patch(
+            "custom_components.kia_uvo.coordinator.dt_util.utcnow",
+            return_value=dt.datetime(1999, 1, 1, 18, 2, tzinfo=UTC),
+        ):
+            normalized = capture("19990101210000", 60, vehicle, zone)
+            self.assertEqual(normalized["observed_at"], "1999-01-01T18:00:00+00:00")
+            self.assertIsNone(capture("19990101220000", 60, vehicle, zone))
 
     async def test_unload_cancels_coordinator_background_tasks(self):
         cancelled = []

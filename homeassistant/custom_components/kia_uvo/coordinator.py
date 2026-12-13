@@ -1952,7 +1952,10 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
             # in this payload. The public range entity keeps its original value.
             vehicle._bluelink_fuel_observation = (
                 HyundaiKiaConnectDataUpdateCoordinator._bluelink_fuel_observation(
-                    parser_state.get("Date"), fuel_system.get("FuelLevel"), vehicle
+                    parser_state.get("Date"),
+                    fuel_system.get("FuelLevel"),
+                    vehicle,
+                    api_self.data_timezone,
                 )
                 if dte.get("Total") is not None
                 else None
@@ -1961,7 +1964,10 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
 
     @staticmethod
     def _bluelink_fuel_observation(
-        source_date: str | None, fuel_level: Any, vehicle: Vehicle
+        source_date: str | None,
+        fuel_level: Any,
+        vehicle: Vehicle,
+        data_timezone: dt.tzinfo,
     ) -> dict[str, str | float] | None:
         """Capture one complete CCS2 fuel and range observation."""
         distance = vehicle.total_driving_range
@@ -1978,6 +1984,9 @@ class HyundaiKiaConnectDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any
             fuel_percent = float(fuel_level)
         except (TypeError, ValueError):
             return None
+        measured_at = HyundaiKiaConnectDataUpdateCoordinator._normalize_br_vehicle_timestamp(
+            measured_at, data_timezone, dt_util.utcnow()
+        )
         if measured_at is None or not 0 <= fuel_percent <= 100 or not math.isfinite(distance):
             return None
         return {
