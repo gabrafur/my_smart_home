@@ -74,6 +74,7 @@ retain_push_diagnostics() {
 }
 
 cd "$REPO_DIR"
+RELEASE_HOLD_FILE=$(git rev-parse --path-format=absolute --git-path backup-release-hold)
 
 # A operadora residencial bloqueia a porta SSH 22, mas permite o endpoint
 # oficial do GitHub na 443. HostKeyAlias mantém a validação presa à chave já
@@ -145,6 +146,47 @@ unreadable_new_path_excludes() {
   printf ':(exclude,literal)%s\0' "${unreadable[@]}"
 }
 
+# A published release can precede activation of files read directly by Home
+# Assistant. An operator can record the two published revisions and exact
+# paths. Leave only the proven prior bytes out of staging while the release
+# is pending. Changed bytes, revisions or paths require review before backup.
+pending_release_paths() {
+  [[ -z "${GIT_BACKUP_RECOVERY_JOB:-}" ]] || return 0
+  [[ ! -L "$RELEASE_HOLD_FILE" ]] || return 1
+  [[ -e "$RELEASE_HOLD_FILE" ]] || return 0
+  [[ -f "$RELEASE_HOLD_FILE" && -r "$RELEASE_HOLD_FILE" ]] || return 1
+  local base release extra file before published tracked current resolved mode_changes
+  local -A seen=()
+  local -a held=()
+  {
+    read -r base release extra || return 1
+    [[ "$base" =~ ^[0-9a-f]{40}$ && "$release" =~ ^[0-9a-f]{40}$ && -z "$extra" ]] || return 1
+    [[ "$base" != "$release" ]] || return 1
+    git merge-base --is-ancestor "$base" "$release" &&
+      git merge-base --is-ancestor "$release" "$REMOTE/$BRANCH" || return 1
+    while IFS= read -r file || [[ -n "$file" ]]; do
+      [[ "$file" =~ ^homeassistant/(custom_templates|packages|tools)/[A-Za-z0-9_./-]+$ && "$file" != *..* ]] || return 1
+      [[ -z "${seen[$file]:-}" && -f "$file" && ! -L "$file" ]] || return 1
+      seen["$file"]=1
+      resolved=$(realpath -e -- "$file") && [[ "$resolved" == "$REPO_DIR/$file" ]] || return 1
+      before=$(git rev-parse --verify "$base:$file") || return 1
+      published=$(git rev-parse --verify "$release:$file") || return 1
+      tracked=$(git rev-parse --verify "HEAD:$file") || return 1
+      [[ "$before" != "$published" && "$tracked" == "$published" ]] || return 1
+      git diff --cached --quiet -- "$file" || return 1
+      current=$(git hash-object --no-filters -- "$file") || return 1
+      mode_changes=$(git diff --summary -- "$file") && [[ -z "$mode_changes" ]] || return 1
+      case "$current" in
+        "$before") held+=("$file") ;;
+        "$published") ;;
+        *) return 1 ;;
+      esac
+    done
+  } < "$RELEASE_HOLD_FILE"
+  ((${#seen[@]} > 0)) || return 1
+  if ((${#held[@]})); then printf '%s\n' "${held[@]}"; fi
+}
+
 # O backup automatico publica o estado escrito pelos servicos em execucao.
 # Caminhos de autoria interativa (scripts, documentacao, memoria) pertencem a
 # quem os esta editando: capturar um trabalho pela metade fazia a validacao
@@ -206,7 +248,17 @@ defer_development_paths() {
   fi
   starting_head="$(git rev-parse HEAD)"
   created_commit=0
+  if ! pending_paths=$(pending_release_paths); then
+    log "backup aborted: published release before images need review reason=backup_release_hold_drift"
+    emit_reason "backup_release_hold_drift"
+    exit 1
+  fi
   mapfile -d '' -t add_excludes < <(unreadable_new_path_excludes)
+  if [[ -n "$pending_paths" ]]; then
+    while IFS= read -r held; do add_excludes+=(":(exclude,literal)$held"); done <<< "$pending_paths"
+    log "backup kept published revision for pending activation reason=backup_release_pending"
+    printf '%s\n' "$pending_paths" | sed 's/^/  pending=/' >> "$LOG_FILE"
+  fi
   git add -A -- . "${add_excludes[@]}"
   if ! defer_development_paths; then
     git reset --quiet

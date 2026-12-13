@@ -103,6 +103,27 @@ solicitação nos minutos seguintes. Uma execução sem novas mudanças também
 publica commits locais ainda à frente do remoto; isso evita perder um push
 adiado e depois bloquear o backup quando `origin/main` avançar.
 
+## Revisão publicada do Home Assistant à espera de ativação
+
+Um script do Home Assistant em `/config` pode rodar assim que seu arquivo no
+checkout muda. O YAML e os templates podem continuar carregados da revisão
+anterior. Quando a revisão já chegou ao remoto e a ativação exige autorização
+separada, reconcilie o histórico Git mantendo os bytes anteriores em produção.
+Use a trava de manutenção residencial e preserve as alterações concorrentes.
+
+O arquivo ignorado `.git/backup-release-hold` contém os SHAs
+completos dos commits anterior e publicado na primeira linha, separados por
+um espaço, seguidos dos caminhos exatos, um por linha. O escopo é de arquivos
+rastreados em `homeassistant/packages/`, `homeassistant/custom_templates/`
+e `homeassistant/tools/`. Antes do stage, o worker verifica as duas revisões
+no histórico publicado, compara os blobs publicados ao `HEAD` e confere se
+os arquivos locais correspondem a uma das revisões. Ele exclui apenas os
+arquivos cujos bytes ainda correspondem à revisão anterior. Esses bytes
+já constam no histórico Git, e a cópia privada captura os arquivos ativos.
+Divergências interrompem o backup com `backup_release_hold_drift`. Após uma
+ativação autorizada, verifique a produção e remova o arquivo local sob a mesma
+trava.
+
 ## Três resultados no painel Sistema
 
 O painel `painel-sistema` mostra três resultados separados: cópia no Git, cópia

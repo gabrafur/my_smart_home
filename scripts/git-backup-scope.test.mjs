@@ -15,7 +15,7 @@ function fixture({ scope = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "git-backup-scope-test-"));
   const repo = path.join(root, "repo");
   const remote = path.join(root, "remote.git");
-  for (const dir of ["scripts", "docs", "nodered/tools", ".codex/memories"]) fs.mkdirSync(path.join(repo, dir), { recursive: true });
+  for (const dir of ["scripts", "docs", "nodered/tools", ".codex/memories", "homeassistant/packages"]) fs.mkdirSync(path.join(repo, dir), { recursive: true });
   fs.copyFileSync(path.join(scriptsDir, "git-backup.sh"), path.join(repo, "scripts", "git-backup.sh"));
   if (scope) fs.copyFileSync(path.join(scriptsDir, "git-backup-scope.conf"), path.join(repo, "scripts", "git-backup-scope.conf"));
   fs.writeFileSync(path.join(repo, "scripts", "security-scan.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -28,6 +28,7 @@ function fixture({ scope = true } = {}) {
   git("remote", "add", "origin", remote);
   write(".gitignore", ".git-backup.log\n.git-backup.lock\n");
   write("nodered/flows.json", "[]\n");
+  write("homeassistant/packages/host-health.yaml", "active: previous\n");
   for (const file of locationTests) write(file, "// stable location regression\n");
   write("docs/guide.md", "stable\n");
   write("docs/old-name.md", "to be renamed\n");
@@ -146,6 +147,55 @@ test("an invalid scope rule stops the backup before anything is committed", () =
       assert.equal(f.read("nodered/flows.json"), "[2]\n", rule);
     } finally { f.cleanup(); }
   }
+});
+
+const releaseFile = "homeassistant/packages/host-health.yaml";
+
+function publishPendingRelease(f) {
+  const prior = f.git("rev-parse", "HEAD").stdout.trim();
+  f.write(releaseFile, "active: published\n");
+  assert.equal(f.git("commit", "-qam", "test: publish staged release").status, 0);
+  assert.equal(f.git("push", "-q").status, 0);
+  const release = f.git("rev-parse", "HEAD").stdout.trim();
+  f.write(".git/backup-release-hold", `${prior} ${release}\n${releaseFile}\n`);
+  f.write(releaseFile, "active: previous\n");
+  return release;
+}
+
+test("backup preserves exact prior release bytes and still publishes other runtime changes", () => {
+  const f = fixture();
+  try {
+    publishPendingRelease(f);
+    f.write("nodered/flows.json", "[1]\n");
+    const result = f.backup();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(f.committed(), ["nodered/flows.json"]);
+    assert.equal(f.git("show", `origin/main:${releaseFile}`).stdout, "active: published\n");
+    assert.equal(f.read(releaseFile), "active: previous\n");
+    assert.equal(f.git("diff", "--cached", "--name-only").stdout, "");
+    assert.match(f.log(), /reason=backup_release_pending/);
+
+    f.write(releaseFile, "active: published\n");
+    f.write("nodered/flows.json", "[2]\n");
+    assert.equal(f.backup().status, 0);
+    assert.deepEqual(f.committed(), ["nodered/flows.json"]);
+    assert.equal(f.git("show", `origin/main:${releaseFile}`).stdout, "active: published\n");
+  } finally { f.cleanup(); }
+});
+
+test("backup refuses unrelated edits to a release path before staging anything", () => {
+  const f = fixture();
+  try {
+    const release = publishPendingRelease(f);
+    f.write(releaseFile, "active: unrelated\n");
+    f.write("nodered/flows.json", "[1]\n");
+    const result = f.backup();
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /git-backup-reason=backup_release_hold_drift/);
+    assert.equal(f.git("rev-parse", "HEAD").stdout.trim(), release);
+    assert.equal(f.git("diff", "--cached", "--name-only").stdout, "");
+    assert.equal(f.read(releaseFile), "active: unrelated\n");
+  } finally { f.cleanup(); }
 });
 
 test("the versioned scope only defers known author paths and keeps worker-written files", () => {

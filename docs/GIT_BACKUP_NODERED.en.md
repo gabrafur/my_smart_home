@@ -105,6 +105,27 @@ the following minutes. A run without new changes also publishes local commits
 still ahead of the remote; this avoids losing a postponed push and then blocking
 the backup when `origin/main` moves ahead.
 
+## Published Home Assistant release awaiting activation
+
+A Home Assistant script under `/config` may run as soon as its worktree file
+changes. Its YAML and templates may still be loaded from the previous
+revision. When a release has already reached the remote and activation
+requires separate authorization, reconcile the Git history while keeping the
+exact previous runtime bytes in place. Use the residential maintenance lock
+and preserve concurrent changes.
+
+The ignored file `.git/backup-release-hold` has the previous
+and published full commit SHAs on its first line, separated by a space,
+followed by the exact paths, one per line. It is scoped to tracked files under
+`homeassistant/packages/`, `homeassistant/custom_templates/` and
+`homeassistant/tools/`. Before staging, the worker verifies that both revisions
+are in the published history, that the published blobs still match `HEAD`
+and that the worktree files match either revision. It excludes only files
+whose bytes still match the previous revision. The Git history already
+contains those bytes and the private backup captures the live files.
+Drift stops the backup with `backup_release_hold_drift`. After an authorized
+activation, verify the runtime and remove the local file under the same lock.
+
 ## Three results on the System panel
 
 The `painel-sistema` panel shows three separate results: the Git copy, the
