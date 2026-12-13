@@ -157,39 +157,42 @@ class DiagnosticsTest(unittest.TestCase):
 class AutomationRunTest(DiagnosticsTest):
     """Exterior lighting: deployed targets, last persisted operation, Zigbee2MQTT evidence per target (UTC logs)."""
 
-    def setup_run(self, lines, expected='on', confirmation_failed=False, awaiting=True, trigger=None):
+    def setup_run(self, lines, expected='on', confirmation_failed=False, awaiting=True, trigger=None, issued=NOW - 900):
         node = {'id': b.EXTERIOR_TARGETS_NODE, 'z': b.EXTERIOR_TAB, 'type': 'api-current-state',
                 'outputProperties': [{'value': '$entities("switch.lamp_a").state & $entities("switch.lamp_b").state'
                                                ' & $entities("switch.lamp_c").state & $entities("switch.lamp_d").state'}]}
         self.write(b.TABS, [node])
-        issued = NOW - 900
         self.write(b.EXTERIOR_CONTEXT, {'external_pending_v1': {'version': 2, 'expected': expected, 'issued_at': issued * 1000,
                                                                 'operation_id': 'op1', **({'trigger': trigger} if trigger else {})},
                                         'external_confirmation_incident_v1': {'operation_id': 'op1', 'failed': confirmation_failed,
                                                                               'incident_open': False, 'awaiting_fresh_report': awaiting}})
         fmt = lambda t: b.dt.datetime.fromtimestamp(t, b.dt.timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
         body = ''.join('[%s] %s\n' % (fmt(issued + offset), text) for offset, text in lines)
-        self.write('zigbee2mqtt/log/2027-01-15.00-00-00/log.log', body)
+        self.write('zigbee2mqtt/log/' + fmt(issued)[:10] + '.00-00-00/log.log', body)
         return issued
 
     def pub(self, name, state):
         return "info: \tz2m:mqtt: MQTT publish: topic 'zigbee2mqtt/%s', payload '{\"linkquality\":30,\"state\":\"%s\"}'" % (name, state)
 
-    def run_view(self):
-        return self.request('infrastructure_observation', view='automation_runs')
+    def failed_set(self, name, direction):
+        return f"error: z2m: Publish 'set' 'state' to '{name}' failed: ZCL command genOnOff.{direction}() NWK_NO_ROUTE"
 
-    def test_confirmed_divergent_already_and_missing(self):
+    def run_view(self, end=NOW):
+        return b.handle({'name': 'infrastructure_observation', 'arguments': {'host': 'raspberry', 'view': 'automation_runs'}},
+                        self.root, end)
+
+    def test_changed_failed_already_and_missing(self):
         self.setup_run([(-7200, self.pub('lamp_a', 'OFF')), (-7200, self.pub('lamp_b', 'ON')), (-7200, self.pub('lamp_c', 'OFF')),
                         (-7200, self.pub('lamp_d', 'OFF')),
                         (0, self.pub('lamp_a', 'ON')), (0, self.pub('lamp_b', 'ON')),
-                        (42, "error: \tz2m: Publish 'set' 'state' to 'lamp_c' failed: 'Error: ZCL command failed (Data request failed with error: 'NWK_NO_ROUTE' (0xcd))'"),
+                        (42, self.failed_set('lamp_c', 'on')),
                         (-30000, self.pub('lamp_a', 'ON')), (-29000, self.pub('lamp_a', 'OFF'))])
         out = self.run_view()
         run = out['runs'][0]
         verdict = {t['device']: (t['verdict'], t['verdict_reason']) for t in run['targets']}
-        self.assertEqual(verdict['lamp_a'], ('confirmed', 'device_reported_change_to_expected_within_window'))
-        self.assertEqual(verdict['lamp_b'], ('insufficient_evidence', 'already_in_expected_state_before_command'))
-        self.assertEqual(verdict['lamp_c'], ('divergent', 'command_failed_at_radio'))
+        self.assertEqual(verdict['lamp_a'], ('changed_state', 'device_reported_change_to_expected_within_window'))
+        self.assertEqual(verdict['lamp_b'], ('already_expected', 'already_in_expected_state_before_command'))
+        self.assertEqual(verdict['lamp_c'], ('failed', 'command_failed_at_radio'))
         self.assertEqual(verdict['lamp_d'], ('insufficient_evidence', 'no_zigbee2mqtt_record_for_target_in_window'))
         self.assertEqual((run['trigger'], run['trigger_reason']), (None, 'not_recorded_by_flow'))
         # The flow had not concluded (still awaiting a fresh report): that is not a success claim to disagree with.
@@ -202,7 +205,7 @@ class AutomationRunTest(DiagnosticsTest):
         self.assertEqual(out['targets_source'], 'deployed_flow_confirmation_node')
 
     def test_recorded_trigger_and_concluded_success_against_divergent_device(self):
-        lines = [(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'OFF'))]
+        lines = [(-60, self.pub('lamp_a', 'OFF')), (2, self.pub('lamp_a', 'OFF'))]
         self.setup_run(lines, awaiting=False, trigger='sunset')
         run = self.run_view()['runs'][0]
         self.assertEqual((run['trigger'], run['trigger_reason'], run['flow_outcome']), ('sunset', 'recorded_by_flow', 'succeeded'))
@@ -225,11 +228,11 @@ class AutomationRunTest(DiagnosticsTest):
                                                                               'incident_open': False, 'awaiting_fresh_report': False}})
         run = self.run_view()['runs'][0]
         self.assertEqual((run['operation_id'], run['trigger'], run['flow_outcome']), ('op1', 'sunrise', 'succeeded'))
-        self.assertEqual({t['device']: t['verdict'] for t in run['targets']}['lamp_a'], 'confirmed')
+        self.assertEqual({t['device']: t['verdict'] for t in run['targets']}['lamp_a'], 'changed_state')
 
     def test_flow_closed_per_target_result_is_projected(self):
         issued = self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')),
-                                 (3, "error: \tz2m: Publish 'set' 'state' to 'lamp_d' failed: 'Error: (Data request failed with error: 'NWK_NO_ROUTE')'")])
+                                 (3, self.failed_set('lamp_d', 'on'))])
         result = {'version': 1, 'operation_id': 'op1', 'issued_at': issued * 1000, 'expected': 'on', 'trigger': 'sunset',
                   'closed_at': (issued + 4) * 1000, 'close_reason': 'all_targets_concluded', 'outcome': 'target_failure',
                   'command_repeated': False, 'notice': 'failure_notice',
@@ -267,7 +270,7 @@ class AutomationRunTest(DiagnosticsTest):
 
     def test_closed_radio_failure_keeps_earlier_ha_confirmation_as_history(self):
         issued = self.setup_run([(2, self.pub('lamp_a', 'ON')), (3, self.pub('lamp_b', 'ON')), (4, self.pub('lamp_c', 'ON')),
-                                 (42, "error: \tz2m: Publish 'set' 'state' to 'lamp_d' failed: NWK_NO_ROUTE")])
+                                 (42, self.failed_set('lamp_d', 'on'))])
         operation = {'operation_id': 'op1', 'issued_at': issued * 1000, 'expected': 'on', 'trigger': 'sunset'}
         flags = {'failed': False, 'incident_open': False, 'awaiting_fresh_report': True}
         confirmation = {**flags, 'operation_id': 'op1', 'observed_at': (issued + 5) * 1000}
@@ -310,9 +313,38 @@ class AutomationRunTest(DiagnosticsTest):
         self.setup_run([(-60, self.pub('lamp_a', 'OFF')), (0, self.pub('lamp_a', 'ON')), (300, self.pub('lamp_a', 'OFF')),
                         (-5000, self.pub('lamp_b', 'OFF')), (-4000, self.pub('lamp_b', 'ON'))])
         out = self.run_view()
-        verdict = {t['device']: t['verdict_reason'] for t in out['runs'][0]['targets']}
-        self.assertEqual(verdict['lamp_a'], 'state_reverted_inside_observation_window')
+        target = out['runs'][0]['targets'][0]
+        self.assertEqual((target['verdict'], target['state_after_window'], target['state_change_attribution']),
+                         ('changed_state', 'off', 'unproven'))
+        self.assertIn({'at': b.utc(NOW - 900 + 300), 'device': 'lamp_a', 'value': 'off'}, out['unattributed_state_changes_24h'])
         self.assertIn({'at': b.utc(NOW - 900 - 4000), 'device': 'lamp_b', 'value': 'on'}, out['unattributed_state_changes_24h'])
+
+    def test_december_12_sunset_and_13_sunrise_report_regressions(self):
+        # Keep the sequence and the log's second precision, with synthetic clocks and device names.
+        cases = [('2026-12-12T20:00:00.800+00:00', 'sunset', 'on', 'changed_state', 'unproven'),
+                 ('2026-12-13T07:00:00.060+00:00', 'sunrise', 'off', 'already_expected', None)]
+        lamps = ('lamp_a', 'lamp_b', 'lamp_c')
+        for stamp, trigger, expected, verdict, attribution in cases:
+            with self.subTest(trigger=trigger):
+                issued = b.dt.datetime.fromisoformat(stamp).timestamp()
+                lines = [(-6000, self.pub(lamp, 'OFF')) for lamp in (*lamps, 'lamp_d')]
+                lines += [(offset, self.pub(lamp, expected.upper())) for lamp, offset in zip(lamps, (0, 0, 1))]
+                lines += [(26, self.failed_set('lamp_d', expected))]
+                self.setup_run(lines, expected=expected, trigger=trigger, issued=issued)
+                run = self.run_view(issued + 900)['runs'][0]
+                self.assertEqual((run['trigger'], run['command_evidence']), (trigger, 'zigbee2mqtt_set_receipt_not_logged'))
+                self.assertEqual([(t['verdict'], t['state_change_attribution']) for t in run['targets'][:3]],
+                                 [(verdict, attribution)] * 3)
+                self.assertEqual((run['targets'][3]['verdict'], run['targets'][3]['command_failure']), ('failed', 'nwk_no_route'))
+
+    def test_unknown_order_missing_baseline_and_unrelated_radio_failures(self):
+        self.setup_run([(0, self.pub('lamp_a', 'ON')), (15, self.failed_set('lamp_b', 'off')),
+                        (0, self.pub('lamp_b', 'OFF')), (61, self.failed_set('lamp_c', 'on')),
+                        (0, self.failed_set('lamp_c', 'on')), (15, self.failed_set('lamp_d', 'toggle'))])
+        rows = self.run_view()['runs'][0]['targets']
+        self.assertEqual(rows[0]['verdict_reason'], 'previous_state_not_in_retained_logs')
+        self.assertEqual(rows[1]['verdict_reason'], 'opposite_report_order_unknown')
+        self.assertTrue(all(t['verdict'] == 'insufficient_evidence' and t['command_failure'] is None for t in rows))
 
     def test_no_operation_and_missing_sources(self):
         self.assertEqual(self.run_view()['collection_error'], 'automation_sources_unavailable')

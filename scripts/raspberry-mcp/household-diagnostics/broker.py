@@ -572,6 +572,7 @@ LOG_LINE = re.compile(r"^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)\]\s+(?:error|warni
 STATE_PUBLISH = re.compile(r"MQTT publish: topic 'zigbee2mqtt/([a-zA-Z0-9_-]{1,64})', payload '(\{.*\})'$")
 AVAILABILITY_PUBLISH = re.compile(r"MQTT publish: topic 'zigbee2mqtt/([a-zA-Z0-9_-]{1,64})/availability', payload '\{\"state\":\"(online|offline)\"\}'$")
 SET_FAILED = re.compile(r"Publish 'set' 'state' to '([a-zA-Z0-9_-]{1,64})' failed")
+SET_DIRECTION = re.compile(r'\bgenOnOff\.(on|off)\(')
 
 
 def exterior_targets(flows):
@@ -619,42 +620,49 @@ def target_events(root, names, start, end, zone):
             failed = SET_FAILED.search(body)
             if failed and failed[1] in names:
                 code = next((c for m, c in LOG_CODES.items() if m in body), 'command_failed_unclassified')
-                events.append({'at': at, 'device': failed[1], 'kind': 'command_failed', 'value': code})
+                direction = SET_DIRECTION.search(body)
+                events.append({'at': at, 'device': failed[1], 'kind': 'command_failed', 'value': code,
+                               'requested_state': direction[1] if direction else None})
     events.sort(key=lambda e: e['at'])
     return events, partial
 
 
 def judge_target(device, expected, issued, events):
     mine = [e for e in events if e['device'] == device]
-    before = [e for e in mine if e['kind'] == 'state_reported' and e['at'] < issued - 1]
+    # The log has one-second resolution. A report in the issue second has unknown ordering.
+    before = [e for e in mine if e['kind'] == 'state_reported' and e['at'] < int(issued)]
     previous = before[-1]['value'] if before else None
-    window = [e for e in mine if issued - 1 <= e['at'] <= issued + RUN_CONFIRM]
-    failed = [e for e in mine if e['kind'] == 'command_failed' and issued - 1 <= e['at'] <= issued + RUN_AFTER]
+    window = [e for e in mine if int(issued) <= e['at'] <= issued + RUN_CONFIRM]
+    failed = next((e for e in window if e['kind'] == 'command_failed' and e['at'] > issued
+                   and e['requested_state'] == expected), None)
     reported = [e for e in window if e['kind'] == 'state_reported']
+    latest = reported[-1] if reported else None
     later = [e for e in mine if e['kind'] == 'state_reported' and issued + RUN_CONFIRM < e['at'] <= issued + RUN_AFTER]
     row = {'device': device, 'entity_id': 'switch.' + device, 'expected': expected, 'previous_reported': previous,
            'previous_reported_at': utc(before[-1]['at']) if before else None,
            'previous_basis': 'zigbee2mqtt_last_logged_state_may_be_cache_republish' if before else None,
-           'reported_after_command': reported[0]['value'] if reported else None,
-           'reported_at': utc(reported[0]['at']) if reported else None,
-           'command_failure': failed[0]['value'] if failed else None,
-           'command_failure_at': utc(failed[0]['at']) if failed else None,
+           'reported_after_command': latest['value'] if latest else None,
+           'reported_at': utc(latest['at']) if latest else None,
+           'command_failure': failed['value'] if failed else None,
+           'command_failure_at': utc(failed['at']) if failed else None,
            'state_after_window': later[-1]['value'] if later else None}
-    if failed and not any(e['value'] == expected for e in reported):
-        verdict, reason = 'divergent', 'command_failed_at_radio'
-    elif reported and reported[0]['value'] != expected:
-        verdict, reason = 'divergent', 'reported_opposite_state'
-    elif later and later[-1]['value'] != expected:
-        verdict, reason = 'divergent', 'state_reverted_inside_observation_window'
-    elif reported and previous == expected:
-        verdict, reason = 'insufficient_evidence', 'already_in_expected_state_before_command'
-    elif reported and previous is None:
+    if failed and (latest is None or latest['value'] != expected):
+        verdict, reason = 'failed', 'command_failed_at_radio'
+    elif latest and latest['value'] != expected and latest['at'] > issued:
+        verdict, reason = 'failed', 'reported_opposite_state'
+    elif latest and latest['value'] != expected:
+        verdict, reason = 'insufficient_evidence', 'opposite_report_order_unknown'
+    elif latest and (previous not in (None, expected) or any(e['value'] != expected for e in reported)):
+        verdict, reason = 'changed_state', 'device_reported_change_to_expected_within_window'
+    elif latest and previous == expected:
+        verdict, reason = 'already_expected', 'already_in_expected_state_before_command'
+    elif latest:
         verdict, reason = 'insufficient_evidence', 'previous_state_not_in_retained_logs'
-    elif reported:
-        verdict, reason = 'confirmed', 'device_reported_change_to_expected_within_window'
     else:
         verdict, reason = 'insufficient_evidence', 'no_zigbee2mqtt_record_for_target_in_window'
-    row.update(verdict=verdict, verdict_reason=reason)
+    # A nearby transition (even one observed by the flow) carries no matching command receipt.
+    row.update(verdict=verdict, verdict_reason=reason,
+               state_change_attribution='unproven' if verdict == 'changed_state' else None)
     return row
 
 
@@ -743,8 +751,8 @@ def automation_runs(root, end, zone):
         flow_outcome = 'succeeded'
     else:
         flow_outcome = 'unknown'
-    # Only a concluded success can disagree with a divergent device; an open expectation is not a success claim.
-    disagreement = flow_outcome in ('succeeded', 'closed_all_confirmed') and 'divergent' in verdicts
+    # Only a concluded success can disagree with device evidence of failure in the confirmation window.
+    disagreement = flow_outcome in ('succeeded', 'closed_all_confirmed') and 'failed' in verdicts
     trigger = pending.get('trigger')
     if trigger not in ('manual', 'sunset', 'sunrise', 'unrecorded'):
         trigger, trigger_reason = None, 'not_recorded_by_flow'
@@ -754,7 +762,7 @@ def automation_runs(root, end, zone):
     run = {'operation_id': pending.get('operation_id') if type(pending.get('operation_id')) is str and re.fullmatch(r'[A-Za-z0-9_-]{1,64}', pending['operation_id']) else None,
            'issued_at': utc(issued), 'expected': pending['expected'],
            'trigger': trigger, 'trigger_reason': trigger_reason,
-           'command_evidence': 'zigbee2mqtt_reaction_per_target_set_receipt_not_logged',
+           'command_evidence': 'zigbee2mqtt_set_receipt_not_logged',
            'observation_complete': end >= issued + RUN_AFTER, 'targets': rows,
            'flow_confirmation': flow_view if closed is None else None,
            'flow_confirmation_snapshot': confirmation_snapshot,
@@ -767,12 +775,12 @@ def automation_runs(root, end, zone):
             continue
         changed = event['device'] in last and last[event['device']] != event['value']
         last[event['device']] = event['value']
-        if changed and not issued - 1 <= event['at'] <= issued + RUN_AFTER:
+        if changed and not int(issued) <= event['at'] <= issued + RUN_CONFIRM:
             unattributed.append({'at': utc(event['at']), 'device': event['device'], 'value': event['value']})
     partial = partial or clipped
     return dict(base, state='partial' if partial else 'observed', collection_error='zigbee_logs_clipped' if partial else None,
                 runs=[run], unattributed_state_changes_24h=unattributed[-50:],
-                unattributed_basis='state_change_outside_every_retained_operation_window_not_attributed_to_the_flow')
+                unattributed_basis='state_change_outside_retained_operation_confirmation_window')
 
 
 MQTT_PROBE = Path('/run/raspberry-mqtt-probe/result.json')

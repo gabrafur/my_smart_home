@@ -155,20 +155,23 @@ Zigbee2MQTT logs. No command goes out.
   with an origin outside that list, stay with `trigger: null`
   (`not_recorded_by_flow` or `flow_source_outside_known_triggers`); the read
   never deduces the trigger from the time.
-- `command_evidence: zigbee2mqtt_reaction_per_target_set_receipt_not_logged`:
-  the command shows up through the device's reaction; Zigbee2MQTT does not log
-  each accepted `set`.
-- Per target, `verdict`:
-  - `confirmed`: a different earlier state, a report of the expected state
-    within 60 s and no reversal until 10 min later;
-  - `divergent` with `command_failed_at_radio`, `reported_opposite_state` or
-    `state_reverted_inside_observation_window`;
-  - `insufficient_evidence` with `already_in_expected_state_before_command` (a
-    lamp already on is not attributed to the flow),
-    `previous_state_not_in_retained_logs` or
-    `no_zigbee2mqtt_record_for_target_in_window`.
-  `previous_basis` is a reminder that the earlier state may be a republished
-  cache.
+- `command_evidence` is `zigbee2mqtt_set_receipt_not_logged`. Zigbee2MQTT does not
+  log each accepted `set`, and the reports examined here carry no flow operation ID.
+- The `verdict` field uses four outcomes per target.
+  - `changed_state` records a transition in reports, with the expected state as the
+    latest report in the 60 s window. `state_change_attribution` stays `unproven` even
+    when the flow recorded a reading in the expected state.
+  - `already_expected` indicates that the target had previously reported the expected
+    state and repeated it during the window. `previous_basis` indicates that the earlier
+    report may be a republished cache value.
+  - `failed` indicates a radio failure for the same direction (`on` or `off`) without
+    a final report of the expected state, or a final report of the opposite state within
+    the window.
+  - `insufficient_evidence` indicates a missing earlier report, a missing in-window report
+    or an opposite report with unknown order relative to the issue time.
+  The log has one-second resolution. A `reported_at` in the issue second does not establish
+  event order. `state_after_window` keeps the latest report between 60 s and 10 min as a
+  subsequent observation without affecting the operation verdict.
 - While the operation has no per-target result, `flow_confirmation` reflects
   the capture of the Home Assistant confirmation (`failed`, `incident_open`,
   `awaiting_fresh_report`). `failed` and `incident_open` describe the policy for
@@ -177,7 +180,7 @@ Zigbee2MQTT logs. No command goes out.
   `inconclusive_awaiting_fresh_report` (the expectation stayed open, which is
   not success), `not_recorded_for_this_operation` or `unknown`.
   `flow_confirmation_disagrees_with_device_evidence` is only true when the flow
-  concluded success and some target diverges.
+  concluded success and a target has a `failed` verdict.
 - `flow_confirmation_snapshot` keeps the capture of the same operation, with
   `source`, `scope: home_assistant_confirmation`, the producer's `observed_at`
   and `age_seconds` at read time. If the old record has no valid time, both
@@ -196,12 +199,11 @@ Zigbee2MQTT logs. No command goes out.
   result, `flow_outcome` becomes `closed_<outcome>`. `flow_outcome_source`
   identifies the source used (`external_operation_result_v1`,
   `external_confirmation_incident_v1` or null without a record). A
-  `closed_all_confirmed` contradicted by a diverging target turns on
+  `closed_all_confirmed` contradicted by a target with `failed` turns on
   `flow_confirmation_disagrees_with_device_evidence`. A result of another
   operation or outside the vocabulary is ignored.
-- `unattributed_state_changes_24h`: changes of the targets outside the
-  command's window (manual, another automation or the device itself), without a
-  presumed cause.
+- `unattributed_state_changes_24h` keeps changes of the targets outside the
+  confirmation window, without a presumed cause.
 - Retention: only the last operation. The flow deletes the expectation
   (`external_pending_v1`) as soon as it concludes; since 05/12/2026 the command
   also writes `external_last_operation_v1` (operation, time, expected state and

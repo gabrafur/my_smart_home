@@ -147,24 +147,29 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   ou `manual`) e a leitura devolve `trigger_reason: recorded_by_flow`. Execuções anteriores, ou
   com origem fora dessa lista, ficam com `trigger: null` (`not_recorded_by_flow` ou
   `flow_source_outside_known_triggers`); a leitura nunca deduz o gatilho do horário.
-- `command_evidence: zigbee2mqtt_reaction_per_target_set_receipt_not_logged`: o comando aparece
-  pela reação do aparelho; o Zigbee2MQTT não registra cada `set` aceito.
-- Por alvo, `verdict`:
-  - `confirmed`: estado anterior diferente, relato do estado esperado dentro de 60 s e sem
-    reversão até 10 min depois;
-  - `divergent` com `command_failed_at_radio`, `reported_opposite_state` ou
-    `state_reverted_inside_observation_window`;
-  - `insufficient_evidence` com `already_in_expected_state_before_command` (uma lâmpada já
-    ligada não é atribuída ao fluxo), `previous_state_not_in_retained_logs` ou
-    `no_zigbee2mqtt_record_for_target_in_window`.
-  `previous_basis` lembra que o estado anterior pode ser um cache republicado.
+- `command_evidence` vale `zigbee2mqtt_set_receipt_not_logged`. O Zigbee2MQTT não registra
+  cada `set` aceito, e nenhum relato analisado contém o identificador da operação do fluxo.
+- O campo `verdict` usa quatro resultados por alvo.
+  - `changed_state` registra uma transição nos relatos, com o estado esperado como último
+    relato da janela de 60 s. `state_change_attribution` fica `unproven` mesmo quando o
+    fluxo registrou a leitura do estado esperado.
+  - `already_expected` indica que o alvo já relatava o estado esperado e repetiu esse
+    estado durante a janela. `previous_basis` informa que o relato anterior pode vir de
+    cache republicado.
+  - `failed` indica falha de rádio para a mesma direção (`on` ou `off`) sem relato final
+    do estado esperado, ou que o último relato da janela estava no estado oposto.
+  - `insufficient_evidence` indica relato anterior ou da janela ausente, ou que o relato
+    oposto tem ordem indeterminada em relação à emissão.
+  O log tem precisão de segundos. `reported_at` no mesmo segundo da emissão não
+  estabelece a ordem dos eventos. `state_after_window` guarda o último relato entre 60 s
+  e 10 min como observação posterior, sem determinar o veredito da operação.
 - Enquanto a operação não tiver resultado por alvo, `flow_confirmation` reflete a captura
   da confirmação do Home Assistant (`failed`, `incident_open`, `awaiting_fresh_report`).
   `failed` e `incident_open` descrevem a política de divergência de estado informado ao Home Assistant.
   Nesse caso, `flow_outcome` pode ser `succeeded`, `failed`,
   `inconclusive_awaiting_fresh_report` (a expectativa ficou aberta, o que não é sucesso),
   `not_recorded_for_this_operation` ou `unknown`. `flow_confirmation_disagrees_with_device_evidence`
-  só fica verdadeiro quando o fluxo concluiu sucesso e algum alvo diverge.
+  só fica verdadeiro quando o fluxo concluiu sucesso e algum alvo tem veredito `failed`.
 - `flow_confirmation_snapshot` conserva a captura da mesma operação, com `source`,
   `scope: home_assistant_confirmation`, `observed_at` do produtor e `age_seconds` na leitura.
   Se o registro antigo não tiver um horário válido, os dois campos de tempo ficam nulos.
@@ -179,11 +184,11 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   `no_report`), `reason` e `failure_code` (`nwk_no_route`, `mac_no_ack`, …). Com resultado fechado,
   `flow_outcome` passa a `closed_<outcome>`. `flow_outcome_source` identifica a fonte usada
   (`external_operation_result_v1`, `external_confirmation_incident_v1` ou nulo sem registro).
-  Um `closed_all_confirmed` contrariado por um alvo
-  divergente acende `flow_confirmation_disagrees_with_device_evidence`. Resultado de outra operação
+  Um `closed_all_confirmed` contrariado por um alvo com `failed` acende
+  `flow_confirmation_disagrees_with_device_evidence`. Resultado de outra operação
   ou fora do vocabulário é ignorado.
-- `unattributed_state_changes_24h`: mudanças dos alvos fora da janela do comando (manual,
-  outra automação ou o próprio aparelho), sem causa presumida.
+- `unattributed_state_changes_24h` guarda mudanças dos alvos fora da janela de confirmação,
+  sem causa presumida.
 - Retenção: só a última operação. O fluxo apaga a expectativa (`external_pending_v1`) assim que
   conclui; desde 05/12/2026 o comando grava também `external_last_operation_v1` (operação,
   horário, estado esperado e gatilho), que a confirmação não lê nem apaga. A leitura usa o mais
