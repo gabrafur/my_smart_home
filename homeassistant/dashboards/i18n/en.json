@@ -49,13 +49,14 @@
     "Atenção de roteamento · hoje": "Routing attention · today",
     "Atualizar agora": "Refresh now",
     "Autonomia": "Range",
+    "Autonomia Bluelink": "Bluelink range",
     "Avaliados pelo gate": "Evaluated by the gate",
     "Ações e alertas": "Actions and alerts",
     "Ações manuais": "Manual actions",
     "Backup e atualizações": "Backups and updates",
     "Backups operacionais TAR": "Operational TAR backups",
     "Backups — os dois itens abaixo formam o total": "Backups — the two items below make up the total",
-    "Base de consumo": "Consumption baseline",
+    "Diagnóstico do modelo Bluelink": "Bluelink model diagnostics",
     "Bateria": "Battery",
     "Bateria 12 V": "12 V battery",
     "Botão do portão": "Gate button",
@@ -77,7 +78,7 @@
     "Como este chat usa a RTX": "How this chat uses the RTX",
     "Compras": "Shopping",
     "Conectividade": "Connectivity",
-    "Consumo estimado · 7 dias": "Estimated consumption · 7 days",
+    "Modelo Bluelink · 7 dias": "Bluelink model · 7 days",
     "Consumo registrado": "Recorded usage",
     "Contexto evitado": "Context avoided",
     "Contexto tentado": "Context attempted",
@@ -348,7 +349,7 @@
     "VRAM · picos em 48 horas": "VRAM · peaks over 48 hours",
     "Varanda": "Porch",
     "Viagens carregadas": "Trips loaded",
-    "Viagens e consumo": "Trips and consumption",
+    "Viagens e modelo Bluelink": "Trips and Bluelink model",
     "Visão geral": "Overview",
     "Waterfall — hoje · UTC": "Waterfall — today · UTC",
     "Waterfall — total preservado": "Waterfall — preserved total",
@@ -878,16 +879,16 @@
       "~ ' km' if is_number(odometer) else 'Unavailable' }}"
     ],
     [
-      "**Consumo estimado**",
-      "**Estimated consumption**"
+      "**PBEV · várias versões**",
+      "**PBEV · multiple versions**"
     ],
     [
-      "km/L {{ format_number_ptbr(samples) }} amostras confiáveis · até {{ format_number_ptbr(window_days) }} dias",
-      "km/L {{ format_number_ptbr(samples) }} reliable samples · up to {{ format_number_ptbr(window_days) }} days"
+      "**Autonomia com consumo medido** · sem medição verificada.",
+      "**Range using measured consumption** · no verified measurement."
     ],
     [
-      "## Dados insuficientes Janela pesquisada: até {{ format_number_ptbr(window_days) }} dias",
-      "## Not enough data Window searched: up to {{ format_number_ptbr(window_days) }} days"
+      "else 'Indisponível' }}",
+      "else 'Unavailable' }}"
     ],
     [
       "timestamp_custom('%d/%m às %H:%M', true) if location_since_ts",
@@ -1098,6 +1099,10 @@
       "**Wake classification unavailable** · Node-RED has not published the canonical state yet."
     ],
     [
+      "km/L pelo modelo Bluelink",
+      "km/L from the Bluelink model"
+    ],
+    [
       "km/L estimados",
       "estimated km/L"
     ],
@@ -1126,8 +1131,8 @@
       "Bluelink does not report liters used per trip. The values below are estimates modeled from the window average, distance and idle share of each trip."
     ],
     [
-      "## Dados insuficientes",
-      "## Not enough data"
+      "## Modelo Bluelink sem dados suficientes",
+      "## Not enough data for the Bluelink model"
     ],
     [
       "Janela pesquisada: até {{ format_number_ptbr(efficiency.search_window_days | default(0)) }} dias, conforme a retenção disponível do Recorder. A estimativa requer ao menos 5 leituras pareadas e uma variação de 10% na faixa confiável do tanque.",
