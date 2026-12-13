@@ -392,8 +392,10 @@ return null;`;
 
 const testPrepare = `const now = Date.now();
 const growth = msg.payload === "growth";
+const critical = ["critical_clear", "critical_review"].includes(msg.payload);
+const confirmed = msg.payload === "critical_review";
 const beforeUsed = growth ? 55 : 60;
-const currentUsed = growth ? 64 : 60;
+const currentUsed = critical ? 95 : growth ? 64 : 60;
 flow.set("storage_health_history_v1__test", [{ ts: now - 24 * 60 * 60 * 1000, used: beforeUsed, source: "test" }]);
 flow.set("storage_health_category_history_v1__test", [{ ts: now - 24 * 60 * 60 * 1000, source: "test", values: { docker: growth ? 12000000000 : 16000000000, recorder: 4000000000, backupArchives: 1600000000, manualSnapshots: 0 } }]);
 return {
@@ -402,10 +404,16 @@ return {
     payload: {
         used_percent: currentUsed,
         used_gb: 37,
-        free_gb: 21,
+        free_gb: critical ? 3 : 21,
         inode_used_percent: 18,
         filesystem: "/",
         collected_at: new Date(now).toISOString(),
+        external_temporary_review: {
+            status: confirmed ? "review_suggested" : "clear",
+            allocated_bytes: confirmed ? 157286400 : 0,
+            candidate_count: confirmed ? 1 : 0,
+            observed_at: new Date(now).toISOString()
+        },
         categories: { docker: 16000000000, recorder: 4000000000, backupArchives: 1600000000, manualSnapshots: 0 }
     }
 };`;

@@ -2651,19 +2651,27 @@
         },
         "storage_test_reset": {
           "x": 2380,
-          "y": 1050
+          "y": 1025
         },
         "storage_test_reset_state": {
           "x": 2640,
-          "y": 1050
+          "y": 1025
         },
         "storage_test_normal": {
           "x": 2380,
-          "y": 1120
+          "y": 1067
         },
         "storage_test_growth": {
           "x": 2390,
-          "y": 1180
+          "y": 1108
+        },
+        "storage_test_critical_clear": {
+          "x": 2400,
+          "y": 1149
+        },
+        "storage_test_critical_review": {
+          "x": 2400,
+          "y": 1190
         },
         "storage_test_prepare": {
           "x": 2680,

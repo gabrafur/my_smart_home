@@ -57,6 +57,21 @@ do Docker, logs conhecidos, checkout, ferramentas de desenvolvimento, caches,
 PM2, recorder, backups, arquivos apagados abertos, última execução, resultado,
 delta líquido e janelas por categoria.
 
+### Temporários fora do repositório
+
+O relatório existente de Storage Health mede blocos alocados no disco do
+sistema em áreas temporárias conhecidas de `/var/tmp` e do cache de publicação.
+A coleta tem limite de tempo e entradas, ignora links simbólicos e montagens e
+publica totais, cobertura e horário. A observação parcial representa um limite
+inferior. Diretórios reservados ao root ficam fora da coleta regular.
+
+O painel Servidor e `disk_space` no MCP usam a mesma observação. A revisão é
+sugerida quando pelo menos 500 MiB persistem nos mesmos candidatos entre
+leituras comparáveis separadas por 24 horas. No alerta crítico de armazenamento,
+o Storage Health inclui a orientação de revisão no envio ao celular e na
+notificação persistente. A observação vence em sete horas e serve para solicitar
+uma leitura direcionada. Qualquer descarte exige uma decisão separada.
+
 ### Diagnostico de 2026-08-13
 
 O salto observado no grafico de aproximadamente 36% para 51% foi correlacionado

@@ -69,7 +69,23 @@ healthGroup.nodes = healthGroup.nodes.filter((id) => !newIds.has(id) && !["stora
 for (const id of healthGroup.nodes) required(id).g = healthGroup.id;
 Object.assign(required("storage_health_tick"), { x: 1740, y: 140, name: "POLÍTICA: coletar a cada 15 min" });
 Object.assign(required("storage_recheck_in"), { x: 1660, y: 220 });
-Object.assign(required("storage_read_ha"), { x: 2050, y: 180, wires: [["storage_visual_input_out"]] });
+const storageRead = required("storage_read_ha");
+Object.assign(storageRead, { x: 2050, y: 180, wires: [["storage_visual_input_out"]] });
+const storagePayload = storageRead.outputProperties.find(({ property }) => property === "payload");
+const reviewEntity = 'sensor.raspberry_pi_external_temporary_review';
+if (!storagePayload.value.includes(reviewEntity)) {
+  storagePayload.value = `(
+    $review := $entities("${reviewEntity}");
+    $merge([${storagePayload.value}, {
+      "external_temporary_review": {
+        "status": $review.state,
+        "allocated_bytes": $review.attributes.allocated_bytes,
+        "candidate_count": $review.attributes.candidate_count,
+        "observed_at": $review.attributes.observed_at
+      }
+    }])
+  )`;
+}
 linkOut("storage_visual_input_out", healthGroup.id, "Métricas HA → política", "storage_visual_input_in", 2450, 180);
 grouped(healthGroup.id, { id: "storage_visual_history_seed_tick", type: "inject", z: TAB, g: healthGroup.id,
   name: "Recompor histórico ao iniciar e diariamente", props: [{ p: "payload" }], repeat: "", crontab: "10 02 * * *",
@@ -133,6 +149,7 @@ for (const [id, name, to, tot, x, y] of [
 }
 linkIn("storage_visual_facts_in", decisionGroup.id, "Receber severidade final", finalOrigins, "storage_visual_facts", 5750, 570);
 change("storage_visual_facts", decisionGroup.id, "Calcular fatos sem rotear", [
+  { t: "set", p: "storage.external_review_due", pt: "msg", to: 'storage.severity = "critical" and storage.input.external_temporary_review.status = "review_suggested"', tot: "jsonata" },
   { t: "set", p: "storage.accelerated", pt: "msg", to: "(storage.growth24h != null and storage.growth24h >= policy.trend_24h_pp) or (storage.growth7d != null and storage.growth7d >= policy.trend_7d_pp)", tot: "jsonata" },
   { t: "set", p: "storage.recovered", pt: "msg", to: 'storage.severity = "normal" and storage.previous != "normal"', tot: "jsonata" },
   { t: "set", p: "storage.escalated", pt: "msg", to: '(storage.severity = "critical" and storage.previous != "critical") or (storage.severity = "high" and (storage.previous = "normal" or storage.previous = "warning")) or (storage.severity = "warning" and storage.previous = "normal")', tot: "jsonata" },
@@ -296,7 +313,14 @@ fn("storage_visual_notification_prepare", effects.id, "ID estável e horário", 
 linkOut("storage_visual_notification_ready_out", effects.id, "Ocorrência → dois canais", "storage_visual_notification_ready_in", 2060, 700);
 linkIn("storage_visual_notification_ready_in", effects.id, "Entregar ocorrência aos dois canais", "storage_visual_notification_ready_out", "storage_notify", 9630, 500);
 required("storage_visual_notification_ready_in").wires = [["storage_notify", "storage_notify_persistent"]];
-required("storage_test_instructions").name = "TESTE: reset; normal/crescimento; falha de leitura 4x; normal para recuperar. Sem efeitos reais.";
+required("storage_test_instructions").name = "TESTE: reset antes de cada cenário crítico. Falha 4×, depois normal para recuperar. Sem efeitos reais.";
+for (const [id, name, value, y] of [
+  ["storage_test_critical_clear", "TESTE: crítico sem candidato", "critical_clear", 1149],
+  ["storage_test_critical_review", "TESTE: crítico com candidato", "critical_review", 1190]
+]) {
+  grouped(tests.id, { id, type: "inject", z: TAB, g: tests.id, name, props: [{ p: "payload", v: value, vt: "str" }],
+    repeat: "", crontab: "", once: false, x: 2400, y, wires: [["storage_test_prepare"]] });
+}
 grouped(collection.id, { id: "storage_visual_test_read_failure", type: "inject", z: TAB, g: collection.id,
   name: "TESTE 4: falha de leitura (repetir 4x)", props: [{ p: "payload", v: "{}", vt: "json" },
     { p: "test_mode", v: "true", vt: "bool" }], repeat: "", crontab: "", once: false,

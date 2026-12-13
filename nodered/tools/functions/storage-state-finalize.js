@@ -7,6 +7,7 @@ if (s.alert_payload) {
     if (s.alert_kind === "capacity" && s.accelerated) fields.push("lastTrendNotificationAt");
     msg.storage_alert = {
         storage_notification_kind: s.alert_kind, payload: s.alert_payload,
+        observer_alert: { audience: "owner" },
         notificationAck: { id: `${s.now}:${fields.join(",")}`, at: s.now, targets: fields.map((field) => ({ key: s.stateKey, field })) }
     };
 }

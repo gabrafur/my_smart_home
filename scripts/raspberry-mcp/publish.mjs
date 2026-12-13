@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { project, MAX_BYTES } from './core.mjs';
 import { collectDefault } from './collect.mjs';
+import { projectTemporaryReview } from './runtime-source/storage-maintenance/storage-temporary-review.mjs';
 const directory = '/run/raspberry-mcp';
 const temporaryFor = pid => `${directory}/snapshot.${pid}.tmp`;
 const monotonicMs = () => Number(process.hrtime.bigint()) / 1e6;
@@ -13,7 +14,10 @@ const phases = new Set(['collect', 'project', 'serialize', 'temporary_write', 'r
 const failures = new Set(['collector_failure', 'docker_timeout', 'docker_failed', 'docker_budget_exhausted']);
 
 export function serializeSnapshot(snapshot, maxBytes = MAX_BYTES) {
-  const output = JSON.stringify(project(snapshot));
+  const projected = project(snapshot);
+  const review = projectTemporaryReview(snapshot.disk?.external_temporary_review);
+  if (review) projected.disk.external_temporary_review = review;
+  const output = JSON.stringify(projected);
   if (Buffer.byteLength(output) > maxBytes) throw Error('snapshot_bound');
   return output;
 }

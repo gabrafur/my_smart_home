@@ -38,7 +38,8 @@ test('disk_space preserves existing bytes and source clock while adding the boun
   const prior=async()=>({result:{structuredContent:structuredClone(original),content:[{type:'text',text:JSON.stringify(original)}]}});
   const calls=[];
   const extra={storage_health:{state:'observed'},storage_metadata_refresh:{state:'existing_sample_reused'}};
-  const route=makeStorageRoute(prior,async p=>{calls.push(p);return extra;},()=>{throw Error('unexpected write dispatch')});
+  const route=makeStorageRoute(prior,async p=>{calls.push(p);return extra;},
+    ()=>{throw Error('unexpected write dispatch')},()=>{},()=>null);
   const r=await route({method:'tools/call',params:{name:'disk_space',arguments:{host:'raspberry'}}});
   assert.deepEqual(calls,[{name:'storage_metadata_read',arguments:{host:'raspberry'}}]);
   assert.equal(r.result.structuredContent.data.total_bytes,50);assert.equal(r.result.structuredContent.observed_at,original.observed_at);

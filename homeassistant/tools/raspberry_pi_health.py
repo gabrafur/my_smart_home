@@ -616,7 +616,52 @@ def power_supply_metrics() -> dict:
     }
 
 
-def storage_maintenance_metrics() -> dict:
+def external_temporary_review(value, now: float) -> dict:
+    """Expose the host's review decision and a bounded set of diagnostic facts."""
+    missing = {"status": "unknown", "reason": "snapshot_missing"}
+    invalid = {"status": "unknown", "reason": "snapshot_invalid"}
+    if value is None:
+        return missing
+    if not isinstance(value, dict):
+        return invalid
+    status, reason = value.get("status"), value.get("reason")
+    reasons = {
+        "clear": ("no_threshold_hit", "insufficient_history"),
+        "review_suggested": ("persistent_candidates",),
+        "partial": ("incomplete_scan",),
+    }
+    if not isinstance(status, str) or reason not in reasons.get(status, ()):
+        return invalid
+    try:
+        observed = datetime.fromisoformat(value["observed_at"])
+        if observed.tzinfo is None:
+            return invalid
+        age = now - observed.timestamp()
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return invalid
+    if age < 0:
+        return invalid
+    if age > STORAGE_SNAPSHOT_MAX_AGE_SECONDS:
+        return {
+            "status": "stale",
+            "reason": "snapshot_expired",
+            "observed_at": observed.isoformat(),
+        }
+    counts = {
+        name: value.get(name)
+        for name in ("allocated_bytes", "candidate_count")
+    }
+    if any(type(number) is not int or not 0 <= number < 2**63 for number in counts.values()):
+        return invalid
+    return {
+        "status": status,
+        "reason": reason,
+        "observed_at": observed.isoformat(),
+        **counts,
+    }
+
+
+def storage_maintenance_metrics(now: float | None = None) -> dict:
     """Read the host-written, non-sensitive maintenance status if available."""
     keys = (
         "filesystem_total_bytes",
@@ -653,9 +698,7 @@ def storage_maintenance_metrics() -> dict:
         "last_reclaimed_bytes",
         "last_filesystem_net_reclaimed_bytes",
     )
-    metrics: dict[str, int | float | str | None] = {
-        f"storage_maintenance_{key}": None for key in keys
-    }
+    metrics: dict = {f"storage_maintenance_{key}": None for key in keys}
     metrics.update(
         {
             "storage_maintenance_last_at": None,
@@ -663,6 +706,7 @@ def storage_maintenance_metrics() -> dict:
             "storage_maintenance_last_result": None,
             "storage_maintenance_deleted_open_scan_complete": None,
             "storage_maintenance_last_reclaimed_by_category": None,
+            "external_temporary_review": external_temporary_review(None, 0),
         }
     )
     try:
@@ -671,6 +715,9 @@ def storage_maintenance_metrics() -> dict:
         return metrics
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         return metrics
+    metrics["external_temporary_review"] = external_temporary_review(
+        payload.get("external_temporary_review"), time.time() if now is None else now
+    )
     for key in keys:
         value = payload.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
@@ -921,7 +968,7 @@ def run_command(command: list[str]) -> dict[str, str | bool | int | None]:
 
 def host_status(now: float | None = None, *, max_age: float | None = THROTTLING_STATUS_MAX_AGE_SECONDS
                 ) -> tuple[dict | None, str]:
-    """Read a valid host snapshot, requiring freshness unless max_age is None."""
+    """Return the host sample and reason, requiring freshness unless max_age is None."""
     now = time.time() if now is None else now
     try:
         if THROTTLING_STATUS_PATH.stat().st_size > HOST_STATUS_MAX_BYTES:
@@ -1414,7 +1461,7 @@ def main() -> int:
     metrics.update(disk_metrics())
     metrics.update(system_disk_metrics())
     metrics.update(power_supply_metrics())
-    metrics.update(storage_maintenance_metrics())
+    metrics.update(storage_maintenance_metrics(now))
     metrics.update(storage_snapshot_metrics(metrics, now))
     metrics.update(network_metrics(previous, now))
     metrics.update(throttling_metrics())

@@ -188,6 +188,7 @@ command_line:
         - storage_maintenance_snapshot_reason
         - storage_maintenance_snapshot_at
         - storage_maintenance_recorder_percent
+        - external_temporary_review
         - network_interface
         - network_operstate
         - network_ip
@@ -754,6 +755,43 @@ template:
         state_class: measurement
         state: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_deleted_open_count') }}"
         availability: "{{ state_attr('sensor.raspberry_pi_metrics_raw', 'storage_maintenance_deleted_open_count') is number }}"
+
+      - name: Raspberry Pi External Temporary Review
+        unique_id: raspberry_pi_external_temporary_review
+        icon: mdi:folder-search-outline
+        state: >-
+          {% set review = state_attr('sensor.raspberry_pi_metrics_raw', 'external_temporary_review') or {} %}
+          {{ review.get('status', 'unknown') }}
+        attributes:
+          reason: >-
+            {% set review = state_attr('sensor.raspberry_pi_metrics_raw', 'external_temporary_review') or {} %}
+            {{ review.get('reason') }}
+          allocated_bytes: >-
+            {% set review = state_attr('sensor.raspberry_pi_metrics_raw', 'external_temporary_review') or {} %}
+            {{ review.get('allocated_bytes') }}
+          candidate_count: >-
+            {% set review = state_attr('sensor.raspberry_pi_metrics_raw', 'external_temporary_review') or {} %}
+            {{ review.get('candidate_count') }}
+          observed_at: >-
+            {% set review = state_attr('sensor.raspberry_pi_metrics_raw', 'external_temporary_review') or {} %}
+            {{ review.get('observed_at') }}
+
+      - name: Raspberry Pi External Temporary Allocated
+        unique_id: raspberry_pi_external_temporary_allocated
+        icon: mdi:harddisk
+        device_class: data_size
+        unit_of_measurement: "MiB"
+        state_class: measurement
+        availability: "{{ state_attr('sensor.raspberry_pi_external_temporary_review', 'allocated_bytes') is number }}"
+        state: >-
+          {% set value = state_attr('sensor.raspberry_pi_external_temporary_review', 'allocated_bytes') %}
+          {{ (value / 1048576) | round(1) if value is number else none }}
+
+      - name: Raspberry Pi External Temporary Observed At
+        unique_id: raspberry_pi_external_temporary_observed_at
+        device_class: timestamp
+        availability: "{{ state_attr('sensor.raspberry_pi_external_temporary_review', 'observed_at') is string }}"
+        state: "{{ state_attr('sensor.raspberry_pi_external_temporary_review', 'observed_at') }}"
 
       - name: Raspberry Pi Storage Maintenance Reclaimed
         unique_id: raspberry_pi_storage_maintenance_reclaimed
@@ -1798,7 +1836,9 @@ automation:
             {% set raw = state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) %}
             {% set pt = {'CPU temperature': 'temperatura da CPU', 'CPU usage': 'uso de CPU',
                          'Load average 5m': 'carga média (5 min)', 'Memory usage': 'uso de memória',
-                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco'} %}
+                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco',
+                         'Raspberry Pi throttling event': 'evento de limitação de energia',
+                         'Raspberry Pi active firmware limitation': 'limitação de energia ativa'} %}
             {{ pt.get(raw, raw) }}
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('unknown', true) }}"
           threshold: "{{ state_attr(trigger.entity_id, 'threshold') | default('unknown', true) }}"
@@ -1936,7 +1976,9 @@ automation:
             {% set raw = state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) %}
             {% set pt = {'CPU temperature': 'temperatura da CPU', 'CPU usage': 'uso de CPU',
                          'Load average 5m': 'carga média (5 min)', 'Memory usage': 'uso de memória',
-                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco'} %}
+                         'Memory pressure': 'pressão de memória', 'Storage usage': 'uso do disco',
+                         'Raspberry Pi throttling event': 'evento de limitação de energia',
+                         'Raspberry Pi active firmware limitation': 'limitação de energia ativa'} %}
             {{ pt.get(raw, raw) }}
           current_value: "{{ state_attr(trigger.entity_id, 'current_value') | default('normal', true) }}"
           metric_en: >-

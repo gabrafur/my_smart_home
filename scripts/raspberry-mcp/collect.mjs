@@ -1,11 +1,13 @@
 // Manual one-shot collector. `collect` remains pure/injected; collectDefault
-// binds only the fixed local Docker socket, backup result and filesystem root.
+// binds only the fixed local Docker socket, backup result, Storage Health report and filesystem root.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { SERVICES, project } from './core.mjs';
+import { projectTemporaryReview } from './runtime-source/storage-maintenance/storage-temporary-review.mjs';
 
 const ROOT = '/mnt/data/docker';
+const STORAGE_REPORT_LIMIT = 16384;
 const MAX_COMMAND_MS = 1500;
 export const DOCKER_TOTAL_BUDGET_MS = 8000;
 const INSPECT_FORMAT = '{{json .State.Status}}|{{if .State.Health}}{{json .State.Health.Status}}{{else}}"not_configured"{{end}}|{{json .Config.Image}}|{{json (index .Config.Labels "io.hass.version")}}|{{json (index .Config.Labels "org.opencontainers.image.version")}}|{{json (index .Config.Labels "org.label-schema.version")}}';
@@ -79,7 +81,10 @@ export function collect(run, read, disk) {
   }
   try { source.backups.git = backupResult(read()); } catch { /* unknown */ }
   try { source.disk = disk(); } catch { /* unknown */ }
-  return project(source);
+  const snapshot = project(source);
+  const review = projectTemporaryReview(source.disk?.external_temporary_review);
+  if (review) snapshot.disk.external_temporary_review = review;
+  return snapshot;
 }
 
 function fixedDocker(args, timeout) {
@@ -106,6 +111,22 @@ function readBackup() {
   } finally { fs.closeSync(fd); }
 }
 
+function readTemporaryReview() {
+  try {
+    const fd = fs.openSync(`${ROOT}/homeassistant/storage-maintenance-status.json`,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      const info = fs.fstatSync(fd);
+      if (!info.isFile() || info.uid !== 1001 || info.nlink !== 1 || (info.mode & 0o022)
+          || info.size > STORAGE_REPORT_LIMIT) return null;
+      const bytes = Buffer.alloc(STORAGE_REPORT_LIMIT + 1);
+      const size = fs.readSync(fd, bytes, 0, bytes.length, 0);
+      if (size > STORAGE_REPORT_LIMIT) return null;
+      return JSON.parse(bytes.subarray(0, size).toString('utf8'))?.external_temporary_review ?? null;
+    } finally { fs.closeSync(fd); }
+  } catch { return null; }
+}
+
 const safeElapsed = value => Number.isFinite(value) ? Math.max(0, Math.min(15000, Math.floor(value))) : null;
 export function collectDefault() {
   const started = monotonicMs();
@@ -121,10 +142,11 @@ export function collectDefault() {
   };
   const snapshot = collect(run,
     () => timed('backup_read_ms', readBackup),
-    () => timed('disk_stat_ms', () => {
-      const disk = fs.statfsSync(ROOT);
-      return {total_bytes: disk.blocks * disk.bsize, available_bytes: disk.bavail * disk.bsize};
-    }));
+    () => {
+      const disk = timed('disk_stat_ms', () => fs.statfsSync(ROOT));
+      return {total_bytes: disk.blocks * disk.bsize, available_bytes: disk.bavail * disk.bsize,
+        external_temporary_review: readTemporaryReview()};
+    });
   diagnostics.phase = 'complete';
   diagnostics.elapsed_ms = safeElapsed(monotonicMs() - started);
   diagnostics.docker_elapsed_ms = safeElapsed(diagnostics.docker_elapsed_ms);

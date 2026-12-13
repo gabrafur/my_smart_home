@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createBudgetedDockerRunner, DOCKER_TOTAL_BUDGET_MS } from './collect.mjs';
+import { collect, createBudgetedDockerRunner, DOCKER_TOTAL_BUDGET_MS } from './collect.mjs';
 import { diagnosticLine, publishOnce, serializeSnapshot } from './publish.mjs';
 import { project, MAX_BYTES } from './core.mjs';
+import { dispatch } from './server.mjs';
+import { makeStorageRoute } from './runtime-source/storage-maintenance/route.mjs';
+import { temporaryReviewEvidence } from './runtime-source/storage-maintenance/storage-temporary-review.mjs';
 
 const collectorPath = fileURLToPath(new URL('./collect.mjs', import.meta.url));
 const publisherPath = fileURLToPath(new URL('./publish.mjs', import.meta.url));
@@ -94,6 +97,72 @@ test('serialized snapshot stays within the protocol cap before any write', () =>
   assert.ok(Buffer.byteLength(output) <= MAX_BYTES);
   assert.equal(JSON.parse(output).host, 'raspberry');
   assert.throws(() => serializeSnapshot(fakeSnapshot(), 1), /snapshot_bound/);
+});
+
+const reviewAt = '2000-01-01T12:00:00+00:00';
+const reviewNow = Date.parse(reviewAt);
+const reviewFixture = {
+  status: 'review_suggested', reason: 'persistent_candidates', observed_at: reviewAt,
+  allocated_bytes: 4096, persistent_allocated_bytes: 4096, candidate_count: 1,
+  coverage: ['var_tmp', 'user_publish_cache'],
+};
+const diskRequest = {name: 'disk_space', arguments: {host: 'raspberry'}};
+const reviewSnapshot = review => ({...fakeSnapshot(), disk: {total_bytes: 100, available_bytes: 50,
+  external_temporary_review: review}});
+
+test('fixed Storage Health observation reaches only disk_space with sanitization and its own clock', async () => {
+  const observationTime = Date.now() - 1000;
+  const expected = {...reviewFixture, observed_at: new Date(observationTime).toISOString()};
+  const review = {...expected, history: {fingerprint: 'private-sentinel'}, path: '/private-sentinel', cleanup_authorized: true};
+  const source = collect(() => { throw Error('synthetic Docker unavailable'); }, () => '', () => reviewSnapshot(review).disk);
+  const snapshot = JSON.parse(serializeSnapshot(source));
+  assert.deepEqual(snapshot.disk.external_temporary_review, expected);
+
+  const request = {jsonrpc: '2.0', id: 1, method: 'tools/call', params: diskRequest};
+  const route = makeStorageRoute(
+    input => dispatch(input, () => snapshot, () => {}),
+    async () => ({}), null, () => {}, () => snapshot.disk.external_temporary_review,
+  );
+  const {result} = await route(request);
+  assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+  assert.equal(result.structuredContent.data.total_bytes, 100);
+  assert.equal(result.structuredContent.data.available_bytes, 50);
+  assert.equal(result.structuredContent.data.external_temporary_review.observed_at, expected.observed_at);
+  assert.equal(result.structuredContent.data.external_temporary_review.cleanup_authorized, false);
+  assert.doesNotMatch(JSON.stringify(result), /private-sentinel/);
+  assert.equal(result.structuredContent.data.external_temporary_review.suggested_next_step, 'request_targeted_read');
+  assert.doesNotMatch(
+    JSON.stringify(await route({...request, params: {...diskRequest, name: 'service_health'}})),
+    /external_temporary_review/,
+  );
+});
+
+test('temporary review distinguishes stale, partial and invalid source evidence', () => {
+  const projectReview = (value, now = reviewNow) => temporaryReviewEvidence(value, now);
+  const stale = projectReview(reviewFixture, reviewNow + 7 * 3600 * 1000 + 1);
+  assert.equal(stale.state, 'stale');
+  assert.equal(stale.observed_at, reviewAt);
+  assert.equal(stale.suggested_next_step, null);
+  assert.equal(projectReview(reviewFixture, reviewNow + 7 * 3600 * 1000).state, 'observed');
+  assert.equal(projectReview(reviewFixture, reviewNow - 1).collection_error, 'source_clock_ahead');
+
+  const partial = projectReview({...reviewFixture, status: 'partial', reason: 'incomplete_scan', coverage: []});
+  assert.equal(partial.state, 'partial');
+  assert.equal(partial.counts_are_lower_bounds, true);
+  assert.equal(partial.suggested_next_step, 'request_targeted_read');
+  const clear = projectReview({...reviewFixture, status: 'clear', reason: 'insufficient_history', persistent_allocated_bytes: 0});
+  assert.equal(clear.state, 'observed');
+  assert.equal(clear.suggested_next_step, null);
+
+  for (const malformed of [null, {...reviewFixture, reason: '/private'}, {...reviewFixture, coverage: ['/private']},
+    {...reviewFixture, candidate_count: 49}, {...reviewFixture, allocated_bytes: true},
+    {...reviewFixture, observed_at: '2026-02-30T18:56:52+00:00'}]) {
+    const result = projectReview(malformed);
+    assert.equal(result.state, 'unknown');
+    assert.equal(result.collection_error, 'temporary_review_missing_or_invalid');
+    assert.equal(result.allocated_bytes, undefined);
+    assert.equal(result.cleanup_authorized, false);
+  }
 });
 
 test('atomic publication failure removes only its fixed temporary file', () => {

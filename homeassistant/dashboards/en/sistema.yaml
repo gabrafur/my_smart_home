@@ -2613,7 +2613,7 @@ views:
               columns: 12
           - type: tile
             entity: sensor.raspberry_pi_storage_maintenance_docker_unused_tagged
-            name: Unused tagged images
+            name: Tagged images without a container
             icon: mdi:tag-search-outline
             color: indigo
             grid_options:
@@ -2698,6 +2698,38 @@ views:
             color: indigo
             grid_options:
               columns: 12
+      - type: grid
+        cards:
+          - type: heading
+            heading: Temporary files outside the repository
+            icon: mdi:folder-search-outline
+          - type: markdown
+            content: |-
+              {% set review = states('sensor.raspberry_pi_external_temporary_review') %} {% set reason = state_attr('sensor.raspberry_pi_external_temporary_review', 'reason') %} {% if review == 'review_suggested' %}
+                **Review suggested.** Ask the Raspberry MCP to inspect temporary files.
+              {% elif review == 'partial' %}
+                Partial collection. Ask for an inspection if disk space is under pressure.
+              {% elif review == 'stale' %}
+                Observation expired. Wait for the next collection.
+              {% elif reason == 'insufficient_history' %}
+                Waiting for a second daily observation.
+              {% elif review == 'clear' %}
+                No review suggested for the monitored locations.
+              {% else %}
+                Temporary-file collection is unavailable.
+              {% endif %}
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_external_temporary_allocated
+            name: Space under review
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_external_temporary_observed_at
+            name: Last observation
+            grid_options:
+              columns: 6
       - type: grid
         column_span: 3
         cards:

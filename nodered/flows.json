@@ -1248,7 +1248,9 @@
             "storage_test_decision_in",
             "storage_test_decision_terminal",
             "storage_test_dry_in",
-            "storage_dry_run_terminal"
+            "storage_dry_run_terminal",
+            "storage_test_critical_clear",
+            "storage_test_critical_review"
         ],
         "x": 2244,
         "y": 939,
@@ -18651,7 +18653,7 @@
             {
                 "property": "payload",
                 "propertyType": "msg",
-                "value": "{\n  \"used_percent\": $entities(\"sensor.raspberry_pi_storage_usage\").state,\n  \"used_gb\": $entities(\"sensor.raspberry_pi_storage_used\").state,\n  \"free_gb\": $entities(\"sensor.raspberry_pi_storage_free\").state,\n  \"inode_used_percent\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.disk_inodes_used_percent,\n  \"filesystem\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.disk_path,\n  \"disk\": {\n    \"media\": $entities(\"sensor.raspberry_pi_system_disk\").state,\n    \"device\": $entities(\"sensor.raspberry_pi_system_disk\").attributes.device,\n    \"model\": $entities(\"sensor.raspberry_pi_system_disk\").attributes.model,\n    \"changed_at\": $entities(\"sensor.raspberry_pi_system_disk\").last_changed\n  },\n  \"collected_at\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.collected_at,\n  \"maintenance_last_at\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_last_at,\n  \"maintenance_reclaimed_bytes\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_last_reclaimed_bytes,\n  \"categories\": {\n    \"docker\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_docker_logical_bytes,\n    \"repository\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_repository_bytes,\n    \"vscode\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_vscode_server_logical_bytes,\n    \"recorder\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_home_assistant_recorder_logical_bytes,\n    \"backupArchives\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_home_assistant_backup_archives_logical_bytes,\n    \"manualSnapshots\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_home_assistant_manual_snapshots_logical_bytes,\n    \"npmCache\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_npm_cache_logical_bytes,\n    \"knownLogs\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_known_logs_bytes\n  }\n}",
+                "value": "(\n    $review := $entities(\"sensor.raspberry_pi_external_temporary_review\");\n    $merge([{\n  \"used_percent\": $entities(\"sensor.raspberry_pi_storage_usage\").state,\n  \"used_gb\": $entities(\"sensor.raspberry_pi_storage_used\").state,\n  \"free_gb\": $entities(\"sensor.raspberry_pi_storage_free\").state,\n  \"inode_used_percent\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.disk_inodes_used_percent,\n  \"filesystem\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.disk_path,\n  \"disk\": {\n    \"media\": $entities(\"sensor.raspberry_pi_system_disk\").state,\n    \"device\": $entities(\"sensor.raspberry_pi_system_disk\").attributes.device,\n    \"model\": $entities(\"sensor.raspberry_pi_system_disk\").attributes.model,\n    \"changed_at\": $entities(\"sensor.raspberry_pi_system_disk\").last_changed\n  },\n  \"collected_at\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.collected_at,\n  \"maintenance_last_at\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_last_at,\n  \"maintenance_reclaimed_bytes\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_last_reclaimed_bytes,\n  \"categories\": {\n    \"docker\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_docker_logical_bytes,\n    \"repository\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_repository_bytes,\n    \"vscode\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_vscode_server_logical_bytes,\n    \"recorder\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_home_assistant_recorder_logical_bytes,\n    \"backupArchives\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_home_assistant_backup_archives_logical_bytes,\n    \"manualSnapshots\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_home_assistant_manual_snapshots_logical_bytes,\n    \"npmCache\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_npm_cache_logical_bytes,\n    \"knownLogs\": $entities(\"sensor.raspberry_pi_metrics_raw\").attributes.storage_maintenance_known_logs_bytes\n  }\n}, {\n      \"external_temporary_review\": {\n        \"status\": $review.state,\n        \"allocated_bytes\": $review.attributes.allocated_bytes,\n        \"candidate_count\": $review.attributes.candidate_count,\n        \"observed_at\": $review.attributes.observed_at\n      }\n    }])\n  )",
                 "valueType": "jsonata"
             }
         ],
@@ -19389,7 +19391,7 @@
         "type": "comment",
         "z": "storage_health_tab",
         "g": "storage_group_tests",
-        "name": "TESTE: reset; normal/crescimento; falha de leitura 4x; normal para recuperar. Sem efeitos reais.",
+        "name": "TESTE: reset antes de cada cenário crítico. Falha 4×, depois normal para recuperar. Sem efeitos reais.",
         "info": "",
         "x": 2720,
         "y": 980,
@@ -19414,7 +19416,7 @@
         "payload": "",
         "payloadType": "date",
         "x": 2380,
-        "y": 1050,
+        "y": 1025,
         "wires": [
             [
                 "storage_test_reset_state"
@@ -19435,7 +19437,7 @@
         "finalize": "",
         "libs": [],
         "x": 2640,
-        "y": 1050,
+        "y": 1025,
         "wires": []
     },
     {
@@ -19457,7 +19459,7 @@
         "payload": "normal",
         "payloadType": "str",
         "x": 2380,
-        "y": 1120,
+        "y": 1067,
         "wires": [
             [
                 "storage_test_prepare"
@@ -19483,7 +19485,7 @@
         "payload": "growth",
         "payloadType": "str",
         "x": 2390,
-        "y": 1180,
+        "y": 1108,
         "wires": [
             [
                 "storage_test_prepare"
@@ -19496,7 +19498,7 @@
         "z": "storage_health_tab",
         "g": "storage_group_tests",
         "name": "Preparar metricas sinteticas",
-        "func": "const now = Date.now();\nconst growth = msg.payload === \"growth\";\nconst beforeUsed = growth ? 55 : 60;\nconst currentUsed = growth ? 64 : 60;\nflow.set(\"storage_health_history_v1__test\", [{ ts: now - 24 * 60 * 60 * 1000, used: beforeUsed, source: \"test\" }]);\nflow.set(\"storage_health_category_history_v1__test\", [{ ts: now - 24 * 60 * 60 * 1000, source: \"test\", values: { docker: growth ? 12000000000 : 16000000000, recorder: 4000000000, backupArchives: 1600000000, manualSnapshots: 0 } }]);\nreturn {\n    test_mode: true,\n    testNow: now,\n    payload: {\n        used_percent: currentUsed,\n        used_gb: 37,\n        free_gb: 21,\n        inode_used_percent: 18,\n        filesystem: \"/\",\n        collected_at: new Date(now).toISOString(),\n        categories: { docker: 16000000000, recorder: 4000000000, backupArchives: 1600000000, manualSnapshots: 0 }\n    }\n};",
+        "func": "const now = Date.now();\nconst growth = msg.payload === \"growth\";\nconst critical = [\"critical_clear\", \"critical_review\"].includes(msg.payload);\nconst confirmed = msg.payload === \"critical_review\";\nconst beforeUsed = growth ? 55 : 60;\nconst currentUsed = critical ? 95 : growth ? 64 : 60;\nflow.set(\"storage_health_history_v1__test\", [{ ts: now - 24 * 60 * 60 * 1000, used: beforeUsed, source: \"test\" }]);\nflow.set(\"storage_health_category_history_v1__test\", [{ ts: now - 24 * 60 * 60 * 1000, source: \"test\", values: { docker: growth ? 12000000000 : 16000000000, recorder: 4000000000, backupArchives: 1600000000, manualSnapshots: 0 } }]);\nreturn {\n    test_mode: true,\n    testNow: now,\n    payload: {\n        used_percent: currentUsed,\n        used_gb: 37,\n        free_gb: critical ? 3 : 21,\n        inode_used_percent: 18,\n        filesystem: \"/\",\n        collected_at: new Date(now).toISOString(),\n        external_temporary_review: {\n            status: confirmed ? \"review_suggested\" : \"clear\",\n            allocated_bytes: confirmed ? 157286400 : 0,\n            candidate_count: confirmed ? 1 : 0,\n            observed_at: new Date(now).toISOString()\n        },\n        categories: { docker: 16000000000, recorder: 4000000000, backupArchives: 1600000000, manualSnapshots: 0 }\n    }\n};",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -103162,6 +103164,13 @@
         "rules": [
             {
                 "t": "set",
+                "p": "storage.external_review_due",
+                "pt": "msg",
+                "to": "storage.severity = \"critical\" and storage.input.external_temporary_review.status = \"review_suggested\"",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
                 "p": "storage.accelerated",
                 "pt": "msg",
                 "to": "(storage.growth24h != null and storage.growth24h >= policy.trend_24h_pp) or (storage.growth7d != null and storage.growth7d >= policy.trend_7d_pp)",
@@ -103616,7 +103625,7 @@
         "z": "storage_health_tab",
         "g": "storage_visual_decision_group",
         "name": "Persistir estado e intenção",
-        "func": "const s = msg.storage;\nconst state = s.state;\nconst recovery = s.collection_recovered ? { collection_error: true, storage_notification_kind: \"collection_recovery\",\n    notificationAck: { id: `${s.now}:collection_recovery`, at: s.now, targets: [] } } : null;\nif (s.alert_payload) {\n    const fields = s.alert_kind === \"trend\" ? [\"lastTrendNotificationAt\"] : [\"lastNotificationAt\"];\n    if (s.alert_kind === \"capacity\" && s.accelerated) fields.push(\"lastTrendNotificationAt\");\n    msg.storage_alert = {\n        storage_notification_kind: s.alert_kind, payload: s.alert_payload,\n        notificationAck: { id: `${s.now}:${fields.join(\",\")}`, at: s.now, targets: fields.map((field) => ({ key: s.stateKey, field })) }\n    };\n}\nmsg.storage_selected_alert = msg.storage_alert ?? recovery ?? state.pendingAlert ?? null;\nif (msg.storage_alert) state.pendingAlert = msg.storage_alert;\nObject.assign(state, {\n    severity: s.severity, updatedAt: s.now, usedPercent: s.used, freeGiB: s.free,\n    growth24h: s.growth24h, growth7d: s.growth7d, growthCause: s.growth_cause,\n    growthCauseBytes: s.growth_cause_bytes, historySamples: s.history_samples,\n    historyCoverageHours: s.history_coverage_hours, historyOldestAt: s.history_oldest_at\n});\nmsg.storage_remediation = null;\nif (s.remediation_due) {\n    state.lastAutoRemediationAt = s.now;\n    msg.storage_remediation = {\n        ...msg, storageAutoRemediation: true, test_mode: msg.test_mode === true,\n        payload: { reason: s.accelerated ? \"accelerated-growth\" : \"capacity-threshold\", used: s.used,\n            growth24h: s.growth24h, growth7d: s.growth7d, growthCause: s.growth_cause,\n            growthCauseBytes: s.growth_cause_bytes }\n    };\n}\nif (s.testMode) flow.set(s.stateKey, state); else flow.set(s.stateKey, state, \"persistent\");\nreturn msg;",
+        "func": "const s = msg.storage;\nconst state = s.state;\nconst recovery = s.collection_recovered ? { collection_error: true, storage_notification_kind: \"collection_recovery\",\n    notificationAck: { id: `${s.now}:collection_recovery`, at: s.now, targets: [] } } : null;\nif (s.alert_payload) {\n    const fields = s.alert_kind === \"trend\" ? [\"lastTrendNotificationAt\"] : [\"lastNotificationAt\"];\n    if (s.alert_kind === \"capacity\" && s.accelerated) fields.push(\"lastTrendNotificationAt\");\n    msg.storage_alert = {\n        storage_notification_kind: s.alert_kind, payload: s.alert_payload,\n        observer_alert: { audience: \"owner\" },\n        notificationAck: { id: `${s.now}:${fields.join(\",\")}`, at: s.now, targets: fields.map((field) => ({ key: s.stateKey, field })) }\n    };\n}\nmsg.storage_selected_alert = msg.storage_alert ?? recovery ?? state.pendingAlert ?? null;\nif (msg.storage_alert) state.pendingAlert = msg.storage_alert;\nObject.assign(state, {\n    severity: s.severity, updatedAt: s.now, usedPercent: s.used, freeGiB: s.free,\n    growth24h: s.growth24h, growth7d: s.growth7d, growthCause: s.growth_cause,\n    growthCauseBytes: s.growth_cause_bytes, historySamples: s.history_samples,\n    historyCoverageHours: s.history_coverage_hours, historyOldestAt: s.history_oldest_at\n});\nmsg.storage_remediation = null;\nif (s.remediation_due) {\n    state.lastAutoRemediationAt = s.now;\n    msg.storage_remediation = {\n        ...msg, storageAutoRemediation: true, test_mode: msg.test_mode === true,\n        payload: { reason: s.accelerated ? \"accelerated-growth\" : \"capacity-threshold\", used: s.used,\n            growth24h: s.growth24h, growth7d: s.growth7d, growthCause: s.growth_cause,\n            growthCauseBytes: s.growth_cause_bytes }\n    };\n}\nif (s.testMode) flow.set(s.stateKey, state); else flow.set(s.stateKey, state, \"persistent\");\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -103679,7 +103688,7 @@
         "z": "storage_health_tab",
         "g": "storage_visual_decision_group",
         "name": "Emitir quatro contratos",
-        "func": "const s = msg.storage;\nconst event = { ...msg, payload: {\n    event: \"health_check\", severity: s.severity, previous: s.previous, used: s.used, freeGiB: s.free,\n    growth24h: s.growth24h, growth7d: s.growth7d, growthCause: s.growth_cause,\n    growthCauseBytes: s.growth_cause_bytes, remediationRequested: msg.storage_remediation !== null,\n    at: new Date(s.now).toISOString()\n} };\nreturn [\n    msg.test_mode === true ? [] : msg.storage_mqtt,\n    msg.test_mode === true ? null : msg.storage_selected_alert,\n    event,\n    msg.storage_remediation\n];",
+        "func": "const s = msg.storage;\nconst alert = msg.storage_selected_alert;\nconst review = s.input.external_temporary_review;\nconst positiveInt = (value) => Number.isSafeInteger(value) && value > 0;\nconst observed = typeof review?.observed_at === \"string\" && /^\\d{4}-\\d{2}-\\d{2}T/.test(review.observed_at)\n    ? Date.parse(review.observed_at) : NaN;\n// Home Assistant already applies the producer's freshness window to review_suggested.\nconst reviewBytes = s.external_review_due && positiveInt(review?.allocated_bytes) && positiveInt(review.candidate_count) &&\n    Number.isFinite(observed) && observed <= s.now + 60000 ? review.allocated_bytes : null;\n// Attach the current observation only to this delivery, so a pending alert can\n// be retried without repeating a recommendation that is no longer supported.\nconst selectedAlert = alert && {\n    ...alert, test_mode: s.testMode,\n    storage_external_review_bytes: alert.storage_notification_kind === \"capacity\" &&\n        alert.payload?.severity === \"critical\" ? reviewBytes : null\n};\nconst event = { ...msg, payload: {\n    event: \"health_check\", severity: s.severity, previous: s.previous, used: s.used, freeGiB: s.free,\n    growth24h: s.growth24h, growth7d: s.growth7d, growthCause: s.growth_cause,\n    growthCauseBytes: s.growth_cause_bytes, remediationRequested: msg.storage_remediation !== null,\n    at: new Date(s.now).toISOString()\n} };\nreturn [\n    msg.test_mode === true ? [] : msg.storage_mqtt,\n    selectedAlert,\n    event,\n    msg.storage_remediation\n];",
         "outputs": 4,
         "timeout": 0,
         "noerr": 0,
@@ -104492,7 +104501,7 @@
         "z": "storage_health_tab",
         "g": "storage_group_alerts",
         "name": "ID estável e horário",
-        "func": "const ack = msg.notificationAck;\nconst at = new Date(Number(ack?.at ?? Date.now())).toISOString();\nconst key = String(ack?.id);\nconst kind = msg.storage_notification_kind ??\n    (key.endsWith(\":collection_recovery\") ? \"collection_recovery\" : key.endsWith(\":collection_error\") ? \"collection_error\" : \"capacity\");\nconst payload = msg.payload;\nmsg.payload = { ...payload, notification_id: kind.startsWith(\"collection_\") ? \"raspberry_storage_collection\" : \"raspberry_storage_alert\",\n    persistent_notification_operation: kind.endsWith(\"recovery\") ? \"dismiss\" : \"create\",\n    message: payload.message + \"\\n\\nOcorrência: \" + at };\nif (payload.translations?.en) {\n    const en = payload.translations.en;\n    const labels = { repositorio: \"repository\", \"backups operacionais do Home Assistant\": \"Home Assistant operational backups\",\n        \"snapshots manuais do Home Assistant\": \"Home Assistant manual snapshots\", \"cache npm\": \"npm cache\" };\n    const message = en.message.replace(/Likely cause: ([^()]+) \\(/g, (match, label) => labels[label] ? `Likely cause: ${labels[label]} (` : match);\n    msg.payload.translations = { en: { ...en, message: message + \"\\n\\nOccurred at: \" + at } };\n}\nreturn msg;",
+        "func": "const ack = msg.notificationAck;\nconst at = new Date(Number(ack?.at ?? Date.now())).toISOString();\nconst key = String(ack?.id);\nconst kind = msg.storage_notification_kind ??\n    (key.endsWith(\":collection_recovery\") ? \"collection_recovery\" : key.endsWith(\":collection_error\") ? \"collection_error\" : \"capacity\");\nconst payload = msg.payload;\nconst bytes = msg.storage_external_review_bytes;\nconst reviewSize = (locale) => (bytes / 1048576).toLocaleString(locale, { maximumFractionDigits: 1 }) + \" MiB\";\nconst reviewPt = bytes ? ` Há ${reviewSize(\"pt-BR\")} em temporários para revisão. A falta de espaço pode afetar gravações.\\n\\nO que fazer: Peça ao MCP Raspberry: projetos e serviços para revisar os candidatos. Autorize a limpeza após conferir a proposta.` : \"\";\nconst reviewEn = bytes ? ` There are ${reviewSize(\"en\")} of temporary files to review. Low space may affect writes.\\n\\nWhat to do: Ask the Raspberry projects and services MCP to review the candidates. Authorize cleanup after checking the proposal.` : \"\";\nmsg.payload = { ...payload, notification_id: kind.startsWith(\"collection_\") ? \"raspberry_storage_collection\" : \"raspberry_storage_alert\",\n    persistent_notification_operation: kind.endsWith(\"recovery\") ? \"dismiss\" : \"create\",\n    message: payload.message + reviewPt + \"\\n\\nOcorrência: \" + at };\nif (payload.translations?.en) {\n    const en = payload.translations.en;\n    const labels = { repositorio: \"repository\", \"backups operacionais do Home Assistant\": \"Home Assistant operational backups\",\n        \"snapshots manuais do Home Assistant\": \"Home Assistant manual snapshots\", \"cache npm\": \"npm cache\" };\n    const message = en.message.replace(/Likely cause: ([^()]+) \\(/g, (match, label) => labels[label] ? `Likely cause: ${labels[label]} (` : match);\n    msg.payload.translations = { en: { ...en, message: message + reviewEn + \"\\n\\nOccurred at: \" + at } };\n}\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -116648,6 +116657,54 @@
         "wires": [
             [
                 "notification_hub_alexa_probe_state"
+            ]
+        ]
+    },
+    {
+        "id": "storage_test_critical_clear",
+        "type": "inject",
+        "z": "storage_health_tab",
+        "g": "storage_group_tests",
+        "name": "TESTE: crítico sem candidato",
+        "props": [
+            {
+                "p": "payload",
+                "v": "critical_clear",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "x": 2400,
+        "y": 1149,
+        "wires": [
+            [
+                "storage_test_prepare"
+            ]
+        ]
+    },
+    {
+        "id": "storage_test_critical_review",
+        "type": "inject",
+        "z": "storage_health_tab",
+        "g": "storage_group_tests",
+        "name": "TESTE: crítico com candidato",
+        "props": [
+            {
+                "p": "payload",
+                "v": "critical_review",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "x": 2400,
+        "y": 1190,
+        "wires": [
+            [
+                "storage_test_prepare"
             ]
         ]
     }

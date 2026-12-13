@@ -58,6 +58,21 @@ collector to expose Docker's logical size, known logs, checkout, development
 tools, caches, PM2, recorder, backups, deleted open files, last run, result, net
 delta and windows per category.
 
+### Temporary files outside the repository
+
+The existing Storage Health report measures allocated blocks on the system disk
+in known temporary workspaces under `/var/tmp` and the publication cache.
+Collection is bounded by time and entry count, skips symbolic links and mounts,
+and publishes totals, coverage and observation time. A partial observation is
+a lower bound. Root-only directories are outside the regular collection.
+
+The Server dashboard and MCP `disk_space` use the same observation. The report
+suggests a review when at least 500 MiB persist in the same candidates across
+comparable readings at least 24 hours apart. For a critical storage alert,
+Storage Health includes the review guidance in both the mobile and persistent
+notifications. The observation expires after seven hours and supports a
+targeted inspection. Any removal requires a separate decision.
+
 ### Diagnosis of 2026-08-13
 
 The jump seen in the chart from about 36% to 51% was correlated with

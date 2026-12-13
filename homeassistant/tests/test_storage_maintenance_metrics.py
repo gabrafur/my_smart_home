@@ -14,6 +14,32 @@ SPEC.loader.exec_module(HEALTH)
 
 
 class StorageMaintenanceMetricsTests(unittest.TestCase):
+    def test_external_temporary_review_keeps_the_host_decision_and_omits_private_fields(self):
+        value = {
+            "status": "review_suggested",
+            "reason": "persistent_candidates",
+            "observed_at": "2026-12-13T12:00:00+00:00",
+            "allocated_bytes": 600 * 1048576,
+            "candidate_count": 2,
+            "history": {"internal": "discarded"},
+        }
+        now = HEALTH.datetime.fromisoformat(value["observed_at"]).timestamp()
+        expected = {name: field for name, field in value.items() if name != "history"}
+        self.assertEqual(HEALTH.external_temporary_review(value, now), expected)
+        self.assertEqual(
+            HEALTH.external_temporary_review(value, now + 7 * 3600 + 1),
+            {
+                "status": "stale",
+                "reason": "snapshot_expired",
+                "observed_at": value["observed_at"],
+            },
+        )
+        self.assertEqual(
+            HEALTH.external_temporary_review({**value, "candidate_count": True}, now)["status"],
+            "unknown",
+        )
+        self.assertEqual(HEALTH.external_temporary_review(value, now - 1)["status"], "unknown")
+
     def test_reads_only_expected_non_sensitive_schema_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             status = Path(directory) / "status.json"

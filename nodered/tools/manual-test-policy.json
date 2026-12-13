@@ -269,6 +269,8 @@
         "storage_test_reset",
         "storage_test_normal",
         "storage_test_growth",
+        "storage_test_critical_clear",
+        "storage_test_critical_review",
         "storage_test_prepare",
         "storage_test_decision_terminal",
         "storage_visual_test_read_failure"
@@ -277,7 +279,7 @@
         "storage_dry_run_terminal"
       ],
       "automated_test": "test-storage-health-flow.mjs",
-      "reason": "Normalidade, crescimento, falha de leitura com retries limitados e recuperação atravessam a política canônica. TESTE mantém contexto separado e termina sem MQTT, exec, HTTP, push, persistente ou Logbook reais."
+      "reason": "Normalidade, crescimento, pressão crítica com e sem candidato, falha de leitura com retries limitados e recuperação atravessam a política canônica. Reset antes de cada cenário crítico. TESTE mantém contexto separado e termina sem MQTT, exec, HTTP, push, persistente ou Logbook reais."
     },
     "recorder_retention_tab": {
       "strategy": "manual_full_dry_run",

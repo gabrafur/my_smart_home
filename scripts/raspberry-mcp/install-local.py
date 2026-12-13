@@ -14,7 +14,10 @@ BASE = Path('/usr/local/lib/raspberry-mcp')
 ROOT = Path('/var/lib/raspberry-mcp/root')
 SOURCE = Path(__file__).resolve().parent
 UNIT_DIR = Path('/etc/systemd/system')
-CODE_FILES = ['core.mjs', 'server.mjs', 'collect.mjs', 'publish.mjs', 'relay.py']
+CODE_FILES = [
+    'core.mjs', 'server.mjs', 'collect.mjs', 'publish.mjs', 'relay.py',
+    'runtime-source/storage-maintenance/storage-temporary-review.mjs',
+]
 BUILTINS = ['acorn', 'acorn-walk', 'cjs-module-lexer', 'undici', 'busboy', 'streamsearch', 'minimatch']
 
 
@@ -41,7 +44,10 @@ def validate_partial(names):
             info = path.lstat()
             if path.is_symlink() or info.st_uid != 0 or info.st_mode & 0o022:
                 sys.exit('Partial installation ownership or permissions are unsafe; nothing changed.')
-    if {p.name for p in BASE.iterdir()} != set(CODE_FILES):
+    expected_paths = {Path(name) for name in CODE_FILES}
+    expected_paths.update(parent for name in CODE_FILES for parent in Path(name).parents
+                          if parent != Path('.'))
+    if {p.relative_to(BASE) for p in BASE.rglob('*')} != expected_paths:
         sys.exit('Unexpected installed code; partial resume refused.')
     for name in CODE_FILES:
         if (BASE / name).read_bytes() != (SOURCE / name).read_bytes():
@@ -108,8 +114,10 @@ def main(resume=False):
                 '--home-dir', '/nonexistent', '--shell', '/usr/sbin/nologin', name)
     BASE.mkdir(parents=True, exist_ok=resume)
     for name in CODE_FILES:
-        shutil.copyfile(SOURCE / name, BASE / name)
-        (BASE / name).chmod(0o644)
+        destination = BASE / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SOURCE / name, destination)
+        destination.chmod(0o644)
     # Copy only the executable, linked libraries and Node's externalized JS builtins.
     libraries = run('ldd', '/usr/bin/node', capture_output=True).stdout
     paths = {'/usr/bin/node', *re.findall(r'(/[\w/+.\-]+)', libraries)}

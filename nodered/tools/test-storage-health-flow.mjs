@@ -82,6 +82,7 @@ function evaluate(flow, payload, now = NOW, testMode = false) {
   s.remediation_needed = s.accelerated || s.severity !== "normal";
   s.remediation_due = s.remediation_needed && s.now - Number(s.state.lastAutoRemediationAt || 0) >= msg.policy.auto_remediation_cooldown_h * 3600000;
   s.alert_kind = s.recovered ? "recovery" : s.capacity_due ? "capacity" : s.accelerated && s.trend_due ? "trend" : "none";
+  s.external_review_due = s.severity === "critical" && s.input.external_temporary_review?.status === "review_suggested";
   msg = call(f.alert, msg, flow);
   msg = call(f.state, msg, flow);
   msg = call(f.attributes, msg, flow);
@@ -254,7 +255,7 @@ flow.stores.default.set("storage_health_history_v1__test", [{ ts: NOW - 86400000
 const productionHistory = structuredClone(flow.stores.persistent.get("storage_health_history_v1"));
 result = evaluate(flow, metric(64), NOW, true);
 assert.deepEqual(result[0], []);
-assert.equal(result[1], null);
+assert.equal(result[1].test_mode, true, "TESTE notification reaches the final delivery gate");
 assert.equal(result[3].test_mode, true);
 const dry = call(f.gate, result[3], flow);
 assert.equal(dry[0], null);
@@ -359,6 +360,11 @@ assert.equal(call(f.load,{},flow).policy.notification_cooldown_h,24);assert.equa
 const { createRequire } = await import("node:module");
 const jsonata = createRequire(import.meta.url)("jsonata");
 const facts = byId.get("storage_visual_facts").rules;
+const reviewRule = jsonata(facts.find(({ p }) => p === "storage.external_review_due").to);
+for (const severity of ["normal", "warning", "high", "critical"]) {
+  assert.equal(await reviewRule.evaluate({ storage: { severity, input: { external_temporary_review: { status: "review_suggested" } } } }), severity === "critical");
+  assert.equal(await reviewRule.evaluate({ storage: { severity, input: { external_temporary_review: { status: "stale" } } } }), false);
+}
 for (const field of ["storage.capacity_due", "storage.trend_due"]) {
  const expression=jsonata(facts.find(r=>r.p===field).to);
  const sample={policy:{notification_cooldown_h:24},storage:{severity:"high",escalated:false,now:NOW+3600000,state:{lastNotificationAt:NOW,lastTrendNotificationAt:0}}};
@@ -367,6 +373,62 @@ for (const field of ["storage.capacity_due", "storage.trend_due"]) {
  sample.storage.now=NOW+60000;sample.storage.escalated=true;
  assert.equal(await expression.evaluate(sample),field==="storage.capacity_due");
 }
+
+const externalReviewEntity = "sensor.raspberry_pi_external_temporary_review";
+const externalReview = { status: "review_suggested", allocated_bytes: 157286400, candidate_count: 1, observed_at: new Date(NOW).toISOString() };
+const reading = jsonata(byId.get("storage_read_ha").outputProperties.find(({ property }) => property === "payload").value);
+reading.registerFunction("entities", (id) => id === externalReviewEntity ? {
+  state: externalReview.status, attributes: { ...externalReview, intentionally_not_copied: "sensitive" }
+} : {});
+assert.deepEqual({ ...(await reading.evaluate({})).external_temporary_review }, externalReview);
+reading.registerFunction("entities", () => undefined);
+assert.deepEqual({ ...(await reading.evaluate({})).external_temporary_review }, {});
+
+const reviewSample = (used, review = externalReview) => ({ ...metric(used), external_temporary_review: review });
+const reviewCopy = (alert, ctx) => call(f.notification, structuredClone(alert), ctx).payload;
+flow = configured();
+let reviewAlert = evaluate(flow, reviewSample(95))[1];
+let copy = reviewCopy(reviewAlert, flow);
+assert.equal(copy.notification_id, "raspberry_storage_alert");
+assert.equal(copy.severity, "critical");
+assert.equal(reviewAlert.observer_alert.audience, "owner");
+assert.match(copy.message, /150 MiB.*O que fazer: Peça ao MCP/s);
+assert.match(copy.translations.en.message, /150 MiB.*What to do: Ask the Raspberry projects and services MCP/s);
+accept(flow, reviewAlert);
+assert.equal(evaluate(flow, reviewSample(95), NOW + 900000)[1], null, "existing cooldown applies to the guide");
+
+for (const review of [null, ...["clear", "partial", "stale", "unknown", "unavailable"].map((status) => ({ ...externalReview, status })),
+  { ...externalReview, allocated_bytes: 0 }, { ...externalReview, candidate_count: 0 },
+  { ...externalReview, observed_at: "3" }, { ...externalReview, observed_at: new Date(NOW + 61000).toISOString() }]) {
+  const ctx = configured();
+  copy = reviewCopy(evaluate(ctx, reviewSample(95, review))[1], ctx);
+  assert.equal(copy.severity, "critical", "absent or invalid review must not mute the existing critical alert");
+  assert.doesNotMatch(copy.message, /MCP/);
+}
+flow = configured();
+copy = reviewCopy(evaluate(flow, reviewSample(84))[1], flow);
+assert.doesNotMatch(copy.message, /MCP/, "high capacity alert does not suggest MCP cleanup");
+
+flow = configured();
+accept(flow, evaluate(flow, metric(83))[1]);
+reviewAlert = evaluate(flow, reviewSample(95), NOW + 900000)[1];
+const retried = evaluate(flow, reviewSample(95, { ...externalReview, status: "stale" }), NOW + 1800000)[1];
+assert.equal(retried.notificationAck.id, reviewAlert.notificationAck.id);
+assert.doesNotMatch(reviewCopy(retried, flow).message, /MCP/, "pending delivery drops a stale recommendation");
+
+for (const [inject, guidanceExpected] of [["storage_test_critical_clear", false], ["storage_test_critical_review", true]]) {
+  const ctx = configured();
+  const scenario = byId.get(inject).props.find(({ p }) => p === "payload").v;
+  const prepared = call(compile("storage_test_prepare"), { payload: scenario }, ctx);
+  const [messages, notice] = evaluate(ctx, prepared.payload, prepared.testNow, true);
+  assert.deepEqual(messages, []);
+  assert.equal(notice.test_mode, true);
+  assert.equal(/MCP/.test(reviewCopy(notice, ctx).message), guidanceExpected);
+  assert.equal(ctx.get("storage_health_state_v1", "persistent"), undefined);
+}
+assert.deepEqual(logicalWireTargets("storage_visual_notification_test_gate", 0), ["storage_visual_notification_dry_out"]);
+assert.ok(byId.get("storage_visual_notification_dry_out").links.includes("storage_test_dry_in"));
+assert.deepEqual(logicalWireTargets("storage_visual_notification_ready_in"), ["storage_notify", "storage_notify_persistent"]);
 
 // Execute actual collection/retry adapters: no capacity decisions on invalid facts.
 for (const value of [null, '', ' ', false, [], {}, 'unknown', 'unavailable', Infinity, -1, 101]) {

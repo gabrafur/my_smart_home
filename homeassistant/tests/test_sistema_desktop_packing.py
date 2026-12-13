@@ -39,6 +39,19 @@ class SistemaDesktopPackingTest(unittest.TestCase):
         # A full-width section has nothing beside it; spanning rows would only add empty gaps.
         self.assertNotRegex(DASHBOARD, r"column_span: 3\n\s+row_span|row_span: \d\n\s+column_span: 3")
 
+    def test_external_temporary_review_has_its_own_section_after_disk_backups(self) -> None:
+        text = view("servidor")
+        heading = "            heading: Temporários fora do repositório\n"
+        self.assertIn("\n      - type: grid\n        cards:\n          - type: heading\n" + heading, text)
+        self.assertLess(text.index("heading: Backups no disco"), text.index(heading))
+        self.assertLess(text.index(heading), text.index("heading: Histórico"))
+        block = text.split(heading, 1)[1].split("\n      - type: grid", 1)[0]
+        self.assertIn("states('sensor.raspberry_pi_external_temporary_review')", block)
+        self.assertIn("entity: sensor.raspberry_pi_external_temporary_allocated", block)
+        self.assertIn("entity: sensor.raspberry_pi_external_temporary_observed_at", block)
+        self.assertNotIn("allocated_bytes", block)
+        self.assertNotIn("as_timestamp", block)
+
 
 if __name__ == "__main__":
     unittest.main()

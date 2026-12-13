@@ -1,3 +1,22 @@
+import fs from 'node:fs';
+import { temporaryReviewEvidence } from './storage-temporary-review.mjs';
+
+function readTemporaryReview() {
+  try {
+    const fd = fs.openSync('/run/raspberry-mcp/snapshot.json',
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      const info = fs.fstatSync(fd);
+      if (!info.isFile() || info.uid !== 1001 || info.nlink !== 1 || (info.mode & 0o022)
+          || info.size > 16384) return null;
+      const bytes = Buffer.alloc(16385);
+      const size = fs.readSync(fd, bytes, 0, bytes.length, 0);
+      if (size > 16384) return null;
+      return JSON.parse(bytes.subarray(0, size).toString('utf8'))?.disk?.external_temporary_review ?? null;
+    } finally { fs.closeSync(fd); }
+  } catch { return null; }
+}
+
 // Extend the existing admin action family. Existing notice migration stays intact.
 export const actions = ['npm_logs', 'npm_temporary'].flatMap(scope =>
   ['plan', 'quarantine', 'restore'].map(verb => `storage_${verb}_${scope}`))
@@ -9,7 +28,8 @@ export function valid(tool, a) {
     && typeof a.idempotency_key === 'string' && /^storage-[a-f0-9]{32}$/.test(a.idempotency_key)
     && (tool === 'admin_action_revoke') === (a.action === 'storage_revoke_cache_cleanup');
 }
-export function makeStorageRoute(prior, invoke, dispatch, audit = () => {}) {
+export function makeStorageRoute(prior, invoke, dispatch, audit = () => {},
+  readReview = readTemporaryReview) {
   return async q => {
     const name = q?.params?.name, a = q?.params?.arguments;
     if (q?.method === 'tools/call' && tools.includes(name)
@@ -29,8 +49,9 @@ export function makeStorageRoute(prior, invoke, dispatch, audit = () => {}) {
           observed_at: null, age_seconds: null, collection_error: 'storage_refresh_unavailable',
           coverage: ['legacy_filesystem_snapshot_preserved', 'no_cleanup']}};
       }
+      const review = temporaryReviewEvidence(readReview());
       const merge = value => value?.data && typeof value.data === 'object' && !Array.isArray(value.data)
-        ? {...value, data: {...value.data, ...extra}} : value;
+        ? {...value, data: {...value.data, ...extra, external_temporary_review: review}} : value;
       if (r?.result?.structuredContent) r.result.structuredContent = merge(r.result.structuredContent);
       for (const item of r?.result?.content ?? []) if (item.type === 'text') {
         try {item.text = JSON.stringify(merge(JSON.parse(item.text)));} catch {/* Preserve the legacy error frame. */}

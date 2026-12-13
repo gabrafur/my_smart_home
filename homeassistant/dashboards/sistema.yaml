@@ -2696,7 +2696,7 @@ views:
               columns: 12
           - type: tile
             entity: sensor.raspberry_pi_storage_maintenance_docker_unused_tagged
-            name: Imagens com tag sem uso
+            name: Imagens com tag sem contêiner
             icon: mdi:tag-search-outline
             color: indigo
             grid_options:
@@ -2783,6 +2783,41 @@ views:
             color: indigo
             grid_options:
               columns: 12
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Temporários fora do repositório
+            icon: mdi:folder-search-outline
+          - type: markdown
+            content: >-
+              {% set review = states('sensor.raspberry_pi_external_temporary_review') %}
+              {% set reason = state_attr('sensor.raspberry_pi_external_temporary_review', 'reason') %}
+              {% if review == 'review_suggested' %}
+                **Revisão sugerida.** Peça ao MCP do Raspberry uma leitura dos temporários.
+              {% elif review == 'partial' %}
+                Coleta parcial. Peça uma leitura se houver pressão de espaço.
+              {% elif review == 'stale' %}
+                Leitura vencida. Aguarde a próxima coleta.
+              {% elif reason == 'insufficient_history' %}
+                Aguardando uma segunda leitura diária.
+              {% elif review == 'clear' %}
+                Sem revisão sugerida nos locais monitorados.
+              {% else %}
+                Coleta de temporários indisponível.
+              {% endif %}
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.raspberry_pi_external_temporary_allocated
+            name: Volume em análise
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.raspberry_pi_external_temporary_observed_at
+            name: Última leitura
+            grid_options:
+              columns: 6
 
       # Histórico: comparações entre séries que não cabem num minigráfico. Uma unidade por
       # gráfico (sem eixo duplo); a história de cada sinal vital abre a própria seção.
