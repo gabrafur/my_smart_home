@@ -868,6 +868,29 @@ setting. The coordinator reuses `_action_lock`, waits up to 60 s for
 tokens, or coordinates. There is a 60 s local cooldown. Lovelace requires a
 press and hold followed by explicit confirmation. A tap has no effect.
 
+
+### Independent range reference
+
+For a vehicle verified as a 2023 Creta, the
+[PBEV range template](../homeassistant/tools/vehicle_primary_pbev_range.jinja)
+multiplies nominal fuel volume (50 L × gauge percentage ÷ 100) by the
+minimum and maximum Inmetro rates for each fuel. The bounds in the
+[2023 PBEV table, page 7](https://www.gov.br/inmetro/pt-br/assuntos/regulamentacao/avaliacao-da-conformidade/programa-brasileiro-de-etiquetagem/tabelas-de-eficiencia-energetica/veiculos-automotivos-pbe-veicular/pbe-veicular-2023.pdf#page=7)
+cover the listed Creta variants and city/highway tests: 7.1–9.1 km/L for
+ethanol and 10.1–12.6 km/L for gasoline. The helper reports the two scenarios
+separately. A gauge reading outside 0–100% or an unavailable gauge yields
+an unavailable reference. The ranges use laboratory references. The Bluelink
+range stays in its own entity.
+
+Create one Home Assistant Template sensor helper named
+`vehicle_primary_pbev_range`, with the versioned template as its state,
+and leave its unit blank because the state contains both ranges. Use the
+standard [Eva exposure review](EXPOSICAO_ENTIDADES_EVA.en.md#test-and-operate)
+and verify `sensor.vehicle_primary_pbev_range` through `ha_states_read`.
+Check the source gauge and its measurement clock separately from the helper's
+report time. This helper can be added and removed independently in Home
+Assistant, without a restart.
+
 ### HACS and future versions
 
 The notice `Installed v3.9.0 / Latest v3.10.1` had a specific cause. The code

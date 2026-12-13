@@ -892,6 +892,29 @@ coordinator reaproveita `_action_lock`, aguarda `check_action_status` por ate
 coordenadas. Ha cooldown local de 60 s. No Lovelace, tap nao executa nada: e
 necessario segurar e confirmar explicitamente.
 
+
+### Referência de autonomia independente
+
+Para um veículo confirmado como Creta ano-modelo 2023, o
+[template de autonomia PBEV](../homeassistant/tools/vehicle_primary_pbev_range.jinja)
+multiplica o volume nominal de combustível (50 L × percentual da boia ÷ 100)
+pelos valores mínimo e máximo do Inmetro para cada combustível. Os extremos da
+[tabela PBEV 2023, página 7](https://www.gov.br/inmetro/pt-br/assuntos/regulamentacao/avaliacao-da-conformidade/programa-brasileiro-de-etiquetagem/tabelas-de-eficiencia-energetica/veiculos-automotivos-pbe-veicular/pbe-veicular-2023.pdf#page=7)
+cobrem as versões do Creta listadas e os ensaios de cidade e estrada. São
+7,1–9,1 km/L no etanol e 10,1–12,6 km/L na gasolina. O ajudante mostra os dois
+cenários separadamente. Uma leitura fora de 0–100% ou indisponível deixa a
+referência indisponível. As faixas usam referências de laboratório. A
+autonomia do Bluelink continua na própria entidade.
+
+Crie um ajudante Sensor Template do Home Assistant com o nome
+`vehicle_primary_pbev_range`, use o template versionado como estado e
+deixe a unidade em branco porque o estado apresenta as duas faixas. Use a
+[revisão de exposição da Eva](EXPOSICAO_ENTIDADES_EVA.md#testar-e-operar) e
+confira `sensor.vehicle_primary_pbev_range` via `ha_states_read`. Consulte
+o horário de medição da boia separadamente do horário de reporte do ajudante.
+O ajudante pode ser criado e removido individualmente no Home Assistant, sem
+reinício.
+
 ### HACS e futuras versoes
 
 O aviso `Installed v3.9.0 / Latest v3.10.1` tinha causa convehicle_primary: o codigo foi

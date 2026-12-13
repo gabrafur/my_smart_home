@@ -572,10 +572,12 @@ a WAN reconnection.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"bluelink-range-and-fuel-observation","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-13","evidence":[{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"5fdde6e6280c7b5f4e10e3bd9aa15e6a545dc10595057ce90454cfb9ed2ecbf3"},{"file":"homeassistant/custom_components/kia_uvo/coordinator.py","sha256":"1b4454316b083714520258eed6c00f111c2122e79d11b1167467cbf66b9832f1"},{"file":"homeassistant/custom_components/kia_uvo/sensor.py","sha256":"06b991a85bb4f5621d035d30c0a8a68d66267e9357dba536bee183416ab42956"},{"file":"homeassistant/tests/test_vehicle_primary_consumption.py","sha256":"161b5b283d5ad787fa2fa83791a56d290711ec221d4f9c39611043507256d314"}]} -->
+<!-- memory-record {"id":"bluelink-range-and-fuel-observation","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-13","evidence":[{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"a9d77861f4f3aae0aafa93460d8c7b13b81be9016efcfdd4fe4a871fc77457cc"},{"file":"homeassistant/custom_components/kia_uvo/coordinator.py","sha256":"1b4454316b083714520258eed6c00f111c2122e79d11b1167467cbf66b9832f1"},{"file":"homeassistant/custom_components/kia_uvo/sensor.py","sha256":"06b991a85bb4f5621d035d30c0a8a68d66267e9357dba536bee183416ab42956"},{"file":"homeassistant/tests/test_vehicle_primary_consumption.py","sha256":"161b5b283d5ad787fa2fa83791a56d290711ec221d4f9c39611043507256d314"},{"file":"homeassistant/tools/vehicle_primary_pbev_range.jinja","sha256":"cfc9eba0cabd11990eda3e20ef90d6f3386c00c87d69ae7ad9fc557c7420d98d"}]} -->
 ## Bluelink fuel and range from one measurement
 
 The Brazilian CCS2 fuel sensor carries the tank percentage and range from one response in a single Recorder attribute with the provider measurement time after applying the same clock correction as the native update sensor. Older rows without this evidence cannot contribute to the paired estimate. Count repeated cached responses once. The nominal tank is 50 L. Preserve the provider range and require independent, verifiable fuel consumption before showing a separately calculated range.
+
+An official PBEV reference can be shown as a separate laboratory-based range when the model year is verified. If the trim or fuel is uncertain, keep separate bounds by fuel across the documented city/highway scenarios. The Home Assistant Template helper uses the existing MCP exposure review.
 
 <!-- /memory-record -->
 
@@ -890,9 +892,11 @@ A leitura WAN exige um valor explícito do firmware e uma amostra válida. Campo
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"bluelink-range-and-fuel-observation-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-13","evidence":[{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"5fdde6e6280c7b5f4e10e3bd9aa15e6a545dc10595057ce90454cfb9ed2ecbf3"},{"file":"homeassistant/custom_components/kia_uvo/coordinator.py","sha256":"1b4454316b083714520258eed6c00f111c2122e79d11b1167467cbf66b9832f1"},{"file":"homeassistant/custom_components/kia_uvo/sensor.py","sha256":"06b991a85bb4f5621d035d30c0a8a68d66267e9357dba536bee183416ab42956"},{"file":"homeassistant/tests/test_vehicle_primary_consumption.py","sha256":"161b5b283d5ad787fa2fa83791a56d290711ec221d4f9c39611043507256d314"}]} -->
+<!-- memory-record {"id":"bluelink-range-and-fuel-observation-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-13","evidence":[{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"a9d77861f4f3aae0aafa93460d8c7b13b81be9016efcfdd4fe4a871fc77457cc"},{"file":"homeassistant/custom_components/kia_uvo/coordinator.py","sha256":"1b4454316b083714520258eed6c00f111c2122e79d11b1167467cbf66b9832f1"},{"file":"homeassistant/custom_components/kia_uvo/sensor.py","sha256":"06b991a85bb4f5621d035d30c0a8a68d66267e9357dba536bee183416ab42956"},{"file":"homeassistant/tests/test_vehicle_primary_consumption.py","sha256":"161b5b283d5ad787fa2fa83791a56d290711ec221d4f9c39611043507256d314"},{"file":"homeassistant/tools/vehicle_primary_pbev_range.jinja","sha256":"cfc9eba0cabd11990eda3e20ef90d6f3386c00c87d69ae7ad9fc557c7420d98d"}]} -->
 ## Combustível e autonomia da mesma medição do Bluelink
 
 O sensor de combustível do CCS2 brasileiro registra o percentual do tanque e a autonomia da mesma resposta em um único atributo do Recorder com o horário de medição do provedor, aplicando a mesma correção de relógio do sensor nativo de atualização. Registros antigos sem essa evidência ficam fora do cálculo pareado. Respostas repetidas do cache contam uma vez. O tanque nominal tem 50 L. Preserve a autonomia do provedor e exija consumo independente e verificável antes de exibir uma autonomia calculada à parte.
+
+Uma referência oficial do PBEV pode ser exibida como faixa separada de laboratório quando o ano-modelo foi verificado. Se a versão ou o combustível forem incertos, mantenha limites separados por combustível entre os cenários documentados de cidade e estrada. O ajudante Sensor Template do Home Assistant usa a revisão MCP existente.
 
 <!-- /memory-record -->
