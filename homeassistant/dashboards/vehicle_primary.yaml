@@ -377,43 +377,10 @@ views:
           - type: heading
             heading: Viagens e modelo Bluelink
             icon: mdi:map-marker-path
-          - type: markdown
-            content: >-
-              {% from 'formatting.jinja' import format_number_ptbr %}
-              {% set trips = state_attr('sensor.garagem_vehicle_primary_recent_trip_info', 'trips') or [] %}
-              {% set efficiency = state_attr('sensor.garagem_vehicle_primary_recent_trip_info', 'fuel_efficiency') or {} %}
-              {% if efficiency.data_sufficient | default(false) %}
-              ## {{ format_number_ptbr(efficiency.km_per_l, 2) }} km/L pelo modelo Bluelink
-
-              Janela efetiva: {{ as_datetime(efficiency.sample_window_start).astimezone().strftime('%d/%m %H:%M') if efficiency.sample_window_start else 'indisponível' }}–{{ as_datetime(efficiency.sample_window_end).astimezone().strftime('%d/%m %H:%M') if efficiency.sample_window_end else 'indisponível' }}
-
-              {{ format_number_ptbr(efficiency.samples_used) }} amostras de autonomia/combustível · faixa observada de {{ format_number_ptbr(efficiency.fuel_span_percent, 1) }}%
-
-              Esta é a mediana estimada pelo alcance informado pelo veículo entre 20% e 80% do tanque.
-
-              O Bluelink não fornece litros consumidos por viagem. Os valores abaixo são estimativas modeladas pela média da janela, distância e proporção de marcha lenta de cada trajeto.
-              {% else %}
-              ## Modelo Bluelink sem dados suficientes
-
-              Janela pesquisada: até {{ format_number_ptbr(efficiency.search_window_days | default(0)) }} dias, conforme a retenção disponível do Recorder. A estimativa requer ao menos 5 leituras pareadas e uma variação de 10% na faixa confiável do tanque.
-              {% endif %}
-
-              {% if trips %}
-              {% for trip in trips %}
-              ---
-              **{{ trip.date[6:8] }}/{{ trip.date[4:6] }} · {{ trip.start_time[:2] }}:{{ trip.start_time[2:4] }}{% if trip.end_time %}–{{ trip.end_time }}{% endif %}**
-
-              {{ format_number_ptbr(trip.distance, 1) }} km · {{ format_number_ptbr(trip.duration_min) }} min · média {{ format_number_ptbr(trip.avg_speed, 1) }} km/h
-
-              {% if trip.estimated_km_per_l is defined and trip.estimated_liters is defined %}
-              ⛽ **{{ format_number_ptbr(trip.estimated_km_per_l, 2) }} km/L estimados** · {{ format_number_ptbr(trip.estimated_liters, 2) }} L modelados
-              {% else %}
-              ⛽ Estimativa individual indisponível
-              {% endif %}
-              {% endfor %}
-              {% else %}
-              **Nenhuma viagem disponível para hoje e ontem.**
-              {% endif %}
+          - type: custom:vehicle-details-card
+            title: Viagens e modelo Bluelink
+            entity: sensor.garagem_vehicle_primary_recent_trip_info
+            view: trips
       - type: grid
         cards:
           - type: heading
@@ -439,19 +406,10 @@ views:
           - type: heading
             heading: Diagnóstico
             icon: mdi:stethoscope
-          - type: markdown
-            content: >-
-              {% from 'formatting.jinja' import format_number_ptbr %}
-              {% set approaching_interval = state_attr('sensor.vehicle_primary_refresh_coordinator', 'approaching_interval_minutes') %}
-              {% set away_interval = state_attr('sensor.vehicle_primary_refresh_coordinator', 'away_interval_minutes') %}
-              {% set home_interval = state_attr('sensor.vehicle_primary_refresh_coordinator', 'home_interval_minutes') %}
-              {% set quiet_start = state_attr('sensor.vehicle_primary_refresh_coordinator', 'quiet_start_hour') %}
-              {% set quiet_end = state_attr('sensor.vehicle_primary_refresh_coordinator', 'quiet_end_hour') %}
-              **Atualização automática orientada a eventos**
-
-              O cache do servidor Bluelink é consultado a cada **15 minutos** sem acordar o carro. Se o provedor limitar as chamadas, o polling entra em backoff progressivo de até **6 horas** sem criar novas rajadas. Separadamente, o wake real usa **{{ format_number_ptbr(approaching_interval) }} minutos** quando alguém está near_home, **{{ format_number_ptbr(away_interval) }} minutos** quando alguém está fora e **{{ format_number_ptbr(home_interval) }} minutos** no ciclo saudável quando ambos estão em casa. A chegada mantém sua prioridade mesmo com dados pendentes; fora dela, a recuperação usa o intervalo configurado para fora. Um bloqueio explícito do provedor ainda pode impor backoff maior. Antes de repetir um wake sem evidência, o fluxo relê o cache e só acorda o carro se os dados continuarem antigos. Com os dois em casa, wakes automáticos ficam pausados entre **{{ format_number_ptbr(quiet_start) }}h e {{ format_number_ptbr(quiet_end) }}h**. Esses cinco valores vêm diretamente dos blocos configuráveis no canvas `contexto_vehicle_primary`. O botão **Atualizar agora** força um wake e pode antecipar qualquer prazo quando não há backoff do provedor.
-
-              A consulta ao cache pode republicar entidades sem acordar o carro; o refresh só é concluído quando o timestamp do próprio Bluelink (`Última atualização`) realmente avança.
+          - type: custom:vehicle-details-card
+            title: Diagnóstico
+            entity: sensor.vehicle_primary_refresh_coordinator
+            view: diagnostics
           - type: entities
             show_header_toggle: false
             entities:

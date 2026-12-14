@@ -1,3 +1,7 @@
+const valid = value => value != null && String(value).trim() !== "" && Number.isFinite(Number(value));
+const fmt = (v, digits = 0) => valid(v)
+      ? Number(v).toLocaleString("pt-BR", {minimumFractionDigits: digits, maximumFractionDigits: digits}) : "—";
+
 // All observations and estimates come from HA. The card handles presentation only.
 class VehicleRangeCard extends HTMLElement {
   setConfig(config) {
@@ -6,7 +10,7 @@ class VehicleRangeCard extends HTMLElement {
     this.signature = null;
   }
 
-  getCardSize() { return 6; }
+  getCardSize() { return 7; }
 
   set hass(hass) {
     const c = this.config;
@@ -16,15 +20,12 @@ class VehicleRangeCard extends HTMLElement {
     const a = windowSensor?.attributes || {};
     const minute = Math.floor(Date.now() / 60000);
     const signature = JSON.stringify([minute, tank?.state, native?.state, estimate?.state,
-      windowSensor?.state, a.end_time, a.km_per_l, a.distance_km, a.start_time,
+      windowSensor?.state, a,
       reference?.state, odometer?.state]);
     if (signature === this.signature) return;
     this.signature = signature;
     const en = c.title === "Range";
     const t = (pt, eng) => en ? eng : pt;
-    const valid = value => value != null && String(value).trim() !== "" && Number.isFinite(Number(value));
-    const fmt = (v, digits = 0) => valid(v)
-      ? Number(v).toLocaleString("pt-BR", {minimumFractionDigits: digits, maximumFractionDigits: digits}) : "—";
     const date = value => valid(value) ? new Date(Number(value) * 1000).toLocaleDateString(
       "pt-BR", {day:"2-digit", month:"2-digit", timeZone:hass.config.time_zone}) : "—";
     const fuel = valid(tank?.state) ? Math.min(100, Math.max(0, Number(tank.state))) : null;
@@ -40,6 +41,9 @@ class VehicleRangeCard extends HTMLElement {
       <div class="caption"><ha-icon icon="${icon}"></ha-icon>${label}</div>
       <div class="value">${fmt(value)} <small>km</small></div>
       <i><b style="width:${valid(value) ? 100 * Number(value) / scale : 0}%"></b></i></div>`;
+    const forecast = valid(estimate?.state) && valid(a.refill_time)
+      ? new Date(a.refill_time * 1000).toLocaleDateString(en ? "en-GB" : "pt-BR",
+        {day:"numeric", month:"short", year:"numeric", timeZone:hass.config.time_zone}) : null;
     const unavailable = windowSensor?.state === "no_refill"
       ? t("Aguardando o próximo abastecimento", "Waiting for the next refill")
       : windowSensor?.state === "insufficient"
@@ -69,6 +73,10 @@ class VehicleRangeCard extends HTMLElement {
         .summary span+span:before{content:"·";margin-right:7px;color:var(--secondary-text-color)}
         .hint,footer{font-size:12px;color:var(--secondary-text-color)}
         .hint{margin-top:3px}
+        .forecast{display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px;
+          border-radius:12px;background:color-mix(in srgb,#17b497 10%,transparent)}
+        .forecast ha-icon{--mdc-icon-size:24px;color:#17b497}
+        .forecast strong{display:block;font-size:20px;font-weight:600;line-height:1.35}
         section{margin-top:14px;border-top:1px solid var(--divider-color);padding-top:12px}
         .row{font-size:13px;gap:12px;margin-top:7px}
         .row span{min-width:58px}
@@ -89,6 +97,11 @@ class VehicleRangeCard extends HTMLElement {
         ${valid(estimate?.state) ? `<div class="summary"><span>≈ ${fmt(a.km_per_l, 2)} km/L</span><span>${fmt(a.distance_km, 1)} km</span><span>${t("desde","since")} ${date(a.start_time)}</span></div>
         <div class="hint">${t("Estimativa pelo odômetro e nível do tanque","Estimate from odometer and fuel level")} · Bluelink</div>` :
         `<div class="hint">${unavailable}</div>`}
+        <div class="forecast"><ha-icon icon="mdi:calendar-clock-outline"></ha-icon>
+          <div><div class="caption">${t("Próximo abastecimento previsto","Estimated next refill")}</div>
+          ${forecast ? `<strong>${forecast}</strong><div class="hint">${fmt(a.km_per_day,1)} ${t("km/dia","km/day")} · ${fmt(a.usage_days,1)} ${t("dias","days")} · ${t("nível habitual","typical level")} ${fmt(a.refill_percent,1)}%</div>`
+            : `<div class="hint">${valid(estimate?.state) ? t("Histórico de uso insuficiente","More usage history needed") : unavailable}</div>`}
+          </div></div>
         <section><div class="caption">PBEV · ${t("várias versões","multiple versions")}</div>
           ${track(t("Etanol","Ethanol"),ranges?.[1],ranges?.[2],"#de9c39")}
           ${track(t("Gasolina","Gasoline"),ranges?.[3],ranges?.[4],"#9481e6")}
@@ -100,3 +113,97 @@ class VehicleRangeCard extends HTMLElement {
   }
 }
 if (!customElements.get("vehicle-range-card")) customElements.define("vehicle-range-card", VehicleRangeCard);
+
+class VehicleDetailsCard extends HTMLElement {
+  setConfig(config) {
+    this.config = config;
+    if (!this.shadowRoot) this.attachShadow({mode:"open"});
+    this.last = null;
+  }
+
+  getCardSize() { return this.config.view === "trips" ? 10 : 5; }
+
+  set hass(hass) {
+    if (!this.config) return;
+    const {entity, title, view} = this.config;
+    const state = hass.states[entity];
+    if (this.last === state) return;
+    this.last = state;
+    const a = ["unknown","unavailable"].includes(state?.state) ? {} : state?.attributes || {};
+    const en = ["Diagnostics", "Trips and Bluelink model"].includes(title);
+    const t = (pt, eng) => en ? eng : pt;
+    const metric = (name, value, unit) => `<div><small>${name}</small><strong>${value} <em>${unit}</em></strong></div>`;
+    const icon = name => `<ha-icon icon="mdi:${name}"></ha-icon>`;
+    const open = this.shadowRoot.querySelector("details")?.open;
+    const scroll = this.shadowRoot.querySelector("article")?.scrollTop || 0;
+    let body;
+    if (view === "trips") {
+      const trips = Array.isArray(a.trips) ? a.trips : [];
+      const model = a.fuel_efficiency || {};
+      const stamp = v => Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString("pt-BR",
+        {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:hass.config.time_zone}) : "—";
+      const clock = v => /^(\d{2}):?(\d{2})(?:\d{2})?$/.exec(String(v))?.slice(1).join(":") || "—";
+      const tripRow = trip => {
+        const day = /^(?:\d{4})(\d{2})(\d{2})$/.exec(String(trip.date));
+        const distance = fmt(trip.distance,1);
+        return `<section>
+          <header>${day ? day[2]+"/"+day[1] : "—"} · ${clock(trip.start_time)} – ${clock(trip.end_time)}
+            <b>${distance} km</b></header>
+          <div class="line">${icon("speedometer")}${fmt(trip.avg_speed,1)} km/h · ${fmt(trip.duration_min)} min</div>
+          <div class="bar" aria-hidden="true"><i style="flex:${valid(trip.drive_time_min) ? Number(trip.drive_time_min) : 0}"></i>
+            <i style="flex:${valid(trip.idle_time_min) ? Number(trip.idle_time_min) : 0}"></i></div>
+          <small>${t("Em movimento","Driving")} ${fmt(trip.drive_time_min)} min · ${t("Parado","Idle")} ${fmt(trip.idle_time_min)} min</small>
+          ${valid(trip.estimated_km_per_l) && valid(trip.estimated_liters)
+            ? `<small>≈ ${fmt(trip.estimated_km_per_l,2)} km/L · ${fmt(trip.estimated_liters,2)} L ${t("modelados","modeled")}</small>` : ""}
+        </section>`;
+      };
+      body = `<header>${icon("routes")}${t("Hoje e ontem","Today and yesterday")}<b>${fmt(Array.isArray(a.trips) ? trips.length : null)} ${t("viagens","trips")}</b></header>
+        <article tabindex="0">${trips.map(tripRow).join("") || t("Nenhuma viagem disponível","No trips available")}</article>
+        <details ${open ? "open" : ""}><summary>${t("Modelo Bluelink","Bluelink model")} · ${model.data_sufficient
+          ? fmt(model.km_per_l,2)+" km/L" : t("Amostras insuficientes","More data needed")}</summary>
+        <p>${fmt(model.samples_used)} ${t("amostras","samples")} · ${fmt(model.fuel_span_percent,1)}% ${t("de variação","fuel span")} · ${fmt(model.search_window_days)} ${t("dias pesquisados","days searched")}</p>
+        <p>${stamp(model.sample_window_start)} – ${stamp(model.sample_window_end)}</p>
+        ${t("O Bluelink não fornece litros consumidos por viagem. O modelo usa a mediana da autonomia por litro entre 20% e 80% do tanque, com 5 leituras e variação mínima de 10 pontos. A estimativa por viagem considera distância e marcha lenta.",
+          "Bluelink does not report liters per trip. The model uses median range per liter between 20% and 80% fuel, with at least 5 readings and a 10-point change. Trip estimates account for distance and idling.")}</details>`;
+    } else {
+      body = `<header>${icon("sync")}${t("Atualização automática","Automatic refresh")}</header>
+        <div class="metrics">
+          ${metric(t("Perto de casa","Near home"),fmt(a.approaching_interval_minutes),"min")}
+          ${metric(t("Fora","Away"),fmt(a.away_interval_minutes),"min")}
+          ${metric(t("Em casa","Home"),fmt(a.home_interval_minutes),"min")}
+        </div>
+        <div class="line">${icon("weather-night")}${t("Pausa em casa","Quiet hours at home")}<b>${fmt(a.quiet_start_hour)}h – ${fmt(a.quiet_end_hour)}h</b></div>
+        <div class="line">${icon("cloud-sync-outline")}${t("Cache Bluelink","Bluelink cache")}<b>15 min</b></div>
+        <details ${open ? "open" : ""}><summary>${t("Quando o carro é acordado?","When does the car wake up?")}</summary>
+        <p>${t("A consulta ao cache não acorda o carro. Em caso de limitação, o intervalo pode chegar a 6 horas. Só um novo horário do Bluelink confirma a atualização.",
+          "Cache checks do not wake the car. Rate limits can extend checks to 6 hours. Only a newer Bluelink timestamp confirms a refresh.")}</p>
+        ${t("A chegada tem prioridade. Fora dela, a recuperação usa o intervalo de fora de casa. O fluxo confere o cache antes de repetir a tentativa. Atualizar agora força o despertar, salvo bloqueio do provedor.",
+          "Arrival takes priority. Otherwise recovery uses the away interval. The cache is checked before retrying. Refresh now wakes the car unless the provider blocks it.")}</details>`;
+    }
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;container-type:inline-size}
+      ha-card{display:block;padding:16px 18px;font-variant-numeric:tabular-nums;color:var(--primary-text-color)}
+      header,.line{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:14px}
+      header{font-size:16px;font-weight:600}
+      ha-icon{--mdc-icon-size:18px;color:var(--primary-color)}
+      b{margin-left:auto;font-weight:600}
+      header b{padding:3px 9px;border-radius:12px;background:color-mix(in srgb,#439cf4 14%,transparent);font-size:13px}
+      article{max-height:435px;overflow:auto;padding-right:6px;margin-top:12px;scrollbar-width:thin}
+      section{padding:12px 0;border-top:1px solid var(--divider-color)}
+      section header{font-size:14px}
+      .line{margin:9px 0}
+      .bar{display:flex;height:6px;border-radius:6px;overflow:hidden;background:var(--divider-color)}
+      i{background:#17b497}i+i{background:#e4a43f}
+      small,em,details{display:block;color:var(--secondary-text-color);font-size:12px;line-height:1.5;margin-top:5px}
+      .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:15px 0}
+      .metrics div{padding:7px 2px 10px;text-align:center;border-radius:10px;background:color-mix(in srgb,#439cf4 9%,transparent)}
+      strong{display:block;font-size:clamp(17px,6cqw,24px);font-weight:600}
+      em{display:inline;font-style:normal;font-weight:400}
+      details{border-top:1px solid var(--divider-color);padding-top:12px;margin-top:14px;font-size:13px}
+      summary{color:var(--primary-text-color);cursor:pointer;font-weight:500}
+      @container(max-width:320px){ha-card{padding:12px}section header{font-size:13px}}
+    </style><ha-card>${body}</ha-card>`;
+    if (scroll && view === "trips") this.shadowRoot.querySelector("article").scrollTop = scroll;
+  }
+}
+if (!customElements.get("vehicle-details-card")) customElements.define("vehicle-details-card", VehicleDetailsCard);

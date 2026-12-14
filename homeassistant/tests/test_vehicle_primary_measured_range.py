@@ -58,6 +58,30 @@ class BluelinkWindow(unittest.TestCase):
         self.add(100, 1130)
         self.assertEqual(self.result()["status"], "insufficient")
 
+    def test_refill_forecast_includes_parked_days_and_ignores_zero_bounces(self):
+        day = 86400
+        self.add(15, 625, 10 * day)
+        self.add(100, 625, 9 * day)
+        self.add(0, 700, 8 * day)
+        self.add(80, 700, 7 * day)
+        self.populate()
+        row = self.result()
+        # 500 km over ten calendar days. Median refill level (15, 25) = 20%.
+        self.assertEqual((row["km_per_day"], row["refill_percent"]), (50, 20))
+        self.assertEqual(row["refill_time"], self.now + 6 * day)
+
+    def test_no_projection_on_short_stale_or_reset_history(self):
+        self.populate()
+        self.assertIsNone(self.result()["refill_time"])
+        self.add(15, 1200, 10 * 86400)
+        self.add(100, 1200, 9 * 86400)
+        self.assertIsNone(self.result()["refill_time"])
+        self.db.execute("DELETE FROM states")
+        self.add(15, 600, 10 * 86400)
+        self.add(100, 600, 9 * 86400)
+        self.populate(4000)
+        self.assertIsNone(self.result()["refill_time"])
+
     def test_missing_and_stale(self):
         self.assertEqual(self.result()["status"], "missing")
         self.populate(4000)
@@ -114,6 +138,9 @@ class BluelinkWindow(unittest.TestCase):
         pin = hashlib.sha256(card).hexdigest()[:12]
         self.assertIn("vehicle-range-card.js?v=" + pin, (HA / "configuration.yaml").read_text())
         self.assertNotIn("50 *", card.decode())
+        self.assertIn("a.refill_time", card.decode())
+        self.assertNotIn("/ a.km_per_day", card.decode())
+        self.assertIn("AS refill_time", QUERY)
         for item in ("trip_average", "callService", "after_refuel"):
             self.assertNotIn(item, card.decode() + TEMPLATE)
         self.assertNotIn("DTE", QUERY)

@@ -111,18 +111,23 @@ def main() -> None:
     assert "'interval_minutes') | int(0)" in dashboard
     assert "coordinator_interval_min in [15, 30]" not in dashboard
     assert "30 if both_home else 15" not in dashboard
-    assert "'approaching_interval_minutes'" in dashboard
-    assert "'away_interval_minutes'" in dashboard
-    assert "'home_interval_minutes'" in dashboard
-    assert "'quiet_start_hour'" in dashboard
-    assert "'quiet_end_hour'" in dashboard
-    assert "Esses cinco valores vêm diretamente dos blocos configuráveis" in dashboard
+    card = (DASHBOARD.parents[1] / "www/vehicle-range-card.js").read_text()
+    for attr in ("approaching_interval_minutes", "away_interval_minutes", "home_interval_minutes",
+                 "quiet_start_hour", "quiet_end_hour"):
+        assert f"a.{attr}" in card
+    details = dashboard.split("    path: detalhes", 1)[1]
+    assert "max_columns: 3" in details and "row_span:" not in details
+    assert details.count("\n      - type: grid") == 3
+    assert details.index("view: trips") < details.index("type: history-graph") < details.index("view: diagnostics")
+    assert details.count("type: custom:vehicle-details-card") == 2
+    assert "max-height:435px;overflow:auto" in card
+    assert 'toLocaleString("pt-BR"' in card
     assert "ignora o prazo periódico e a pausa noturna" not in dashboard
     assert "Cache consultado em" in dashboard
     assert "Consulta executada em" not in dashboard
-    assert "consultado a cada **15 minutos** sem acordar o carro" in dashboard
-    assert "backoff progressivo de até **6 horas**" in dashboard
-    assert "O botão **Atualizar agora** força um wake" in dashboard
+    assert "A consulta ao cache não acorda o carro" in card and "15 min" in card
+    assert "intervalo pode chegar a 6 horas" in card
+    assert "Atualizar agora força o despertar" in card
     assert "**Último comando remoto**" in dashboard
     assert "name: Localizar (segure)" in dashboard
     assert "name: Travar portas" in dashboard
@@ -147,8 +152,8 @@ def main() -> None:
     assert "estimated_fuel_efficiency" not in overview
     assert "fuel_efficiency" not in overview
     assert "heading: Viagens e modelo Bluelink" in dashboard
-    assert "O Bluelink não fornece litros consumidos por viagem" in dashboard
-    assert "trip.estimated_km_per_l" in dashboard
+    assert "O Bluelink não fornece litros consumidos por viagem" in card
+    assert "trip.estimated_km_per_l" in card
     assert "referência da janela" not in dashboard
     assert "Consumo sem amostras suficientes" not in dashboard
     assert dashboard.index("**Último comando remoto**") < dashboard.index(

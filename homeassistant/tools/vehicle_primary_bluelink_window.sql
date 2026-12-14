@@ -35,6 +35,17 @@ WITH gauge_changes AS (
   SELECT *, lag(pct) OVER w AS prev_pct, lag(km) OVER w AS prev_km
   FROM valid WHERE observed BETWEEN received - 86400 AND received + 60
   WINDOW w AS (ORDER BY received)
+), fill_levels AS (
+  -- A transient zero followed by the same level is not a visit to the pump.
+  SELECT prev_pct, row_number() OVER (ORDER BY prev_pct) AS pos, count(*) OVER () AS total
+  FROM ordered WHERE prev_pct > 0 AND pct - prev_pct >= 10
+), usage AS (
+  -- Calendar time includes parked days. Never project across an odometer reset.
+  SELECT (max(observed) - min(observed)) / 86400.0 AS days,
+         max(km) - min(km) AS travelled, max(km < prev_km) AS reset,
+         (SELECT avg(prev_pct) FROM fill_levels
+          WHERE total >= 2 AND pos BETWEEN (total+1)/2 AND (total+2)/2) AS target
+  FROM ordered
 ), refill AS (
   SELECT * FROM ordered WHERE pct - prev_pct >= 10 ORDER BY received DESC LIMIT 1
 ), latest AS (
@@ -42,7 +53,7 @@ WITH gauge_changes AS (
 ), span AS (
   SELECT count(DISTINCT observed) AS n, max(km < prev_km) AS reset
   FROM ordered WHERE received >= (SELECT received FROM refill)
-)
+), measurement AS (
 SELECT CASE
     WHEN l.received IS NULL OR l.received != (SELECT max(received) FROM samples) THEN 'missing'
     WHEN l.observed < unixepoch() - 3600 THEN 'stale'
@@ -54,3 +65,11 @@ SELECT CASE
     r.pct - l.pct AS drop_percent, round(l.km - r.km, 3) AS distance_km,
     CASE WHEN r.pct - l.pct >= 10 THEN round((l.km - r.km) / (0.5 * (r.pct - l.pct)), 2) END AS km_per_l
 FROM span LEFT JOIN latest l ON 1 LEFT JOIN refill r ON 1 LIMIT 1
+)
+SELECT m.*, round(u.days, 1) AS usage_days, round(u.travelled / u.days, 1) AS km_per_day,
+       u.target AS refill_percent,
+       CASE WHEN m.status = 'ready' AND u.days >= 7 AND u.reset = 0 AND u.travelled > 0
+                 AND u.target IS NOT NULL
+            THEN round(m.end_time + 86400 * max(0, m.fuel_percent - u.target)
+                 * m.distance_km / m.drop_percent * u.days / u.travelled) END AS refill_time
+FROM measurement m CROSS JOIN usage u LIMIT 1
