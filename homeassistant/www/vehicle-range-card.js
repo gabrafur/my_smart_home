@@ -41,6 +41,12 @@ class VehicleRangeCard extends HTMLElement {
       <div class="caption"><ha-icon icon="${icon}"></ha-icon>${label}</div>
       <div class="value">${fmt(value)} <small>km</small></div>
       <i><b style="width:${valid(value) ? 100 * Number(value) / scale : 0}%"></b></i></div>`;
+    const stamp = v => valid(v) ? new Date(Number(v)*1000).toLocaleString("pt-BR",
+      {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:hass.config.time_zone}) : "—";
+    const endpoint = (label, observed, reported, km, pct) => `<div class="endpoint">
+      <strong>${label} · ${fmt(km,3)} km · ${fmt(pct)}%</strong>
+      <div class="hint">Bluelink ${stamp(observed)} · HA ${stamp(reported)}</div></div>`;
+    const expanded = this.shadowRoot.querySelector("details")?.open;
     const forecast = valid(estimate?.state) && valid(a.refill_time)
       ? new Date(a.refill_time * 1000).toLocaleDateString(en ? "en-GB" : "pt-BR",
         {day:"numeric", month:"short", year:"numeric", timeZone:hass.config.time_zone}) : null;
@@ -73,6 +79,10 @@ class VehicleRangeCard extends HTMLElement {
         .summary span+span:before{content:"·";margin-right:7px;color:var(--secondary-text-color)}
         .hint,footer{font-size:12px;color:var(--secondary-text-color)}
         .hint{margin-top:3px}
+        details{margin-top:8px;font-size:13px}
+        summary{cursor:pointer;color:var(--primary-color);font-weight:500}
+        .endpoint{padding-left:10px;border-left:3px solid #17b497;margin:10px 0}
+        .endpoint+.endpoint{border-color:#439cf4}
         .forecast{display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px;
           border-radius:12px;background:color-mix(in srgb,#17b497 10%,transparent)}
         .forecast ha-icon{--mdc-icon-size:24px;color:#17b497}
@@ -97,6 +107,13 @@ class VehicleRangeCard extends HTMLElement {
         ${valid(estimate?.state) ? `<div class="summary"><span>≈ ${fmt(a.km_per_l, 2)} km/L</span><span>${fmt(a.distance_km, 1)} km</span><span>${t("desde","since")} ${date(a.start_time)}</span></div>
         <div class="hint">${t("Estimativa pelo odômetro e nível do tanque","Estimate from odometer and fuel level")} · Bluelink</div>` :
         `<div class="hint">${unavailable}</div>`}
+        ${valid(estimate?.state) && valid(a.start_odometer) ? `<details ${expanded ? "open" : ""}>
+          <summary>${t("Ver cálculo","Show calculation")} · ${fmt(a.observations)} ${t("leituras","readings")}</summary>
+          ${endpoint(t("Abastecimento","Refill"),a.start_time,a.start_reported,a.start_odometer,a.start_percent)}
+          ${endpoint(t("Última leitura","Latest"),a.end_time,a.end_reported,a.end_odometer,a.fuel_percent)}
+          <div>${fmt(a.distance_km,3)} km ÷ ${fmt(a.used_liters,2)} L × ${fmt(a.remaining_liters,2)} L ≈ ${fmt(estimate.state,1)} km</div>
+          <div class="hint">${t("Litros estimados pela variação de nível em um tanque de 50 L.","Liters estimated from gauge changes in a 50 L tank.")}</div>
+        </details>` : ""}
         <div class="forecast"><ha-icon icon="mdi:calendar-clock-outline"></ha-icon>
           <div><div class="caption">${t("Próximo abastecimento previsto","Estimated next refill")}</div>
           ${forecast ? `<strong>${forecast}</strong><div class="hint">${fmt(a.km_per_day,1)} ${t("km/dia","km/day")} · ${fmt(a.usage_days,1)} ${t("dias","days")} · ${t("nível habitual","typical level")} ${fmt(a.refill_percent,1)}%</div>`

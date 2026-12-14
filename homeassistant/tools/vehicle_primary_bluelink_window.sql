@@ -61,6 +61,10 @@ SELECT CASE
     WHEN span.reset OR l.observed <= r.observed OR l.km <= r.km
       OR span.n < 5 OR r.pct - l.pct < 10 THEN 'insufficient'
     ELSE 'ready' END AS status,
+    r.received AS start_reported, l.received AS end_reported,
+    round(r.km, 3) AS start_odometer, round(l.km, 3) AS end_odometer,
+    r.pct AS start_percent, span.n AS observations,
+    0.5 * (r.pct - l.pct) AS used_liters, 0.5 * l.pct AS remaining_liters,
     r.observed AS start_time, l.observed AS end_time, l.pct AS fuel_percent,
     r.pct - l.pct AS drop_percent, round(l.km - r.km, 3) AS distance_km,
     CASE WHEN r.pct - l.pct >= 10 THEN round((l.km - r.km) / (0.5 * (r.pct - l.pct)), 2) END AS km_per_l

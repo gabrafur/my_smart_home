@@ -82,6 +82,20 @@ class BluelinkWindow(unittest.TestCase):
         self.populate(4000)
         self.assertIsNone(self.result()["refill_time"])
 
+    def test_audit_reports_raw_endpoints_and_nominal_liters(self):
+        self.populate(10)
+        row = self.result()
+        self.assertEqual((row["start_odometer"], row["end_odometer"]), (1025, 1125))
+        self.assertEqual((row["start_percent"], row["fuel_percent"]), (100, 80))
+        self.assertEqual((row["used_liters"], row["remaining_liters"]), (10, 40))
+        self.assertEqual((row["start_reported"], row["end_reported"]), (self.now-250, self.now-10))
+        self.assertEqual(row["observations"], 5)
+        card = (HA / "www/vehicle-range-card.js").read_text()
+        summary = (HA / "tools/vehicle_primary_range_inputs.jinja").read_text()
+        for attr in ("start_odometer", "end_odometer", "used_liters", "remaining_liters"):
+            self.assertIn("a." + attr, card)
+            self.assertIn(attr, summary)
+
     def test_missing_and_stale(self):
         self.assertEqual(self.result()["status"], "missing")
         self.populate(4000)
