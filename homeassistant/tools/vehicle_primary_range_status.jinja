@@ -5,6 +5,6 @@ Sem estimativa válida
 {%- elif not is_number(p[2]) or p[2]|int <= 0 or p[2]|int > as_timestamp(now())+60 -%}
 no_time {{ p[4] }}km
 {%- else -%}
-{%- set age = [0, ((as_timestamp(now()) - p[2]|int) / 60)|int] | max -%}
-{{ p[1] }} {{ p[4] }}km {{ age }}min BL{{ p[2]|int|timestamp_custom('%d/%m %H:%M') }} calc{{ p[3]|int|timestamp_custom('%H:%M') }} HA{{ p[15]|int|timestamp_custom('%H:%M') if is_number(p[15]) else '-' }}
+{%- set age = [0, (as_timestamp(now()) - p[2]|int)|int] | max -%}
+{{ p[1] }} {{ p[4] }}km {{ (age|string ~ 's') if age < 60 else ((age // 60)|string ~ 'min') }} BL{{ p[2]|int|timestamp_custom('%d/%m %H:%M:%S') }} calc{{ p[3]|int|timestamp_custom('%H:%M:%S') }} HA{{ p[15]|int|timestamp_custom('%H:%M') if is_number(p[15]) else '-' }}
 {%- endif -%}

@@ -142,7 +142,25 @@ class BluelinkWindow(unittest.TestCase):
         self.assertEqual(km, "323.4")
         self.assertIn("145.297km/15.5L x 34.5L", inputs)
         self.assertTrue(status.startswith("fresh "))
+        self.assertIn(" 12s ", status)
         self.assertEqual(replay(first, t+400)[0], first)
+        # A provider event precedes the next SQL poll by 27.916 seconds.
+        # A new observation can yield exactly the same distance estimate.
+        values["sensor.vehicle_primary_last_updated_at"] = t+806
+        held = first
+        for offset, age in [(816.918, "13min"), (844.832, "14min")]:
+            held, number, audit, summary = replay(held, t+offset)
+            self.assertEqual((number, audit), (km, inputs))
+            self.assertEqual(held.split("|")[2:], first.split("|")[2:])
+            self.assertIn("pending " + km + "km " + age, summary)
+        row["end_time"] = t+806
+        row["end_reported"] = t+816.918
+        accepted, number, _, summary = replay(held, t+844.834)
+        self.assertEqual(number, km)
+        self.assertIn(" 38s ", summary)
+        self.assertEqual(replay(accepted, t+904.834)[0], accepted)
+        self.assertIn(" 1min ", replay(accepted, t+904.834)[3])
+        row["end_time"] = t
         values["sensor.vehicle_primary_last_updated_at"] = t+500
         row["distance_km"] = 160
         pending, *rest = replay(first, t+501)

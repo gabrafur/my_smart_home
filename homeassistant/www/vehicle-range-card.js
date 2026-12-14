@@ -26,8 +26,9 @@ class VehicleRangeCard extends HTMLElement {
     const a = {end_time, start_time, start_percent, fuel_percent, distance_km, used_liters,
       remaining_liters, km_per_l, start_odometer, end_odometer, start_reported, end_reported,
       observations, refill_time, km_per_day, usage_days, refill_percent};
-    const minute = Math.floor(Date.now() / 60000);
-    const signature = JSON.stringify([minute, tank?.state, native?.state, snapshot?.state,
+    const seconds = Math.max(0, Math.floor(Date.now()/1000 - Number(end_time)));
+    const elapsed = seconds < 60 ? fmt(seconds) + " s" : fmt(Math.floor(seconds/60)) + " min";
+    const signature = JSON.stringify([elapsed, tank?.state, native?.state, snapshot?.state,
       reference?.state, odometer?.state]);
     if (signature === this.signature) return;
     this.signature = signature;
@@ -49,7 +50,7 @@ class VehicleRangeCard extends HTMLElement {
       <div class="value">${fmt(value,digits)} <small>km</small></div>
       <i><b style="width:${valid(value) ? 100 * Number(value) / scale : 0}%"></b></i></div>`;
     const stamp = v => valid(v) && Number(v) > 0 ? new Date(Number(v)*1000).toLocaleString("pt-BR",
-      {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:hass.config.time_zone}) : "—";
+      {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZone:hass.config.time_zone}) : "—";
     const endpoint = (label, observed, reported, km, pct) => `<div class="endpoint">
       <strong>${label} · ${fmt(km,3)} km · ${fmt(pct)}%</strong>
       <div class="hint">Bluelink ${stamp(observed)} · HA ${stamp(reported)}</div></div>`;
@@ -65,7 +66,7 @@ class VehicleRangeCard extends HTMLElement {
       no_time: t("Horário da telemetria não confirmado","Telemetry time unconfirmed")
     }[quality];
     const age = valid(end_time) && Number(end_time) > 0 && quality !== "no_time"
-      ? fmt(Math.max(0, Math.floor((Date.now()/1000 - Number(end_time))/60))) + " min" : "—";
+      ? elapsed : "—";
     this.shadowRoot.innerHTML = `
       <style>
         :host{display:block;container-type:inline-size}
