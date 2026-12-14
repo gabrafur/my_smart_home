@@ -68,6 +68,17 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     hass.data[DOMAIN][config_entry.unique_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
     async_setup_services(hass)
+
+    if coordinator.is_push_enabled:
+        async def _on_ha_stop(event: object) -> None:
+            await coordinator.async_stop_push()
+
+        config_entry.async_on_unload(
+            hass.bus.async_listen_once("homeassistant_stop", _on_ha_stop)
+        )
+        for vehicle_id in coordinator.vehicle_manager.vehicles:
+            hass.async_create_task(coordinator.async_start_push(vehicle_id))
+
     return True
 
 
@@ -78,6 +89,7 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
         config_entry, PLATFORMS
     ):
         if coordinator is not None:
+            await coordinator.async_stop_push()
             await coordinator.async_cancel_background_tasks()
         del hass.data[DOMAIN][config_entry.unique_id]
     if not hass.data[DOMAIN]:
