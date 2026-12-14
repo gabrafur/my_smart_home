@@ -19,29 +19,14 @@ views:
               {% from 'formatting.jinja' import format_number_ptbr %} {% set engine = is_state('binary_sensor.vehicle_primary_engine', 'on') %} {% set data_freshness = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_freshness') %} {% set data_reason = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_freshness_reason') %} {% set data_age_seconds = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_age_seconds') %} {% set age_min = (data_age_seconds / 60) | round(0) if data_age_seconds is number else none %} {% set quiet_end_hour = state_attr('sensor.vehicle_primary_refresh_coordinator', 'quiet_end_hour') | int(0) %}
               # {{ 'In use' if engine else 'Parked' }}
               {% if data_freshness == 'healthy' and data_reason == 'planned_quiet_hours' %} 🟢 **Planned overnight pause** · both at home; the next wake may happen from {{ format_number_ptbr(quiet_end_hour) }}h{% if age_min is not none %}. Last car data {{ format_number_ptbr(age_min) }} min ago{% endif %}. {% elif data_freshness == 'critical' and data_reason == 'future_timestamp' %} 🔴 **Invalid time received from the car** · the reading is in the future and is not treated as current. {% elif data_freshness == 'critical' and data_reason == 'missing' %} 🔴 **No valid telemetry** · Bluelink has not provided a usable reading yet. {% elif data_freshness == 'healthy' %} 🟢 **Data up to date** · reading confirmed {{ format_number_ptbr(age_min) }} min ago. {% elif data_freshness == 'attention' %} 🟡 **Reading getting old** · last confirmed {{ format_number_ptbr(age_min) }} min ago. {% elif data_freshness == 'critical' %} 🔴 **Telemetry out of date** · last confirmed {{ format_number_ptbr(age_min) }} min ago. {% else %} 🔴 **Telemetry classification unavailable** · Node-RED has not published the canonical state yet. {% endif %}
-          - type: grid
-            columns: 2
-            square: false
-            cards:
-              - type: tile
-                entity: sensor.vehicle_primary_fuel_level
-                name: Fuel
-                icon: mdi:gas-station
-              - type: tile
-                entity: sensor.garagem_vehicle_primary_total_driving_range
-                name: Bluelink range
-                icon: mdi:map-marker-distance
-              - type: markdown
-                content: |-
-                  {% from 'formatting.jinja' import format_number_ptbr %} {% set odometer = states('sensor.garagem_vehicle_primary_odometer') %} **Odometer**
-                  ## {{ format_number_ptbr(odometer) ~ ' km' if is_number(odometer) else 'Unavailable' }}
-              - type: markdown
-                content: |-
-                  **PBEV · multiple versions**
-                  {{ states('sensor.vehicle_primary_pbev_range') if has_value('sensor.vehicle_primary_pbev_range') else 'Unavailable' }}
-                  {% from 'formatting.jinja' import format_number_ptbr %} {% set measured = states('sensor.vehicle_primary_measured_range') %} {% set trip = states('sensor.vehicle_primary_trip_average').split('|') %} **Range using measured consumption** · {% if is_number(measured) and trip | length == 4 %}{{ format_number_ptbr(measured, 1) }} km
-                  After refueling · {{ format_number_ptbr(trip[1], 1) }} km/L · {{ format_number_ptbr(trip[2], 1) }} km
-                  Time since photo receipt · {{ format_number_ptbr((as_timestamp(now()) - (trip[3] | float(0))) / 60) }} min {% else %}no valid measurement or current telemetry{% endif %}
+          - type: custom:vehicle-range-card
+            title: Range
+            fuel: sensor.vehicle_primary_fuel_level
+            native: sensor.garagem_vehicle_primary_total_driving_range
+            estimate: sensor.vehicle_primary_measured_range
+            window: sensor.vehicle_primary_bluelink_window
+            reference: sensor.vehicle_primary_pbev_range
+            odometer: sensor.garagem_vehicle_primary_odometer
           - type: grid
             columns: 3
             square: false

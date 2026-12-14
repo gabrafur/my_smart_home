@@ -879,26 +879,6 @@
       "~ ' km' if is_number(odometer) else 'Unavailable' }}"
     ],
     [
-      "**PBEV · várias versões**",
-      "**PBEV · multiple versions**"
-    ],
-    [
-      "**Autonomia com consumo medido**",
-      "**Range using measured consumption**"
-    ],
-    [
-      "Após reabastecer ·",
-      "After refueling ·"
-    ],
-    [
-      "Foto recebida há ",
-      "Time since photo receipt · "
-    ],
-    [
-      "sem medição válida ou telemetria atual",
-      "no valid measurement or current telemetry"
-    ],
-    [
       "else 'Indisponível' }}",
       "else 'Unavailable' }}"
     ],

@@ -39,40 +39,14 @@ views:
               {% else %}
               🔴 **Classificação de telemetria indisponível** · o Node-RED ainda não publicou o estado canônico.
               {% endif %}
-          - type: grid
-            columns: 2
-            square: false
-            cards:
-              - type: tile
-                entity: sensor.vehicle_primary_fuel_level
-                name: Combustível
-                icon: mdi:gas-station
-              - type: tile
-                entity: sensor.garagem_vehicle_primary_total_driving_range
-                name: Autonomia Bluelink
-                icon: mdi:map-marker-distance
-              - type: markdown
-                content: >-
-                  {% from 'formatting.jinja' import format_number_ptbr %}
-                  {% set odometer = states('sensor.garagem_vehicle_primary_odometer') %}
-                  **Odômetro**
-
-                  ## {{ format_number_ptbr(odometer) ~ ' km' if is_number(odometer) else 'Indisponível' }}
-              - type: markdown
-                content: >-
-                  **PBEV · várias versões**
-
-                  {{ states('sensor.vehicle_primary_pbev_range') if has_value('sensor.vehicle_primary_pbev_range') else 'Indisponível' }}
-
-                  {% from 'formatting.jinja' import format_number_ptbr %}
-                  {% set measured = states('sensor.vehicle_primary_measured_range') %}
-                  {% set trip = states('sensor.vehicle_primary_trip_average').split('|') %}
-                  **Autonomia com consumo medido** · {% if is_number(measured) and trip | length == 4 %}{{ format_number_ptbr(measured, 1) }} km
-
-                  Após reabastecer · {{ format_number_ptbr(trip[1], 1) }} km/L · {{ format_number_ptbr(trip[2], 1) }} km
-
-                  Foto recebida há {{ format_number_ptbr((as_timestamp(now()) - (trip[3] | float(0))) / 60) }} min
-                  {% else %}sem medição válida ou telemetria atual{% endif %}
+          - type: custom:vehicle-range-card
+            title: Autonomia
+            fuel: sensor.vehicle_primary_fuel_level
+            native: sensor.garagem_vehicle_primary_total_driving_range
+            estimate: sensor.vehicle_primary_measured_range
+            window: sensor.vehicle_primary_bluelink_window
+            reference: sensor.vehicle_primary_pbev_range
+            odometer: sensor.garagem_vehicle_primary_odometer
           - type: grid
             columns: 3
             square: false

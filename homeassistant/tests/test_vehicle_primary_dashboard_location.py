@@ -138,14 +138,12 @@ def main() -> None:
     assert "vehicle_primary_unlock_now:" in controls
     assert "text: Travar as portas do Creta remotamente?" in dashboard
     overview = dashboard.split("  - title: Detalhes", 1)[0]
-    assert "name: Autonomia Bluelink" in overview
-    assert "states('sensor.vehicle_primary_pbev_range')" in overview
-    assert "PBEV · várias versões" in overview
-    assert "Autonomia com consumo medido" in overview
-    assert "states('sensor.vehicle_primary_measured_range')" in overview
-    assert "states('sensor.vehicle_primary_trip_average')" in overview
-    assert "sem medição válida ou telemetria atual" in overview
-    assert "50 *" not in overview and "604800" not in overview
+    assert "type: custom:vehicle-range-card" in overview
+    assert "native: sensor.garagem_vehicle_primary_total_driving_range" in overview
+    assert "reference: sensor.vehicle_primary_pbev_range" in overview
+    assert "estimate: sensor.vehicle_primary_measured_range" in overview
+    assert "window: sensor.vehicle_primary_bluelink_window" in overview
+    assert "trip_average" not in overview
     assert "estimated_fuel_efficiency" not in overview
     assert "fuel_efficiency" not in overview
     assert "heading: Viagens e modelo Bluelink" in dashboard
