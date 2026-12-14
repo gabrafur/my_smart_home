@@ -4,7 +4,48 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { validateLocalRegressions } from "./kia-uvo-safe-update.mjs";
+import { readCandidateRuntimeProof, validateLocalRegressions } from "./kia-uvo-safe-update.mjs";
+
+test("publication proof binds the reviewed revision to rollback-verified runtime and a later passive scan", () => {
+  const candidate = { target: "v4.3.0", commit: "a".repeat(40) };
+  const status = {
+    state: "applied",
+    installed_version: "4.3.0",
+    hacs_installed_version: "v4.3.0",
+    candidate_commit: candidate.commit,
+    expected_library_version: "5.5.3",
+    component_inventory_sha256: "c".repeat(64),
+    return_proof: "verified",
+    operation_id: "7ef42926-9f6b-488f-86ab-762789360aed",
+    tests: {
+      entities: "passed",
+      cache_probe: "passed",
+      rollback: { component: "verified", marketplace: "verified" },
+      library_version: "5.5.3",
+      cache_probe_initial_scanned_at: "2026-12-14T13:00:00Z",
+      cache_probe_scanned_at: "2026-12-14T13:15:00Z",
+    },
+  };
+  assert.deepEqual(readCandidateRuntimeProof(candidate, status), {
+    maintenance_operation_id: status.operation_id,
+    installed_version: "4.3.0",
+    marketplace_version: "v4.3.0",
+    library_version: "5.5.3",
+    component_inventory_sha256: status.component_inventory_sha256,
+    first_scan_at: "2026-12-14T13:00:00Z",
+    natural_scan_at: "2026-12-14T13:15:00Z",
+  });
+  for (const changed of [
+    { candidate_commit: "b".repeat(40) },
+    { hacs_installed_version: "v4.2.1" },
+    { return_proof: "missing_or_late" },
+    { tests: { ...status.tests, library_version: "5.4.4" } },
+    { tests: { ...status.tests, cache_probe_scanned_at: status.tests.cache_probe_initial_scanned_at } },
+  ]) {
+    assert.throws(() => readCandidateRuntimeProof(candidate, { ...status, ...changed }),
+      /candidate_runtime_proof_unconfirmed/);
+  }
+});
 
 test("candidate regressions run against isolated candidate bytes and fail closed", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "kia-regression-gate-test-"));

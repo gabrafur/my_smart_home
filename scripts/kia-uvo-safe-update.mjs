@@ -6,8 +6,10 @@ import { kiaRepositoryRecordCode } from "./kia-repository-record.mjs";
 import { STOP_ARGS, announcePlannedRestart } from "./home-assistant-planned-stop.mjs";
 import { snapshotRepository, restoreRepository } from "./integration-repository.mjs";
 import { auditFailureCategory } from "./kia-uvo-audit-failure.mjs";
+import { inventoryBaseline, readRuntimeManifest } from "./kia-uvo-baseline-reconciliation.mjs";
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -130,6 +132,34 @@ function readStatus() {
     { capture: true },
   ).trim();
   return output ? JSON.parse(output) : null;
+}
+
+export function readCandidateRuntimeProof(candidate, status = readStatus()) {
+  const tests = status?.tests;
+  const initial = tests?.cache_probe_initial_scanned_at;
+  const confirmed = tests?.cache_probe_scanned_at;
+  if (status?.state !== "applied" || status.candidate_commit !== candidate.commit ||
+      normalizeVersion(status.installed_version) !== candidate.target ||
+      normalizeVersion(status.hacs_installed_version) !== candidate.target ||
+      status.return_proof !== "verified" ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(status.operation_id ?? "") ||
+      tests?.entities !== "passed" || tests.cache_probe !== "passed" ||
+      tests.rollback?.component !== "verified" || tests.rollback?.marketplace !== "verified" ||
+      !/^[0-9a-f]{64}$/.test(status.component_inventory_sha256 ?? "") ||
+      !/^\d+(?:\.\d+)+(?:[a-z0-9.-]+)?$/i.test(tests.library_version ?? "") ||
+      tests.library_version !== status.expected_library_version ||
+      !Number.isFinite(Date.parse(initial)) || !(Date.parse(confirmed) > Date.parse(initial))) {
+    throw new Error("candidate_runtime_proof_unconfirmed");
+  }
+  return {
+    maintenance_operation_id: status.operation_id,
+    installed_version: status.installed_version,
+    marketplace_version: status.hacs_installed_version,
+    library_version: tests.library_version,
+    component_inventory_sha256: status.component_inventory_sha256,
+    first_scan_at: initial,
+    natural_scan_at: confirmed,
+  };
 }
 
 function writeStatus(value) {
@@ -594,9 +624,9 @@ async function waitForHomeAssistant(token, options = {}) {
   throw new Error("Home Assistant runtime validation timed out");
 }
 
-async function validateKiaRuntime(token) {
+async function validateKiaRuntime(token, scannedAfter) {
   const runtime = readKiaRuntimeEntities();
-  const initial = await waitForHomeAssistant(token, { runtime });
+  const initial = await waitForHomeAssistant(token, { runtime, scannedAfter });
   // Observe the coordinator's own 15-minute cache cadence instead of forcing
   // an extra provider request shortly after startup. This proves the runtime
   // remains healthy across a second real poll without creating a burst.
@@ -609,6 +639,7 @@ async function validateKiaRuntime(token) {
     entities: "passed",
     fuel_state: probed.fuel_state,
     cache_probe: "passed",
+    cache_probe_initial_scanned_at: initial.scanned_state,
     cache_probe_scanned_at: probed.scanned_state,
   };
 }
@@ -653,6 +684,19 @@ async function applyPrepared(prepared, token, options = {}) {
     writeStatus(statusFor(prepared,"blocked",{failure_stage:"candidate_load",reason_code:error.reason_code || "candidate_load_failed"}));
     throw error;
   }
+  let reviewedRuntime = null;
+  if (options.candidateCommit) {
+    const { requirements } = readJson(path.join(prepared.mergedRoot, "manifest.json"));
+    const apiPin = /^hyundai[-_]kia[-_]connect[-_]api(?:\[[a-z0-9_, -]+\])?\s*==\s*([a-z0-9.+-]+)$/i;
+    const pins = requirements.map((requirement) => requirement.match(apiPin)?.[1]).filter(Boolean);
+    if (pins.length !== 1) throw new Error("candidate_api_pin_unconfirmed");
+    reviewedRuntime = {
+      candidate_commit: options.candidateCommit,
+      expected_library_version: pins[0],
+      component_inventory_sha256: createHash("sha256")
+        .update(JSON.stringify(inventoryBaseline(prepared.mergedRoot))).digest("hex"),
+    };
+  }
   const states = await haRequest("GET", "/api/states", token);
   const updateEntity = states.find((entity) =>
     entity.entity_id.startsWith("update.") &&
@@ -688,7 +732,7 @@ async function applyPrepared(prepared, token, options = {}) {
     copyComponent(prepared.mergedRoot, componentDir);
     command("python3", ["-m", "compileall", "-q", componentDir]);
     command("docker", ["compose", "start", "homeassistant"]);
-    const runtimeTests = await validateKiaRuntime(token);
+    const runtimeTests = await validateKiaRuntime(token, reviewedRuntime ? new Date(window.plan.start).toISOString() : null);
     const libraryVersion = command(
       "docker",
       [
@@ -701,13 +745,23 @@ async function applyPrepared(prepared, token, options = {}) {
       { capture: true },
     ).trim();
     const statesAfter = await haRequest("GET", "/api/states", token);
-    if (!runtimeUpdateMatchesTarget(
+    const hacsAfter = readHacsRecord();
+    if (!updateMatchesTarget(
       statesAfter.find((entity) => entity.entity_id === updateEntity.entity_id),
+      hacsAfter,
       prepared.target,
     )) {
-      throw new Error(`HACS update entity did not confirm ${prepared.target}`);
+      throw new Error(`HACS update entity and repository did not confirm ${prepared.target}`);
     }
-    const hacsAfter = readHacsRecord();
+    if (reviewedRuntime) {
+      const activeFiles = createHash("sha256")
+        .update(JSON.stringify(inventoryBaseline(componentDir))).digest("hex");
+      if (activeFiles !== reviewedRuntime.component_inventory_sha256 ||
+          libraryVersion !== reviewedRuntime.expected_library_version ||
+          normalizeVersion(await readRuntimeManifest(token)) !== prepared.target) {
+        throw new Error("candidate_runtime_revision_unconfirmed");
+      }
+    }
     const config = options.metadata ? structuredClone(options.metadata) : readJson(statePath);
     config.base_version = prepared.target;
     if (!options.metadata) {
@@ -731,6 +785,7 @@ async function applyPrepared(prepared, token, options = {}) {
     });
     const status = statusFor(prepared, "applied", {
       operation_id: window.plan.id, return_proof: evidence ? "verified" : "missing_or_late", applied_at: new Date().toISOString(),
+      ...reviewedRuntime,
       tests: { ...prepared.tests, ...runtimeTests, library_version: libraryVersion },
       message: options.metadata
         ? "HACS instalou a versão oficial e a candidata Codex validada foi promovida."
@@ -787,14 +842,14 @@ async function apply(targetVersion) {
   }
 }
 
-async function applyCandidate(targetVersion, candidateRoot) {
+async function applyCandidate(targetVersion, candidateRoot, candidateCommit) {
   const token = process.env.HA_LONG_LIVED_TOKEN?.trim();
   if (!token) {
     throw new Error("HA_LONG_LIVED_TOKEN is required for explicit --apply-candidate");
   }
   const prepared = prepareCandidate(targetVersion, candidateRoot);
   try {
-    return await applyPrepared(prepared, token, { metadata: prepared.metadata });
+    return await applyPrepared(prepared, token, { metadata: prepared.metadata, candidateCommit });
   } finally {
     fs.rmSync(prepared.workspace, { recursive: true, force: true });
   }
@@ -831,7 +886,12 @@ if (invoked) {
     const candidateIndex = args.indexOf("--candidate-root");
     const candidateRoot = candidateIndex >= 0 ? args[candidateIndex + 1] : null;
     if (!candidateRoot) throw new Error("--candidate-root is required");
-    await applyCandidate(target, path.resolve(candidateRoot));
+    const commitIndex = args.indexOf("--candidate-commit");
+    const candidateCommit = commitIndex >= 0 ? args[commitIndex + 1] : null;
+    if (commitIndex >= 0 && !/^[0-9a-f]{40}$/.test(candidateCommit ?? "")) {
+      throw new Error("invalid candidate commit");
+    }
+    await applyCandidate(target, path.resolve(candidateRoot), candidateCommit);
   } else if (mode === "check-candidate") {
     const candidateIndex = args.indexOf("--candidate-root");
     const candidateRoot = candidateIndex >= 0 ? args[candidateIndex + 1] : null;

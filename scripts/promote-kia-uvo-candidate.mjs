@@ -90,7 +90,7 @@ function writePublicStatus(status) {
 }
 
 export function publicPromotionReason(value) {
-  return ["working_tree_changed", "main_behind_remote", "host_update_in_progress", "git_publication_failed", "candidate_preparation_error", "candidate_preflight_error", "runtime_application_unconfirmed", "candidate_cleanup_error", "promotion_stage_unknown"].includes(value) ? value : null;
+  return ["working_tree_changed", "main_behind_remote", "host_update_in_progress", "git_publication_failed", "candidate_preparation_error", "candidate_preflight_error", "candidate_memory_evidence_changed", "runtime_application_unconfirmed", "candidate_cleanup_error", "promotion_stage_unknown"].includes(value) ? value : null;
 }
 
 export class PromotionDeferred extends Error {
@@ -295,6 +295,28 @@ function extractCandidate(candidate, destination) {
   run("tar", ["-x", "-C", destination], { input: archive });
 }
 
+export async function assertCandidatePublicMemory(candidateRoot, changed, root = repoRoot) {
+  const { checkPublicMemory } = await import("./public-memory-check.mjs");
+  const tracked = new Set(run("git", ["ls-files", "-z"], { cwd: root }).split("\0").filter(Boolean));
+  const contentsOverrides = new Map();
+  for (const file of changed) {
+    const candidateFile = path.join(candidateRoot, file);
+    const stat = fs.lstatSync(candidateFile, { throwIfNoEntry: false });
+    if (!stat) {
+      tracked.delete(file);
+      continue;
+    }
+    if (!stat.isFile()) throw new Error(`candidate path is not a regular file: ${file}`);
+    tracked.add(file);
+    contentsOverrides.set(file, fs.readFileSync(candidateFile, "utf8"));
+  }
+  const { errors } = checkPublicMemory({ repoRoot: root, trackedFiles: [...tracked], contentsOverrides });
+  if (errors.length) {
+    log(`Kia UVO candidate blocked by public validation: ${errors.join(" | ")}`);
+    throw new PromotionDeferred("candidate_memory_evidence_changed");
+  }
+}
+
 export function assertCandidateContent(candidate, paths, root = repoRoot) {
   const entries = run("git", ["ls-tree", "-z", candidate.commit, "--", ...paths], { cwd: root });
   const tree = new Map(entries.split("\0").filter(Boolean).map((entry) => {
@@ -331,14 +353,22 @@ function commitAndPush(candidate, expectedPaths) {
     run("node", ["scripts/commit-message-check.mjs", "--subject", subject]);
     git(["commit", "-m", subject], { inherit: true });
   } else {
-    const appliedCommit = findPromotionCommit(candidate, expectedPaths);
-    if (!appliedCommit) {
-      throw new Error("runtime is applied but the promotion commit is unavailable");
-    }
     assertCandidateContent(candidate, expectedPaths);
   }
-  git(["push", "origin", "HEAD:main"], { inherit: true });
-  return git(["rev-parse", "HEAD"]);
+  const componentCommit = findPromotionCommit(candidate, expectedPaths);
+  if (!componentCommit) throw new Error("runtime is applied but the promotion commit is unavailable");
+  const commit = git(["rev-parse", "HEAD"]);
+  const remoteMain = () => git(["ls-remote", "--exit-code", "origin", "refs/heads/main"]);
+  const expected = `${commit}\trefs/heads/main`;
+  if (remoteMain() === expected) return { commit, component_commit: componentCommit };
+  try {
+    git(["push", "origin", "HEAD:main"], { inherit: true });
+  } catch (error) {
+    if (remoteMain() !== expected) throw error;
+    return { commit, component_commit: componentCommit };
+  }
+  if (remoteMain() !== expected) throw new Error("Kia UVO main publication readback differs from local HEAD");
+  return { commit, component_commit: componentCommit };
 }
 
 function deleteCandidateBranch(candidate) {
@@ -355,6 +385,11 @@ function deleteCandidateBranch(candidate) {
   }
   git(["push", "origin", "--delete", candidate.branch], { inherit: true });
   return true;
+}
+
+async function collectRuntimeProof(candidate) {
+  const { readCandidateRuntimeProof } = await import("./kia-uvo-safe-update.mjs");
+  return readCandidateRuntimeProof(candidate);
 }
 
 export function promotionRequiresReconciliation(promotion, exists = true, candidateCommit = null) {
@@ -421,6 +456,7 @@ export async function promote({ checkOnly = false } = {}) {
     reconciledBaseline = true;
   }
   if (shouldResumeCandidateCleanup(promotion, candidate)) {
+    if (checkOnly) return false;
     try {
       const candidateBranchDeleted = deleteCandidateBranch(candidate);
       writeStatus({
@@ -453,14 +489,14 @@ export async function promote({ checkOnly = false } = {}) {
   }
   if (promotion.source_commit === candidate.commit &&
       ["completed", "failed"].includes(promotion.state)) {
-    writePublicStatus(promotion);
+    if (!checkOnly) writePublicStatus(promotion);
     return false;
   }
   const resumeGit = promotion.source_commit === candidate.commit &&
     ["runtime_applied", "applied_pending_git"].includes(promotion.state);
   const busyStage = findActiveHostUpdateStage(dailyUpdateTriggerDir);
   if (busyStage) {
-    if (reconciledBaseline) return false; // Keep the original uncertain receipt.
+    if (reconciledBaseline || checkOnly) return false; // Keep the original receipt.
     if (promotion.source_commit !== candidate.commit ||
         promotion.state !== (resumeGit ? "applied_pending_git" : "deferred") ||
         promotion.reason !== `host_update_in_progress:${busyStage}`) {
@@ -496,6 +532,7 @@ export async function promote({ checkOnly = false } = {}) {
         failureStage = "candidate_extract";
         extractCandidate(candidate, temporaryRoot);
         failureStage = "candidate_preflight";
+        await assertCandidatePublicMemory(temporaryRoot, expectedPaths);
         run("node", [safeUpdater, "check-candidate", "--target", candidate.target, "--candidate-root", temporaryRoot], { inherit: true });
       } finally {
         fs.rmSync(temporaryRoot, { recursive: true, force: true });
@@ -504,36 +541,43 @@ export async function promote({ checkOnly = false } = {}) {
       return true;
     }
     if (!resumeGit) {
+      const baseline = git(["rev-parse", "HEAD"]);
       const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-promotion-"));
       candidateRoot = temporaryRoot;
       failureStage = "candidate_extract";
       extractCandidate(candidate, candidateRoot);
       failureStage = "candidate_preflight";
+      await assertCandidatePublicMemory(candidateRoot, expectedPaths);
       run("node", [safeUpdater, "check-candidate", "--target", candidate.target, "--candidate-root", candidateRoot], { inherit: true });
       // Recheck the exact archive, old receipt, current files, HACS installed
       // metadata and live loader after candidate preparation, before any apply.
       if (reconciledBaseline && !(await verifyBaseline())) return false;
+      if (git(["rev-parse", "HEAD"]) !== baseline || workingTreePaths().length) {
+        throw new PromotionDeferred("working_tree_changed");
+      }
       writeStatus({ state: "applying", source_commit: candidate.commit, target: candidate.target, branch: candidate.branch, reason: null });
       newRuntimeAttemptRecorded = true;
       failureStage = "runtime_apply";
-      run("node", [safeUpdater, "apply-candidate", "--target", candidate.target, "--candidate-root", candidateRoot], {
+      run("node", [safeUpdater, "apply-candidate", "--target", candidate.target, "--candidate-root", candidateRoot, "--candidate-commit", candidate.commit], {
         inherit: true,
         env: { HA_LONG_LIVED_TOKEN: readHaToken() },
       });
-      writeStatus({ state: "runtime_applied", source_commit: candidate.commit, target: candidate.target, branch: candidate.branch, reason: null });
+      const runtimeProof = await collectRuntimeProof(candidate);
+      writeStatus({ state: "runtime_applied", source_commit: candidate.commit, target: candidate.target, branch: candidate.branch, runtime_proof: runtimeProof, reason: null });
       failureStage = "candidate_cleanup";
       fs.rmSync(temporaryRoot, { recursive: true, force: true });
       candidateRoot = undefined;
     }
     failureStage = "git_publication";
-    const commit = commitAndPush(candidate, expectedPaths);
-    writeStatus({ state: "main_published", source_commit: candidate.commit, target: candidate.target, branch: candidate.branch, commit, pushed: true, reason: null });
+    const publication = commitAndPush(candidate, expectedPaths);
+    writeStatus({ state: "main_published", source_commit: candidate.commit, target: candidate.target, branch: candidate.branch, ...publication, pushed: true, reason: null });
     failureStage = "candidate_cleanup";
     const candidateBranchDeleted = deleteCandidateBranch(candidate);
-    writeStatus({ state: "completed", source_commit: candidate.commit, target: candidate.target, branch: candidate.branch, commit, pushed: true, candidate_branch_deleted: candidateBranchDeleted, finished_at: new Date().toISOString(), reason: null });
-    log(`Kia UVO candidate promoted target=${candidate.target} commit=${commit.slice(0, 12)}`);
+    writeStatus({ state: "completed", source_commit: candidate.commit, target: candidate.target, branch: candidate.branch, ...publication, pushed: true, candidate_branch_deleted: candidateBranchDeleted, finished_at: new Date().toISOString(), reason: null });
+    log(`Kia UVO candidate promoted target=${candidate.target} commit=${publication.commit.slice(0, 12)}`);
     return true;
   } catch (error) {
+    if (checkOnly) throw error;
     if (reconciledBaseline && !newRuntimeAttemptRecorded) {
       log(`Kia UVO reconciled candidate preflight deferred target=${candidate.target} stage=${failureStage}`);
       throw error; // The original failed receipt and its Root archive survive.
@@ -544,6 +588,7 @@ export async function promote({ checkOnly = false } = {}) {
         state: resumeGit || current.state === "runtime_applied" ? "applied_pending_git" : "deferred",
         source_commit: candidate.commit, target: candidate.target, branch: candidate.branch,
         reason: error.code, reason_code: error.code, finished_at: null,
+        ...(error.code === "candidate_memory_evidence_changed" ? { failure_stage: "candidate_preflight" } : {}),
       });
       log(`Kia UVO promotion waiting target=${candidate.target} reason=${error.code}`);
       return false;

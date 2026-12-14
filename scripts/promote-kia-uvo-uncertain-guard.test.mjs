@@ -29,10 +29,13 @@ function harness(promotion,{accepted=true,exists=true,corrupt=false,failAt=null,
   findActiveHostUpdateStage(){return busyStage;},workingTreePaths(){return dirty?['unrelated']:[];},
   fetchAndValidate(c,o){effects.fetch.push(o.resumeGit);if(failAt==='candidate_validation')throw Error('PRIVATE_TOKEN=password');return ['fixed-path'];},
   extractCandidate(){if(failAt==='candidate_extract')throw Error('PRIVATE_TOKEN=password');},readHaToken(){return 'SYNTHETIC_NOT_SECRET';},
+  git(){return OTHER;},
+  async assertCandidatePublicMemory(){if(failAt==='memory')throw new context.PromotionDeferred('candidate_memory_evidence_changed');},
+  async collectRuntimeProof(){if(failAt==='runtime_proof')throw Error('candidate_runtime_proof_unconfirmed');return {natural_scan_at:'2026-12-14T13:15:00Z'};},
   run(cmd,args){effects.run++;if(args.includes('apply-candidate'))effects.apply++;if(args.includes('apply-candidate')&&failAt==='runtime_apply'||args.includes('check-candidate')&&failAt==='candidate_preflight')throw Error('PRIVATE_TOKEN=password');},
-  commitAndPush(){if(failAt==='git_publication')throw Error('PRIVATE_TOKEN=password');return 'published';},deleteCandidateBranch(){effects.cleanup++;if(failAt==='candidate_cleanup')throw Error('PRIVATE_TOKEN=password');return true;},
+  commitAndPush(){if(failAt==='git_publication')throw Error('PRIVATE_TOKEN=password');return {commit:'published',component_commit:'component'};},deleteCandidateBranch(){effects.cleanup++;if(failAt==='candidate_cleanup')throw Error('PRIVATE_TOKEN=password');return true;},
   log(){},os:{tmpdir(){return '/tmp';}},path:{join(...a){return a.join('/');}},
-  PromotionDeferred:class extends Error{},
+  PromotionDeferred:class extends Error{constructor(code){super(code);this.code=code;}},
  };
  vm.runInNewContext(code,context,{timeout:1000});
  return {context,effects,before,promotion};
@@ -62,6 +65,11 @@ test('published candidate resumes cleanup only',async()=>{
  assert.equal(await h.context.invoke(),true);assert.equal(h.effects.apply,0);assert.equal(h.effects.run,0);
  assert.equal(h.effects.cleanup,1);assert.equal(h.effects.fetch.length,0);assert.equal(h.effects.privateWrites[0].state,'completed');
 });
+test('check mode does not resume remote branch cleanup',async()=>{
+ const h=harness({state:'main_published',source_commit:SHA,commit:'published'});
+ assert.equal(await h.context.invoke({checkOnly:true}),false);
+ uncertainEffects(h.effects);
+});
 for(const state of ['completed','deferred'])test('known non-uncertain other candidate behavior preserved '+state,async()=>{
  const h=harness({state,source_commit:OTHER});assert.equal(await h.context.invoke(),true);
  assert.equal(h.effects.apply,1);assert.deepEqual(h.effects.fetch,[false]);
@@ -85,7 +93,22 @@ for(const stage of ['candidate_validation','candidate_extract','runtime_apply','
 });
 test('check-only failure never claims runtime application',async()=>{
  const h=harness(null,{exists:false,failAt:'candidate_preflight'});await assert.rejects(h.context.invoke({checkOnly:true}));
- const row=h.effects.privateWrites.at(-1);assert.equal(row.failure_stage,'candidate_preflight');assert.equal(row.effect_state,'runtime_not_attempted');assert.equal(h.effects.apply,0);
+ assert.equal(h.effects.privateWrites.length,0);assert.equal(h.effects.apply,0);
+});
+test('memory evidence blocks before runtime or the public push',async()=>{
+ const h=harness(null,{exists:false,failAt:'memory'});
+ assert.equal(await h.context.invoke(),false);
+ assert.equal(h.effects.apply,0);assert.equal(h.effects.run,0);
+ assert.deepEqual(h.effects.privateWrites.map(r=>r.state),['deferred']);
+ assert.equal(h.effects.privateWrites[0].failure_stage,'candidate_preflight');
+ assert.equal(h.effects.privateWrites[0].reason_code,'candidate_memory_evidence_changed');
+});
+test('an applied candidate without bound runtime proof cannot publish',async()=>{
+ const h=harness(null,{exists:false,failAt:'runtime_proof'});
+ await assert.rejects(h.context.invoke(),/candidate_runtime_proof_unconfirmed/);
+ assert.equal(h.effects.apply,1);
+ assert.deepEqual(h.effects.privateWrites.map(r=>r.state),['applying','failed']);
+ assert.equal(h.effects.privateWrites[1].effect_state,'runtime_outcome_unknown');
 });
 test('cleanup-only failure preserves published state and never applies',async()=>{
  const h=harness({state:'main_published',source_commit:SHA,commit:'published'},{failAt:'candidate_cleanup'});await assert.rejects(h.context.invoke());

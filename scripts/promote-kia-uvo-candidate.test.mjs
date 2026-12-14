@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 
 import {
   assertCandidateContent,
+  assertCandidatePublicMemory,
   findActiveHostUpdateStage,
   isAllowedCandidatePath,
   nextPromotionStatus,
@@ -22,6 +23,24 @@ import {
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const promotionScript = path.join(scriptDir, "promote-kia-uvo-candidate.mjs");
 const mergeEntrypoint = path.join(scriptDir, "kia-uvo-codex-merge-entrypoint.sh");
+
+test("candidate must pass public evidence verification before touching runtime", async () => {
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-promotion-check-"));
+  const root = path.dirname(scriptDir);
+  const evidence = "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md";
+  const projected = path.join(staging, evidence);
+  try {
+    fs.mkdirSync(path.dirname(projected), { recursive: true });
+    fs.copyFileSync(path.join(root, evidence), projected);
+    await assert.doesNotReject(assertCandidatePublicMemory(staging, [evidence], root));
+    fs.appendFileSync(projected, "\nFixture amendment.\n");
+    await assert.rejects(assertCandidatePublicMemory(staging, [evidence], root), /candidate_memory_evidence_changed/);
+    fs.unlinkSync(projected);
+    await assert.rejects(assertCandidatePublicMemory(staging, [evidence], root), /candidate_memory_evidence_changed/);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+});
 
 test("Kia publication uses GitHub SSH 443 with strict host verification", () => {
   for (const file of [promotionScript, mergeEntrypoint]) {
@@ -223,9 +242,20 @@ test("runtime promotion waits for unrelated work and resumes Git without reinsta
     const bin = path.join(root, "bin"); fs.mkdirSync(bin);
     // Resolve the public upstream tag deterministically; other Git operations are real.
     const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nif [ "$1" = ls-remote ] && [ "$2" = https://github.com/Hyundai-Kia-Connect/kia_uvo.git ]; then\n echo '${upstream} refs/tags/v3.18.0'\nelse\n exec '${realGit}' "$@"\nfi\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh
+if [ "$1" = ls-remote ] && [ "$2" = https://github.com/Hyundai-Kia-Connect/kia_uvo.git ]; then
+  echo '${upstream} refs/tags/v3.18.0'
+elif [ "$1" = push ] && [ "$3" = HEAD:main ]; then
+  echo attempt >> "$KIA_TEST_PUSH_LOG"
+  '${realGit}' "$@" || exit "$?"
+  exit 1
+else
+  exec '${realGit}' "$@"
+fi
+`, { mode: 0o755 });
     const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH,
       KIA_UVO_MERGE_STATE_DIR: state, DAILY_UPDATE_TRIGGER_DIR: path.join(root, "triggers"),
+      KIA_TEST_PUSH_LOG: path.join(root, "push-attempt.log"),
       KIA_UVO_SAFE_UPDATER: path.join(root, "must-never-be-invoked.mjs") };
     const invoke = () => execFileSync(process.execPath, [path.join(work, "scripts/promote-kia-uvo-candidate.mjs")], { cwd: work, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     const status = () => JSON.parse(fs.readFileSync(path.join(state, "promotion-status.json")));
@@ -264,5 +294,7 @@ test("runtime promotion waits for unrelated work and resumes Git without reinsta
     assert.equal(git("status", "--porcelain"), "");
     assert.equal(git("show", "-s", "--format=%s"), "fix(kia-uvo): merge upstream v3.18.0");
     assert.equal(git("rev-parse", "HEAD"), git("rev-parse", "origin/main"));
+    assert.equal(status().component_commit, git("rev-parse", "HEAD"));
+    assert.equal(fs.readFileSync(env.KIA_TEST_PUSH_LOG, "utf8"), "attempt\n");
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
