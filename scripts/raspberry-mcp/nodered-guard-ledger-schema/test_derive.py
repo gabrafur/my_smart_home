@@ -1,8 +1,10 @@
 import hashlib
 import json
+from pathlib import Path
 import unittest
 
 import derive as d
+from observer_continuity import derive_observer_continuity
 
 LEGACY = b"            'repair_receipts': 'id task result_hash result ack'},\n"
 GUARD = (b"SCHEMAS = {\n"
@@ -69,6 +71,39 @@ class DeriveTests(unittest.TestCase):
         for tables in ({}, {'Bad': 'id'}, {'ok': "id'); import os"}, {'x' * 41: 'id'}):
             with self.assertRaisesRegex(ValueError, 'table_shape'):
                 d.derive(fixture(), tables)
+
+
+class ObserverContinuityTests(unittest.TestCase):
+    def setUp(self):
+        sources = Path(__file__).resolve().parents[1]
+        observer = (sources / 'runtime-source/component-repair/executor_observer.py').read_bytes()
+        guard = (sources / 'nodered-admin-candidate/native_guard.py').read_bytes()
+        self.review = dict(reviewed_observer=sha(observer), approved_revision='a' * 64,
+                           historical_link='b' * 64, terminal_registrations='c' * 64)
+        self.before = fixture(guard) | {'observer': observer}
+        policy = json.loads(self.before['admin_policy'])
+        policy['native_guard_producer']['existing_executor_source_sha256'] = {'executor_observer.py': sha(observer)}
+        self.before['admin_policy'] = json.dumps(policy).encode()
+        self.before['admin_unit'] = b'[Service]\nEnvironment=POLICY_SHA256=' + sha(self.before['admin_policy']).encode() + b'\n'
+
+    def test_pins_private_inputs_and_keeps_other_authority(self):
+        after = derive_observer_continuity(self.before, **self.review)
+        policy = json.loads(after['admin_policy'])
+        self.assertIn(b'executor_observer_zigbee.py', after['guard'])
+        self.assertIn(b"row['id'] in verified", after['observer'])
+        for key in ('approved_revision', 'historical_link', 'terminal_registrations'):
+            self.assertEqual(after['observer'].count(self.review[key].encode()), 1)
+        self.assertEqual(policy['sources'], {'native_guard.py': sha(after['guard']), 'engine.py': 'e' * 64})
+        self.assertEqual(policy['grants'], ['x'])
+        self.assertEqual(policy['native_guard_producer']['existing_executor_source_sha256'],
+                         {'executor_observer.py': sha(after['observer'])})
+        self.assertIn(sha(after['admin_policy']).encode(), after['admin_unit'])
+
+    def test_refuses_unreviewed_observer_and_stale_guard_pins(self):
+        with self.assertRaisesRegex(ValueError, 'reviewed_observer_changed'):
+            derive_observer_continuity(self.before | {'observer': self.before['observer'] + b'\n'}, **self.review)
+        with self.assertRaisesRegex(ValueError, 'policy_source_drift'):
+            derive_observer_continuity(self.before | {'guard': self.before['guard'] + b'\n'}, **self.review)
 
 
 if __name__ == '__main__':

@@ -13,3 +13,5 @@ TimeoutStartSec=60
 MemoryMax=256M
 NoNewPrivileges=yes
 PrivateTmp=yes
+# Share only the inode that the native coordinator checks and locks.
+BindReadOnlyPaths=/tmp/my-smart-home-public-validation.lock
