@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { newestModel } from "./codex-models.mjs";
 
@@ -46,7 +47,7 @@ export function isAllowedMergePath(file) {
   return allowedExact.has(file) || allowedPrefixes.some((prefix) => file.startsWith(prefix));
 }
 function run(command, args, cwd = repoRoot, options = {}) {
-  const result = spawnSync(command, args, { cwd, encoding: "utf8", stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"], env: { ...process.env, ...(options.env || {}) } });
+  const result = spawnSync(command, args, { cwd, encoding: "utf8", input: options.input, stdio: options.inherit ? "inherit" : [options.input ? "pipe" : "ignore", "pipe", "pipe"], env: { ...process.env, ...(options.env || {}) } });
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${(result.stderr || result.stdout || "").trim()}`);
   return (result.stdout || "").trim();
 }
@@ -117,15 +118,16 @@ function officialCommit(target) {
   return lines.find((line) => line.endsWith("^{}"))?.split(/\s+/)[0] || lines[0].split(/\s+/)[0];
 }
 function killChild(child) { try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } }
-function runAgent(prompt, worktree, model) {
-  const args = ["-n", lockPath, "codex", "exec", "--ephemeral", "--model", model, "--config", 'model_reasoning_effort="high"', "--approve-for-me", "-C", worktree, "-"];
+function runAgent(prompt, worktree, model, replyPath = null) {
+  const controls = replyPath ? ["--sandbox", "read-only", "--config", 'approval_policy="never"', "--output-last-message", replyPath] : ["--approve-for-me"];
+  const args = ["-n", lockPath, "codex", "exec", "--ephemeral", "--model", model, "--config", 'model_reasoning_effort="high"', ...controls, "-C", worktree, "-"];
   return new Promise((resolve) => {
     let settled = false;
     let stderrTail = "";
-    const child = spawn("flock", args, { cwd: worktree, detached: true, env: { ...process.env, CI: "1", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "remote.origin.pushurl", GIT_CONFIG_VALUE_0: "kia-uvo-codex-push-disabled" }, stdio: ["pipe", "inherit", "pipe"] });
+    const child = spawn("flock", args, { cwd: worktree, detached: true, env: { ...process.env, CI: "1", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "remote.origin.pushurl", GIT_CONFIG_VALUE_0: "kia-uvo-codex-push-disabled" }, stdio: ["pipe", replyPath ? "ignore" : "inherit", "pipe"] });
     activeChild = child;
     child.stderr.on("data", (chunk) => {
-      process.stderr.write(chunk);
+      if (!replyPath) process.stderr.write(chunk);
       stderrTail = (stderrTail + chunk.toString("utf8")).slice(-32 * 1024);
     });
     child.stdin.on("error", (error) => log(`prompt stream closed early: ${error.message}`));
@@ -134,6 +136,172 @@ function runAgent(prompt, worktree, model) {
     child.once("error", (error) => { if (!settled) { settled = true; clearTimeout(timeout); activeChild = undefined; resolve({ ok: false, error, ...classifyAgentFailure(stderrTail) }); } });
     child.once("close", (code, signal) => { if (!settled) { settled = true; clearTimeout(timeout); activeChild = undefined; resolve({ ok: code === 0, code, signal, ...(code === 0 ? {} : classifyAgentFailure(stderrTail)) }); } });
   });
+}
+
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+const isSha256 = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const isCommit = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
+
+function reviewedFile(file, maximum, { privateMode = true } = {}) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const info = fs.fstatSync(fd);
+    if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 ||
+        info.size < 1 || info.size > maximum || (info.mode & (privateMode ? 0o077 : 0o022))) {
+      throw new Error("reviewed_file_unsafe");
+    }
+    return fs.readFileSync(fd);
+  } finally { fs.closeSync(fd); }
+}
+
+function reviewedOperation(rawTarget, operation, expectedPatch) {
+  if (process.getuid() === 0 || !/^[a-f0-9]{32}$/.test(operation) || !isSha256(expectedPatch)) {
+    throw new Error("reviewed_identity_invalid");
+  }
+  const directory = path.join(path.dirname(statusPath), "reviewed", operation);
+  const info = fs.lstatSync(directory);
+  if (fs.realpathSync(directory) !== directory || !info.isDirectory() ||
+      info.uid !== process.getuid() || (info.mode & 0o077)) throw new Error("reviewed_directory_unsafe");
+  const patch = reviewedFile(path.join(directory, "candidate.patch"), 2 * 1024 * 1024);
+  if (sha256(patch) !== expectedPatch) throw new Error("reviewed_patch_mismatch");
+  return { directory, operation, target: normalizeTarget(rawTarget), patch, expectedPatch };
+}
+
+function reviewedPrevious(expected, target) {
+  const raw = reviewedFile(statusPath, 64 * 1024, { privateMode: false });
+  const previous = JSON.parse(raw);
+  if (sha256(raw) !== expected || previous.target !== target || previous.state !== "failed" ||
+      previous.reason_code !== "codex_execution_failed" || previous.preflight ||
+      fs.existsSync(triggerPath) || fs.existsSync(processingPath)) throw new Error("reviewed_previous_changed");
+  return raw;
+}
+
+function recordReviewed(directory, name, value) {
+  fs.writeFileSync(path.join(directory, name), `${JSON.stringify(value)}\n`, { mode: 0o600, flag: "wx", flush: true });
+}
+
+function withWorkerLock(work) {
+  const fd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o640);
+  try {
+    if (!fs.fstatSync(fd).isFile() || spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", fd] }).status !== 0) {
+      throw new Error("reviewed_worker_busy");
+    }
+    return work();
+  } finally { fs.closeSync(fd); }
+}
+
+function checkoutReviewed(worktree, baseline) {
+  git(["clone", "--no-hardlinks", repoRoot, worktree]);
+  if (git(["rev-parse", "HEAD"], worktree) !== baseline) throw new Error("reviewed_base_changed");
+  git(["remote", "set-url", "origin", git(["remote", "get-url", "origin"])], worktree);
+}
+
+function replayReviewedPatch(worktree, target, upstream, patch) {
+  git(["apply", "--index", "--whitespace=error-all", "-"], worktree, { input: patch });
+  validateCandidate(worktree, target, upstream);
+  git(["diff", "--cached", "--check"], worktree);
+  return git(["write-tree"], worktree);
+}
+
+export function reviewedAcknowledged(agent, expected, reply) {
+  return agent.ok === true && typeof reply === "string" && reply.trim() === expected;
+}
+
+async function reviewPatch(rawTarget, operation, expectedPatch, expectedPrevious) {
+  if (!isSha256(expectedPrevious)) throw new Error("reviewed_previous_invalid");
+  const { directory, target, patch } = reviewedOperation(rawTarget, operation, expectedPatch);
+  const previous = reviewedPrevious(expectedPrevious, target);
+  const baseline = git(["rev-parse", "HEAD"]);
+  const upstream = officialCommit(target);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-review-"));
+  const worktree = path.join(root, "repo");
+  try {
+    checkoutReviewed(worktree, baseline);
+    const tree = replayReviewedPatch(worktree, target, upstream, patch);
+    const acknowledgement = `ACK ${target} ${expectedPatch} ${tree}`;
+    const replyPath = path.join(root, "reply.txt");
+    refreshCodexAuth();
+    const auth = JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME, "auth.json"), "utf8"));
+    const preflight = workerPreflight(newestModel("terra", "gpt-5.6-terra"));
+    const ticket = attemptFile(path.dirname(statusPath), preflight, auth.tokens?.account_id || auth.OPENAI_API_KEY);
+    const receipt = { schema_version: 1, operation, target, baseline, upstream, tree,
+      patch_sha256: expectedPatch, previous_sha256: expectedPrevious, preflight };
+    reviewedPrevious(expectedPrevious, target);
+    recordReviewed(directory, "review-intent.json", receipt);
+    reserve(ticket);
+    const agent = await runAgent(`This is a read-only remote worker acknowledgement for a locally validated Kia UVO patch. Use no tools, read no files, change nothing, and return only this exact line:\n${acknowledgement}\n`, worktree, preflight.model, replyPath);
+    settle(ticket, agent);
+    const reply = agent.ok && fs.existsSync(replyPath) ? fs.readFileSync(replyPath, "utf8") : null;
+    if (!reviewedAcknowledged(agent, acknowledgement, reply)) {
+      recordReviewed(directory, "review-failure.json", { ...receipt, state: "failed", reason: agent.reason_code || "review_ack_missing" });
+      throw new Error(agent.reason_code || "review_ack_missing");
+    }
+    if (git(["rev-parse", "HEAD"], worktree) !== baseline || git(["write-tree"], worktree) !== tree ||
+        git(["diff", "--name-only"], worktree) || git(["ls-files", "--others", "--exclude-standard"], worktree)) {
+      throw new Error("reviewed_tree_changed");
+    }
+    reviewedPrevious(expectedPrevious, target);
+    fs.writeFileSync(path.join(directory, "previous-worker-status.json"), previous, { mode: 0o600, flag: "wx", flush: true });
+    recordReviewed(directory, "review-receipt.json", { ...receipt, state: "accepted",
+      preflight: { ...preflight, remote_acceptance: "accepted", patch_replay: "passed" }, finished_at: new Date().toISOString() });
+    log(`Kia UVO reviewed patch accepted for ${target} operation=${operation}`);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+function releaseReviewed(rawTarget, operation, expectedPatch, expectedReceipt) {
+  if (!pushEnabled || !isSha256(expectedReceipt)) throw new Error("reviewed_release_not_admitted");
+  const { directory, target, patch } = reviewedOperation(rawTarget, operation, expectedPatch);
+  const raw = reviewedFile(path.join(directory, "review-receipt.json"), 64 * 1024);
+  const receipt = JSON.parse(raw);
+  if (sha256(raw) !== expectedReceipt || receipt.state !== "accepted" || receipt.operation !== operation ||
+      receipt.target !== target || receipt.patch_sha256 !== expectedPatch || !isSha256(receipt.previous_sha256) ||
+      ![receipt.tree, receipt.upstream, receipt.baseline].every(isCommit) ||
+      receipt.preflight?.remote_acceptance !== "accepted" || receipt.preflight?.patch_replay !== "passed" ||
+      receipt.preflight?.local_catalog !== "present" || receipt.preflight?.account !== "logged_in") {
+    throw new Error("reviewed_receipt_mismatch");
+  }
+  reviewedPrevious(receipt.previous_sha256, target);
+  if (git(["rev-parse", "HEAD"]) !== receipt.baseline || officialCommit(target) !== receipt.upstream) {
+    throw new Error("reviewed_release_source_changed");
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-release-"));
+  const worktree = path.join(root, "repo");
+  const intentPath = path.join(directory, "release-intent.json");
+  try {
+    checkoutReviewed(worktree, receipt.baseline);
+    if (replayReviewedPatch(worktree, target, receipt.upstream, patch) !== receipt.tree) throw new Error("reviewed_tree_changed");
+    const previousIntent = fs.existsSync(intentPath) ? JSON.parse(reviewedFile(intentPath, 64 * 1024)) : null;
+    const when = previousIntent?.finished_review_at || receipt.finished_at;
+    const stamp = new Date(when).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "z").toLowerCase();
+    const branch = `codex/kia-uvo-${target.slice(1).toLowerCase()}-${stamp}`;
+    const ref = `refs/heads/${branch}`;
+    const subject = `fix(kia-uvo): merge upstream ${target}`;
+    run("node", ["scripts/commit-message-check.mjs", "--subject", subject], worktree);
+    git(["-c", "user.name=Kia UVO merge worker", "-c", "user.email=kia-uvo-merge@localhost", "commit", "-m", subject],
+      worktree, { env: { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } });
+    const commit = git(["rev-parse", "HEAD"], worktree);
+    if (git(["rev-parse", "HEAD^{tree}"], worktree) !== receipt.tree) throw new Error("reviewed_tree_changed");
+    const intent = { operation, receipt_sha256: expectedReceipt, branch, commit, finished_review_at: when };
+    const remote = () => git(["ls-remote", "--heads", "origin", ref], worktree);
+    const expectedRemote = `${commit}\t${ref}`;
+    if (previousIntent) {
+      if (JSON.stringify(previousIntent) !== JSON.stringify(intent) || remote() !== expectedRemote) {
+        throw new Error("reviewed_publication_unconfirmed");
+      }
+    } else {
+      if (remote()) throw new Error("reviewed_branch_already_exists");
+      reviewedPrevious(receipt.previous_sha256, target);
+      recordReviewed(directory, "release-intent.json", intent);
+      git(["push", "origin", `HEAD:${ref}`], worktree, { inherit: true });
+      if (remote() !== expectedRemote) throw new Error("reviewed_publication_unconfirmed");
+    }
+    reviewedPrevious(receipt.previous_sha256, target);
+    fs.writeFileSync(patchPath, `${git(["format-patch", "--stdout", `${receipt.baseline}..${commit}`], worktree)}\n`, { mode: 0o640 });
+    updateStatus({ state: "success", target, preflight: receipt.preflight, upstream_commit: receipt.upstream,
+      operation, reviewed_receipt_sha256: expectedReceipt, commit, branch, pushed: true, patch_path: patchPath,
+      finished_at: new Date().toISOString() });
+    log(`Kia UVO reviewed candidate published target=${target} commit=${commit} branch=${branch}`);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 function validateCandidate(worktree, target, upstreamCommit) {
   const changed = changedPaths(worktree);
@@ -151,7 +319,9 @@ function validateCandidate(worktree, target, upstreamCommit) {
   if (normalizeTarget(metadata.base_version) !== target || metadata.base_commit !== upstreamCommit) throw new Error("upstream metadata does not match the official target tag");
   const missing = requiredMarkers.filter(([file, marker]) => !fs.readFileSync(path.join(component, file), "utf8").includes(marker));
   if (missing.length) throw new Error(`required local markers missing: ${missing.map(([file]) => file).join(", ")}`);
-  run("python3", ["-m", "compileall", "-q", component]);
+  run("python3", ["-m", "compileall", "-q", component], worktree, {
+    env: { PYTHONPYCACHEPREFIX: path.join(worktree, ".git", "kia-compile-cache") },
+  });
   git(["diff", "--check"], worktree);
   return changed;
 }
@@ -264,6 +434,17 @@ if (invoked) {
   process.on("SIGINT", shutdown);
   if (process.argv.includes("--self-test")) selfTest();
   else if (process.argv.includes("--run-now")) process.exitCode = (await runMerge(process.argv.at(-1))) ? 0 : 1;
+  else if (["--review-patch", "--release-reviewed"].includes(process.argv[2])) {
+    try {
+      if (process.argv.length !== 7) throw new Error("reviewed_arguments_invalid");
+      const [mode, ...args] = process.argv.slice(2);
+      if (mode === "--review-patch") await reviewPatch(...args);
+      else withWorkerLock(() => releaseReviewed(...args));
+    } catch (error) {
+      log(`Kia UVO reviewed operation stopped: ${/^[a-z_]+$/.test(error.message) ? error.message : "reviewed_operation_failed"}`);
+      process.exitCode = 1;
+    }
+  }
   else {
     const initialPatch = startupStatusPatch(readStatus());
     if (initialPatch) updateStatus(initialPatch);

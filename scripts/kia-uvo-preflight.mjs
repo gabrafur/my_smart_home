@@ -1,9 +1,11 @@
 // Only the existing isolated merge invocation can attest remote acceptance.
 // The local catalog and login checks do not contact the vehicle or promote code.
 import {spawnSync,execFileSync} from "node:child_process";
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 
 function blocked(reason_code, failure_stage) {
   throw Object.assign(new Error(reason_code), {reason_code, failure_stage});
@@ -79,33 +81,156 @@ export function verifyBackup(active,backup,marketplace) {
   return {component:"verified",marketplace:"verified"};
 }
 
-export function isolatedLoader(directory, execute=execFileSync) {
+const wheelCache = fileURLToPath(new URL("../.local-state/kia-uvo-wheel-cache/", import.meta.url));
+const api553Requirement = "hyundai_kia_connect_api[image]==5.5.3";
+// Public PyPI wheel hashes for the Raspberry's aarch64 musl image.
+const api553Wheels = [
+  {
+    name: "hyundai_kia_connect_api-5.5.3-py3-none-any.whl",
+    size: 322525,
+    sha256: "3e19650e8667dd922ac785442d91f901584e59ac10aea5b8548331412d66164f",
+  },
+  {
+    name: "pycryptodome-3.24.1-cp37-abi3-musllinux_1_2_aarch64.whl",
+    size: 2181827,
+    sha256: "9f8a311825b56b6d60169d75e71b68f11d882a77f1d1b042b8f35a80b4943cbd",
+  },
+];
+
+function snapshotWheels(cache, staging, uid, gid) {
+  const cacheStat = fs.lstatSync(cache);
+  if (!cacheStat.isDirectory() || (cacheStat.mode & 0o077) !== 0) {
+    blocked("candidate_dependency_unverified", "candidate_load");
+  }
+  for (const wheel of api553Wheels) {
+    const fd = fs.openSync(path.join(cache, wheel.name),
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    let bytes;
+    try {
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile() || stat.size !== wheel.size) {
+        blocked("candidate_dependency_unverified", "candidate_load");
+      }
+      bytes = Buffer.alloc(wheel.size);
+      let count = 0;
+      while (count < bytes.length) {
+        const read = fs.readSync(fd, bytes, count, bytes.length - count, count);
+        if (read === 0) break;
+        count += read;
+      }
+      if (count !== bytes.length || createHash("sha256").update(bytes).digest("hex") !== wheel.sha256) {
+        blocked("candidate_dependency_unverified", "candidate_load");
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    const destination = path.join(staging, wheel.name);
+    fs.writeFileSync(destination, bytes, {mode: 0o600, flag: "wx"});
+    if (process.getuid() === 0) fs.chownSync(destination, uid, gid);
+  }
+  if (process.getuid() === 0) fs.chownSync(staging, uid, gid);
+}
+
+const loaderScript = `import importlib
+import importlib.metadata
+import json
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+from packaging.requirements import Requirement
+
+def deny_network(event, args):
+    if event in {"socket.bind", "socket.connect", "socket.getaddrinfo",
+                 "socket.gethostbyname", "socket.gethostbyaddr", "socket.sendto"}:
+        raise RuntimeError("network operation denied")
+
+sys.addaudithook(deny_network)
+wheel_dir = Path("/wheels")
+if wheel_dir.is_dir():
+    for wheel in sorted(wheel_dir.glob("*.whl")):
+        with ZipFile(wheel) as archive:
+            archive.extractall("/dependencies")
+    sys.path.insert(0, "/dependencies")
+
+def check_dependency(requirement, checked):
+    key = (requirement.name, requirement.specifier, frozenset(requirement.extras))
+    if key in checked:
+        return
+    checked.add(key)
+    distribution = importlib.metadata.distribution(requirement.name)
+    if distribution.version not in requirement.specifier:
+        sys.exit(42)
+    for text in distribution.requires or ():
+        child = Requirement(text)
+        if child.marker is None or any(child.marker.evaluate({"extra": extra})
+                                       for extra in ("", *requirement.extras)):
+            check_dependency(child, checked)
+
+try:
+    with open("/review/custom_components/kia_uvo/manifest.json") as source:
+        manifest = json.load(source)
+    checked = set()
+    for text in manifest["requirements"]:
+        check_dependency(Requirement(text), checked)
+    if wheel_dir.is_dir():
+        from Crypto.Cipher import AES
+        assert AES.new(bytes(16), AES.MODE_ECB).encrypt(bytes(16)).hex() == "66e94bd4ef8a2c3b884cfa59ca342b2e"
+    sys.path.insert(0, "/review")
+    for module in ("", ".sensor", ".coordinator"):
+        importlib.import_module("custom_components.kia_uvo" + module)
+except ModuleNotFoundError:
+    sys.exit(42)
+print("loaded")`;
+
+export function isolatedLoader(directory, execute = execFileSync,
+  cache = process.env.KIA_UVO_OFFLINE_WHEEL_DIR || wheelCache) {
   const opts={encoding:"utf8",stdio:["ignore","pipe","pipe"],timeout:90000};
+  let requirements;
+  try {
+    requirements = JSON.parse(fs.readFileSync(path.join(directory, "manifest.json"), "utf8")).requirements;
+    if (!Array.isArray(requirements)) throw new Error();
+  } catch {
+    blocked("candidate_load_failed", "candidate_load");
+  }
   let image;
   try {image=execute("docker",["inspect","--format","{{.Image}}","homeassistant"],opts).trim();}
   catch {blocked("image_unknown","candidate_load");}
   if(!/^sha256:[a-f0-9]{64}$/.test(image))blocked("image_unknown","candidate_load");
-  const script=`import importlib,importlib.metadata,json,sys
-from packaging.requirements import Requirement
-with open('/review/custom_components/kia_uvo/manifest.json') as f: manifest=json.load(f)
-for text in manifest['requirements']:
-    r=Requirement(text)
-    try: version=importlib.metadata.version(r.name)
-    except importlib.metadata.PackageNotFoundError: sys.exit(42)
-    if version not in r.specifier: sys.exit(42)
-sys.path.insert(0,'/review')
-try:
-    for mod in ('','sensor','coordinator'):
-        importlib.import_module('custom_components.kia_uvo'+('.'+mod if mod else ''))
-except ModuleNotFoundError: sys.exit(42)
-print("loaded")`;
+  const uid = process.getuid() || 65534;
+  const gid = process.getgid() || 65534;
+  const container = `kia-uvo-loader-${randomUUID()}`;
+  let staging;
   try {
-    const result=execute("docker",["run","--rm","--pull=never","--network","none","--read-only",
-      "--cap-drop=ALL","--security-opt","no-new-privileges","--user","1001:1001","--cpus","0.25",
-      "--memory","512m","--pids-limit","16","--tmpfs","/tmp:rw,noexec,nosuid,size=32m,mode=1777",
+    const dependencies = [];
+    if (requirements.includes(api553Requirement)) {
+      staging = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-wheels-"));
+      try {
+        snapshotWheels(path.resolve(cache), staging, uid, gid);
+      } catch (error) {
+        blocked(error.code === "ENOENT" ? "candidate_dependency_missing" :
+          "candidate_dependency_unverified", "candidate_load");
+      }
+      dependencies.push("--mount", `type=bind,src=${staging},dst=/wheels,readonly`,
+        "--tmpfs", `/dependencies:rw,exec,nosuid,nodev,size=32m,uid=${uid},gid=${gid},mode=0700`);
+    }
+    const result=execute("docker",["run","--name",container,"--rm","--pull=never","--network","none","--read-only",
+      "--cap-drop=ALL","--security-opt","no-new-privileges","--user",`${uid}:${gid}`,"--cpus","0.25",
+      "--memory","512m","--memory-swap","512m","--pids-limit","16",
+      "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+      "--env","OPENBLAS_NUM_THREADS=1","--env","OMP_NUM_THREADS=1",
       "--mount","type=bind,src="+directory+",dst=/review/custom_components/kia_uvo,readonly",
-      "--entrypoint","python",image,"-I","-B","-c",script],opts);
+      ...dependencies,"--entrypoint","python",image,"-I","-B","-c",loaderScript],opts);
     if(result.trim()!=="loaded")throw new Error();
-  } catch(e){blocked(e.status===42?"candidate_dependency_missing":"candidate_load_failed","candidate_load");}
+  } catch(error) {
+    if (error.failure_stage === "candidate_load") throw error;
+    if (error.code === "ETIMEDOUT") {
+      try { execute("docker", ["rm", "--force", container], {...opts, timeout: 10000}); }
+      catch { /* The container may already have exited and auto-removed. */ }
+    }
+    blocked(error.status === 42 ? "candidate_dependency_missing" : "candidate_load_failed", "candidate_load");
+  } finally {
+    if (staging) fs.rmSync(staging, {recursive: true, force: true});
+  }
   return "passed";
 }

@@ -803,6 +803,7 @@ async function applyCandidate(targetVersion, candidateRoot) {
 function checkCandidate(targetVersion, candidateRoot) {
   const prepared = prepareCandidate(targetVersion, candidateRoot);
   try {
+    prepared.tests.loader = isolatedLoader(prepared.mergedRoot);
     console.log(JSON.stringify({
       state: "candidate_valid",
       target: prepared.target,

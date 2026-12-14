@@ -63,6 +63,35 @@ or internal text. The MCP reader keeps audit, merge and promotion as distinct
 steps: a patch conflict does not indicate a vehicle defect, and a running
 container does not prove a candidate, promotion or the car working.
 
+### Accepting an already reviewed patch
+
+An operator can submit an existing reviewed patch without rerunning the merge.
+Place `candidate.patch` in a private, worker-owned `reviewed/<operation-id>`
+directory under the existing worker state. Run the worker commands as its
+existing non-root identity. Bind the review to the exact old failure receipt.
+
+```bash
+node scripts/kia-uvo-codex-merge.mjs --review-patch vX.Y.Z OPERATION_ID PATCH_SHA256 OLD_STATUS_SHA256
+```
+
+The worker checks the official upstream, applies the patch in a disposable
+clone, and records a remote acknowledgement bound to the candidate tree.
+It preserves the old status and writes `review-receipt.json` without publishing.
+After running the exact candidate preflight and approving its release, publish
+the candidate through the same worker with the receipt hash.
+
+```bash
+node scripts/kia-uvo-codex-merge.mjs --release-reviewed vX.Y.Z OPERATION_ID PATCH_SHA256 REVIEW_RECEIPT_SHA256
+```
+
+The release reconstructs the same tree and publishes one candidate branch. An
+interrupted push can only be reconciled against the expected remote ref. The
+existing promoter still checks the candidate, rollback inputs and runtime.
+For Kia UVO 4.3.0, stage the verified API and cryptography wheels in the private
+`.local-state/kia-uvo-wheel-cache` directory before running the isolated loader.
+The loader verifies both SHA-256 values and mounts the packages only for the
+network-disabled preflight.
+
 ## Registration after the move to Marketplace
 
 The shared reader `scripts/kia-repository-record.mjs` first queries
@@ -81,11 +110,10 @@ update. Reading the registration is passive; `check` is still subject to the
 effects described above. The isolated tests cover precedence, fallback,
 corruption, duplication, a missing record and protection of the fields.
 
-The legacy installer copies/restores the whole HACS registration. It now
-explicitly refuses a native registration before creating a backup or calling
-services. An installation through Marketplace requires adapting and reviewing
-its rollback without overwriting third-party records; read support does not
-authorize reusing that rollback.
+Before installation the reviewed adapter snapshots only the selected
+integration's record, in the native Marketplace store or the HACS fallback.
+Rollback restores only that record while Home Assistant is stopped, after
+checking the store, identity, permissions and current version.
 
 ## Detection
 

@@ -313,6 +313,8 @@ export async function waitForProtectedBackup({
   token,
   backupId,
   agentId,
+  includeDatabase = false,
+  backupName,
   timeoutMs = 45 * 60 * 1000,
   request = homeAssistantWebSocketRequest,
   clock = () => Date.now(),
@@ -334,7 +336,8 @@ export async function waitForProtectedBackup({
         fail("Home Assistant reported an incomplete external backup");
       }
       if (agent.protected !== true || !Number.isSafeInteger(agent.size) || agent.size <= 0
-          || backup.homeassistant_included !== true || backup.database_included !== false) {
+          || backup.homeassistant_included !== true || backup.database_included !== includeDatabase
+          || (backupName !== undefined && backup.name !== backupName)) {
         fail("Home Assistant external backup receipt is invalid");
       }
       return { backup, inventory: info.backups };
@@ -987,16 +990,17 @@ export function captureOffsiteBundle(outputDir, {
   repositoryBranch = currentGitValue(["branch", "--show-current"], "detached"),
   createdAt = new Date().toISOString(),
   architecture = process.arch,
+  containerImageDigests = {},
   mqttSnapshot = null,
 } = {}) {
   const {manifest,policy} = configuration(manifestFile,policyFile);
-  return captureConfiguredBundle(outputDir,{root,runningServices,copyUnreadableSource,repositoryCommit,repositoryBranch,createdAt,architecture,mqttSnapshot},
+  return captureConfiguredBundle(outputDir,{root,runningServices,copyUnreadableSource,repositoryCommit,repositoryBranch,createdAt,architecture,containerImageDigests,mqttSnapshot},
     {manifest,policy},{verifyCompletion:target=>verifyOffsiteBundle(target,{manifestFile,policyFile})});
 }
 function captureConfiguredBundle(outputDir,{
   root=repoRoot,runningServices=null,copyUnreadableSource=copyFromStoppedContainer,
   repositoryCommit=currentGitValue(['rev-parse','HEAD'],''),repositoryBranch=currentGitValue(['branch','--show-current'],'detached'),
-  createdAt=new Date().toISOString(),architecture=process.arch,mqttSnapshot=null,
+  createdAt=new Date().toISOString(),architecture=process.arch,containerImageDigests={},mqttSnapshot=null,
 }={}, {manifest,policy}, {bootstrap=null,preserveFailure=false,verifyCompletion=null}={}) {
   const target = assertSafePrivateOutput(outputDir, root);
   const itemByName = new Map(manifest.items.map((item) => [item.logical_name, item]));
@@ -1081,7 +1085,7 @@ function captureConfiguredBundle(outputDir,{
       created_at_utc: createdAt,
       host_architecture: architecture,
       component_versions: {},
-      container_image_digests: {},
+      container_image_digests: containerImageDigests,
       enabled_modules: ["core", ...[...new Set(items.map((item) => item.module))].filter((name) => name !== "core").sort()],
       components,
       manifest_sha256: sha256File(manifestPath),
@@ -1101,6 +1105,7 @@ function captureConfiguredBundle(outputDir,{
       components: verification.components,
       bundle_capture_at: metadata.created_at_utc,
       bundle_sha256: bundleFingerprint({metadata, checksums}),
+      repository_commit: metadata.repository_commit,
       files: verification.files,
       bytes: verification.bytes,
       values_printed: false,
@@ -1290,13 +1295,17 @@ export function dailyCycleReadiness({
 // unknown text becomes `unclassified_error` (the stage still says where).
 const ERROR_CODES = new Map([
   ["EACCES", "eacces"], ["EPERM", "eperm"], ["ENOENT", "enoent"],
-  ["ENOSPC", "enospc"], ["EROFS", "erofs"], ["ETIMEDOUT", "timeout"],
+  ["EEXIST", "existing_operation_requires_reconciliation"], ["ENOSPC", "enospc"], ["EROFS", "erofs"], ["ETIMEDOUT", "timeout"],
   ["ECONNREFUSED", "connection_refused"], ["ECONNRESET", "connection_reset"],
   ["MQTT_METADATA_BACKUP_UNCONFIRMED", "mqtt_metadata_backup_unconfirmed"],
   ["MQTT_METADATA_BACKUP_RESCUED", "mqtt_metadata_backup_rescued"],
   ["OFFSITE_BACKUP_RECEIPT_MISSING_AFTER_FAILURE", "offsite_backup_receipt_missing_after_failure"],
 ]);
 const ERROR_CLASSES = [
+  [/recovery capture requires an exact/, "recovery_confirmation_missing"],
+  [/recovery capture maintenance lock/, "recovery_maintenance_lock_unavailable"],
+  [/recovery capture requires a clean/, "recovery_checkout_dirty"],
+  [/recovery staging cleanup/, "recovery_staging_cleanup_unconfirmed"],
   [/all protected services must be running/, "services_not_running_before"],
   [/installed MQTT observer requires/, "mqtt_metadata_contract"],
   [/consistent off-site capture did not verify/, "capture_unverified"],
@@ -1476,6 +1485,7 @@ export async function runDailyCycle({
   now = new Date(),
   onStage = () => {},
   onVerified = () => {},
+  recovery = null,
 } = {}) {
   onStage("readiness");
   const readiness = dailyCycleReadiness({ manifestFile, policyFile });
@@ -1491,6 +1501,14 @@ export async function runDailyCycle({
   if (servicesToRestore.length !== services.length) {
     fail("all protected services must be running before the daily snapshot");
   }
+  const containerImageDigests = {};
+  if (recovery) {
+    for (const service of ["homeassistant", "nodered"]) {
+      const digest = runChecked("docker", ["inspect", "--format", "{{.Image}}", service]);
+      if (!/^sha256:[a-f0-9]{64}$/.test(digest)) fail("recovery service image identity is unavailable");
+      containerImageDigests[service] = digest;
+    }
+  }
   // No installed observer keeps the existing backup path. An installed
   // observer without its reviewed Root coordinator blocks before any stop.
   const metadataMaintenance = loadBackupMaintenance();
@@ -1499,7 +1517,7 @@ export async function runDailyCycle({
     (typeof metadataMaintenance.snapshot!=='function'||metadataMaintenance.snapshot_component_manifest_sha256!==metadataPolicy.component_manifest_sha256))
     fail('installed MQTT observer requires the reviewed metadata snapshot backup contract');
 
-  const stamp = now.toISOString().replace(/[-:.]/g, "").replace("Z", "Z");
+  const stamp = now.toISOString().replace(/[-:.]/g, "") + (recovery ? `-${recovery.id}` : "");
   const temporaryRoot = path.join(os.tmpdir(), `offsite-bundle-${stamp}`);
   fs.mkdirSync(temporaryRoot,{recursive:true,mode:0o700});
   const bundleDir = path.join(temporaryRoot, "bundle");
@@ -1529,7 +1547,7 @@ export async function runDailyCycle({
         await metadataMaintenance.snapshot(directory);
         mqttSnapshot={directory,operation_id:metadataMaintenance.operation_id};
       }
-      return captureOffsiteBundle(bundleDir,{manifestFile,policyFile,runningServices:new Set(),createdAt:now.toISOString(),mqttSnapshot});
+      return captureOffsiteBundle(bundleDir,{manifestFile,policyFile,runningServices:new Set(),createdAt:now.toISOString(),containerImageDigests,mqttSnapshot});
     },
   });
   try {finishWindow(window,returned);}
@@ -1560,11 +1578,22 @@ export async function runDailyCycle({
   let token;
   let credentials;
   let remoteInventory;
+  let stagingOwned = false;
+  let generateStarted = false;
+  let remoteVerified = false;
+  const backupName = recovery ? `Manual off-site recovery v1 ${recovery.id}` : `${COMPOSE_BACKUP_NAME_PREFIX}${now.toISOString().slice(0, 10)}`;
   try {
+    if (recovery) recovery.record("capture", {
+      bundle_capture_at: capture.bundle_capture_at, bundle_sha256: capture.bundle_sha256,
+      repository_commit: capture.repository_commit, components: capture.components, outage_seconds: outageSeconds,
+      homeassistant_image: containerImageDigests.homeassistant, nodered_image: containerImageDigests.nodered,
+    });
     const stagingCheck = spawnSync("docker", ["exec", "homeassistant", "test", "-e", containerStagingDir], {
       cwd: repoRoot, stdio: "ignore", timeout: 10_000,
     });
     if (stagingCheck.status === 0) fail("Home Assistant off-site staging already exists");
+    if (recovery && stagingCheck.status !== 1) fail("recovery staging identity is unavailable");
+    stagingOwned = true;
     runChecked("docker", ["cp", bundleDir, `homeassistant:${containerStagingDir}`]);
     runChecked("docker", ["exec", "homeassistant", "chmod", "-R", "go-rwx", containerStagingDir]);
     token = readHomeAssistantToken();
@@ -1573,36 +1602,59 @@ export async function runDailyCycle({
     const generated = await requestBackupGenerationWhenIdle({
       token,
       timeoutMs: policy.daily_orchestration.maximum_backup_manager_ready_wait_seconds * 1000,
+      ...(recovery ? { request: async (credential, message, timeout) => {
+        if (message.type === "backup/generate") {
+          if (generateStarted) fail("recovery backup has already been requested");
+          recovery.record("generate-intent", { backup_label: recovery.id, include_database: true });
+          generateStarted = true;
+        }
+        return homeAssistantWebSocketRequest(credential, message, timeout);
+      } } : {}),
       generationRequest: {
         type: "backup/generate",
         agent_ids: [credentials.agent_id],
         include_all_addons: false,
-        include_database: false,
+        include_database: Boolean(recovery),
         include_homeassistant: true,
         include_folders: [],
-        name: `${COMPOSE_BACKUP_NAME_PREFIX}${now.toISOString().slice(0, 10)}`,
+        name: backupName,
         password: credentials.password,
       },
     });
     const backupId = generated?.backup_job_id;
     if (typeof backupId !== "string" || !backupId) fail("Home Assistant did not return a backup job");
+    if (recovery) recovery.record("generated", { backup_id_sha256: crypto.createHash("sha256").update(backupId).digest("hex") });
     onStage("remote_verification");
     ({ backup: remoteBackup, inventory: remoteInventory } = await waitForProtectedBackup({
       token,
       backupId,
       agentId: credentials.agent_id,
+      includeDatabase: Boolean(recovery),
+      backupName: recovery ? backupName : undefined,
     }));
     const verifiedAt = new Date();
     const backupTime = new Date(remoteBackup.date);
     if (Number.isFinite(backupTime.getTime()) && backupTime <= verifiedAt) {
-      onVerified({
+      remoteVerified = true;
+      const proof = {
         finished_at: verifiedAt.toISOString(), backup_timestamp: backupTime.toISOString(),
         bundle_capture_at: capture.bundle_capture_at, bundle_sha256: capture.bundle_sha256,
-        status: "success", components: capture.components, recorder_included: capture.recorder_included, capture_verified: true,
+        status: "success", components: capture.components, recorder_included: remoteBackup.database_included, capture_verified: true,
         remote_verified: true, protected: true,
+      };
+      if (recovery) recovery.record("copy", {
+        ...proof, backup_id_sha256: crypto.createHash("sha256").update(backupId).digest("hex"),
+        encrypted_bytes: remoteBackup.agents[credentials.agent_id].size,
+        repository_commit: capture.repository_commit, outage_seconds: outageSeconds,
+        homeassistant_image: containerImageDigests.homeassistant, nodered_image: containerImageDigests.nodered,
       });
-      periodicRestoreTest({ bundleDir, temporaryRoot, now: verifiedAt,
-        restore: (bundle, destination) => restoreOffsiteBundle(bundle, destination, { manifestFile, policyFile }) });
+      else {
+        onVerified(proof);
+        periodicRestoreTest({ bundleDir, temporaryRoot, now: verifiedAt,
+          restore: (bundle, destination) => restoreOffsiteBundle(bundle, destination, { manifestFile, policyFile }) });
+      }
+    } else if (recovery) {
+      fail("recovery backup receipt has an invalid timestamp");
     }
   } finally {
     const cleanupScript = [
@@ -1612,11 +1664,26 @@ export async function runDailyCycle({
       "ok=os.path.dirname(p)==root and os.path.basename(p).startswith('offsite-staging-') and not os.path.islink(p)",
       "sys.exit(64) if not ok else None",
       "shutil.rmtree(p) if os.path.isdir(p) else None",
+      "sys.exit(65) if os.path.lexists(p) else None",
     ].join(";");
-    spawnSync("docker", ["exec", "homeassistant", "python", "-c", cleanupScript], {
-      cwd: repoRoot, stdio: "ignore", timeout: 30_000,
-    });
-    fs.rmSync(temporaryRoot, { recursive: true, force: true });
+    const holdStaging = recovery && generateStarted && !remoteVerified;
+    try {
+      if (stagingOwned && !holdStaging) {
+        const cleanup = spawnSync("docker", ["exec", "homeassistant", "python", "-c", cleanupScript], {
+          cwd: repoRoot, stdio: "ignore", timeout: 30_000,
+        });
+        if (recovery && cleanup.status !== 0) fail("recovery staging cleanup is unconfirmed");
+      }
+      if (recovery && holdStaging) recovery.record("reconciliation", { automatic_retry: false, staging: path.basename(stagingDir) });
+    } finally {
+      fs.rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  }
+
+  if (recovery) {
+    onStage("completed");
+    return { ready: remoteVerified, reason: "completed", status: "success", recorder_included: remoteVerified,
+      remote_verified: remoteVerified, retention_mode: "not_run", services_started_in_test: false };
   }
 
   onStage("retention");
@@ -1692,6 +1759,46 @@ function readRecoveryReceipt(name) {
   } catch {return null;}
 }
 
+async function runRecoveryCaptureCommand(id, confirm) {
+  if (!/^[a-f0-9]{32}$/.test(id ?? "") || confirm !== "CAPTURE_OFFSITE_WITH_RECORDER") {
+    fail("recovery capture requires an exact operation ID and confirmation");
+  }
+  const lockDescriptors = [];
+  try {
+    for (const name of [".daily-maintenance.lock", ".offsite-backup-request-worker.lock"]) {
+      const fd = fs.openSync(path.join(repoRoot, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      lockDescriptors.push(fd);
+      const lock = spawnSync("/usr/bin/flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", fd] });
+      if (!fs.fstatSync(fd).isFile() || lock.status !== 0) fail("recovery capture maintenance lock is unavailable");
+    }
+    const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: repoRoot, encoding: "utf8" });
+    if (status.status !== 0 || status.stdout.trim() !== "") {
+      fail("recovery capture requires a clean tracked checkout");
+    }
+    const directory = path.join(observationDir, `recovery-${id}`);
+    fs.mkdirSync(directory, { mode: 0o700 });
+    const record = (name, fields) => writeReceipt(path.join(directory, name), {
+      operation_id: id, observed_at: new Date().toISOString(), ...fields,
+    }, 0o600);
+    const recovery = { id, record };
+    record("intent", { recorder_requested: true, automatic_retry: false });
+    let stage = "preflight";
+    try {
+      const result = await runDailyCycle({ recovery, onStage: value => { stage = value; } });
+      record("result", { status: result.ready ? "success" : "blocked", stage, reason: result.reason ?? "none" });
+      process.stdout.write(`${JSON.stringify({ operation_id: id, ...result })}\n`);
+      return result.ready ? 0 : 75;
+    } catch (error) {
+      const result = { status: "requires_reconciliation", stage, error_class: errorClass(error), automatic_retry: false };
+      record("result", result);
+      process.stdout.write(`${JSON.stringify({ operation_id: id, ...result })}\n`);
+      return 1;
+    }
+  } finally {
+    for (const descriptor of lockDescriptors.reverse()) fs.closeSync(descriptor);
+  }
+}
+
 async function main() {
   const command = process.argv[2];
   if (command === "restore-status" && process.argv.length === 3) {
@@ -1722,16 +1829,20 @@ async function main() {
     process.exitCode = await runDailyCycleCommand({ recordSuccess: fields => recordWithObservation(lastSuccessFile, fields) });
     return;
   }
+  if (command === "recovery-capture" && process.argv.length === 5) {
+    process.exitCode = await runRecoveryCaptureCommand(process.argv[3], process.argv[4]);
+    return;
+  }
   if (command === "retention-dry-run" && process.argv.length === 3) {
     process.stdout.write(`${JSON.stringify(await retentionDryRun(), null, 2)}\n`);
     return;
   }
-  fail("usage: offsite-backup.mjs <plan|measure|daily-cycle|retention-dry-run|verify BUNDLE_DIR|capture OUTPUT_DIR|restore-test BUNDLE_DIR DESTINATION>");
+  fail("usage: offsite-backup.mjs <plan|measure|daily-cycle|recovery-capture OPERATION_ID CAPTURE_OFFSITE_WITH_RECORDER|retention-dry-run|verify BUNDLE_DIR|capture OUTPUT_DIR|restore-test BUNDLE_DIR DESTINATION>");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    console.error(`offsite-backup: ${process.argv[2] === "restore-test" ? errorClass(error) : error.message}`);
+    console.error(`offsite-backup: ${["restore-test", "recovery-capture"].includes(process.argv[2]) ? errorClass(error) : error.message}`);
     process.exit(1);
   });
 }

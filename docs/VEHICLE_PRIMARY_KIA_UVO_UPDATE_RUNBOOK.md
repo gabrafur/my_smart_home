@@ -62,6 +62,35 @@ interno. O leitor MCP preserva auditoria, merge e promoção como etapas distint
 conflito de patch não indica defeito no veículo, e contêiner em execução não
 comprova candidata, promoção ou funcionamento do carro.
 
+### Aceite de um patch já revisado
+
+O operador pode enviar um patch revisado ao worker sem refazer o merge.
+Coloque `candidate.patch` em um diretório privado `reviewed/<id-da-operação>`
+sob o estado do worker, com o mesmo proprietário. Execute os comandos com a
+identidade não privilegiada do worker. Vincule a revisão ao recibo exato da
+falha anterior.
+
+```bash
+node scripts/kia-uvo-codex-merge.mjs --review-patch vX.Y.Z OPERATION_ID PATCH_SHA256 OLD_STATUS_SHA256
+```
+
+O worker confere o upstream oficial, aplica o patch em um clone descartável e
+registra a confirmação remota vinculada à árvore candidata. O estado anterior é
+preservado e o worker grava `review-receipt.json` sem publicar. Depois de executar
+o preflight da candidata exata e aprovar a publicação, use o hash desse recibo.
+
+```bash
+node scripts/kia-uvo-codex-merge.mjs --release-reviewed vX.Y.Z OPERATION_ID PATCH_SHA256 REVIEW_RECEIPT_SHA256
+```
+
+A publicação reconstrói a mesma árvore e envia uma única branch candidata. Um
+push interrompido só pode ser conciliado pela referência remota esperada. O
+promotor existente confere a candidata, os insumos de rollback e o runtime.
+Para Kia UVO 4.3.0, coloque os wheels verificados da API e da biblioteca
+criptográfica no diretório privado `.local-state/kia-uvo-wheel-cache` antes de
+executar o carregador isolado. Ele confere os dois SHA-256 e monta os pacotes
+somente no preflight com rede desativada.
+
 ## Cadastro após migração para Marketplace
 
 O leitor compartilhado `scripts/kia-repository-record.mjs` consulta primeiro
@@ -80,10 +109,10 @@ A leitura do cadastro é passiva; `check` continua sujeito aos efeitos descritos
 acima. Os testes isolados cobrem precedência, fallback, corrupção, duplicidade,
 registro ausente e proteção dos campos.
 
-O instalador legado copia/restaura o cadastro HACS inteiro. Ele recusa agora
-explicitamente cadastro nativo antes de criar backup ou chamar serviços. Uma
-instalação via Marketplace exige adaptar e revisar seu rollback sem sobrescrever
-registros de terceiros; o suporte à leitura não autoriza reutilizar esse rollback.
+Antes de instalar, o adaptador revisado copia somente o registro da integração
+selecionada, no Marketplace nativo ou no HACS usado como fallback. O rollback
+restaura apenas esse registro com o Home Assistant parado, após validar o
+cadastro, a identidade, as permissões e a versão atual.
 
 ## Deteccao
 

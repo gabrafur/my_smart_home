@@ -39,6 +39,7 @@ test("patch conflict stays isolated and missing requirements fail before promoti
   const candidate=path.join(dir,"candidate");
   fs.mkdirSync(candidate);
   fs.writeFileSync(path.join(candidate,"file"),"upstream\n");
+  fs.writeFileSync(path.join(candidate,"manifest.json"),JSON.stringify({requirements:[]}));
   const delta="diff --git old/kia_uvo/file local/kia_uvo/file\n--- old/kia_uvo/file\n+++ local/kia_uvo/file\n@@ -1 +1 @@\n-base\n+patched\n";
   assert.equal(applyDelta(delta,candidate).state,"conflict");
   assert.equal(fs.readFileSync(path.join(candidate,"file"),"utf8"),"upstream\n");
@@ -56,6 +57,23 @@ test("patch conflict stays isolated and missing requirements fail before promoti
   fs.cpSync(candidate,path.join(dir,"kia_uvo"),{recursive:true});
   fs.writeFileSync(path.join(dir,"repository-before.json"),"{}");
   assert.throws(()=>verifyBackup(candidate,dir,{}),/marketplace_backup_mismatch/);
+});
+
+test("unverified offline wheels never reach the isolated loader", t => {
+  const candidate = fixture(t);
+  const cache = fixture(t);
+  const filename = "hyundai_kia_connect_api-5.5.3-py3-none-any.whl";
+  const wheel = path.join(cache, filename);
+  fs.writeFileSync(path.join(candidate, "manifest.json"), JSON.stringify({
+    requirements: ["hyundai_kia_connect_api[image]==5.5.3"],
+  }));
+  const inspectOnly = (_, args) => {
+    assert.equal(args[0], "inspect");
+    return "sha256:" + "a".repeat(64);
+  };
+  assert.throws(() => isolatedLoader(candidate, inspectOnly, cache), /candidate_dependency_missing/);
+  fs.writeFileSync(wheel, Buffer.alloc(322525));
+  assert.throws(() => isolatedLoader(candidate, inspectOnly, cache), /candidate_dependency_unverified/);
 });
 
 test("copy, restore and boot require independent hash-bound receipts",()=>{

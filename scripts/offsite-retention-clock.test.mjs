@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -53,7 +54,7 @@ function cycleHarness(options = {}) {
   const context = {
     beginWindow:(reason,services,seconds)=>{assert.equal(reason,"offsite-backup");assert.equal(seconds,600);return services;},
     finishWindow:(services,returned)=>{if(!options.outageTimeout && !options.restoreFailure) for(const s of services) assert.equal(returned[s],true);},
-    Date: FixedDate, Set, Map, Number, Object, JSON, Math, path,
+    Date: FixedDate, Set, Map, Number, Object, JSON, Math, path, crypto,
     repoRoot: "/synthetic-only", defaultPolicyFile: "/synthetic-policy", os: { tmpdir: () => "/synthetic-tmp" },
     dailyCycleReadiness: () => ({ ready: true }),
     configuration:()=>({manifest,policy:cyclePolicy}),
@@ -79,6 +80,7 @@ function cycleHarness(options = {}) {
     fail: message => { throw new Error(message); },
     runChecked: (_command, args) => {
       if (args[0] === "compose") { events.push(args[1]); if (args[1] === "stop") tick += 10_000; }
+      if (args[0] === "inspect") return `sha256:${"a".repeat(64)}`;
       return "";
     },
     captureOffsiteBundle: (_target, args) => {
@@ -86,22 +88,33 @@ function cycleHarness(options = {}) {
       if(options.metadataMaintenance){assert(events.includes('mqtt-export-complete'));assert.equal(args.mqttSnapshot.operation_id,'a'.repeat(32));}
       tick += 20_000;
       if (options.captureFailure) throw new Error("synthetic capture failed");
-      return { captured: true, components: cyclePolicy.compose_bundle.coverage.length };
+      return { captured: true, components: cyclePolicy.compose_bundle.coverage.length,
+        bundle_capture_at: new Date(start).toISOString(), bundle_sha256: "b".repeat(64), repository_commit: "c".repeat(40) };
     },
     waitForServices: async (_services, deadline) => {
       events.push("services-ready"); tick = start + (options.outageTimeout ? 600_001 : 90_000);
       assert.equal(deadline, start + 600_000);
       if (tick > deadline) throw new Error("service readiness deadline exceeded");
     },
-    spawnSync: () => ({ status: 1 }), fs: {mkdirSync:()=>{},rmSync: () => events.push("cleanup") },
+    spawnSync: (_file, args) => {
+      if (args.includes("python")) { events.push("cleanup"); return { status: 0 }; }
+      return { status: 1 };
+    },
+    fs: {mkdirSync:()=>{},rmSync: () => events.push("cleanup") },
     readHomeAssistantToken: () => "synthetic-token", readHomeAssistantBackupCredentials: () => ({ agent_id: agentId, password: "synthetic" }),
     requestBackupGenerationWhenIdle: async args => {
       events.push("generate"); assert.equal(args.timeoutMs, 180_000); tick += 120_000;
       if (options.managerTimeout) throw new Error("synthetic manager timeout");
-      created = backupAt(options.invalidDate ? "invalid" : new Date(tick + (options.futureDate ? 1 : 0)).toISOString());
+      created = { ...backupAt(options.invalidDate ? "invalid" : new Date(tick + (options.futureDate ? 1 : 0)).toISOString()),
+        name: args.generationRequest.name, database_included: args.generationRequest.include_database && !options.recorderMissing };
+      if (args.request) return args.request("synthetic-token", args.generationRequest);
       return { backup_job_id: created.backup_id };
     },
     homeAssistantWebSocketRequest: async (_token, message) => {
+      if (message.type === "backup/generate") {
+        if (options.lostGenerationResponse) throw new Error("synthetic generation response lost");
+        return { backup_job_id: created.backup_id };
+      }
       assert.equal(message.type, "backup/info");
       if (options.uploadTimeout) return { state: "create_backup", backups: [], agent_errors: {} };
       if (options.incompleteUpload) return { state: "idle", backups: [{ ...created, failed_folders: ["synthetic"] }], agent_errors: {} };
@@ -171,6 +184,32 @@ test("cycle uses post-verification time for retention and preserves capture star
   assert.equal(result.retention_pruned, 0); assert.equal(result.retention_mode, "observe_only"); assert.equal(h.retentionCalls(), 1);
   assert.deepEqual(h.events.filter(e => e !== "cleanup"), ["stop", "capture", "start", "services-ready", "generate", "remote-receipt-checked", "restore-test", "retention"]);
   assert.equal(h.time(), start + 210_000);
+});
+
+test("manual recovery verifies the exact protected Recorder-inclusive copy independently of daily retention", async () => {
+  const records = new Map();
+  const h = cycleHarness();
+  const recovery = { id: "d".repeat(32), record: (name, value) => records.set(name, value) };
+  const result = await h.run({ recovery, onVerified: () => assert.fail("daily receipt updated") });
+  assert.equal(result.recorder_included, true);
+  assert.equal(result.services_started_in_test, false);
+  assert.equal(records.get("copy").bundle_sha256, records.get("capture").bundle_sha256);
+  assert.equal(records.get("copy").backup_id_sha256, records.get("generated").backup_id_sha256);
+  assert.equal(records.get("copy").encrypted_bytes, 4096);
+  assert.equal(records.get("copy").recorder_included, true);
+  assert.equal(h.retentionCalls(), 0);
+  assert(!h.events.includes("restore-test"));
+
+  for (const [fault, error] of [[{ recorderMissing: true }, /receipt is invalid/],
+    [{ lostGenerationResponse: true }, /response lost/]]) {
+    records.clear();
+    const failed = cycleHarness(fault);
+    await assert.rejects(failed.run({ recovery }), error);
+    assert(!records.has("copy"));
+    assert.equal(records.get("reconciliation").automatic_retry, false);
+    assert.equal(failed.events.filter(event => event === "generate").length, 1);
+    assert.equal(failed.events.filter(event => event === "cleanup").length, 1);
+  }
 });
 
 test('closed metadata backup can complete without reporting verified live coordination',async()=>{
