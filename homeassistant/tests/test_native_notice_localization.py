@@ -164,6 +164,31 @@ class NativeNoticeRendering(unittest.TestCase):
                 self.assertIn("O que fazer:", notices[0][1])
                 self.assertIn("What to do:", notices[1][1])
 
+    def test_legacy_firmware_notice_uses_only_active_bits_from_trigger(self):
+        entity = "binary_sensor.raspberry_pi_hardware_critical"
+        for mask, expected in [("0x8", "thermal limit"), ("0x80008", "thermal limit"),
+                               ("0x1", "undervoltage"), ("0x9", "thermal limit and undervoltage"),
+                               ("0x80000", "undetermined"), ("0x10000", "undetermined")]:
+            with self.subTest(mask=mask):
+                _, (title, _) = self.raspberry_hardware_notice(entity, {
+                    "current_value": mask, "reading_status": "ok", "severity": "critical",
+                    "collected_at": "2000-01-01T04:01:50+00:00",
+                })
+                self.assertIn(expected, title)
+                if mask in ("0x8", "0x80008"):
+                    self.assertNotIn("undervoltage", title)
+
+    def test_missing_or_stale_firmware_cannot_announce_recovery(self):
+        self.setup_rendering("resident_secondary")
+        rule = self.package("raspberry_pi_system_health")["automation"][1]
+        guard = rule["conditions"][0]["value_template"]
+        for status in [None, "host_status_stale", "ok"]:
+            trigger = {"entity_id": "binary_sensor.raspberry_pi_hardware_critical",
+                       "to_state": {"attributes": {"reading_status": status}}}
+            self.assertEqual(self.render(guard, {"trigger": trigger}), str(status == "ok"))
+            trigger["entity_id"] = "binary_sensor.raspberry_pi_cpu_critical"
+            self.assertEqual(self.render(guard, {"trigger": trigger}), "True")
+
     def test_raspberry_hardware_warning_is_history_and_does_not_claim_current_recovery(self):
         entity = "binary_sensor.raspberry_pi_hardware_warning"
         historical = {

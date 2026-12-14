@@ -1831,6 +1831,53 @@ automation:
           firmware_notice: >-
             {{ {'binary_sensor.raspberry_pi_hardware_warning': 'history',
                 'binary_sensor.raspberry_pi_hardware_critical': 'active'}.get(trigger.entity_id, '') }}
+          # Older loaded binary sensors lack cause. Use the trigger sample alone.
+          firmware_cause: >-
+            {%- if firmware_notice -%}
+              {%- set sample = trigger.to_state.attributes -%}
+              {%- if sample.get('reading_status') != 'ok' -%}
+                undetermined
+              {%- elif sample.get('cause') in ['thermal', 'undervoltage', 'thermal_and_undervoltage'] -%}
+                {{ sample.cause }}
+              {%- elif firmware_notice == 'active' -%}
+                {%- set mask = sample.get('current_value') | int(default=0, base=16) -%}
+                {%- set bits = mask % 16 -%}
+                {{ 'thermal_and_undervoltage' if bits >= 8 and bits % 2
+                   else 'thermal' if bits >= 8 else 'undervoltage' if bits % 2 else 'undetermined' }}
+              {%- else -%}
+                undetermined
+              {%- endif -%}
+            {%- else -%}
+              undetermined
+            {%- endif -%}
+          firmware_label_pt: >-
+            {{ {
+              'thermal': 'limite térmico',
+              'undervoltage': 'subtensão',
+              'thermal_and_undervoltage': 'limite térmico e subtensão',
+              'undetermined': 'limitação do firmware com causa indeterminada'
+            }[firmware_cause] }}
+          firmware_action_pt: >-
+            {{ {
+              'thermal': 'Verifique a ventilação, a ventoinha e a carga da CPU.',
+              'undervoltage': 'Verifique a alimentação USB-C e o cabo.',
+              'thermal_and_undervoltage': 'Verifique a ventilação, a ventoinha, a alimentação USB-C e o cabo.',
+              'undetermined': 'Consulte as flags do firmware e as medições no painel Saúde do Raspberry Pi.'
+            }[firmware_cause] }}
+          firmware_label_en: >-
+            {{ {
+              'thermal': 'thermal limit',
+              'undervoltage': 'undervoltage',
+              'thermal_and_undervoltage': 'thermal limit and undervoltage',
+              'undetermined': 'firmware limitation with undetermined cause'
+            }[firmware_cause] }}
+          firmware_action_en: >-
+            {{ {
+              'thermal': 'Check airflow, the fan, and CPU load.',
+              'undervoltage': 'Check the USB-C power supply and cable.',
+              'thermal_and_undervoltage': 'Check airflow, the fan, the USB-C power supply, and the cable.',
+              'undetermined': 'Review the firmware flags and measurements on the Raspberry Pi health dashboard.'
+            }[firmware_cause] }}
           severity: "{{ state_attr(trigger.entity_id, 'severity') | default('warning', true) }}"
           metric: >-
             {% set raw = state_attr(trigger.entity_id, 'metric') | default(trigger.to_state.name, true) %}
@@ -1865,14 +1912,12 @@ automation:
             Duração: {{ duration }}. Horário: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
             O que fazer: {{ action_text }}
           title_pt: >-
-            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause -%}
-            Raspberry Pi: {% if firmware_notice == 'active' %}{{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'pt-BR') }} em alerta crítico
-            {%- elif firmware_notice == 'history' %}registro de {{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'pt-BR') }}
+            Raspberry Pi: {% if firmware_notice == 'active' %}{{ firmware_label_pt }} em alerta crítico
+            {%- elif firmware_notice == 'history' %}registro de {{ firmware_label_pt }}
             {%- else %}{{ metric }} {{ level }}{% endif %}
           title_en: >-
-            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause -%}
-            Raspberry Pi: {% if firmware_notice == 'active' %}{{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'en') }} critical
-            {%- elif firmware_notice == 'history' %}recorded {{ raspberry_firmware_cause(trigger.to_state.attributes.cause, 'en') }}
+            Raspberry Pi: {% if firmware_notice == 'active' %}{{ firmware_label_en }} critical
+            {%- elif firmware_notice == 'history' %}recorded {{ firmware_label_en }}
             {%- else %}{{ metric_en }} {{ 'critical' if severity == 'critical' else 'warning' }}{% endif %}
           message_en: >-
             {{ host }}: {{ metric_en }} {{ 'is critical' if severity == 'critical' else 'has reached a warning level' }}.
@@ -1880,10 +1925,9 @@ automation:
             Duration: {{ duration }}. Time: {{ now().strftime('%d/%m/%Y, %H:%M') }}.
             What to do: {{ action_text_en }}
           firmware_message_pt: >-
-            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause, raspberry_firmware_action -%}
             {%- if firmware_notice in ['active', 'history'] -%}
               {%- set sample = trigger.to_state.attributes -%}
-              {{ host }}: o firmware indicou {{ raspberry_firmware_cause(sample.cause, 'pt-BR') }}
+              {{ host }}: o firmware indicou {{ firmware_label_pt }}
               {% if firmware_notice == 'active' -%}
                 nas flags ativas durante ao menos 1 min. Flags {{ sample.current_value }}, amostra de {{ sample.collected_at }}.
                 O desempenho pode cair enquanto a condição persistir.
@@ -1891,13 +1935,12 @@ automation:
                 no histórico desde o boot. Primeiro registro observado em {{ sample.first_seen_at }}.
                 Flags {{ sample.current_value }}, amostra de {{ sample.collected_at }}.
               {%- endif %}
-              O que fazer: {{ raspberry_firmware_action(sample.cause, 'pt-BR') }}
+              O que fazer: {{ firmware_action_pt }}
             {%- endif %}
           firmware_message_en: >-
-            {%- from 'raspberry_health_notifications.jinja' import raspberry_firmware_cause, raspberry_firmware_action -%}
             {%- if firmware_notice in ['active', 'history'] -%}
               {%- set sample = trigger.to_state.attributes -%}
-              {{ host }}: the firmware reported {{ raspberry_firmware_cause(sample.cause, 'en') }}
+              {{ host }}: the firmware reported {{ firmware_label_en }}
               {% if firmware_notice == 'active' -%}
                 in active flags for at least 1 min. Flags {{ sample.current_value }}, sampled at {{ sample.collected_at }}.
                 Performance may drop while the condition persists.
@@ -1905,7 +1948,7 @@ automation:
                 in its history since boot. First observed at {{ sample.first_seen_at }}.
                 Flags {{ sample.current_value }}, sampled at {{ sample.collected_at }}.
               {%- endif %}
-              What to do: {{ raspberry_firmware_action(sample.cause, 'en') }}
+              What to do: {{ firmware_action_en }}
             {%- endif %}
       - action: persistent_notification.create
         data:
@@ -1966,6 +2009,12 @@ automation:
           - binary_sensor.raspberry_pi_pmic_temperature_warning
         from: "on"
         to: "off"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.entity_id not in ['binary_sensor.raspberry_pi_hardware_critical',
+                                      'binary_sensor.raspberry_pi_hardware_warning']
+             or trigger.to_state.attributes.get('reading_status') == 'ok' }}
     actions:
       - variables:
           host: "{{ state_attr('sensor.raspberry_pi_health', 'hostname') or 'Raspberry Pi' }}"
