@@ -59,6 +59,7 @@ class BluelinkWindow(unittest.TestCase):
         row = self.result()
         self.assertEqual(row["status"], "ready")
         self.assertEqual((row["distance_km"], row["drop_percent"], row["km_per_l"]), (100, 20, 10))
+        self.assertEqual(row["start_time"], self.now - 260)
         self.assertEqual(row["end_time"], self.now - 20)
         self.add(100, 1130)
         self.assertEqual(self.result()["status"], "insufficient")
@@ -249,7 +250,15 @@ class BluelinkWindow(unittest.TestCase):
         pin = hashlib.sha256(card).hexdigest()[:12]
         self.assertIn("vehicle-range-card.js?v=" + pin, (HA / "configuration.yaml").read_text())
         self.assertNotIn("50 *", card.decode())
-        self.assertIn("a.refill_time", card.decode())
+        self.assertIn("const lastRefill = refillDate(a.start_time)", card.decode())
+        self.assertIn("const forecast = refillDate(a.refill_time)", card.decode())
+        self.assertIn("r.observed AS start_time", QUERY)
+        self.assertIn("timeZone:hass.config.time_zone", card.decode())
+        panel = card.decode().split('<div class="forecast">')[1].split("<section>")[0]
+        self.assertEqual(panel.count('class="refill"'), 2)
+        self.assertLess(panel.index('lastRefill || "—"'), panel.index('forecast || "—"'))
+        for label in ("Último abastecimento", "Last refill", "Próximo previsto", "Estimated next refill"):
+            self.assertIn(label, panel)
         self.assertNotIn("/ a.km_per_day", card.decode())
         self.assertIn("AS refill_time", QUERY)
         for item in ("trip_average", "callService", "after_refuel"):

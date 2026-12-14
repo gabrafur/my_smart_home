@@ -55,9 +55,16 @@ class VehicleRangeCard extends HTMLElement {
       <strong>${label} · ${fmt(km,3)} km · ${fmt(pct)}%</strong>
       <div class="hint">Bluelink ${stamp(observed)} · HA ${stamp(reported)}</div></div>`;
     const expanded = this.shadowRoot.querySelector("details")?.open;
-    const forecast = valid(estimate?.state) && valid(a.refill_time)
-      ? new Date(a.refill_time * 1000).toLocaleDateString(en ? "en-GB" : "pt-BR",
-        {day:"numeric", month:"short", year:"numeric", timeZone:hass.config.time_zone}) : null;
+    // Both dates belong to the same retained Bluelink window.
+    const refillDate = value => {
+      if (!valid(estimate.state) || !valid(value) || Number(value) <= 0) return null;
+      const day = new Date(Number(value) * 1000);
+      if (!Number.isFinite(day.getTime())) return null;
+      return day.toLocaleDateString(en ? "en-GB" : "pt-BR",
+        {day:"numeric", month:"short", year:"numeric", timeZone:hass.config.time_zone}).replaceAll(" de ", " ");
+    };
+    const lastRefill = refillDate(a.start_time);
+    const forecast = refillDate(a.refill_time);
     const unavailable = t("Sem estimativa válida","No valid estimate");
     const label = {
       fresh: t("Estimativa atual","Current estimate"),
@@ -98,10 +105,21 @@ class VehicleRangeCard extends HTMLElement {
         .reading{border-left:3px solid #de9c39;padding:2px 8px;margin:10px 0;font-size:13px}
         .reading.current{border-color:#17b497}
         .reading strong{display:block;margin-bottom:3px}
-        .forecast{display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px;
+        .forecast{display:grid;grid-template-columns:1fr 1fr;margin-top:14px;padding:11px;
           border-radius:12px;background:color-mix(in srgb,#17b497 10%,transparent)}
-        .forecast ha-icon{--mdc-icon-size:24px;color:#17b497}
-        .forecast strong{display:block;font-size:20px;font-weight:600;line-height:1.35}
+        .refill{display:grid;justify-items:center;align-content:start;gap:2px;text-align:center}
+        .refill+.refill{border-inline-start:1px solid var(--track)}
+        .refill ha-icon{color:#17b497}
+        .refill:first-child ha-icon{color:var(--primary-color)}
+        .refill strong{font-size:clamp(15px,4.6cqw,20px);font-weight:600;line-height:1.35}
+        .forecast>.hint{grid-column:1/-1;text-align:center}
+        @container(max-width:410px){
+          .forecast{padding:10px 4px}
+          .refill .caption{font-size:12px;gap:4px}
+          .refill ha-icon{--mdc-icon-size:15px}
+          .forecast>.hint{font-size:11px}
+        }
+        @container(max-width:350px){.refill ha-icon{display:none}.refill .caption{font-size:11px}}
         section{margin-top:14px;border-top:1px solid var(--divider-color);padding-top:12px}
         .row{font-size:13px;gap:12px;margin-top:7px}
         .row span{min-width:58px}
@@ -133,11 +151,18 @@ class VehicleRangeCard extends HTMLElement {
           <div>${fmt(a.distance_km,3)} km ÷ ${fmt(a.used_liters,2)} L × ${fmt(a.remaining_liters,2)} L ≈ ${fmt(estimate.state,1)} km</div>
           <div class="hint">${t("Litros estimados pela variação de nível em um tanque de 50 L.","Liters estimated from gauge changes in a 50 L tank.")}</div>
         </details>` : ""}
-        <div class="forecast"><ha-icon icon="mdi:calendar-clock-outline"></ha-icon>
-          <div><div class="caption">${t("Próximo abastecimento previsto","Estimated next refill")}</div>
-          ${forecast ? `<strong>${forecast}</strong><div class="hint">${fmt(a.km_per_day,1)} ${t("km/dia","km/day")} · ${fmt(a.usage_days,1)} ${t("dias","days")} · ${t("nível habitual","typical level")} ${fmt(a.refill_percent,1)}%</div>`
+        <div class="forecast">
+          <div class="refill">
+            <div class="caption"><ha-icon icon="mdi:gas-station-outline"></ha-icon>${t("Último abastecimento","Last refill")}</div>
+            <strong>${lastRefill || "—"}</strong>
+          </div>
+          <div class="refill">
+            <div class="caption"><ha-icon icon="mdi:calendar-clock-outline"></ha-icon>${t("Próximo previsto","Estimated next refill")}</div>
+            <strong>${forecast || "—"}</strong>
+          </div>
+          ${forecast ? `<div class="hint">${fmt(a.km_per_day,1)} ${t("km/dia","km/day")} · ${fmt(a.usage_days,1)} ${t("dias","days")} · ${t("nível habitual","typical level")} ${fmt(a.refill_percent,1)}%</div>`
             : `<div class="hint">${valid(estimate?.state) ? t("Histórico de uso insuficiente","More usage history needed") : unavailable}</div>`}
-          </div></div>
+        </div>
         <section><div class="caption">PBEV · ${t("várias versões","multiple versions")}</div>
           ${track(t("Etanol","Ethanol"),ranges?.[1],ranges?.[2],"#de9c39")}
           ${track(t("Gasolina","Gasoline"),ranges?.[3],ranges?.[4],"#9481e6")}
