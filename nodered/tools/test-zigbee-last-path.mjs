@@ -50,6 +50,55 @@ assert.ok(!h.seen.some(id=>['zigbee_route_recovery_mqtt','zigbee_route_configure
  assert.equal(fn('zigbee_path_map_normalize')({_zigbee_test:true,monitor_now:later+1,payload:{transaction:oldTransaction,status:'ok',data:{value:{nodes:[],links:[]}}}},rf,noop,{}),null,'late old map cannot settle the new observation');
 
 }
+// Replay the scheduled clock during a live session with no bridge/state publication.
+{
+ const x=harness(),f=x.flowFor(tab),now=t+14400000;
+ await x.run('zigbee_policy_default',{});await x.run('zigbee_path_test_policy',{});
+ const set=(key,v)=>f.set('zigbee_'+key+'__test',structuredClone(v));
+ set('boot_at',t);
+ set('path_scan',{pending:false,at:now-3600000});
+ const guard={schema_version:1,observed_at:now,running:true,maintenance_active:false,blocked_unknown:false,operation_active:false,invalid_param_count:0};
+ const clock=(extra={})=>x.run('zigbee_path_clock',{_zigbee_test:true,monitor_now:now,guard_test_facts:guard,...extra});
+ const scans=()=>x.dry.filter(d=>d.msg.zigbee_route_effect==='route_scan');
+ set('bridge_observation',{state:'unknown',tick_at:now-65000});
+ const packet={_zigbee_test:true,monitor_now:now-60000,topic:'zigbee2mqtt/test',payload:{linkquality:100}};
+ await x.run('zigbee_network_sample',{...packet,retain:true});
+ await clock();assert.equal(scans().length,0);
+ await x.run('zigbee_network_sample',{...packet,retain:false});
+ for(let at=packet.monitor_now;at<=now;at+=10000)
+  await x.run('zigbee_network_state_read',{_zigbee_test:true,monitor_now:at,zigbee_watch_tick:true,policy:f.get('zigbee_monitor_policy_v2','persistent')});
+ const live=structuredClone(f.get('zigbee_bridge_observation__test'));
+ const state=structuredClone(f.get('zigbee_network_monitor_state_v1__test'));
+ assert.equal(state.phase,'observing');assert.equal(live.state,'unknown');
+ for(const [obs,monitor,extra] of [
+  [{connected:false}],[{first_sample:null}],[{session:'next'}],[{lost_at:now}],
+  [{tick_at:now-30001}],[{tick_at:now+1}],[{state:'offline',direct:{state:'offline'}}],
+  [{},{incident_open:true}],[{},{phase:'recovering'}],[{},{last_checked_at:new Date(now-31000).toISOString()}],
+  [{},{evidence:{...state.evidence,session:'old'}}],[{},{},{zigbee_path_force_scan:true}],
+  [{},{},{guard_test_facts:{...guard,maintenance_active:true}}],
+  [{},{},{guard_test_facts:{...guard,observed_at:now-90001}}],
+  [{first_sample:{...live.first_sample,received_at:now-59999}},
+   {evidence:{...state.evidence,sample:{...state.evidence.sample,received_at:now-59999}}}]
+ ]){
+  set('bridge_observation',{...live,...obs});set('network_monitor_state_v1',{...state,...monitor});
+  await clock(extra);assert.equal(scans().length,0);
+ }
+ set('bridge_observation',live);set('network_monitor_state_v1',state);
+ set('boot_at',now-179999);await clock();set('boot_at',t);
+ set('route_incidents_v1',{device:{pending_transaction:'busy'}});await clock();set('route_incidents_v1',{});
+ set('path_scan',{pending:false,at:now-3599999});await clock();assert.equal(scans().length,0);
+ set('path_scan',{pending:false,at:now-3600000});await clock();await clock();
+ assert.equal(scans().length,1);assert.equal(scans()[0].msg.zigbee_path_bridge_online,false);
+ assert.deepEqual(f.get('zigbee_network_monitor_state_v1__test'),state);
+ // The first sample marks the session. Freshness comes from monitor ticks.
+ const later=now+3*3600000;
+ set('path_scan',{pending:false,at:now});
+ set('bridge_observation',{...live,tick_at:later});
+ set('network_monitor_state_v1',{...state,last_checked_at:new Date(later).toISOString()});
+ await clock({monitor_now:later,guard_test_facts:{...guard,observed_at:later}});
+ assert.equal(scans().length,2);
+ assert.ok(!x.seen.includes('zigbee_path_scan_mqtt'));
+}
 // A failed intermediate never dispatches the target or reports recovery.
 {
  const x=harness(),f=x.flowFor(tab);await x.run('zigbee_policy_default',{});await x.run('zigbee_path_test_policy',{});await x.run('zigbee_path_test_map',{});await x.run('zigbee_test_net_online',{});await x.run('zigbee_test_route_failure',{});await x.run('zigbee_test_route_scan_response',{});

@@ -273,7 +273,7 @@ comunicação nova após 300 s de estabilidade; o aceite isolado de configure n�
 ### Último caminho conhecido
 
 O grupo de caminhos do `monitoramento_zigbee` consulta o mapa a cada 60 minutos,
-com ponte estável, sem manutenção do host e sem pedido nativo pendente. Guarda tabelas de roteamento
+com ponte online estável ou coleta estável, sem manutenção do host e sem pedido nativo pendente. Guarda tabelas de roteamento
 ativas de ida ou retorno correlacionadas por transação, com identidade do coordenador e catálogo
 atual de dispositivos. Mapas incompletos não apagam caminhos anteriores. Após reinício, uma consulta
 sem resposta pode ser renovada somente depois do intervalo configurado, com
@@ -281,6 +281,14 @@ nova transação e registro da anterior como incerta. Essa renovação de leitur
 não libera nem repete configurações incertas. Dispositivos finais também
 podem usar um vínculo pai único observado na tabela de vizinhos, unido à rota
 ativa do pai; essa origem é registrada separadamente, sem inferir pai por LQI.
+
+A consulta horária também aceita coleta estável em `observing`. A amostra
+inicial identifica a sessão MQTT. O relógio do monitor e a última avaliação
+precisam estar recentes, sem incidente aberto. Essa permissão não se aplica à
+consulta manual e não confirma recuperação da ponte. Para conferir sem enviar
+MQTT, execute `node nodered/tools/test-zigbee-last-path.mjs` e confira o
+bloqueio sem amostra, uma leitura simulada após estabilização e a renovação
+na mesma sessão com o intervalo vencido.
 
 A política visual exige fatos do coordenador de até 90 segundos e aceita
 caminhos de até 24 horas e três roteadores

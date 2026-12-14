@@ -339,6 +339,13 @@ paths fall back to the target. Confirmed offline incidents share the same retry
 budget. No fixed route, reset, removal or unattended pairing is imposed.
 Fresh stable telemetry is still required, and synthetic replay ends at dry-run.
 
+Scheduled map reads also accept stable collection in `observing`. The initial
+sample identifies the MQTT session. Both the monitor tick and the last check
+must be recent, with no open incident. This does not allow manual requests or
+confirm bridge recovery. Run `node nodered/tools/test-zigbee-last-path.mjs`
+to check the missing sample block, a simulated read after stabilization and
+renewal in the same session after the interval, without MQTT dispatch.
+
 Radio restoration uses an independently pinned, reviewed container image. The
 application can update without replacing its restoration library. Missing helper
 images block updates before mutation; this does not guarantee physical repair.
