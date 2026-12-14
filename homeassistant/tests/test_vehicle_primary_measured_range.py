@@ -254,6 +254,11 @@ class BluelinkWindow(unittest.TestCase):
         self.assertIn("const forecast = refillDate(a.refill_time)", card.decode())
         self.assertIn("r.observed AS start_time", QUERY)
         self.assertIn("timeZone:hass.config.time_zone", card.decode())
+        summary = card.decode().split('<div class="summary">')[1].split("<details")[0]
+        self.assertIn("a.km_per_l", summary)
+        self.assertIn("a.distance_km", summary)
+        self.assertNotIn("start_time", summary)
+        self.assertNotIn("Bluelink", summary)
         panel = card.decode().split('<div class="forecast">')[1].split("<section>")[0]
         self.assertEqual(panel.count('class="refill"'), 2)
         self.assertLess(panel.index('lastRefill || "—"'), panel.index('forecast || "—"'))

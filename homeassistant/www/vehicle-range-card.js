@@ -34,8 +34,6 @@ class VehicleRangeCard extends HTMLElement {
     this.signature = signature;
     const en = c.title === "Range";
     const t = (pt, eng) => en ? eng : pt;
-    const date = value => valid(value) ? new Date(Number(value) * 1000).toLocaleDateString(
-      "pt-BR", {day:"2-digit", month:"2-digit", timeZone:hass.config.time_zone}) : "—";
     const fuel = valid(tank?.state) ? Math.min(100, Math.max(0, Number(tank.state))) : null;
     const ranges = /^Etanol (\d+)-(\d+) km \/ Gasolina (\d+)-(\d+) km$/.exec(reference?.state || "");
     const scale = Math.max(1, ...[native?.state, estimate?.state, ranges?.[4]].filter(valid).map(Number));
@@ -141,15 +139,18 @@ class VehicleRangeCard extends HTMLElement {
           <strong>${label || unavailable}</strong>
           Bluelink ${stamp(end_time)} · ${age}
           <div class="hint">${t("Cálculo","Calculated")} ${stamp(calculated)} · ${t("Reporte HA","HA report")} ${stamp(end_reported)}</div>
-        </div><div class="summary"><span>≈ ${fmt(a.km_per_l, 2)} km/L</span><span>${fmt(a.distance_km, 1)} km</span><span>${t("desde","since")} ${date(a.start_time)}</span></div>
-        <div class="hint">${t("Estimativa pelo odômetro e nível do tanque","Estimate from odometer and fuel level")} · Bluelink</div>` :
+        </div>
+        <div class="summary">
+          <span>≈ ${fmt(a.km_per_l, 2)} km/L</span>
+          <span>${fmt(a.distance_km, 1)} ${t("km rodados","km driven")}</span>
+        </div>` :
         `<div class="hint">${unavailable}</div>`}
         ${valid(estimate?.state) && valid(a.start_odometer) ? `<details ${expanded ? "open" : ""}>
           <summary>${t("Ver cálculo","Show calculation")} · ${fmt(a.observations)} ${t("leituras","readings")}</summary>
           ${endpoint(t("Abastecimento","Refill"),a.start_time,a.start_reported,a.start_odometer,a.start_percent)}
           ${endpoint(t("Última leitura","Latest"),a.end_time,a.end_reported,a.end_odometer,a.fuel_percent)}
           <div>${fmt(a.distance_km,3)} km ÷ ${fmt(a.used_liters,2)} L × ${fmt(a.remaining_liters,2)} L ≈ ${fmt(estimate.state,1)} km</div>
-          <div class="hint">${t("Litros estimados pela variação de nível em um tanque de 50 L.","Liters estimated from gauge changes in a 50 L tank.")}</div>
+          <div class="hint">${t("Cálculo pelo odômetro e nível do tanque do Bluelink. Litros estimados para um tanque de 50 L.","Based on Bluelink odometer and fuel level. Liters estimated for a 50 L tank.")}</div>
         </details>` : ""}
         <div class="forecast">
           <div class="refill">
