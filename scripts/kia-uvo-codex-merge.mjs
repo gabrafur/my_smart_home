@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import {workerPreflight,attemptFile,reserve,settle} from "./kia-uvo-preflight.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -96,6 +97,9 @@ export function refreshCodexAuth(source = codexAuthSource, destination = path.jo
   }
 }
 export function classifyAgentFailure(stderr = "") {
+  if (/model_not_found|model_not_supported|model.{0,100}(?:not supported|not available|unavailable|does not exist|not allowed)|do not have access to (?:the )?model/i.test(stderr)) {
+    return { reason_code: "model_incompatible", failure_stage: "model_compatibility" };
+  }
   if (/refresh token (?:has already been|was already) used|token_expired|access token could not be refreshed|401 Unauthorized/i.test(stderr)) {
     return { reason_code: "codex_authentication_failed", failure_stage: "codex_authentication" };
   }
@@ -113,15 +117,9 @@ function officialCommit(target) {
   return lines.find((line) => line.endsWith("^{}"))?.split(/\s+/)[0] || lines[0].split(/\s+/)[0];
 }
 function killChild(child) { try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } }
-function runAgent(prompt, worktree) {
-  const args = ["-n", lockPath, "codex", "exec", "--ephemeral", "--model", newestModel("terra", "gpt-5.6-terra"), "--config", 'model_reasoning_effort="high"', "--approve-for-me", "-C", worktree, "-"];
+function runAgent(prompt, worktree, model) {
+  const args = ["-n", lockPath, "codex", "exec", "--ephemeral", "--model", model, "--config", 'model_reasoning_effort="high"', "--approve-for-me", "-C", worktree, "-"];
   return new Promise((resolve) => {
-    try {
-      refreshCodexAuth();
-    } catch (error) {
-      resolve({ ok: false, error, reason_code: "codex_auth_sync_failed", failure_stage: "codex_auth_sync" });
-      return;
-    }
     let settled = false;
     let stderrTail = "";
     const child = spawn("flock", args, { cwd: worktree, detached: true, env: { ...process.env, CI: "1", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "remote.origin.pushurl", GIT_CONFIG_VALUE_0: "kia-uvo-codex-push-disabled" }, stdio: ["pipe", "inherit", "pipe"] });
@@ -159,17 +157,36 @@ function validateCandidate(worktree, target, upstreamCommit) {
 }
 export async function runMerge(rawTarget) {
   const target = normalizeTarget(rawTarget);
+  const previous = readStatus();
+  // Older worker failures did not persist model/account details. Do not
+  // dispatch the same rejected job or replace its evidence on migration.
+  if (previous?.target === target && previous.state === "failed" && !previous.preflight &&
+      ["codex_execution_failed","worker_restarted"].includes(previous.reason_code)) {
+    log("Kia UVO previous unclassified refusal requires review");
+    return false;
+  }
   const upstreamCommit = officialCommit(target);
   const remote = git(["remote", "get-url", "origin"]);
   const baseline = git(["rev-parse", "HEAD"]);
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-codex-merge-"));
   const worktree = path.join(temporaryRoot, "repo");
+  let preflight;
   updateStatus({ state: "running", target, baseline: baseline.slice(0, 12), started_at: new Date().toISOString() });
   try {
     git(["clone", "--no-hardlinks", repoRoot, worktree]);
     git(["remote", "set-url", "origin", remote], worktree);
     const prompt = `${fs.readFileSync(promptPath, "utf8")}\n\n## Alvo desta execução\n\n- versão: \`${target}\`\n- commit oficial da tag: \`${upstreamCommit}\`\n`;
-    const agent = await runAgent(prompt, worktree);
+    try {refreshCodexAuth();}
+    catch {throw Object.assign(new Error("codex_auth_sync_failed"),{reason_code:"codex_auth_sync_failed", failure_stage:"codex_auth_sync"});}
+    const auth=JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME,"auth.json"),"utf8"));
+    preflight=workerPreflight(newestModel("terra","gpt-5.6-terra"));
+    const ticket=attemptFile(path.dirname(statusPath),preflight,auth.tokens?.account_id || auth.OPENAI_API_KEY);
+    reserve(ticket);
+    // Use only the existing authorized isolated candidate run, never a second agent.
+    const agent = await runAgent(prompt, worktree, preflight.model);
+    settle(ticket,agent);
+    preflight.remote_acceptance=agent.ok ? "accepted" :
+      agent.reason_code==="model_incompatible" ? "refused" : "unverified";
     if (!agent.ok) {
       const error = new Error(`Codex failed code=${agent.code ?? "start"} signal=${agent.signal ?? "none"}${agent.error ? `: ${agent.error.message}` : ""}`);
       error.reason_code = agent.reason_code;
@@ -177,7 +194,9 @@ export async function runMerge(rawTarget) {
       throw error;
     }
     if (git(["rev-parse", "HEAD"], worktree) !== baseline) throw new Error("Codex created a commit despite the worker contract");
-    const changed = validateCandidate(worktree, target, upstreamCommit);
+    let changed;
+    try {changed = validateCandidate(worktree, target, upstreamCommit);}
+    catch(error){throw Object.assign(error,{reason_code:"candidate_validation_failed",failure_stage:"candidate_validation"});}
     git(["add", "--", ...changed], worktree);
     const subject = `fix(kia-uvo): merge upstream ${target}`;
     run("node", ["scripts/commit-message-check.mjs", "--subject", subject], worktree);
@@ -186,13 +205,27 @@ export async function runMerge(rawTarget) {
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "z").toLowerCase();
     const branch = `codex/kia-uvo-${target.slice(1).toLowerCase()}-${stamp}`;
     const patch = git(["format-patch", "--stdout", `${baseline}..${commit}`], worktree);
+    // Reapply the exact candidate in an independent index. Verify every
+    // resulting blob, without changing the checkout or active integration.
+    const env = {GIT_INDEX_FILE:path.join(temporaryRoot,"replay.index")};
+    const staged = path.join(temporaryRoot,"merge.patch");
+    fs.writeFileSync(staged, patch + "\n", {mode:0o600,flag:"wx"});
+    try {
+      git(["read-tree",baseline],worktree,{env});
+      git(["apply","--cached","--check",staged],worktree,{env});
+      git(["apply","--cached",staged],worktree,{env});
+      assert.equal(git(["write-tree"],worktree,{env}),git(["rev-parse",commit+"^{tree}"],worktree));
+      preflight.patch_replay="passed";
+    } catch {
+      throw Object.assign(new Error("patch_conflict"),{reason_code:"patch_conflict",failure_stage:"candidate_patch"});
+    }
     fs.writeFileSync(patchPath, patch + "\n", { mode: 0o640 });
     if (pushEnabled) git(["push", "origin", `HEAD:refs/heads/${branch}`], worktree, { inherit: true });
-    updateStatus({ state: "success", target, upstream_commit: upstreamCommit, commit, branch: pushEnabled ? branch : null, pushed: pushEnabled, patch_path: patchPath, finished_at: new Date().toISOString() });
+    updateStatus({ state: "success", preflight, target, upstream_commit: upstreamCommit, commit, branch: pushEnabled ? branch : null, pushed: pushEnabled, patch_path: patchPath, finished_at: new Date().toISOString() });
     log(`Kia UVO merge candidate ready target=${target} commit=${commit.slice(0, 12)} pushed=${pushEnabled} branch=${branch}`);
     return true;
   } catch (error) {
-    updateStatus({ state: "failed", target, reason: String(error.message).slice(0, 800),
+    updateStatus({ state: "failed", preflight, target, reason: String(error.message).slice(0, 800),
       reason_code: error.reason_code || "worker_failed_unclassified",
       failure_stage: error.failure_stage || "worker_runtime", finished_at: new Date().toISOString() });
     log(`Kia UVO merge failed target=${target}: ${error.message}`);

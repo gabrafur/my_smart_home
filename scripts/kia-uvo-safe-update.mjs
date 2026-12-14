@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import {beginWindow,finishWindow} from "./maintenance-evidence.mjs";
+import {isolatedLoader, verifyBackup} from "./kia-uvo-preflight.mjs";
 import { kiaRepositoryRecordCode } from "./kia-repository-record.mjs";
 import { STOP_ARGS, announcePlannedRestart } from "./home-assistant-planned-stop.mjs";
 import { snapshotRepository, restoreRepository } from "./integration-repository.mjs";
@@ -230,7 +232,7 @@ function runDiff(oldDir, localDir, cwd) {
   return result.stdout;
 }
 
-function applyDelta(delta, mergedDir) {
+export function applyDelta(delta, mergedDir) {
   if (!delta) return { state: "absorbed", conflicts: [] };
   for (const dryRun of [true, false]) {
     const args = ["apply", "-p2", "--whitespace=nowarn"];
@@ -451,6 +453,7 @@ async function check(targetVersion, options = {}) {
   const prepared = await prepareUpdate(target);
   const state = prepared.patch.state === "conflict" ? "conflict" : "compatible";
   const status = statusFor(prepared, state, {
+    ...(state === "conflict" ? {reason_code:"patch_conflict",failure_stage:"candidate_patch"} : {}),
     message: prepared.patch.state === "conflict"
       ? "A instalação atual foi preservada; intervenção manual necessária."
       : "Upstream compatível em staging; nenhuma instalação automática foi feita.",
@@ -636,12 +639,20 @@ async function waitForHacsInstallation(token, entityId, targetVersion, options =
 async function applyPrepared(prepared, token, options = {}) {
   if (prepared.patch.state === "conflict") {
     const status = statusFor(prepared, "conflict", {
+      reason_code:"patch_conflict", failure_stage:"candidate_patch",
       message: "Conflitos detectados; instalação atual preservada.",
     });
     writeStatus(status);
     throw new Error("local patch conflicts with target; nothing was installed");
   }
 
+  if (prepared.tests?.compileall !== "passed" || prepared.tests?.local_regressions !== "passed")
+    throw new Error("candidate_acceptance_missing");
+  try {prepared.tests.loader = isolatedLoader(prepared.mergedRoot);}
+  catch(error){
+    writeStatus(statusFor(prepared,"blocked",{failure_stage:"candidate_load",reason_code:error.reason_code || "candidate_load_failed"}));
+    throw error;
+  }
   const states = await haRequest("GET", "/api/states", token);
   const updateEntity = states.find((entity) =>
     entity.entity_id.startsWith("update.") &&
@@ -656,11 +667,13 @@ async function applyPrepared(prepared, token, options = {}) {
   const metadataBefore = readJson(statePath);
   fs.mkdirSync(backupDir, { recursive: true });
   copyComponent(componentDir, path.join(backupDir, "kia_uvo"));
-  snapshotRepository("Hyundai-Kia-Connect/kia_uvo", backupDir);
+  const repositoryBackup = snapshotRepository("Hyundai-Kia-Connect/kia_uvo", backupDir);
+  prepared.tests.rollback = verifyBackup(componentDir, backupDir, repositoryBackup);
 
   writeStatus(statusFor(prepared, "applying", {
     message: `Backup criado em ${path.relative(repoRoot, backupDir)}.`,
   }));
+  const window = beginWindow("kia-uvo-update", ["homeassistant"], 1800);
   try {
     if (!alreadyInstalled) {
       await haRequest("POST", "/api/services/update/install", token, {
@@ -704,11 +717,20 @@ async function applyPrepared(prepared, token, options = {}) {
       );
     }
     writeJson(statePath, config);
-    await announcePlannedRestart((servicePath, body) => haRequest("POST", servicePath, token, body), {
+    let evidence;
+    try {evidence = finishWindow(window,{homeassistant:true});}
+    catch {
+      // Keep the active code. The existing updater failure path owns the
+      // incident and blocks retry until reconciliation.
+      evidence = null;
+      process.exitCode = 70;
+      console.error("maintenance_return_unconfirmed");
+    }
+    if (evidence) await announcePlannedRestart((servicePath, body) => haRequest("POST", servicePath, token, body), {
       reason: `atualização da Kia UVO ${prepared.target}`, stopSeconds,
     });
     const status = statusFor(prepared, "applied", {
-      applied_at: new Date().toISOString(),
+      operation_id: window.plan.id, return_proof: evidence ? "verified" : "missing_or_late", applied_at: new Date().toISOString(),
       tests: { ...prepared.tests, ...runtimeTests, library_version: libraryVersion },
       message: options.metadata
         ? "HACS instalou a versão oficial e a candidata Codex validada foi promovida."
@@ -720,6 +742,10 @@ async function applyPrepared(prepared, token, options = {}) {
     console.log(JSON.stringify(status, null, 2));
     return status;
   } catch (error) {
+    try {finishWindow(window,{});} catch { /* keep the original failure */ }
+    let rollbackWindow;
+    try {rollbackWindow = beginWindow("kia-uvo-rollback", ["homeassistant"], 1800);}
+    catch { /* never withhold recovery if the evidence volume is unavailable */ }
     stopHomeAssistant();
     makeComponentWritable();
     fs.rmSync(componentDir, { recursive: true, force: true });
@@ -727,7 +753,17 @@ async function applyPrepared(prepared, token, options = {}) {
     writeJson(statePath, metadataBefore);
     restoreRepository("Hyundai-Kia-Connect/kia_uvo", backupDir, prepared.target);
     command("docker", ["compose", "start", "homeassistant"]);
+    let confirmed = false;
+    if (rollbackWindow) {
+      try {
+        await waitForHomeAssistant(token);
+        finishWindow(rollbackWindow,{homeassistant:true});
+        confirmed = true;
+      } catch { /* rollback proof remains open */ }
+    }
     const rollback = statusFor(prepared, "rollback", {
+      operation_id: rollbackWindow?.plan.id, return_proof:confirmed ? "verified" : "missing_or_late",
+      failure_stage:"promotion", reason_code:"promotion_failed",
       rollback_at: new Date().toISOString(),
       message: `Falha: ${error.message}. Backup restaurado.`,
     });

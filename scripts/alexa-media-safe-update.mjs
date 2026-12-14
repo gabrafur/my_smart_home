@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import {beginWindow,finishWindow} from "./maintenance-evidence.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -635,6 +636,7 @@ async function apply(target) {
     fs.copyFileSync(metadataPath, path.join(backupDir, "alexa-media-upstream.json"));
     snapshotRepository("alandtse/alexa_media_player", backupDir);
     writeJson(statusPath, statusFor(prepared, "applying"));
+    const window = beginWindow("alexa-media-update", ["homeassistant"], 1800);
     try {
       if (!alreadyInstalled) {
         await haRequest("POST", "/api/services/update/install", token, {
@@ -662,13 +664,26 @@ async function apply(target) {
         base_tag_object: prepared.targetRef.tag_object,
         license_sha256: prepared.targetLicenseHash,
       }, 0o644);
-      await announcePlannedRestart((servicePath, body) => haRequest("POST", servicePath, token, body), {
+      let evidence;
+      try {evidence = finishWindow(window,{homeassistant:true});}
+      catch {
+        // Keep the active code. The existing updater failure path owns the
+        // incident and blocks retry until reconciliation.
+        evidence = null;
+        process.exitCode = 70;
+        console.error("maintenance_return_unconfirmed");
+      }
+      if (evidence) await announcePlannedRestart((servicePath, body) => haRequest("POST", servicePath, token, body), {
         reason: `atualização da Alexa Media ${prepared.targetRef.version}`, stopSeconds,
       });
-      const status = statusFor(prepared, "success", { runtime, applied_at: new Date().toISOString() });
+      const status = statusFor(prepared, "success", { runtime, operation_id: window.plan.id, return_proof: evidence ? "verified" : "missing_or_late", applied_at: new Date().toISOString() });
       writeJson(statusPath, status);
       return status;
     } catch (error) {
+      try {finishWindow(window,{});} catch { /* keep the original failure */ }
+      let rollbackWindow;
+      try {rollbackWindow = beginWindow("alexa-media-rollback", ["homeassistant"], 1800);}
+      catch { /* never withhold recovery if the evidence volume is unavailable */ }
       let rollbackRuntime = null;
       let rollbackError = null;
       try {
@@ -680,6 +695,7 @@ async function apply(target) {
         restoreRepository("alandtse/alexa_media_player", backupDir, prepared.targetRef.version);
         command("docker", ["compose", "start", "homeassistant"]);
         rollbackRuntime = await waitForPreservedRuntime(token, before);
+        if (rollbackWindow) finishWindow(rollbackWindow,{homeassistant:true});
       } catch (restoreError) {
         rollbackError = restoreError;
       }

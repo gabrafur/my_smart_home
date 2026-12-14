@@ -11,7 +11,7 @@ assert(helperStart>=0&&promoteStart>helperStart&&end>promoteStart);
 const code=source.slice(helperStart,end).replaceAll('export function ','function ').replace('export async function ','async function ')+ '\nglobalThis.invoke = promote; globalThis.guard = promotionRequiresReconciliation;';
 new vm.Script(code); // Compile the actual candidate control flow before scenarios.
 const SHA='a'.repeat(40),OTHER='b'.repeat(40);
-function harness(promotion,{exists=true,corrupt=false,failAt=null,reconciled=false,baselineResults=null,dirty=false,busyStage=null}={}){
+function harness(promotion,{accepted=true,exists=true,corrupt=false,failAt=null,reconciled=false,baselineResults=null,dirty=false,busyStage=null}={}){
  let stored=promotion;
  const before=structuredClone(promotion);
  const effects={apply:0,deploy:0,restarts:0,cleanup:0,run:0,privateWrites:[],publicWrites:0,fetch:[],baselineChecks:0};
@@ -21,7 +21,7 @@ function harness(promotion,{exists=true,corrupt=false,failAt=null,reconciled=fal
   currentBaselineReconciled:async()=>{effects.baselineChecks++;return baselineResults?baselineResults.shift()??false:reconciled;},
   dailyUpdateTriggerDir:'trigger',repoRoot:'repo',safeUpdater:'safe-updater',checkOnly:false,
   fs:{existsSync(p){return p==='worker'||p==='promotion'&&exists;},readFileSync(){return JSON.stringify(stored);},mkdtempSync(){return '/synthetic';},rmSync(){effects.cleanup++;}},
-  readJson(p){if(p==='worker')return {state:'success',pushed:true,...candidate};if(corrupt)throw Error('synthetic invalid JSON');if(!exists&&stored===null)throw Error('synthetic missing receipt');return stored;},
+  readJson(p){if(p==='worker')return {state:'success',pushed:true,preflight:accepted?{remote_acceptance:'accepted',local_catalog:'present',account:'logged_in',patch_replay:'passed'}:null,...candidate};if(corrupt)throw Error('synthetic invalid JSON');if(!exists&&stored===null)throw Error('synthetic missing receipt');return stored;},
   normalizeCandidateStatus(v){return v;},
   shouldResumeCandidateCleanup(p,c){return p?.state==='main_published'&&p.source_commit===c.commit;},
   writePublicStatus(){effects.publicWrites++;},
@@ -121,4 +121,9 @@ for(const state of ['applying','applied_pending_git','main_published'])test('att
 test('attestation cannot retry the same failed candidate',async()=>{
  const h=harness({state:'failed',source_commit:SHA},{reconciled:true});assert.equal(await h.context.invoke(),false);
  assert.equal(h.effects.baselineChecks,0);uncertainEffects(h.effects);
+});
+test('missing remote proof blocks promotion without replacing prior evidence',async()=>{
+ const h=harness(null,{exists:false,accepted:false});
+ assert.equal(await h.context.invoke(),false);
+ assert.equal(h.effects.apply,0);assert.equal(h.effects.privateWrites.length,0);
 });

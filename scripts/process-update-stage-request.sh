@@ -23,9 +23,12 @@ esac
 [ -x "$update_script" ] || { echo "Host update stage script is unavailable: $update_script" >&2; exit 66; }
 mkdir -p "$trigger_dir"
 
+resuming=false
 if [ ! -f "$processing_file" ]; then
   [ -f "$request_file" ] || exit 0
   mv "$request_file" "$processing_file" 2>/dev/null || exit 0
+else
+  resuming=true
 fi
 
 request_id=$(sed -n '1p' "$processing_file" 2>/dev/null | tr -cd 'A-Za-z0-9_.:-')
@@ -46,12 +49,24 @@ restore_request() {
   fi
   publish_result "host-update stage=$stage status=deferred request_id=$request_id started_at=$started_at finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
-trap 'restore_request; exit 75' HUP INT TERM
+# A lost worker after admission cannot prove whether a stop already ran.
+# Preserve its request. Repeated observer reads keep the same terminal signature.
+unresolved() {
+  publish_result "host-update stage=$stage status=failed request_id=$request_id finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) reason=maintenance_receipt_missing readiness=unknown"
+  mv "$processing_file" "$trigger_dir/$stage-unresolved-$$"
+  exit 70
+}
+case "$stage" in
+  offsite-backup|dietpi|home-assistant-core|containers)
+    if [ "$resuming" = true ]; then unresolved; fi
+    trap 'unresolved' HUP INT TERM ;;
+  *) trap 'restore_request; exit 75' HUP INT TERM ;;
+esac
 
 publish_result "host-update stage=$stage status=running request_id=$request_id started_at=$started_at"
 rm -f -- "$detail_file"
 set +e
-DAILY_UPDATE_DETAIL_FILE="$detail_file" "$update_script" "$stage"
+DAILY_OPERATION_ID="$request_id" DAILY_UPDATE_DETAIL_FILE="$detail_file" "$update_script" "$stage"
 status=$?
 set -e
 
@@ -61,6 +76,15 @@ if [ -r "$detail_file" ]; then
 fi
 finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
+# Keep the same terminal incident and request ID consumed by the Node-RED
+# stage parser. A failed operation retains its original reason.
+case "$stage:$status:$detail" in
+  offsite-backup:0:*mode=production*|home-assistant-core:0:*mode=production*|containers:0:*mode=production*|dietpi:0:*mode=production*)
+    case " $detail " in
+      *" readiness=ok "*) ;;
+      *) status=70; detail="reason=maintenance_return_unconfirmed $detail" ;;
+    esac ;;
+esac
 if [ "$status" -eq 75 ]; then
   restore_request
   trap - HUP INT TERM

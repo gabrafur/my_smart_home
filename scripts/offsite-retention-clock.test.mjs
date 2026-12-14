@@ -9,7 +9,7 @@ import { captureWithOrderedStops } from "./mqtt-maintenance-backup.mjs";
 
 const source = fs.readFileSync(new URL("./offsite-backup.mjs", import.meta.url), "utf8");
 const begin = "export async function runDailyCycle(";
-const end = "\nasync function main()";
+const end = "\n// Each stage must stand";
 assert.equal(source.split(begin).length, 2);
 assert.equal(source.split(end).length, 2);
 // Execute the unchanged orchestration body with effect boundaries replaced.
@@ -51,6 +51,8 @@ function cycleHarness(options = {}) {
     static now() { return tick; }
   }
   const context = {
+    beginWindow:(reason,services,seconds)=>{assert.equal(reason,"offsite-backup");assert.equal(seconds,600);return services;},
+    finishWindow:(services,returned)=>{if(!options.outageTimeout && !options.restoreFailure) for(const s of services) assert.equal(returned[s],true);},
     Date: FixedDate, Set, Map, Number, Object, JSON, Math, path,
     repoRoot: "/synthetic-only", defaultPolicyFile: "/synthetic-policy", os: { tmpdir: () => "/synthetic-tmp" },
     dailyCycleReadiness: () => ({ ready: true }),

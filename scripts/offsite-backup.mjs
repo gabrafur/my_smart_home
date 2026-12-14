@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import {beginWindow,finishWindow} from "./maintenance-evidence.mjs";
 import crypto from "node:crypto";
 import {runRollbackCloudContinuation} from "./offsite-rollback-hook.mjs";
 import { spawnSync } from "node:child_process";
@@ -1096,6 +1097,7 @@ function captureConfiguredBundle(outputDir,{
       captured: true,
       requires_encrypted_outer_transport: true,
       services_confirmed_stopped: requiredStops,
+      recorder_included: policy.compose_bundle.coverage.includes("homeassistant_database"),
       components: verification.components,
       bundle_capture_at: metadata.created_at_utc,
       bundle_sha256: bundleFingerprint({metadata, checksums}),
@@ -1345,7 +1347,7 @@ function recordWithObservation(file, fields) {
   if (fields.status !== "success") return;
   const projected = {};
   for (const key of ["status", "finished_at", "components", "capture_verified", "remote_verified", "protected",
-    "backup_timestamp", "bundle_capture_at", "bundle_sha256"]) {
+    "backup_timestamp", "bundle_capture_at", "bundle_sha256", "recorder_included"]) {
     if (fields[key] !== undefined) projected[key] = fields[key];
   }
   try {
@@ -1506,6 +1508,9 @@ export async function runDailyCycle({
   onStage("capture_with_services_stopped");
   const outageStartedAt = Date.now();
   const outageDeadline = outageStartedAt + Number(policy.daily_orchestration.maximum_service_outage_seconds) * 1000;
+  const window = beginWindow("offsite-backup",servicesToRestore,
+    Number(policy.daily_orchestration.maximum_service_outage_seconds),{now:outageStartedAt});
+  const returned = {};
   const {capture,captureError,restorationError} = await captureWithOrderedStops({
     services: servicesToRestore,
     maintenance: metadataMaintenance,
@@ -1513,7 +1518,10 @@ export async function runDailyCycle({
     // not answer. The services stop in parallel, so the limit only delays a slow one.
     stop: selected => runChecked("docker", ["compose", "stop", "--timeout", "120", ...selected], { timeout: 180_000 }),
     start: selected => runChecked("docker", ["compose", "start", ...selected], { timeout: 180_000 }),
-    wait: selected => waitForServices(selected, outageDeadline),
+    wait: async selected => {
+      await waitForServices(selected, outageDeadline);
+      for (const name of selected) returned[name] = true;
+    },
     capture: async () => {
       let mqttSnapshot=null;
       if(metadataMaintenance) {
@@ -1524,6 +1532,11 @@ export async function runDailyCycle({
       return captureOffsiteBundle(bundleDir,{manifestFile,policyFile,runningServices:new Set(),createdAt:now.toISOString(),mqttSnapshot});
     },
   });
+  try {finishWindow(window,returned);}
+  catch (proofError) {
+    fs.rmSync(temporaryRoot,{recursive:true,force:true});
+    throw restorationError || proofError;
+  }
   if (restorationError) {
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
     throw restorationError;
@@ -1585,7 +1598,7 @@ export async function runDailyCycle({
       onVerified({
         finished_at: verifiedAt.toISOString(), backup_timestamp: backupTime.toISOString(),
         bundle_capture_at: capture.bundle_capture_at, bundle_sha256: capture.bundle_sha256,
-        status: "success", components: capture.components, capture_verified: true,
+        status: "success", components: capture.components, recorder_included: capture.recorder_included, capture_verified: true,
         remote_verified: true, protected: true,
       });
       periodicRestoreTest({ bundleDir, temporaryRoot, now: verifiedAt,
@@ -1642,8 +1655,51 @@ export async function runDailyCycle({
   };
 }
 
+// Each stage must stand on evidence from the same bundle. No transfer, keys,
+// restore or service execution is performed by this read-only projection.
+export function recoveryCoverage(copy, files, services, now = Date.now()) {
+  const identity = r => /^[a-f0-9]{64}$/.test(r?.bundle_sha256) ? r.bundle_sha256 : null;
+  const age = r => {
+    const ms = now - Date.parse(r?.finished_at);
+    return Number.isFinite(ms) && ms >= 0 ? Math.floor(ms / 1000) : null;
+  };
+  const ok = r => !!identity(r) && r.status === "success" && age(r) !== null;
+  const yes = v => v === true || v === "true";
+  const bundle = identity(copy);
+  const external = ok(copy) && yes(copy.remote_verified) && yes(copy.capture_verified);
+  const current = ok(files) && identity(files) === bundle;
+  const recorder = yes(copy?.recorder_included);
+  const eligible = external && current && recorder;
+  const started = eligible && ok(services) && identity(services) === bundle &&
+    services.recorder_bundle_sha256 === bundle && yes(services.recorder_verified) &&
+    yes(services.services_healthy) && yes(services.isolated);
+  return {
+    copy: {bundle_sha256:bundle, external_verified:external},
+    files: {bundle_sha256:identity(files), restored:ok(files), covers_current:current, age_seconds:age(files),
+      reason:current ? "covers_current" : ok(files) && bundle ? "different_bundle_not_covered" : "current_restore_unproven"},
+    services: {bundle_sha256:identity(services), started, age_seconds:age(services), eligible,
+      reason:!recorder ? (["false",false].includes(copy?.recorder_included) ? "recorder_missing" : "recorder_unverified") :
+        !eligible ? "current_copy_or_restore_unverified" : started ? "healthy" : "service_start_unverified"},
+  };
+}
+
+function readRecoveryReceipt(name) {
+  const file = path.join(observationDir, name);
+  try {
+    const info = fs.lstatSync(file);
+    if (!info.isFile() || info.size > 2048) return null;
+    return Object.fromEntries(fs.readFileSync(file,"utf8").trim().split(/\s+/).map(field=>field.split("=")));
+  } catch {return null;}
+}
+
 async function main() {
   const command = process.argv[2];
+  if (command === "restore-status" && process.argv.length === 3) {
+    const result = recoveryCoverage(readRecoveryReceipt("offsite-backup-last-success"),
+      readRecoveryReceipt("offsite-restore-test-last"), readRecoveryReceipt("offsite-service-test-last"));
+    console.log(JSON.stringify(result));
+    return;
+  }
   if (["plan", "measure"].includes(command) && process.argv.length === 3) {
     process.stdout.write(`${JSON.stringify(buildOffsitePlan({ measure: command === "measure" }), null, 2)}\n`);
     return;

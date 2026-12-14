@@ -396,7 +396,8 @@ export function promotionStageReason(stage) {
 export async function promote({ checkOnly = false } = {}) {
   configureGitHubSshTransport();
   if (!fs.existsSync(workerStatusPath)) return false;
-  const candidate = normalizeCandidateStatus(readJson(workerStatusPath));
+  const worker = readJson(workerStatusPath);
+  const candidate = normalizeCandidateStatus(worker);
   if (!candidate) return false;
   let promotion = {};
   const promotionExists = fs.existsSync(promotionStatusPath);
@@ -483,6 +484,11 @@ export async function promote({ checkOnly = false } = {}) {
       writeStatus({ state: "deferred", source_commit: candidate.commit, target: candidate.target, reason: "working_tree_not_clean", reason_code: "working_tree_changed" });
       return false;
     }
+    if (!resumeGit && !checkOnly && (worker.preflight?.remote_acceptance !== "accepted" ||
+        worker.preflight?.patch_replay !== "passed" || worker.preflight?.local_catalog !== "present" || worker.preflight?.account !== "logged_in")) {
+      log("Kia UVO promotion blocked: worker acceptance missing");
+      return false;
+    }
     expectedPaths = fetchAndValidate(candidate, { resumeGit });
     if (checkOnly) {
       const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-promotion-check-"));
@@ -502,6 +508,8 @@ export async function promote({ checkOnly = false } = {}) {
       candidateRoot = temporaryRoot;
       failureStage = "candidate_extract";
       extractCandidate(candidate, candidateRoot);
+      failureStage = "candidate_preflight";
+      run("node", [safeUpdater, "check-candidate", "--target", candidate.target, "--candidate-root", candidateRoot], { inherit: true });
       // Recheck the exact archive, old receipt, current files, HACS installed
       // metadata and live loader after candidate preparation, before any apply.
       if (reconciledBaseline && !(await verifyBaseline())) return false;

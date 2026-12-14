@@ -1,3 +1,4 @@
+import {beginWindow,finishWindow} from "./maintenance-evidence.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -348,9 +349,15 @@ async function reconcileImages(channels, options = {}) {
 
     if (changedServices.length > 0) {
       if (!dryRun) {
-        await recreateAndVerify(changedServices, {
+        const window = beginWindow("image-update",changedServices,180 + 360 * changedServices.length);
+        const returned = {};
+        try {
+          await recreateAndVerify(changedServices, {
           recreate: () => run("docker", ["compose", "up", "-d", "--no-deps", "--timeout", "120", ...changedServices], { mutates: true }),
-          wait: waitForHealthyService,
+          wait: async service => {
+            await waitForHealthyService(service);
+            returned[service] = true;
+          },
           report: log,
           record: (state) => {
             recovery.record({ ...state,
@@ -358,7 +365,12 @@ async function reconcileImages(channels, options = {}) {
               previous_images: previousImages, desired_images: plan.desiredImages });
           },
           clear: recovery.clear,
-        });
+          });
+        } catch (error) {
+          try {finishWindow(window,returned);} catch {log("maintenance return incomplete");}
+          throw error;
+        }
+        finishWindow(window,returned);
       }
       run("docker", ["compose", "ps"]);
       run("bash", ["scripts/git-backup.sh"], { mutates: true });
