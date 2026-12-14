@@ -3,7 +3,7 @@
 {%- set result = states('sensor.vehicle_primary_measured_range') -%}
 {%- if states(w) == 'ready' and is_number(result)
     and state_attr(w,'start_odometer') is not none and state_attr(w,'end_odometer') is not none -%}
-Bluelink {{ state_attr(w,'start_time') | timestamp_custom('%d/%m %H:%M') }} {{ state_attr(w,'start_odometer') }}km {{ state_attr(w,'start_percent') }}% -> {{ state_attr(w,'end_time') | timestamp_custom('%d/%m %H:%M') }} {{ state_attr(w,'end_odometer') }}km {{ state_attr(w,'fuel_percent') }}% | {{ state_attr(w,'distance_km') }}km / ~{{ state_attr(w,'used_liters') }}L x {{ state_attr(w,'remaining_liters') }}L (50L)
+{{ state_attr(w,'start_time') | timestamp_custom('%d/%m %H:%M') }} {{ state_attr(w,'start_percent') }}% - {{ state_attr(w,'end_time') | timestamp_custom('%d/%m %H:%M') }} {{ state_attr(w,'fuel_percent') }}% {{ state_attr(w,'distance_km') }}km/{{ state_attr(w,'used_liters') }}L x {{ state_attr(w,'remaining_liters') }}L
 {%- else -%}
 unavailable
 {%- endif -%}

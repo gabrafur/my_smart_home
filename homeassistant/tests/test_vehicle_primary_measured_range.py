@@ -96,6 +96,27 @@ class BluelinkWindow(unittest.TestCase):
             self.assertIn("a." + attr, card)
             self.assertIn(attr, summary)
 
+    def test_inputs_fit_the_mcp_scalar_contract(self):
+        try:
+            import jinja2
+        except ImportError as error:
+            raise unittest.SkipTest("Jinja2 unavailable") from error
+        self.populate()
+        row = self.result()
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        env.filters["timestamp_custom"] = lambda t, fmt: time.strftime(fmt, time.gmtime(t))
+        summary = env.from_string((HA / "tools/vehicle_primary_range_inputs.jinja").read_text())
+
+        def render(value):
+            return summary.render(states=lambda e: row["status"] if e.endswith("window") else value,
+                                  is_number=lambda x: isinstance(x, float),
+                                  state_attr=lambda e, k: row[k]).strip()
+
+        self.assertEqual(render(None), "unavailable")
+        text = render(400.0)
+        self.assertRegex(text, r"^[0-9 .%/:xkmL-]{1,64}$")
+        self.assertRegex(text, r"100(?:\.0)?km/10\.0L x 40\.0L")
+
     def test_missing_and_stale(self):
         self.assertEqual(self.result()["status"], "missing")
         self.populate(4000)
