@@ -4757,3 +4757,59 @@ views:
               {% if at %}Source reading: **{{ as_timestamp(at) | timestamp_custom('%d/%m %H:%M:%S', true) }}**.{% endif %}
 
               Calculations and classifications: **Node-RED**. Counting periods: **UTC**; reading and run times: local time.
+  - title: Zigbee
+    path: zigbee
+    icon: mdi:zigbee
+    type: sections
+    max_columns: 1
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Zigbee coverage
+            icon: mdi:signal
+          - type: markdown
+            content: |
+              {% from 'formatting.jinja' import format_number_ptbr %}
+              {% set source = 'sensor.zigbee_coverage' %}
+              {% set measured = as_timestamp(state_attr(source, 'scanned_at'), none) %}
+              {% set elapsed = now().timestamp() - measured if measured is not none else none %}
+              {% macro signal(device) -%}
+              {% set reading = states('sensor.zigbee_coverage_' ~ device) -%}
+              {% set link = state_attr(source, device) -%}
+              {% if not has_value(source) or reading == 'unavailable' -%}
+              **Collection gap**
+              {%- elif not is_number(reading) or not is_number(link) -%}
+              **No map reading**
+              {%- elif reading | float != link | float -%}
+              **Waiting for matching map data**
+              {%- else -%}
+              **{{ format_number_ptbr(link) }} LQI** · {% if elapsed is none or elapsed < 0 %}age unknown{% elif elapsed < 60 %}less than 1 min ago{% else %}{{ format_number_ptbr((elapsed / 60) | int) }} min ago{% endif %}
+              {%- endif %}
+              {%- endmacro %}
+              | Device | Signal and age |
+              | :--- | :--- |
+              | Garden floodlights | {{ signal('refletores_jardim') }} |
+              | IR controller | {{ signal('controlador_ir') }} |
+
+              {% if has_value(source) and elapsed is not none and elapsed >= 0 %}
+              Map received on **{{ measured | timestamp_custom('%d/%m · %H:%M:%S', true) }}**.
+              {% else %}
+              Map time unavailable.
+              {% endif %}
+
+              Signal shows the strongest link on the map. A gap does not prove the device went offline.
+          - type: history-graph
+            title: Map signal · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.zigbee_coverage_refletores_jardim
+                name: Garden floodlights
+              - entity: sensor.zigbee_coverage_controlador_ir
+                name: IR controller
+          - type: history-graph
+            title: Network state · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.zigbee_network_state
+                name: Zigbee network

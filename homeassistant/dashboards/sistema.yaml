@@ -4899,3 +4899,60 @@ views:
               {% if at %}Leitura da fonte: **{{ as_timestamp(at) | timestamp_custom('%d/%m %H:%M:%S', true) }}**.{% endif %}
 
               Cálculos e classificações: **Node-RED**. Períodos de contagem: **UTC**; horários de leitura e execução: hora local.
+
+  - title: Zigbee
+    path: zigbee
+    icon: mdi:zigbee
+    type: sections
+    max_columns: 1
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Cobertura Zigbee
+            icon: mdi:signal
+          - type: markdown
+            content: |
+              {% from 'formatting.jinja' import format_number_ptbr %}
+              {% set source = 'sensor.zigbee_coverage' %}
+              {% set measured = as_timestamp(state_attr(source, 'scanned_at'), none) %}
+              {% set elapsed = now().timestamp() - measured if measured is not none else none %}
+              {% macro signal(device) -%}
+              {% set reading = states('sensor.zigbee_coverage_' ~ device) -%}
+              {% set link = state_attr(source, device) -%}
+              {% if not has_value(source) or reading == 'unavailable' -%}
+              **Lacuna de coleta**
+              {%- elif not is_number(reading) or not is_number(link) -%}
+              **Sem medição no mapa**
+              {%- elif reading | float != link | float -%}
+              **Aguardando o mesmo mapa**
+              {%- else -%}
+              **{{ format_number_ptbr(link) }} LQI** · {% if elapsed is none or elapsed < 0 %}idade desconhecida{% elif elapsed < 60 %}há menos de 1 min{% else %}há {{ format_number_ptbr((elapsed / 60) | int) }} min{% endif %}
+              {%- endif %}
+              {%- endmacro %}
+              | Dispositivo | Sinal e idade |
+              | :--- | :--- |
+              | Refletores do jardim | {{ signal('refletores_jardim') }} |
+              | Controlador IR | {{ signal('controlador_ir') }} |
+
+              {% if has_value(source) and elapsed is not none and elapsed >= 0 %}
+              Mapa recebido em **{{ measured | timestamp_custom('%d/%m · %H:%M:%S', true) }}**.
+              {% else %}
+              Horário do mapa indisponível.
+              {% endif %}
+
+              O sinal mostra o melhor enlace do mapa. Uma lacuna não confirma que o aparelho desligou.
+          - type: history-graph
+            title: Sinal no mapa · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.zigbee_coverage_refletores_jardim
+                name: Refletores do jardim
+              - entity: sensor.zigbee_coverage_controlador_ir
+                name: Controlador IR
+          - type: history-graph
+            title: Estado da rede · 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.zigbee_network_state
+                name: Rede Zigbee

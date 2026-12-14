@@ -10,6 +10,10 @@
     "/painel-casa": "/casa-en"
   },
   "exact": {
+    "Cobertura Zigbee": "Zigbee coverage",
+    "Refletores do jardim": "Garden floodlights",
+    "Sinal no mapa · 24 h": "Map signal · 24 h",
+    "Estado da rede · 24 h": "Network state · 24 h",
     "A manutenção remove caches Docker sem uso, preserva 2 GB de cache recente e limpa backups de flows e logs npm expirados. Deseja continuar?": "Maintenance removes unused Docker caches, keeps 2 GB of recent cache and deletes expired flow backups and npm logs. Continue?",
     "A revisão pode editar, criar commit e enviar alterações. Deseja continuar?": "The review may edit, commit and push changes. Continue?",
     "Abajur": "Lamp",
@@ -706,6 +710,18 @@
     "SSD"
   ],
   "phrases": [
+    ["Lacuna de coleta", "Collection gap"],
+    ["Sem medição no mapa", "No map reading"],
+    ["Aguardando o mesmo mapa", "Waiting for matching map data"],
+    ["%}idade desconhecida{%", "%}age unknown{%"],
+    ["há menos de 1 min", "less than 1 min ago"],
+    ["há {{ format_number_ptbr((elapsed / 60) | int) }} min", "{{ format_number_ptbr((elapsed / 60) | int) }} min ago"],
+    ["Dispositivo | Sinal e idade", "Device | Signal and age"],
+    ["Refletores do jardim |", "Garden floodlights |"],
+    ["Controlador IR |", "IR controller |"],
+    ["Mapa recebido em", "Map received on"],
+    ["Horário do mapa indisponível.", "Map time unavailable."],
+    ["O sinal mostra o melhor enlace do mapa. Uma lacuna não confirma que o aparelho desligou.", "Signal shows the strongest link on the map. A gap does not prove the device went offline."],
     [
       "**Revisão sugerida.** Peça ao MCP do Raspberry uma leitura dos temporários.",
       "**Review suggested.** Ask the Raspberry MCP to inspect temporary files."

@@ -26,6 +26,14 @@ def view(path: str) -> str:
 
 
 class SistemaDesktopPackingTest(unittest.TestCase):
+    def test_zigbee_has_one_column_and_keeps_mobile_reading_order(self) -> None:
+        text = view("zigbee")
+        self.assertIn("max_columns: 1", text)
+        self.assertEqual(text.count("      - type: grid"), 1)
+        self.assertNotIn("row_span:", text)
+        self.assertLess(text.index("Cobertura Zigbee"), text.index("Sinal no mapa"))
+        self.assertLess(text.index("Sinal no mapa"), text.index("Estado da rede"))
+
     def test_tall_sections_span_rows_so_short_ones_pack_beside_them(self) -> None:
         for path, expected in EXPECTED.items():
             with self.subTest(view=path):
