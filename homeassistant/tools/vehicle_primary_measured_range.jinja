@@ -1,0 +1,14 @@
+{# Private, manually verified trip computer record: source|km/L|distance km|received epoch.
+   Retire after seven days. Freshness of vehicle data belongs to the coordinator. #}
+{%- set record = states('sensor.vehicle_primary_trip_average').split('|') -%}
+{%- set level = states('sensor.vehicle_primary_fuel_level') | float(none) -%}
+{%- if record | length == 4 and record[0] == 'after_refuel'
+      and is_number(record[1]) and record[1] | float > 0
+      and is_number(record[2]) and record[2] | float > 0
+      and is_number(record[3]) and 0 <= as_timestamp(now()) - record[3] | float < 604800
+      and level is not none and 0 <= level <= 100
+      and state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_freshness') == 'healthy' -%}
+  {{ (50 * level / 100 * (record[1] | float)) | round(2) }}
+{%- else -%}
+  unavailable
+{%- endif -%}

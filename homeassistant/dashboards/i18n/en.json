@@ -883,8 +883,20 @@
       "**PBEV · multiple versions**"
     ],
     [
-      "**Autonomia com consumo medido** · sem medição verificada.",
-      "**Range using measured consumption** · no verified measurement."
+      "**Autonomia com consumo medido**",
+      "**Range using measured consumption**"
+    ],
+    [
+      "Após reabastecer ·",
+      "After refueling ·"
+    ],
+    [
+      "Foto recebida há ",
+      "Time since photo receipt · "
+    ],
+    [
+      "sem medição válida ou telemetria atual",
+      "no valid measurement or current telemetry"
     ],
     [
       "else 'Indisponível' }}",

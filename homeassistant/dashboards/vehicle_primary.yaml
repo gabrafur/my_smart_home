@@ -64,7 +64,15 @@ views:
 
                   {{ states('sensor.vehicle_primary_pbev_range') if has_value('sensor.vehicle_primary_pbev_range') else 'Indisponível' }}
 
-                  **Autonomia com consumo medido** · sem medição verificada.
+                  {% from 'formatting.jinja' import format_number_ptbr %}
+                  {% set measured = states('sensor.vehicle_primary_measured_range') %}
+                  {% set trip = states('sensor.vehicle_primary_trip_average').split('|') %}
+                  **Autonomia com consumo medido** · {% if is_number(measured) and trip | length == 4 %}{{ format_number_ptbr(measured, 1) }} km
+
+                  Após reabastecer · {{ format_number_ptbr(trip[1], 1) }} km/L · {{ format_number_ptbr(trip[2], 1) }} km
+
+                  Foto recebida há {{ format_number_ptbr((as_timestamp(now()) - (trip[3] | float(0))) / 60) }} min
+                  {% else %}sem medição válida ou telemetria atual{% endif %}
           - type: grid
             columns: 3
             square: false

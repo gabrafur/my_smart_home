@@ -39,7 +39,9 @@ views:
                 content: |-
                   **PBEV · multiple versions**
                   {{ states('sensor.vehicle_primary_pbev_range') if has_value('sensor.vehicle_primary_pbev_range') else 'Unavailable' }}
-                  **Range using measured consumption** · no verified measurement.
+                  {% from 'formatting.jinja' import format_number_ptbr %} {% set measured = states('sensor.vehicle_primary_measured_range') %} {% set trip = states('sensor.vehicle_primary_trip_average').split('|') %} **Range using measured consumption** · {% if is_number(measured) and trip | length == 4 %}{{ format_number_ptbr(measured, 1) }} km
+                  After refueling · {{ format_number_ptbr(trip[1], 1) }} km/L · {{ format_number_ptbr(trip[2], 1) }} km
+                  Time since photo receipt · {{ format_number_ptbr((as_timestamp(now()) - (trip[3] | float(0))) / 60) }} min {% else %}no valid measurement or current telemetry{% endif %}
           - type: grid
             columns: 3
             square: false
