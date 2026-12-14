@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import "./test-zigbee-status-isolation.mjs";
+import {replay} from "./zigbee-observation-replay.mjs";
+await replay();
 
 const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.url), "utf8"));
 const byId = new Map(flows.map((node) => [node.id, node]));
@@ -95,7 +97,10 @@ assert.deepEqual(load({}, flow, nodeMock, globalMock).policy, { version: 2, ...d
 
 let now = Date.UTC(2026, 0, 1, 0, 0, 0);
 function observe(targetFlow, state, at = now, testMode = false) {
-  let current = normalizeObservation({ payload: state, monitor_now: at, _zigbee_test: testMode }, targetFlow, nodeMock, globalMock);
+  if (!testMode && !targetFlow.get("zigbee_bridge_observation", "memoryOnly")?.connected) {
+    storeObservation(normalizeObservation({ status: { text: "connected", fill: "green" }, monitor_now: at }, targetFlow), targetFlow);
+  }
+  let current = normalizeObservation({ ...(!testMode ? { topic: "zigbee2mqtt/bridge/state", retain: false } : {}), payload: state, monitor_now: at, _zigbee_test: testMode }, targetFlow, nodeMock, globalMock);
   assert.equal(current.zigbee_observation_valid, true);
   return storeObservation(current, targetFlow, nodeMock, globalMock);
 }
@@ -120,6 +125,7 @@ function networkCycle(targetFlow, at = now, testMode = false, maintenance = unde
       current.zigbee_event = "network_down";
     } else current.zigbee_state_action = "mark_checking";
   }
+  current = getFunction("zigbee_network_episode")(current, targetFlow, nodeMock, globalMock);
   current = mutateNetwork(current, targetFlow, nodeMock, globalMock);
   return finalizeNetwork(current, targetFlow, nodeMock, globalMock);
 }
@@ -130,7 +136,7 @@ assert.equal(result.zigbee_state.phase, "online");
 const unknownFlow = context({ persistent: { zigbee_monitor_policy_v2: { version: 2, ...defaults } } });
 assert.equal(networkCycle(unknownFlow, now).zigbee_event, "none");
 assert.equal(networkCycle(unknownFlow, now + 29000).zigbee_event, "none");
-assert.equal(networkCycle(unknownFlow, now + 30000).zigbee_event, "network_down", "fonte desconhecida por 30 s preserva falha fechada");
+assert.equal(networkCycle(unknownFlow, now + 30000).zigbee_event, "network_down", "ausência de amostra por 30 s indica perda de observação");
 observe(flow, "offline", now + 10000);
 assert.equal(networkCycle(flow, now + 39000).zigbee_event, "none", "29 s não confirma queda");
 result = networkCycle(flow, now + 40000);
@@ -138,7 +144,7 @@ assert.equal(result.zigbee_event, "network_down", "limite exato de 30 s confirma
 const networkDown = networkNotification(result, flow, nodeMock, globalMock).notification;
 assert.equal(networkDown.id, "zigbee_network_failure");
 assert.equal(networkDown.severity, "critical");
-assert.match(networkDown.translations.en.message, /lost its connection to the coordinator/);
+assert.match(networkDown.translations.en.message, /Bridge reported offline/);
 assert.equal(networkCycle(flow, now + 41000).zigbee_event, "none", "offline repetido não duplica");
 result = networkCycle(flow, now + 40000 + 86400000);
 assert.equal(result.zigbee_event, "network_reminder", "lembrete exato em 24 h");
@@ -229,7 +235,7 @@ assert.match(componentReminder.translations.en.message, /at least 24 hours/);
 assert.equal(componentCycle(componentFlow, "online", now + 86401000).zigbee_component_event, "recovery");
 assert.equal(componentCycle(componentFlow, "online", now + 86402000).zigbee_component_event, "none");
 assert.equal(normalizeComponent({ topic: "zigbee2mqtt/example_component/state", payload: "offline" }, componentFlow, nodeMock, globalMock).zigbee_component_valid, false);
-assert.equal(normalizeObservation({ payload: "unknown" }, flow, nodeMock, globalMock).zigbee_observation_valid, false);
+assert.equal(normalizeObservation({ payload: "unknown" }, flow, nodeMock, globalMock), null);
 
 function routeErrorCycle(targetFlow, at, testMode = false) {
   let current = load({

@@ -114,7 +114,7 @@ grouped(groups.input, { id: "zigbee_broker_status", type: "status", z: TAB, g: g
   name: "FONTE: conexão MQTT", scope: ["zigbee_bridge_state"], x: 220, y: 310, wires: [["zigbee_network_observation_normalize"]] });
 linkIn("zigbee_test_network_input_in", groups.input, "Receber estado TESTE", "zigbee_test_network_input_out", "zigbee_network_observation_normalize", 370, 355);
 fn("zigbee_network_observation_normalize", groups.input, "Adaptar observação MQTT", "zigbee-network-observation-normalize.js", 1, 510, 280, [["zigbee_network_observation_valid"]]);
-sw("zigbee_network_observation_valid", groups.input, "Estado é online ou offline?", "zigbee_observation_valid", "msg", [{ t: "true" }, { t: "else" }], 750, 280, [["zigbee_network_observation_store"], ["zigbee_observation_invalid"]]);
+sw("zigbee_network_observation_valid", groups.input, "Evidência MQTT válida?", "zigbee_observation_valid", "msg", [{ t: "true" }, { t: "else" }], 750, 280, [["zigbee_network_observation_store"], ["zigbee_observation_invalid"]]);
 fn("zigbee_network_observation_store", groups.input, "Guardar observação e instante", "zigbee-network-observation-store.js", 1, 930, 210, [["zigbee_network_cycle_out"]]);
 terminal("zigbee_observation_invalid", groups.input, "Ignorar payload desconhecido", { fill: "grey", shape: "ring", text: "observação inválida" }, 980, 320);
 linkOut("zigbee_network_cycle_out", groups.input, "Observação → ciclo da rede", "zigbee_network_cycle_in", 1110, 250);
@@ -126,7 +126,7 @@ grouped(groups.input, { id: "zigbee_maintenance_read", type: "file in", z: TAB, 
   name: "Ler fatos sanitizados do host", filename: "/data/zigbee-recovery/facts.json", filenameType: "str",
   format: "utf8", chunk: false, sendError: false, encoding: "none", allProps: false, x: 1060, y: 930, wires: [["zigbee_maintenance_store"]] });
 fn("zigbee_maintenance_store", groups.input, "Guardar só a janela de manutenção", "zigbee-maintenance-store.js", 0, 1060, 990, []);
-inject("zigbee_tick", groups.input, "POLÍTICA: avaliar a cada 10 s", [{ p: "payload" }], 230, 420, [["zigbee_tick_network_out", "zigbee_tick_components_out"]], { repeat: "10", once: true, onceDelay: "5" });
+inject("zigbee_tick", groups.input, "POLÍTICA: avaliar a cada 10 s", [{ p: "payload" }, { p: "zigbee_watch_tick", v: "true", vt: "bool" }], 230, 420, [["zigbee_tick_network_out", "zigbee_tick_components_out"]], { repeat: "10", once: true, onceDelay: "5" });
 linkOut("zigbee_tick_network_out", groups.input, "Agenda → rede", "zigbee_network_cycle_in", 500, 400);
 linkOut("zigbee_tick_components_out", groups.input, "Agenda → lembretes", "zigbee_component_reminder_in", 500, 450);
 grouped(groups.input, { id: "zigbee_component_availability", type: "mqtt in", z: TAB, g: groups.input,
@@ -181,9 +181,10 @@ change("zigbee_open_failure", groups.network, "Abrir incidente confirmado", setA
 change("zigbee_mark_checking", groups.network, "Aguardar confirmação ou fonte", setAction("mark_checking", "none"), 2720, 555, [["zigbee_network_mutate_bottom_out"]]);
 linkOut("zigbee_network_mutate_bottom_out", groups.network, "Confirmação → estado", "zigbee_network_mutate_in", 3140, 555);
 linkOut("zigbee_network_mutate_out", groups.network, "Decisão → mutação de estado", "zigbee_network_mutate_in", 3270, 310);
-linkIn("zigbee_network_mutate_in", groups.network, "Receber decisão", ["zigbee_network_mutate_out", "zigbee_network_mutate_top_out", "zigbee_network_mutate_bottom_out"], "zigbee_network_state_mutate", 3380, 310);
-fn("zigbee_network_state_mutate", groups.network, "Aplicar somente mutação", "zigbee-network-state-mutate.js", 1, 3590, 310, [["zigbee_network_finalize"]]);
-fn("zigbee_network_finalize", groups.network, "Persistir e montar estado canônico", "zigbee-network-publish-build.js", 1, 3860, 310, [["zigbee_network_effect_out"]]);
+linkIn("zigbee_network_mutate_in", groups.network, "Receber decisão", ["zigbee_network_mutate_out", "zigbee_network_mutate_top_out", "zigbee_network_mutate_bottom_out"], "zigbee_network_episode", 3380, 310);
+fn("zigbee_network_episode", groups.network, "Episódio", "zigbee-network-episode.js", 1, 3700, 300, [["zigbee_network_state_mutate"]]);
+fn("zigbee_network_state_mutate", groups.network, "Transição", "zigbee-network-state-mutate.js", 1, 3590, 310, [["zigbee_network_finalize"]]);
+fn("zigbee_network_finalize", groups.network, "Persistir e publicar", "zigbee-network-publish-build.js", 1, 3860, 310, [["zigbee_network_effect_out"]]);
 linkOut("zigbee_network_effect_out", groups.network, "Estado canônico → fronteiras", "zigbee_network_effect_in", 4130, 310);
 
 linkIn("zigbee_component_input_in", groups.component, "Receber disponibilidade ou TESTE", ["zigbee_component_input_out", "zigbee_test_component_out"], "zigbee_component_policy_load", 1250, 910);
@@ -374,7 +375,7 @@ change("zigbee_route_exhausted", settle, "Registrar esgotamento uma única vez",
 ], 1900, 3820, [["zigbee_route_exhausted_return"]]);
 linkOut("zigbee_route_exhausted_return", settle, "Esgotamento → persistência", "zigbee_route_confirm_in", 2190, 3820);
 const ready = "zigbee_boot_age_ms >= policy.startup_grace_s * 1000 and zigbee_bridge_online and zigbee_bridge_stable_ms >= policy.recovery_confirmation_s * 1000";
-get("zigbee_network_state_read").initialize = 'flow.set("zigbee_boot_at", Date.now(), "memoryOnly"); flow.set("zigbee_route_live", {}, "memoryOnly");';
+get("zigbee_network_state_read").initialize = 'flow.set("zigbee_boot_at", Date.now(), "memoryOnly"); flow.set("zigbee_bridge_observation", undefined, "memoryOnly"); flow.set("zigbee_route_live", {}, "memoryOnly");';
 // Preserve the 10 s cadence and evaluate buffered observations without new MQTT messages.
 get("zigbee_tick").wires[0].push("zigbee_settle_tick_out");
 linkOut("zigbee_settle_tick_out", groups.input, "Agenda → retomada", "zigbee_settle_tick_in", 750, 940);
@@ -410,7 +411,8 @@ linkIn("zigbee_route_decide_in", groups.component, "Rota ainda aberta", "zigbee_
 get("zigbee_component_availability").wires[0].push("zigbee_live_out");
 linkOut("zigbee_live_out", groups.input, "Dados MQTT → evidência de rota", "zigbee_live_in", 750, 1020);
 linkIn("zigbee_live_in", settle, "Publicações e TESTE sem retained", ["zigbee_live_out", "zigbee_settle_test_live_out"], "zigbee_route_telemetry", 110, 3760);
-get("zigbee_live_in").wires[0].push("zigbee_announce_store");
+get("zigbee_live_in").wires[0].push("zigbee_announce_store", "zigbee_network_sample");
+fn("zigbee_network_sample", settle, "Amostra de coleta MQTT", "zigbee-network-sample.js", 0, 400, 3695, []);
 fn("zigbee_announce_store", settle, "Guardar reinício anunciado pelo módulo", "zigbee-announce-store.js", 0, 400, 3830, []);
 fn("zigbee_route_telemetry", settle, "Guardar somente dados novos do dispositivo", "zigbee-route-telemetry.js", 0, 400, 3760, []);
 // Components now require continuous availability; saved incidents alone cannot recover.

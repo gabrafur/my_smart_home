@@ -71,6 +71,20 @@ imediata. O timer de teste usa uma chave diferente do timer de produção.
 
 ## Zigbee
 
+O monitor mede a cobertura da coleta pela sessão MQTT e pelo ciclo local de
+10 s. Uma lacuna superior a 30 s nesse ciclo invalida a prova anterior.
+O silêncio de `bridge/state` não tem prazo. Uma amostra direta de dispositivo
+com qualidade de enlace comprova apenas coleta. A falha da ponte exige
+`offline` direto e 30 s de estabilidade. O retorno exige 60 s de coleta
+estável e, para uma ponte em falha, `online` direto posterior à queda.
+O adaptador usa a hora de recepção MQTT quando não há relógio de origem.
+Com sessão limpa, rejeita cópias retidas, dados vencidos e regressões.
+O episódio conserva o identificador, as duas durações e o lembrete de 24 h.
+
+Para reproduzir, use o reset de teste, a sequência de rede 2 a 8 e o terminal
+de simulação. O teste automatizado do monitor também injeta desconexão,
+troca de sessão, retenção e perda de cobertura sem avisos reais.
+
 A rede Zigbee usa sua própria dependência local: 180 s de startup e ponte online
 por 60 s antes de iniciar recuperação de rotas ou alertar componentes. Ela não
 precisa da WAN ou VPN para funcionar. Disponibilidade de componente agora exige

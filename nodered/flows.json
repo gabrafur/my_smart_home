@@ -7027,7 +7027,8 @@
             "zigbee_network_mutate_in",
             "zigbee_network_state_mutate",
             "zigbee_network_finalize",
-            "zigbee_network_effect_out"
+            "zigbee_network_effect_out",
+            "zigbee_network_episode"
         ],
         "style": {
             "label": true,
@@ -59747,7 +59748,7 @@
     },
     {
         "finalize": "",
-        "func": "let value = msg.payload;\nif (msg.status) {\n    const normalized = String(msg.status.text || \"\").toLowerCase();\n    value = msg.status.fill === \"red\" || /disconnected|offline|error/.test(normalized) ? \"offline\" : null;\n}\nif (Buffer.isBuffer(value)) value = value.toString(\"utf8\");\nif (typeof value === \"string\") {\n    try {\n        const parsed = JSON.parse(value);\n        value = parsed?.state ?? parsed;\n    } catch {\n        // Zigbee2MQTT também publica online/offline como texto simples.\n    }\n}\nif (value && typeof value === \"object\") value = value.state;\nconst state = String(value || \"\").toLowerCase();\nmsg.zigbee_observation_valid = state === \"online\" || state === \"offline\";\nmsg.zigbee_observed_state = msg.zigbee_observation_valid ? state : \"unknown\";\nmsg.zigbee_now = Number(msg.monitor_now ?? Date.now());\nmsg.zigbee_now_iso = new Date(msg.zigbee_now).toISOString();\nreturn msg;",
+        "func": "const now = Number(msg.monitor_now ?? Date.now());\nconst manual = msg._zigbee_test === true && !msg.topic;\nif (manual && !msg.status && !flow.get(\"zigbee_bridge_observation__test\")) {\n    flow.set(\"zigbee_bridge_observation__test\", { connected: true, session: \"manual\", transport: { at: now, source: \"manual\", session: \"manual\" } });\n}\nlet value = msg.payload;\nlet source = msg.topic;\nlet at = now;\nlet state, expires;\nif (msg.status) {\n    source = \"mqtt.status\";\n    const text = String(msg.status.text || \"\").toLowerCase();\n    if (/disconnect|offline|error|connecting|unavailable|failed/.test(text)) state = \"disconnected\";\n    else if (/connected$/.test(text) && msg.status.fill === \"green\") state = \"connected\";\n    else return null;\n} else {\n    if (!manual && (source !== \"zigbee2mqtt/bridge/state\" || msg.retain !== false || msg.dup)) return null;\n    if (manual) source = \"manual\";\n    if (Buffer.isBuffer(value)) value = value.toString(\"utf8\");\n    if (typeof value === \"string\") {\n        try { value = JSON.parse(value); } catch { /* Plain MQTT state. */ }\n    }\n    state = value?.state ?? value;\n    if (state !== \"online\" && state !== \"offline\") return null;\n    const stamp = value?.timestamp ?? value?.observed_at;\n    const parse = v => typeof v === \"number\" ? v : Date.parse(v);\n    if (stamp != null) at = parse(stamp);\n    expires = parse(value?.expires_at ?? value?.fresh_until);\n    if ((value?.expires_at != null || value?.fresh_until != null) && !(expires > now)) return null;\n    if (msg.properties?.messageExpiryInterval === 0 || !Number.isFinite(at) || at > now) return null;\n}\nmsg.zigbee_observation_valid = true;\nmsg.zigbee_fact = { source, state, at, expires: Number.isFinite(expires) ? expires : null, received_at: now, clock: value?.timestamp != null ||\n    value?.observed_at != null ? \"source\" : \"mqtt_rx\" };\nmsg.zigbee_now = now;\nreturn msg;",
         "g": "grp_zigbee_triggers",
         "id": "zigbee_network_observation_normalize",
         "initialize": "",
@@ -59770,7 +59771,7 @@
         "checkall": "true",
         "g": "grp_zigbee_triggers",
         "id": "zigbee_network_observation_valid",
-        "name": "Estado é online ou offline?",
+        "name": "Evidência MQTT válida?",
         "outputs": 2,
         "property": "zigbee_observation_valid",
         "propertyType": "msg",
@@ -59798,7 +59799,7 @@
     },
     {
         "finalize": "",
-        "func": "const testMode = msg._zigbee_test === true;\nconst key = testMode ? \"zigbee_bridge_observation__test\" : \"zigbee_bridge_observation\";\nconst store = testMode ? undefined : \"memoryOnly\";\nconst previous = store ? flow.get(key, store) : flow.get(key);\nconst observation = {\n    state: msg.zigbee_observed_state,\n    changed_at: previous?.state === msg.zigbee_observed_state\n        ? Number(previous.changed_at || msg.zigbee_now)\n        : msg.zigbee_now\n};\nif (store) flow.set(key, observation, store);\nelse flow.set(key, observation);\nreturn msg;",
+        "func": "const test = msg._zigbee_test === true;\nconst key = \"zigbee_bridge_observation\" + (test ? \"__test\" : \"\");\nconst memory = test ? undefined : \"memoryOnly\";\nconst old = flow.get(key, memory) || {};\nconst fact = msg.zigbee_fact;\nconst now = fact.received_at;\nif (now < old.received_at) return null;\nconst transport = fact.source === \"mqtt.status\";\nif (!transport && old.connected == null) {\n    old.connected = true;\n    old.session = \"rx-\" + now;\n    old.transport = { source: \"mqtt_rx\", session: old.session, at: now, received_at: now };\n}\nlet next;\nif (transport) {\n    const up = fact.state === \"connected\";\n    if (old.connected === up) return null;\n    fact.session = up ? String(now) + \"-\" + (msg._msgid || \"mqtt\") : old.session || \"startup\";\n    next = { tick_at: old.tick_at, state: \"unknown\", changed_at: now, session: fact.session, connected: up,\n        transport: fact, lost_at: old.lost_at ?? now, watermark: old.watermark };\n} else {\n    const policy = flow.get(\"zigbee_monitor_policy_v2\", \"persistent\");\n    const limit = Number(policy?.failure_confirmation_s) * 1000;\n    if (old.connected !== true || !(now - fact.at <= limit) || fact.at < old.transport.at ||\n        fact.at <= old.watermark || fact.at < old.lost_at) return null;\n    fact.session = old.session;\n    const stored = flow.get(\"zigbee_network_monitor_state_v1\" + (test ? \"__test\" : \"\"), test ? undefined : \"persistent\");\n    if (stored?.incident_open && fact.at <= stored.bridge_down?.at) return null;\n    next = { ...old, state: fact.state, watermark: fact.at, direct: fact,\n        changed_at: old.state === fact.state && !(old.direct?.expires && old.direct.expires <= now) ? old.changed_at : now,\n        first_sample: old.first_sample ?? fact, lost_at: null };\n}\nnext.received_at = now;\nflow.set(key, next, memory);\nreturn msg;",
         "g": "grp_zigbee_triggers",
         "id": "zigbee_network_observation_store",
         "initialize": "",
@@ -59860,6 +59861,11 @@
         "props": [
             {
                 "p": "payload"
+            },
+            {
+                "p": "zigbee_watch_tick",
+                "v": "true",
+                "vt": "bool"
             }
         ],
         "repeat": "10",
@@ -60345,10 +60351,10 @@
     },
     {
         "finalize": "",
-        "func": "const testMode = msg._zigbee_test === true;\nconst stateKey = testMode ? \"zigbee_network_monitor_state_v1__test\" : \"zigbee_network_monitor_state_v1\";\nconst historyKey = testMode ? \"zigbee_network_monitor_history_v1__test\" : \"zigbee_network_monitor_history_v1\";\nconst observationKey = testMode ? \"zigbee_bridge_observation__test\" : \"zigbee_bridge_observation\";\nconst get = (key, store) => testMode ? flow.get(key) : flow.get(key, store);\nlet state = get(stateKey, \"persistent\");\nif (!state || typeof state !== \"object\") state = {\n    version: 1, phase: \"checking\", incident_open: false,\n    outage_started_at: null, last_outage_at: null, last_recovery_at: null,\n    last_outage_duration_s: null, last_notification_at: null, next_reminder_at: null\n};\nconst history = get(historyKey, \"persistent\") || {};\nstate.last_outage_at ??= history.last_outage_at ?? null;\nstate.last_recovery_at ??= history.last_recovery_at ?? null;\nstate.last_outage_duration_s ??= history.last_outage_duration_s ?? null;\nconst now = Number(msg.monitor_now ?? msg.zigbee_now ?? Date.now());\nconst bootKey = \"zigbee_boot_at\" + (testMode ? \"__test\" : \"\");\nlet boot = get(bootKey, \"memoryOnly\");\nif (!Number.isFinite(boot)) {\n    boot = now;\n    if (testMode) flow.set(bootKey, boot); else flow.set(bootKey, boot, \"memoryOnly\");\n}\nmsg.zigbee_boot_age_ms = Math.max(0, now - boot);\nlet observation = get(observationKey, \"memoryOnly\");\nif (!observation) {\n    observation = { state: \"unknown\", changed_at: now };\n    if (testMode) flow.set(observationKey, observation);\n    else flow.set(observationKey, observation, \"memoryOnly\");\n}\nconst changedAt = Number(observation.changed_at ?? now);\nmsg.zigbee_state_key = stateKey;\nmsg.zigbee_history_key = historyKey;\nmsg.zigbee_state = state;\nmsg.zigbee_raw_state = observation.state;\nmsg.zigbee_now = now;\nmsg.zigbee_now_iso = new Date(now).toISOString();\nmsg.zigbee_stable_for_ms = Math.max(0, now - changedAt);\n// Planned maintenance holds a new outage, bounded by policy; fresh facts only.\nconst maintenance = testMode ? msg.zigbee_test_maintenance : get(\"zigbee_maintenance_window\", \"memoryOnly\");\nconst maintenanceAt = Number(maintenance?.observed_at);\nmsg.zigbee_maintenance_active = maintenance?.active === true && Number.isFinite(maintenanceAt) &&\n    maintenanceAt <= now + 5000 && now - maintenanceAt <= 120000;\nmsg.zigbee_maintenance_hold = msg.zigbee_maintenance_active &&\n    msg.zigbee_stable_for_ms < Number(msg.policy.maintenance_hold_max_s ?? 1800) * 1000;\nconst lastNotice = Date.parse(state.last_notification_at || state.outage_started_at || \"\");\nconst next = Date.parse(state.next_reminder_at || \"\");\nmsg.zigbee_next_reminder_ms = Number.isFinite(next) ? next :\n    (Number.isFinite(lastNotice) ? lastNotice + msg.policy.reminder_interval_h * 3600000 : now + msg.policy.reminder_interval_h * 3600000);\nreturn msg;",
+        "func": "const testMode = msg._zigbee_test === true;\nconst suffix = testMode ? \"__test\" : \"\";\nconst stateKey = \"zigbee_network_monitor_state_v1\" + suffix;\nconst historyKey = \"zigbee_network_monitor_history_v1\" + suffix;\nconst observationKey = \"zigbee_bridge_observation\" + suffix;\nconst get = (key, store) => testMode ? flow.get(key) : flow.get(key, store);\nconst state = {version: 1, incident_open: false, ...get(stateKey, \"persistent\")};\nconst history = get(historyKey, \"persistent\") || {};\nstate.last_outage_at ??= history.last_outage_at ?? null;\nstate.last_recovery_at ??= history.last_recovery_at ?? null;\nstate.last_outage_duration_s ??= history.last_outage_duration_s ?? null;\nconst now = Number(msg.monitor_now ?? msg.zigbee_now ?? Date.now());\nconst bootKey = \"zigbee_boot_at\" + suffix;\nlet boot = get(bootKey, \"memoryOnly\");\nif (!Number.isFinite(boot)) {\n    boot = now;\n    if (testMode) flow.set(bootKey, boot); else flow.set(bootKey, boot, \"memoryOnly\");\n}\nmsg.zigbee_boot_age_ms = Math.max(0, now - boot);\nconst obs = get(observationKey, \"memoryOnly\") || { state: \"unknown\" };\n\nconst delay = msg.policy.failure_confirmation_s * 1000;\nconst tick = obs.tick_at ?? boot;\nconst expired = obs.direct?.expires && now >= obs.direct.expires;\nif (expired || ((msg.zigbee_watch_tick || obs.tick_at) && now - tick > delay)) {\n    obs.lost_at ??= expired ? obs.direct.expires : tick + delay;\n    obs.state = \"unknown\";\n    obs.changed_at = obs.lost_at;\n    obs.first_sample = null;\n    obs.direct = null;\n    obs.received_at = now;\n    obs.gap = { source: expired ? \"expired\" : \"evaluation_timer\", at: obs.lost_at,\n        received_at: now, session: obs.session || \"startup\" };\n}\nif (msg.zigbee_watch_tick) obs.tick_at = now;\nif (testMode) flow.set(observationKey, obs);\nelse flow.set(observationKey, obs, \"memoryOnly\");\nconst sample = obs.first_sample;\nconst covered = obs.connected === true && sample?.session === obs.session && !!sample;\nconst direct = covered && obs.direct;\nconst bridge = state.incident_open && !!state.bridge_down;\nconst provenOnline = direct?.state === \"online\" && (!bridge || direct.at > state.bridge_down.at);\nconst raw = !covered ? \"unknown\" : direct?.state === \"offline\" ? \"offline\" :\n    provenOnline || !bridge ? \"online\" : \"unknown\";\nconst changedAt = !covered ? obs.lost_at ?? boot : direct ? obs.changed_at : sample.received_at;\nmsg.zigbee_evidence = { transport: obs.transport, gap: obs.gap, sample,\n    direct: obs.direct, covered, session: obs.session ?? \"startup\",\n    since: changedAt, lost: !covered ? obs.gap ?? (obs.connected === false ? obs.transport : null) ??\n        { source: \"initial_sample\", session: obs.session ?? \"startup\", at: obs.lost_at ?? boot, received_at: now } : null };\nmsg.zigbee_state_key = stateKey;\nmsg.zigbee_history_key = historyKey;\nmsg.zigbee_state = state;\nmsg.zigbee_raw_state = raw;\nmsg.zigbee_now = now;\nmsg.zigbee_now_iso = new Date(now).toISOString();\nmsg.zigbee_stable_for_ms = Math.max(0, now - changedAt);\n\nconst maintenance = testMode ? msg.zigbee_test_maintenance : get(\"zigbee_maintenance_window\", \"memoryOnly\");\nconst maintenanceAt = Number(maintenance?.observed_at);\nmsg.zigbee_maintenance_active = maintenance?.active === true && Number.isFinite(maintenanceAt) &&\n    maintenanceAt <= now + 5000 && now - maintenanceAt <= 120000;\nmsg.zigbee_maintenance_hold = msg.zigbee_maintenance_active &&\n    msg.zigbee_stable_for_ms < Number(msg.policy.maintenance_hold_max_s ?? 1800) * 1000;\nconst lastNotice = Date.parse(state.last_notification_at || state.outage_started_at || \"\");\nconst next = Date.parse(state.next_reminder_at || \"\");\nmsg.zigbee_next_reminder_ms = Number.isFinite(next) ? next :\n    (Number.isFinite(lastNotice) ? lastNotice + msg.policy.reminder_interval_h * 3600000 : now + msg.policy.reminder_interval_h * 3600000);\nreturn msg;",
         "g": "grp_zigbee_state",
         "id": "zigbee_network_state_read",
-        "initialize": "flow.set(\"zigbee_boot_at\", Date.now(), \"memoryOnly\"); flow.set(\"zigbee_route_live\", {}, \"memoryOnly\");",
+        "initialize": "flow.set(\"zigbee_boot_at\", Date.now(), \"memoryOnly\"); flow.set(\"zigbee_bridge_observation\", undefined, \"memoryOnly\"); flow.set(\"zigbee_route_live\", {}, \"memoryOnly\");",
         "libs": [],
         "name": "Ler observação e estado persistente",
         "noerr": 0,
@@ -60853,7 +60859,7 @@
         "type": "link in",
         "wires": [
             [
-                "zigbee_network_state_mutate"
+                "zigbee_network_episode"
             ]
         ],
         "x": 3590,
@@ -60862,12 +60868,12 @@
     },
     {
         "finalize": "",
-        "func": "const state = msg.zigbee_state;\nconst action = msg.zigbee_state_action;\nconst interval = msg.policy.reminder_interval_h * 3600000;\nif (action === \"baseline_online\") {\n    state.phase = \"online\";\n} else if (action === \"mark_recovering\") {\n    state.phase = \"recovering\";\n} else if (action === \"recover_online\") {\n    const started = Date.parse(state.outage_started_at || state.last_outage_at || msg.zigbee_now_iso);\n    state.phase = \"online\";\n    state.incident_open = false;\n    state.last_recovery_at = msg.zigbee_now_iso;\n    state.last_outage_duration_s = Number.isFinite(started) ? Math.max(0, Math.round((msg.zigbee_now - started) / 1000)) : null;\n    state.next_reminder_at = null;\n} else if (action === \"mark_checking\") {\n    state.phase = \"checking\";\n} else if (action === \"open_failure\") {\n    const observation = msg._zigbee_test === true ? flow.get(\"zigbee_bridge_observation__test\") : flow.get(\"zigbee_bridge_observation\", \"memoryOnly\");\n    state.phase = \"offline\";\n    state.incident_open = true;\n    state.outage_started_at = new Date(Number(observation?.changed_at || msg.zigbee_now)).toISOString();\n    state.last_outage_at = state.outage_started_at;\n    state.last_notification_at = msg.zigbee_now_iso;\n    state.next_reminder_at = new Date(msg.zigbee_now + interval).toISOString();\n} else if (action === \"keep_offline\") {\n    state.phase = \"offline\";\n} else if (action === \"network_reminder\") {\n    state.phase = \"offline\";\n    state.last_notification_at = msg.zigbee_now_iso;\n    state.next_reminder_at = new Date(msg.zigbee_now + interval).toISOString();\n}\nstate.raw_state = msg.zigbee_raw_state;\nstate.last_checked_at = msg.zigbee_now_iso;\nstate.stable_for_s = Math.floor(msg.zigbee_stable_for_ms / 1000);\nreturn msg;",
+        "func": "const state = msg.zigbee_state;\nconst test = msg._zigbee_test === true;\nconst current = flow.get(msg.zigbee_state_key, test ? undefined : \"persistent\");\nconst live = flow.get(\"zigbee_bridge_observation\" + (test ? \"__test\" : \"\"), test ? undefined : \"memoryOnly\");\nif (current?.sequence !== state.sequence || live?.session !== msg.zigbee_evidence.transport?.session ||\n    live?.direct?.at !== msg.zigbee_evidence.direct?.at) return null;\nstate.sequence = (state.sequence || 0) + 1;\nconst action = msg.zigbee_state_action;\nconst proof = msg.zigbee_evidence;\nconst now = msg.zigbee_now;\nconst interval = msg.policy.reminder_interval_h * 3600000;\nconst opening = action === \"open_failure\";\nconst seconds = at => Math.floor((now - at) / 1000);\nif (state.incident_open) {\n    state.kind = state.bridge_down ? \"bridge\" : \"observation\";\n    if (state.bridge_down) state.bridge_duration_s = seconds(state.bridge_down.since);\n    state.phase = action === \"mark_recovering\" ? \"recovering\" :\n        state.bridge_down ? \"offline\" : \"observation_lost\";\n    if (opening || action === \"network_reminder\") {\n        state.last_notification_at = msg.zigbee_now_iso;\n        state.next_reminder_at = new Date(now + interval).toISOString();\n    }\n    if (action === \"recover_online\") {\n        state.incident_open = false;\n        state.phase = proof.direct ? \"online\" : \"observing\";\n        state.next_reminder_at = null;\n        if (state.bridge_down) {\n            state.online = proof.direct;\n            state.last_recovery_at = msg.zigbee_now_iso;\n            state.last_outage_duration_s = state.bridge_duration_s;\n        }\n    }\n} else {\n    state.phase = action === \"baseline_online\" ? (proof.direct ? \"online\" : \"observing\") : \"checking\";\n}\nstate.evidence = proof;\nstate.raw_state = msg.zigbee_raw_state;\nstate.last_checked_at = msg.zigbee_now_iso;\nstate.stable_for_s = Math.floor(msg.zigbee_stable_for_ms / 1000);\nreturn msg;",
         "g": "grp_zigbee_state",
         "id": "zigbee_network_state_mutate",
         "initialize": "",
         "libs": [],
-        "name": "Aplicar somente mutação",
+        "name": "Transição",
         "noerr": 0,
         "outputs": 1,
         "timeout": 0,
@@ -60877,18 +60883,18 @@
                 "zigbee_network_finalize"
             ]
         ],
-        "x": 3800,
+        "x": 3870,
         "y": 300,
         "z": "monitoramento_zigbee_tab"
     },
     {
         "finalize": "",
-        "func": "const testMode = msg._zigbee_test === true;\nconst state = msg.zigbee_state;\nconst persistedHistory = {\n    last_outage_at: state.last_outage_at,\n    last_recovery_at: state.last_recovery_at,\n    last_outage_duration_s: state.last_outage_duration_s\n};\nif (testMode) {\n    flow.set(msg.zigbee_state_key, state);\n    flow.set(msg.zigbee_history_key, persistedHistory);\n} else {\n    flow.set(msg.zigbee_state_key, state, \"persistent\");\n    flow.set(msg.zigbee_history_key, persistedHistory, \"persistent\");\n}\nconst outages = testMode ? flow.get(\"zigbee_component_outages_v1__test\") : flow.get(\"zigbee_component_outages_v1\", \"persistent\");\nconst unstable = Object.entries(outages || {}).map(([name, rows]) => [name, rows.filter((row) => Date.now() - Date.parse(row.start) < 86400000)])\n    .filter(([, rows]) => rows.length)\n    .map(([name, rows]) => `${name}:${rows.length}:${rows.filter((row) => row.rebooted === false).length}`);\nmsg.zigbee_publications = [\n    { topic: \"nodered/infrastructure/zigbee/connection\", payload: state.phase === \"online\" ? \"ON\" : \"OFF\" },\n    { topic: \"nodered/infrastructure/zigbee/attributes\", payload: JSON.stringify({\n        state: state.phase, raw_state: state.raw_state, stable_for_s: state.stable_for_s,\n        checked_at: state.last_checked_at,\n        last_outage: state.last_outage_at || \"Nenhuma queda confirmada\",\n        last_recovery: state.last_recovery_at || \"Nenhuma recuperação registrada\",\n        last_outage_duration_s: state.last_outage_duration_s,\n        failure_confirmation_s: msg.policy.failure_confirmation_s,\n        recovery_confirmation_s: msg.policy.recovery_confirmation_s,\n        reminder_interval_h: msg.policy.reminder_interval_h,\n        unstable_components: unstable.join(\" \").slice(0, 64) || \"nenhum\",\n        next_reminder: state.incident_open ? state.next_reminder_at : null\n    }) },\n    { topic: \"nodered/infrastructure/zigbee/state\", payload: state.phase }\n];\nreturn msg;",
+        "func": "const test = msg._zigbee_test === true;\nconst s = msg.zigbee_state;\nconst db = test ? undefined : \"persistent\";\nconst {last_outage_at, last_recovery_at, last_outage_duration_s} = s;\nflow.set(msg.zigbee_state_key, s, db);\nflow.set(msg.zigbee_history_key, {last_outage_at, last_recovery_at, last_outage_duration_s}, db);\nconst rowsByName = flow.get(\"zigbee_component_outages_v1\" + (test ? \"__test\" : \"\"), db);\nconst base = \"nodered/infrastructure/zigbee/\";\nconst unstable = Object.entries(rowsByName || {}).map(([name, rows]) => [name, rows.filter((row) => Date.now() - Date.parse(row.start) < 86400000)])\n    .filter(([, rows]) => rows.length)\n    .map(([name, rows]) => `${name}:${rows.length}:${rows.filter((row) => row.rebooted === false).length}`);\nmsg.zigbee_publications = [\n  {topic: base + \"connection\", payload:s.phase === \"online\" ? \"ON\" : s.incident_open && s.bridge_down ? \"OFF\" : \"unknown\" },\n  {topic: base + \"attributes\", payload: JSON.stringify({\n    state: s.phase, raw_state: s.raw_state, stable_for_s: s.stable_for_s,\n    checked_at: s.last_checked_at,\n    incident_id: s.incident_id, incident_open: s.incident_open, kind: s.kind,\n    observation_duration_s: s.observation_duration_s, bridge_duration_s: s.bridge_duration_s,\n    evidence: s.evidence, bridge_down: s.bridge_down, online: s.online,\n    observation_loss: s.loss ?? s.last_loss, restoration: s.restoration,\n    last_outage: s.last_outage_at || \"Nenhuma queda confirmada\",\n    last_recovery: s.last_recovery_at || \"Nenhuma recuperação registrada\",\n    last_outage_duration_s: s.last_outage_duration_s,\n    failure_confirmation_s: msg.policy.failure_confirmation_s,\n    recovery_confirmation_s: msg.policy.recovery_confirmation_s,\n    reminder_interval_h: msg.policy.reminder_interval_h,\n    unstable_components: unstable.join(\" \").slice(0, 64) || \"nenhum\",\n    next_reminder: s.incident_open ? s.next_reminder_at : null\n    }) },\n  {topic: base + \"state\", payload:s.phase }\n];\nreturn msg;",
         "g": "grp_zigbee_state",
         "id": "zigbee_network_finalize",
         "initialize": "",
         "libs": [],
-        "name": "Persistir e montar estado canônico",
+        "name": "Persistir e publicar",
         "noerr": 0,
         "outputs": 1,
         "timeout": 0,
@@ -62791,7 +62797,7 @@
     },
     {
         "finalize": "",
-        "func": "const event = msg.zigbee_event;\nconst date = new Date(msg.zigbee_now);\nconst when = date.toLocaleString(\"pt-BR\");\nconst whenEn = date.toJSON() ?? \"unknown\";\nconst text = {\n    network_down: [\"critical\", \"Falha na rede Zigbee\",\n        `A rede Zigbee está indisponível. O Zigbee2MQTT perdeu a conexão com a antena/coordenador ou parou de funcionar. Detectado em ${when}.`,\n        \"Zigbee: network down\",\n        `The Zigbee network is unavailable. Zigbee2MQTT lost its connection to the coordinator or stopped working. Detected at ${whenEn}.`],\n    network_reminder: [\"critical\", \"Falha na rede Zigbee persiste\",\n        `A rede Zigbee continua indisponível há pelo menos ${msg.policy.reminder_interval_h} horas. Novo lembrete em ${when}. Verifique o Zigbee2MQTT, a antena/coordenador e a conexão MQTT.`,\n        \"Zigbee: network still down\",\n        `The Zigbee network has been unavailable for at least ${msg.policy.reminder_interval_h} hours. Reminder at ${whenEn}. What to do: Check Zigbee2MQTT, the coordinator, and the MQTT connection.`],\n    network_recovery: [\"resolved\", \"Rede Zigbee recuperada\",\n        `A rede Zigbee voltou a funcionar e permaneceu conectada por ${msg.policy.recovery_confirmation_s} segundos. Recuperada em ${when}.`,\n        \"Zigbee: network restored\",\n        `The Zigbee network is working again and stayed connected for ${msg.policy.recovery_confirmation_s} seconds. Recovered at ${whenEn}.`]\n}[event];\nif (!text) return null;\nconst [severity, title, message, titleEn, messageEn] = text;\nconst ids = event === \"network_recovery\" ? { id: \"zigbee_network_recovered\", dismiss_id: \"zigbee_network_failure\" }\n    : { id: \"zigbee_network_failure\" };\nmsg.notification = { ...ids, title, message, severity, translations: { en: { title: titleEn, message: messageEn } } };\nreturn msg;",
+        "func": "const state = msg.zigbee_state;\nconst done = msg.zigbee_event === \"network_recovery\";\nconst remind = msg.zigbee_event === \"network_reminder\";\nconst bridge = state.kind === \"bridge\";\n\n\nconst stamp = \" \" + msg.zigbee_now_iso + \" · \" + state.incident_id;\nconst sec = msg.policy.recovery_confirmation_s;\nconst [sub, fact, subEn, factEn] = done ? bridge ? [\n    \"ponte disponível\", \"Online direto estável por \" + sec + \" s. Ponte disponível. O que fazer: nenhuma ação.\",\n    \"bridge available\", \"Direct online stable for \" + sec + \" s. The outage ended. What to do: no action needed.\"\n] : [\n    \"observação restabelecida\", \"Amostra nova e \" + sec + \" s estáveis. Coleta normal. O que fazer: nenhuma ação.\",\n    \"observation restored\", \"New sample and \" + sec + \" s stable. Monitoring resumed. What to do: no action needed.\"\n] : bridge ? [\n    \"ponte indisponível\", (msg.collection_restored ? \"Observação restabelecida. \" : state.loss ? \"Perda de observação. \" : \"\") +\n        \"Offline direto. Os comandos podem falhar. O que fazer: verifique o Zigbee2MQTT e o MQTT.\",\n    \"bridge unavailable\", (msg.collection_restored ? \"Observation restored. \" : state.loss ? \"Observation lost. \" : \"\") +\n        \"Bridge reported offline. Commands may fail. What to do: check Zigbee2MQTT and MQTT.\"\n] : [\n    \"perda de observação\", \"Sem coleta. Ponte em estado incerto. O que fazer: verifique o MQTT.\",\n    \"observation lost\", \"No sample. Bridge status unknown. What to do: check MQTT.\"\n];\nconst ids = done ? { id: \"zigbee_network_recovered\", dismiss_id: \"zigbee_network_failure\" }\n    : { id: \"zigbee_network_failure\" };\nmsg.observer_alert = { audience: \"owner\" };\nmsg.notification = { ...ids, severity: done ? \"resolved\" : \"critical\",\n    title: \"Zigbee: \" + (remind ? \"lembrete de \" : \"\") + sub,\n    message: fact + stamp,\n    translations: { en: { title: \"Zigbee: \" + (remind ? \"reminder · \" : \"\") + subEn,\n        message: factEn + stamp } } };\nreturn msg;",
         "g": "grp_zigbee_notify",
         "id": "zigbee_network_notification_build",
         "initialize": "",
@@ -64861,7 +64867,8 @@
             "zigbee_route_exhausted_in",
             "zigbee_route_exhausted",
             "zigbee_route_exhausted_return",
-            "zigbee_announce_store"
+            "zigbee_announce_store",
+            "zigbee_network_sample"
         ],
         "style": {
             "label": true,
@@ -65315,7 +65322,8 @@
         "wires": [
             [
                 "zigbee_route_telemetry",
-                "zigbee_announce_store"
+                "zigbee_announce_store",
+                "zigbee_network_sample"
             ]
         ],
         "x": 110,
@@ -116707,5 +116715,43 @@
                 "storage_test_prepare"
             ]
         ]
+    },
+    {
+        "id": "zigbee_network_episode",
+        "type": "function",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_state",
+        "name": "Episódio",
+        "func": "const s = msg.zigbee_state;\nconst e = msg.zigbee_evidence;\nconst now = msg.zigbee_now;\nconst opening = msg.zigbee_state_action === \"open_failure\";\nconst ready = msg.zigbee_boot_age_ms >= msg.policy.startup_grace_s * 1000;\nconst stable = ready && msg.zigbee_stable_for_ms >= msg.policy.failure_confirmation_s * 1000;\nconst iso = at => new Date(at).toISOString();\nconst seconds = at => Math.floor((now - at) / 1000);\nif (opening) {\n    s.incident_open = true;\n    s.incident_id = \"zigbee-\" + e.since;\n    s.outage_started_at = iso(e.since);\n    s.last_loss = s.bridge_down = s.restoration = s.online = null;\n    s.observation_duration_s = s.bridge_duration_s = 0;\n    s.loss_total_s = 0;\n}\nif (s.incident_open) {\n    s.incident_id ??= \"zigbee-\" + (Date.parse(s.outage_started_at) || now);\n    if (!e.covered && !s.loss && (opening || stable)) {\n        s.loss = { ...e.lost, since: e.since };\n        if (!opening && ready) msg.zigbee_event = \"network_down\";\n    }\n    if (msg.zigbee_raw_state === \"offline\" && !s.bridge_down &&\n        (opening || (stable && !msg.zigbee_maintenance_hold))) {\n        s.bridge_down = { ...e.direct, since: e.since };\n        s.last_outage_at = iso(e.since);\n        msg.zigbee_event = \"network_down\";\n    }\n    if (s.loss) {\n        s.observation_duration_s = (s.loss_total_s || 0) + seconds(s.loss.since);\n        if (ready && e.covered && now - e.sample.received_at >= msg.policy.recovery_confirmation_s * 1000) {\n            s.loss_total_s = s.observation_duration_s;\n            s.restoration = e.sample;\n            s.last_loss = s.loss;\n            s.loss = null;\n            if (s.bridge_down && msg.zigbee_state_action !== \"recover_online\") {\n                msg.zigbee_event = \"network_down\";\n                msg.collection_restored = true;\n            }\n        }\n    }\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3700,
+        "y": 300,
+        "wires": [
+            [
+                "zigbee_network_state_mutate"
+            ]
+        ]
+    },
+    {
+        "id": "zigbee_network_sample",
+        "type": "function",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_stabilization",
+        "name": "Amostra de coleta MQTT",
+        "func": "// A nodes-only deploy can leave the broker connected without a new status event.\nconst topic = String(msg.topic || \"\");\nif (msg.retain !== false || msg.dup || msg.properties?.messageExpiryInterval === 0 ||\n    !/^zigbee2mqtt\\/[^/]+$/.test(topic)) return null;\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch { return null; } }\nif (!Number.isFinite(p?.linkquality) || p.linkquality < 0 || p.linkquality > 255) return null;\nconst test = msg._zigbee_test === true;\nconst store = test ? undefined : \"memoryOnly\";\nconst suffix = test ? \"__test\" : \"\";\nconst key = \"zigbee_bridge_observation\" + suffix;\nconst o = flow.get(key, store) || {};\nif (o.connected === false || o.first_sample) return null;\nconst now = Number(msg.monitor_now ?? Date.now());\nconst time = v => typeof v === \"number\" ? v : Date.parse(v);\nconst stamp = p.last_seen ?? p.timestamp;\nconst at = stamp == null ? now : time(stamp);\nconst limit = flow.get(\"zigbee_monitor_policy_v2\", \"persistent\")?.failure_confirmation_s * 1000;\nconst since = o.received_at ?? flow.get(\"zigbee_boot_at\" + suffix, store) ?? now;\nconst expires = p.expires_at ?? p.fresh_until;\nif (!(at >= since && at <= now && now - at <= limit) ||\n    (expires != null && !(time(expires) > now))) return null;\nif (!o.connected) {\n    o.connected = true;\n    o.state = \"unknown\";\n    o.session = \"rx-\" + now;\n    o.transport = { source: \"mqtt_rx\", at: now, session: o.session, received_at: now };\n}\no.received_at = now;\no.first_sample = { source: topic, session: o.session, at, received_at: now,\n    clock: stamp == null ? \"mqtt_rx\" : \"source\" };\no.lost_at = null;\nflow.set(key, o, store);\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 3695,
+        "wires": []
     }
 ]

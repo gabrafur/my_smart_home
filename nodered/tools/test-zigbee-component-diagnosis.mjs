@@ -11,7 +11,8 @@ const flows = JSON.parse(fs.readFileSync(path.resolve(here, "..", "flows.json"),
 const byId = new Map(flows.map((node) => [node.id, node]));
 assert.deepEqual(byId.get("zigbee_component_state_mutate").wires, [["zigbee_component_diagnose"]]);
 assert.deepEqual(byId.get("zigbee_component_diagnose").wires, [["zigbee_component_effect_out", "zigbee_path_offline_out"]]);
-assert.deepEqual(byId.get("zigbee_live_in").wires, [["zigbee_route_telemetry", "zigbee_announce_store"]]);
+assert.deepEqual(byId.get("zigbee_live_in").wires, [["zigbee_route_telemetry", "zigbee_announce_store", "zigbee_network_sample"]]);
+assert.deepEqual(byId.get("zigbee_network_sample").wires, [], "collection evidence cannot issue a command");
 
 const T = Date.UTC(2026, 10, 24, 5);
 const MIN = 60000;

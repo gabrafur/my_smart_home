@@ -72,6 +72,20 @@ stays immediate. The test timer uses a key different from the production timer.
 
 ## Zigbee
 
+The monitor checks MQTT session coverage and the local 10 s evaluation
+cycle. A gap longer than 30 s in that cycle invalidates prior evidence.
+Silence on `bridge/state` has no deadline. A live device sample with link
+quality proves collection only. Bridge failure requires a direct `offline`
+and 30 s of stability. Recovery requires 60 s of stable collection and,
+for a confirmed bridge outage, a direct `online` after the failure.
+The adapter records MQTT receipt time when no source clock exists. With
+a clean session it rejects retained, expired and out-of-order samples.
+One episode keeps its ID, both durations and the original 24 h reminder.
+
+To replay manually, reset test state, follow network steps 2 through 8 and
+check the dry-run terminal. The monitor test also injects disconnects, new
+sessions, retained messages and collection gaps without external alerts.
+
 The Zigbee network uses its own local dependency: 180 s of startup and the
 bridge online for 60 s before starting route recovery or alerting components.
 It does not need the WAN or VPN to work. Component availability now requires

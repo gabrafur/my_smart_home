@@ -74,9 +74,38 @@ const routeNotice=(event='route_failure',code='MAC_NO_ACK',maximum=3,attempts=1)
  zigbee_route_current:{last_error:code,attempts},policy:{route_recovery_max_attempts:maximum,route_recovery_cooldown_min:15,route_stability_s:300}});
 const componentNotice=event=>producer('zigbee-component-notification-build.js',{
  zigbee_component_event:event,zigbee_component:'PRIVATE_COMPONENT_BETA',zigbee_component_key:'synthetic_key',zigbee_now:zigbeeClock,policy:{reminder_interval_h:24}});
-const networkNotice=event=>producer('zigbee-network-notification-build.js',{
+// Recorded legacy alerts remain readable even after the flow stops emitting their attribution.
+const legacyNetworkNotice=event=>{
+ const when='30/10/2026, 22:05:00';
+ const [title,message]={
+  network_down:['Falha na rede Zigbee',`A rede Zigbee está indisponível. O Zigbee2MQTT perdeu a conexão com a antena/coordenador ou parou de funcionar. Detectado em ${when}.`],
+  network_reminder:['Falha na rede Zigbee persiste',`A rede Zigbee continua indisponível há pelo menos 24 horas. Novo lembrete em ${when}. Verifique o Zigbee2MQTT, a antena/coordenador e a conexão MQTT.`],
+  network_recovery:['Rede Zigbee recuperada',`A rede Zigbee voltou a funcionar e permaneceu conectada por 60 segundos. Recuperada em ${when}.`]
+ }[event];
+ return {title,message};
+};
+const networkNotice=(event,kind)=>producer('zigbee-network-notification-build.js',{
+ zigbee_state:{kind,incident_id:'zigbee-'+zigbeeClock},zigbee_now_iso:new Date(zigbeeClock).toISOString(),
  zigbee_event:event,zigbee_now:zigbeeClock,policy:{reminder_interval_h:24,recovery_confirmation_s:60}});
 const cleanNotice=notice=>sanitizeContent(notice.title,notice.message);
+
+test('live Zigbee observation and bridge notices stay distinct and keep episode data private',()=>{
+ for(const event of ['network_down','network_reminder','network_recovery']){
+  const recovery=event==='network_recovery';
+  for(const kind of ['observation','bridge']){
+   const notice=networkNotice(event,kind),out=cleanNotice(notice);
+   assert(notice.title.includes(kind==='bridge'?(recovery?'ponte disponível':'ponte indisponível'):
+    (recovery?'observação restabelecida':'perda de observação')));
+   assert(notice.message.includes('zigbee-'+zigbeeClock));
+   assert(!JSON.stringify(out).includes(String(zigbeeClock)));
+   assert(!JSON.stringify(out).includes(new Date(zigbeeClock).toISOString()));
+   if(kind==='observation'){
+    assert(!out.message_codes.includes('zigbee_network_unavailable'));
+    assert(!out.message_codes.includes('zigbee_network_recovery_notice'));
+   }
+  }
+ }
+});
 
 test('exact live Zigbee producers export reviewed route codes and bounded attempts without names or clocks',()=>{
  for(const code of ['MAC_NO_ACK','NWK_NO_ROUTE','MAC_NO_CHANNEL_ACCESS'])for(let total=1;total<=5;total++){
@@ -91,8 +120,8 @@ test('exact live Zigbee producers export reviewed route codes and bounded attemp
 test('component network recovery and exhausted route templates remain producer claims with no private subject',()=>{
  const notices=[
   [componentNotice('down'),'zigbee_component_unavailable'],[componentNotice('reminder'),'zigbee_component_unavailable'],
-  [componentNotice('recovery'),'zigbee_component_recovery_notice'],[networkNotice('network_down'),'zigbee_network_unavailable'],
-  [networkNotice('network_reminder'),'zigbee_network_unavailable'],[networkNotice('network_recovery'),'zigbee_network_recovery_notice'],
+  [componentNotice('recovery'),'zigbee_component_recovery_notice'],[legacyNetworkNotice('network_down'),'zigbee_network_unavailable'],
+  [legacyNetworkNotice('network_reminder'),'zigbee_network_unavailable'],[legacyNetworkNotice('network_recovery'),'zigbee_network_recovery_notice'],
   [routeNotice('route_recovery'),'zigbee_route_recovery_notice'],[routeNotice('route_recovery_failed','MAC_NO_ACK',3,3),'zigbee_route_unconfirmed']
  ];
  for(const [notice,expected]of notices){const out=cleanNotice(notice),encoded=JSON.stringify(out);
@@ -115,7 +144,7 @@ test('Zigbee private tails and injected diagnostics cannot add claims or export 
 });
 
 test('mismatched titles unknown radio codes and invalid bounds stay unknown',()=>{
- const route=routeNotice(),down=networkNotice('network_down'),reminder=networkNotice('network_reminder');
+ const route=routeNotice(),down=legacyNetworkNotice('network_down'),reminder=legacyNetworkNotice('network_reminder');
  for(const [title,message]of [[componentNotice('down').title,route.message],[route.title,componentNotice('down').message],
   [reminder.title,down.message],[route.title+'Private',route.message],
   [route.title,routeNotice('route_failure','UNKNOWN_PRIVATE_RADIO_CODE').message],

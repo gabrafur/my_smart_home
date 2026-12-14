@@ -11130,7 +11130,7 @@
           "y": 300
         },
         "zigbee_network_state_mutate": {
-          "x": 3800,
+          "x": 3870,
           "y": 300
         },
         "zigbee_network_finalize": {

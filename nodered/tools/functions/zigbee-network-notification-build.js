@@ -1,24 +1,32 @@
-const event = msg.zigbee_event;
-const date = new Date(msg.zigbee_now);
-const when = date.toLocaleString("pt-BR");
-const whenEn = date.toJSON() ?? "unknown";
-const text = {
-    network_down: ["critical", "Falha na rede Zigbee",
-        `A rede Zigbee está indisponível. O Zigbee2MQTT perdeu a conexão com a antena/coordenador ou parou de funcionar. Detectado em ${when}.`,
-        "Zigbee: network down",
-        `The Zigbee network is unavailable. Zigbee2MQTT lost its connection to the coordinator or stopped working. Detected at ${whenEn}.`],
-    network_reminder: ["critical", "Falha na rede Zigbee persiste",
-        `A rede Zigbee continua indisponível há pelo menos ${msg.policy.reminder_interval_h} horas. Novo lembrete em ${when}. Verifique o Zigbee2MQTT, a antena/coordenador e a conexão MQTT.`,
-        "Zigbee: network still down",
-        `The Zigbee network has been unavailable for at least ${msg.policy.reminder_interval_h} hours. Reminder at ${whenEn}. What to do: Check Zigbee2MQTT, the coordinator, and the MQTT connection.`],
-    network_recovery: ["resolved", "Rede Zigbee recuperada",
-        `A rede Zigbee voltou a funcionar e permaneceu conectada por ${msg.policy.recovery_confirmation_s} segundos. Recuperada em ${when}.`,
-        "Zigbee: network restored",
-        `The Zigbee network is working again and stayed connected for ${msg.policy.recovery_confirmation_s} seconds. Recovered at ${whenEn}.`]
-}[event];
-if (!text) return null;
-const [severity, title, message, titleEn, messageEn] = text;
-const ids = event === "network_recovery" ? { id: "zigbee_network_recovered", dismiss_id: "zigbee_network_failure" }
+const state = msg.zigbee_state;
+const done = msg.zigbee_event === "network_recovery";
+const remind = msg.zigbee_event === "network_reminder";
+const bridge = state.kind === "bridge";
+
+
+const stamp = " " + msg.zigbee_now_iso + " · " + state.incident_id;
+const sec = msg.policy.recovery_confirmation_s;
+const [sub, fact, subEn, factEn] = done ? bridge ? [
+    "ponte disponível", "Online direto estável por " + sec + " s. Ponte disponível. O que fazer: nenhuma ação.",
+    "bridge available", "Direct online stable for " + sec + " s. The outage ended. What to do: no action needed."
+] : [
+    "observação restabelecida", "Amostra nova e " + sec + " s estáveis. Coleta normal. O que fazer: nenhuma ação.",
+    "observation restored", "New sample and " + sec + " s stable. Monitoring resumed. What to do: no action needed."
+] : bridge ? [
+    "ponte indisponível", (msg.collection_restored ? "Observação restabelecida. " : state.loss ? "Perda de observação. " : "") +
+        "Offline direto. Os comandos podem falhar. O que fazer: verifique o Zigbee2MQTT e o MQTT.",
+    "bridge unavailable", (msg.collection_restored ? "Observation restored. " : state.loss ? "Observation lost. " : "") +
+        "Bridge reported offline. Commands may fail. What to do: check Zigbee2MQTT and MQTT."
+] : [
+    "perda de observação", "Sem coleta. Ponte em estado incerto. O que fazer: verifique o MQTT.",
+    "observation lost", "No sample. Bridge status unknown. What to do: check MQTT."
+];
+const ids = done ? { id: "zigbee_network_recovered", dismiss_id: "zigbee_network_failure" }
     : { id: "zigbee_network_failure" };
-msg.notification = { ...ids, title, message, severity, translations: { en: { title: titleEn, message: messageEn } } };
+msg.observer_alert = { audience: "owner" };
+msg.notification = { ...ids, severity: done ? "resolved" : "critical",
+    title: "Zigbee: " + (remind ? "lembrete de " : "") + sub,
+    message: fact + stamp,
+    translations: { en: { title: "Zigbee: " + (remind ? "reminder · " : "") + subEn,
+        message: factEn + stamp } } };
 return msg;
