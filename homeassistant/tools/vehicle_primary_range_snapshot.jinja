@@ -1,0 +1,57 @@
+{# One restored HA template sensor. Never set availability on this helper.
+   v1|quality|observed|calculated|km|start|start_pct|end_pct|distance|used|remaining|
+   km_per_l|start_odo|end_odo|start_report|end_report|count|refill|km_day|days|target #}
+{%- set old = (this.state | default('') | string).split('|') -%}
+{%- set saved = old | length == 21 and old[0] == 'v1' and is_number(old[4]) -%}
+{%- set previous = old[2] | float(0) if saved else 0 -%}
+{%- set w = 'sensor.vehicle_primary_bluelink_window' -%}
+{%- set c = 'sensor.vehicle_primary_refresh_coordinator' -%}
+{%- set fresh = state_attr(c,'data_freshness') -%}
+{%- set limit = [3600, state_attr(c,'data_fresh_within_seconds') | float(3600)] | min -%}
+{%- set clock = as_timestamp(now()) | int -%}
+{%- set provider = as_timestamp(states('sensor.vehicle_primary_last_updated_at'), none) -%}
+{%- set observed = state_attr(w,'end_time') | float(none) -%}
+{%- set start = state_attr(w,'start_time') | float(none) -%}
+{%- set level = state_attr(w,'fuel_percent') | float(none) -%}
+{%- set drop = state_attr(w,'drop_percent') | float(none) -%}
+{%- set distance = state_attr(w,'distance_km') | float(none) -%}
+{%- set first = state_attr(w,'start_percent') | float(none) -%}
+{%- set ready = states(w) == 'ready' and fresh == 'healthy'
+    and observed is not none and provider is not none and start is not none
+    and observed > start > 0 and (observed - provider) | abs <= 1
+    and -60 <= clock - observed <= limit and observed > previous
+    and level is not none and 0 <= level <= 100
+    and level == states('sensor.vehicle_primary_fuel_level') | float(none)
+    and drop is not none and 10 <= drop <= 100 - level and first is not none and (first - level - drop)|abs < 0.00001
+    and distance is not none and distance > 0
+    and is_number(state_attr(w,'start_odometer')) and is_number(state_attr(w,'end_odometer'))
+    and state_attr(w,'observations') | int(0) >= 5 -%}
+{%- if ready -%}
+  {%- set used = 50 * drop / 100 -%}
+  {%- set remaining = 50 * level / 100 -%}
+  {%- set efficiency = distance / used -%}
+  {{- ['v1','fresh',observed|int,clock,(remaining * efficiency)|round(2),start|int,
+      first|int if first == first|int else first,level|int if level == level|int else level,distance,used,remaining,efficiency|round(2),
+      state_attr(w,'start_odometer'),state_attr(w,'end_odometer'),
+      state_attr(w,'start_reported')|int(''),state_attr(w,'end_reported')|int(''),
+      state_attr(w,'observations'),state_attr(w,'refill_time')|int(''),
+      state_attr(w,'km_per_day')|float(''),state_attr(w,'usage_days')|float(''),
+      state_attr(w,'refill_percent')|float('')] | join('|') -}}
+{%- elif saved -%}
+  {%- if previous <= 0 or previous > clock + 60 -%}
+    {%- set quality = 'no_time' -%}
+  {%- elif old[1] == 'stale' or clock - previous > limit or fresh in ['critical','attention'] or states(w) == 'stale' -%}
+    {%- set quality = 'stale' -%}
+  {%- elif provider is none or observed is none -%}
+    {%- set quality = 'no_time' -%}
+  {%- elif old[1] != 'fresh' or observed != previous or (provider - previous)|abs > 1
+      or states(w) != 'ready' or fresh != 'healthy' or level != old[7]|float(none)
+      or level != states('sensor.vehicle_primary_fuel_level')|float(none) -%}
+    {%- set quality = 'pending' -%}
+  {%- else -%}
+    {%- set quality = 'fresh' -%}
+  {%- endif -%}
+  {{- (['v1',quality] + old[2:]) | join('|') -}}
+{%- else -%}
+  empty
+{%- endif -%}

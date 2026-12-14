@@ -146,8 +146,10 @@ def main() -> None:
     assert "type: custom:vehicle-range-card" in overview
     assert "native: sensor.garagem_vehicle_primary_total_driving_range" in overview
     assert "reference: sensor.vehicle_primary_pbev_range" in overview
-    assert "estimate: sensor.vehicle_primary_measured_range" in overview
-    assert "window: sensor.vehicle_primary_bluelink_window" in overview
+    assert "snapshot: sensor.vehicle_primary_range_snapshot" in overview
+    assert "getCardSize() { return 8; }" in card
+    assert "sensor.vehicle_primary_bluelink_window" not in overview
+    assert "data_fresh_within_seconds" not in card
     assert "trip_average" not in overview
     assert "estimated_fuel_efficiency" not in overview
     assert "fuel_efficiency" not in overview

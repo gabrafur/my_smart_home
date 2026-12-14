@@ -12,6 +12,11 @@ QUERY = (HA / "tools/vehicle_primary_bluelink_window.sql").read_text()
 TEMPLATE = (HA / "tools/vehicle_primary_measured_range.jinja").read_text()
 
 
+SNAPSHOT = (HA / "tools/vehicle_primary_range_snapshot.jinja").read_text()
+INPUTS = (HA / "tools/vehicle_primary_range_inputs.jinja").read_text()
+STATUS = (HA / "tools/vehicle_primary_range_status.jinja").read_text()
+
+
 class BluelinkWindow(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
@@ -91,31 +96,83 @@ class BluelinkWindow(unittest.TestCase):
         self.assertEqual((row["start_reported"], row["end_reported"]), (self.now-250, self.now-10))
         self.assertEqual(row["observations"], 5)
         card = (HA / "www/vehicle-range-card.js").read_text()
-        summary = (HA / "tools/vehicle_primary_range_inputs.jinja").read_text()
         for attr in ("start_odometer", "end_odometer", "used_liters", "remaining_liters"):
             self.assertIn("a." + attr, card)
-            self.assertIn(attr, summary)
+        for projection in (TEMPLATE, INPUTS, STATUS):
+            self.assertIn("sensor.vehicle_primary_range_snapshot", projection)
+            self.assertNotIn("bluelink_window", projection)
+        self.assertNotIn("data_freshness", card)
+        self.assertNotIn("1800", card)
 
-    def test_inputs_fit_the_mcp_scalar_contract(self):
+    def test_retention_replay_and_mcp_projections(self):
         try:
             import jinja2
         except ImportError as error:
             raise unittest.SkipTest("Jinja2 unavailable") from error
-        self.populate()
-        row = self.result()
         env = jinja2.Environment(undefined=jinja2.StrictUndefined)
         env.filters["timestamp_custom"] = lambda t, fmt: time.strftime(fmt, time.gmtime(t))
-        summary = env.from_string((HA / "tools/vehicle_primary_range_inputs.jinja").read_text())
+        templates = [env.from_string(t) for t in (SNAPSHOT, TEMPLATE, INPUTS, STATUS)]
+        self.populate()
+        row = self.result()
+        t = self.now
+        row.update(start_percent=100, fuel_percent=69, drop_percent=31, distance_km=145.297,
+                   end_odometer=row["start_odometer"]+145.297, start_time=t-600)
+        values = {"sensor.vehicle_primary_bluelink_window": "ready",
+                  "sensor.vehicle_primary_last_updated_at": t, "sensor.vehicle_primary_fuel_level": "69"}
+        coordinator = {"data_freshness": "healthy", "data_fresh_within_seconds": 1800}
 
-        def render(value):
-            return summary.render(states=lambda e: row["status"] if e.endswith("window") else value,
-                                  is_number=lambda x: isinstance(x, float),
-                                  state_attr=lambda e, k: row[k]).strip()
+        def replay(old, clock):
+            def render(template):
+                return template.render(
+                    this={"state": old}, states=values.__getitem__, now=lambda: clock,
+                    as_timestamp=lambda x, default=None: x, is_number=lambda x: str(x).replace(".", "", 1).isdigit(),
+                    state_attr=lambda e, k: (row if e.endswith("_window") else coordinator).get(k),
+                ).strip()
+            record = values["sensor.vehicle_primary_range_snapshot"] = render(templates[0])
+            self.assertLessEqual(len(record), 255)
+            number, inputs, status = [render(x) for x in templates[1:]]
+            for text in [inputs, status]:
+                self.assertRegex(text, r"^[\w ._:+%/°µ,()-]{1,64}$")
+            return record, number, inputs, status
 
-        self.assertEqual(render(None), "unavailable")
-        text = render(400.0)
-        self.assertRegex(text, r"^[0-9 .%/:xkmL-]{1,64}$")
-        self.assertRegex(text, r"100(?:\.0)?km/10\.0L x 40\.0L")
+        values["sensor.vehicle_primary_last_updated_at"] = None
+        self.assertEqual(replay("unknown", t), ("empty", "unavailable", "unavailable", "Sem estimativa válida"))
+        values["sensor.vehicle_primary_last_updated_at"] = t
+        first, km, inputs, status = replay("empty", t+12)
+        self.assertEqual(km, "323.4")
+        self.assertIn("145.297km/15.5L x 34.5L", inputs)
+        self.assertTrue(status.startswith("fresh "))
+        self.assertEqual(replay(first, t+400)[0], first)
+        values["sensor.vehicle_primary_last_updated_at"] = t+500
+        row["distance_km"] = 160
+        pending, *rest = replay(first, t+501)
+        self.assertEqual(rest[:2], [km, inputs])
+        self.assertTrue(rest[2].startswith("pending "))
+        row["end_time"] = t-10
+        values["sensor.vehicle_primary_last_updated_at"] = t-10
+        self.assertEqual(replay(pending, t+510)[0], pending)
+        row["end_time"] = None
+        self.assertTrue(replay(pending, t+600)[3].startswith("no_time "))
+        row["end_time"] = values["sensor.vehicle_primary_last_updated_at"] = t
+        stale, same, audit, status = replay(pending, t+1860)
+        self.assertTrue(status.startswith("stale 323.4km 31min"))
+        self.assertEqual((same, audit), (km, inputs))
+        self.assertEqual(stale.split("|")[2:], first.split("|")[2:])
+        # A restored state must survive startup without SQL and repeated reports.
+        values["sensor.vehicle_primary_bluelink_window"] = "unavailable"
+        self.assertEqual(replay(stale, t+2000)[0], stale)
+        values["sensor.vehicle_primary_bluelink_window"] = "ready"
+        row["end_time"] = values["sensor.vehicle_primary_last_updated_at"] = t+2100
+        coordinator["data_freshness"] = "critical"
+        self.assertEqual(replay(stale, t+2101)[0], stale)
+        coordinator["data_freshness"] = "healthy"
+        values["sensor.vehicle_primary_fuel_level"] = "70"
+        self.assertEqual(replay(stale, t+2102)[0], stale)
+        values["sensor.vehicle_primary_fuel_level"] = "69"
+        new, value, audit, status = replay(stale, t+2110)
+        self.assertEqual(new.split("|")[1:4], ["fresh", str(t+2100), str(t+2110)])
+        self.assertNotEqual(value, km)
+        self.assertNotEqual(audit, inputs)
 
     def test_missing_and_stale(self):
         self.assertEqual(self.result()["status"], "missing")
@@ -140,33 +197,6 @@ class BluelinkWindow(unittest.TestCase):
         self.populate(10)
         self.add(78, 100)
         self.assertEqual(self.result()["status"], "insufficient")
-
-    def test_template_requires_fresh_matching_sources(self):
-        try:
-            import jinja2
-        except ImportError as error:
-            raise unittest.SkipTest("Jinja2 unavailable") from error
-        self.populate()
-        row = self.result()
-        window = "sensor.vehicle_primary_bluelink_window"
-        values = {window: "ready", "sensor.vehicle_primary_fuel_level": "80",
-                  "sensor.vehicle_primary_last_updated_at": self.now}
-        template = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(TEMPLATE)
-
-        def render(fresh="healthy"):
-            return template.render(
-                states=values.__getitem__, now=lambda: self.now,
-                as_timestamp=lambda x, default=None: x,
-                state_attr=lambda entity, key: row[key] if entity == window else fresh,
-            ).strip()
-
-        self.assertEqual(render(), "400.0")
-        self.assertEqual(render("critical"), "unavailable")
-        values["sensor.vehicle_primary_fuel_level"] = "79"
-        self.assertEqual(render(), "unavailable")
-        values["sensor.vehicle_primary_fuel_level"] = "80"
-        values["sensor.vehicle_primary_last_updated_at"] -= 2
-        self.assertEqual(render(), "unavailable")
 
     def test_card_uses_published_results_only(self):
         card = (HA / "www/vehicle-range-card.js").read_bytes()

@@ -23,8 +23,7 @@ views:
             title: Range
             fuel: sensor.vehicle_primary_fuel_level
             native: sensor.garagem_vehicle_primary_total_driving_range
-            estimate: sensor.vehicle_primary_measured_range
-            window: sensor.vehicle_primary_bluelink_window
+            snapshot: sensor.vehicle_primary_range_snapshot
             reference: sensor.vehicle_primary_pbev_range
             odometer: sensor.garagem_vehicle_primary_odometer
           - type: grid

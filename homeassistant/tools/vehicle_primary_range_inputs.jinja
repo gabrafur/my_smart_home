@@ -1,9 +1,7 @@
-{# Readable companion for clients that only receive the state, not attributes. #}
-{%- set w = 'sensor.vehicle_primary_bluelink_window' -%}
-{%- set result = states('sensor.vehicle_primary_measured_range') -%}
-{%- if states(w) == 'ready' and is_number(result)
-    and state_attr(w,'start_odometer') is not none and state_attr(w,'end_odometer') is not none -%}
-{{ state_attr(w,'start_time') | timestamp_custom('%d/%m %H:%M') }} {{ state_attr(w,'start_percent') }}% - {{ state_attr(w,'end_time') | timestamp_custom('%d/%m %H:%M') }} {{ state_attr(w,'fuel_percent') }}% {{ state_attr(w,'distance_km') }}km/{{ state_attr(w,'used_liters') }}L x {{ state_attr(w,'remaining_liters') }}L
+{# Never join the live SQL window to an older calculated value. #}
+{%- set p = states('sensor.vehicle_primary_range_snapshot').split('|') -%}
+{%- if p | length == 21 and p[0] == 'v1' and is_number(p[2]) and is_number(p[5]) -%}
+{{ p[5] | int | timestamp_custom('%d/%m %H:%M') }} {{ p[6] }}% - {{ p[2] | int | timestamp_custom('%d/%m %H:%M') }} {{ p[7] }}% {{ p[8] }}km/{{ p[9] }}L x {{ p[10] }}L
 {%- else -%}
 unavailable
 {%- endif -%}

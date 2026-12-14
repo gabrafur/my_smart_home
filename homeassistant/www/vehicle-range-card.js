@@ -10,17 +10,24 @@ class VehicleRangeCard extends HTMLElement {
     this.signature = null;
   }
 
-  getCardSize() { return 7; }
+  getCardSize() { return 8; }
 
   set hass(hass) {
     const c = this.config;
     if (!c) return;
-    const [tank, native, estimate, windowSensor, reference, odometer] =
-      [c.fuel, c.native, c.estimate, c.window, c.reference, c.odometer].map(id => hass.states[id]);
-    const a = windowSensor?.attributes || {};
+    const [tank, native, snapshot, reference, odometer] =
+      [c.fuel, c.native, c.snapshot, c.reference, c.odometer].map(id => hass.states[id]);
+    // Render a single versioned record. Never mix live SQL fields with retained values.
+    const parts = (snapshot?.state || "").split("|");
+    const [version, quality, end_time, calculated, km, start_time, start_percent, fuel_percent,
+      distance_km, used_liters, remaining_liters, km_per_l, start_odometer, end_odometer,
+      start_reported, end_reported, observations, refill_time, km_per_day, usage_days, refill_percent] = parts;
+    const estimate = {state: version === "v1" && parts.length === 21 ? km : null};
+    const a = {end_time, start_time, start_percent, fuel_percent, distance_km, used_liters,
+      remaining_liters, km_per_l, start_odometer, end_odometer, start_reported, end_reported,
+      observations, refill_time, km_per_day, usage_days, refill_percent};
     const minute = Math.floor(Date.now() / 60000);
-    const signature = JSON.stringify([minute, tank?.state, native?.state, estimate?.state,
-      windowSensor?.state, a,
+    const signature = JSON.stringify([minute, tank?.state, native?.state, snapshot?.state,
       reference?.state, odometer?.state]);
     if (signature === this.signature) return;
     this.signature = signature;
@@ -37,11 +44,11 @@ class VehicleRangeCard extends HTMLElement {
       return `<div class="row"><span>${name}</span><i><b style="left:${left}%;width:${width}%;background:${color}"></b></i>
         <strong>${fmt(low)}–${fmt(high)} km</strong></div>`;
     };
-    const gauge = (label, value, icon, color) => `<div class="metric" style="--accent:${color}">
+    const gauge = (label, value, icon, color, digits = 0) => `<div class="metric" style="--accent:${color}">
       <div class="caption"><ha-icon icon="${icon}"></ha-icon>${label}</div>
-      <div class="value">${fmt(value)} <small>km</small></div>
+      <div class="value">${fmt(value,digits)} <small>km</small></div>
       <i><b style="width:${valid(value) ? 100 * Number(value) / scale : 0}%"></b></i></div>`;
-    const stamp = v => valid(v) ? new Date(Number(v)*1000).toLocaleString("pt-BR",
+    const stamp = v => valid(v) && Number(v) > 0 ? new Date(Number(v)*1000).toLocaleString("pt-BR",
       {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:hass.config.time_zone}) : "—";
     const endpoint = (label, observed, reported, km, pct) => `<div class="endpoint">
       <strong>${label} · ${fmt(km,3)} km · ${fmt(pct)}%</strong>
@@ -50,11 +57,15 @@ class VehicleRangeCard extends HTMLElement {
     const forecast = valid(estimate?.state) && valid(a.refill_time)
       ? new Date(a.refill_time * 1000).toLocaleDateString(en ? "en-GB" : "pt-BR",
         {day:"numeric", month:"short", year:"numeric", timeZone:hass.config.time_zone}) : null;
-    const unavailable = windowSensor?.state === "no_refill"
-      ? t("Aguardando o próximo abastecimento", "Waiting for the next refill")
-      : windowSensor?.state === "insufficient"
-        ? t("Acumulando distância e consumo", "Collecting distance and fuel data")
-        : t("Sem leitura recente e sincronizada", "No recent matched reading");
+    const unavailable = t("Sem estimativa válida","No valid estimate");
+    const label = {
+      fresh: t("Estimativa atual","Current estimate"),
+      stale: t("Desatualizada · última estimativa válida","Outdated · last valid estimate"),
+      pending: t("Aguardando sincronização · última estimativa válida","Sync pending · last valid estimate"),
+      no_time: t("Horário da telemetria não confirmado","Telemetry time unconfirmed")
+    }[quality];
+    const age = valid(end_time) && Number(end_time) > 0 && quality !== "no_time"
+      ? fmt(Math.max(0, Math.floor((Date.now()/1000 - Number(end_time))/60))) + " min" : "—";
     this.shadowRoot.innerHTML = `
       <style>
         :host{display:block;container-type:inline-size}
@@ -69,7 +80,7 @@ class VehicleRangeCard extends HTMLElement {
         .ticks div{height:100%;background:var(--primary-color)}
         .metrics{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0 12px}
         .caption{font-size:13px;font-weight:500}
-        .value{font-size:clamp(30px,10cqw,40px);line-height:1.27;font-weight:600;letter-spacing:-1px}
+        .value{font-size:clamp(23px,8.6cqw,36px);line-height:1.27;font-weight:600;letter-spacing:-1px}
         small{font-size:15px;font-weight:400;color:var(--secondary-text-color);letter-spacing:0}
         ha-card{--track:color-mix(in srgb,currentColor 12%,transparent)}
         i,b{display:block;position:relative;height:6px;border-radius:8px}
@@ -83,6 +94,9 @@ class VehicleRangeCard extends HTMLElement {
         summary{cursor:pointer;color:var(--primary-color);font-weight:500}
         .endpoint{padding-left:10px;border-left:3px solid #17b497;margin:10px 0}
         .endpoint+.endpoint{border-color:#439cf4}
+        .reading{border-left:3px solid #de9c39;padding:2px 8px;margin:10px 0;font-size:13px}
+        .reading.current{border-color:#17b497}
+        .reading strong{display:block;margin-bottom:3px}
         .forecast{display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px;
           border-radius:12px;background:color-mix(in srgb,#17b497 10%,transparent)}
         .forecast ha-icon{--mdc-icon-size:24px;color:#17b497}
@@ -102,9 +116,13 @@ class VehicleRangeCard extends HTMLElement {
         </header>
         <div class="metrics">
           ${gauge("Bluelink", native?.state, "mdi:car-connected", "#439cf4")}
-          ${gauge(t("Calculada","Calculated"), estimate?.state, "mdi:map-marker-distance", "#17b497")}
+          ${gauge(t("Calculada","Calculated"), estimate.state, "mdi:map-marker-distance", quality === "fresh" ? "#17b497" : "#de9c39",1)}
         </div>
-        ${valid(estimate?.state) ? `<div class="summary"><span>≈ ${fmt(a.km_per_l, 2)} km/L</span><span>${fmt(a.distance_km, 1)} km</span><span>${t("desde","since")} ${date(a.start_time)}</span></div>
+        ${valid(estimate?.state) ? `<div class="reading ${quality === "fresh" ? "current" : ""}">
+          <strong>${label || unavailable}</strong>
+          Bluelink ${stamp(end_time)} · ${age}
+          <div class="hint">${t("Cálculo","Calculated")} ${stamp(calculated)} · ${t("Reporte HA","HA report")} ${stamp(end_reported)}</div>
+        </div><div class="summary"><span>≈ ${fmt(a.km_per_l, 2)} km/L</span><span>${fmt(a.distance_km, 1)} km</span><span>${t("desde","since")} ${date(a.start_time)}</span></div>
         <div class="hint">${t("Estimativa pelo odômetro e nível do tanque","Estimate from odometer and fuel level")} · Bluelink</div>` :
         `<div class="hint">${unavailable}</div>`}
         ${valid(estimate?.state) && valid(a.start_odometer) ? `<details ${expanded ? "open" : ""}>
@@ -124,7 +142,6 @@ class VehicleRangeCard extends HTMLElement {
           ${track(t("Gasolina","Gasoline"),ranges?.[3],ranges?.[4],"#9481e6")}
         </section>
         <footer><ha-icon icon="mdi:counter"></ha-icon>${t("Odômetro","Odometer")} ${fmt(odometer?.state)} km
-          <span class="right">${valid(a.end_time) ? t("Há ","")+fmt(Math.max(0, minute - Math.floor(Number(a.end_time)/60)))+t(" min"," min ago") : ""}</span>
         </footer>
       </ha-card>`;
   }
