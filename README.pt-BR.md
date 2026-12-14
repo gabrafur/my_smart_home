@@ -202,13 +202,19 @@ make demo-stack          # mostra usuário e senha da demo; HA na :8124, Node-RE
 make demo-stack-down     # remove os containers e volumes da demo
 ```
 
-| Casa | Sistema |
-| --- | --- |
-| ![Painel Casa sintético da demo](docs/assets/generated/demo-casa.png) | ![Painel Sistema sintético da demo](docs/assets/generated/demo-sistema.png) |
-
 Usa os mesmos digests de imagem da stack real, nunca monta estado privado e
 não aciona dispositivo real. Detalhes:
 [Bootstrap e demo](docs/BOOTSTRAP_DEMO.md#stack-de-demo-em-docker).
+
+### Galeria de painéis
+
+As ilustrações dos painéis Casa, Sistema e Carro usam dados sintéticos.
+
+![Painel Casa com acesso rápido, climatização e iluminação](docs/assets/generated/dashboard-home.png)
+
+![Painel Sistema com saúde do servidor, serviços e backups](docs/assets/generated/dashboard-system.png)
+
+![Painel Carro com autonomia, localização ocultada e comandos remotos](docs/assets/generated/dashboard-vehicle.png)
 
 ## Faça um fork para a sua casa
 

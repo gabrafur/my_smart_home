@@ -1,4 +1,4 @@
-title: Creta
+title: Carro
 views:
   - title: Visão geral
     path: vehicle_primary
@@ -86,6 +86,7 @@ views:
           - type: map
             entities:
               - entity: device_tracker.vehicle_primary_location_nodered
+                name: Carro
             hours_to_show: 12
             default_zoom: 15
           - type: markdown
@@ -155,7 +156,7 @@ views:
                     role: vehicle_primary
                     action: locate
                   confirmation:
-                    text: Acionar a buzina e as luzes do Creta por aproximadamente 30 segundos?
+                    text: Acionar a buzina e as luzes do carro por aproximadamente 30 segundos?
               - type: tile
                 entity: input_button.vehicle_primary_lock_now
                 name: Travar portas
@@ -167,14 +168,14 @@ views:
                   target:
                     entity_id: input_button.vehicle_primary_lock_now
                   confirmation:
-                    text: Travar as portas do Creta remotamente?
+                    text: Travar as portas do carro remotamente?
                 icon_tap_action:
                   action: perform-action
                   perform_action: input_button.press
                   target:
                     entity_id: input_button.vehicle_primary_lock_now
                   confirmation:
-                    text: Travar as portas do Creta remotamente?
+                    text: Travar as portas do carro remotamente?
                 hold_action:
                   action: none
                 icon_hold_action:
@@ -190,14 +191,14 @@ views:
                   target:
                     entity_id: input_button.vehicle_primary_unlock_now
                   confirmation:
-                    text: Destravar as portas do Creta remotamente?
+                    text: Destravar as portas do carro remotamente?
                 icon_tap_action:
                   action: perform-action
                   perform_action: input_button.press
                   target:
                     entity_id: input_button.vehicle_primary_unlock_now
                   confirmation:
-                    text: Destravar as portas do Creta remotamente?
+                    text: Destravar as portas do carro remotamente?
                 hold_action:
                   action: none
                 icon_hold_action:

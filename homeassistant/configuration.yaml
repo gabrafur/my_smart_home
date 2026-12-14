@@ -44,7 +44,7 @@ lovelace:
     # dashboard URL, so `/creta-viagens` would otherwise become a 404.
     creta-viagens:
       mode: yaml
-      title: Creta
+      title: Carro
       icon: mdi:car
       show_in_sidebar: true
       filename: dashboards/vehicle_primary.yaml
@@ -67,7 +67,7 @@ lovelace:
       filename: dashboards/en/casa.yaml
     creta-en:
       mode: yaml
-      title: Creta
+      title: Car
       icon: mdi:car
       show_in_sidebar: true
       require_admin: true

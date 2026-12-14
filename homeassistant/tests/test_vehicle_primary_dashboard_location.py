@@ -17,10 +17,12 @@ def main() -> None:
     dashboard = DASHBOARD.read_text(encoding="utf-8")
     controls = CONTROLS.read_text(encoding="utf-8")
 
+    assert dashboard.startswith("title: Carro\n")
     assert "heading: Último estacionamento e viagens" in dashboard
     assert "o mapa mostra o último estacionamento confirmado" in dashboard
     assert "não fornece a posição enquanto o veículo está em movimento" in dashboard
     assert "entity: device_tracker.vehicle_primary_location_nodered" in dashboard
+    assert "entity: device_tracker.vehicle_primary_location_nodered\n                name: Carro" in dashboard
     assert "states.device_tracker.vehicle_primary_location_nodered" in dashboard
     assert "states.device_tracker.vehicle_primary %}" not in dashboard
     assert "name: Posição confirmada em" not in dashboard
@@ -141,7 +143,7 @@ def main() -> None:
     assert "entity: lock.vehicle_primary_door_lock" not in dashboard
     assert "vehicle_primary_lock_now:" in controls
     assert "vehicle_primary_unlock_now:" in controls
-    assert "text: Travar as portas do Creta remotamente?" in dashboard
+    assert "text: Travar as portas do carro remotamente?" in dashboard
     overview = dashboard.split("  - title: Detalhes", 1)[0]
     assert "type: custom:vehicle-range-card" in overview
     assert "native: sensor.garagem_vehicle_primary_total_driving_range" in overview

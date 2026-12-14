@@ -48,7 +48,7 @@ views:
         show_state: true
       - type: entity
         entity: lock.vehicle_primary_door_lock
-        name: Creta
+        name: Carro
         show_name: true
         show_state: true
         tap_action:
@@ -304,7 +304,7 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Creta
+            heading: Carro
             icon: mdi:car-hatchback
             tap_action:
               action: navigate
@@ -319,7 +319,7 @@ views:
           - type: tile
             entity: lock.vehicle_primary_door_lock
             name: Portas
-            # Travar e destravar passam pelo coordenador no painel Creta.
+            # Travar e destravar passam pelo coordenador no painel Carro.
             tap_action:
               action: navigate
               navigation_path: /creta-viagens
@@ -370,7 +370,7 @@ views:
               action: more-info
           - type: tile
             entity: device_tracker.vehicle_primary_location_nodered
-            name: Creta
+            name: Carro
             icon: mdi:car-hatchback
             tap_action:
               action: navigate
@@ -616,12 +616,12 @@ views:
             entity: sensor.botao_portao_garagem_battery
             name: Botão físico
           - type: heading
-            heading: Creta
+            heading: Carro
             icon: mdi:car-hatchback
             heading_style: subtitle
           - type: tile
             entity: lock.vehicle_primary_door_lock
-            name: Portas do Creta
+            name: Portas do carro
             grid_options:
               columns: 12
             tap_action:

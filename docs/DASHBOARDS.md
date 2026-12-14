@@ -10,8 +10,8 @@ Todos ficam em YAML em `homeassistant/dashboards/` e são registrados em
 | --- | --- | --- | --- | --- |
 | Casa | `/painel-casa` (padrão do sistema) | Todos | Início, Ambientes, Segurança, Rotina | `casa.yaml` |
 | Home | `/casa-en` | Só administradores | Home, Rooms, Security, Routine | `en/casa.yaml` (gerado) |
-| Creta | `/creta-viagens` | Todos | Visão geral, Detalhes | `vehicle_primary.yaml` |
-| Creta (inglês) | `/creta-en` | Só administradores | Overview, Details | `en/vehicle_primary.yaml` (gerado) |
+| Carro | `/creta-viagens` | Todos | Visão geral, Detalhes | `vehicle_primary.yaml` |
+| Car | `/creta-en` | Só administradores | Overview, Details | `en/vehicle_primary.yaml` (gerado) |
 | Mapa | `/map` (nativo) | Todos | Mapa | `location.yaml`, aplicado por `consolidated_map` |
 | Chat | `/chat-assistants` | Todos | Codex | `chat.yaml` |
 | System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Network and backups, Codex, RTX 4070 | `en/sistema.yaml` (gerado de `sistema.yaml`) |
@@ -62,9 +62,9 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
 - **Nomes curtos no cartão**, sem renomear entidades: Alexa, Node-RED e
   automações continuam vendo os nomes originais.
 - **Ação física confirma ou abre o diálogo nativo.** O portão confirma em todos
-  os lugares; o alarme abre o teclado que exige código; a trava do Creta leva ao
-  painel do carro, onde os comandos passam pelo coordenador. Reiniciar ou desligar o Raspberry e o PC fica no Sistema, com
-  confirmação.
+  os lugares. O alarme abre o teclado que exige código. A trava leva ao painel
+  Carro, onde os comandos passam pelo coordenador. Os comandos de reiniciar ou
+  desligar o Raspberry e o PC ficam no Sistema e pedem confirmação.
 - **Pendências técnicas ficam no Sistema** (seção “Pede atenção”, só visível
   quando há algo errado). O painel Casa mostra estado da casa, não do servidor.
 - **Saúde** é o saguão do Sistema: mostra o estado atual e leva às abas de
@@ -199,9 +199,9 @@ ao lado mostram se está servindo e a última porção.
 - **Padrão do sistema:** painel Casa (`frontend.system_data` ›
   `core.default_panel = painel-casa`), valendo para quem não escolheu outro.
 - **Administrador (perfil em inglês):** padrão pessoal `casa-en`; barra lateral
-  com Home, Creta, Map, Chat, System, Energy, Calendar, To-do, History,
-  Logbook e Media, e Overview, Casa e Creta em português ocultos.
-- **Moradores (perfil em português):** Casa, Creta, Mapa, Chat e os painéis
+  com Home, Car, Map, Chat, System, Energy, Calendar, To-do, History,
+  Logbook e Media. Overview, Casa e Carro ficam ocultos.
+- **Moradores (perfil em português):** Casa, Carro, Mapa, Chat e os painéis
   nativos. Painéis com `require_admin` não aparecem para eles.
 - **Tema:** `casa` como padrão do servidor, claro e escuro seguindo o aparelho.
 - A conta proprietária criada na instalação não tem senha nem tokens e não pode

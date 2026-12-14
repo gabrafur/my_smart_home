@@ -10,8 +10,8 @@ All of them are YAML in `homeassistant/dashboards/` and are registered in
 | --- | --- | --- | --- | --- |
 | Casa | `/painel-casa` (system default) | Everyone | Início, Ambientes, Segurança, Rotina | `casa.yaml` |
 | Home | `/casa-en` | Administrators only | Home, Rooms, Security, Routine | `en/casa.yaml` (generated) |
-| Creta | `/creta-viagens` | Everyone | Visão geral, Detalhes | `vehicle_primary.yaml` |
-| Creta (English) | `/creta-en` | Administrators only | Overview, Details | `en/vehicle_primary.yaml` (generated) |
+| Carro | `/creta-viagens` | Everyone | Visão geral, Detalhes | `vehicle_primary.yaml` |
+| Car | `/creta-en` | Administrators only | Overview, Details | `en/vehicle_primary.yaml` (generated) |
 | Map | `/map` (native) | Everyone | Map | `location.yaml`, applied by `consolidated_map` |
 | Chat | `/chat-assistants` | Everyone | Codex | `chat.yaml` |
 | System | `/painel-sistema` | Administrators only (`require_admin`) | Health, Server, Network and backups, Codex, RTX 4070 | `en/sistema.yaml` (generated from `sistema.yaml`) |
@@ -64,11 +64,11 @@ Lovelace, so each dashboard has a Portuguese source and an English copy:
   title.
 - **Short names on the card**, without renaming entities: Alexa, Node-RED and
   automations keep seeing the original names.
-- **A physical action confirms or opens the native dialog.** The gate confirms
-  everywhere; the alarm opens the keypad that requires a code; the Creta lock
-  leads to the car dashboard, where commands go through the coordinator.
-  Restarting or shutting down the Raspberry and the PC lives in System, with
-  confirmation.
+- **A physical action confirms or opens the native dialog.** The gate asks for
+  confirmation everywhere. The alarm opens the keypad that requires a code.
+  The lock leads to the Car dashboard, where commands go through the
+  coordinator. Restart and shutdown controls for the Raspberry and the PC are
+  in System and ask for confirmation.
 - **Technical open items live in System** (section “Pede atenção”, needs
   attention, only visible when something is wrong). The Casa dashboard shows
   the state of the house, not the server.
@@ -207,9 +207,9 @@ tiles next to it show whether it is serving and the last portion.
 - **System default:** the Casa dashboard (`frontend.system_data` ›
   `core.default_panel = painel-casa`), for whoever has not chosen another.
 - **Administrator (English profile):** personal default `casa-en`; sidebar with
-  Home, Creta, Map, Chat, System, Energy, Calendar, To-do, History, Logbook and
-  Media, and Overview, Casa and the Portuguese Creta hidden.
-- **Residents (Portuguese profile):** Casa, Creta, Mapa, Chat and the native
+  Home, Car, Map, Chat, System, Energy, Calendar, To-do, History, Logbook and
+  Media. Overview, Casa and Carro are hidden.
+- **Residents (Portuguese profile):** Casa, Carro, Mapa, Chat and the native
   dashboards. Dashboards with `require_admin` do not show up for them.
 - **Theme:** `casa` as the server default, light and dark following the device.
 - The owner account created at installation has no password or tokens and

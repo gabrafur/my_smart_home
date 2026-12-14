@@ -200,13 +200,19 @@ make demo-stack          # prints the demo user and password; HA on :8124, Node-
 make demo-stack-down     # removes the demo containers and volumes
 ```
 
-| Casa | Sistema |
-| --- | --- |
-| ![Synthetic Casa dashboard of the demo stack](docs/assets/generated/demo-casa.png) | ![Synthetic Sistema dashboard of the demo stack](docs/assets/generated/demo-sistema.png) |
-
 It uses the same image digests as the real stack, never mounts private state,
 and drives no real device. Details:
 [Bootstrap and demo](docs/BOOTSTRAP_DEMO.en.md#demo-stack-in-docker).
+
+### Dashboard gallery
+
+The Home, System, and Car dashboard illustrations use synthetic data.
+
+![Casa dashboard with quick access, climate, and lighting controls](docs/assets/generated/dashboard-home.png)
+
+![Sistema dashboard with server health, services, and backups](docs/assets/generated/dashboard-system.png)
+
+![Car dashboard with driving range, location placeholder, and remote controls](docs/assets/generated/dashboard-vehicle.png)
 
 ## Fork it for your home
 

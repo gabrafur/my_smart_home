@@ -40,7 +40,7 @@ views:
         show_state: true
       - type: entity
         entity: lock.vehicle_primary_door_lock
-        name: Creta
+        name: Car
         show_name: true
         show_state: true
         tap_action:
@@ -282,7 +282,7 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Creta
+            heading: Car
             icon: mdi:car-hatchback
             tap_action:
               action: navigate
@@ -346,7 +346,7 @@ views:
               action: more-info
           - type: tile
             entity: device_tracker.vehicle_primary_location_nodered
-            name: Creta
+            name: Car
             icon: mdi:car-hatchback
             tap_action:
               action: navigate
@@ -578,12 +578,12 @@ views:
             entity: sensor.botao_portao_garagem_battery
             name: Physical button
           - type: heading
-            heading: Creta
+            heading: Car
             icon: mdi:car-hatchback
             heading_style: subtitle
           - type: tile
             entity: lock.vehicle_primary_door_lock
-            name: Creta doors
+            name: Car doors
             grid_options:
               columns: 12
             tap_action:
