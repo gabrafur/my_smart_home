@@ -82,6 +82,7 @@ function fixture(t, { branch = "main" } = {}) {
     "[ \"${GIT_CONFIG_VALUE_0:-}\" = \"$SCHEDULER_REMOTE\" ]",
     "[ \"$(git remote get-url --push origin)\" = weekly-docs-review-push-disabled ]",
     "case \"${SCHEDULER_SCENARIO:-no_changes}\" in",
+    '  baseline_prompt) [ "$(cat)" = "Português do Brasil" ] || exit 1 ;;',
     "  allowed) printf '%s\\n' '# Reviewed' > docs/review.md ;;",
     "  validation_failure|privacy_failure|security_failure) printf '%s\\n' '# Reviewed' > docs/review.md ;;",
     "  forbidden) printf '%s\\n' 'export const changed = true;' >> scripts/runtime.js ;;",
@@ -472,4 +473,94 @@ test("the agent may revalidate public memory, and only inside .codex/memories", 
   const root = args.find((arg) => arg.startsWith("sandbox_workspace_write.writable_roots="));
   assert.match(root, /\/worktree\/\.codex\/memories"\]$/);
   assert.equal(args.filter((arg) => arg.startsWith("sandbox_workspace_write.")).length, 1);
+});
+
+test("weekly prompt audits the entire bilingual inventory instead of creating summaries", () => {
+  const prompt = fs.readFileSync(new URL("./weekly-docs-review.prompt.md", import.meta.url), "utf8");
+  for (const token of ["git ls-files", "full pair", "X.en.md", "GUIDE_SUMMARIES.en.md", "-pt-br", "âncoras"]) {
+    assert.ok(prompt.includes(token), token);
+  }
+  assert.doesNotMatch(prompt, /entrada .summary pair/);
+});
+
+test("dirty primary checkout preserves the index and drafts and resumes validated delivery", (t) => {
+  const item = fixture(t);
+  const draft = path.join(item.repo, "docs/review.md");
+  const base = path.join(item.repo, "docs/base.md");
+  write(draft, "untracked");
+  write(base, "staged");
+  git(item.repo, ["add", "--", "docs/base.md"]);
+  write(base, "unstaged");
+  const index = git(item.repo, ["write-tree"]);
+  const request = path.join(item.repo, "homeassistant/.git-backup-trigger/requested");
+  const result = item.run("allowed");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(item.repo, ["rev-parse", "HEAD"]), item.baseline);
+  assert.equal(git(item.repo, ["write-tree"]), index);
+  assert.equal(fs.readFileSync(base, "utf8"), "unstaged");
+  assert.equal(fs.readFileSync(draft, "utf8"), "untracked");
+  assert.equal(fs.existsSync(request), false);
+  const ref = "refs/weekly-docs-review/pending";
+  const commit = git(item.repo, ["rev-parse", ref]);
+  assert.equal(git(item.repo, ["show", ref + ":docs/review.md"]), "# Reviewed");
+  assert.equal(git(item.repo, ["show", ref + ":docs/base.md"]), "# Base");
+  fs.unlinkSync(draft);
+  write(base, "# Base\n");
+  git(item.repo, ["add", "--", "docs/base.md"]);
+  assert.equal(item.run("agent_crash").status, 0, "resume without invoking the agent");
+  assert.equal(git(item.repo, ["rev-parse", "HEAD"]), commit);
+  assert.equal(git(item.repo, ["for-each-ref", ref]), "");
+  assert.ok(fs.existsSync(request));
+  assert.equal(item.remoteCount(), 1);
+});
+
+test("a changed baseline requires a fresh review before deferred delivery", (t) => {
+  const item = fixture(t);
+  write(path.join(item.repo, "README.md"), "draft");
+  assert.equal(item.run("allowed").status, 0);
+  git(item.repo, ["commit", "-qm", "independent change", "--", "README.md"]);
+  git(item.repo, ["push", "-q", "origin", "main"]);
+  assert.equal(item.run("no_changes").status, 0);
+  assert.equal(git(item.repo, ["log", "-1", "--format=%s"]), "independent change");
+  assert.equal(git(item.repo, ["for-each-ref", "refs/weekly-docs-review/pending"]), "");
+});
+
+test("a local prompt draft cannot change the isolated agent instructions", (t) => {
+  const item = fixture(t);
+  write(path.join(item.repo, "scripts/weekly-docs-review.prompt.md"), "local draft");
+  const result = item.run("baseline_prompt");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /completed with no changes/);
+});
+
+test("the scheduler heartbeat resumes a deferred commit after restart", { timeout: 12000 }, async (t) => {
+  const item = fixture(t);
+  const draft = path.join(item.repo, "draft");
+  write(draft, "unfinished");
+  assert.equal(item.run("allowed").status, 0);
+  const pending = git(item.repo, ["rev-parse", "refs/weekly-docs-review/pending"]);
+  const clock = path.join(item.temporaryRoot, "clock.cjs");
+  write(clock, "const tick = global.setInterval; global.setInterval = (fn, ms) => tick(fn, ms === 60000 ? 100 : ms);");
+  const worker = spawn(process.execPath, ["--require", clock, "scripts/weekly-docs-review.mjs"], {
+    cwd: item.repo, stdio: "ignore", env: {
+      ...process.env, WEEKLY_DOCS_REVIEW_SCHEDULE_OWNER: "node-red",
+      WEEKLY_DOCS_REVIEW_STATUS_PATH: path.join(item.temporaryRoot, "status.json"),
+      PATH: path.join(item.temporaryRoot, "bin") + path.delimiter + process.env.PATH,
+      SCHEDULER_SCENARIO: "agent_crash", SCHEDULER_REMOTE: item.remote,
+    },
+  });
+  const done = once(worker, "close");
+  try {
+    fs.unlinkSync(draft);
+    const deadline = Date.now() + 8000;
+    while (!fs.existsSync(path.join(item.repo, "homeassistant/.git-backup-trigger/requested"))) {
+      assert.ok(Date.now() < deadline, "heartbeat did not request publication");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(git(item.repo, ["rev-parse", "HEAD"]), pending);
+    assert.equal(item.remoteCount(), 1);
+  } finally {
+    worker.kill("SIGTERM");
+    await done;
+  }
 });

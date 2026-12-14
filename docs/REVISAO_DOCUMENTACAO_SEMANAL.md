@@ -54,7 +54,7 @@ Solicitações repetidas são agrupadas, sem iniciar um segundo processo.
 | `executando` | Codex está revisando o repositório |
 | `sucesso` | execução manual concluída; no serviço contínuo volta a `aguardando` preservando `last_result` |
 | `falha` | processo não iniciou, falhou ou excedeu o timeout |
-| `ignorado` | o preflight recusou branch, árvore ou autenticação |
+| `ignorado` | o preflight recusou branch, sincronização ou autenticação |
 | `parado` | o worker recebeu sinal de encerramento |
 | `indisponível` | o Home Assistant não conseguiu ler o status |
 
@@ -102,7 +102,12 @@ A rotina mantém a documentação em geral, não só `docs/`:
   templates de PR/issue e memórias públicas;
 - separação entre comportamento atual e histórico datado de incidentes, e a
   mesma informação factual nas versões em português e em inglês;
-- resumos em inglês dos guias que existem só em português;
+- comparação semanal do Markdown versionado com o manifesto e os índices,
+  incluindo guias históricos e documentos fora do diff semanal. Corrija
+  traduções integrais ausentes ou desatualizadas, seletores de idioma, links
+  relativos e âncoras traduzidas. Preserve exemplos literais e rótulos da
+  interface. Alinhe as duas seções das memórias e confira as evidências antes
+  de atualizar os hashes;
 - identificadores pessoais em documentação, trocados por papéis lógicos ou
   placeholders.
 
@@ -154,7 +159,7 @@ As barreiras adicionais são:
 - bootstrap curto como `root`, seguido de execução com o UID/GID não-root que
   possui o checkout e sem grupos suplementares; se esse UID ainda não existir
   na imagem, uma identidade local sem shell é criada apenas no container;
-- branch obrigatória, árvore Git limpa e autenticação remota verificadas antes
+- branch obrigatória, commit sincronizado e autenticação remota verificadas antes
   de iniciar;
 - lock compartilhado `.git-backup.lock`, evitando concorrência com os scripts
   de atualização/backup;
@@ -245,7 +250,7 @@ docker compose --profile automation run --rm docs-review-scheduler \
 O segundo comando usa somente repositórios Git e remotos bare temporários para
 provar allowlist, diff misto, branch incorreta, avanço remoto, falhas de
 validação/scanners e ausência de commit vazio; ele nunca envia a um remoto
-real. O preflight só passa com árvore limpa. Para solicitar uma execução manual
+real. Para solicitar uma execução manual
 completa, sabendo que ela pode editar, commitar e enviar mudanças:
 
 ```bash
@@ -281,12 +286,20 @@ pre-push do host); no worker, use só o alvo `make validate-docs-review`, sem
 listas parciais avulsas. Recompile somente `docs-review-scheduler`; a imagem versionada
 instala GNU Make junto de Git, SSH, Python, Node e Docker Compose.
 
-Uma árvore suja, branch diferente ou falha de autenticação faz a semana ser
-ignorada com uma mensagem explícita. A revisão ocorre em worktree destacado e
-temporário: se ela falhar, o worker registra o motivo e remove esse worktree
-sem mesclar nada em `main`. Alterações interativas preexistentes no checkout
-principal permanecem intocadas e continuam bloqueando novas execuções até a
-árvore voltar a ficar limpa.
+Edições locais não impedem a revisão. O worker lê o prompt versionado e
+revisa o commit sincronizado em um worktree destacado. Arquivos novos entram
+no índice isolado antes da verificação de links rastreados pelo worker. Falha
+de autenticação ou branch dessincronizada ainda impede a execução.
+
+Se na entrega houver alterações no índice, fora dele ou arquivos não
+rastreados no checkout principal, o worker guarda o commit validado em
+`refs/weekly-docs-review/pending` e registra `deferred` / `delivery_pending`
+com `last_publication` igual a `pending`. Preserva o índice e os arquivos
+locais e não solicita backup. A cada minuto, inclusive após reinício, verifica
+se pode retomar a entrega. Sob o lock de manutenção, confere novamente a
+branch, o remoto e o commit salvo. Com a mesma base, integra por fast-forward
+sem chamar o Codex novamente. Uma base sincronizada nova exige nova revisão.
+Só após a integração solicita o backup do host.
 
 O checkout usado pelo serviço deve permanecer em `main`. Em outra branch, a
 rotina continua saudável e aguardando, mas o run será registrado como

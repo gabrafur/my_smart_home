@@ -43,7 +43,7 @@ an update, the entity changes to `indisponível`.
 | `executando` | Codex is reviewing the repository |
 | `sucesso` | a manual run completed; the continuous service returns to `aguardando` while preserving `last_result` |
 | `falha` | the process did not start, failed, or timed out |
-| `ignorado` | preflight rejected the branch, tree, or authentication |
+| `ignorado` | preflight rejected the branch, synchronization, or authentication |
 | `parado` | the worker received a shutdown signal |
 | `indisponível` | Home Assistant could not read the status file |
 
@@ -92,7 +92,11 @@ The routine maintains documentation in general, not only `docs/`:
   PR/issue templates, and public memories;
 - separation between current behavior and dated incident history, with the
   same facts in the Portuguese and English versions;
-- English summaries of Portuguese-only guides;
+- a weekly comparison of tracked Markdown against the manifest and indexes,
+  including historical guides and documents outside the weekly diff. Repair
+  missing or stale full translations, language switches, relative links and
+  translated anchors. Preserve literal examples and UI labels. Keep both
+  memory sections aligned and verify evidence before updating hashes;
 - personal identifiers in documentation, replaced by logical roles or
   placeholders.
 
@@ -145,7 +149,7 @@ Additional boundaries include:
 - a short root bootstrap followed by execution as the non-root UID/GID that
   owns the checkout, with no supplementary groups; when that UID is absent
   from the image, a no-login local identity is created inside the container;
-- required branch, clean Git tree, and remote authentication checks before a
+- required branch, synchronized commit, and remote authentication checks before a
   run starts;
 - the shared `.git-backup.lock`, preventing overlap with update/backup scripts;
 - fast-forward-only operation, with no destructive rebase, force push, or
@@ -241,7 +245,7 @@ ends at **TESTE FINAL: worker bloqueado** with `simulated: true` and
 The second command uses only temporary Git repositories and bare remotes to
 prove the allowlist, mixed-diff rejection, wrong-branch handling, remote
 advancement, validation/scanner failures, and no-empty-commit behavior; it
-never pushes to a real remote. The preflight only passes with a clean tree. To
+never pushes to a real remote. To
 request a complete manual run,
 knowing it may edit, commit, and push:
 
@@ -273,11 +277,20 @@ pre-push); inside the worker use only the `make validate-docs-review` target,
 never ad-hoc partial lists. Rebuild only `docs-review-scheduler`; the versioned image installs GNU
 Make together with Git, SSH, Python, Node, and Docker Compose.
 
-A dirty tree, unexpected branch, or authentication failure skips that week's
-run with an explicit log message. Reviews run in a detached temporary worktree:
-on failure the worker records the reason and removes that worktree without
-merging anything into `main`. Pre-existing interactive changes in the primary
-checkout remain untouched and keep blocking later runs until the tree is clean.
+Local edits do not skip the review. The worker reads the committed prompt
+and reviews the synchronized commit in a detached worktree. New files enter
+the isolated index before the worker checks tracked links. An authentication
+failure or unsynchronized branch still blocks the run.
+
+When the primary checkout has staged, unstaged or untracked changes at
+delivery, the worker saves the validated commit at
+`refs/weekly-docs-review/pending` and records `deferred` / `delivery_pending`
+with `last_publication` set to `pending`. It leaves the primary index and
+files untouched and sends no backup request. Every minute the worker checks
+whether delivery can resume, including after restart. Under the maintenance
+lock it verifies the branch, remote and saved commit again. With the same
+base it fast-forwards without invoking Codex again. A new synchronized base
+requires a fresh review. Only after integration does it request host backup.
 
 The service checkout must remain on `main`. On another branch the worker
 itself remains healthy and waiting, but the run is recorded as

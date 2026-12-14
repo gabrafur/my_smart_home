@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { newestModel } from "./codex-models.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const promptPath = path.join(repoRoot, "scripts", "weekly-docs-review.prompt.md");
+const pendingRef = "refs/weekly-docs-review/pending";
 const lockPath = path.join(repoRoot, ".git-backup.lock");
 const maintenanceLockPath = path.join(repoRoot, ".daily-maintenance.lock");
 const reviewReceiptName = ".weekly-docs-review-receipt.json";
@@ -121,7 +121,6 @@ function updateStatus(patch) {
 function preflightReason(error) {
   const message = String(error?.message || "");
   if (message.startsWith("expected branch")) return "unexpected_branch";
-  if (message.includes("working tree is not clean")) return "dirty_worktree";
   if (message.startsWith("prompt not found")) return "prompt_missing";
   if (message.startsWith("cannot authenticate")) return "remote_authentication_failed";
   if (message.includes("not synchronized")) return "remote_not_synchronized";
@@ -197,13 +196,6 @@ function preflight() {
   if (branch !== expectedBranch) {
     throw new Error(`expected branch ${expectedBranch}, found ${branch || "detached HEAD"}`);
   }
-  const status = gitOutput(["status", "--porcelain", "--untracked-files=all"]);
-  if (status) {
-    throw new Error("working tree is not clean; refusing to mix scheduled and interactive changes");
-  }
-  if (!fs.existsSync(promptPath)) {
-    throw new Error(`prompt not found: ${promptPath}`);
-  }
   const remote = process.env.WEEKLY_DOCS_REVIEW_REMOTE || "origin";
   const remoteUrl = gitOutput(["remote", "get-url", "--push", remote]);
   try {
@@ -216,7 +208,10 @@ function preflight() {
   if (baseline !== remoteHead) {
     throw new Error("local branch is not synchronized with the configured remote");
   }
-  return { baseline, expectedBranch, remote, remoteUrl };
+  // Never feed local edits (including a modified or deleted prompt) to Codex.
+  const prompt = gitOutput(["show", baseline + ":scripts/weekly-docs-review.prompt.md"]);
+  if (!prompt) throw new Error("prompt not found in baseline");
+  return { baseline, expectedBranch, remote, remoteUrl, prompt };
 }
 
 function killProcessGroup(child) {
@@ -425,6 +420,42 @@ export async function runReview() {
   }
 }
 
+function primaryDirty() {
+  return Boolean(gitOutput(["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]));
+}
+
+function deliverReview(initial, reviewCommit, pending) {
+  gitOutput(["fetch", "--quiet", initial.remote, initial.expectedBranch]);
+  const remoteHead = gitOutput(["rev-parse", "FETCH_HEAD"]);
+  if (remoteHead !== initial.baseline) {
+    return failReview("remote_advanced", new Error("remote branch changed during review"));
+  }
+  if (gitOutput(["branch", "--show-current"]) !== initial.expectedBranch ||
+      gitOutput(["rev-parse", "HEAD"]) !== initial.baseline) {
+    return failReview("main_changed_during_review", new Error("main worktree no longer matches baseline"));
+  }
+  if (primaryDirty()) {
+    // Keep the validated object reachable after detached worktree cleanup.
+    gitOutput(["update-ref", pendingRef, reviewCommit, pending]);
+    log("weekly review validated; waiting for a clean primary checkout");
+    updateStatus({
+      state: "waiting", last_finished: new Date().toISOString(), last_result: "deferred",
+      last_reason: "delivery_pending", pending_commit: reviewCommit, last_publication: "pending",
+    });
+    return true;
+  }
+  gitOutput(["merge", "--ff-only", reviewCommit]);
+  if (pending) gitOutput(["update-ref", "-d", pendingRef, pending]);
+  const publication = requestHostPublication();
+  log(`weekly documentation review committed; host Git backup publication ${publication}`);
+  updateStatus({
+    state: "success", last_finished: new Date().toISOString(), last_result: "success",
+    pending_commit: null, last_reason: null, last_commit: reviewCommit.slice(0, 12), last_publication: publication,
+    success_count: Number(status.success_count || 0) + 1,
+  });
+  return true;
+}
+
 async function runLockedReview() {
   let initial;
   try {
@@ -441,11 +472,15 @@ async function runLockedReview() {
     return false;
   }
 
-  let prompt;
-  try {
-    prompt = fs.readFileSync(promptPath, "utf8");
-  } catch (error) {
-    return failReview("prompt_unreadable", error);
+  const { prompt } = initial;
+  const pending = gitOutput(["for-each-ref", "--format=%(objectname)", pendingRef]);
+  if (pending && pending === status.pending_commit &&
+      gitOutput(["show", "-s", "--format=%P", pending]) === initial.baseline && !primaryDirty()) {
+    try {
+      return deliverReview(initial, pending, pending);
+    } catch (error) {
+      return failReview("validation_or_delivery_failed", error);
+    }
   }
 
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "weekly-docs-review-"));
@@ -521,9 +556,10 @@ async function runLockedReview() {
     // Git backup's pre-push before anything reaches the remote.
     runChecked("make", ["validate-docs-review"], worktree);
     if (changed.length === 0) {
+      if (pending) gitOutput(["update-ref", "-d", pendingRef, pending]);
       log("weekly documentation review completed with no changes");
       updateStatus({
-        state: "success", last_finished: new Date().toISOString(), last_result: "no_changes",
+        state: "success", last_finished: new Date().toISOString(), last_result: "no_changes", pending_commit: null, last_publication: null,
         last_reason: null, success_count: Number(status.success_count || 0) + 1,
       });
       return true;
@@ -532,25 +568,7 @@ async function runLockedReview() {
     gitOutput(["commit", "-m", "docs: weekly public-repository review"], worktree);
     const reviewCommit = gitOutput(["rev-parse", "HEAD"], worktree);
 
-    gitOutput(["fetch", "--quiet", initial.remote, initial.expectedBranch]);
-    const remoteHead = gitOutput(["rev-parse", "FETCH_HEAD"]);
-    if (remoteHead !== initial.baseline) {
-      return failReview("remote_advanced", new Error("remote branch changed during review"));
-    }
-    if (gitOutput(["branch", "--show-current"]) !== initial.expectedBranch ||
-        gitOutput(["rev-parse", "HEAD"]) !== initial.baseline ||
-        gitOutput(["status", "--porcelain", "--untracked-files=all"])) {
-      return failReview("main_changed_during_review", new Error("main worktree no longer matches baseline"));
-    }
-    gitOutput(["merge", "--ff-only", reviewCommit]);
-    const publication = requestHostPublication();
-    log(`weekly documentation review committed; host Git backup publication ${publication}`);
-    updateStatus({
-      state: "success", last_finished: new Date().toISOString(), last_result: "success",
-      last_reason: null, last_commit: reviewCommit.slice(0, 12), last_publication: publication,
-      success_count: Number(status.success_count || 0) + 1,
-    });
-    return true;
+    return deliverReview(initial, reviewCommit, pending);
   } catch (error) {
     return failReview("validation_or_delivery_failed", error);
   } finally {
@@ -659,7 +677,22 @@ function startManualTriggerWatcher() {
 }
 
 function startHeartbeat() {
-  heartbeatTimer = setInterval(() => {
+  let retryAfter = 0;
+  heartbeatTimer = setInterval(async () => {
+    // Resume under the same maintenance lock, even after a worker restart.
+    // A new synchronized baseline requires a fresh review, never a blind rebase.
+    const retryable = status.last_result === "deferred" ||
+      ["remote_not_synchronized", "remote_authentication_failed", "unexpected_branch"].includes(status.last_reason);
+    if (!reviewInProgress && status.pending_commit && retryable && Date.now() >= retryAfter) {
+      try {
+        if (!primaryDirty()) {
+          const delivered = await runManagedReview("delivery");
+          retryAfter = delivered ? 0 : Date.now() + 5 * 60_000;
+        }
+      } catch (error) {
+        log("cannot resume documentation delivery: " + error.message);
+      }
+    }
     if (scheduleOwner === "node-red" && !reviewInProgress) updateStatus(waitingStatus());
     else updateStatus({});
   }, 60_000);

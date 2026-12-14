@@ -33,8 +33,9 @@ migrações, alterações de runtime ou correções executáveis diretamente em
 
 2. Use o lock já adquirido pelo scheduler.
 
-3. O scheduler já confirmou que o checkout principal está em `main`, limpo e
-   sincronizado. Esta execução ocorre deliberadamente em um worktree destacado.
+3. O scheduler já confirmou que o checkout principal está em `main` e
+   sincronizado. Edições locais ficam fora da revisão e não a impedem.
+   Esta execução ocorre deliberadamente em um worktree destacado.
    Confirme o contrato isolado:
 
    ```bash
@@ -57,7 +58,7 @@ migrações, alterações de runtime ou correções executáveis diretamente em
    trate o worktree destacado esperado como branch ausente ou baseline não
    instalado.
 
-5. Se houver divergência, commits locais inesperados, alterações concorrentes,
+5. No worktree isolado, se houver divergência, commits locais inesperados, alterações concorrentes,
    arquivos não relacionados ou falha de autenticação, pare sem editar,
    commitar ou fazer push.
 
@@ -151,15 +152,28 @@ regras sempre que encontrar o problema, mesmo que ele seja anterior à semana:
    históricos na seção de histórico). Arquivos que só redirecionam para outro
    caminho e não têm mais referências fora da tabela de migração podem ser
    removidos, atualizando a tabela e o manifesto.
-6. **Resumos em inglês.** Quando um guia que existe só em português mudar de
-   forma relevante, atualize sua seção em `docs/GUIDE_SUMMARIES.en.md` (ou o
-   `README.en.md` da pasta, como `docs/raspberry-mcp/README.en.md`). Um guia
-   novo só em português ganha seção nesse arquivo e entrada `summary pair`
-   apontando para ele no manifesto. O `README.md` da raiz é a página em inglês
-   do GitHub: ele só pode linkar documentos com versão ou resumo em inglês, e
-   `scripts/docs-check.mjs` bloqueia o contrário; use a âncora da seção do
-   resumo. Se a seção "What this adds to Home Assistant" ou os requisitos do
-   README ficarem desatualizados por uma mudança, ajuste os dois idiomas.
+6. **Traduções integrais.** Toda semana, compare o inventário de Markdown
+   versionado (`git ls-files`) com o manifesto e os índices, inclusive fora
+   de `docs/`, arquivos históricos e guias sem mudanças recentes. Localize
+   omissões, pares incompletos e traduções desatualizadas. Respeite a allowlist,
+   as exceções de terceiros e os formatos bilíngues existentes.
+   - Para cada guia em português sem tradução, crie o par completo `X.md`
+     (pt-BR principal) e `X.en.md`, registrado como `full pair` com área,
+     id estável, pt e en. Preserve pares com nomes próprios já registrados.
+     Nunca substitua uma tradução por um resumo. Compare seção por seção,
+     incluindo tabelas, alertas, exemplos e histórico. Preserve blocos de
+     código, caminhos, IDs, nomes de nós e textos literais da interface.
+   - Logo após o H1, use `[Português (principal)](X.md) · [English](X.en.md)`
+     e, em inglês, troque `principal` por `primary`. Confira todos os links
+     relativos em `*.en.md`, inclusive âncoras no idioma do destino. Atualize
+     índices, `docs/GUIDE_SUMMARIES.en.md` e referências de outros guias
+     para apontar às traduções completas. Preserve a convenção da raiz e
+     atualize requisitos e "What this adds to Home Assistant" nos dois idiomas.
+   - Em memórias, mantenha `<!-- lang: en -->` antes de
+     `<!-- lang: pt-BR -->`, conteúdo equivalente, ID canônico e cópia com
+     sufixo `-pt-br`. Releia a evidência pública antes de corrigir os hashes
+     correspondentes nas duas versões. Não amplie listas de exceções.
+     Registre lacunas fora da allowlist sem editar esses arquivos.
 7. **Comandos e mensagens.** Comandos, alvos `make`, scripts npm e caminhos
    citados precisam existir. Se um erro de ferramenta não diz como resolver,
    registre a pendência de implementação; não altere a ferramenta.
@@ -349,7 +363,9 @@ Não atualize versões ou procedimentos apenas com base em memória do modelo.
 
 # Validação
 
-Execute:
+Se criou arquivos, deixe a validação que exige arquivos rastreados para o
+scheduler após o stage. Confira manualmente os novos pares e links e não
+tente escrever no índice somente leitura. Sem arquivos novos, execute:
 
 ```bash
 make validate-docs-review
@@ -391,8 +407,9 @@ worktree destacado com push bloqueado. O scheduler é o único responsável por:
 - executar os checks finais e staged;
 - criar um único commit `docs: weekly public-repository review`;
 - fazer novo fetch;
-- confirmar `main`, árvore limpa e fast-forward;
-- publicar em `origin/main`.
+- confirmar a base e integrar por fast-forward quando a árvore principal
+  estiver limpa, guardando o commit validado enquanto houver edições locais;
+- solicitar ao backup Git do host a publicação em `origin/main`.
 
 Se a revisão identificar necessidade de mudar código, configuração executável,
 flows, scanners, workflows, testes ou restore operacional, não faça essa mudança.
@@ -404,7 +421,7 @@ implementation_change_required
 
 Se nada precisar ser alterado, registre `no_changes`.
 
-Depois de concluir de fato toda a revisão e o `make validate-docs-review`, grave o
+Depois de concluir toda a revisão e as verificações da seção Validação, grave o
 recibo transitório exigido pelo scheduler no caminho relativo contido em
 `WEEKLY_DOCS_REVIEW_RECEIPT`, com o conteúdo JSON exato:
 
@@ -425,11 +442,12 @@ Registre somente metadados seguros:
 
 - intervalo de commits analisado;
 - quantidade de documentos revisados;
-- pares bilíngues verificados;
+- pares bilíngues verificados, criados e corrigidos, lacunas restantes e motivos;
 - assets verificados;
 - estado do contrato de restauração;
 - resultado dos scanners;
-- resultado do `make validate-docs-review`;
+- resultado do `make validate-docs-review` ou `pending_scheduler_validation`
+  se a inclusão de arquivos exigir stage pelo scheduler;
 - arquivos documentais alterados;
 - entradas acrescentadas ao changelog;
 - pendências de implementação, de forma mascarada (categoria e caminho);
@@ -585,7 +603,8 @@ sem copiar seu conteúdo, indicando que ela deve ser transformada manualmente em
 
 ### Validação
 
-Crie ou evolua uma validação automatizada para verificar que:
+Confira se as validações automatizadas cobrem os itens abaixo. Registre
+lacunas de implementação sem modificar scripts ou testes.
 
 * todos os arquivos apontados por `MEMORY.md` existem;
 * não existem memórias temáticas órfãs;

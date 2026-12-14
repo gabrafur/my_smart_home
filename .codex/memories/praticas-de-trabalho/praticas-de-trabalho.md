@@ -37,7 +37,10 @@
 - The `revisao_documental_semanal` Node-RED tab owns scheduling and manual
   triggering. `scripts/weekly-docs-review.mjs` remains the canonical worker.
   The prompt instructs the agent, and the worker retains authority over the
-  allowlist, validation, commit, and push.
+  allowlist, validation and commit. Host Git backup publishes after integration.
+  A dirty primary checkout defers only delivery. The worker retains the
+  validated commit in `refs/weekly-docs-review/pending` and resumes under
+  the maintenance lock. A changed synchronized base requires a new review.
 - `isAllowedReviewPath` defines the documentation scope, covering the root,
   `docs/`, i18n manifest, changelog, Markdown next to code, GitHub templates,
   and memories. Agent instructions, prompts, frozen benchmarks, vendored
@@ -45,10 +48,8 @@
   excluded. The worker lacks the pinned Mermaid CLI. The hand-written
   `docs/assets/smart-home-overview.svg` overview is included. The worker logs
   items requiring code without blocking documentation work.
-- In the current CLI, `codex exec --approve-for-me` already applies automatic
-  approval review with the `workspace-write` sandbox. Use it by itself
-  without `--sandbox`. Regression coverage is in
-  `scripts/weekly-docs-review.test.mjs`.
+- The agent uses `workspace-write` with `approval_policy="never"`. Commands
+  denied by the sandbox fail without escalation.
 - The agent's checkout is a detached HEAD worktree pinned to the worker's
   verified baseline. Completion requires the transient JSON receipt. An exit
   code of zero without the receipt, or with a blocker, cannot yield
@@ -60,7 +61,7 @@
   service and verify DNS, remote reads, and `next_run`. Keep the residential
   stack running.
 
-<!-- memory-record {"id":"serializar-worktree-com-promotor-residencial","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":".githooks/pre-push","sha256":"74d619dd7dea8423d187e534e75366f9657fe30d4f6c40e92ca6fd6244b99858"},{"file":"docs/GIT_BACKUP_NODERED.en.md","sha256":"6137da161f93a57278acee57ee8670f9bfda7a6c1a832f82ce775289c7f10322"},{"file":"docs/REVISAO_DOCUMENTACAO_SEMANAL.md","sha256":"96160a768b2f1fc56bb65d5f99c9de363b7cec477ba961f0dd1bd59167dfca2e"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"a9d77861f4f3aae0aafa93460d8c7b13b81be9016efcfdd4fe4a871fc77457cc"},{"file":"nodered/tools/install-daily-host-update-flow.mjs","sha256":"4972e05255f7b4842b4deb0146f729e94da6e60b10c797121a1442422a81d12f"},{"file":"nodered/tools/install-weekly-docs-review-flow.mjs","sha256":"b3040113efa2fe2e447b3119294da2496ad185e15608086036d05154f2a933f9"},{"file":"nodered/tools/test-daily-host-update-flow.mjs","sha256":"6df1beb2715c8116940cd799f426019c0f30fba88d584c95996ac29b89a10906"},{"file":"scripts/git-backup-request.test.mjs","sha256":"0d41f325535920a086551d49e2b15336d061d5af47c6298de7f88d0be51be7b9"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"},{"file":"scripts/install-daily-update-nodered-bridge.sh","sha256":"6ad69c1ec4dd5c0bcf75d060c46b3d8d6644c1b8f019aff1fdc4f46c3c637d8d"},{"file":"scripts/process-git-backup-request.sh","sha256":"f7e17ba33962db854755694ba8ff88c3ab7c1fb3d7b6413b1eabcfc97cc77792"},{"file":"scripts/promote-kia-uvo-candidate.mjs","sha256":"7b6b6b0d27b22ece31cedd25b2d270c55c120174daf88de7f03658ea1843819c"},{"file":"scripts/promote-kia-uvo-candidate.test.mjs","sha256":"33b91918ce17a82e79b2e40203c5256876b10fcf7a385d07822236ac2206a104"},{"file":"scripts/weekly-docs-review.mjs","sha256":"602bf531851ef495af5016fefc7ca2db73306584d9e700d48931660dff4f465e"},{"file":"scripts/weekly-docs-review.test.mjs","sha256":"39d714c4404a65fc77ed08bae305c910e6fdf040496990cf21fa075ac1ed0701"}]} -->
+<!-- memory-record {"id":"serializar-worktree-com-promotor-residencial","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":".githooks/pre-push","sha256":"74d619dd7dea8423d187e534e75366f9657fe30d4f6c40e92ca6fd6244b99858"},{"file":"docs/GIT_BACKUP_NODERED.en.md","sha256":"6137da161f93a57278acee57ee8670f9bfda7a6c1a832f82ce775289c7f10322"},{"file":"docs/REVISAO_DOCUMENTACAO_SEMANAL.md","sha256":"b298b64ab5d5910d57d5ad3cb9c9fd30be7e598a333af07e77d9a5e52da864ac"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"a9d77861f4f3aae0aafa93460d8c7b13b81be9016efcfdd4fe4a871fc77457cc"},{"file":"nodered/tools/install-daily-host-update-flow.mjs","sha256":"4972e05255f7b4842b4deb0146f729e94da6e60b10c797121a1442422a81d12f"},{"file":"nodered/tools/install-weekly-docs-review-flow.mjs","sha256":"b3040113efa2fe2e447b3119294da2496ad185e15608086036d05154f2a933f9"},{"file":"nodered/tools/test-daily-host-update-flow.mjs","sha256":"6df1beb2715c8116940cd799f426019c0f30fba88d584c95996ac29b89a10906"},{"file":"scripts/git-backup-request.test.mjs","sha256":"0d41f325535920a086551d49e2b15336d061d5af47c6298de7f88d0be51be7b9"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"},{"file":"scripts/install-daily-update-nodered-bridge.sh","sha256":"6ad69c1ec4dd5c0bcf75d060c46b3d8d6644c1b8f019aff1fdc4f46c3c637d8d"},{"file":"scripts/process-git-backup-request.sh","sha256":"f7e17ba33962db854755694ba8ff88c3ab7c1fb3d7b6413b1eabcfc97cc77792"},{"file":"scripts/promote-kia-uvo-candidate.mjs","sha256":"7b6b6b0d27b22ece31cedd25b2d270c55c120174daf88de7f03658ea1843819c"},{"file":"scripts/promote-kia-uvo-candidate.test.mjs","sha256":"33b91918ce17a82e79b2e40203c5256876b10fcf7a385d07822236ac2206a104"},{"file":"scripts/weekly-docs-review.mjs","sha256":"5863cdbd8a9aaca2ffcdb111e8f1c16cea22707075fdd29ba88563d1f3f7a4ad"},{"file":"scripts/weekly-docs-review.test.mjs","sha256":"26c57a899a9e0063ac4bc9cc1353861218989679ba1638740ca94763361d51f8"}]} -->
 ## Serialize Git maintenance with the residential promoter
 
 Updates, the Kia promoter, the Git backup bridge, and documentation review
@@ -149,7 +150,10 @@ discuss maintenance decisions directly with them.
 - A aba `revisao_documental_semanal` do Node-RED é a fonte única do agendamento
   e do acionamento manual. `scripts/weekly-docs-review.mjs` permanece como
   worker canônico; o prompt instrui o agente, mas o worker conserva a autoridade
-  para allowlist, validação, commit e push.
+  para allowlist, validação e commit. O backup Git do host publica após a
+  integração. Alterações locais adiam apenas a entrega. O worker preserva o
+  commit validado em `refs/weekly-docs-review/pending` e retoma sob o lock de
+  manutenção. Uma base sincronizada diferente exige nova revisão.
 - O escopo da revisão é a documentação em geral (raiz, `docs/`, manifesto
   i18n, changelog, Markdown ao lado do código, templates do GitHub e
   memórias), definido em `isAllowedReviewPath`. Instruções de agente, prompts,
@@ -157,9 +161,8 @@ discuss maintenance decisions directly with them.
   detalhado de arquitetura ficam fora: o worker não tem o Mermaid CLI fixado.
   A visão geral `docs/assets/smart-home-overview.svg` é escrita à mão e entra. Pendências que
   exigem código são registradas no log sem bloquear a parte documental.
-- Na versão atual do CLI, `codex exec --approve-for-me` já usa revisão
-  automática com sandbox `workspace-write`. Não combine essa opção com
-  `--sandbox`; a regressão fica em `scripts/weekly-docs-review.test.mjs`.
+- O agente usa `workspace-write` com `approval_policy="never"`. Comandos
+  recusados pelo sandbox falham sem escalonamento.
 - O checkout do agente é intencionalmente um worktree em `detached HEAD`, preso
   ao baseline validado pelo worker. A conclusão só é aceita com o recibo JSON
   transitório; saída zero sem recibo ou com bloqueio não pode virar
@@ -171,7 +174,7 @@ discuss maintenance decisions directly with them.
   esse serviço e confirme DNS, leitura remota e `next_run`; não reinicie a
   stack residencial.
 
-<!-- memory-record {"id":"serializar-worktree-com-promotor-residencial-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":".githooks/pre-push","sha256":"74d619dd7dea8423d187e534e75366f9657fe30d4f6c40e92ca6fd6244b99858"},{"file":"docs/GIT_BACKUP_NODERED.en.md","sha256":"6137da161f93a57278acee57ee8670f9bfda7a6c1a832f82ce775289c7f10322"},{"file":"docs/REVISAO_DOCUMENTACAO_SEMANAL.md","sha256":"96160a768b2f1fc56bb65d5f99c9de363b7cec477ba961f0dd1bd59167dfca2e"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"a9d77861f4f3aae0aafa93460d8c7b13b81be9016efcfdd4fe4a871fc77457cc"},{"file":"nodered/tools/install-daily-host-update-flow.mjs","sha256":"4972e05255f7b4842b4deb0146f729e94da6e60b10c797121a1442422a81d12f"},{"file":"nodered/tools/install-weekly-docs-review-flow.mjs","sha256":"b3040113efa2fe2e447b3119294da2496ad185e15608086036d05154f2a933f9"},{"file":"nodered/tools/test-daily-host-update-flow.mjs","sha256":"6df1beb2715c8116940cd799f426019c0f30fba88d584c95996ac29b89a10906"},{"file":"scripts/git-backup-request.test.mjs","sha256":"0d41f325535920a086551d49e2b15336d061d5af47c6298de7f88d0be51be7b9"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"},{"file":"scripts/install-daily-update-nodered-bridge.sh","sha256":"6ad69c1ec4dd5c0bcf75d060c46b3d8d6644c1b8f019aff1fdc4f46c3c637d8d"},{"file":"scripts/process-git-backup-request.sh","sha256":"f7e17ba33962db854755694ba8ff88c3ab7c1fb3d7b6413b1eabcfc97cc77792"},{"file":"scripts/promote-kia-uvo-candidate.mjs","sha256":"7b6b6b0d27b22ece31cedd25b2d270c55c120174daf88de7f03658ea1843819c"},{"file":"scripts/promote-kia-uvo-candidate.test.mjs","sha256":"33b91918ce17a82e79b2e40203c5256876b10fcf7a385d07822236ac2206a104"},{"file":"scripts/weekly-docs-review.mjs","sha256":"602bf531851ef495af5016fefc7ca2db73306584d9e700d48931660dff4f465e"},{"file":"scripts/weekly-docs-review.test.mjs","sha256":"39d714c4404a65fc77ed08bae305c910e6fdf040496990cf21fa075ac1ed0701"}]} -->
+<!-- memory-record {"id":"serializar-worktree-com-promotor-residencial-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":".githooks/pre-push","sha256":"74d619dd7dea8423d187e534e75366f9657fe30d4f6c40e92ca6fd6244b99858"},{"file":"docs/GIT_BACKUP_NODERED.en.md","sha256":"6137da161f93a57278acee57ee8670f9bfda7a6c1a832f82ce775289c7f10322"},{"file":"docs/REVISAO_DOCUMENTACAO_SEMANAL.md","sha256":"b298b64ab5d5910d57d5ad3cb9c9fd30be7e598a333af07e77d9a5e52da864ac"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md","sha256":"a9d77861f4f3aae0aafa93460d8c7b13b81be9016efcfdd4fe4a871fc77457cc"},{"file":"nodered/tools/install-daily-host-update-flow.mjs","sha256":"4972e05255f7b4842b4deb0146f729e94da6e60b10c797121a1442422a81d12f"},{"file":"nodered/tools/install-weekly-docs-review-flow.mjs","sha256":"b3040113efa2fe2e447b3119294da2496ad185e15608086036d05154f2a933f9"},{"file":"nodered/tools/test-daily-host-update-flow.mjs","sha256":"6df1beb2715c8116940cd799f426019c0f30fba88d584c95996ac29b89a10906"},{"file":"scripts/git-backup-request.test.mjs","sha256":"0d41f325535920a086551d49e2b15336d061d5af47c6298de7f88d0be51be7b9"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"},{"file":"scripts/install-daily-update-nodered-bridge.sh","sha256":"6ad69c1ec4dd5c0bcf75d060c46b3d8d6644c1b8f019aff1fdc4f46c3c637d8d"},{"file":"scripts/process-git-backup-request.sh","sha256":"f7e17ba33962db854755694ba8ff88c3ab7c1fb3d7b6413b1eabcfc97cc77792"},{"file":"scripts/promote-kia-uvo-candidate.mjs","sha256":"7b6b6b0d27b22ece31cedd25b2d270c55c120174daf88de7f03658ea1843819c"},{"file":"scripts/promote-kia-uvo-candidate.test.mjs","sha256":"33b91918ce17a82e79b2e40203c5256876b10fcf7a385d07822236ac2206a104"},{"file":"scripts/weekly-docs-review.mjs","sha256":"5863cdbd8a9aaca2ffcdb111e8f1c16cea22707075fdd29ba88563d1f3f7a4ad"},{"file":"scripts/weekly-docs-review.test.mjs","sha256":"26c57a899a9e0063ac4bc9cc1353861218989679ba1638740ca94763361d51f8"}]} -->
 ## Serializar manutenção Git com o promotor residencial
 
 Atualizações, promotor Kia, ponte de backup Git e revisão documental compartilham .daily-maintenance.lock durante toda a transação, incluindo validação e push. Operações interativas que tornem a worktree temporariamente limpa devem respeitar esse mesmo lock: o cron pode interpretar a limpeza como autorização para iniciar uma promoção já aprovada. Restaurar alterações alheias durante a validação do runtime impede o commit da candidata. Se o runtime já foi aplicado, confira os bytes contra a candidata e retome apenas a etapa Git; não reinstale por causa de falha de publicação. Reconcilie alterações já publicadas com origin/main antes de retomar, preservando trabalho concorrente. O promotor preserva applied_pending_git durante outra atualização do host; worktree_changed e main_behind_remote são adiamentos tipados. O tab atualizacoes_diarias recebe códigos enumerados, mostra espera em amarelo e mantém git_publication_failed como falha observável. A regressão usa Git temporário até publicação sem reinstalar; o canvas oferece reset, Git ocupado e conclusão até o terminal dry-run.
