@@ -161,8 +161,8 @@ class VehicleRangeCard extends HTMLElement {
             <div class="caption"><ha-icon icon="mdi:calendar-clock-outline"></ha-icon>${t("Próximo previsto","Estimated next refill")}</div>
             <strong>${forecast || "—"}</strong>
           </div>
-          ${forecast ? `<div class="hint">${fmt(a.km_per_day,1)} ${t("km/dia","km/day")} · ${fmt(a.usage_days,1)} ${t("dias","days")} · ${t("nível habitual","typical level")} ${fmt(a.refill_percent,1)}%</div>`
-            : `<div class="hint">${valid(estimate?.state) ? t("Histórico de uso insuficiente","More usage history needed") : unavailable}</div>`}
+          ${!valid(estimate.state) ? "" : forecast ? `<div class="hint">${fmt(a.km_per_day,1)} ${t("km/dia","km/day")} · ${fmt(a.usage_days,1)} ${t("dias","days")} · ${t("nível habitual","typical level")} ${fmt(a.refill_percent,1)}%</div>`
+            : `<div class="hint">${t("Histórico de uso insuficiente","More usage history needed")}</div>`}
         </div>
         <section><div class="caption">PBEV · ${t("várias versões","multiple versions")}</div>
           ${track(t("Etanol","Ethanol"),ranges?.[1],ranges?.[2],"#de9c39")}
@@ -268,3 +268,74 @@ class VehicleDetailsCard extends HTMLElement {
   }
 }
 if (!customElements.get("vehicle-details-card")) customElements.define("vehicle-details-card", VehicleDetailsCard);
+
+// The header shows the coordinator's current telemetry. The range card keeps
+// its own retained observation, which may still refer to an earlier sample.
+class VehicleStatusCard extends HTMLElement {
+  setConfig(config) {
+    this.config = config;
+    if (!this.shadowRoot) {
+      this.attachShadow({mode:"open"});
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host{display:block;container-type:inline-size}
+          ha-card{display:block;overflow:hidden}
+          button{display:grid;grid-template-columns:auto 1fr auto;gap:5px 13px;align-items:center;
+            width:100%;padding:16px;text-align:start;cursor:pointer;border:0;color:var(--primary-text-color);
+            background:linear-gradient(105deg,color-mix(in srgb,var(--tone) 12%,transparent),transparent);
+            font:inherit;font-variant-numeric:tabular-nums}
+          button:focus-visible{outline:2px solid var(--primary-color);outline-offset:-3px}
+          ha-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:15px;
+            color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent);--mdc-icon-size:27px;grid-row:1/3}
+          strong{font-size:clamp(18px,5cqw,23px);line-height:1.15;font-weight:600}
+          span{display:flex;align-items:center;gap:7px;color:var(--secondary-text-color);font-size:13px;line-height:1.4}
+          span:before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--tone)}
+          time{grid-area:1/3/3/4;font-size:13px;font-weight:500;padding:5px 10px;border-radius:16px;
+            background:color-mix(in srgb,var(--tone) 12%,transparent)}
+          @container(max-width:365px){button{padding:13px;column-gap:10px}time{grid-area:1/3;padding:3px 7px;font-size:12px}
+            span{grid-column:2/4}ha-icon{width:38px;height:38px;--mdc-icon-size:23px}}
+        </style>
+        <ha-card><button type="button"><ha-icon aria-hidden="true"></ha-icon>
+          <strong></strong><span></span><time></time></button></ha-card>`;
+      this.shadowRoot.querySelector("button").onclick = () => this.dispatchEvent(
+        new CustomEvent("hass-more-info",{bubbles:true,composed:true,detail:{entityId:this.config.engine}}));
+    }
+    this.previous = null;
+  }
+
+  getCardSize() { return 2; }
+
+  set hass(hass) {
+    if (!this.config) return;
+    const {engine, coordinator, title} = this.config;
+    const motor = hass.states[engine]?.state;
+    const source = hass.states[coordinator];
+    if (this.previous && this.previous.motor === motor && this.previous.source === source) return;
+    this.previous = {motor, source};
+    const en = title === "Status";
+    const t = (pt, eng) => en ? eng : pt;
+    const a = ["unknown","unavailable"].includes(source?.state) ? {} : source?.attributes || {};
+    const {data_freshness: quality, data_freshness_reason: reason, data_age_seconds: age} = a;
+    const [name, icon] = motor === "on" ? [t("Em uso","In use"),"car-connected"]
+      : motor === "off" ? [t("Estacionado","Parked"),"car-brake-parking"]
+      : [t("Motor sem leitura","Engine unknown"),"car-info"];
+    const message = {
+      healthy: reason === "planned_quiet_hours" ? t("Pausa noturna programada","Overnight pause")
+        : t("Dados atualizados","Data up to date"),
+      attention: t("Leitura ficando antiga","Reading getting old"),
+      critical: reason === "future_timestamp" ? t("Horário inválido recebido do carro","Invalid vehicle timestamp")
+        : reason === "missing" ? t("Sem telemetria válida","No valid telemetry")
+        : t("Telemetria desatualizada","Telemetry out of date")
+    }[quality] || t("Telemetria indisponível","Telemetry unavailable");
+    const find = selector => this.shadowRoot.querySelector(selector);
+    find("button").style.setProperty("--tone", ({healthy:"#17b497",attention:"#de9c39",critical:"#ed6565"})[quality] || "var(--secondary-text-color)");
+    find("ha-icon").setAttribute("icon","mdi:" + icon);
+    find("strong").textContent = name;
+    find("span").textContent = message;
+    const showAge = valid(age) && Number(age) >= 0 && !["future_timestamp","missing"].includes(reason);
+    const duration = age < 60 ? fmt(age) + " s" : fmt(age / 60) + " min";
+    find("time").hidden = !showAge;
+    find("time").textContent = showAge ? t("há " + duration, duration + " ago") : "";
+  }
+}
+if (!customElements.get("vehicle-status-card")) customElements.define("vehicle-status-card", VehicleStatusCard);

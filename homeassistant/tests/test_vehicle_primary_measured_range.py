@@ -102,7 +102,7 @@ class BluelinkWindow(unittest.TestCase):
         for projection in (TEMPLATE, INPUTS, STATUS):
             self.assertIn("sensor.vehicle_primary_range_snapshot", projection)
             self.assertNotIn("bluelink_window", projection)
-        self.assertNotIn("data_freshness", card)
+        self.assertNotIn("data_freshness", card.split("class VehicleDetailsCard")[0])
         self.assertNotIn("1800", card)
 
     def test_retention_replay_and_mcp_projections(self):
@@ -260,6 +260,7 @@ class BluelinkWindow(unittest.TestCase):
         self.assertNotIn("start_time", summary)
         self.assertNotIn("Bluelink", summary)
         panel = card.decode().split('<div class="forecast">')[1].split("<section>")[0]
+        self.assertNotIn("unavailable", panel)
         self.assertEqual(panel.count('class="refill"'), 2)
         self.assertLess(panel.index('lastRefill || "—"'), panel.index('forecast || "—"'))
         for label in ("Último abastecimento", "Last refill", "Próximo previsto", "Estimated next refill"):

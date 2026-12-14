@@ -36,9 +36,26 @@ def main() -> None:
     assert "última posição estacionada recebida há" not in dashboard
     assert "binary_sensor.vehicle_primary_engine" in dashboard
     assert "**Atualização dos dados**" in dashboard
-    assert "data_freshness" in dashboard
-    assert "data_freshness_reason" in dashboard
-    assert "data_age_seconds" in dashboard
+    card = (DASHBOARD.parents[1] / "www/vehicle-range-card.js").read_text()
+    status = card.split("class VehicleStatusCard", 1)[1]
+    for field in ("data_freshness", "data_freshness_reason", "data_age_seconds"):
+        assert field in status and field not in dashboard
+    assert 'motor === "off"' in status and "Engine unknown" in status
+    assert "hass-more-info" in status
+    for source in (dashboard, (DASHBOARD.parent / "en/vehicle_primary.yaml").read_text()):
+        main_view = source.split("    path: detalhes")[0].rsplit("  - title:", 1)[0]
+        assert main_view.count("custom:vehicle-status-card") == 1
+        assert "engine: binary_sensor.vehicle_primary_engine" in main_view
+        assert "entity: binary_sensor.vehicle_primary_engine" not in main_view
+        assert "coordinator: sensor.vehicle_primary_refresh_coordinator" in main_view
+        assert "data_age_min" not in main_view
+        assert main_view.count("      - type: grid\n        cards:") == 3
+        assert main_view.index("vehicle-status-card") < main_view.index("vehicle-range-card")
+        grid = main_view.split("vehicle-range-card")[1].split("square: false")[0]
+        assert "columns: 2" in grid
+        bypass = main_view.split("visibility:")[1].split("content:")[0]
+        assert "bypass_do_motor_para_iluminacao_de_chegada" in bypass
+        assert 'state_not: "off"' in bypass or "state_not: off" in bypass
     assert "cache_freshness" in dashboard
     assert "cache_freshness_reason" in dashboard
     assert "cache_age_seconds" in dashboard
@@ -48,8 +65,8 @@ def main() -> None:
     assert "{% set cache_age_s =" not in dashboard
     assert "updated_future" not in dashboard
     assert "data_timestamp_future" not in dashboard
-    assert "Horário inválido recebido do carro" in dashboard
-    assert "ela não confirma atualização nem wake" in dashboard
+    assert "Horário inválido recebido do carro" in status
+    assert '["future_timestamp","missing"].includes(reason)' in status
     assert "nova verificação em cerca de" in dashboard
     assert "o atraso excedeu duas janelas de consulta" in dashboard
     assert "Atualização do veículo ainda não concluída" in dashboard
@@ -59,8 +76,7 @@ def main() -> None:
     assert "failure_labels" in dashboard
     assert "entity: switch.garagem_vehicle_primary_bypass_do_motor_para_iluminacao_de_chegada" in dashboard
     assert "estado conhecido e confiável de `motor = OFF` continua bloqueando" in dashboard
-    assert "estado conhecido e confiável de `motor = ON`" in dashboard
-    assert "idade da leitura é apenas informativa" in dashboard
+    assert "durante uma falha real de comunicação ou revalidação do Bluelink" in dashboard
     assert "motor OFF recente e confiável" not in dashboard
     assert "leitura recente e válida de `motor = ON`" not in dashboard
     assert "refresh_awaiting" not in dashboard
@@ -90,7 +106,7 @@ def main() -> None:
     assert "🔵" in dashboard
     assert "🟡" in dashboard
     assert "🔴" in dashboard
-    assert "Pausa noturna programada" in dashboard
+    assert "Pausa noturna programada" in status
     assert "command == 'cooldown'" in dashboard
     assert "command in ['failed', 'cooldown']" not in dashboard
     assert "O último comando falhou ou ainda está em cooldown" not in dashboard
@@ -113,7 +129,6 @@ def main() -> None:
     assert "'interval_minutes') | int(0)" in dashboard
     assert "coordinator_interval_min in [15, 30]" not in dashboard
     assert "30 if both_home else 15" not in dashboard
-    card = (DASHBOARD.parents[1] / "www/vehicle-range-card.js").read_text()
     for attr in ("approaching_interval_minutes", "away_interval_minutes", "home_interval_minutes",
                  "quiet_start_hour", "quiet_end_hour"):
         assert f"a.{attr}" in card

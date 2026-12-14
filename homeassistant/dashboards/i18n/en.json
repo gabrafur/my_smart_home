@@ -935,8 +935,8 @@
       "**Engine bypass for arrival lighting**"
     ],
     [
-      "**Ligado** · o fluxo só pode ignorar a exigência `motor = ON` durante uma falha real de comunicação ou revalidação do Bluelink. Um estado conhecido e confiável de `motor = OFF` continua bloqueando o refletor.",
-      "**On** · the flow may only skip the `engine = ON` requirement during a real communication failure or Bluelink revalidation. A known, reliable `engine = OFF` state keeps blocking the floodlight."
+      "**Iluminação de chegada** · o fluxo só pode ignorar a exigência `motor = ON` durante uma falha real de comunicação ou revalidação do Bluelink. Um estado conhecido e confiável de `motor = OFF` continua bloqueando o refletor.",
+      "**Arrival lighting** · the flow may only skip the `engine = ON` requirement during a real communication failure or Bluelink revalidation. A known, reliable `engine = OFF` state keeps blocking the floodlight."
     ],
     [
       "**Chave indisponível** · o Node-RED ainda não publicou o controle no Home Assistant.",

@@ -12,33 +12,10 @@ views:
           - type: heading
             heading: Estado
             icon: mdi:car-connected
-          - type: markdown
-            content: >-
-              {% from 'formatting.jinja' import format_number_ptbr %}
-              {% set engine = is_state('binary_sensor.vehicle_primary_engine', 'on') %}
-              {% set data_freshness = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_freshness') %}
-              {% set data_reason = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_freshness_reason') %}
-              {% set data_age_seconds = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_age_seconds') %}
-              {% set age_min = (data_age_seconds / 60) | round(0) if data_age_seconds is number else none %}
-              {% set quiet_end_hour = state_attr('sensor.vehicle_primary_refresh_coordinator', 'quiet_end_hour') | int(0) %}
-
-              # {{ 'Em uso' if engine else 'Estacionado' }}
-
-              {% if data_freshness == 'healthy' and data_reason == 'planned_quiet_hours' %}
-              🟢 **Pausa noturna programada** · ambos em casa; o próximo wake pode ocorrer a partir das {{ format_number_ptbr(quiet_end_hour) }}h{% if age_min is not none %}. Último dado do carro há {{ format_number_ptbr(age_min) }} min{% endif %}.
-              {% elif data_freshness == 'critical' and data_reason == 'future_timestamp' %}
-              🔴 **Horário inválido recebido do carro** · a leitura está no futuro e não é considerada atual.
-              {% elif data_freshness == 'critical' and data_reason == 'missing' %}
-              🔴 **Sem telemetria válida** · o Bluelink ainda não forneceu uma leitura utilizável.
-              {% elif data_freshness == 'healthy' %}
-              🟢 **Dados atualizados** · leitura confirmada há {{ format_number_ptbr(age_min) }} min.
-              {% elif data_freshness == 'attention' %}
-              🟡 **Leitura ficando antiga** · última confirmação há {{ format_number_ptbr(age_min) }} min.
-              {% elif data_freshness == 'critical' %}
-              🔴 **Telemetria desatualizada** · última confirmação há {{ format_number_ptbr(age_min) }} min.
-              {% else %}
-              🔴 **Classificação de telemetria indisponível** · o Node-RED ainda não publicou o estado canônico.
-              {% endif %}
+          - type: custom:vehicle-status-card
+            title: Estado
+            engine: binary_sensor.vehicle_primary_engine
+            coordinator: sensor.vehicle_primary_refresh_coordinator
           - type: custom:vehicle-range-card
             title: Autonomia
             fuel: sensor.vehicle_primary_fuel_level
@@ -47,13 +24,9 @@ views:
             reference: sensor.vehicle_primary_pbev_range
             odometer: sensor.garagem_vehicle_primary_odometer
           - type: grid
-            columns: 3
+            columns: 2
             square: false
             cards:
-              - type: tile
-                entity: binary_sensor.vehicle_primary_engine
-                name: Motor
-                icon: mdi:engine
               - type: tile
                 entity: sensor.vehicle_primary_car_battery_level
                 name: Bateria 12 V
@@ -204,15 +177,15 @@ views:
                 icon_hold_action:
                   action: none
           - type: markdown
+            visibility:
+              - condition: state
+                entity: switch.garagem_vehicle_primary_bypass_do_motor_para_iluminacao_de_chegada
+                state_not: "off"
             content: >-
-              **Bypass do motor para a iluminação de chegada**
-
               {% if is_state('switch.garagem_vehicle_primary_bypass_do_motor_para_iluminacao_de_chegada', 'on') %}
-              🟡 **Ligado** · o fluxo só pode ignorar a exigência `motor = ON` durante uma falha real de comunicação ou revalidação do Bluelink. Um estado conhecido e confiável de `motor = OFF` continua bloqueando o refletor.
-              {% elif states('switch.garagem_vehicle_primary_bypass_do_motor_para_iluminacao_de_chegada') in ['unknown', 'unavailable'] %}
-              🔴 **Chave indisponível** · o Node-RED ainda não publicou o controle no Home Assistant.
+              🟡 **Iluminação de chegada** · o fluxo só pode ignorar a exigência `motor = ON` durante uma falha real de comunicação ou revalidação do Bluelink. Um estado conhecido e confiável de `motor = OFF` continua bloqueando o refletor.
               {% else %}
-              🟢 **Desligado** · a iluminação exige um estado conhecido e confiável de `motor = ON`; a idade da leitura é apenas informativa enquanto o Bluelink estiver saudável.
+              🔴 **Chave indisponível** · o Node-RED ainda não publicou o controle no Home Assistant.
               {% endif %}
           - type: markdown
             content: >-
@@ -307,10 +280,6 @@ views:
               {% set cache_reason = state_attr('sensor.vehicle_primary_refresh_coordinator', 'cache_freshness_reason') %}
               {% set cache_age_seconds = state_attr('sensor.vehicle_primary_refresh_coordinator', 'cache_age_seconds') %}
               {% set cache_age_min = (cache_age_seconds / 60) | round(0) if cache_age_seconds is number else none %}
-              {% set data_freshness = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_freshness') %}
-              {% set data_reason = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_freshness_reason') %}
-              {% set data_age_seconds = state_attr('sensor.vehicle_primary_refresh_coordinator', 'data_age_seconds') %}
-              {% set data_age_min = (data_age_seconds / 60) | round(0) if data_age_seconds is number else none %}
               {% set request_ts = as_timestamp(state_attr('sensor.vehicle_primary_refresh_coordinator', 'last_request_at'), none) %}
               {% set request_age_s = ([0, as_timestamp(now()) - request_ts] | max) if request_ts is not none else none %}
               {% set request_age_min = (request_age_s / 60) | round(0) if request_age_s is not none else none %}
@@ -327,15 +296,6 @@ views:
               {% elif cache_freshness == 'critical' and cache_reason == 'missing' %}🔴 **Consulta ao servidor indisponível**.
               {% elif cache_freshness == 'critical' %}🔴 **Servidor sem consulta há {{ format_number_ptbr(cache_age_min) }} min** · o atraso excedeu duas janelas de consulta.
               {% else %}🔴 **Classificação da consulta indisponível** · o Node-RED ainda não publicou o estado canônico.
-              {% endif %}
-
-              {% if data_freshness == 'healthy' and data_reason == 'planned_quiet_hours' %}🟢 **Dados do carro recebidos há {{ format_number_ptbr(data_age_min) }} min** · pausa noturna planejada.
-              {% elif data_freshness == 'healthy' %}🟢 **Dados do carro recebidos há {{ format_number_ptbr(data_age_min) }} min**.
-              {% elif data_freshness == 'attention' %}🟡 **Dados do carro recebidos há {{ format_number_ptbr(data_age_min) }} min** · a atualização está atrasada, mas o estado continua acompanhado.
-              {% elif data_freshness == 'critical' and data_reason == 'future_timestamp' %}🔴 **Horário dos dados do carro inválido** · o Bluelink informou uma data futura; ela não confirma atualização nem wake.
-              {% elif data_freshness == 'critical' and data_reason == 'missing' %}🔴 **Sem dados confirmados do carro**.
-              {% elif data_freshness == 'critical' %}🔴 **Dados do carro recebidos há {{ format_number_ptbr(data_age_min) }} min** · a leitura ultrapassou o prazo canônico.
-              {% else %}🔴 **Classificação dos dados indisponível** · o Node-RED ainda não publicou o estado canônico.
               {% endif %}
 
               {% if refresh_health == 'active' %}🔵 **Wake em andamento** · aguardando a conclusão da chamada ao Bluelink ou da releitura do cache{% if remaining_min > 0 %} · próxima etapa em cerca de {{ format_number_ptbr(remaining_min) }} min{% endif %}.
