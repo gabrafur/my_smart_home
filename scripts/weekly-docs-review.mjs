@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { newestModel } from "./codex-models.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const promptPath = "scripts/weekly-docs-review.prompt.md";
 const pendingRef = "refs/weekly-docs-review/pending";
 const lockPath = path.join(repoRoot, ".git-backup.lock");
 const maintenanceLockPath = path.join(repoRoot, ".daily-maintenance.lock");
@@ -209,7 +210,7 @@ function preflight() {
     throw new Error("local branch is not synchronized with the configured remote");
   }
   // Never feed local edits (including a modified or deleted prompt) to Codex.
-  const prompt = gitOutput(["show", baseline + ":scripts/weekly-docs-review.prompt.md"]);
+  const prompt = gitOutput(["show", baseline + ":" + promptPath]);
   if (!prompt) throw new Error("prompt not found in baseline");
   return { baseline, expectedBranch, remote, remoteUrl, prompt };
 }
@@ -711,7 +712,7 @@ function selfTest() {
     nextWeeklyRun(new Date("2026-08-12T12:00:00Z"), schedule).toISOString(),
     "2026-08-17T08:30:00.000Z",
   );
-  assert.ok(fs.readFileSync(promptPath, "utf8").includes("Português do Brasil"));
+  assert.ok(fs.readFileSync(path.join(repoRoot, promptPath), "utf8").includes("Português do Brasil"));
   assert.equal(isAllowedReviewPath("README.md"), true);
   assert.equal(isAllowedReviewPath("README.pt-BR.md"), true);
   assert.equal(isAllowedReviewPath("docs/PRIVACY_MODEL.md"), true);
