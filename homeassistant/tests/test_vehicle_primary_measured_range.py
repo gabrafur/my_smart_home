@@ -144,6 +144,34 @@ class BluelinkWindow(unittest.TestCase):
         self.assertTrue(status.startswith("fresh "))
         self.assertIn(" 12s ", status)
         self.assertEqual(replay(first, t+400)[0], first)
+        # A restart can restore the same observation before the coordinator.
+        # A later HA report alone must never replace the original timestamps.
+        sql = "sensor.vehicle_primary_bluelink_window"
+        for health in ("critical", "attention", None):
+            coordinator["data_freshness"] = health
+            saved, value, audit, summary = replay(first, t+160)
+            self.assertTrue(summary.startswith("pending "))
+            self.assertEqual((value, audit), (km, inputs))
+            self.assertEqual(saved.split("|")[2:], first.split("|")[2:])
+            coordinator["data_freshness"] = "healthy"
+            self.assertEqual(replay(saved, t+170)[0], first)
+        values[sql] = "stale"
+        saved = replay(first, t+160)[0]
+        self.assertEqual(saved.split("|")[1], "pending")
+        values[sql] = "ready"
+        row["end_reported"] = t+165
+        self.assertEqual(replay(saved, t+170)[0], first)
+        legacy = first.replace("|fresh|", "|stale|")
+        self.assertEqual(replay(legacy, t+170)[0], first)
+        self.assertEqual(replay(first, t+1800)[0], first)
+        expired = replay(first, t+1801)[0]
+        self.assertEqual(expired, legacy)
+        coordinator["data_fresh_within_seconds"] = 3600
+        self.assertEqual(replay(expired, t+1900)[0], expired)
+        coordinator["data_fresh_within_seconds"] = 1800
+        row["distance_km"] += 1
+        self.assertEqual(replay(saved, t+171)[0], saved)
+        row["distance_km"] -= 1
         # A provider event precedes the next SQL poll by 27.916 seconds.
         # A new observation can yield exactly the same distance estimate.
         values["sensor.vehicle_primary_last_updated_at"] = t+806

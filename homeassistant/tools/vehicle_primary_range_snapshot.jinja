@@ -38,14 +38,22 @@
       state_attr(w,'km_per_day')|float(''),state_attr(w,'usage_days')|float(''),
       state_attr(w,'refill_percent')|float('')] | join('|') -}}
 {%- elif saved -%}
+  {# Expiry belongs to the retained observation. A coordinator recovering its
+     context or a stale SQL row is a sync issue. The coordinator's minimum
+     window is 30 min. Preserve real expiry even if a later policy is longer. #}
+  {%- set age = clock - previous -%}
   {%- if previous <= 0 or previous > clock + 60 -%}
     {%- set quality = 'no_time' -%}
-  {%- elif old[1] == 'stale' or clock - previous > limit or fresh in ['critical','attention'] or states(w) == 'stale' -%}
+  {%- elif age > limit or (old[1] == 'stale' and age > 1800) -%}
     {%- set quality = 'stale' -%}
   {%- elif provider is none or observed is none -%}
     {%- set quality = 'no_time' -%}
-  {%- elif old[1] != 'fresh' or observed != previous or (provider - previous)|abs > 1
-      or states(w) != 'ready' or fresh != 'healthy' or level != old[7]|float(none)
+  {%- elif observed != previous or (provider - previous)|abs > 1
+      or states(w) != 'ready' or fresh != 'healthy'
+      or start != old[5]|float(none) or first != old[6]|float(none)
+      or level != old[7]|float(none) or distance != old[8]|float(none)
+      or state_attr(w,'start_odometer')|float(none) != old[12]|float(none)
+      or state_attr(w,'end_odometer')|float(none) != old[13]|float(none)
       or level != states('sensor.vehicle_primary_fuel_level')|float(none) -%}
     {%- set quality = 'pending' -%}
   {%- else -%}
