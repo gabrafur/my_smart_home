@@ -116,7 +116,8 @@ function fixture(t, { branch = "main" } = {}) {
     "    ;;",
     "  no_receipt) exit 0 ;;",
     "  usage_limit) echo \"ERROR: You've hit your usage limit. Visit the provider usage page to purchase more credits.\" >&2; exit 1 ;;",
-    "  model_rejected) echo model_not_in_accessible_catalog >&2; exit 1 ;;",
+    `  model_rejected) echo 'ERROR: {"error":{"type":"invalid_request_error","code":"model_not_found"}}' >&2; exit 1 ;;`,
+    "  model_mentioned) echo ERROR: model_not_found >&2; exit 1 ;;",
     "  agent_crash) echo 'synthetic agent crash' >&2; exit 1 ;;",
     "  auth_stale) echo 'ERROR: Failed to refresh token: refresh_token_reused' >&2; exit 1 ;;",
     "  deps_present) [ -f validation/node_modules/yaml/index.js ] || exit 1 ;;",
@@ -175,7 +176,7 @@ function fixture(t, { branch = "main" } = {}) {
   };
 }
 
-test("review uses only listed medium-capable worker models, preferring newest Terra", (t) => {
+test("review uses only listed medium-capable worker models, preferring current Luna before Terra and Sol", (t) => {
   const item = fixture(t);
   const luna = model("gpt-5.6-luna");
   const excluded = [model("gpt-6.1-terra", { visibility: "hide" }),
@@ -183,7 +184,10 @@ test("review uses only listed medium-capable worker models, preferring newest Te
     model("gpt-8-terra", { supported_reasoning_levels: ["high"] }), model("gpt-6-sol")];
   for (const [entries, expected] of [
     [[...excluded, luna], luna.slug],
-    [[luna, model("gpt-5.9-terra"), model("gpt-5.10-terra")], "gpt-5.10-terra"],
+    [[luna, model("gpt-6-luna"), model("gpt-6.1-terra"), model("gpt-7-sol")], "gpt-6-luna"],
+    [[model("gpt-5.9-terra"), model("gpt-5.10-terra"), model("gpt-6-sol")], "gpt-5.10-terra"],
+    [[model("gpt-6-luna", { deprecated: true }), model("gpt-6-terra", { discontinued: true }),
+      model("gpt-6-sol"), model("gpt-6.2-sol"), model("gpt-7-sol", { visibility: "hide" })], "gpt-6.2-sol"],
   ]) {
     const result = item.run("no_changes", { SCHEDULER_MODELS: catalog(...entries) });
     assert.equal(result.status, 0, result.stderr);
@@ -203,6 +207,24 @@ test("unusable catalog blocks exec, and remote rejection is a distinct failure",
   const denied = item.run("model_rejected");
   assert.equal(denied.status, 1);
   assert.match(denied.stdout + denied.stderr, /model_incompatible/);
+  assert.equal(item.remoteCount(), 1);
+});
+
+test("stale catalog refusals move to another family only on later runs", (t) => {
+  const item = fixture(t);
+  const entries = [model("gpt-5-luna"), model("gpt-6-luna"), model("gpt-6-terra"), model("gpt-6-sol")];
+  const env = { SCHEDULER_MODELS: catalog(...entries) };
+  const status = () => JSON.parse(fs.readFileSync(path.join(item.temporaryRoot, "status.json")));
+  assert.equal(item.run("model_mentioned", env).status, 1);
+  assert.deepEqual(status().refused_models, []);
+  assert.equal(item.run("model_rejected", env).status, 1);
+  assert.deepEqual(status().refused_models, ["gpt-6-luna"]);
+  assert.equal(item.run("model_rejected", env).status, 1);
+  assert.deepEqual(status().refused_models, ["gpt-6-luna", "gpt-6-terra"]);
+  assert.equal(item.run("no_changes", env).status, 0);
+  assert.equal(status().last_model, "gpt-6-sol");
+  assert.equal(item.run("no_changes", { SCHEDULER_MODELS: catalog(...entries, model("gpt-6.1-luna")) }).status, 0);
+  assert.equal(status().last_model, "gpt-6.1-luna");
   assert.equal(item.remoteCount(), 1);
 });
 

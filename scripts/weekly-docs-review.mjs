@@ -298,16 +298,22 @@ function reviewModel(cwd) {
   const eligible = [];
   for (const entry of models) {
     if (entry?.visibility !== "list" || entry.supported_in_api !== true ||
+        entry.deprecated === true || entry.discontinued === true ||
         !Array.isArray(entry.supported_reasoning_levels) ||
         !entry.supported_reasoning_levels.some(level => (level?.effort ?? level) === "medium")) continue;
     const parsed = parseSlug(entry.slug);
     if (parsed) eligible.push(parsed);
   }
-  for (const category of ["terra", "luna"]) {
-    const choices = eligible.filter(model => model.category === category);
-    if (choices.length) return { model: choices.sort((a, b) => compareVersions(b, a))[0].slug };
+  // The catalog has no token prices. Prefer the lighter family at the
+  // reviewed effort. Never substitute an older pin after a remote refusal.
+  const previous = Array.isArray(status.refused_models) ? status.refused_models : [];
+  const refused = eligible.map(model => model.slug).filter(slug => previous.includes(slug));
+  for (const category of ["luna", "terra", "sol"]) {
+    const newest = eligible.filter(model => model.category === category)
+      .sort((a, b) => compareVersions(b, a))[0];
+    if (newest && !refused.includes(newest.slug)) return { model: newest.slug, refused };
   }
-  return { reason: "model_incompatible" };
+  return { reason: "model_incompatible", refused };
 }
 
 // Only the bridge may rotate the shared login, including during discovery.
@@ -317,7 +323,8 @@ const authGuards = {
 };
 
 function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
-  const { model, reason } = reviewModel(worktree);
+  const { model, reason, refused } = reviewModel(worktree);
+  if (refused) updateStatus({ refused_models: refused, last_model: model ?? null });
   if (!model) return { ok: false, reason };
   log(`weekly review model=${model} effort=medium source=worker_catalog`);
   const memoryRoot = prepareMemoryRoot(worktree);
@@ -356,8 +363,10 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
     // Keep streaming the agent output to the scheduler log, but retain a short
     // tail so a provider usage limit is reported as such, not as process_failed.
     let outputTail = "";
+    let errorTail = "";
     const keep = (target) => (chunk) => {
       target.write(chunk);
+      if (target === process.stderr) errorTail = (errorTail + chunk.toString("utf8")).slice(-16 * 1024);
       outputTail = (outputTail + chunk.toString("utf8")).slice(-16 * 1024);
     };
     child.stdout.on("data", keep(process.stdout));
@@ -383,9 +392,28 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
       removeMemoryGuards(memoryRoot);
       clearTimeout(timeout);
       activeChild = undefined;
-      resolve({ ok: code === 0, reason: timedOut ? "timeout" : classifyAgentOutput(outputTail), code, signal });
+      const failure = timedOut ? "timeout" : classifyAgentOutput(outputTail);
+      // Only an explicit provider denial can quarantine this version. Never
+      // retry the agent here: its worktree may already contain edits.
+      if (code !== 0 && failure === "model_incompatible" &&
+          errorTail.split("\n").some(isProviderModelDenial)) {
+        updateStatus({ refused_models: [...refused, model] });
+      }
+      resolve({ ok: code === 0, reason: failure, code, signal });
     });
   });
+}
+
+function isProviderModelDenial(line) {
+  if (!line.startsWith("ERROR: {")) return false;
+  try {
+    const { error } = JSON.parse(line.slice(7));
+    return error?.type === "invalid_request_error" &&
+      (["model_not_found", "model_not_supported"].includes(error.code) ||
+       error.subreason === "model_not_in_accessible_catalog");
+  } catch {
+    return false;
+  }
 }
 
 // Static reason for a failed agent run. A provider usage/credit limit is not a

@@ -56,10 +56,13 @@ automático, após o release root `codex-model-r1`.
 ## Consumidores
 
 - A revisão semanal consulta `codex debug models` na própria conta do agendador.
-  Seleciona o Terra mais recente listado para a API com esforço `medium`. Se nenhum
-  Terra atender aos critérios, seleciona o Luna mais recente com os mesmos requisitos.
-  Sem candidato, interrompe antes de iniciar o agente. Uma recusa remota encerra a
-  execução com `model_incompatible`, sem uma segunda tentativa. No ambiente do worker,
+  Em cada execução considera a versão mais nova de cada família listada para a API,
+  com esforço `medium` e sem indicação de descontinuação. Prioriza Luna, depois Terra,
+  e reserva Sol para quando nenhum dos dois atende. Essa ordem estima o menor custo
+  porque o catálogo não informa preços por token. Uma recusa explícita do provedor
+  encerra a execução. A versão recusada fica registrada enquanto continuar elegível
+  no catálogo. Na próxima execução o worker pode usar outra família ou uma versão nova.
+  Sem candidato, o agente não inicia. No ambiente do worker,
   `node scripts/weekly-docs-review.mjs --check-model` informa apenas a seleção local.
 - O worker de merge Kia UVO usa `newestModel("terra", <pin revisado>)`.
 - Roteamento de modelos para agentes: `.codex/instructions/codex-general.md`, por categoria.

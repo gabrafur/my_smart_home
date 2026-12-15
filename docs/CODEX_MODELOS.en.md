@@ -31,10 +31,13 @@ full rollback and `daemon-reload`. On 2026-12-02 maintenance moved from `gpt-6.1
 ## Consumers and tests
 
 Weekly documentation review queries `codex debug models` under the scheduler account.
-It picks the newest listed API-enabled Terra supporting `medium` effort. If none qualifies,
-it picks the newest Luna meeting the same requirements. Without a candidate it stops
-before starting the agent. Remote rejection ends the run with `model_incompatible`
-and no second attempt. In the worker environment,
+For each run it considers the newest listed API model in each family that supports
+`medium` effort and is not marked deprecated or discontinued. It prefers Luna, then
+Terra, reserving Sol for when neither qualifies. This is a cost preference because
+the catalog does not publish token prices. An explicit provider rejection ends the run.
+The worker remembers the rejected version while it remains eligible in the catalog,
+so the next run can select another family or a newer version. Without a candidate
+the worker stops before launching the agent. In the worker environment,
 `node scripts/weekly-docs-review.mjs --check-model` reports local selection only.
 
 The Kia UVO merge worker uses `newestModel("terra", <reviewed pin>)`.
