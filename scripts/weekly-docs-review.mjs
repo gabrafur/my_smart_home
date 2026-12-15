@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { newestModel } from "./codex-models.mjs";
+import { compareVersions, parseSlug } from "./codex-models.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const promptPath = "scripts/weekly-docs-review.prompt.md";
@@ -283,13 +283,48 @@ export function syncCodexAuth(source = codexAuthSource, codexHome = process.env.
   return "refreshed";
 }
 
+// The host catalog can contain models that the scheduler's ChatGPT account
+// cannot use. Only the worker CLI can describe the local candidates here.
+function reviewModel(cwd) {
+  const result = spawnSync("codex", ["debug", "models"], {
+    cwd, encoding: "utf8", timeout: 60000, maxBuffer: 16 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, ...authGuards },
+  });
+  let models;
+  try {
+    if (result.status === 0) models = JSON.parse(result.stdout)?.models;
+  } catch { /* Report a static reason without logging account or catalog contents. */ }
+  if (!Array.isArray(models)) return { reason: "model_catalog_unavailable" };
+  const eligible = [];
+  for (const entry of models) {
+    if (entry?.visibility !== "list" || entry.supported_in_api !== true ||
+        !Array.isArray(entry.supported_reasoning_levels) ||
+        !entry.supported_reasoning_levels.some(level => (level?.effort ?? level) === "medium")) continue;
+    const parsed = parseSlug(entry.slug);
+    if (parsed) eligible.push(parsed);
+  }
+  for (const category of ["terra", "luna"]) {
+    const choices = eligible.filter(model => model.category === category);
+    if (choices.length) return { model: choices.sort((a, b) => compareVersions(b, a))[0].slug };
+  }
+  return { reason: "model_incompatible" };
+}
+
+// Only the bridge may rotate the shared login, including during discovery.
+const authGuards = {
+  CODEX_REFRESH_TOKEN_URL_OVERRIDE: "http://127.0.0.1:9/weekly-docs-review-refresh-disabled",
+  CODEX_REVOKE_TOKEN_URL_OVERRIDE: "http://127.0.0.1:9/weekly-docs-review-revoke-disabled",
+};
+
 function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
+  const { model, reason } = reviewModel(worktree);
+  if (!model) return { ok: false, reason };
+  log(`weekly review model=${model} effort=medium source=worker_catalog`);
   const memoryRoot = prepareMemoryRoot(worktree);
   const args = [
     "-n", lockPath,
     "codex", "exec", "--ephemeral",
-    // Newest Terra from the nightly codex-models catalog; the reviewed pin if it is unavailable.
-    "--model", newestModel("terra", "gpt-5.6-terra"),
+    "--model", model,
     "--config", 'model_reasoning_effort="medium"',
     // Commands stay inside the workspace-write sandbox (worktree and /tmp, no network);
     // a command the sandbox refuses fails instead of being escalated.
@@ -313,10 +348,7 @@ function runAgent(prompt, worktree, { baseline, expectedBranch, remoteUrl }) {
         WEEKLY_DOCS_REVIEW_BASELINE: baseline,
         WEEKLY_DOCS_REVIEW_BRANCH: expectedBranch,
         WEEKLY_DOCS_REVIEW_RECEIPT: reviewReceiptName,
-        // Never refresh the shared login from here: a refresh rotates the refresh token and would
-        // log the ai-bridge out (refresh_token_reused). A stale copy fails as codex_auth_stale.
-        CODEX_REFRESH_TOKEN_URL_OVERRIDE: "http://127.0.0.1:9/weekly-docs-review-refresh-disabled",
-        CODEX_REVOKE_TOKEN_URL_OVERRIDE: "http://127.0.0.1:9/weekly-docs-review-revoke-disabled",
+        ...authGuards,
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -364,6 +396,9 @@ export function classifyAgentOutput(text = "") {
   }
   if (/refresh_token_reused|refresh token was already used|authentication token is expired|401 Unauthorized|Failed to refresh token/i.test(text)) {
     return "codex_auth_stale";
+  }
+  if (/model_not_in_accessible_catalog|model_not_found|model_not_supported|model is not supported/i.test(text)) {
+    return "model_incompatible";
   }
   return "process_failed";
 }
@@ -740,6 +775,10 @@ if (process.argv.includes("--self-test")) {
   selfTest();
 } else if (process.argv.includes("--print-next")) {
   console.log(nextWeeklyRun(new Date(), schedule).toISOString());
+} else if (process.argv.includes("--check-model")) {
+  const { model, reason } = reviewModel(repoRoot);
+  console.log(model ? `model=${model} effort=medium remote=unverified` : `reason=${reason}`);
+  if (!model) process.exitCode = 1;
 } else if (process.argv.includes("--check")) {
   try {
     preflight();

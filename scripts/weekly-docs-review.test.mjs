@@ -28,6 +28,11 @@ function write(target, content, mode = 0o644) {
   fs.writeFileSync(target, content, { mode });
 }
 
+const model = (slug, overrides = {}) => ({
+  slug, visibility: "list", supported_in_api: true, supported_reasoning_levels: [{ effort: "medium" }], ...overrides,
+});
+const catalog = (...models) => JSON.stringify({ models });
+
 function fixture(t, { branch = "main" } = {}) {
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "weekly-review-test-"));
   t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
@@ -72,6 +77,11 @@ function fixture(t, { branch = "main" } = {}) {
   write(path.join(bin, "codex"), [
     "#!/bin/sh",
     "set -eu",
+    'if [ "$1" = debug ] && [ "$2" = models ]; then',
+    '  case "$CODEX_REFRESH_TOKEN_URL_OVERRIDE" in http://127.0.0.1:9/*) ;; *) exit 1 ;; esac',
+    '  echo "$SCHEDULER_MODELS"',
+    '  exit 0',
+    'fi',
     "[ -z \"${SCHEDULER_ARGS_PATH:-}\" ] || printf '%s\\n' \"$@\" > \"$SCHEDULER_ARGS_PATH\"",
     "[ -n \"${WEEKLY_DOCS_REVIEW_BASELINE:-}\" ]",
     "[ \"$(git branch --show-current)\" = '' ]",
@@ -106,6 +116,7 @@ function fixture(t, { branch = "main" } = {}) {
     "    ;;",
     "  no_receipt) exit 0 ;;",
     "  usage_limit) echo \"ERROR: You've hit your usage limit. Visit the provider usage page to purchase more credits.\" >&2; exit 1 ;;",
+    "  model_rejected) echo model_not_in_accessible_catalog >&2; exit 1 ;;",
     "  agent_crash) echo 'synthetic agent crash' >&2; exit 1 ;;",
     "  auth_stale) echo 'ERROR: Failed to refresh token: refresh_token_reused' >&2; exit 1 ;;",
     "  deps_present) [ -f validation/node_modules/yaml/index.js ] || exit 1 ;;",
@@ -137,6 +148,7 @@ function fixture(t, { branch = "main" } = {}) {
     return command(repo, process.execPath, ["scripts/weekly-docs-review.mjs", "--run-now"], {
       PATH: `${bin}:${process.env.PATH}`,
       SCHEDULER_SCENARIO: scenario,
+      SCHEDULER_MODELS: catalog(model("gpt-5.6-luna")),
       SCHEDULER_MAIN_REPO: repo,
       SCHEDULER_ARGS_PATH: argsPath,
       SCHEDULER_CONTROL: control,
@@ -162,6 +174,37 @@ function fixture(t, { branch = "main" } = {}) {
     temporaryRoot,
   };
 }
+
+test("review uses only listed medium-capable worker models, preferring newest Terra", (t) => {
+  const item = fixture(t);
+  const luna = model("gpt-5.6-luna");
+  const excluded = [model("gpt-6.1-terra", { visibility: "hide" }),
+    model("gpt-7-terra", { supported_in_api: false }),
+    model("gpt-8-terra", { supported_reasoning_levels: ["high"] }), model("gpt-6-sol")];
+  for (const [entries, expected] of [
+    [[...excluded, luna], luna.slug],
+    [[luna, model("gpt-5.9-terra"), model("gpt-5.10-terra")], "gpt-5.10-terra"],
+  ]) {
+    const result = item.run("no_changes", { SCHEDULER_MODELS: catalog(...entries) });
+    assert.equal(result.status, 0, result.stderr);
+    const args = fs.readFileSync(item.argsPath, "utf8").trim().split("\n");
+    assert.equal(args[args.indexOf("--model") + 1], expected);
+  }
+});
+
+test("unusable catalog blocks exec, and remote rejection is a distinct failure", (t) => {
+  const item = fixture(t);
+  for (const [input, reason] of [["invalid", "model_catalog_unavailable"], [catalog(), "model_incompatible"]]) {
+    const result = item.run("no_changes", { SCHEDULER_MODELS: input });
+    assert.equal(result.status, 1);
+    assert.equal(fs.existsSync(item.argsPath), false);
+    assert.match(result.stdout + result.stderr, new RegExp(reason));
+  }
+  const denied = item.run("model_rejected");
+  assert.equal(denied.status, 1);
+  assert.match(denied.stdout + denied.stderr, /model_incompatible/);
+  assert.equal(item.remoteCount(), 1);
+});
 
 test("keeps the agent in the workspace-write sandbox without escalation", (t) => {
   const item = fixture(t);
@@ -385,6 +428,7 @@ test("Node-RED review request survives maintenance contention and executes after
   const worker = spawn(process.execPath, ["scripts/weekly-docs-review.mjs"], {
     cwd: item.repo, stdio: ["ignore", "ignore", "pipe"], env: {
       ...process.env, PATH: path.join(item.temporaryRoot, "bin") + path.delimiter + process.env.PATH,
+      SCHEDULER_MODELS: catalog(model("gpt-5.6-luna")),
       SCHEDULER_SCENARIO: "no_changes", SCHEDULER_MAIN_REPO: item.repo,
       SCHEDULER_REMOTE: item.remote, SCHEDULER_ARGS_PATH: item.argsPath,
       WEEKLY_DOCS_REVIEW_SCHEDULE_OWNER: "node-red", WEEKLY_DOCS_REVIEW_STATUS_PATH: statusFile,

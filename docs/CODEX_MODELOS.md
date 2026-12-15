@@ -55,8 +55,13 @@ automático, após o release root `codex-model-r1`.
 
 ## Consumidores
 
-- Workers de revisão semanal de documentação e de merge Kia UVO usam
-  `newestModel("terra", <pin revisado>)`. Sem catálogo válido, usam o pin.
+- A revisão semanal consulta `codex debug models` na própria conta do agendador.
+  Seleciona o Terra mais recente listado para a API com esforço `medium`. Se nenhum
+  Terra atender aos critérios, seleciona o Luna mais recente com os mesmos requisitos.
+  Sem candidato, interrompe antes de iniciar o agente. Uma recusa remota encerra a
+  execução com `model_incompatible`, sem uma segunda tentativa. No ambiente do worker,
+  `node scripts/weekly-docs-review.mjs --check-model` informa apenas a seleção local.
+- O worker de merge Kia UVO usa `newestModel("terra", <pin revisado>)`.
 - Roteamento de modelos para agentes: `.codex/instructions/codex-general.md`, por categoria.
 - `node scripts/codex-models.mjs newest <categoria>` imprime o modelo atual da categoria.
 

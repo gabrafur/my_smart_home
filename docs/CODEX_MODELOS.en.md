@@ -30,8 +30,15 @@ full rollback and `daemon-reload`. On 2026-12-02 maintenance moved from `gpt-6.1
 
 ## Consumers and tests
 
-The weekly documentation review and the Kia UVO merge workers use
-`newestModel("terra", <reviewed pin>)`. Agent routing in `.codex/instructions/codex-general.md`
+Weekly documentation review queries `codex debug models` under the scheduler account.
+It picks the newest listed API-enabled Terra supporting `medium` effort. If none qualifies,
+it picks the newest Luna meeting the same requirements. Without a candidate it stops
+before starting the agent. Remote rejection ends the run with `model_incompatible`
+and no second attempt. In the worker environment,
+`node scripts/weekly-docs-review.mjs --check-model` reports local selection only.
+
+The Kia UVO merge worker uses `newestModel("terra", <reviewed pin>)`.
+Agent routing in `.codex/instructions/codex-general.md`
 is by category. Tests: `scripts/codex-models.test.mjs`,
 `scripts/test_codex_model_reconcile_root.py`, `scripts/daily-update-request.test.mjs` and
 `nodered/tools/test-codex-models-flow.mjs`; canvas order RESET → M1 → M2 → M3, all dry-run.
