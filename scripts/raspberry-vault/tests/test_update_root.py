@@ -1,9 +1,11 @@
 """Synthetic runs of the nightly vault update helper: no download, npm, runuser or real tree is touched."""
 import datetime
+import hashlib
 import importlib.util
 import io
 import json
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -103,6 +105,33 @@ class Selection(unittest.TestCase):
         line = 'a' * 64 + '  node-v22.23.9-linux-arm64.tar.xz'
         self.assertEqual(helper.shasum_for(line, 'node-v22.23.9-linux-arm64.tar.xz'), 'a' * 64)
         self.assertIsNone(helper.shasum_for(line, 'node-v22.23.9-linux-x64.tar.xz'))
+
+
+class NodeArchive(unittest.TestCase):
+    def test_verified_xz_archive_extracts_with_worker_path(self):
+        # Python can create XZ archives even on a minimal host missing the
+        # xz executable required by GNU tar. Exercise the real worker command.
+        version = 'v22.23.9'
+        stem = f'node-{version}-{helper.NODE_ARCH}'
+        data = io.BytesIO()
+        payload = b'fixture'
+        with tarfile.open(fileobj=data, mode='w:xz', preset=0) as archive:
+            entry = tarfile.TarInfo(stem + '/bin/node')
+            entry.size = len(payload)
+            archive.addfile(entry, io.BytesIO(payload))
+        body = data.getvalue()
+        digest = hashlib.sha256(body).hexdigest()
+        files = {'SHASUMS256.txt': f'{digest}  {stem}.tar.xz\n'.encode(), stem + '.tar.xz': body}
+        with tempfile.TemporaryDirectory() as root:
+            host = helper.Host(root=root)
+            host.fetch = lambda url, *args: files[url.rsplit('/', 1)[-1]]
+            host.normalize = lambda tree: None  # ownership requires root
+            try:
+                tree = host.build_node(version)
+            except helper.Stop as error:
+                self.fail(f'{error.reason}: check GNU tar and xz-utils in the worker PATH')
+            self.assertEqual((tree / 'bin/node').read_bytes(), payload)
+            self.assertFalse((Path(root) / 'node').exists())
 
 
 class Runs(unittest.TestCase):

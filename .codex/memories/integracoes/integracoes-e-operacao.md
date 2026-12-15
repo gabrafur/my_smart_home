@@ -545,7 +545,7 @@ changes. Collection failure or cursor expiry leaves the count unknown.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"cofre-cli-troca-atomica-de-geracao","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-vault/update-root.py","sha256":"304b00286a8730cb0876ebc0060ec5643b53f0a028ef03ec901dd3b059dfda8c"},{"file":"scripts/raspberry-vault/install.py","sha256":"c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003"},{"file":"scripts/raspberry-vault/tests/test_update_root.py","sha256":"f25651be43c153f48150a7c01644676ab7ea3332ee26e661a0289ec575975863"},{"file":"docs/raspberry-mcp/vault.md","sha256":"6eb72a8feef2882f0d4f48f641d72b5c1b94404e89405b76c8072b85669006c2"}]} -->
+<!-- memory-record {"id":"cofre-cli-troca-atomica-de-geracao","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-15","evidence":[{"file":"scripts/raspberry-vault/update-root.py","sha256":"304b00286a8730cb0876ebc0060ec5643b53f0a028ef03ec901dd3b059dfda8c"},{"file":"scripts/raspberry-vault/install.py","sha256":"c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003"},{"file":"scripts/raspberry-vault/tests/test_update_root.py","sha256":"037d0780442882cb141acfd1db0bac085e950fba62fdaa48a6fb188895c37435"},{"file":"docs/raspberry-mcp/vault.md","sha256":"6eb72a8feef2882f0d4f48f641d72b5c1b94404e89405b76c8072b85669006c2"}]} -->
 ## Vault CLI updates by generation
 
 The CLI updater applies the reviewed minimum dependency versions and can rebuild
@@ -553,6 +553,8 @@ the same CLI version. Each call resolves the `cli-current` pointer to one stable
 generation before opening the CLI. The switch uses an atomic link and preserves
 previous trees. A failed version or lock-state check restores the previous
 pointer and confirms recovery while the broker keeps running.
+
+The private Node updater uses GNU tar with -xJf. On Debian, keep xz-utils installed explicitly. For node_extract_failed, verify the xz executable on the worker PATH and run the isolated NodeArchive test before requesting another update.
 
 <!-- /memory-record -->
 
@@ -884,10 +886,12 @@ O broker identifica itens sem pasta pelo folderId ausente ou nulo. A primeira p�
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"cofre-cli-troca-atomica-de-geracao-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-vault/update-root.py","sha256":"304b00286a8730cb0876ebc0060ec5643b53f0a028ef03ec901dd3b059dfda8c"},{"file":"scripts/raspberry-vault/install.py","sha256":"c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003"},{"file":"scripts/raspberry-vault/tests/test_update_root.py","sha256":"f25651be43c153f48150a7c01644676ab7ea3332ee26e661a0289ec575975863"},{"file":"docs/raspberry-mcp/vault.md","sha256":"6eb72a8feef2882f0d4f48f641d72b5c1b94404e89405b76c8072b85669006c2"}]} -->
+<!-- memory-record {"id":"cofre-cli-troca-atomica-de-geracao-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-15","evidence":[{"file":"scripts/raspberry-vault/update-root.py","sha256":"304b00286a8730cb0876ebc0060ec5643b53f0a028ef03ec901dd3b059dfda8c"},{"file":"scripts/raspberry-vault/install.py","sha256":"c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003"},{"file":"scripts/raspberry-vault/tests/test_update_root.py","sha256":"037d0780442882cb141acfd1db0bac085e950fba62fdaa48a6fb188895c37435"},{"file":"docs/raspberry-mcp/vault.md","sha256":"6eb72a8feef2882f0d4f48f641d72b5c1b94404e89405b76c8072b85669006c2"}]} -->
 ## Atualização do CLI do cofre por geração
 
 O atualizador do CLI aplica os pisos revisados de dependência e pode reconstruir a mesma versão do CLI. Cada chamada resolve o ponteiro `cli-current` para uma geração estável antes de abrir o CLI. A troca usa um link atômico e preserva as árvores anteriores. Falha na verificação de versão ou de estado de bloqueio restaura o ponteiro anterior e confirma a volta, sem reiniciar o broker.
+
+O atualizador do Node privado usa GNU tar com -xJf. No Debian, mantenha o pacote xz-utils instalado explicitamente. Em caso de node_extract_failed, verifique o executável xz no PATH do worker e rode o teste isolado NodeArchive antes de solicitar outra atualização.
 
 <!-- /memory-record -->
 
