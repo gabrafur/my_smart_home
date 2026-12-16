@@ -372,13 +372,15 @@ Router collector freshness uses the snapshot observation time. Rewriting the fil
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"d7652dd92723c3d04475d0426512f04960387520e582c5400a00e6cb7b0d4ba0"},{"file":".codex/instructions/codex-general.md","sha256":"6b0bb944f8456c10c16e9c378dae2dd3fab96550d244341b50bb32f9dcf62ce6"}]} -->
+<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-16","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"d7652dd92723c3d04475d0426512f04960387520e582c5400a00e6cb7b0d4ba0"},{"file":".codex/instructions/codex-general.md","sha256":"b0216c23aec43757be3568d481b21424e2cb1d424996eeae6c142f42bdbcfda9"}]} -->
 ## Scope of MCP installer diagnostics
 
 To diagnose package publication, identify the family, target, and revision in
 the catalog and check the operation in its corresponding preflight. Bootstrap
 validity, provider configuration, current authorization, and interface
 confirmation answer different questions. Name the stage that issued the refusal.
+
+After each change, assess MCP impact. For affected capabilities, compare direct MCP readback with Eva’s read-only test and independent server receipts. For Node-RED, verify session closure, loaded nodes, recent errors and stall alerts. Record execution and delivery separately when proven.
 
 <!-- /memory-record -->
 
@@ -746,10 +748,12 @@ A frescura do coletor do roteador usa o horário de observação do retrato. Reg
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-12","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"d7652dd92723c3d04475d0426512f04960387520e582c5400a00e6cb7b0d4ba0"},{"file":".codex/instructions/codex-general.md","sha256":"6b0bb944f8456c10c16e9c378dae2dd3fab96550d244341b50bb32f9dcf62ce6"}]} -->
+<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-16","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"d7652dd92723c3d04475d0426512f04960387520e582c5400a00e6cb7b0d4ba0"},{"file":".codex/instructions/codex-general.md","sha256":"b0216c23aec43757be3568d481b21424e2cb1d424996eeae6c142f42bdbcfda9"}]} -->
 ## Escopo do diagnóstico do instalador MCP
 
 Para diagnosticar a publicação de um pacote, identifique família, alvo e revisão no catálogo e confira a operação no pré-voo correspondente. A validade do bootstrap, a configuração do provedor, a autorização vigente e a confirmação de interface respondem a perguntas distintas. Nomeie a etapa que emitiu a recusa.
+
+Após cada mudança, avalie o impacto no MCP. Para as capacidades afetadas, compare a leitura direta pelo MCP com o teste de leitura da Eva e os recibos independentes do servidor. No Node-RED, verifique o encerramento das sessões, os nós carregados, os erros recentes e os alertas de travamento. Registre execução e entrega separadamente quando comprovadas.
 
 <!-- /memory-record -->
 

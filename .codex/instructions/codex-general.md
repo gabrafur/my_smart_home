@@ -2,7 +2,14 @@
 
 <!-- lang: en -->
 
-After MCP deploys, test the previously blocked capability with Eva; follow `.agents/skills/desktop-browser-maintenance/SKILL.md` for this and authorized browser work.
+After each change, check its impact on Raspberry MCP. For any affected
+capability, verify the deployed state by reading it back through MCP. Test
+the same capability with Eva and correlate her response with independent
+server receipts. For Node-RED, check session cleanup, the loaded nodes,
+recent errors and applicable stall alerts. Distinguish presence from execution
+and delivery. Report any missing evidence. Use read-only or dry-run checks
+and follow `.agents/skills/desktop-browser-maintenance/SKILL.md` for Eva
+and authorized browser work.
 
 ## Prompt processing and model routing
 
@@ -170,7 +177,14 @@ household keep the language each person uses.
 
 <!-- lang: pt-BR -->
 
-Depois de deploys do MCP, teste com a Eva a capacidade que estava bloqueada; siga `.agents/skills/desktop-browser-maintenance/SKILL.md` para isso e para trabalho autorizado no navegador.
+Após cada mudança, confira o impacto no MCP Raspberry. Para cada capacidade
+afetada, consulte pelo MCP o estado implantado. Teste a mesma capacidade com
+a Eva e correlacione a resposta com recibos independentes do servidor. No
+Node-RED, confira o encerramento das sessões, os nós carregados, os erros
+recentes e os alertas de travamento aplicáveis. Diferencie presença, execução
+e entrega. Informe qualquer evidência que faltar. Use consultas ou simulações
+sem efeitos e siga `.agents/skills/desktop-browser-maintenance/SKILL.md`
+para a Eva e o trabalho autorizado no navegador.
 
 ## Processamento de prompts e roteamento de modelo
 
