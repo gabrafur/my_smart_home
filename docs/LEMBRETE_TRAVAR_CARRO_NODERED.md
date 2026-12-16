@@ -58,3 +58,26 @@ veículo dentro da simulação.
 O gerador mantém a configuração da agenda e a validação do horário na mesma
 fonte. Após editá-la, regenere o fluxo com
 `npm --prefix nodered run flows:update-vehicle-lock-reminder`.
+
+## Como detectar uma interrupção
+
+A aba independente `observabilidade_global` confere às 21h40 se o fluxo
+registrou a decisão das 21h30, inclusive quando o carro já estava travado.
+Durante a janela noturna, envia a cada cinco minutos uma sonda pelo caminho
+de leitura do cache e decisão. A sonda termina antes de alterar a pergunta
+ou pedir qualquer comando. Ela comprova que o fluxo responde. A atualização
+dos dados pelo Bluelink e a entrega no celular dependem dos respectivos serviços.
+
+Se faltar o registro da agenda ou a sonda ficar mais de dez minutos sem
+resposta, o monitor avisa o proprietário e cria um aviso persistente no Home
+Assistant. Há um alerta por incidente. O aviso é removido quando as verificações
+voltam ao normal ou às 08h00. Se faltar o registro das 21h30, o aviso permanece
+até o fim da janela. Se o Home Assistant estiver fora do ar, a entrega aguarda
+a reconexão. O próprio Home Assistant vigia a disponibilidade do Node-RED via MQTT.
+
+No MCP, consulte `nodered_flow_errors_read` com `vehicle_lock_reminder_tab`
+para verificar a aba e os erros recentes. Consulte `ha_notifications` para
+ver o aviso persistente. A ausência de erros registrados, por si só, não
+confirma a execução. Para testar, em `observabilidade_global`, use **TESTE**
+na ordem **Reset → Sem resposta → Sem resposta → Recuperado**. Apenas a primeira
+falha e o encerramento chegam ao terminal simulado.

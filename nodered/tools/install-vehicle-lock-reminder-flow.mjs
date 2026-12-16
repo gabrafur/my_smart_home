@@ -25,9 +25,9 @@ export function installVehicleLockReminder(flows) {
   }];
   const groups = new Map();
   const id = (name) => PREFIX + name;
-  const group = (key, name, x, y, w, h) => {
+  const group = (key, name, x, y, w, h, z = TAB) => {
     const entry = {
-      id: id(key), type: "group", z: TAB, name,
+      id: id(key), type: "group", z, name,
       style: { label: true, "label-position": "nw", color: "#1f2937", stroke: "#0f766e" },
       nodes: [], x, y, w, h,
     };
@@ -38,7 +38,7 @@ export function installVehicleLockReminder(flows) {
     const owner = groups.get(kind);
     owner.nodes.push(id(key));
     nodes.push({
-      id: id(key), type, z: TAB, g: owner.id, name, ...config, x, y,
+      id: id(key), type, z: owner.z, g: owner.id, name, ...config, x, y,
       wires: targets.map((output) => output.map(id)),
     });
   };
@@ -88,7 +88,7 @@ export function installVehicleLockReminder(flows) {
 
   group("read_group", "1. Ler motor e fechadura; revalidar antes de travar", 64, 235, 1510, 165);
   linkIn("read_in", "read_group", "Receber pedido de leitura", 115, 295,
-    ["state_out", "reread_out"], "read");
+    ["state_out", "reread_out", "watch_probe"], "read");
   add("read", "read_group", "ha-get-entities", "Ler motor e trava no cache do HA", 300, 295, [["snapshot"]], {
     server: SERVER, version: 1, rules: [{
       condition: "state_object", property: "entity_id", logic: "includes", value: [ENGINE, LOCK].join(", "), valueType: "str",
@@ -202,6 +202,29 @@ return null;`, [[]]);
   linkIn("test_reread_in", "test_group", "Reler estado de TESTE", 465, 1290, ["test_reread_out"], "test_reading");
   linkOut("synthetic_out", "test_group", "Leitura de TESTE → avaliar", 1050, 1165, "synthetic_in");
   linkOut("test_lifecycle_out", "test_group", "Ação de TESTE → lifecycle", 535, 1390, "test_lifecycle_in");
+
+  group("watch_group", "Vigiar o lembrete do carro • sonda a cada 5 min, tolerância de 10 min",
+    64, 2990, 1200, 310, "global_flow_observer_tab");
+  const tolerance = 10;
+  const deadline = new Date(Date.UTC(2000, 0, 1, SCHEDULE.hour, SCHEDULE.minute + tolerance))
+    .toISOString().slice(11, 16);
+  const policy = [
+    property("start", localTime), property("end", SCHEDULE.end), property("deadline", deadline),
+    property("limit_ms", String(tolerance * 60000), "num"),
+  ];
+  inject("watch_tick", "watch_group", "A cada 5 min • janela noturna", 280, 3050, "watch",
+    [...policy, property("test_mode", "false", "bool")], { crontab: "*/5 * * * *" });
+  for (const [scenario, label, y] of [
+    ["reset", "1. Reset", 3110], ["stall", "2. Sem resposta", 3170], ["healthy", "3. Recuperado", 3230],
+  ]) {
+    inject("watch_" + scenario, "watch_group", "TESTE: " + label, 280, y, "watch",
+      [...policy, testMode, property("scenario", scenario)]);
+  }
+  fn("watch", "watch_group", "Conferir agenda e última resposta", 680, 3140,
+    source("watchdog"), [["watch_probe"], ["watch_alert"]]);
+  linkOut("watch_probe", "watch_group", "Sonda passiva → leitura do carro", 965, 3090, "read_in");
+  add("watch_alert", "watch_group", "link out", "Falha ou encerramento → monitor global",
+    965, 3200, [], { mode: "link", links: ["global_observer_alert_to_dispatch_in"] });
 
   const owned = (node) => node.id.startsWith(PREFIX);
   return reconcileGeneratedFlows(flows, [...flows.filter((node) => !owned(node)), ...nodes], { isOwned: owned });

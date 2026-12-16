@@ -554,6 +554,10 @@
       "explicit_exception": "notification_delivery_under_test",
       "evidence_node_ids": [
         "global_observer_test_group",
+        "vehicle_lock_reminder_watch_group",
+        "vehicle_lock_reminder_watch_reset",
+        "vehicle_lock_reminder_watch_stall",
+        "vehicle_lock_reminder_watch_healthy",
         "global_observer_test_reset",
         "global_observer_test_error",
         "global_observer_test_status_failure",

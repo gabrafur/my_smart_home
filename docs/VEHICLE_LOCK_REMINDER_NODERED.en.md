@@ -56,3 +56,26 @@ requests within the simulation.
 The generator keeps the schedule and the time check in the same source. After
 editing it, regenerate the flow with
 `npm --prefix nodered run flows:update-vehicle-lock-reminder`.
+
+## Detecting a stalled reminder
+
+At 21:40 the independent `observabilidade_global` tab checks whether the
+reminder recorded its 21:30 decision, including when the car was already
+locked. Every five minutes during the overnight window it also sends a probe
+through the cache read and decision path. The probe stops before changing
+the prompt or requesting a command. It verifies that the flow responds.
+Fresh Bluelink data and phone delivery depend on their respective services.
+
+If the schedule receipt is missing or the probe goes unanswered for more
+than ten minutes, the monitor alerts the owner and creates a persistent Home
+Assistant notice. It reports each incident once. It clears the notice when
+checks return to normal or at 08:00. A missing 21:30 receipt keeps the notice
+open until the window ends. If Home Assistant is offline, delivery waits for
+reconnection. Home Assistant also monitors Node-RED availability via MQTT.
+
+In MCP, use `nodered_flow_errors_read` with `vehicle_lock_reminder_tab` to
+check the tab and recent errors. Use `ha_notifications` to see the persistent
+notice. An empty error history alone cannot confirm execution. To test, use
+the **TESTE** controls in `observabilidade_global` in this order:
+**Reset → Sem resposta → Sem resposta → Recuperado**. Only the first failure
+and the closure reach the simulated terminal.

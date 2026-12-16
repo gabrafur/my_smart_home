@@ -24,6 +24,10 @@ if (minute < start && minute >= end) return null;
 
 const night = minute >= start ? day
     : new Date(Date.parse(day + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
+if (msg.reminder_event === "probe") {
+    if (!test && msg.reminder_reading) global.set("vehicle_lock_last_probe", now, "persistent");
+    return null;
+}
 const saved = flow.get(key, store);
 const previous = saved?.night === night ? saved : null;
 
@@ -43,6 +47,9 @@ const scheduled = msg.reminder_event === "schedule";
 if (scheduled && !test && minute !== start) return null;
 if (!scheduled && msg.reminder_event !== "observe") return null;
 
+const receipt = () => {
+    if (scheduled && !test) global.set("vehicle_lock_schedule_night", night, "persistent");
+};
 const { engine, lock } = msg.reminder_reading ?? {};
 const state = previous ?? { night, phase: scheduled ? "initial" : "idle", token: null };
 let next = state;
@@ -54,9 +61,11 @@ if (engine === "on") {
     if (["initial", "after_drive"].includes(next.phase) && lock === "unlocked" && msg._msgid) {
         const token = `VEHICLE_LOCK_REMINDER_${msg._msgid}`;
         flow.set(key, { night, phase: "idle", token }, store);
+        receipt();
         msg.reminder_token = token;
         return [msg, null];
     }
 }
 if (next !== previous && (previous || scheduled || next.phase !== "idle")) flow.set(key, next, store);
+receipt();
 return null;

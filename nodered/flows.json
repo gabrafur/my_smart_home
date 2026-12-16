@@ -41746,6 +41746,7 @@
             "global_observer_integration_alert_out",
             "global_observer_maintenance_release_out",
             "global_observer_maintenance_test_alert_out",
+            "vehicle_lock_reminder_watch_alert",
             "external_confirmation_target_alert_out",
             "external_confirmation_incident_out",
             "local_ai_rtx_alert_out",
@@ -115046,7 +115047,8 @@
         "name": "Receber pedido de leitura",
         "links": [
             "vehicle_lock_reminder_state_out",
-            "vehicle_lock_reminder_reread_out"
+            "vehicle_lock_reminder_reread_out",
+            "vehicle_lock_reminder_watch_probe"
         ],
         "x": 115,
         "y": 295,
@@ -115354,7 +115356,7 @@
         "z": "vehicle_lock_reminder_tab",
         "g": "vehicle_lock_reminder_notice_group",
         "name": "Aviso por ciclo e resposta válida",
-        "func": "// A night starts at the evening check and retains its identity after midnight.\n// Only an observed ignition cycle can rearm the reminder after the initial check.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\n\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = \"vehicle_lock_reminder_v1\";\nif (test && msg.reminder_event === \"reset\") {\n    flow.set(key, null, store);\n    flow.set(\"vehicle_lock_reminder_test_reading\", null, store);\n    flow.set(\"vehicle_lock_reminder_last_dry_run\", null, store);\n    return null;\n}\n\nconst now = test && Number.isFinite(msg.reminder_now) ? msg.reminder_now : Date.now();\nconst timeZone = env.get(\"TZ\") || \"America/Sao_Paulo\";\nconst [day, minute] = new Intl.DateTimeFormat(\"sv-SE\", {\n    timeZone, year: \"numeric\", month: \"2-digit\", day: \"2-digit\",\n    hour: \"2-digit\", minute: \"2-digit\", hourCycle: \"h23\",\n}).format(now).split(\" \");\nconst start = env.get(\"REMINDER_START_TIME\");\nconst end = env.get(\"REMINDER_END_TIME\");\nif (minute < start && minute >= end) return null;\n\nconst night = minute >= start ? day\n    : new Date(Date.parse(day + \"T00:00:00Z\") - 86_400_000).toISOString().slice(0, 10);\nconst saved = flow.get(key, store);\nconst previous = saved?.night === night ? saved : null;\n\nif (msg.reminder_event === \"answer\") {\n    if (!previous?.token) return null;\n    const action = test ? `${previous.token}_${msg.reminder_choice}` : msg.reminder_action;\n    const confirm = action === `${previous.token}_LOCK`;\n    if (!confirm && action !== `${previous.token}_DECLINE`) return null;\n    // Consume before rereading to prevent parallel callbacks from dispatching twice.\n    flow.set(key, { ...previous, token: null }, store);\n    if (!confirm) return null;\n    msg.reminder_event = \"confirm\";\n    return [null, msg];\n}\n\nconst scheduled = msg.reminder_event === \"schedule\";\nif (scheduled && !test && minute !== start) return null;\nif (!scheduled && msg.reminder_event !== \"observe\") return null;\n\nconst { engine, lock } = msg.reminder_reading ?? {};\nconst state = previous ?? { night, phase: scheduled ? \"initial\" : \"idle\", token: null };\nlet next = state;\nif (engine === \"on\") {\n    if (state.phase !== \"driving\") next = { night, phase: \"driving\", token: null };\n} else if (engine === \"off\") {\n    if (state.phase === \"driving\") next = { ...state, phase: \"after_drive\" };\n    if (next.phase === \"initial\" && lock === \"locked\") next = { ...next, phase: \"idle\" };\n    if ([\"initial\", \"after_drive\"].includes(next.phase) && lock === \"unlocked\" && msg._msgid) {\n        const token = `VEHICLE_LOCK_REMINDER_${msg._msgid}`;\n        flow.set(key, { night, phase: \"idle\", token }, store);\n        msg.reminder_token = token;\n        return [msg, null];\n    }\n}\nif (next !== previous && (previous || scheduled || next.phase !== \"idle\")) flow.set(key, next, store);\nreturn null;",
+        "func": "// A night starts at the evening check and retains its identity after midnight.\n// Only an observed ignition cycle can rearm the reminder after the initial check.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\n\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = \"vehicle_lock_reminder_v1\";\nif (test && msg.reminder_event === \"reset\") {\n    flow.set(key, null, store);\n    flow.set(\"vehicle_lock_reminder_test_reading\", null, store);\n    flow.set(\"vehicle_lock_reminder_last_dry_run\", null, store);\n    return null;\n}\n\nconst now = test && Number.isFinite(msg.reminder_now) ? msg.reminder_now : Date.now();\nconst timeZone = env.get(\"TZ\") || \"America/Sao_Paulo\";\nconst [day, minute] = new Intl.DateTimeFormat(\"sv-SE\", {\n    timeZone, year: \"numeric\", month: \"2-digit\", day: \"2-digit\",\n    hour: \"2-digit\", minute: \"2-digit\", hourCycle: \"h23\",\n}).format(now).split(\" \");\nconst start = env.get(\"REMINDER_START_TIME\");\nconst end = env.get(\"REMINDER_END_TIME\");\nif (minute < start && minute >= end) return null;\n\nconst night = minute >= start ? day\n    : new Date(Date.parse(day + \"T00:00:00Z\") - 86_400_000).toISOString().slice(0, 10);\nif (msg.reminder_event === \"probe\") {\n    if (!test && msg.reminder_reading) global.set(\"vehicle_lock_last_probe\", now, \"persistent\");\n    return null;\n}\nconst saved = flow.get(key, store);\nconst previous = saved?.night === night ? saved : null;\n\nif (msg.reminder_event === \"answer\") {\n    if (!previous?.token) return null;\n    const action = test ? `${previous.token}_${msg.reminder_choice}` : msg.reminder_action;\n    const confirm = action === `${previous.token}_LOCK`;\n    if (!confirm && action !== `${previous.token}_DECLINE`) return null;\n    // Consume before rereading to prevent parallel callbacks from dispatching twice.\n    flow.set(key, { ...previous, token: null }, store);\n    if (!confirm) return null;\n    msg.reminder_event = \"confirm\";\n    return [null, msg];\n}\n\nconst scheduled = msg.reminder_event === \"schedule\";\nif (scheduled && !test && minute !== start) return null;\nif (!scheduled && msg.reminder_event !== \"observe\") return null;\n\nconst receipt = () => {\n    if (scheduled && !test) global.set(\"vehicle_lock_schedule_night\", night, \"persistent\");\n};\nconst { engine, lock } = msg.reminder_reading ?? {};\nconst state = previous ?? { night, phase: scheduled ? \"initial\" : \"idle\", token: null };\nlet next = state;\nif (engine === \"on\") {\n    if (state.phase !== \"driving\") next = { night, phase: \"driving\", token: null };\n} else if (engine === \"off\") {\n    if (state.phase === \"driving\") next = { ...state, phase: \"after_drive\" };\n    if (next.phase === \"initial\" && lock === \"locked\") next = { ...next, phase: \"idle\" };\n    if ([\"initial\", \"after_drive\"].includes(next.phase) && lock === \"unlocked\" && msg._msgid) {\n        const token = `VEHICLE_LOCK_REMINDER_${msg._msgid}`;\n        flow.set(key, { night, phase: \"idle\", token }, store);\n        receipt();\n        msg.reminder_token = token;\n        return [msg, null];\n    }\n}\nif (next !== previous && (previous || scheduled || next.phase !== \"idle\")) flow.set(key, next, store);\nreceipt();\nreturn null;",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -116752,6 +116754,282 @@
         "libs": [],
         "x": 400,
         "y": 3695,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_watch_group",
+        "type": "group",
+        "z": "global_flow_observer_tab",
+        "name": "Vigiar o lembrete do carro • sonda a cada 5 min, tolerância de 10 min",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_lock_reminder_watch_tick",
+            "vehicle_lock_reminder_watch_reset",
+            "vehicle_lock_reminder_watch_stall",
+            "vehicle_lock_reminder_watch_healthy",
+            "vehicle_lock_reminder_watch",
+            "vehicle_lock_reminder_watch_probe",
+            "vehicle_lock_reminder_watch_alert"
+        ],
+        "x": 64,
+        "y": 2990,
+        "w": 1200,
+        "h": 310
+    },
+    {
+        "id": "vehicle_lock_reminder_watch_tick",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "vehicle_lock_reminder_watch_group",
+        "name": "A cada 5 min • janela noturna",
+        "props": [
+            {
+                "p": "start",
+                "v": "21:30",
+                "vt": "str"
+            },
+            {
+                "p": "end",
+                "v": "08:00",
+                "vt": "str"
+            },
+            {
+                "p": "deadline",
+                "v": "21:40",
+                "vt": "str"
+            },
+            {
+                "p": "limit_ms",
+                "v": "600000",
+                "vt": "num"
+            },
+            {
+                "p": "test_mode",
+                "v": "false",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "*/5 * * * *",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 280,
+        "y": 3050,
+        "wires": [
+            [
+                "vehicle_lock_reminder_watch"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_watch_reset",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "vehicle_lock_reminder_watch_group",
+        "name": "TESTE: 1. Reset",
+        "props": [
+            {
+                "p": "start",
+                "v": "21:30",
+                "vt": "str"
+            },
+            {
+                "p": "end",
+                "v": "08:00",
+                "vt": "str"
+            },
+            {
+                "p": "deadline",
+                "v": "21:40",
+                "vt": "str"
+            },
+            {
+                "p": "limit_ms",
+                "v": "600000",
+                "vt": "num"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "scenario",
+                "v": "reset",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 280,
+        "y": 3110,
+        "wires": [
+            [
+                "vehicle_lock_reminder_watch"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_watch_stall",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "vehicle_lock_reminder_watch_group",
+        "name": "TESTE: 2. Sem resposta",
+        "props": [
+            {
+                "p": "start",
+                "v": "21:30",
+                "vt": "str"
+            },
+            {
+                "p": "end",
+                "v": "08:00",
+                "vt": "str"
+            },
+            {
+                "p": "deadline",
+                "v": "21:40",
+                "vt": "str"
+            },
+            {
+                "p": "limit_ms",
+                "v": "600000",
+                "vt": "num"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "scenario",
+                "v": "stall",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 280,
+        "y": 3170,
+        "wires": [
+            [
+                "vehicle_lock_reminder_watch"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_watch_healthy",
+        "type": "inject",
+        "z": "global_flow_observer_tab",
+        "g": "vehicle_lock_reminder_watch_group",
+        "name": "TESTE: 3. Recuperado",
+        "props": [
+            {
+                "p": "start",
+                "v": "21:30",
+                "vt": "str"
+            },
+            {
+                "p": "end",
+                "v": "08:00",
+                "vt": "str"
+            },
+            {
+                "p": "deadline",
+                "v": "21:40",
+                "vt": "str"
+            },
+            {
+                "p": "limit_ms",
+                "v": "600000",
+                "vt": "num"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "scenario",
+                "v": "healthy",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 280,
+        "y": 3230,
+        "wires": [
+            [
+                "vehicle_lock_reminder_watch"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_watch",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "vehicle_lock_reminder_watch_group",
+        "name": "Conferir agenda e última resposta",
+        "func": "// The observer runs independently of the monitored tab. Compare receipts\n// before sending another passive probe through the car's read/decision path.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\nconst key = \"vehicle_lock_reminder_incident\";\nconst store = test ? \"memoryOnly\" : \"persistent\";\nif (test && msg.scenario === \"reset\") {\n    flow.set(key, null, store);\n    return null;\n}\nconst now = test ? Date.parse(\"2026-08-03T03:15:00Z\") : Date.now();\nconst [day, time] = new Intl.DateTimeFormat(\"sv-SE\", {\n    timeZone: env.get(\"TZ\") || \"America/Sao_Paulo\", year: \"numeric\", month: \"2-digit\",\n    day: \"2-digit\", hour: \"2-digit\", minute: \"2-digit\", hourCycle: \"h23\",\n}).format(now).split(\" \");\nconst active = time >= msg.start || time < msg.end;\nconst night = time >= msg.start ? day\n    : new Date(Date.parse(day + \"T00:00:00Z\") - 86_400_000).toISOString().slice(0, 10);\nconst scheduled = test ? night : global.get(\"vehicle_lock_schedule_night\", \"persistent\");\nconst last = test ? (msg.scenario === \"stall\" ? 0 : now)\n    : global.get(\"vehicle_lock_last_probe\", \"persistent\");\nconst due = active && (time < msg.end || time >= msg.deadline);\nconst reason = scheduled !== night ? \"schedule_missing\" : \"probe_missing\";\nconst missing = due && (scheduled !== night || !Number.isFinite(last) || last > now || now - last > msg.limit_ms);\nconst open = flow.get(key, store);\nconst probe = active && !test ? { reminder_event: \"probe\", test_mode: false } : null;\nif (missing === Boolean(open)) return [probe, null];\nflow.set(key, missing ? { night, reason } : null, store);\n\nconst cause = reason === \"schedule_missing\"\n    ? [\"A verificação das 21h30 não foi confirmada.\", \"The 21:30 check was not confirmed.\"]\n    : [\"O fluxo deixou de responder às verificações.\", \"The flow stopped answering checks.\"];\nconst alert = {\n    audience: \"owner\", severity: missing ? \"critical\" : \"resolved\",\n    title: missing ? \"Carro: lembrete sem resposta\" : \"Carro: alerta do lembrete encerrado\",\n    message: missing ? cause[0] + \" Você pode ficar sem o aviso de portas destravadas. O que fazer: confira as travas e a aba lembrete_travar_carro no Node-RED.\"\n        : \"A verificação voltou a responder ou a janela noturna terminou.\",\n    translations: { en: {\n        title: missing ? \"Car: lock reminder unresponsive\" : \"Car: lock reminder alert closed\",\n        message: missing ? cause[1] + \" You may miss the unlocked door reminder. What to do: check the locks and the lembrete_travar_carro tab in Node-RED.\"\n            : \"The check responded again or the overnight window ended.\",\n    } },\n};\nreturn [probe, {\n    _global_observer_test: test, observer_alert: alert, alert,\n    payload: {\n        test_mode: test, observer_kind: \"domain_alert\", incident_key: \"vehicle_lock_reminder\",\n        flow_id: \"vehicle_lock_reminder_tab\", source_id: \"vehicle_lock_reminder_watch\",\n        reason: missing ? reason : \"closed\", severity: alert.severity,\n        mobile_notification: missing, persistent_notification_operation: missing ? \"create\" : \"dismiss\",\n    },\n}];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 680,
+        "y": 3140,
+        "wires": [
+            [
+                "vehicle_lock_reminder_watch_probe"
+            ],
+            [
+                "vehicle_lock_reminder_watch_alert"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_lock_reminder_watch_probe",
+        "type": "link out",
+        "z": "global_flow_observer_tab",
+        "g": "vehicle_lock_reminder_watch_group",
+        "name": "Sonda passiva → leitura do carro",
+        "mode": "link",
+        "links": [
+            "vehicle_lock_reminder_read_in"
+        ],
+        "x": 965,
+        "y": 3090,
+        "wires": []
+    },
+    {
+        "id": "vehicle_lock_reminder_watch_alert",
+        "type": "link out",
+        "z": "global_flow_observer_tab",
+        "g": "vehicle_lock_reminder_watch_group",
+        "name": "Falha ou encerramento → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 965,
+        "y": 3200,
         "wires": []
     }
 ]

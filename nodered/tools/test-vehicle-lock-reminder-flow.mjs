@@ -66,7 +66,7 @@ const env = {
   get: (key) => key === "TZ" ? "America/Sao_Paulo" : tab.env.find(({ name }) => name === key)?.value,
 };
 const execute = (code, msg) => vm.runInNewContext(`(function(){${code}\n})()`, {
-  msg, flow, env, Date: Clock, structuredClone, node: { status() {}, log() {} },
+  msg, flow, global: flow, env, Date: Clock, structuredClone, node: { status() {}, log() {} },
 });
 const lifecycle = (msg) => execute(get("lifecycle").func, msg);
 let sequence = 0;
@@ -217,3 +217,49 @@ for (const alert of [errorAlert, connectionAlert]) {
   assert.equal(audit.dispatched, false);
 }
 console.log("Vehicle lock reminder: schedule, bilingual actions, nightly lifecycle and dry-run OK");
+
+const tick = (key = "watch_tick") => {
+  const props = Object.fromEntries(get(key).props.map(({ p, v, vt }) =>
+    [p, vt === "num" ? Number(v) : vt === "bool" ? v === "true" : v]));
+  return execute(get("watch").func, props);
+};
+assert.equal(get("watch").z, "global_flow_observer_tab");
+assert.deepEqual(get("watch_probe").links, [prefix + "read_in"]);
+assert.deepEqual(get("watch_alert").links, ["global_observer_alert_to_dispatch_in"]);
+now = at + 5 * 86400000;
+assert.equal(tick()[1], null);
+now += 10 * 60000;
+const missingSchedule = tick()[1];
+assert.equal(missingSchedule.payload.reason, "schedule_missing");
+assert.equal(missingSchedule.observer_alert.audience, "owner");
+assert.ok(missingSchedule.alert.translations.en.message);
+assert.equal(tick()[1], null);
+now += 11 * 3600000;
+assert.equal(tick()[1].payload.persistent_notification_operation, "dismiss");
+assert.equal(tick()[0], null);
+now = at + 6 * 86400000;
+scheduled("off", "locked");
+const probe = tick()[0];
+assert.equal(probe.reminder_event, "probe");
+assert.equal(lifecycle({ ...probe, reminder_reading: { engine: "off", lock: "unlocked" } }), null);
+now += 10 * 60000;
+assert.equal(tick()[1], null);
+now += 5 * 60000;
+assert.equal(tick()[1].payload.reason, "probe_missing");
+assert.equal(tick()[1], null);
+assert.equal(tick("watch_reset"), null);
+const [testProbe, stall] = tick("watch_stall");
+assert.equal(testProbe, null);
+assert.equal(tick("watch_stall")[1], null);
+const recovery = tick("watch_healthy")[1];
+for (const incident of [stall, recovery]) {
+  const paths = runObserver("dispatch_guard", runObserver("maintenance_gate", incident));
+  assert.equal(paths[0], null);
+  assert.equal(paths[1], null);
+  runObserver("dry_run_terminal", paths[2]);
+  assert.equal(flow.get("global_flow_observer_last_dry_run_v1").dispatched, false);
+}
+assert.equal(tick()[1], null, "synthetic recovery preserves the live incident");
+lifecycle({ ...probe, reminder_reading: { engine: "on", lock: "locked" } });
+assert.equal(tick()[1].payload.persistent_notification_operation, "dismiss");
+assert.equal(tick()[1], null);
