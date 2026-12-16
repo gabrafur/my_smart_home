@@ -21,8 +21,7 @@ A expectativa persistida (`external_pending_v1`) grava também `trigger`: `sunse
 `sunrise` ou `manual`, a partir de `msg.source`; outra origem vira `unrecorded` e um
 comando de teste vira `test` (05/12/2026). Como a confirmação apaga a expectativa ao
 concluir, o comando grava também `external_last_operation_v1` (teste em
-`external_last_operation_v1__test`, só em memória), um registro de auditoria que nenhuma decisão
-do fluxo lê. A Eva lê esses campos em
+`external_last_operation_v1__test`, só em memória), um registro usado no fechamento da rodada. A Eva lê esses campos em
 `infrastructure_read view=automation_runs`
 ([observação de incidentes](raspberry-mcp/reference/incident-observation.md)), que julga cada
 lâmpada pelos logs do Zigbee2MQTT sem acionar nada. Regressão:
@@ -45,17 +44,36 @@ pendente (`external_confirmation_expectation_v2` fica `closed_by_target_result`)
 fluxo não fica "aguardando confirmação" indefinidamente. Operações anteriores ao registro
 durável são fechadas a partir de `external_pending_v1`.
 
-Falha de rádio abre um aviso deduplicado (`external_lighting_target_failure`,
-`exterior_light_targets`) pelo canal central do observador global, com o alvo, a causa e os
-que confirmaram. O comando nunca é repetido (`command_repeated: false`). A mesma falha em
-operações seguintes não gera novo push; quando um comando posterior é confirmado pelos alvos
-que falharam, a notificação é dispensada, sem aviso persistente de "recuperado".
+### Avisos por dispositivo
 
-Teste no canvas: `TESTE 1: reset`, `TESTE 8` (comando TESTE com o abajur preso no estado
-anterior) e `TESTE 9` (relatos sintéticos de três lâmpadas e falha `NWK_NO_ROUTE` do abajur).
-O resultado fica em chaves `__test` só em memória e o aviso termina no dry-run do observador.
-Regressão: `test-external-lighting-target-result.mjs`. A Eva lê o resultado em
-`automation_runs.flow_target_result`.
+O Node-RED grava a sequência de cada alvo em `external_service_v1` no contexto
+persistente do fluxo. O gerador lê os gatilhos solares habilitados. Com amanhecer
+e pôr do sol, a quarta falha substitui o aviso comum. Com um gatilho, vale a
+terceira. Sem agenda, o limite fica desconhecido. Conta uma execução por data
+local e gatilho. Reenvios, comandos manuais, fechamentos após reinício e mensagens
+retidas não avançam a sequência. Uma rodada confirmada zera a sequência.
+
+A ponte precisa estar online e a janela deve ter coleta contínua com evidência
+MQTT nova. Contam falha de rádio classificada ou silêncio até o prazo. Divergência
+de estado e lacuna de coleta não contam. O último aviso fica no Home Assistant
+até novo contato Zigbee. O monitor continua registrando incidentes de rota e
+disponibilidade, suspendendo avisos repetidos só daquele alvo. Outros dispositivos,
+ponte e segurança mantêm alertas independentes. Nenhum comando é repetido.
+
+Um anúncio novo do dispositivo sem retenção ou um relato de rádio com qualidade
+de sinal e `last_seen` posterior encerra o episódio. Remover o aviso, atualizar
+a disponibilidade ou ler o cache não basta. O fluxo dispensa o aviso e envia
+uma mensagem de retorno. O próximo comando natural verifica o estado da luz.
+O histórico guarda as últimas 32 rodadas e 32 transições separadamente. O
+contexto grava em disco a cada 120 segundos. Uma queda abrupta de energia pode
+perder gravações recentes.
+
+Para o replay isolado, use TESTE 1, quatro pares de TESTE 8 e 9 e depois TESTE 10.
+Os três relatos externos e uma falha de rota percorrem as mesmas decisões
+com chaves de teste e saídas simuladas. Consulte os ativos confirmados, falhas
+novas e alvos fora de serviço em `external_operation_result_v1.summary`.
+Veja `test-external-lighting-target-result.mjs` e a
+[verificação de leitura e entrega](raspberry-mcp/reference/incident-observation.md).
 
 ## Objetivo
 
@@ -88,7 +106,7 @@ automatica.
    distribuicao e confirmacao dos comandos manuais. Esse node tambem usa
    `outputInitially: false`, portanto um redeploy durante o dia nao simula um
    novo amanhecer. O sucesso e silencioso para nao gerar anuncio diario na
-   Alexa; falha Zigbee ou luz ainda ligada continua produzindo alerta.
+   Alexa; a falha Zigbee segue a política por alvo. Uma divergência nova continua gerando alerta.
 3. Quinze segundos depois do boot, o fluxo verifica `sun.sun`. Se ja estiver
    abaixo do horizonte e `next_setting` apontar para uma data local futura, prepara
    uma pergunta com token unico. A notificacao do celular oferece `Ligar` e

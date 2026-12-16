@@ -303,8 +303,8 @@ linkOut("external_visual_test_zigbee_evidence_out", tests.id, "Evidência TESTE 
 const targets = group("external_confirmation_target_group", "4. Resultado por lâmpada — Zigbee2MQTT, prazo e aviso",
   64, 1079, 1300, 342, "#a4a4a4");
 grouped(targets.id, { id: "external_confirmation_target_note", type: "comment", z: TAB, g: targets.id,
-  name: "Fecha uma vez por comando; falha de rádio avisa sem repetir o comando.",
-  info: "Fatos do Zigbee2MQTT (relato de estado do alvo ou 'set' com falha no bridge/logging) só do último comando e dentro da janela de confirmação da política visual. O resultado fecha quando os quatro alvos respondem, no fim da janela ou no primeiro início após um restart. Falha de rádio abre um aviso deduplicado no canal central; um comando posterior confirmado pelos mesmos alvos o dispensa. Sem relato fica no_report, sem aviso.",
+  name: "Amanhecer + pôr do sol: 4 avisos por alvo (1 horário: 3). Sem agenda: não contar.",
+  info: "Só conta rodada distinta com ponte online, coleta contínua e evidência nova. O último aviso persiste até contato Zigbee. TESTE 1, depois 8 e 9 quatro vezes, depois 10. Nenhum comando real.",
   x: 640, y: 1120, wires: [] });
 for (const [id, name, topic, y] of [
   ["external_confirmation_target_reports", "Relatos de estado dos dispositivos", "zigbee2mqtt/+", 1180],
@@ -317,7 +317,7 @@ linkIn("external_confirmation_test_evidence_in", targets.id, "Receber evidência
 fn("external_confirmation_test_evidence", targets.id, "TESTE: mensagens Zigbee2MQTT sintéticas",
   "external-lighting-target-test-evidence.js", 1, 390, 1300, [["external_confirmation_target_evidence"]]);
 fn("external_confirmation_target_evidence", targets.id, "Registrar evidência do último comando",
-  "external-lighting-target-evidence.js", 1, 740, 1240, [["external_confirmation_target_close"]]);
+  "external-lighting-target-evidence.js", 1, 740, 1240, [["external_confirmation_target_verdict"]]);
 linkIn("external_confirmation_deadline_in", targets.id, "Receber comando aceito",
   ["external_confirmation_deadline_out"], "external_confirmation_deadline", 150, 1360);
 fn("external_confirmation_deadline", targets.id, "Prazo = janela da política",
@@ -325,14 +325,42 @@ fn("external_confirmation_deadline", targets.id, "Prazo = janela da política",
 grouped(targets.id, { id: "external_confirmation_deadline_wait", type: "delay", z: TAB, g: targets.id,
   name: "Aguardar o fim da janela", pauseType: "delayv", timeout: "60", timeoutUnits: "seconds", rate: "1",
   nbRateUnits: "1", rateUnits: "second", randomFirst: "1", randomLast: "5", randomUnits: "seconds",
-  drop: false, allowrate: false, outputs: 1, x: 700, y: 1360, wires: [["external_confirmation_target_close"]] });
+  drop: false, allowrate: false, outputs: 1, x: 700, y: 1360, wires: [["external_confirmation_target_verdict"]] });
 grouped(targets.id, { id: "external_confirmation_restart_close", type: "inject", z: TAB, g: targets.id,
   name: "Início: fechar operação anterior ao restart",
   props: [{ p: "external_close_reason", v: "runtime_restarted", vt: "str" }], repeat: "", crontab: "",
-  once: true, onceDelay: "30", topic: "", x: 760, y: 1300, wires: [["external_confirmation_target_close"]] });
-fn("external_confirmation_target_close", targets.id, "Fechar resultado por lâmpada",
-  "external-lighting-target-close.js", 2, 1060, 1300,
+  once: true, onceDelay: "30", topic: "", x: 760, y: 1300, wires: [["external_confirmation_target_verdict"]] });
+fn("external_confirmation_target_verdict", targets.id, "Classificar",
+  "external-lighting-target-verdict.js", 1, 960, 1300, [["external_confirmation_target_close"]]);
+fn("external_confirmation_target_close", targets.id, "Fechar episódio",
+  "external-lighting-target-close.js", 2, 1120, 1300,
   [["external_confirmation_target_alert_catalog"], ["external_confirmation_sunset_result_out"]]);
+const scheduledTriggers = [["sunrise", "external_visual_sunrise"], ["sunset", "24743bc9f254d1c1"]]
+  .filter(([, id]) => !required(id).d && required(id).wires[0].length).map(([name]) => name);
+required("external_confirmation_target_close").initialize =
+  `const scheduledTriggers = ${JSON.stringify(scheduledTriggers)};\n` + source("external-lighting-service-start.js");
+const service = group("external_confirmation_service_group", "6. Continuidade da coleta e retorno à rede", 64, 1460, 950, 310, "#a4a4a4");
+const bridge = required("ext_zigbee_bridge_state_in");
+for (const [key, topic, name, y, to] of [
+  ["state", "state", "Saúde da ponte", 1520, "loss"],
+  ["event", "event", "Anúncio de dispositivo", 1640, "contact_out"],
+]) grouped(service.id, { id: "external_confirmation_service_" + key, type: "mqtt in", z: TAB, g: service.id,
+  name, topic: "zigbee2mqtt/bridge/" + topic, broker: bridge.broker, qos: "0", datatype: "auto-detect",
+  nl: false, rap: true, rh: 0, inputs: 0, x: 240, y, wires: [["external_confirmation_service_" + to]] });
+grouped(service.id, { id: "external_confirmation_service_status", type: "status", z: TAB, g: service.id,
+  name: "Conexão das coletas", scope: ["external_confirmation_target_reports", "external_confirmation_target_failures",
+    "external_confirmation_service_event", "external_confirmation_service_state"], x: 240, y: 1580,
+  wires: [["external_confirmation_service_loss"]] });
+fn("external_confirmation_service_loss", service.id, "Invalidar janela interrompida",
+  "external-lighting-observation-loss.js", 0, 590, 1550, []);
+grouped(service.id, { id: "external_confirmation_service_test", type: "inject", z: TAB, g: service.id,
+  name: "TESTE 10: retorno do abajur", props: [{p:"_external_lighting_test",v:"true",vt:"bool"},
+    {p:"retain",v:"false",vt:"bool"}, {p:"topic",v:"zigbee2mqtt/bridge/event",vt:"str"},
+    {p:"payload",v:JSON.stringify({type:"device_announce",data:{friendly_name:"abajour_sala_de_estar"}}),vt:"json"}],
+  repeat:"", crontab:"", once:false, onceDelay:0.1, x:240,y:1700,wires:[["external_confirmation_service_contact_out"]] });
+linkOut("external_confirmation_service_contact_out", service.id, "Contato → evidência", "external_confirmation_contact_in", 480, 1640);
+linkIn("external_confirmation_contact_in", targets.id, "Receber contato Zigbee",
+  ["external_confirmation_service_contact_out"], "external_confirmation_target_evidence", 550, 1180);
 fn("external_confirmation_target_alert_catalog", targets.id, "Texto pt-BR/en",
   "external-lighting-incident-catalog.js", 1, 1200, 1355, [["external_confirmation_target_alert_out"]]);
 linkOut("external_confirmation_target_alert_out", targets.id, "Falha por lâmpada → canal central",
@@ -368,5 +396,8 @@ flows = reconcileGeneratedFlows(originalFlows, flows, {
   isOwned: node => node.z === TAB || node.id.startsWith("external_visual_") || node.id.startsWith("external_confirmation_"),
   shouldUpdate: node => node.z === TAB || node.id === TAB || node.id === "global_observer_alert_to_dispatch_in"
 });
+// Make room for classification when upgrading a canvas that preserved the former single step.
+const writer = flows.find(node => node.id === "external_confirmation_target_close");
+if (writer.x === 1060 && writer.y === 1300) writer.x = 1120;
 fs.writeFileSync(outputPath, `${JSON.stringify(flows, null, 4)}\n`);
 console.log(`External lighting visual policy installed in ${outputPath}`);

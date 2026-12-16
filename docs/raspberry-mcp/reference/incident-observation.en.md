@@ -190,9 +190,9 @@ Zigbee2MQTT logs. No command goes out.
 - Since 05/12/2026 the flow itself closes a result per lamp
   (`external_operation_result_v1`) and the read projects it in
   `flow_target_result`, with a closed vocabulary: `outcome` (`target_failure`,
-  `target_mismatch`, `all_confirmed`, `partial_evidence`), `close_reason`
+  `target_mismatch`, `all_confirmed`, `active_confirmed`, `partial_evidence`), `close_reason`
   (`all_targets_concluded`, `deadline`, `runtime_restarted`), `closed_at`,
-  `notice` (`none`, `failure_notice`, `duplicate_of_open_incident`,
+  `notice` (`none`, `failure_notice`, `out_of_service`, `duplicate_of_open_incident`,
   `dismissed_after_targets_confirmed`), `command_repeated` (always false) and,
   per target, `verdict` (`confirmed`, `failed`, `mismatch`, `no_report`),
   `reason` and `failure_code` (`nwk_no_route`, `mac_no_ack`, …). With a closed
@@ -202,6 +202,16 @@ Zigbee2MQTT logs. No command goes out.
   `closed_all_confirmed` contradicted by a target with `failed` turns on
   `flow_confirmation_disagrees_with_device_evidence`. A result of another
   operation or outside the vocabulary is ignored.
+- In `infrastructure_read`, use `host=raspberry`, `view=automation_runs` and optionally
+  `target=<device>` for one service record and its events. Without a filter,
+  `target_service.by_target` and `target_service.events` project Node-RED's
+  `external_service_v1`. Missing records mean unknown. The MCP never counts.
+  `flow_target_result.summary` separates active, confirmed, newly failed and
+  out-of-service targets while the raw verdict preserves the radio cause.
+- Check entry and return by episode ID in the flow, then in the MCP response.
+  Separately correlate the HA notice update or removal with the native
+  `ha_notification` batch using `events_delivery_receipt_read`. Removing a notice
+  cannot establish a return. Without a matching receipt delivery stays pending.
 - `unattributed_state_changes_24h` keeps changes of the targets outside the
   confirmation window, without a presumed cause.
 - Retention: only the last operation. The flow deletes the expectation

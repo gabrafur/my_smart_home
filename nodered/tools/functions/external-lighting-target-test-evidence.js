@@ -7,7 +7,7 @@ if (msg._external_lighting_test !== true || !last || !['on', 'off'].includes(las
 }
 const state = last.expected.toUpperCase();
 const reports = ['lampada_varanda', 'lampadas_garagem', 'refletores_jardim'].map(id =>
-    ({ _external_lighting_test: true, topic: `zigbee2mqtt/${id}`, payload: { state } }));
-const failure = { _external_lighting_test: true, topic: 'zigbee2mqtt/bridge/logging', payload: { level: 'error',
+    ({ retain: false, _external_lighting_test: true, topic: `zigbee2mqtt/${id}`, payload: { state } }));
+const failure = { retain: false, _external_lighting_test: true, topic: 'zigbee2mqtt/bridge/logging', payload: { level: 'error',
     message: `Publish 'set' 'state' to 'abajour_sala_de_estar' failed: 'Error: ZCL command 0x0000000000000000/1 genOnOff.${last.expected}({}) failed (Data request failed with error: 'NWK_NO_ROUTE')'` } };
 return [[...reports, failure]];

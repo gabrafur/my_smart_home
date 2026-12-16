@@ -37,6 +37,16 @@ else flow.set('external_pending_v1', pending, 'persistent');
 const lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,
     expected: msg.expected_state, trigger, expires_at: msg.external_expires_at, runtime_epoch: epoch,
     ...(sunset ? { sunset_announcement: true } : {}) };
+const schedule = flow.get('external_schedule', 'memoryOnly');
+if (Array.isArray(schedule) && schedule.includes(msg.source) && !msg.external_lighting_recovery_confirmed &&
+    !Object.keys(flow.get('external_collection_down' + (testMode ? '__test' : ''), 'memoryOnly') ?? {}).length &&
+    !msg.retain && !msg.dup && (testMode || data.zigbee_state === 'online')) {
+    // One occurrence per local solar slot, even with a new MQTT/HA message id.
+    const day = new Date(msg.external_issued_at).toLocaleDateString('sv-SE');
+    lastOperation.slot = testMode ? msg.external_operation_id : day + '_' + msg.source;
+    lastOperation.limit = [null, 3, 4][schedule.length] ?? null;
+    lastOperation.loss = flow.get('external_observation_loss' + (testMode ? '__test' : ''), 'memoryOnly') ?? 0;
+}
 if (testMode) flow.set('external_last_operation_v1__test', lastOperation);
 else flow.set('external_last_operation_v1', lastOperation, 'persistent');
 delete msg.reset;

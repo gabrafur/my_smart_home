@@ -666,10 +666,10 @@ def judge_target(device, expected, issued, events):
     return row
 
 
-FLOW_OUTCOMES = ('target_failure', 'target_mismatch', 'all_confirmed', 'partial_evidence')
+FLOW_OUTCOMES = ('active_confirmed', 'target_failure', 'target_mismatch', 'all_confirmed', 'partial_evidence')
 FLOW_CLOSE_REASONS = ('all_targets_concluded', 'deadline', 'runtime_restarted')
 FLOW_TARGET_VERDICTS = ('confirmed', 'failed', 'mismatch', 'no_report')
-FLOW_NOTICES = ('none', 'failure_notice', 'duplicate_of_open_incident', 'dismissed_after_targets_confirmed')
+FLOW_NOTICES = ('out_of_service', 'none', 'failure_notice', 'duplicate_of_open_incident', 'dismissed_after_targets_confirmed')
 
 
 def flow_target_result(result, operation_id):
@@ -692,6 +692,47 @@ def flow_target_result(result, operation_id):
             'command_repeated': result.get('command_repeated') is True, 'targets': rows}
 
 
+def lighting_service(book, targets, end):
+    """Project only the flow's journal. Never infer transitions from HA notification removals."""
+    def identifier(value):
+        return value if type(value) is str and re.fullmatch(r'[A-Za-z0-9_-]{1,200}', value) else None
+
+    def timestamp(value):
+        at = epoch_ms(value, end)
+        return utc(at) if at else None
+
+    def source(row):
+        value = row.get('source')
+        return value if value in ('deadline', 'bridge_logging', 'device_announce', 'zigbee_last_seen',
+                                  'zigbee_reported_expected_state_after_command', 'home_assistant_fresh_report_matches') else None
+
+    devices, events = {}, []
+    if type(book) is dict and book.get('version') == 1 and type(book.get('devices')) is dict:
+        for target in targets or []:
+            row = book['devices'].get(target)
+            if type(row) is not dict or row.get('state') not in ('active', 'failing', 'out_of_service'):
+                continue
+            if type(row.get('count')) is not int or not 0 <= row['count'] <= 4 or row.get('limit') not in (None, 3, 4):
+                continue
+            devices[target] = dict(state=row['state'], count=row['count'], limit=row.get('limit'), source=source(row),
+                                   episode_id=identifier(row.get('episode_id')), last_execution=identifier(row.get('last_execution')),
+                                   failure_code=row.get('failure_code') if row.get('failure_code') in
+                                   ('nwk_no_route', 'mac_no_ack', 'mac_channel_access_failure', 'delivery_failed', 'timeout', 'no_response') else None,
+                                   **{k: timestamp(row.get(k)) for k in ('first_failure_at', 'last_failure_at', 'entered_at',
+                                                                         'returned_at', 'confirmed_at', 'last_issued_at')})
+        for event in book['events'][-32:] if type(book.get('events')) is list else []:
+            if type(event) is not dict or type(event.get('id')) is not str or event['id'] not in devices:
+                continue
+            if event.get('state') not in ('active', 'out_of_service') or not identifier(event.get('episode_id')) or not source(event):
+                continue
+            if timestamp(event.get('at')) and timestamp(event.get('recorded_at')):
+                notice = 'nodered_observabilidade_global_external_lighting_target_failure_exterior_light_' + event['id']
+                events.append(dict(device=event['id'], state=event['state'], episode_id=event['episode_id'], source=source(event),
+                                   notification_object_id=hashlib.sha256(notice.encode()).hexdigest(),
+                                   at=timestamp(event['at']), recorded_at=timestamp(event['recorded_at'])))
+    return dict(source='external_service_v1', by_target=devices, events=events, delivery='not_verified')
+
+
 def automation_runs(root, end, zone):
     flows = safe_source(root, TABS, 8 * 1024 * 1024, list)
     context = safe_source(root, EXTERIOR_CONTEXT, 262144)
@@ -707,7 +748,8 @@ def automation_runs(root, end, zone):
     candidates = [v for v in (context.get('external_last_operation_v1'), context.get('external_pending_v1'), result)
                   if type(v) is dict and v.get('expected') in ('on', 'off') and type(v.get('issued_at')) in (int, float)]
     pending = max(candidates, key=lambda v: v['issued_at']) if candidates else None
-    base = {'automation': 'iluminacao_externa', 'targets': targets,
+    base = {'target_service': lighting_service(context.get('external_service_v1'), targets, end),
+            'automation': 'iluminacao_externa', 'targets': targets,
             'targets_source': 'deployed_flow_confirmation_node', 'retention': 'last_persisted_operation_only',
             'coverage': ['nodered_persistent_context', 'deployed_flows_file', 'zigbee2mqtt_rotated_logs',
                          'zigbee2mqtt_does_not_log_received_set_at_info', 'no_device_command_or_readback']}
@@ -721,6 +763,10 @@ def automation_runs(root, end, zone):
     events, partial = target_events(root, set(targets), issued - RUN_BEFORE, min(end, issued + RUN_AFTER), zone)
     rows = [judge_target(device, pending['expected'], issued, events) for device in targets]
     closed = flow_target_result(result, pending.get('operation_id'))
+    if closed and type(result.get('summary')) is dict:
+        summary = result['summary']
+        closed['summary'] = {k: [t for t in targets if t in summary[k]] for k in
+                             ('active', 'confirmed', 'new_failures', 'out_of_service') if type(summary.get(k)) is list}
     flow_view, confirmation_snapshot = None, None
     if type(confirmation) is dict and confirmation.get('operation_id') == pending.get('operation_id'):
         flow_view = {'failed': confirmation.get('failed') if type(confirmation.get('failed')) is bool else None,

@@ -1,4 +1,14 @@
 const result = msg.external_sunset_result;
+if (result.targets.some(t => t.excluded)) {
+    const summary = result.summary;
+    const names = ids => result.targets.filter(t => ids.includes(t.id)).map(t => t.label).join(', ');
+    msg.notify_text = [
+        `Pôr do sol. ${summary.confirmed.length} de ${summary.active.length} alvos ativos confirmados.`,
+        summary.new_failures.length ? 'Novas falhas: ' + names(summary.new_failures) + '.' : '',
+        summary.out_of_service.length ? 'Temporariamente fora de serviço: ' + names(summary.out_of_service) + '.' : ''
+    ].filter(Boolean).join(' ');
+    return msg;
+}
 if (result.outcome === 'all_confirmed') {
     msg.notify_text = 'Pôr do sol. A iluminação externa foi ligada.';
     return msg;

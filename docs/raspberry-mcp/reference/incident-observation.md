@@ -177,9 +177,9 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   há resultado fechado. Nesse último caso `flow_confirmation` fica nulo.
 - Desde 05/12/2026 o próprio fluxo fecha um resultado por lâmpada (`external_operation_result_v1`)
   e a leitura o projeta em `flow_target_result`, com vocabulário fechado: `outcome`
-  (`target_failure`, `target_mismatch`, `all_confirmed`, `partial_evidence`), `close_reason`
+  (`target_failure`, `target_mismatch`, `all_confirmed`, `active_confirmed`, `partial_evidence`), `close_reason`
   (`all_targets_concluded`, `deadline`, `runtime_restarted`), `closed_at`, `notice`
-  (`none`, `failure_notice`, `duplicate_of_open_incident`, `dismissed_after_targets_confirmed`),
+  (`none`, `failure_notice`, `out_of_service`, `duplicate_of_open_incident`, `dismissed_after_targets_confirmed`),
   `command_repeated` (sempre falso) e, por alvo, `verdict` (`confirmed`, `failed`, `mismatch`,
   `no_report`), `reason` e `failure_code` (`nwk_no_route`, `mac_no_ack`, …). Com resultado fechado,
   `flow_outcome` passa a `closed_<outcome>`. `flow_outcome_source` identifica a fonte usada
@@ -187,6 +187,16 @@ e os logs rotacionados do Zigbee2MQTT. Nenhum comando sai.
   Um `closed_all_confirmed` contrariado por um alvo com `failed` acende
   `flow_confirmation_disagrees_with_device_evidence`. Resultado de outra operação
   ou fora do vocabulário é ignorado.
+- Em `infrastructure_read`, use `host=raspberry`, `view=automation_runs` e opcionalmente
+  `target=<dispositivo>` para obter o registro e os eventos de um alvo. Sem filtro,
+  `target_service.by_target` e `target_service.events` projetam `external_service_v1`
+  do Node-RED. Registro ausente significa desconhecido. O MCP nunca conta falhas.
+  `flow_target_result.summary` separa ativos, confirmados, falhas novas e alvos
+  fora de serviço. O veredito bruto preserva a causa de rádio.
+- Confira entrada e retorno pelo ID do episódio no fluxo e depois na resposta do MCP.
+  Em separado, correlacione atualização ou remoção do aviso do HA com o lote nativo
+  `ha_notification` por `events_delivery_receipt_read`. A remoção não comprova retorno.
+  Sem recibo correspondente, a entrega permanece pendente.
 - `unattributed_state_changes_24h` guarda mudanças dos alvos fora da janela de confirmação,
   sem causa presumida.
 - Retenção: só a última operação. O fluxo apaga a expectativa (`external_pending_v1`) assim que

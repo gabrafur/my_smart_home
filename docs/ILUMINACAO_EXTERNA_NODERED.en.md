@@ -21,7 +21,7 @@ The persisted expectation (`external_pending_v1`) also records `trigger`:
 `unrecorded` and a test command becomes `test` (05/12/2026). Because
 confirmation deletes the expectation when it concludes, the command also writes
 `external_last_operation_v1` (test in `external_last_operation_v1__test`, memory
-only), an audit record that no flow decision reads. Eva reads these fields in
+only), a durable record used at operation close. Eva reads these fields in
 `infrastructure_read view=automation_runs`
 ([incident observation](raspberry-mcp/reference/incident-observation.md)), which
 judges each bulb from the Zigbee2MQTT logs without triggering anything.
@@ -46,19 +46,35 @@ after a Node-RED start, for an operation of an earlier runtime
 the flow does not stay "waiting for confirmation" indefinitely. Operations from
 before the durable record are closed from `external_pending_v1`.
 
-A radio failure opens a deduplicated notice (`external_lighting_target_failure`,
-`exterior_light_targets`) through the global observer's central channel, with
-the target, the cause and those that confirmed. The command is never repeated
-(`command_repeated: false`). The same failure in later operations produces no
-new push; when a later command is confirmed by the targets that failed, the
-notification is dismissed, without a persistent "recovered" notice.
+### Per-device alerts
 
-Test on the canvas: `TESTE 1: reset`, `TESTE 8` (TESTE command with the lamp
-stuck in the previous state) and `TESTE 9` (synthetic reports from three bulbs
-and an `NWK_NO_ROUTE` failure of the lamp). The result goes into `__test` keys in
-memory only and the notice ends in the observer's dry-run. Regression:
-`test-external-lighting-target-result.mjs`. Eva reads the result in
-`automation_runs.flow_target_result`.
+Node-RED stores each sequence in `external_service_v1` in the persistent flow
+context. The generator reads the enabled solar triggers. With sunrise and sunset
+the fourth failure replaces the ordinary notice. With one trigger the third does.
+An absent schedule leaves the limit unknown. Only one scheduled execution per
+local date and trigger counts. Retries, manual commands, restart closures and
+retained messages cannot advance the sequence. A confirmed run clears it.
+
+The bridge must be online and the window uninterrupted, with live MQTT evidence.
+A classified radio failure or silence through the deadline qualifies. A mismatch
+and a gap in collection do not. The last notice stays in Home Assistant until
+new Zigbee contact. The monitor keeps recording route and availability incidents
+while suppressing repeated notices only for that device. Other devices, bridge
+and security alerts remain independent. No command is repeated.
+
+A new non-retained device announcement or a radio report with link quality
+and a newer `last_seen` ends the episode. Removing the notice, cached state
+and availability alone cannot do that. The flow dismisses the notice and
+sends one return message. The next natural command checks the light state.
+The last 32 rounds and 32 transitions are retained separately. The existing
+store flushes every 120 seconds, so an abrupt power loss can lose recent writes.
+
+For an isolated replay use TESTE 1, four pairs of TESTE 8 and 9, then TESTE 10.
+The three exterior reports and one route failure exercise the same decisions
+with separate test keys and dry-run terminals. Check the active targets, new
+failures and excluded devices in `external_operation_result_v1.summary`.
+See `test-external-lighting-target-result.mjs` and the
+[read and delivery checks](raspberry-mcp/reference/incident-observation.en.md).
 
 ## Goal
 
@@ -90,7 +106,7 @@ compensated with an automatic turn-on.
    distribution and confirmation as manual commands. This node also uses
    `outputInitially: false`, so a redeploy during the day does not simulate a new
    sunrise. Success is silent so as not to produce a daily Alexa announcement; a
-   Zigbee failure or a light still on still produces an alert.
+   Zigbee failure follows the device policy. A fresh mismatch remains actionable.
 3. Fifteen seconds after boot, the flow checks `sun.sun`. If it is already below
    the horizon and `next_setting` points to a future local date, it prepares a
    question with a unique token. The phone notification offers `Ligar` (turn on)

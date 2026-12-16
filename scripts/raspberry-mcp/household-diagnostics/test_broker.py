@@ -181,6 +181,29 @@ class AutomationRunTest(DiagnosticsTest):
         return b.handle({'name': 'infrastructure_observation', 'arguments': {'host': 'raspberry', 'view': 'automation_runs'}},
                         self.root, end)
 
+    def test_device_journal_is_read_only_and_scoped(self):
+        issued = self.setup_run([])
+        row = dict(state='out_of_service', count=4, limit=4, source='bridge_logging', episode_id='run_lamp_a',
+                   last_execution='op1', failure_code='nwk_no_route', entered_at=issued*1000)
+        event = dict(id='lamp_a', state='out_of_service', source='bridge_logging', episode_id='run_lamp_a',
+                     at=issued*1000, recorded_at=issued*1000)
+        book = dict(version=1, devices={'lamp_a': row, 'secret': row}, events=[event, dict(event, id='secret')])
+        self.write(b.EXTERIOR_CONTEXT, {'external_service_v1': book})
+        service = self.run_view()['target_service']
+        self.assertEqual(service['by_target']['lamp_a']['count'], 4)
+        self.assertEqual(service['events'][0]['episode_id'], 'run_lamp_a')
+        self.assertEqual(service['delivery'], 'not_verified')
+        self.assertNotIn('secret', json.dumps(service))
+        self.assertEqual(service, self.run_view()['target_service'])
+        row.update(state='active', count=0, returned_at=(issued+60)*1000, source='device_announce')
+        book['events'].append(dict(event, state='active', source='device_announce',
+                                   at=(issued+60)*1000, recorded_at=(issued+60)*1000))
+        self.write(b.EXTERIOR_CONTEXT, {'external_service_v1': book})
+        returned = self.run_view()['target_service']
+        self.assertEqual(returned['by_target']['lamp_a']['count'], 0)
+        self.assertEqual([e['state'] for e in returned['events']], ['out_of_service', 'active'])
+        self.assertEqual(len({e['notification_object_id'] for e in returned['events']}), 1)
+
     def test_changed_failed_already_and_missing(self):
         self.setup_run([(-7200, self.pub('lamp_a', 'OFF')), (-7200, self.pub('lamp_b', 'ON')), (-7200, self.pub('lamp_c', 'OFF')),
                         (-7200, self.pub('lamp_d', 'OFF')),

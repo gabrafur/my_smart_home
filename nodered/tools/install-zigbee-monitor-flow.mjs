@@ -307,7 +307,8 @@ fn("zigbee_component_notification_build", groups.effect, "Catálogo de dispositi
 nodes.find(n => n.id === "zigbee_component_notification_build").info = "Disponibilidade e rota são contratos independentes. O retorno de disponibilidade mantém o incidente de rota e informa quando ele segue pendente; não comprova comandos. Mesmas decisões e fronteira dry-run de produção.";
 fn("zigbee_component_diagnosis_text", groups.effect, "Diagnóstico PT/EN", "zigbee-component-diagnosis-text.js", 1, 2260, 3020, [["zigbee_component_notification_route_out"]]);
 linkOut("zigbee_component_notification_route_out", groups.effect, "Alerta de componente → gate único", "zigbee_component_notification_route_in", 2490, 3020);
-linkIn("zigbee_component_notification_route_in", groups.effect, "Receber alerta de componente ou rota", ["zigbee_component_notification_route_out", "zigbee_route_notification_out"], "zigbee_notification_test_gate", 5880, 365);
+linkIn("zigbee_component_notification_route_in", groups.effect, "Receber alerta de componente ou rota", ["zigbee_component_notification_route_out", "zigbee_route_notification_out"], "zigbee_lighting_notice", 5880, 365);
+fn("zigbee_lighting_notice", groups.effect, "Aviso ativo?", "zigbee-lighting-notice.js", 1, 1000, 2935, [["zigbee_notification_test_gate"]]);
 terminal("zigbee_component_no_event", groups.effect, "Componente sem transição", { fill: "grey", shape: "ring", text: "dedupe ativo" }, 5750, 820);
 sw("zigbee_notification_test_gate", groups.effect, "Alerta pertence a TESTE?", "_zigbee_test", "msg", [{ t: "true" }, { t: "else" }], 6060, 300, [["zigbee_notification_dry_out"], ["zigbee_notify_effect"]]);
 grouped(groups.effect, { id: "zigbee_notify_effect", type: "change", z: TAB, g: groups.effect,

@@ -230,13 +230,14 @@
         "external_visual_test_mismatch",
         "external_visual_test_unknown",
         "external_visual_test_route_failure",
-        "external_visual_test_zigbee_evidence"
+        "external_visual_test_zigbee_evidence",
+        "external_confirmation_service_test"
       ],
       "dry_run_terminal_ids": [
         "external_visual_dry_terminal"
       ],
       "automated_test": "test-external-lighting-alarm-flow.mjs",
-      "reason": "Comando aceito, Zigbee offline, recovery pós-pôr do sol e amanhecer atravessam política, gates e confirmação canônicos. Após reset, TESTE 2 confirma todos os pontos até o prazo; TESTES 8 e 9 na mesma janela comprovam o anúncio parcial com falha de rota. A evidência e o anúncio fecham pelo mesmo resultado real e chegam ao dry-run, que guarda a fala calculada. O replay automatizado cobre divergência, falta de relato, substituição e restart. Nenhum teste publica MQTT, push ou Alexa."
+      "reason": "Comando aceito, Zigbee offline, recovery pós-pôr do sol e amanhecer atravessam política, gates e confirmação canônicos. Após reset, TESTE 2 confirma todos os pontos até o prazo; TESTES 8 e 9 na mesma janela comprovam o anúncio parcial com falha de rota. Repita o par quatro vezes e use TESTE 10 para simular contato Zigbee. A evidência e o anúncio fecham pelo mesmo resultado real e chegam ao dry-run, que guarda a fala calculada. O replay automatizado cobre divergência, falta de relato, substituição e restart. Nenhum teste publica MQTT, push ou Alexa."
     },
     "alarm_house_tab": {
       "strategy": "manual_full_dry_run",

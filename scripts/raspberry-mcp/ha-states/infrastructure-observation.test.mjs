@@ -738,3 +738,17 @@ test('zigbee proof requires the bridge to come back after it went down, not the 
   assert.deepEqual([after.verdict, after.reason, after.bridge_up_at], ['confirmed', 'bridge_outage_and_recovery_match_flow', at(s - 2905)]);
   assert.ok(Date.parse(after.bridge_up_at) > Date.parse(after.bridge_down_at));
 });
+
+{
+  const route = makeInfrastructureRoute(async () => ({}), () => {}, {
+    diagnose: async () => ({target_service: {source: 'external_service_v1', delivery: 'not_verified',
+      by_target: {lamp_a: {count: 3}, lamp_b: {count: 1}}, events: [{device:'lamp_a'}, {device:'lamp_b'}]}})});
+  const read = target => route({jsonrpc:'2.0', id:1, method:'tools/call', params:{name:'infrastructure_read',
+    arguments:{host:'raspberry', view:'automation_runs', target}}});
+  const result = (await read('lamp_a')).result.structuredContent;
+  assert.deepEqual(result.service, {count:3});
+  assert.deepEqual(result.events, [{device:'lamp_a'}]);
+  assert.equal(result.delivery, 'not_verified');
+  assert.equal((await read('../')).error.code, -32602);
+  assert.equal((await read('lamp_c')).result.structuredContent.state, 'unknown');
+}

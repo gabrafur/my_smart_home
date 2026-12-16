@@ -1,50 +1,116 @@
-// Closes the per-target result of the last command exactly once: when every target answered, at the end of the
-// confirmation window, or on the first start after a restart that lost the live window. A radio failure opens one
-// deduplicated notice; a later command confirmed by those targets dismisses it. The command is never repeated.
+// One writer for the operation and the device episode journal. No commands.
 const TARGETS = { lampada_varanda: 'varanda', lampadas_garagem: 'garagem', refletores_jardim: 'jardim', abajour_sala_de_estar: 'abajur' };
-const CAUSES = { nwk_no_route: 'sem rota na rede Zigbee', mac_no_ack: 'o aparelho não respondeu',
-    mac_channel_access_failure: 'canal de rádio ocupado', delivery_failed: 'entrega falhou', timeout: 'tempo esgotado',
-    command_failed_unclassified: 'falha não classificada' };
 const testMode = msg._external_lighting_test === true;
 const suffix = testMode ? '__test' : '';
 const store = testMode ? undefined : 'persistent';
 const get = key => flow.get(key + suffix, store);
 const put = (key, value) => flow.set(key + suffix, value, store);
-const reason = msg.external_close_reason;
-if (!['all_targets_concluded', 'deadline', 'runtime_restarted'].includes(reason)) return null;
-// The durable last-operation record (since 05/12/2026) or, for commands issued before it existed, the pending
-// expectation: the newer of the two is the operation to judge.
-const last = ['external_last_operation_v1', 'external_pending_v1'].map(get).filter(v => v && typeof v.operation_id === 'string' &&
-    /^[A-Za-z0-9_-]{1,128}$/.test(v.operation_id) && ['on', 'off'].includes(v.expected) && Number.isFinite(v.issued_at))
-    .sort((a, b) => b.issued_at - a.issued_at)[0];
-if (!last) return null;
-const expiresAt = Number.isFinite(last.expires_at) ? last.expires_at : last.issued_at + 60000;
-if (get('external_operation_result_v1')?.operation_id === last.operation_id) return null;
-if (reason !== 'runtime_restarted' && msg.external_operation_id !== last.operation_id) return null;
 const now = Date.now();
-const epoch = flow.get('external_confirmation_epoch_v2' + suffix, 'memoryOnly');
-if (reason === 'runtime_restarted') {
-    // A window still live in this runtime closes by its own deadline; records from before the restart close now.
-    if (typeof epoch === 'string' && last.runtime_epoch === epoch && now < expiresAt) return null;
+const book = get('external_service_v1') ?? { version: 1, devices: {}, events: [] };
+const alerts = [];
+function transition(id, row, state, source, at) {
+    row.state = state;
+    row.source = source;
+    const entering = state === 'out_of_service';
+    if (entering) { row.entered_at = now; row.returned_at = null; }
+    else { row.returned_at = at; row.count = 0; }
+    const event = { id, episode_id: row.episode_id, state, source, at, recorded_at: now };
+    book.events = [...book.events, event].slice(-32);
+    const key = 'external_lighting_mutes' + suffix;
+    const index = global.get(key, 'memoryOnly') ?? {};
+    index[id] = { since: row.entered_at, until: row.returned_at };
+    global.set(key, index, 'memoryOnly');
+    return event;
 }
-const evidence = get('external_target_evidence_v1');
-const zigbee = evidence?.operation_id === last.operation_id ? evidence.targets ?? {} : {};
-const ha = get('external_ha_observation_v1');
-const reports = ha?.operation_id === last.operation_id ? ha.devices ?? {} : {};
-const targets = Object.entries(TARGETS).map(([id, label]) => {
-    const z = zigbee[id] ?? {};
-    const [verdict, why] = z.reported === last.expected ? ['confirmed', 'zigbee_reported_expected_state_after_command']
-        : z.failure ? ['failed', 'command_failed_at_radio']
-        : z.reported ? ['mismatch', 'zigbee_reported_opposite_state']
-        : reports[id] === 'confirmed' ? ['confirmed', 'home_assistant_fresh_report_matches']
-        : reports[id] === 'mismatch' ? ['mismatch', 'home_assistant_fresh_report_differs']
-        : ['no_report', 'no_zigbee_or_fresh_home_assistant_report_in_window'];
-    return { id, label, verdict, reason: why, failure_code: z.failure ?? null,
-        reported: z.reported ?? null, reported_at: z.reported_at ?? null, failure_at: z.failure_at ?? null };
-});
-const failed = targets.filter(t => t.verdict === 'failed');
-const outcome = failed.length ? 'target_failure' : targets.some(t => t.verdict === 'mismatch') ? 'target_mismatch'
-    : targets.every(t => t.verdict === 'confirmed') ? 'all_confirmed' : 'partial_evidence';
+function notice(id, kind, at, code = null, event = null) {
+    const dismiss = kind === 'returned' || kind === 'confirmed';
+    const clock = new Date(now).toISOString();
+    alerts.push({ _global_observer_test: testMode, observer_now: now,
+        external_target_notice: { id, label: TARGETS[id], kind, code, event },
+        payload: { test_mode: testMode, observer_kind: dismiss ? 'domain_recovery' : 'external_lighting_target_failure',
+            persistent_incident_kind: 'external_lighting_target_failure', incident_key: 'exterior_light_' + id,
+            persistent_notification_operation: dismiss ? 'dismiss' : 'create', mobile_notification: kind !== 'confirmed',
+            recovery: dismiss, first_detected_at: clock, policy_decided_at: clock,
+            source_observed_at: new Date(at).toISOString(), source_time_kind: code && code !== 'no_response' ? 'flow_receipt_of_bridge_log' : 'unknown' },
+        alert: { audience: 'owner' } });
+}
+const contact = msg.external_contact;
+if (contact) {
+    const row = book.devices[contact.id];
+    if (!Object.hasOwn(TARGETS, contact.id) || row?.state !== 'out_of_service' ||
+        !['device_announce', 'zigbee_last_seen'].includes(contact.source) ||
+        !(contact.at > row.entered_at && contact.at <= now)) return null;
+    const event = transition(contact.id, row, 'active', contact.source, contact.at);
+    put('external_service_v1', book);
+    notice(contact.id, 'returned', contact.at, null, event);
+    return [alerts[0], null];
+}
+const { last, targets, reason, live, healthy } = msg.external_verdict;
+// A newer command or another close may have won during the wire hop.
+if (get('external_operation_result_v1')?.operation_id === last.operation_id ||
+    [get('external_last_operation_v1'), get('external_pending_v1')].some(op =>
+        op && op.operation_id !== last.operation_id && op.issued_at >= last.issued_at)) return null;
+const failures = [];
+let duplicate = false;
+for (const t of targets) {
+    const row = book.devices[t.id] ??= { state: 'active', count: 0 };
+    // A contact in this window only restores network membership.
+    if (row.state === 'out_of_service' || row.returned_at >= last.issued_at) {
+        t.excluded = true;
+        continue;
+    }
+    if (!live || !last.slot) continue;
+    const trigger = last.trigger;
+    const daySlot = row.slots?.[trigger];
+    if (daySlot === last.slot || row.last_slot === last.slot || row.last_execution === last.operation_id || row.last_issued_at >= last.issued_at) {
+        duplicate = true;
+        continue;
+    }
+    row.slots = { ...row.slots, [trigger]: last.slot };
+    row.last_slot = last.slot;
+    row.last_issued_at = last.issued_at;
+    if (!healthy) continue;
+    row.limit = last.limit;
+    if (t.verdict === 'confirmed') {
+        if (row.count) notice(t.id, 'confirmed', now);
+        Object.assign(row, { count: 0, state: 'active', source: t.reason, confirmed_at: now });
+        continue;
+    }
+    const missing = t.verdict === 'no_report' && reason === 'deadline';
+    if (!missing && !(t.verdict === 'failed' && t.failure_code !== 'command_failed_unclassified')) continue;
+    if (!row.count) {
+        row.first_failure_at = t.failure_at ?? now;
+        row.episode_id = last.operation_id + '_' + t.id;
+    }
+    row.count++;
+    row.last_execution = last.operation_id;
+    row.last_failure_at = t.failure_at ?? now;
+    row.source = missing ? 'deadline' : 'bridge_logging';
+    row.failure_code = t.failure_code ?? 'no_response';
+    row.state = 'failing';
+    if (row.count >= row.limit) {
+        t.excluded = true;
+        notice(t.id, 'entered', row.last_failure_at, row.failure_code,
+            transition(t.id, row, 'out_of_service', row.source, now));
+    } else {
+        failures.push(t.id);
+        notice(t.id, 'failure', row.last_failure_at, row.failure_code);
+    }
+}
+const active = targets.filter(t => !t.excluded);
+const excluded = targets.filter(t => t.excluded);
+const confirmed = active.filter(t => t.verdict === 'confirmed');
+const summary = { active: active.map(t => t.id), confirmed: confirmed.map(t => t.id), new_failures: failures,
+    out_of_service: excluded.filter(t => book.devices[t.id].state === 'out_of_service').map(t => t.id) };
+const outcome = failures.length || active.some(t => t.verdict === 'failed') ? 'target_failure'
+    : active.some(t => t.verdict === 'mismatch') ? 'target_mismatch'
+    : active.length && confirmed.length === active.length ? (excluded.length ? 'active_confirmed' : 'all_confirmed') : 'partial_evidence';
+if (live) {
+    book.history = [...(book.history ?? []), { operation_id: last.operation_id, at: now, outcome,
+        observation_healthy: Boolean(healthy), targets: targets.map(t => ({ id: t.id, verdict: t.verdict,
+            failure_code: t.failure_code, excluded: t.excluded === true })) }].slice(-32);
+    put('external_service_v1', book);
+}
 const pending = get('external_pending_v1');
 if (pending?.operation_id === last.operation_id) {
     put('external_pending_v1', null);
@@ -54,47 +120,22 @@ if (pending?.operation_id === last.operation_id) {
 const result = { version: 1, operation_id: last.operation_id, issued_at: last.issued_at, expected: last.expected,
     trigger: last.trigger ?? null, closed_at: now, close_reason: reason, outcome, targets, command_repeated: false,
     notice: 'none' };
+result.summary = summary;
+result.observation_healthy = Boolean(healthy);
 const incident = get('external_target_incident_v1');
-const signature = failed.map(t => `${t.id}:${t.failure_code}`).join('|');
-const intention = last.expected === 'on' ? 'ligar' : 'desligar';
-let alert = null;
-if (failed.length) {
-    const duplicate = incident?.open === true && incident.signature === signature && incident.expected === last.expected;
-    put('external_target_incident_v1', { version: 1, open: true, signature, expected: last.expected,
-        targets: failed.map(t => t.id), opened_at: duplicate ? incident.opened_at : now, last_operation_id: last.operation_id });
-    result.notice = duplicate ? 'duplicate_of_open_incident' : 'failure_notice';
-    if (!duplicate) {
-        const names = failed.map(t => `${t.label} (${CAUSES[t.failure_code] ?? CAUSES.command_failed_unclassified})`).join(', ');
-        const ok = targets.filter(t => t.verdict === 'confirmed').map(t => t.label);
-        alert = { title: (testMode ? 'TESTE — ' : '') + 'Iluminação externa: lâmpada sem confirmação',
-            message: `${testMode ? 'TESTE: ' : ''}Comando de ${intention}: ${names} não ${failed.length > 1 ? 'confirmaram' : 'confirmou'}` +
-                ` no rádio Zigbee.${ok.length ? ` Confirmaram: ${ok.join(', ')}.` : ''} O comando não foi repetido;` +
-                ' verifique o aparelho e a rota Zigbee.' };
-        alert = { _global_observer_test: testMode, observer_now: now,
-            external_target_notice: { expected: last.expected, targets },
-            payload: { test_mode: testMode, observer_kind: 'external_lighting_target_failure', incident_key: 'exterior_light_targets',
-                persistent_notification_operation: 'create', mobile_notification: true, recovery: false,
-                first_detected_at: new Date(now).toISOString(), policy_decided_at: new Date(now).toISOString(),
-                source_observed_at: new Date(Math.min(...failed.map(t => t.failure_at ?? now))).toISOString(),
-                source_time_kind: 'flow_receipt_of_bridge_log' },
-            alert };
-    }
-} else if (incident?.open === true && incident.targets?.length &&
-    incident.targets.every(id => targets.find(t => t.id === id)?.verdict === 'confirmed')) {
-    // Resolved condition: dismiss the notice, never a persistent "recovered" notice.
-    put('external_target_incident_v1', { ...incident, open: false, closed_at: now, closed_by_operation_id: last.operation_id });
-    result.notice = 'dismissed_after_targets_confirmed';
-    alert = { _global_observer_test: testMode, observer_now: now,
-        payload: { test_mode: testMode, observer_kind: 'domain_recovery', persistent_incident_kind: 'external_lighting_target_failure',
-            persistent_notification_operation: 'dismiss', mobile_notification: false, incident_key: 'exterior_light_targets',
-            resolution: 'later_command_confirmed_by_targets' },
-        alert: { title: 'Iluminação externa confirmada', message: 'Um comando posterior foi confirmado pelas lâmpadas que tinham falhado.' } };
+if (healthy && incident?.open && incident.targets?.every(id =>
+    targets.some(t => t.id === id && (t.verdict === 'confirmed' || t.excluded || failures.includes(id))))) {
+    put('external_target_incident_v1', { ...incident, open: false, closed_at: now });
+    notice('targets', 'confirmed', now);
 }
+result.notice = alerts.some(a => a.external_target_notice.kind === 'entered') ? 'out_of_service'
+    : failures.length ? 'failure_notice' : alerts.length ? 'dismissed_after_targets_confirmed'
+    : duplicate ? 'duplicate_of_open_incident' : 'none';
+const alert = alerts.length > 1 ? alerts : alerts[0] ?? null;
 put('external_operation_result_v1', result);
-node.status({ fill: failed.length ? 'red' : outcome === 'all_confirmed' ? 'green' : 'yellow', shape: 'dot',
+node.status({ fill: failures.length ? 'yellow' : outcome === 'all_confirmed' ? 'green' : 'yellow', shape: 'dot',
     text: `${testMode ? 'TESTE: ' : ''}${outcome} (${reason})` });
-const sunset = last.sunset_announcement === true && last.expected === 'on' && reason !== 'runtime_restarted' &&
-    typeof epoch === 'string' && last.runtime_epoch === epoch
+const sunset = last.sunset_announcement === true && last.expected === 'on' && live
     ? { _external_lighting_test: testMode, external_sunset_result: result }
     : null;
 return alert || sunset ? [alert, sunset] : null;
