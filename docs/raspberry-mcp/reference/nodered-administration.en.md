@@ -166,6 +166,12 @@ same native route, `RootCoordinator.recover_session_native`:
 - a refusal before that point, such as a busy lock or outdated pins, is retried
   at most three times.
 
+The unit has 240 seconds to revoke the session and verify its absence before
+recording final proof. If the service times out after HTTP confirmation,
+inspect the operation journal and the proof index. Preserve the receipts and
+complete the absence check through the native route with a valid permit.
+Never resend a confirmed revocation.
+
 Revoking the own token only removes access. The source lives in
 `scripts/raspberry-mcp/nodered-admin-session-cleanup/` and is installed in
 `/usr/local/lib/raspberry-nodered-admin-session-cleanup/`. The records live in

@@ -9,7 +9,8 @@ Group=root
 Nice=15
 IOSchedulingClass=idle
 ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-nodered-admin-session-cleanup/auto_cleanup.py
-TimeoutStartSec=60
+# Allow the native post-revocation checks to finish before the next timer tick.
+TimeoutStartSec=240
 MemoryMax=256M
 NoNewPrivileges=yes
 PrivateTmp=yes

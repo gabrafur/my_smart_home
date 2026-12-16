@@ -164,6 +164,12 @@ rota nativa, `RootCoordinator.recover_session_native`:
 - uma recusa antes desse ponto, como lock ocupado ou pinos desatualizados, é
   tentada de novo no máximo três vezes.
 
+A unidade tem 240 segundos para concluir a revogação e verificar a ausência
+da sessão antes de registrar a prova final. Se o serviço expirar após a
+confirmação HTTP, confira o diário da operação e o índice de provas. Preserve
+os recibos e conclua a verificação de ausência pela rota nativa com permissão
+válida. Não reenvie uma revogação já confirmada.
+
 Revogar o próprio token só remove acesso. A fonte fica em
 `scripts/raspberry-mcp/nodered-admin-session-cleanup/` e é instalada em
 `/usr/local/lib/raspberry-nodered-admin-session-cleanup/`. Os registros ficam em
