@@ -22,7 +22,8 @@ Commands:
   report                    classification, misplaced threads and retention plan
   review                    threads that need the owner's classification
   classify ID eva|user      record the owner's classification
-  reconcile [--apply]       move proven Eva threads into the Eva project
+  reconcile [--apply]       move proven Eva threads into the Eva project and
+                            owner-classified threads out of it
   retention [--apply]       archive/delete per policy (dry run without --apply)
   approve-deletions         approve the owner's threads currently proposed for deletion
   maintain                  reconcile, retention, report and Eva notices (daily cron)
@@ -315,10 +316,20 @@ def dir_bytes(path: Path) -> int:
     return total
 
 
+def misplaced_eva(threads: list[dict]) -> list[dict]:
+    return [t for t in threads if t['origin'] == 'eva' and t['project_id'] != t['expected_project_id']]
+
+
+def misplaced_user(threads: list[dict]) -> list[dict]:
+    """Owner threads sitting in the Eva project. Only the owner's classification
+    moves one; a thread that is the owner's only by default is reported."""
+    return [t for t in threads if t['origin'] == 'user' and t['project'] == 'eva']
+
+
 def summarize(data: dict, p: dict[str, Path], policy: dict) -> dict:
     threads = data['threads']
     count = lambda pred: sum(1 for t in threads if pred(t))
-    misplaced = [t for t in threads if t['origin'] == 'eva' and t['project_id'] != t['expected_project_id']]
+    misplaced = misplaced_eva(threads)
     plan: dict[str, dict] = {}
     for t in threads:
         if t['retention']:
@@ -338,6 +349,8 @@ def summarize(data: dict, p: dict[str, Path], policy: dict) -> dict:
         'evidence': {e: count(lambda t, e=e: t['evidence'] == e and t['origin'] == 'eva')
                      for e in ('owner', 'registry', 'marker', 'broker_name')},
         'misplaced_eva': [{'id': t['id'], 'evidence': t['evidence'], 'project': t['project']} for t in misplaced],
+        'misplaced_user': [{'id': t['id'], 'evidence': t['evidence'], 'project': t['project']}
+                           for t in misplaced_user(threads)],
         'needs_review': count(lambda t: t['origin'] == 'review'),
         'proposed_owner_deletions': count(lambda t: (t['retention'] or {}).get('action') == 'propose_delete'),
         'retention_plan': plan,
@@ -394,7 +407,8 @@ def update_ledger(p: dict[str, Path], data: dict) -> None:
 
 def reconcile(p: dict[str, Path], policy: dict, apply: bool) -> dict:
     data = collect(p, policy)
-    moves = [t for t in data['threads'] if t['origin'] == 'eva' and t['project_id'] != t['expected_project_id']]
+    moves = misplaced_eva(data['threads']) + \
+        [t for t in misplaced_user(data['threads']) if t['evidence'] == 'owner']
     result = {'planned': [{'id': t['id'], 'evidence': t['evidence'], 'from': t['project']} for t in moves],
               'moved': [], 'skipped': [], 'applied': apply}
     if not apply:

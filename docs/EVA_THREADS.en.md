@@ -53,6 +53,14 @@ A thread opened from the phone without an explicit assignment appears in
 **Raspberry — Eva** by folder match. Move it to **Raspberry — Geral** in Desktop
 to record the assignment.
 
+The folder only decides for threads without an assignment. So the listing does
+not depend on it, every active Raspberry thread should have an explicit
+assignment in Desktop that matches the project recorded on the server: Eva's
+in **Raspberry — Eva**, the owner's and those still under review in
+**Raspberry — Geral**. On 17/12/2026 the 27 active threads without an
+assignment got the matching one, with the app closed and a backup of the local
+state taken first.
+
 ## Rule for Eva, in any host AI
 
 - Create threads only through the Raspberry MCP's `codex_task_create`. Do not
@@ -81,7 +89,7 @@ read-only mode and acts through the Codex app-server:
 | `report` | Classification, misplaced threads and retention plan |
 | `review` | Threads that need the owner's classification |
 | `classify <id> eva\|user` | Records the owner's classification |
-| `reconcile --apply` | Moves to the Eva project only threads with a proof of origin |
+| `reconcile --apply` | Moves to the Eva project only threads with a proof of origin, and out of it the threads the owner classified as theirs |
 | `retention --apply` | Archives and deletes according to the policy (without `--apply`, only simulates) |
 | `approve-deletions` | Approves deleting the owner's threads proposed today |
 | `maintain` | Everything above in sequence, plus the notices to Eva (daily cron 05:47) |

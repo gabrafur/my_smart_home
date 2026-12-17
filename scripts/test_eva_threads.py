@@ -171,6 +171,23 @@ class EvaThreadsTest(unittest.TestCase):
         self.assertEqual(sorted(ledger), [tid(1), tid(4)])
         self.assertEqual(et.reconcile(et.paths(), self.policy, apply=True)['moved'], [], 'idempotent')
 
+    def test_reconcile_moves_owner_classified_threads_out_of_the_eva_project(self):
+        self.f.thread(1, project_id=EVA)
+        et.cmd_classify(et.paths(), tid(1), 'user')
+        self.f.thread(2, project_id=EVA)
+        self.f.thread(3, project_id=EVA)
+        self.f.broker_thread(3)
+        report = et.summarize(et.collect(et.paths(), self.policy, NOW), et.paths(), self.policy)
+        self.assertEqual(sorted(m['id'] for m in report['misplaced_user']), [tid(1), tid(2)])
+        self.assertEqual(et.reconcile(et.paths(), self.policy, apply=False)['planned'],
+                         [{'id': tid(1), 'evidence': 'owner', 'from': 'eva'}])
+        done = et.reconcile(et.paths(), self.policy, apply=True)
+        self.assertEqual(done['moved'], [tid(1)])
+        self.assertEqual(self.f.project_of(1), GERAL)
+        self.assertEqual(self.f.project_of(2), EVA, 'owner by default only is reported, never moved')
+        self.assertEqual(self.f.project_of(3), EVA)
+        self.assertEqual(et.reconcile(et.paths(), self.policy, apply=True)['moved'], [], 'idempotent')
+
     def test_ledger_keeps_threads_that_disappear(self):
         self.f.thread(1, project_id=EVA)
         self.f.broker_thread(1)

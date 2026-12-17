@@ -52,6 +52,13 @@ Uma thread aberta pelo celular sem atribuição explícita aparece em
 **Raspberry — Eva** por correspondência de pasta. Mova-a para
 **Raspberry — Geral** no Desktop para gravar a atribuição.
 
+A pasta decide só para threads sem atribuição. Para a listagem não depender
+dela, cada thread ativa do Raspberry deve ter atribuição explícita no Desktop,
+igual ao projeto registrado no servidor: as da Eva em **Raspberry — Eva**, as
+do proprietário e as ainda em revisão em **Raspberry — Geral**. Em 17/12/2026
+as 27 threads ativas sem atribuição receberam a atribuição correspondente, com
+o app fechado e backup prévio do estado local.
+
 ## Regra para a Eva, em qualquer IA hospedeira
 
 - Criar threads somente por `codex_task_create` do MCP do Raspberry. Não abrir
@@ -80,7 +87,7 @@ somente leitura e age pelo app-server do Codex:
 | `report` | Classificação, threads fora do lugar e plano de retenção |
 | `review` | Threads que precisam da classificação do proprietário |
 | `classify <id> eva\|user` | Grava a classificação do proprietário |
-| `reconcile --apply` | Move para o projeto Eva só threads com prova de origem |
+| `reconcile --apply` | Move para o projeto Eva só threads com prova de origem e tira dele as threads classificadas pelo proprietário como dele |
 | `retention --apply` | Arquiva e apaga conforme a política (sem `--apply`, só simula) |
 | `approve-deletions` | Aprova apagar as threads do proprietário hoje propostas |
 | `maintain` | Tudo acima em sequência, mais os avisos à Eva (cron diário 05:47) |
