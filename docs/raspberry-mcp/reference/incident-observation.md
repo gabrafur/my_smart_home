@@ -232,6 +232,13 @@ Zigbee2MQTT -900/+120 s), com vocabulário fechado.
 | Portão | O relé liga entre -2 s e +10 s do pulso e desliga em seguida | Sem sensor de posição, a abertura do portão não é provável (`not_observable_no_position_sensor`) |
 | Monitor Zigbee | A ponte cai na janela da queda e volta, depois dessa queda, perto da recuperação | Proximidade no tempo não é causa (`time_proximity_is_not_causation`) |
 
+A mesma visão também devolve `vehicle_remote_command`: as dez tentativas de
+comando remoto do veículo mais recentes, cada uma com `attempt_id`, origem,
+comando, vínculo, `command_result`, o recibo do Node-RED e o resultado do Home
+Assistant (só etapa e horários, sem texto de motivo) e o estado do aviso
+(`none`, `sent_to_hub`, `dry_run`) com a fonte que o disparou. É um registro,
+não uma prova do Recorder.
+
 Âncora mais velha que os 7 dias do Recorder vira `insufficient_evidence` com
 `decision_older_than_recorder_window_7d`. Nada é acionado para testar; a prova
 usa a próxima execução natural.

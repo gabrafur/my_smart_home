@@ -689,6 +689,11 @@ test('flow_proofs correlates each critical flow decision with fixed Recorder win
   assert.deepEqual([by.garage_gate.verdict, by.garage_gate.gate_position], ['confirmed', 'not_observable_no_position_sensor']);
   assert.deepEqual([by.zigbee_monitor.verdict, by.zigbee_monitor.reason], ['insufficient_evidence', 'decision_older_than_recorder_window_7d']);
   assert.ok(out.coverage.includes('time_proximity_is_not_causation'));
+  assert.deepEqual(out.vehicle_remote_command, {state: 'unknown', collection_error: 'flow_record_missing'});
+  records.flows.vehicle_remote_command = {state: 'observed', attempts: [{attempt_id: 'nr-a-00000001', notice_state: 'sent_to_hub'}],
+    last_attempt_id: 'nr-a-00000001'};
+  assert.equal((await read()).vehicle_remote_command.attempts[0].notice_state, 'sent_to_hub', 'attempt records pass through unchanged');
+  delete records.flows.vehicle_remote_command;
 
   records.flows.alarm.desired = 'disarm';
   records.flows.garage_gate.pulse_ts = s - 900;

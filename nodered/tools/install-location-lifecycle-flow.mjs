@@ -677,14 +677,41 @@ grouped(executionGroup.id, {
 
 const remoteMonitor = required("vehicle_primary_remote_command_monitor_v1");
 remoteMonitor.func = source("vehicle-primary-remote-command-monitor.js");
-remoteMonitor.name = "Classificar e deduplicar resultado";
+remoteMonitor.name = "Classificar resultado";
+// One record and one notice per remote-command attempt: the attempt_id is
+// minted before the call; every receipt (call accepted, call error, earlier
+// refusal) carries it to the monitor, which also joins the HA attempt.
+const remoteRequestGroup = "vehicle_primary_remote_request_group_v1";
+grouped(remoteRequestGroup, {
+  id: "vehicle_visual_remote_attempt_open", type: "function", z: VEHICLE_TAB, g: remoteRequestGroup,
+  name: "Abrir tentativa: attempt_id antes do pedido", func: source("vehicle-primary-remote-attempt-open.js"),
+  outputs: 1, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x: 1490, y: 1400,
+  wires: [["vehicle_primary_remote_test_mode_v1"]],
+});
+const remoteNotBusy = required("vehicle_primary_remote_not_busy_v1");
+remoteNotBusy.wires = [remoteNotBusy.wires[0], ["vehicle_visual_remote_attempt_open"]];
+for (const id of ["vehicle_primary_remote_request_invalid_v1", "vehicle_primary_remote_request_unavailable_v1",
+  "vehicle_primary_remote_request_busy_v1", "vehicle_primary_remote_request_service_failure_v1"]) {
+  const rule = required(id).rules.find((item) => item.p === "payload");
+  rule.to = rule.to.replace('"preconditions":payload.preconditions,,', '"preconditions":payload.preconditions,');
+  if (!rule.to.includes('"attempt_id"')) {
+    rule.to = rule.to.replace(/\n  "test_mode":payload\.test_mode\n\}\)$/,
+      '\n  "test_mode":payload.test_mode,\n  "attempt_id":payload.attempt_id,\n  "source":"nodered"\n})');
+  }
+  if (!rule.to.includes('"source":"nodered"')) throw new Error(`Recibo sem attempt_id: ${id}`);
+  if (rule.to.includes(",,")) throw new Error(`Recibo com JSONata inválida: ${id}`);
+}
+required("vehicle_primary_remote_request_accepted_v1").wires = [["vehicle_primary_remote_request_failure_out_v1"]];
+required("vehicle_primary_remote_request_accepted_v1").name = "Pedido aceito: recibo para o resultado final";
+required("vehicle_primary_remote_request_failure_out_v1").name = "Recibo do pedido → resultado canônico";
+required("vehicle_primary_remote_request_failure_in_v1").name = "Receber recibo do pedido (attempt_id)";
 const refreshError = required("vehicle_primary_api_error_log_v1");
 refreshError.func = source("vehicle-primary-refresh-error.js");
 for (const [originId, id, file, destination, x, y] of [
   ["vehicle_primary_refresh_notification_in_v1", "vehicle_visual_refresh_notification_catalog",
     "vehicle-primary-refresh-notification-catalog.js", "vehicle_primary_refresh_notification_guard_v1", 945, 1100],
   [remoteMonitor.id, "vehicle_visual_command_notification_catalog", "vehicle-primary-command-notification-catalog.js",
-    "vehicle_primary_remote_command_guard_v1", 3280, 1410],
+    "vehicle_primary_remote_command_guard_v1", 3860, 1410],
 ]) {
   const origin = required(originId);
   origin.wires = [[id]];
@@ -693,6 +720,16 @@ for (const [originId, id, file, destination, x, y] of [
     outputs: 1, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x, y, wires: [[destination]],
   });
 }
+// The classifier stays small: confirmations go straight to the text, attempt
+// evidence goes through the ledger that keeps one notice per attempt.
+grouped(remoteMonitor.g, {
+  id: "vehicle_visual_remote_attempt_ledger", type: "function", z: VEHICLE_TAB, g: remoteMonitor.g,
+  name: "Um aviso por tentativa", func: source("vehicle-primary-remote-attempt-ledger.js"),
+  outputs: 1, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x: 3620, y: 1460,
+  wires: [["vehicle_visual_command_notification_catalog"]],
+});
+remoteMonitor.outputs = 2;
+remoteMonitor.wires = [["vehicle_visual_command_notification_catalog"], ["vehicle_visual_remote_attempt_ledger"]];
 required(VEHICLE_TAB).info = "Localização, evidência de uso, direção, armamento, dedupe e confirmação semântica do wake são explícitos. Funções apenas adaptam payloads, calculam distância e persistem contratos; efeitos permanecem em gates próprios.";
 
 flows = reconcileGeneratedFlows(originalFlows, flows, {

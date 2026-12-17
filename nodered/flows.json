@@ -1190,7 +1190,8 @@
             "notification_hub_wire_in_cd6c9923c45e",
             "notification_hub_wire_out_51fdb341b993",
             "notification_hub_wire_in_51fdb341b993",
-            "vehicle_visual_command_notification_catalog"
+            "vehicle_visual_command_notification_catalog",
+            "vehicle_visual_remote_attempt_ledger"
         ],
         "style": {
             "color": "#a4a4a4",
@@ -1198,8 +1199,8 @@
             "stroke": "#5b8ff9"
         },
         "type": "group",
-        "w": 2172,
-        "x": 2654,
+        "w": 2492,
+        "x": 2914,
         "y": 1379,
         "z": "c22d8b12055e87f7"
     },
@@ -2376,7 +2377,8 @@
             "vehicle_primary_remote_request_dry_run_v1",
             "vehicle_primary_remote_request_dry_run_out_v1",
             "notification_hub_wire_out_6de4bafa9323",
-            "notification_hub_wire_in_6de4bafa9323"
+            "notification_hub_wire_in_6de4bafa9323",
+            "vehicle_visual_remote_attempt_open"
         ],
         "style": {
             "color": "#a4a4a4",
@@ -2384,7 +2386,7 @@
             "stroke": "#5b8ff9"
         },
         "type": "group",
-        "w": 2292,
+        "w": 2552,
         "x": 174,
         "y": 1339,
         "z": "c22d8b12055e87f7"
@@ -21234,7 +21236,7 @@
                 "vehicle_primary_remote_command_monitor_v1"
             ]
         ],
-        "x": 2790,
+        "x": 3050,
         "y": 1420,
         "z": "c22d8b12055e87f7"
     },
@@ -21251,30 +21253,54 @@
                 "vehicle_primary_remote_command_monitor_v1"
             ]
         ],
-        "x": 2785,
+        "x": 3045,
         "y": 1500,
         "z": "c22d8b12055e87f7"
     },
     {
         "finalize": "",
-        "func": "const TEST_MODE =\n    msg._vehicle_primary_remote_command_test === true ||\n    msg.payload?.test_mode === true;\nconst STORE = TEST_MODE ? undefined : \"persistent\";\nconst KEY = TEST_MODE\n    ? \"vehicle_primary_remote_command_monitor_v1__test\"\n    : \"vehicle_primary_remote_command_monitor_v1\";\n\nif (msg.payload?.event === \"reset\") {\n    flow.set(KEY, null, STORE);\n    node.status({\n        fill: \"blue\",\n        shape: \"dot\",\n        text: \"TESTE do comando remoto resetado\"\n    });\n    return null;\n}\n\nconst entity = msg.payload?.entity ?? msg.payload ?? {};\nconst state = String(entity.state ?? \"unknown\").toLowerCase();\nconst attributes = entity.attributes ?? {};\nconst command = String(attributes.command ?? \"unknown\")\n    .replace(/[^a-zA-Z0-9_-]/g, \"\") || \"unknown\";\nconst climate = command === \"climate_on\" || command === \"climate_off\";\nconst acceptedAt = Date.parse(attributes.accepted_at ?? \"\");\nconst confirmed = climate && state === \"accepted\" && attributes.result_stage === \"confirmed\" && Number.isFinite(acceptedAt);\nif (state !== \"failed\" && !confirmed) return null;\n\nconst previous = flow.get(KEY, STORE) ?? {};\nmsg._vehicle_primary_remote_command_test = TEST_MODE;\nif (confirmed) {\n    const confirmations = previous.confirmed_at ?? {};\n    if (acceptedAt <= (confirmations[command] ?? -Infinity)) return null;\n    flow.set(KEY, { ...previous, version: 1, confirmed_at: { ...confirmations, [command]: acceptedAt } }, STORE);\n    msg.payload = {\n        event: \"vehicle_remote_command_confirmed\",\n        test_mode: TEST_MODE,\n        command,\n        observed_at: attributes.accepted_at,\n        side_effect: \"notify:resident_primary+resident_secondary\"\n    };\n    msg.vehicle_command_notice = { command, climate, confirmed: true };\n    msg.notification = {};\n    node.status({ fill: \"green\", shape: \"dot\", text: `Bluelink confirmou: ${command}` });\n    return msg;\n}\n\nconst preconditions = msg.payload?.preconditions ?? {};\nconst stateOf = (value) => String(value?.state ?? \"unknown\").toLowerCase();\nconst failureStage = String(attributes.failure_stage ?? \"unknown\")\n    .replace(/[^a-zA-Z0-9_-]/g, \"\") || \"unknown\";\nconst observedAt = String(\n    attributes.failed_at ??\n    attributes.updated_at ??\n    entity.last_updated ??\n    \"unknown\"\n).slice(0, 64);\nconst incidentKey = [command, failureStage, observedAt].join(\"|\");\nif (previous.incident_key === incidentKey) return null;\n\nconst reason = String(attributes.reason ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 280);\nconst doorSensors = [\"front_left_door\", \"front_right_door\", \"back_left_door\", \"back_right_door\", \"trunk\"];\nconst blockers = [];\nif ([\"lock\", \"climate_on\"].includes(command)) {\n    blockers.push(...doorSensors.filter((key) => stateOf(preconditions[key]) === \"on\"));\n    if (stateOf(preconditions.engine) === \"on\") blockers.push(\"engine\");\n}\nif (command === \"climate_on\" && stateOf(preconditions.lock) === \"unlocked\") blockers.push(\"lock\");\n\nconst telemetryAt = Date.parse(preconditions.telemetry?.state ?? \"\");\nconst telemetryAgeMinutes = Number.isFinite(telemetryAt)\n    ? Math.max(0, Math.round((Date.now() - telemetryAt) / 60000))\n    : null;\n\nflow.set(KEY, {\n    ...previous,\n    version: 1,\n    incident_key: incidentKey,\n    command,\n    failure_stage: failureStage,\n    observed_at: observedAt,\n    notified_at: Date.now()\n}, STORE);\n\nmsg.payload = {\n    event: \"vehicle_remote_command_failed\",\n    test_mode: TEST_MODE,\n    command,\n    failure_stage: failureStage,\n    observed_at: observedAt,\n    side_effect: climate ? \"notify:resident_primary+resident_secondary+persistent_notification\"\n        : \"notify:resident_primary+persistent_notification\"\n};\nmsg.vehicle_command_notice = { command, climate, confirmed: false, reason, failureStage, blockers, telemetryAgeMinutes };\nmsg.notification = { id: \"vehicle_primary_remote_command_failed\" };\n\nnode.status({\n    fill: \"red\",\n    shape: \"ring\",\n    text: `falha confirmada: ${command}`\n});\nnode.warn(\n    \"VEHICLE_PRIMARY_REMOTE_COMMAND_FAILED \" +\n    `command=${command} stage=${failureStage}`\n);\nreturn msg;",
+        "func": "const TEST_MODE =\n    msg._vehicle_primary_remote_command_test === true ||\n    msg.payload?.test_mode === true;\nconst STORE = TEST_MODE ? undefined : \"persistent\";\nconst KEY = TEST_MODE\n    ? \"vehicle_primary_remote_command_monitor_v1__test\"\n    : \"vehicle_primary_remote_command_monitor_v1\";\nconst LEDGER_KEY = TEST_MODE\n    ? \"vehicle_primary_remote_attempts_v1__test\"\n    : \"vehicle_primary_remote_attempts_v1\";\n\nif (msg.payload?.event === \"reset\") {\n    flow.set(KEY, null, STORE);\n    flow.set(LEDGER_KEY, null, STORE);\n    node.status({\n        fill: \"blue\",\n        shape: \"dot\",\n        text: \"TESTE do comando remoto resetado\"\n    });\n    return null;\n}\n\nconst now = Date.now();\nconst payload = msg.payload ?? {};\nconst nodeRedReceipt = payload.source === \"nodered\" || (payload.request_dispatched === true && !payload.entity);\nconst entity = nodeRedReceipt && payload.request_dispatched === true && !payload.entity\n    ? { state: \"accepted\", attributes: { command: payload.command } }\n    : payload.entity ?? payload;\nconst state = String(entity.state ?? \"unknown\").toLowerCase();\nconst attributes = entity.attributes ?? {};\nconst command = String(attributes.command ?? payload.command ?? \"unknown\")\n    .replace(/[^a-zA-Z0-9_-]/g, \"\") || \"unknown\";\nconst climate = command === \"climate_on\" || command === \"climate_off\";\nconst acceptedAt = Date.parse(attributes.accepted_at ?? \"\");\nconst confirmed = !nodeRedReceipt && climate && state === \"accepted\" &&\n    attributes.result_stage === \"confirmed\" && Number.isFinite(acceptedAt);\n\nmsg._vehicle_primary_remote_command_test = TEST_MODE;\nif (confirmed) {\n    // Climate confirmations are Home Assistant-only notices, deduplicated per command.\n    const previous = flow.get(KEY, STORE) ?? {};\n    const confirmations = previous.confirmed_at ?? {};\n    if (acceptedAt <= (confirmations[command] ?? -Infinity)) return null;\n    flow.set(KEY, { ...previous, version: 1, confirmed_at: { ...confirmations, [command]: acceptedAt } }, STORE);\n    msg.payload = {\n        event: \"vehicle_remote_command_confirmed\",\n        test_mode: TEST_MODE,\n        command,\n        observed_at: attributes.accepted_at,\n        side_effect: \"notify:resident_primary+resident_secondary\"\n    };\n    msg.vehicle_command_notice = { command, climate, confirmed: true };\n    msg.notification = {};\n    node.status({ fill: \"green\", shape: \"dot\", text: `Bluelink confirmou: ${command}` });\n    return [msg, null];\n}\n\n// Evidence that does not end an attempt only helps bind the HA attempt.\nconst finalState = state === \"failed\" || (nodeRedReceipt && state === \"accepted\");\nif (!finalState && !(state === \"requesting\" && !nodeRedReceipt)) return null;\n\n// Normalised evidence for the attempt ledger (next node).\nconst token = (value, size) => String(value ?? \"\").replace(/[^a-zA-Z0-9_:.+-]/g, \"\").slice(0, size);\nconst observedAt = String(\n    attributes.failed_at ??\n    attributes.accepted_at ??\n    attributes.updated_at ??\n    entity.last_updated ??\n    new Date(now).toISOString()\n).slice(0, 64);\n// Notice context, used only if this evidence ends up notifying.\nconst preconditions = payload.preconditions ?? {};\nconst stateOf = (value) => String(value?.state ?? \"unknown\").toLowerCase();\nconst doorSensors = [\"front_left_door\", \"front_right_door\", \"back_left_door\", \"back_right_door\", \"trunk\"];\nconst blockers = [];\nif ([\"lock\", \"climate_on\"].includes(command)) {\n    blockers.push(...doorSensors.filter((key) => stateOf(preconditions[key]) === \"on\"));\n    if (stateOf(preconditions.engine) === \"on\") blockers.push(\"engine\");\n}\nif (command === \"climate_on\" && stateOf(preconditions.lock) === \"unlocked\") blockers.push(\"lock\");\n\nconst telemetryAt = Date.parse(preconditions.telemetry?.state ?? \"\");\nconst telemetryAgeMinutes = Number.isFinite(telemetryAt)\n    ? Math.max(0, Math.round((now - telemetryAt) / 60000))\n    : null;\n\nmsg.vehicle_remote_evidence = {\n    source: nodeRedReceipt ? \"nodered\" : \"home_assistant\",\n    state,\n    command,\n    climate,\n    final: finalState,\n    failure_stage: token(attributes.failure_stage ?? (state === \"accepted\" ? \"accepted\" : \"unknown\"), 40) || \"unknown\",\n    observed_at: observedAt,\n    reason: String(attributes.reason ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 280),\n    attempt_id: token(payload.attempt_id, 64),\n    requested_at: token(attributes.requested_at, 64),\n    updated_at: token(attributes.updated_at ?? entity.last_updated, 64) || token(observedAt, 64),\n    blockers,\n    telemetry_age_minutes: telemetryAgeMinutes\n};\nreturn [null, msg];",
         "g": "vehicle_primary_remote_command_group_v1",
         "id": "vehicle_primary_remote_command_monitor_v1",
         "initialize": "",
         "libs": [],
-        "name": "Classificar e deduplicar resultado",
+        "name": "Classificar resultado",
         "noerr": 0,
-        "outputs": 1,
+        "outputs": 2,
         "timeout": 0,
         "type": "function",
         "wires": [
             [
                 "vehicle_visual_command_notification_catalog"
+            ],
+            [
+                "vehicle_visual_remote_attempt_ledger"
             ]
         ],
-        "x": 3110,
+        "x": 3370,
         "y": 1460,
         "z": "c22d8b12055e87f7"
+    },
+    {
+        "id": "vehicle_visual_remote_attempt_ledger",
+        "type": "function",
+        "z": "c22d8b12055e87f7",
+        "g": "vehicle_primary_remote_command_group_v1",
+        "name": "Um aviso por tentativa",
+        "func": "// One record and one notice per remote-command attempt. The classifier hands\n// over normalised evidence; Node-RED receipts carry the attempt_id minted\n// before the call, and the HA side joins an attempt only by a proven lease.\nconst TEST_MODE = msg._vehicle_primary_remote_command_test === true;\nconst STORE = TEST_MODE ? undefined : \"persistent\";\nconst LEDGER_KEY = TEST_MODE\n    ? \"vehicle_primary_remote_attempts_v1__test\"\n    : \"vehicle_primary_remote_attempts_v1\";\n// Upper bound of one blocking call whose receipt never arrived.\nconst LEASE_MAX_MS = 15 * 60 * 1000;\nconst KEEP_MAX = 40;\n\nconst evidence = msg.vehicle_remote_evidence ?? {};\ndelete msg.vehicle_remote_evidence;\nconst { state, command, climate, source, reason } = evidence;\nconst finalState = evidence.final === true;\nconst failureStage = evidence.failure_stage;\nconst observedAt = evidence.observed_at;\nconst requestedAt = evidence.requested_at ?? \"\";\nconst updatedAt = evidence.updated_at ?? \"\";\nconst now = Date.now();\nconst stamp = (value) => {\n    const parsed = Date.parse(value ?? \"\");\n    return Number.isFinite(parsed) ? parsed : null;\n};\nconst hash = (value) => {\n    let result = 0x811c9dc5;\n    for (const character of String(value)) result = Math.imul(result ^ character.charCodeAt(0), 0x01000193) >>> 0;\n    return result.toString(16).padStart(8, \"0\");\n};\n\nconst stored = flow.get(LEDGER_KEY, STORE);\nconst ledger = stored?.version === 1 && stored.attempts && typeof stored.attempts === \"object\"\n    ? stored : { version: 1, attempts: {}, ha_index: {}, last_attempt_id: null };\nledger.ha_index ??= {};\nconst blankAttempt = (attemptId, origin, openedMs) => ({\n    attempt_id: attemptId,\n    origin,\n    command,\n    opened_ms: openedMs,\n    opened_at: new Date(openedMs).toISOString(),\n    receipt_ms: null,\n    superseded_ms: null,\n    ha_attempt_key: null,\n    binding: origin === \"nodered\" ? \"attempt_id\" : \"ha_only\",\n    result: \"pending\",\n    sources: {},\n    notice: { state: \"none\", at: null, trigger_source: null },\n    updated_ms: now\n});\nconst persist = () => {\n    const kept = Object.values(ledger.attempts)\n        .sort((a, b) => (b.opened_ms ?? 0) - (a.opened_ms ?? 0)).slice(0, KEEP_MAX);\n    ledger.attempts = Object.fromEntries(kept.map((attempt) => [attempt.attempt_id, attempt]));\n    ledger.ha_index = Object.fromEntries(Object.entries(ledger.ha_index)\n        .filter(([, id]) => Object.hasOwn(ledger.attempts, id)));\n    flow.set(LEDGER_KEY, ledger, STORE);\n};\n\nlet attempt;\nif (source === \"nodered\") {\n    const attemptId = evidence.attempt_id ||\n        `nr-${now.toString(36)}-${hash(`${command}|${failureStage}|${observedAt}`)}`;\n    attempt = ledger.attempts[attemptId] ?? blankAttempt(attemptId, \"nodered\", now);\n    ledger.attempts[attemptId] = attempt;\n    // The same attempt's receipt redelivered (or replayed after restart).\n    if (attempt.sources.nodered) return null;\n    attempt.receipt_ms = now;\n    attempt.sources.nodered = {\n        result: state === \"failed\" ? \"failed\" : \"accepted\",\n        stage: failureStage,\n        at: observedAt,\n        reason: state === \"failed\" ? reason : null\n    };\n} else {\n    // HA attempt identity: the integration's requested_at when the alias\n    // exposes it; otherwise the alias transition into \"requesting\", which the\n    // integration publishes once at the start of every (serialized) call.\n    const signature = `${command}|${state}|${failureStage}|${updatedAt}`;\n    let haKey;\n    if (stamp(requestedAt) !== null) haKey = `${command}|${requestedAt}`;\n    else if (state === \"requesting\") haKey = `${command}|requesting|${updatedAt}`;\n    else if (ledger.ha_index[signature]) haKey = null;\n    else if (ledger.ha_open?.command === command) haKey = ledger.ha_open.key;\n    else haKey = `${command}|unmarked|${signature}`;\n    let attemptId = ledger.ha_index[signature] ?? (haKey ? ledger.ha_index[haKey] : undefined);\n    const startMs = stamp(requestedAt) ?? (state === \"requesting\" ? stamp(updatedAt) : null);\n    if (!attemptId && startMs !== null) {\n        // Join a Node-RED attempt only when this is the single HA attempt that\n        // started while that call was in flight for the same command.\n        const candidates = Object.values(ledger.attempts).filter((item) =>\n            item.origin === \"nodered\" && item.command === command && !item.ha_attempt_key &&\n            item.opened_ms <= startMs &&\n            startMs <= (item.receipt_ms ?? item.superseded_ms ?? item.opened_ms + LEASE_MAX_MS));\n        if (candidates.length === 1) {\n            attemptId = candidates[0].attempt_id;\n            candidates[0].binding = \"attempt_lease\";\n        }\n    }\n    attemptId ??= `ha-${hash(haKey ?? signature)}`;\n    attempt = ledger.attempts[attemptId] ?? blankAttempt(attemptId, \"home_assistant\", startMs ?? now);\n    ledger.attempts[attemptId] = attempt;\n    if (haKey) {\n        attempt.ha_attempt_key ??= haKey;\n        ledger.ha_index[haKey] = attemptId;\n    }\n    ledger.ha_index[signature] = attemptId;\n    if (state === \"requesting\") ledger.ha_open = { key: haKey, command };\n    else if (ledger.ha_open && ledger.ha_open.key === attempt.ha_attempt_key) ledger.ha_open = null;\n    const previous = attempt.sources.home_assistant;\n    if (!finalState) {\n        if (!previous) attempt.sources.home_assistant = { state, stage: null, at: null,\n            started_at: requestedAt || updatedAt || null };\n        attempt.updated_ms = now;\n        persist();\n        return null;\n    }\n    if (previous?.state === state) {\n        persist();\n        return null;\n    }\n    attempt.sources.home_assistant = { state, stage: failureStage, at: observedAt,\n        started_at: previous?.started_at ?? (requestedAt || null), reason };\n}\n\n// A command result only ever states what the provider answered.\nif (state === \"failed\") attempt.result = attempt.result === \"accepted\" ? \"conflict\" : \"failed\";\nelse if (attempt.result === \"pending\") attempt.result = \"accepted\";\nelse if (attempt.result === \"failed\") attempt.result = \"conflict\";\nattempt.updated_ms = now;\nledger.last_attempt_id = attempt.attempt_id;\n\nif (state !== \"failed\" || attempt.notice.state !== \"none\") {\n    persist();\n    node.status({ fill: state === \"failed\" ? \"yellow\" : \"green\", shape: \"ring\",\n        text: `${attempt.attempt_id}: evidência ${source} anexada` });\n    return null;\n}\n\nattempt.notice = { state: TEST_MODE ? \"dry_run\" : \"sent_to_hub\", at: new Date(now).toISOString(), trigger_source: source };\npersist();\n\nmsg.payload = {\n    event: \"vehicle_remote_command_failed\",\n    test_mode: TEST_MODE,\n    attempt_id: attempt.attempt_id,\n    command,\n    failure_stage: failureStage,\n    observed_at: observedAt,\n    evidence_source: source,\n    side_effect: climate ? \"notify:resident_primary+resident_secondary+persistent_notification\"\n        : \"notify:resident_primary+persistent_notification\"\n};\nmsg.vehicle_command_notice = { command, climate, confirmed: false, reason, failureStage,\n    blockers: evidence.blockers ?? [], telemetryAgeMinutes: evidence.telemetry_age_minutes ?? null };\nmsg.notification = { id: \"vehicle_primary_remote_command_failed\" };\n\nnode.status({ fill: \"red\", shape: \"ring\", text: `falha confirmada: ${command}` });\nnode.warn(\n    \"VEHICLE_PRIMARY_REMOTE_COMMAND_FAILED \" +\n    `attempt=${attempt.attempt_id} command=${command} stage=${failureStage} source=${source}`\n);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3620,
+        "y": 1460,
+        "wires": [
+            [
+                "vehicle_visual_command_notification_catalog"
+            ]
+        ]
     },
     {
         "finalize": "",
@@ -21299,7 +21325,7 @@
                 "notification_hub_wire_out_51fdb341b993"
             ]
         ],
-        "x": 3440,
+        "x": 4020,
         "y": 1460,
         "z": "c22d8b12055e87f7"
     },
@@ -21341,7 +21367,7 @@
                 "vehicle_primary_remote_command_notify_primary_v1__hub_call"
             ]
         ],
-        "x": 3750,
+        "x": 4330,
         "y": 1420,
         "z": "c22d8b12055e87f7"
     },
@@ -21358,7 +21384,7 @@
         "wires": [
             []
         ],
-        "x": 4030,
+        "x": 4610,
         "y": 1420,
         "z": "c22d8b12055e87f7"
     },
@@ -21400,7 +21426,7 @@
                 "vehicle_primary_remote_command_notify_persistent_v1__hub_call"
             ]
         ],
-        "x": 4430,
+        "x": 5010,
         "y": 1480,
         "z": "c22d8b12055e87f7"
     },
@@ -21417,7 +21443,7 @@
         "wires": [
             []
         ],
-        "x": 4710,
+        "x": 5290,
         "y": 1480,
         "z": "c22d8b12055e87f7"
     },
@@ -21431,7 +21457,7 @@
         "name": "Alertas remotos TESTE → terminal dry-run",
         "type": "link out",
         "wires": [],
-        "x": 4395,
+        "x": 4975,
         "y": 1540,
         "z": "c22d8b12055e87f7"
     },
@@ -21442,7 +21468,7 @@
         "name": "Falha final ou confirmação do Bluelink",
         "type": "comment",
         "wires": [],
-        "x": 3240,
+        "x": 3500,
         "y": 1600,
         "z": "c22d8b12055e87f7"
     },
@@ -22603,12 +22629,33 @@
                 "notification_hub_wire_out_6de4bafa9323"
             ],
             [
-                "vehicle_primary_remote_test_mode_v1"
+                "vehicle_visual_remote_attempt_open"
             ]
         ],
         "x": 1210,
         "y": 1420,
         "z": "c22d8b12055e87f7"
+    },
+    {
+        "id": "vehicle_visual_remote_attempt_open",
+        "type": "function",
+        "z": "c22d8b12055e87f7",
+        "g": "vehicle_primary_remote_request_group_v1",
+        "name": "Abrir tentativa: attempt_id antes do pedido",
+        "func": "// Mint one attempt identity before any provider call and open its lease.\n// The attempt record is the single source of truth for the notice of this\n// attempt; the monitor appends Node-RED and Home Assistant evidence to it.\nconst TEST_MODE = msg.payload?.test_mode === true;\nconst STORE = TEST_MODE ? undefined : \"persistent\";\nconst KEY = TEST_MODE\n    ? \"vehicle_primary_remote_attempts_v1__test\"\n    : \"vehicle_primary_remote_attempts_v1\";\nconst KEEP_MAX = 40;\n\nconst now = Date.now();\nconst command = String(msg.payload?.command ?? \"\").replace(/[^a-z_]/g, \"\").slice(0, 32) || \"unknown\";\nconst random = Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, \"0\");\nconst attemptId = `nr-${now.toString(36)}-${random}`;\n\nconst stored = flow.get(KEY, STORE);\nconst ledger = stored?.version === 1 && stored.attempts && typeof stored.attempts === \"object\"\n    ? stored : { version: 1, attempts: {}, ha_index: {}, last_attempt_id: null };\nledger.ha_index ??= {};\n// A call whose receipt never arrived (restart during the call) stops\n// accepting Home Assistant evidence once a newer attempt opens.\nfor (const attempt of Object.values(ledger.attempts)) {\n    if (attempt.origin === \"nodered\" && attempt.receipt_ms == null && attempt.superseded_ms == null) {\n        attempt.superseded_ms = now;\n    }\n}\nledger.attempts[attemptId] = {\n    attempt_id: attemptId,\n    origin: \"nodered\",\n    command,\n    opened_ms: now,\n    opened_at: new Date(now).toISOString(),\n    receipt_ms: null,\n    superseded_ms: null,\n    ha_attempt_key: null,\n    binding: \"attempt_id\",\n    result: \"pending\",\n    sources: {},\n    notice: { state: \"none\", at: null, trigger_source: null },\n    updated_ms: now\n};\nconst kept = Object.values(ledger.attempts)\n    .sort((a, b) => (b.opened_ms ?? 0) - (a.opened_ms ?? 0)).slice(0, KEEP_MAX);\nledger.attempts = Object.fromEntries(kept.map((attempt) => [attempt.attempt_id, attempt]));\nledger.ha_index = Object.fromEntries(Object.entries(ledger.ha_index)\n    .filter(([, id]) => Object.hasOwn(ledger.attempts, id)));\nledger.last_attempt_id = attemptId;\nflow.set(KEY, ledger, STORE);\n\nmsg.payload = { ...msg.payload, attempt_id: attemptId };\n// The remote-command monitor owns these call errors: it notifies once per\n// attempt, so the global observer records them without a second alert.\nmsg._observer_owned = [\"vehicle_primary_remote_request_call_v1\", \"vehicle_primary_remote_request_unlock_call_v1\"];\nnode.status({ fill: \"blue\", shape: \"dot\", text: `tentativa ${attemptId}: ${command}` });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1490,
+        "y": 1400,
+        "wires": [
+            [
+                "vehicle_primary_remote_test_mode_v1"
+            ]
+        ]
     },
     {
         "checkall": "true",
@@ -22636,7 +22683,7 @@
                 "vehicle_primary_remote_effect_select_v1"
             ]
         ],
-        "x": 1490,
+        "x": 1750,
         "y": 1400,
         "z": "c22d8b12055e87f7"
     },
@@ -22668,7 +22715,7 @@
                 "vehicle_primary_remote_request_accepted_v1"
             ]
         ],
-        "x": 2000,
+        "x": 2260,
         "y": 1380,
         "z": "c22d8b12055e87f7"
     },
@@ -22677,7 +22724,7 @@
         "from": "",
         "g": "vehicle_primary_remote_request_group_v1",
         "id": "vehicle_primary_remote_request_accepted_v1",
-        "name": "Pedido entregue; aguardar resultado final",
+        "name": "Pedido aceito: recibo para o resultado final",
         "property": "",
         "reg": false,
         "rules": [
@@ -22692,9 +22739,11 @@
         "to": "",
         "type": "change",
         "wires": [
-            []
+            [
+                "vehicle_primary_remote_request_failure_out_v1"
+            ]
         ],
-        "x": 2280,
+        "x": 2540,
         "y": 1410,
         "z": "c22d8b12055e87f7"
     },
@@ -22718,7 +22767,7 @@
                 "p": "payload",
                 "pt": "msg",
                 "t": "set",
-                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"validation\",\n      \"reason\":\"Comando remoto não reconhecido pela política canônica\",\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode\n})",
+                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"validation\",\n      \"reason\":\"Comando remoto não reconhecido pela política canônica\",\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode,\n  \"attempt_id\":payload.attempt_id,\n  \"source\":\"nodered\"\n})",
                 "tot": "jsonata"
             }
         ],
@@ -22753,7 +22802,7 @@
                 "p": "payload",
                 "pt": "msg",
                 "t": "set",
-                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"preflight_availability\",\n      \"reason\":\"A fechadura do Bluelink está unavailable, unknown ou ausente\",\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode\n})",
+                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"preflight_availability\",\n      \"reason\":\"A fechadura do Bluelink está unavailable, unknown ou ausente\",\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode,\n  \"attempt_id\":payload.attempt_id,\n  \"source\":\"nodered\"\n})",
                 "tot": "jsonata"
             }
         ],
@@ -22788,7 +22837,7 @@
                 "p": "payload",
                 "pt": "msg",
                 "t": "set",
-                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"preflight_concurrency\",\n      \"reason\":\"Outro comando remoto ainda está em andamento\",\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode\n})",
+                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"preflight_concurrency\",\n      \"reason\":\"Outro comando remoto ainda está em andamento\",\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode,\n  \"attempt_id\":payload.attempt_id,\n  \"source\":\"nodered\"\n})",
                 "tot": "jsonata"
             }
         ],
@@ -22799,7 +22848,7 @@
                 "vehicle_primary_remote_request_busy_out_v1"
             ]
         ],
-        "x": 1660,
+        "x": 1920,
         "y": 1750,
         "z": "c22d8b12055e87f7"
     },
@@ -22823,7 +22872,7 @@
                 "p": "payload",
                 "pt": "msg",
                 "t": "set",
-                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"service_call\",\n      \"reason\":$substring(error.message ? error.message : \"Falha na chamada do serviço\",0,220),\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode\n})",
+                "to": "({\n  \"entity\":{\n    \"state\":\"failed\",\n    \"attributes\":{\n      \"command\":payload.command,\n      \"failure_stage\":\"service_call\",\n      \"reason\":$substring(error.message ? error.message : \"Falha na chamada do serviço\",0,220),\n      \"failed_at\":$now()\n    }\n  },\n  \"preconditions\":payload.preconditions,\n  \"test_mode\":payload.test_mode,\n  \"attempt_id\":payload.attempt_id,\n  \"source\":\"nodered\"\n})",
                 "tot": "jsonata"
             }
         ],
@@ -22834,7 +22883,7 @@
                 "vehicle_primary_remote_request_failure_out_v1"
             ]
         ],
-        "x": 2000,
+        "x": 2260,
         "y": 1830,
         "z": "c22d8b12055e87f7"
     },
@@ -22853,7 +22902,7 @@
                 "vehicle_primary_remote_request_service_failure_v1"
             ]
         ],
-        "x": 1740,
+        "x": 2000,
         "y": 1830,
         "z": "c22d8b12055e87f7"
     },
@@ -22864,10 +22913,10 @@
             "vehicle_primary_remote_request_failure_in_v1"
         ],
         "mode": "link",
-        "name": "Falha prévia → resultado canônico",
+        "name": "Recibo do pedido → resultado canônico",
         "type": "link out",
         "wires": [],
-        "x": 2305,
+        "x": 2565,
         "y": 1830,
         "z": "c22d8b12055e87f7"
     },
@@ -22909,7 +22958,7 @@
                 "vehicle_primary_remote_request_dry_run_out_v1"
             ]
         ],
-        "x": 1780,
+        "x": 2040,
         "y": 1650,
         "z": "c22d8b12055e87f7"
     },
@@ -22923,7 +22972,7 @@
         "name": "Comando TESTE → terminal dry-run",
         "type": "link out",
         "wires": [],
-        "x": 2080,
+        "x": 2340,
         "y": 1650,
         "z": "c22d8b12055e87f7"
     },
@@ -22936,14 +22985,14 @@
             "vehicle_primary_remote_request_unavailable_out_v1",
             "vehicle_primary_remote_request_busy_out_v1"
         ],
-        "name": "Receber falha anterior ao provedor",
+        "name": "Receber recibo do pedido (attempt_id)",
         "type": "link in",
         "wires": [
             [
                 "vehicle_primary_remote_command_monitor_v1"
             ]
         ],
-        "x": 2785,
+        "x": 3045,
         "y": 1560,
         "z": "c22d8b12055e87f7"
     },
@@ -23059,7 +23108,7 @@
                 "vehicle_primary_remote_effect_invalid_out_v1"
             ]
         ],
-        "x": 1730,
+        "x": 1990,
         "y": 1400,
         "z": "c22d8b12055e87f7"
     },
@@ -23091,7 +23140,7 @@
                 "vehicle_primary_remote_request_accepted_v1"
             ]
         ],
-        "x": 2000,
+        "x": 2260,
         "y": 1440,
         "z": "c22d8b12055e87f7"
     },
@@ -23105,7 +23154,7 @@
         "name": "Efeito desconhecido → falhar fechado",
         "type": "link out",
         "wires": [],
-        "x": 2120,
+        "x": 2380,
         "y": 1480,
         "z": "c22d8b12055e87f7"
     },
@@ -23164,7 +23213,7 @@
         "name": "Concorrência → resultado canônico",
         "type": "link out",
         "wires": [],
-        "x": 1940,
+        "x": 2200,
         "y": 1750,
         "z": "c22d8b12055e87f7"
     },
@@ -73298,7 +73347,7 @@
         "name": "Encurtar: Separar notificações reais e dry-run",
         "type": "link out",
         "wires": [],
-        "x": 3620,
+        "x": 4200,
         "y": 1510,
         "z": "c22d8b12055e87f7"
     },
@@ -73315,7 +73364,7 @@
                 "vehicle_primary_remote_command_notify_persistent_v1"
             ]
         ],
-        "x": 4250,
+        "x": 4830,
         "y": 1480,
         "z": "c22d8b12055e87f7"
     },
@@ -73346,7 +73395,7 @@
                 "vehicle_primary_remote_request_busy_v1"
             ]
         ],
-        "x": 1480,
+        "x": 1740,
         "y": 1700,
         "z": "c22d8b12055e87f7"
     },
@@ -78879,7 +78928,7 @@
         "name": "Encurtar: Separar notificações reais e dry-run",
         "type": "link out",
         "wires": [],
-        "x": 3620,
+        "x": 4200,
         "y": 1610,
         "z": "c22d8b12055e87f7"
     },
@@ -78896,7 +78945,7 @@
                 "vehicle_primary_remote_command_dry_run_out_v1"
             ]
         ],
-        "x": 4215,
+        "x": 4795,
         "y": 1540,
         "z": "c22d8b12055e87f7"
     },
@@ -114199,7 +114248,7 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 3280,
+        "x": 3860,
         "y": 1410,
         "wires": [
             [

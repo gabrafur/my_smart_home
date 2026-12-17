@@ -892,6 +892,41 @@ coordinator reaproveita `_action_lock`, aguarda `check_action_status` por ate
 coordenadas. Ha cooldown local de 60 s. No Lovelace, tap nao executa nada: e
 necessario segurar e confirmar explicitamente.
 
+### Um aviso por tentativa de comando remoto (17/12/2026)
+
+Em 17/12/2026 um comando de travar gerou dois pushes: o Bluelink respondeu
+`FAILED`, a integração publicou `failed` no sensor de comando remoto e, no mesmo
+segundo, o `public_bindings.call` bloqueante devolveu o mesmo erro ao nó do
+Node-RED que o enviou. As duas fontes chegavam ao mesmo monitor com chaves de
+deduplicação diferentes. A integração oculta de propósito o ID da ação do
+provedor, então nenhum ID do provedor liga os dois lados.
+
+`contexto_vehicle_primary` agora abre uma tentativa antes da chamada: o nó
+**Abrir tentativa: attempt_id antes do pedido** cria o `attempt_id`, persiste a
+tentativa (contexto persistente `vehicle_primary_remote_attempts_v1`; TESTE usa
+`__test`) e marca os dois nós de chamada como próprios, para o observador global
+guardar o erro sem segundo alerta. Todo recibo do Node-RED (chamada aceita, erro
+da chamada, recusa anterior) leva o `attempt_id` até **Classificar
+resultado**, que manda confirmações de climatização direto para o texto e a
+evidência de tentativa para **Um aviso por tentativa**, dono do registro. A evidência do Home Assistant traz o limite de tentativa da
+própria integração: `requested_at` quando o alias o expõe; senão, a transição
+do alias para `requesting`, publicada uma vez no início de cada chamada
+serializada. Essa tentativa do HA só se junta a uma tentativa do Node-RED
+quando é a única tentativa do HA iniciada enquanto aquela chamada estava em
+andamento para o mesmo comando (`binding: attempt_lease`); o resto vira registro
+independente (`ha_only`). Não há agrupamento por janela de tempo, veículo ou
+texto.
+
+A primeira fonte com falha envia o único aviso; a outra é anexada sem alerta,
+em qualquer ordem, após reentrega ou reinício. Tentativas distintas continuam
+independentes. `command_result` registra só a resposta do provedor (`failed`,
+`accepted`, `conflict`, `pending`); nunca significa carro travado ou destravado.
+O registro é lido pelo MCP em `infrastructure_read view=flow_proofs`
+(`vehicle_remote_command`). Limite: uma chamada concorrente iniciada fora do
+Node-RED durante a mesma chamada pode reescrever o sensor; o pior resultado é um
+aviso separado, nunca um aviso perdido. O armazenamento persistente grava a cada
+120 s, então uma queda nessa janela pode repetir um aviso.
+
 
 ### Referência de autonomia independente
 

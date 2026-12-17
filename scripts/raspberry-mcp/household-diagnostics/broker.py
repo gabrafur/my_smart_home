@@ -869,7 +869,44 @@ CRITICAL_CONTEXTS = {
     'alarm': ('nodered/context/alarm_house_tab/flow.json', 'alarm_house_state_v1'),
     'garage_gate': ('nodered/context/29d64664bf8cbde8/flow.json', 'garage_gate_state_v1'),
     'zigbee_monitor': ('nodered/context/monitoramento_zigbee_tab/flow.json', 'zigbee_network_monitor_state_v1'),
+    'vehicle_remote_command': ('nodered/context/c22d8b12055e87f7/flow.json', 'vehicle_primary_remote_attempts_v1'),
 }
+VEHICLE_COMMANDS = ('lock', 'unlock', 'climate_on', 'climate_off', 'hazard_lights_and_horn')
+
+
+def vehicle_attempts(row):
+    """One record per remote-command attempt: identity, times and sources, result and notice state; no reason text."""
+    token = lambda v, n: v if type(v) is str and re.fullmatch(r'[A-Za-z0-9_:.+-]{1,%d}' % n, v) else None
+    enum = lambda v, allowed: v if v in allowed else None
+    when = lambda v: utc(epoch(v)) if epoch(v) else None
+    attempts = row.get('attempts') if type(row.get('attempts')) is dict else {}
+    out = []
+    for item in sorted((a for a in attempts.values() if type(a) is dict),
+                       key=lambda a: a.get('opened_ms') if type(a.get('opened_ms')) in (int, float) else 0, reverse=True)[:10]:
+        attempt_id = token(item.get('attempt_id'), 64)
+        if attempt_id is None:
+            continue
+        sources = item.get('sources') if type(item.get('sources')) is dict else {}
+        nr, ha = sources.get('nodered'), sources.get('home_assistant')
+        notice = item.get('notice') if type(item.get('notice')) is dict else {}
+        out.append({
+            'attempt_id': attempt_id,
+            'origin': enum(item.get('origin'), ('nodered', 'home_assistant')),
+            'command': enum(item.get('command'), VEHICLE_COMMANDS),
+            'opened_at': when(item.get('opened_ms')),
+            'binding': enum(item.get('binding'), ('attempt_id', 'attempt_lease', 'ha_only')),
+            'command_result': enum(item.get('result'), ('pending', 'failed', 'accepted', 'conflict')),
+            'nodered_receipt': {'result': enum(nr.get('result'), ('failed', 'accepted')), 'stage': token(nr.get('stage'), 40),
+                                'at': token(nr.get('at'), 64)} if type(nr) is dict else None,
+            'nodered_receipt_at': when(item.get('receipt_ms')),
+            'home_assistant_result': {'state': enum(ha.get('state'), ('requesting', 'failed', 'accepted')),
+                                      'stage': token(ha.get('stage'), 40), 'at': token(ha.get('at'), 64),
+                                      'started_at': token(ha.get('started_at'), 64)} if type(ha) is dict else None,
+            'notice_state': enum(notice.get('state'), ('none', 'sent_to_hub', 'dry_run')),
+            'notice_at': token(notice.get('at'), 64),
+            'notice_trigger_source': enum(notice.get('trigger_source'), ('nodered', 'home_assistant')),
+        })
+    return out
 
 
 def epoch(value):
@@ -898,6 +935,10 @@ def critical_flow_records(root, end):
             records[name] = {'state': 'observed' if pulse else 'unknown', 'last_pulse_at': utc(pulse) if pulse else None,
                              'pulse_ts': pulse, 'relay_reported_state': relay,
                              'relay_reported_at': utc(relay_at) if relay_at else None}
+        elif name == 'vehicle_remote_command':
+            attempts = vehicle_attempts(row)
+            records[name] = {'state': 'observed' if attempts else 'empty', 'attempts': attempts,
+                             'last_attempt_id': next((a['attempt_id'] for a in attempts if a['attempt_id'] == row.get('last_attempt_id')), None)}
         else:
             phase = row.get('phase') if row.get('phase') in ('online', 'offline', 'degraded', 'unknown', 'recovering') else 'unknown'
             outage, recovery = epoch(row.get('last_outage_at')), epoch(row.get('last_recovery_at'))

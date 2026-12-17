@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import jsonata from "jsonata";
 import { fileURLToPath } from "node:url";
 
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +22,19 @@ function source(name) {
   return fs.readFileSync(path.join(functionDir, name), "utf8");
 }
 
-function runtime(code, { msg, values = {}, now }) {
+function runtime(code, options) {
+  // The result monitor is two visual steps: classifier (two outputs) → attempt ledger.
+  if (Array.isArray(code)) {
+    const first = runtime(code[0], options);
+    const [confirmed, evidence] = first.result ?? [null, null];
+    if (!evidence) return { ...first, result: confirmed };
+    const second = runtime(code[1], { ...options, msg: evidence, values: Object.fromEntries(first.store) });
+    return { ...second, logs: [...first.logs, ...second.logs] };
+  }
+  return runtimeStep(code, options);
+}
+
+function runtimeStep(code, { msg, values = {}, now }) {
   const store = new Map(Object.entries(values));
   const logs = [];
   const RealDate = Date;
@@ -60,7 +73,8 @@ const quietHours = source("vehicle-primary-refresh-quiet-hours.js");
 const manual = source("vehicle-primary-manual-refresh.js");
 const telemetry = source("vehicle-primary-refresh-telemetry.js");
 const providerBackoffSync = source("vehicle-primary-provider-backoff-sync.js");
-const remoteCommandMonitor = source("vehicle-primary-remote-command-monitor.js");
+const remoteCommandMonitor = [source("vehicle-primary-remote-command-monitor.js"),
+  source("vehicle-primary-remote-attempt-ledger.js")];
 const remoteCommandCatalog = source("vehicle-primary-command-notification-catalog.js");
 const remoteCommandGuard = source("vehicle-primary-remote-command-dispatch-guard.js");
 const now = Date.parse("2026-08-17T03:00:00Z");
@@ -778,4 +792,167 @@ for (const node of flows.filter((item) => item.type === "api-call-service")) {
   }
 }
 
-console.log("vehicle_primary dashboard controls: 14 cenários aprovados.");
+// One notice per remote-command attempt (replay of the 17/12 lock failure:
+// Bluelink FAILED reached HA and, in the same second, the Node-RED call error).
+{
+  const attemptOpen = source("vehicle-primary-remote-attempt-open.js");
+  const LEDGER = "vehicle_primary_remote_attempts_v1";
+  const t0 = Date.parse("2026-12-17T12:56:00Z");
+  const iso = (ms) => new Date(ms).toISOString().replace("Z", "+00:00");
+  let values = {};
+  const notices = [];
+  // Persistent context survives a restart only as JSON; every step round-trips it.
+  const step = (code, msg, at) => {
+    const run = runtime(code, { now: at, values: JSON.parse(JSON.stringify(values)), msg });
+    values = JSON.parse(JSON.stringify(Object.fromEntries(run.store)));
+    return run.result;
+  };
+  const deliver = (msg, at) => {
+    const monitored = step(remoteCommandMonitor, msg, at);
+    if (!monitored) return null;
+    const formatted = runtime(remoteCommandCatalog, { now: at, msg: monitored }).result;
+    const [mobile, persistent, dry] = runtime(remoteCommandGuard, { now: at, msg: formatted }).result;
+    notices.push({ attempt: formatted.payload.attempt_id, mobile, persistent, dry, alert: formatted.alert });
+    return formatted;
+  };
+  const open = (command, at) => step(attemptOpen, { payload: { command, test_mode: false,
+    preconditions: { telemetry: { state: iso(at - 60_000) } } } }, at).payload;
+  const nodeRedFailure = (intent) => ({ payload: { entity: { state: "failed", attributes: {
+    command: intent.command, failure_stage: "service_call",
+    reason: "HomeAssistantError: Bluelink returned final command status FAILED", failed_at: "nr" } },
+  preconditions: intent.preconditions, test_mode: false, attempt_id: intent.attempt_id, source: "nodered" } });
+  const nodeRedAccepted = (intent) => ({ payload: { ...intent, request_dispatched: true } });
+  const ha = (command, state, at, extra = {}) => ({ payload: { entity: { state, attributes: {
+    command, updated_at: iso(at), ...(state === "failed" ? { failure_stage: "confirmation_result",
+      error_type: "HomeAssistantError", reason: "Bluelink returned final command status FAILED" } : {}), ...extra } },
+  preconditions: {} } });
+  const record = (id) => values[LEDGER].attempts[id];
+
+  // 1. Both sources, HA first (the real ordering): one notice, two pieces of evidence.
+  const a = open("lock", t0);
+  assert.match(a.attempt_id, /^nr-[a-z0-9]+-[0-9a-f]{8}$/);
+  assert.equal(step(remoteCommandMonitor, ha("lock", "requesting", t0 + 400), t0 + 400), null);
+  const first = deliver(ha("lock", "failed", t0 + 25_354), t0 + 25_354);
+  assert.equal(first.payload.attempt_id, a.attempt_id);
+  assert.equal(first.payload.evidence_source, "home_assistant");
+  assert.equal(deliver(nodeRedFailure(a), t0 + 25_355), null);
+  assert.equal(notices.length, 1);
+  assert.equal(record(a.attempt_id).binding, "attempt_lease");
+  assert.equal(record(a.attempt_id).result, "failed");
+  assert.deepEqual(Object.keys(record(a.attempt_id).sources).sort(), ["home_assistant", "nodered"]);
+  assert.equal(record(a.attempt_id).sources.nodered.stage, "service_call");
+  assert.equal(record(a.attempt_id).sources.home_assistant.stage, "confirmation_result");
+  assert.equal(record(a.attempt_id).notice.state, "sent_to_hub");
+  assert.equal(record(a.attempt_id).notice.trigger_source, "home_assistant");
+  assert.ok(notices[0].mobile && notices[0].persistent && !notices[0].dry);
+
+  // 2. Both sources, Node-RED first: the HA evidence joins the same record silently.
+  const b = open("lock", t0 + 600_000);
+  step(remoteCommandMonitor, ha("lock", "requesting", t0 + 600_300), t0 + 600_300);
+  assert.equal(deliver(nodeRedFailure(b), t0 + 620_000).payload.evidence_source, "nodered");
+  assert.equal(deliver(ha("lock", "failed", t0 + 620_000), t0 + 620_100), null);
+  assert.equal(notices.length, 2);
+  assert.equal(record(b.attempt_id).sources.home_assistant.state, "failed");
+
+  // 3. Duplicated and late deliveries of both sources, also after a restart.
+  values = JSON.parse(JSON.stringify(values)); // restart: only persistent JSON remains
+  for (const [msg, at] of [[ha("lock", "failed", t0 + 25_354), t0 + 900_000], [nodeRedFailure(a), t0 + 900_001],
+    [ha("lock", "failed", t0 + 620_000), t0 + 3_600_000], [nodeRedFailure(b), t0 + 3_600_001]]) {
+    assert.equal(deliver(msg, at), null);
+  }
+  assert.equal(notices.length, 2);
+
+  // 4. Only one source: neither side alone loses its notice.
+  const c = open("unlock", t0 + 7_200_000);
+  assert.equal(deliver(nodeRedFailure(c), t0 + 7_210_000).payload.attempt_id, c.attempt_id);
+  assert.equal(Object.keys(record(c.attempt_id).sources).join(), "nodered");
+  const onlyHa = deliver(ha("lock", "failed", t0 + 9_000_100), t0 + 9_000_100);
+  assert.match(onlyHa.payload.attempt_id, /^ha-[0-9a-f]{8}$/);
+  assert.equal(record(onlyHa.payload.attempt_id).binding, "ha_only");
+  assert.equal(notices.length, 4);
+
+  // 5. Restart between the two sources: the late source still attaches, no new alert.
+  const d = open("lock", t0 + 10_800_000);
+  step(remoteCommandMonitor, ha("lock", "requesting", t0 + 10_800_200), t0 + 10_800_200);
+  deliver(ha("lock", "failed", t0 + 10_820_000), t0 + 10_820_000);
+  values = JSON.parse(JSON.stringify(values));
+  assert.equal(deliver(nodeRedFailure(d), t0 + 10_900_000), null);
+  assert.equal(notices.length, 5);
+  assert.equal(record(d.attempt_id).sources.nodered.result, "failed");
+
+  // 6. Two close attempts with different IDs stay independent.
+  const e = open("lock", t0 + 14_400_000);
+  step(remoteCommandMonitor, ha("lock", "requesting", t0 + 14_400_100), t0 + 14_400_100);
+  deliver(nodeRedFailure(e), t0 + 14_401_000);
+  deliver(ha("lock", "failed", t0 + 14_400_999), t0 + 14_401_001);
+  const f = open("lock", t0 + 14_402_000);
+  step(remoteCommandMonitor, ha("lock", "requesting", t0 + 14_402_100), t0 + 14_402_100);
+  deliver(ha("lock", "failed", t0 + 14_403_000), t0 + 14_403_000);
+  deliver(nodeRedFailure(f), t0 + 14_403_001);
+  assert.notEqual(e.attempt_id, f.attempt_id);
+  assert.deepEqual(notices.slice(-2).map((item) => item.attempt), [e.attempt_id, f.attempt_id]);
+  assert.equal(notices.length, 7);
+  assert.equal(record(e.attempt_id).ha_attempt_key === record(f.attempt_id).ha_attempt_key, false);
+
+  // 7. A second HA attempt inside an already joined call is not merged into it.
+  const g = open("lock", t0 + 18_000_000);
+  step(remoteCommandMonitor, ha("lock", "requesting", t0 + 18_000_100), t0 + 18_000_100);
+  step(remoteCommandMonitor, ha("lock", "failed", t0 + 18_000_150, { failure_stage: "local_concurrency" }), t0 + 18_000_150);
+  step(remoteCommandMonitor, ha("unlock", "requesting", t0 + 18_000_200), t0 + 18_000_200);
+  const other = deliver(ha("unlock", "failed", t0 + 18_000_300), t0 + 18_000_300);
+  assert.notEqual(other.payload.attempt_id, g.attempt_id);
+
+  // 8. Accepted is a provider answer only; failure never reads as a lock state.
+  const h = open("lock", t0 + 21_600_000);
+  assert.equal(deliver(nodeRedAccepted(h), t0 + 21_630_000), null);
+  assert.equal(record(h.attempt_id).result, "accepted");
+  assert.equal(record(h.attempt_id).notice.state, "none");
+  for (const notice of notices) {
+    assert.doesNotMatch(notice.alert.message, /\b(?:travado|destravado|trancado)\b/i);
+    assert.doesNotMatch(notice.alert.translations.en.message, /\b(?:is|was|now) (?:locked|unlocked)\b/i);
+    assert.match(notice.alert.message, /^Não foi possível/);
+  }
+
+  // 9. TESTE attempts use separate memory and end in the dry-run terminal.
+  const before = JSON.stringify(values[LEDGER]);
+  const testIntent = step(attemptOpen, { payload: { command: "lock", test_mode: true } }, t0 + 25_000_000).payload;
+  const testMsg = nodeRedFailure(testIntent);
+  testMsg.payload.test_mode = true;
+  testMsg._vehicle_primary_remote_command_test = true;
+  const dry = deliver(testMsg, t0 + 25_000_100);
+  assert.equal(dry.payload.attempt_id, testIntent.attempt_id);
+  assert.equal(notices.at(-1).mobile, null);
+  assert.equal(notices.at(-1).persistent, null);
+  assert.equal(notices.at(-1).dry.payload.dispatched, false);
+  assert.equal(JSON.stringify(values[LEDGER]), before);
+  assert.equal(values[`${LEDGER}__test`].attempts[testIntent.attempt_id].notice.state, "dry_run");
+
+  // The call error is owned by this record: the global observer keeps no second alert.
+  const owned = step(attemptOpen, { payload: { command: "unlock", test_mode: true } }, t0 + 26_000_000);
+  assert.deepEqual([...owned._observer_owned], ["vehicle_primary_remote_request_call_v1", "vehicle_primary_remote_request_unlock_call_v1"]);
+  assert.match(source("global-flow-observer-normalize.js"), /msg\._observer_owned\?\.includes\?\.\(sourceId\) === true/);
+
+  // Wiring: the attempt opens before the test/production split and every receipt reaches the monitor.
+  assert.deepEqual(byId.get("vehicle_primary_remote_not_busy_v1").wires[1], ["vehicle_visual_remote_attempt_open"]);
+  assert.deepEqual(byId.get("vehicle_visual_remote_attempt_open").wires, [["vehicle_primary_remote_test_mode_v1"]]);
+  assert.deepEqual(byId.get("vehicle_primary_remote_request_accepted_v1").wires, [["vehicle_primary_remote_request_failure_out_v1"]]);
+  for (const id of ["vehicle_primary_remote_request_invalid_v1", "vehicle_primary_remote_request_unavailable_v1",
+    "vehicle_primary_remote_request_busy_v1", "vehicle_primary_remote_request_service_failure_v1"]) {
+    const expression = byId.get(id).rules.find((rule) => rule.p === "payload").to;
+    assert.match(expression, /"attempt_id":payload\.attempt_id,\n  "source":"nodered"/);
+    // The change node must compile: a syntax error silences every refusal notice.
+    const evaluated = await jsonata(expression).evaluate({ payload: { command: "lock", test_mode: false,
+      attempt_id: "nr-a-00000001", preconditions: {} }, error: { message: "x" } });
+    assert.equal(evaluated.attempt_id, "nr-a-00000001");
+    assert.equal(evaluated.source, "nodered");
+    assert.equal(evaluated.entity.state, "failed");
+  }
+  assert.equal(byId.get("vehicle_visual_remote_attempt_open").func, attemptOpen.trimEnd());
+  assert.equal(byId.get("vehicle_primary_remote_command_monitor_v1").func, remoteCommandMonitor[0].trimEnd());
+  assert.equal(byId.get("vehicle_visual_remote_attempt_ledger").func, remoteCommandMonitor[1].trimEnd());
+  assert.deepEqual(byId.get("vehicle_primary_remote_command_monitor_v1").wires,
+    [["vehicle_visual_command_notification_catalog"], ["vehicle_visual_remote_attempt_ledger"]]);
+  assert.deepEqual(byId.get("vehicle_visual_remote_attempt_ledger").wires, [["vehicle_visual_command_notification_catalog"]]);
+}
+
+console.log("vehicle_primary dashboard controls: 15 cenários aprovados.");

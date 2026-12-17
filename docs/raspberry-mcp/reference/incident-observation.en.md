@@ -249,6 +249,13 @@ broker reads the Recorder transitions in a fixed window around that anchor
 | Gate | The relay turns on between -2 s and +10 s of the pulse and turns off right after | Without a position sensor, the gate opening cannot be proven (`not_observable_no_position_sensor`) |
 | Zigbee monitor | The bridge drops in the drop's window and comes back, after that drop, near the recovery | Proximity in time is not cause (`time_proximity_is_not_causation`) |
 
+The same view also returns `vehicle_remote_command`: the ten most recent
+vehicle remote-command attempts, each with `attempt_id`, origin, command,
+binding, `command_result`, the Node-RED receipt and the Home Assistant result
+(stage and times only, no reason text) and the notice state
+(`none`, `sent_to_hub`, `dry_run`) with its trigger source. It is a record, not
+a Recorder proof.
+
 An anchor older than the Recorder's 7 days becomes `insufficient_evidence` with
 `decision_older_than_recorder_window_7d`. Nothing is switched to test; the
 proof uses the next natural run.

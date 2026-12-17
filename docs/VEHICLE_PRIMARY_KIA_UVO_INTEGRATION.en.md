@@ -868,6 +868,41 @@ setting. The coordinator reuses `_action_lock`, waits up to 60 s for
 tokens, or coordinates. There is a 60 s local cooldown. Lovelace requires a
 press and hold followed by explicit confirmation. A tap has no effect.
 
+### One notice per remote-command attempt (17/12/2026)
+
+On 17/12/2026 a lock command produced two pushes: Bluelink answered `FAILED`,
+the integration published `failed` on the remote-command sensor and, in the same
+second, the blocking `public_bindings.call` returned the same error to the
+Node-RED node that sent it. Both reached the same monitor with different
+deduplication keys. The provider's action ID is deliberately redacted by the
+integration, so no provider ID links the two sides.
+
+`contexto_vehicle_primary` now opens an attempt before the call: the node
+**Abrir tentativa: attempt_id antes do pedido** mints `attempt_id`, persists the
+attempt (persistent context `vehicle_primary_remote_attempts_v1`; TESTE uses
+`__test`) and marks the two call nodes as owned, so the global observer keeps
+the error without a second alert. Every Node-RED receipt (call accepted, call
+error, earlier refusal) carries `attempt_id` to **Classificar resultado**,
+which sends climate confirmations straight to the text and attempt evidence to
+**Um aviso por tentativa**, the owner of the record. Home Assistant evidence carries the integration's own attempt
+boundary: `requested_at` when the alias exposes it, otherwise the alias
+transition into `requesting` that the integration publishes once at the start
+of each serialized call. That HA attempt joins a Node-RED attempt only when it
+is the single HA attempt that started while that call was in flight for the same
+command (`binding: attempt_lease`); anything else stays an independent record
+(`ha_only`). There is no grouping by time window, vehicle or text.
+
+The first failed source sends the only notice; the other source is appended
+silently, in either order, after redelivery or after a restart. Distinct
+attempts stay independent. `command_result` records only the provider's answer
+(`failed`, `accepted`, `conflict`, `pending`); it never means the car is locked
+or unlocked. The record is readable through MCP in
+`infrastructure_read view=flow_proofs` (`vehicle_remote_command`). Limit: a
+concurrent call started outside Node-RED during the same lock call can rewrite
+the sensor; the result is at worst a separate notice, never a lost one. The
+persistent store flushes every 120 s, so a crash inside that window can repeat
+one notice.
+
 
 ### Independent range reference
 

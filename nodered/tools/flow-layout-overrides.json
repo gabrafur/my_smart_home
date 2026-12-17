@@ -3784,7 +3784,7 @@
           "y": 1339
         },
         "vehicle_primary_remote_command_group_v1": {
-          "x": 2654,
+          "x": 2914,
           "y": 1379
         },
         "5df25064f701ecd2": {
@@ -3874,11 +3874,11 @@
           "y": 1280
         },
         "vehicle_primary_remote_request_busy_v1": {
-          "x": 1660,
+          "x": 1920,
           "y": 1750
         },
         "vehicle_primary_remote_request_busy_out_v1": {
-          "x": 1940,
+          "x": 2200,
           "y": 1750
         },
         "vehicle_primary_remote_request_unavailable_out_v1": {
@@ -3886,79 +3886,79 @@
           "y": 1760
         },
         "vehicle_primary_remote_request_call_catch_v1": {
-          "x": 1740,
-          "y": 1830
-        },
-        "vehicle_primary_remote_request_service_failure_v1": {
           "x": 2000,
           "y": 1830
         },
+        "vehicle_primary_remote_request_service_failure_v1": {
+          "x": 2260,
+          "y": 1830
+        },
         "vehicle_primary_remote_request_failure_out_v1": {
-          "x": 2305,
+          "x": 2565,
           "y": 1830
         },
         "vehicle_primary_remote_request_dry_run_v1": {
-          "x": 1780,
+          "x": 2040,
           "y": 1650
         },
         "vehicle_primary_remote_request_dry_run_out_v1": {
-          "x": 2080,
+          "x": 2340,
           "y": 1650
         },
         "vehicle_primary_remote_effect_invalid_out_v1": {
-          "x": 2120,
+          "x": 2380,
           "y": 1480
         },
         "vehicle_primary_remote_command_test_in_v1": {
-          "x": 2785,
+          "x": 3045,
           "y": 1500
         },
         "vehicle_primary_remote_request_failure_in_v1": {
-          "x": 2785,
+          "x": 3045,
           "y": 1560
         },
         "vehicle_primary_remote_command_event_v1": {
-          "x": 2790,
+          "x": 3050,
           "y": 1420
         },
         "vehicle_primary_remote_command_monitor_v1": {
-          "x": 3110,
+          "x": 3370,
           "y": 1460
         },
         "vehicle_primary_remote_command_architecture_v1": {
-          "x": 3240,
+          "x": 3500,
           "y": 1600
         },
         "vehicle_primary_remote_command_guard_v1": {
-          "x": 3440,
+          "x": 4020,
           "y": 1460
         },
         "notification_hub_wire_out_cd6c9923c45e": {
-          "x": 3620,
+          "x": 4200,
           "y": 1510
         },
         "vehicle_primary_remote_command_notify_primary_v1": {
-          "x": 3750,
+          "x": 4330,
           "y": 1420
         },
         "vehicle_primary_remote_command_notify_primary_v1__hub_call": {
-          "x": 4030,
+          "x": 4610,
           "y": 1420
         },
         "notification_hub_wire_in_cd6c9923c45e": {
-          "x": 4250,
+          "x": 4830,
           "y": 1480
         },
         "vehicle_primary_remote_command_dry_run_out_v1": {
-          "x": 4395,
+          "x": 4975,
           "y": 1540
         },
         "vehicle_primary_remote_command_notify_persistent_v1": {
-          "x": 4430,
+          "x": 5010,
           "y": 1480
         },
         "vehicle_primary_remote_command_notify_persistent_v1__hub_call": {
-          "x": 4710,
+          "x": 5290,
           "y": 1480
         }
       },
@@ -3988,9 +3988,9 @@
           "h": 402
         },
         "vehicle_primary_remote_command_group_v1": {
-          "x": 2654,
+          "x": 2914,
           "y": 1379,
-          "w": 2172,
+          "w": 2492,
           "h": 262
         },
         "vehicle_primary_remote_command_test_group_v1": {
@@ -4272,35 +4272,35 @@
           "y": 640
         },
         "vehicle_primary_remote_command_event_v1": {
-          "x": 2790,
+          "x": 3050,
           "y": 1420
         },
         "vehicle_primary_remote_command_test_in_v1": {
-          "x": 2785,
+          "x": 3045,
           "y": 1500
         },
         "vehicle_primary_remote_command_monitor_v1": {
-          "x": 3110,
+          "x": 3370,
           "y": 1460
         },
         "vehicle_primary_remote_command_guard_v1": {
-          "x": 3440,
+          "x": 4020,
           "y": 1460
         },
         "vehicle_primary_remote_command_notify_primary_v1": {
-          "x": 3750,
+          "x": 4330,
           "y": 1420
         },
         "vehicle_primary_remote_command_notify_persistent_v1": {
-          "x": 4430,
+          "x": 5010,
           "y": 1480
         },
         "vehicle_primary_remote_command_dry_run_out_v1": {
-          "x": 4395,
+          "x": 4975,
           "y": 1540
         },
         "vehicle_primary_remote_command_architecture_v1": {
-          "x": 3240,
+          "x": 3500,
           "y": 1600
         },
         "vehicle_primary_remote_command_test_help_v1": {
@@ -4862,7 +4862,7 @@
         "vehicle_primary_remote_request_group_v1": {
           "x": 174,
           "y": 1339,
-          "w": 2292,
+          "w": 2552,
           "h": 532
         },
         "vehicle_primary_manual_refresh_blocked_notification_v1__hub_call": {
@@ -4874,11 +4874,11 @@
           "y": 1040
         },
         "vehicle_primary_remote_command_notify_primary_v1__hub_call": {
-          "x": 4030,
+          "x": 4610,
           "y": 1420
         },
         "vehicle_primary_remote_command_notify_persistent_v1__hub_call": {
-          "x": 4710,
+          "x": 5290,
           "y": 1480
         },
         "vehicle_primary_refresh_notify_persistent_v1__hub_call": {
@@ -4914,15 +4914,15 @@
           "y": 1420
         },
         "vehicle_primary_remote_test_mode_v1": {
-          "x": 1490,
+          "x": 1750,
           "y": 1400
         },
         "vehicle_primary_remote_request_call_v1": {
-          "x": 2000,
+          "x": 2260,
           "y": 1380
         },
         "vehicle_primary_remote_request_accepted_v1": {
-          "x": 2280,
+          "x": 2540,
           "y": 1410
         },
         "vehicle_primary_remote_request_invalid_v1": {
@@ -4934,43 +4934,43 @@
           "y": 1520
         },
         "vehicle_primary_remote_request_busy_v1": {
-          "x": 1660,
+          "x": 1920,
           "y": 1750
         },
         "vehicle_primary_remote_request_service_failure_v1": {
-          "x": 2000,
+          "x": 2260,
           "y": 1830
         },
         "vehicle_primary_remote_request_call_catch_v1": {
-          "x": 1740,
+          "x": 2000,
           "y": 1830
         },
         "vehicle_primary_remote_request_failure_out_v1": {
-          "x": 2305,
+          "x": 2565,
           "y": 1830
         },
         "vehicle_primary_remote_request_dry_run_v1": {
-          "x": 1780,
+          "x": 2040,
           "y": 1650
         },
         "vehicle_primary_remote_request_dry_run_out_v1": {
-          "x": 2080,
+          "x": 2340,
           "y": 1650
         },
         "vehicle_primary_remote_request_failure_in_v1": {
-          "x": 2785,
+          "x": 3045,
           "y": 1560
         },
         "vehicle_primary_remote_effect_select_v1": {
-          "x": 1730,
+          "x": 1990,
           "y": 1400
         },
         "vehicle_primary_remote_request_unlock_call_v1": {
-          "x": 2000,
+          "x": 2260,
           "y": 1440
         },
         "vehicle_primary_remote_effect_invalid_out_v1": {
-          "x": 2120,
+          "x": 2380,
           "y": 1480
         },
         "vehicle_primary_remote_effect_invalid_in_v1": {
@@ -4986,15 +4986,15 @@
           "y": 1760
         },
         "vehicle_primary_remote_request_busy_out_v1": {
-          "x": 1940,
+          "x": 2200,
           "y": 1750
         },
         "notification_hub_wire_out_cd6c9923c45e": {
-          "x": 3620,
+          "x": 4200,
           "y": 1510
         },
         "notification_hub_wire_in_cd6c9923c45e": {
-          "x": 4250,
+          "x": 4830,
           "y": 1480
         },
         "notification_hub_wire_out_6de4bafa9323": {
@@ -5002,8 +5002,20 @@
           "y": 1470
         },
         "notification_hub_wire_in_6de4bafa9323": {
-          "x": 1480,
+          "x": 1740,
           "y": 1700
+        },
+        "vehicle_visual_remote_attempt_open": {
+          "x": 1490,
+          "y": 1400
+        },
+        "vehicle_visual_remote_attempt_ledger": {
+          "x": 3620,
+          "y": 1460
+        },
+        "vehicle_visual_command_notification_catalog": {
+          "x": 3860,
+          "y": 1410
         }
       },
       "geometry_final": true
@@ -14203,11 +14215,25 @@
       "label": "observacao_host",
       "geometry_final": true,
       "nodes": {
-        "host_obs_decision_group": { "w": 3780 },
-        "host_obs_mobile_delivery_scope": { "x": 3260, "y": 1170 },
-        "host_obs_suppress_mobile": { "x": 3540, "y": 1080 },
-        "host_obs_eva_in_out": { "x": 3710, "y": 1080 },
-        "host_obs_alert_out": { "x": 3710, "y": 1170 }
+        "host_obs_decision_group": {
+          "w": 3780
+        },
+        "host_obs_mobile_delivery_scope": {
+          "x": 3260,
+          "y": 1170
+        },
+        "host_obs_suppress_mobile": {
+          "x": 3540,
+          "y": 1080
+        },
+        "host_obs_eva_in_out": {
+          "x": 3710,
+          "y": 1080
+        },
+        "host_obs_alert_out": {
+          "x": 3710,
+          "y": 1170
+        }
       }
     },
     "resident_notifications_tab": {

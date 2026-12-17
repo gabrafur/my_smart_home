@@ -1026,7 +1026,10 @@ export function makeInfrastructureRoute(prior, audit, {diagnose, eventReceipt, c
       if (object(evidence.evidence)) for (const name of Object.keys(anchors)) if (!recent[name]) {
         evidence.evidence[name] = {state: 'empty', collection_error: 'decision_older_than_recorder_window_7d', transitions: []};
       }
-      value = {...proveFlows(records, evidence, now / 1000), records_source: records.state ?? 'unknown', recorder_source: evidence.state ?? 'unknown'};
+      value = {...proveFlows(records, evidence, now / 1000), records_source: records.state ?? 'unknown', recorder_source: evidence.state ?? 'unknown',
+        // One record per vehicle remote-command attempt (Node-RED and HA evidence, result, notice state); records only.
+        vehicle_remote_command: object(flows.vehicle_remote_command) ? flows.vehicle_remote_command
+          : {state: 'unknown', collection_error: 'flow_record_missing'}};
     }
     else if (args.view === 'backup_lineage') value = (await local('host')).backup_lineage ?? unavailable('backup_observation_missing');
     else if (args.view === 'scheduled_jobs') value = (await local('host')).scheduled_jobs ?? unavailable('schedule_evidence_missing');

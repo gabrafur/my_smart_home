@@ -430,6 +430,30 @@ class CriticalFlowRecordsTest(DiagnosticsTest):
         self.assertEqual((zigbee['phase'], zigbee['last_outage_duration_s'], zigbee['last_notification_at']), ('online', 420, None))
         self.assertEqual(zigbee['recovery_ts'] - zigbee['outage_ts'], 420)
 
+    def test_vehicle_attempts_project_identity_sources_result_and_notice_only(self):
+        self.write('nodered/context/c22d8b12055e87f7/flow.json', {'vehicle_primary_remote_attempts_v1': {
+            'version': 1, 'last_attempt_id': 'nr-abc-0011aabb', 'ha_index': {'lock|requesting|x': 'nr-abc-0011aabb'},
+            'attempts': {'nr-abc-0011aabb': {
+                'attempt_id': 'nr-abc-0011aabb', 'origin': 'nodered', 'command': 'lock', 'opened_ms': (NOW - 60) * 1000,
+                'receipt_ms': (NOW - 35) * 1000, 'binding': 'attempt_lease', 'result': 'failed',
+                'sources': {'nodered': {'result': 'failed', 'stage': 'service_call', 'at': '2026-12-17T12:56:25Z',
+                                        'reason': 'private provider text'},
+                            'home_assistant': {'state': 'failed', 'stage': 'confirmation_result',
+                                               'at': '2026-12-17T12:56:25.354+00:00', 'started_at': '2026-12-17T12:56:00+00:00',
+                                               'reason': 'private provider text'}},
+                'notice': {'state': 'sent_to_hub', 'at': '2026-12-17T12:56:25.400Z', 'trigger_source': 'home_assistant'}},
+                'bad id with spaces': {'attempt_id': 'bad id', 'opened_ms': NOW * 1000}}}})
+        vehicle = self.request('infrastructure_observation', view='critical_flow_records')['flows']['vehicle_remote_command']
+        self.assertEqual(vehicle['state'], 'observed')
+        self.assertEqual(vehicle['last_attempt_id'], 'nr-abc-0011aabb')
+        [attempt] = vehicle['attempts']
+        self.assertEqual((attempt['command_result'], attempt['binding'], attempt['notice_state'], attempt['notice_trigger_source']),
+                         ('failed', 'attempt_lease', 'sent_to_hub', 'home_assistant'))
+        self.assertEqual((attempt['nodered_receipt']['stage'], attempt['home_assistant_result']['stage']),
+                         ('service_call', 'confirmation_result'))
+        self.assertNotIn('private', json.dumps(vehicle))
+        self.assertNotIn('ha_index', json.dumps(vehicle))
+
 
 class LocationDecisionTest(DiagnosticsTest):
     def test_location_decision_projects_time_and_source_without_signature_or_state(self):
