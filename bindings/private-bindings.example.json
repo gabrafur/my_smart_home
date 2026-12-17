@@ -181,6 +181,7 @@
             "error_type",
             "failure_stage",
             "reason",
+            "requested_at",
             "result_stage",
             "updated_at"
           ],

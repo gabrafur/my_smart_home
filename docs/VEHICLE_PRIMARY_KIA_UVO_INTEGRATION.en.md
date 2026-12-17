@@ -903,6 +903,19 @@ the sensor; the result is at worst a separate notice, never a lost one. The
 persistent store flushes every 120 s, so a crash inside that window can repeat
 one notice.
 
+Since 17/12/2026 the alias `sensor.garagem_vehicle_primary_remote_command_status`
+passes `requested_at` through (allowlist in `bindings/private-bindings.example.json`
+and in the live private file). The integration stamps it at every `requesting`,
+renews it on every call and keeps it through `failed` and `accepted` of the same
+call; it is only a timestamp. With it the HA key becomes `command|requested_at`,
+the failure inherits the `requested_at` of its `requesting` and binds to the
+Node-RED attempt even if the `requesting` event is lost; a failure re-published
+with another `updated_at` stays on the same record. `public_bindings` reads the
+allowlist only when Home Assistant starts (it has no reload), so the attribute
+appears after the next HA restart; until then the transition into `requesting`
+applies. The replay in `nodered/tools/test-vehicle-primary-dashboard-controls.mjs`
+covers both paths.
+
 
 ### Independent range reference
 

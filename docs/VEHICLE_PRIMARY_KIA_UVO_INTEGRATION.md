@@ -927,6 +927,19 @@ Node-RED durante a mesma chamada pode reescrever o sensor; o pior resultado é u
 aviso separado, nunca um aviso perdido. O armazenamento persistente grava a cada
 120 s, então uma queda nessa janela pode repetir um aviso.
 
+Desde 17/12/2026 o alias `sensor.garagem_vehicle_primary_remote_command_status`
+repassa `requested_at` (allowlist em `bindings/private-bindings.example.json` e
+no arquivo privado vivo). A integração grava esse horário a cada `requesting`,
+renova-o a cada chamada e o mantém em `failed` e `accepted` da mesma chamada; é
+só um timestamp. Com ele, a chave do HA passa a ser `comando|requested_at`, a
+falha herda o `requested_at` do seu `requesting` e se liga à tentativa do
+Node-RED mesmo que o evento `requesting` se perca; uma falha republicada com
+outro `updated_at` continua no mesmo registro. O `public_bindings` lê a
+allowlist só no início do Home Assistant (não tem reload), então o atributo
+aparece depois do próximo reinício do HA; até lá vale a transição para
+`requesting`. O replay em `nodered/tools/test-vehicle-primary-dashboard-controls.mjs`
+cobre os dois caminhos.
+
 
 ### Referência de autonomia independente
 

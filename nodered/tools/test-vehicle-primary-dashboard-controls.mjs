@@ -955,4 +955,93 @@ for (const node of flows.filter((item) => item.type === "api-call-service")) {
   assert.deepEqual(byId.get("vehicle_visual_remote_attempt_ledger").wires, [["vehicle_visual_command_notification_catalog"]]);
 }
 
-console.log("vehicle_primary dashboard controls: 15 cenários aprovados.");
+// Same attempts once the HA alias exposes the integration's requested_at
+// (stamped at every "requesting", kept through awaiting_confirmation and the
+// failed/accepted states of the same call): the HA key becomes
+// command|requested_at and the failure inherits the start of its attempt.
+{
+  const attemptOpen = source("vehicle-primary-remote-attempt-open.js");
+  const LEDGER = "vehicle_primary_remote_attempts_v1";
+  const t0 = Date.parse("2026-12-18T09:00:00Z");
+  const iso = (ms) => new Date(ms).toISOString().replace("Z", "+00:00");
+  let values = {};
+  const notices = [];
+  const step = (code, msg, at) => {
+    const run = runtime(code, { now: at, values: JSON.parse(JSON.stringify(values)), msg });
+    values = JSON.parse(JSON.stringify(Object.fromEntries(run.store)));
+    return run.result;
+  };
+  const deliver = (msg, at) => {
+    const monitored = step(remoteCommandMonitor, msg, at);
+    if (!monitored) return null;
+    const formatted = runtime(remoteCommandCatalog, { now: at, msg: monitored }).result;
+    notices.push(formatted.payload.attempt_id);
+    return formatted;
+  };
+  const open = (command, at) => step(attemptOpen, { payload: { command, test_mode: false,
+    preconditions: { telemetry: { state: iso(at - 60_000) } } } }, at).payload;
+  const nodeRedFailure = (intent) => ({ payload: { entity: { state: "failed", attributes: {
+    command: intent.command, failure_stage: "service_call",
+    reason: "HomeAssistantError: Bluelink returned final command status FAILED", failed_at: "nr" } },
+  preconditions: intent.preconditions, test_mode: false, attempt_id: intent.attempt_id, source: "nodered" } });
+  // The integration's own sequence: requesting/preflight, requesting/awaiting, failed.
+  const ha = (command, state, requestedAt, at, extra = {}) => ({ payload: { entity: { state, attributes: {
+    command, requested_at: iso(requestedAt), updated_at: iso(at),
+    result_stage: state === "failed" ? "failed" : extra.result_stage ?? "preflight",
+    ...(state === "failed" ? { failure_stage: "confirmation_result", error_type: "HomeAssistantError",
+      reason: "Bluelink returned final command status FAILED" } : {}), ...extra } }, preconditions: {} } });
+  const record = (id) => values[LEDGER].attempts[id];
+
+  // 1. HA first: requesting, awaiting confirmation, failed; the Node-RED receipt joins silently.
+  const a = open("lock", t0);
+  const ra = t0 + 300;
+  assert.equal(step(remoteCommandMonitor, ha("lock", "requesting", ra, ra), ra), null);
+  assert.equal(step(remoteCommandMonitor, ha("lock", "requesting", ra, ra + 2_000, { result_stage: "awaiting_confirmation" }), ra + 2_000), null);
+  assert.equal(deliver(ha("lock", "failed", ra, t0 + 25_000), t0 + 25_000).payload.attempt_id, a.attempt_id);
+  assert.equal(deliver(nodeRedFailure(a), t0 + 25_001), null);
+  assert.equal(record(a.attempt_id).ha_attempt_key, `lock|${iso(ra)}`);
+  assert.equal(record(a.attempt_id).binding, "attempt_lease");
+  assert.equal(record(a.attempt_id).sources.home_assistant.started_at, iso(ra));
+  assert.equal(record(a.attempt_id).sources.home_assistant.state, "failed");
+  assert.equal(notices.length, 1);
+
+  // 2. Node-RED first: the HA failure joins by requested_at, without a new notice.
+  const b = open("lock", t0 + 600_000);
+  const rb = t0 + 600_200;
+  step(remoteCommandMonitor, ha("lock", "requesting", rb, rb), rb);
+  assert.equal(deliver(nodeRedFailure(b), t0 + 620_000).payload.evidence_source, "nodered");
+  assert.equal(deliver(ha("lock", "failed", rb, t0 + 620_050), t0 + 620_050), null);
+  assert.equal(record(b.attempt_id).ha_attempt_key, `lock|${iso(rb)}`);
+  assert.equal(record(b.attempt_id).sources.home_assistant.started_at, iso(rb));
+  assert.equal(notices.length, 2);
+
+  // 3. Two close attempts: each requested_at is its own key. The second HA
+  // "requesting" is lost on purpose; its failure still binds by requested_at.
+  const e = open("lock", t0 + 3_600_000);
+  const re = t0 + 3_600_100;
+  step(remoteCommandMonitor, ha("lock", "requesting", re, re), re);
+  deliver(ha("lock", "failed", re, t0 + 3_601_000), t0 + 3_601_000);
+  deliver(nodeRedFailure(e), t0 + 3_601_001);
+  const f = open("lock", t0 + 3_602_000);
+  const rf = t0 + 3_602_100;
+  deliver(nodeRedFailure(f), t0 + 3_603_000);
+  assert.equal(deliver(ha("lock", "failed", rf, t0 + 3_603_001), t0 + 3_603_001), null);
+  assert.deepEqual(notices.slice(-2), [e.attempt_id, f.attempt_id]);
+  assert.equal(record(e.attempt_id).ha_attempt_key, `lock|${iso(re)}`);
+  assert.equal(record(f.attempt_id).ha_attempt_key, `lock|${iso(rf)}`);
+  assert.equal(record(f.attempt_id).sources.home_assistant.started_at, iso(rf));
+  assert.equal(notices.length, 4);
+
+  // 4. Redelivery after a restart, including a re-published failure with a new
+  // updated_at (a new signature): requested_at keeps it on the same record.
+  values = JSON.parse(JSON.stringify(values));
+  for (const [msg, at] of [[ha("lock", "failed", ra, t0 + 25_000), t0 + 7_200_000],
+    [ha("lock", "failed", ra, t0 + 7_200_500), t0 + 7_200_500], [ha("lock", "requesting", rb, rb), t0 + 7_200_600],
+    [nodeRedFailure(e), t0 + 7_200_700], [ha("lock", "failed", rf, t0 + 7_300_000), t0 + 7_300_000]]) {
+    assert.equal(deliver(msg, at), null);
+  }
+  assert.equal(notices.length, 4);
+  assert.equal(Object.keys(values[LEDGER].attempts).length, 4);
+}
+
+console.log("vehicle_primary dashboard controls: 16 cenários aprovados.");
