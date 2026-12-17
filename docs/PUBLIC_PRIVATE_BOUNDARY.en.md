@@ -112,6 +112,17 @@ start HTTP; moving only `refresh` leaves blocking I/O on the event loop. This
 adapter does not decide frequency, source selection or authorization; those
 policies remain in Node-RED. Provider failure or absence is not treated as success.
 
+A TCP reset (`ConnectionResetError`) or an HTTP connection closed without a
+response (its subclass `RemoteDisconnected`) anywhere in the exception chain
+maps to `ICLOUD_TRANSPORT_INTERRUPTED` with the original cause preserved.
+Generic messages, authentication errors and invalid configuration do not
+qualify. The adapter never retries HTTP on its own. The location coordinator
+sets `refresh_transport_retry_pending` according to its configured attempt limit.
+The observer records the failure and defers the alert only for this code on the
+two known iCloud nodes while a retry is pending. Exhausted attempts or a missing
+retry flag restore normal central alerting and deduplication. Service acceptance
+does not prove that a new GPS position was received.
+
 `person.*` entities are not materialized in the Map card: each resident's
 position is represented only by the canonical Node-RED tracker. Zones and the
 trackers feeding those person entities remain excluded as well.

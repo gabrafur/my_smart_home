@@ -123,7 +123,9 @@ O refresh iCloud executa tanto o acesso à propriedade lazy `api.devices` quanto
 pode iniciar HTTP; mover apenas `refresh` deixa I/O bloqueante no event loop.
 Esse adaptador não decide frequência, fonte ou autorização: essas políticas
 continuam no Node-RED. Falha ou ausência do provedor não é tratada como sucesso.
-Uma cadeia de exceções contendo `RemoteDisconnected` é publicada como
+Se a conexão TCP for interrompida por um reset (`ConnectionResetError`) ou
+se o servidor fechar a conexão HTTP sem responder (`RemoteDisconnected`,
+subclasse do primeiro), o adaptador identifica o tipo na cadeia de exceções e retorna
 `ICLOUD_TRANSPORT_INTERRUPTED`, preservando a causa original. Texto genérico,
 autenticação e configuração inválida não recebem essa classificação. Não há
 retry HTTP oculto no adaptador: o coordenador de localização publica

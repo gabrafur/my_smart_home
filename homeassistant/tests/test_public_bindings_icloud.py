@@ -91,6 +91,21 @@ class ICloudRefreshTest(unittest.IsolatedAsyncioTestCase):
             await self.invoke(Api())
         self.assertEqual(calls, ["request"], "adapter must not retry outside Node-RED")
 
+    async def test_peer_reset_during_find_my_refresh_preserves_cause(self):
+        reset = ConnectionResetError("synthetic peer reset")
+
+        class Manager:
+            def refresh(self, force):
+                try:
+                    raise reset
+                except ConnectionResetError:
+                    # The HTTP wrapper retains the socket error as implicit context.
+                    raise ConnectionError("connection aborted")
+
+        with self.assertRaisesRegex(RuntimeError, "^ICLOUD_TRANSPORT_INTERRUPTED$") as caught:
+            await self.invoke(SimpleNamespace(devices=Manager()))
+        self.assertIs(caught.exception.__cause__.__context__, reset)
+
     async def test_missing_find_my_webservice_has_stable_code(self):
         class PyiCloudServiceNotActivatedException(Exception):
             pass
@@ -109,7 +124,7 @@ class ICloudRefreshTest(unittest.IsolatedAsyncioTestCase):
 
     def test_unknown_authentication_and_cycles_are_not_transient(self):
         for text in ("Request failed to iCloud", "401 authentication required",
-                     "Remote end closed connection without response"):
+                     "Connection reset by peer", "Remote end closed connection without response"):
             self.assertFalse(MODULE.is_interrupted_transport(RuntimeError(text)))
         error = RuntimeError("cycle")
         error.__cause__ = error
