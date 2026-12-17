@@ -73,12 +73,25 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
 
 
+def sorted_indent2(value):
+    return json.dumps(value, sort_keys=True, indent=2).encode()
+
+
+# Serializations the Root writers of this file are known to emit: this service (canonical)
+# and the reviewed release operators (registered-resume/activate.py and the control-binding
+# releases write sort_keys + indent=2). The input form is kept, so a legitimate rewrite by a
+# release no longer blocks the next Codex update; any other form is still refused.
+SERIALIZATIONS = (canonical, sorted_indent2)
+
+
 # ---------- pure decisions (unit tested) ----------
 
 def derive(raw, executable_sha256, executable_size):
     """Enrollment bytes -> new bytes where only the executable sha256/size changed."""
     cfg = json.loads(raw)
-    need(canonical(cfg) == raw.rstrip(b'\n'), 'enrollment_serialization_unknown')
+    body = raw[:-1] if raw.endswith(b'\n') else raw
+    encode = next((f for f in SERIALIZATIONS if f(cfg) == body), None)
+    need(encode is not None, 'enrollment_serialization_unknown')
     need(cfg.get('schema') == 'raspberry-task-peer-attestor-v2' and type(cfg.get('daemon_identity')) is dict,
          'enrollment_schema')
     need(SHA256.fullmatch(executable_sha256 or '') and type(executable_size) is int
@@ -90,7 +103,7 @@ def derive(raw, executable_sha256, executable_size):
     old_ident = cfg['daemon_identity']
     need({k for k in new['daemon_identity'] if new['daemon_identity'][k] != old_ident.get(k)} <= EXECUTABLE_FIELDS
          and set(new['daemon_identity']) == set(old_ident), 'only_executable_fields_may_change')
-    out = canonical(new)
+    out = encode(new)
     return out + b'\n' if raw.endswith(b'\n') else out
 
 

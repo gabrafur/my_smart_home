@@ -61,7 +61,7 @@ FILES = {
     Path('/usr/local/lib/raspberry-task-peer-reenroll/reenroll.py'): (
         'codex-peer-reenroll', 'codex-peer-reenroll/reenroll.py',
         '322ce512a3c84e4ad5bdfd9dbe0a65bf7bc884376435cf448eb964ef40f4f8c8',
-        '06acbb2e4575f7c6534296f99eb854e2b0f6d5b9b64f1eacca2f6685149eb022', 'copy'),
+        '45904132f90dfb73193d50878b37ef92d508979525620715e6c1bfda00ea7919', 'copy'),
     UNITS / 'raspberry-task-peer-reenroll.service': (
         'codex-peer-reenroll', 'codex-peer-reenroll/raspberry-task-peer-reenroll.service',
         '29ece5d42e427f25bf49608802338e8642a9e87f16aa94355098ec3e9c8331a7',

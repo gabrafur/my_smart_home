@@ -47,6 +47,14 @@ that differs from the published one (`live_binary_differs_from_registry`) waits
 6 h and is never enrolled: that needs investigation, not repetition. The full
 hash of the executable is only recomputed when inode, size or times change.
 
+The enrollment may be in one of two known serializations: canonical (compact,
+sorted keys), which this service writes, and `sort_keys` with `indent=2`, which
+the reviewed Root releases write when they renew policies. Re-enrollment keeps
+the form it finds; any other form is refused with `enrollment_serialization_unknown`.
+On 14/12/2026 a Root renewal rewrote the enrollment with `indent=2`; when the
+`codex-cli` stage installed 0.178.0 on 16/12, re-enrollment refused and resume was
+blocked with `control_socket_changed` until the 17/12 fix.
+
 ## Installation, proof and rollback
 
 `install.py` is the reviewed Root operator (prepare, apply, verify, status,

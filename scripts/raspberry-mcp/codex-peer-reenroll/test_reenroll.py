@@ -73,6 +73,22 @@ class Derive(unittest.TestCase):
         with self.assertRaisesRegex(reenroll.Refused, 'enrollment_serialization_unknown'):
             reenroll.derive(pretty, NEW, 42)
 
+    def test_keeps_the_release_serialization(self):
+        # Root releases rewrite the enrollment as sort_keys + indent=2 (14/12/2026); the next
+        # Codex update must still re-enroll, keeping that form and every other field.
+        pretty = json.dumps(json.loads(enrollment()), sort_keys=True, indent=2).encode() + b'\n'
+        out = reenroll.derive(pretty, NEW, 42)
+        self.assertEqual(json.dumps(json.loads(out), sort_keys=True, indent=2).encode() + b'\n', out)
+        self.assertEqual(json.loads(out), json.loads(reenroll.derive(enrollment(), NEW, 42)))
+
+    def test_refuses_duplicate_or_unsorted_keys(self):
+        canon = enrollment().rstrip(b'\n')
+        duplicated = canon[:-1] + b',"enabled":false}'
+        unsorted = json.dumps(dict(reversed(list(json.loads(canon).items()))), indent=2).encode()
+        for raw in (duplicated, unsorted):
+            with self.assertRaisesRegex(reenroll.Refused, 'enrollment_serialization_unknown'):
+                reenroll.derive(raw, NEW, 42)
+
     def test_refuses_invalid_identity(self):
         for sha, size in (('not-a-sha', 42), (NEW, 0), (NEW, True), (NEW, reenroll.MAX_EXECUTABLE + 1)):
             with self.assertRaisesRegex(reenroll.Refused, 'executable_identity_invalid'):
@@ -216,6 +232,25 @@ class Run(unittest.TestCase):
         self.assertEqual(reenroll.ENROLLMENT.read_bytes(), reenroll.derive(before, NEW, 42))
         backups = list((reenroll.STATE / 'previous').iterdir())
         self.assertEqual([b.read_bytes() for b in backups], [before])
+
+    def test_release_serialized_enrollment_reenrolls_once_and_keeps_one_backup(self):
+        pretty = json.dumps(json.loads(enrollment()), sort_keys=True, indent=2).encode() + b'\n'
+        reenroll.ENROLLMENT.write_bytes(pretty)
+        first = reenroll.run(clock=lambda: 1000)
+        self.assertEqual(first['state'], 'reenrolled')
+        self.assertEqual(reenroll.ENROLLMENT.read_bytes(), reenroll.derive(pretty, NEW, 42))
+        (reenroll.STATE / 'status.json').write_text(json.dumps(first))
+        self.assertEqual(reenroll.run(clock=lambda: 1300)['state'], 'current')
+        self.assertEqual(self.registry_calls, 1)
+        self.assertEqual([b.read_bytes() for b in (reenroll.STATE / 'previous').iterdir()], [pretty])
+
+    def test_release_serialized_enrollment_still_refuses_a_divergent_binary(self):
+        pretty = json.dumps(json.loads(enrollment()), sort_keys=True, indent=2).encode() + b'\n'
+        reenroll.ENROLLMENT.write_bytes(pretty)
+        reenroll.registry_identity = lambda version, workdir: ('d' * 64, 42)
+        out = reenroll.run()
+        self.assertEqual((out['state'], out['reason']), ('refused', 'live_binary_differs_from_registry'))
+        self.assertEqual(reenroll.ENROLLMENT.read_bytes(), pretty)
 
     def test_current_binary_needs_no_registry_check(self):
         reenroll.ENROLLMENT.write_bytes(reenroll.derive(enrollment(), NEW, 42))

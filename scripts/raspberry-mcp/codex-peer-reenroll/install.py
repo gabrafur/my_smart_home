@@ -17,7 +17,7 @@ LIB = Path('/usr/local/lib/raspberry-task-peer-reenroll')
 UNITS = Path('/etc/systemd/system')
 STATUS = Path('/var/lib/raspberry-task-peer-reenroll/status.json')
 FILES = {
-    LIB / 'reenroll.py': ('reenroll.py', '06acbb2e4575f7c6534296f99eb854e2b0f6d5b9b64f1eacca2f6685149eb022'),
+    LIB / 'reenroll.py': ('reenroll.py', '45904132f90dfb73193d50878b37ef92d508979525620715e6c1bfda00ea7919'),
     UNITS / 'raspberry-task-peer-reenroll.service':
         ('raspberry-task-peer-reenroll.service', '051d7a4dc1052d4cfca1fed55f2eb0d5927a07117530e7d10c7b7f1b18044672'),
     UNITS / 'raspberry-task-peer-reenroll.timer':

@@ -45,6 +45,14 @@ binário diferente do publicado (`live_binary_differs_from_registry`) aguarda 6 
 e nunca é inscrito: isso exige investigação, não repetição. O hash completo do
 executável só é recalculado quando inode, tamanho ou horários mudam.
 
+O enrollment pode estar em duas serializações conhecidas: a canônica (compacta,
+chaves ordenadas), que este serviço grava, e `sort_keys` com `indent=2`, que os
+releases Root revisados gravam ao renovar políticas. A reinscrição mantém a forma
+encontrada; qualquer outra forma é recusada com `enrollment_serialization_unknown`.
+Em 14/12/2026 uma renovação Root regravou o enrollment em `indent=2`; quando a
+etapa `codex-cli` instalou o 0.178.0 em 16/12, a reinscrição recusou e a retomada
+ficou bloqueada com `control_socket_changed` até a correção de 17/12.
+
 ## Instalação, prova e reversão
 
 `install.py` é o operador Root revisado (prepare, apply, verify, status,
