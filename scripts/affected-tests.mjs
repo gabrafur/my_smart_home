@@ -10,6 +10,16 @@
 // changed file by repository path or by file name. Names cited by more than
 // BROAD_LIMIT tests (flows.json, for instance) are reported, not expanded:
 // their validation is the whole area target.
+//
+// 17/12/2026: two more pushes were refused by tests that read their inputs
+// indirectly. Two generic links cover them:
+// - a root operator (`*.py` with a `FILES = {...}` table and a `selftest` verb)
+//   pins sources by sha256; a change to the operator or to any repository file
+//   its table names selects the test that runs that operator's `selftest`;
+// - a test may declare `// affected-by: <path or folder/> ...` for inputs it
+//   reads by folder or through a generated file (the Function size budget reads
+//   every Function through nodered/flows.json). Declarations are not limited
+//   by BROAD_LIMIT.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -33,10 +43,53 @@ export function changedFiles(root = REPO_ROOT, base = "origin/main") {
   ])].sort();
 }
 
+const DECLARED = /^\s*(?:\/\/|#)\s*affected-by:\s*(.+)$/gm;
+
+// Inputs a test declares with `affected-by:`; a value ending in "/" is a folder.
+export function declaredInputs(text) {
+  return [...text.matchAll(DECLARED)].flatMap((match) => match[1].trim().split(/\s+/));
+}
+
+const covers = (input, file) => (input.endsWith("/") ? file.startsWith(input) : file === input);
+
+// Repository files an operator pins: every quoted name in its FILES table that
+// resolves, beside the operator or one folder up, to a tracked file.
+export function operatorPins(operator, text, tracked) {
+  const table = /^FILES = \{\n([\s\S]*?)^\}/m.exec(text);
+  if (!table || !/['"]selftest['"]/.test(text)) return [];
+  const here = path.posix.dirname(operator);
+  const known = new Set(tracked);
+  const pins = new Set([operator]);
+  for (const [, name] of table[1].matchAll(/'([^'\s]+)'/g)) {
+    for (const base of [here, path.posix.dirname(here)]) {
+      const candidate = path.posix.join(base, name);
+      if (known.has(candidate)) pins.add(candidate);
+    }
+  }
+  return [...pins];
+}
+
+// Tests that run an operator's selftest: beside its folder, naming the folder
+// and the verb.
+export function selftestTests(operator, testSources) {
+  const here = path.posix.dirname(operator);
+  const folder = `${path.posix.basename(here)}/`;
+  return [...testSources].filter(([test, text]) => path.posix.dirname(test) === path.posix.dirname(here)
+    && text.includes(folder) && text.includes("selftest")).map(([test]) => test);
+}
+
 // `tracked` lists every repository file: a file name alone counts only when no
 // other file shares it (AGENTS.md does; install.py and deploy.py do not).
-export function affectedTests(changed, testSources, tracked = changed) {
+export function affectedTests(changed, testSources, tracked = changed, operators = new Map()) {
   const tests = new Set(changed.filter((file) => TEST_FILE.test(file) && testSources.has(file)));
+  for (const [test, text] of testSources) {
+    const inputs = declaredInputs(text);
+    if (changed.some((file) => inputs.some((input) => covers(input, file)))) tests.add(test);
+  }
+  for (const [operator, text] of operators) {
+    const pins = operatorPins(operator, text, tracked);
+    if (changed.some((file) => pins.includes(file))) for (const test of selftestTests(operator, testSources)) tests.add(test);
+  }
   const names = new Map();
   for (const file of new Set([...tracked, ...changed])) names.set(path.basename(file), (names.get(path.basename(file)) ?? 0) + 1);
   const broad = [];
@@ -64,12 +117,22 @@ function loadTestSources(root, tracked) {
     }));
 }
 
+function loadOperators(root, tracked) {
+  return new Map(tracked.filter((file) => file.endsWith(".py") && !TEST_FILE.test(file))
+    .flatMap((file) => {
+      try {
+        const text = fs.readFileSync(path.join(root, file), "utf8");
+        return text.includes("FILES = {") && text.includes("selftest") ? [[file, text]] : [];
+      } catch { return []; }
+    }));
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const run = process.argv.includes("--run");
   const files = process.argv.slice(2).filter((arg) => arg !== "--run");
   const changed = files.length ? files : changedFiles();
   const tracked = git(["ls-files"], REPO_ROOT);
-  const { tests, broad } = affectedTests(changed, loadTestSources(REPO_ROOT, tracked), tracked);
+  const { tests, broad } = affectedTests(changed, loadTestSources(REPO_ROOT, tracked), tracked, loadOperators(REPO_ROOT, tracked));
   console.log(JSON.stringify({ changed: changed.length, tests, broad }, null, 1));
   if (!run) process.exit(0);
   const failed = [];

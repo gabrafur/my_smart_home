@@ -3,6 +3,7 @@
 // main cost of Node-RED maintenance (19/11/2026 survey: 848 functions, the largest 30 KB).
 // New functions must stay under the limit; the existing oversized ones may only shrink.
 // When one is refactored below the limit, delete it from the table.
+// affected-by: nodered/flows.json nodered/tools/functions/
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
