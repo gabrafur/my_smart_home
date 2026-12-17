@@ -20,6 +20,7 @@ const functionDir = path.join(here, "functions");
 const OBSERVER_TAB = "global_flow_observer_tab";
 const externalEventOutIds = [
   "vehicle_lock_reminder_watch_alert",
+  "vehicle_mileage_alert_out",
   "external_confirmation_target_alert_out",
   "external_confirmation_incident_out",
   "local_ai_rtx_alert_out",

@@ -49,7 +49,7 @@ def main() -> None:
         assert "entity: binary_sensor.vehicle_primary_engine" not in main_view
         assert "coordinator: sensor.vehicle_primary_refresh_coordinator" in main_view
         assert "data_age_min" not in main_view
-        assert main_view.count("      - type: grid\n        cards:") == 3
+        assert main_view.count("\n      - type: grid\n") == 4
         assert main_view.index("vehicle-status-card") < main_view.index("vehicle-range-card")
         grid = main_view.split("vehicle-range-card")[1].split("square: false")[0]
         assert "columns: 2" in grid

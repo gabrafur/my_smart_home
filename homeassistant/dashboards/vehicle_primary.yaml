@@ -6,8 +6,11 @@ views:
     type: sections
     max_columns: 3
     dense_section_placement: true
+    # row_span (17/12/2026): no computador, Quilometragem e Ações e alertas empilham na
+    # coluna do meio, entre Estado e Estacionamento, sem buraco. No celular a ordem não muda.
     sections:
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Estado
@@ -37,6 +40,69 @@ views:
                 icon: mdi:fuel
 
       - type: grid
+        cards:
+          - type: heading
+            heading: Quilometragem
+            icon: mdi:counter
+          - type: grid
+            columns: 2
+            square: false
+            cards:
+              - type: tile
+                entity: sensor.vehicle_primary_mileage_month
+                name: Este mês
+                icon: mdi:calendar-month
+              - type: tile
+                entity: sensor.vehicle_primary_mileage_year
+                name: No ano
+                icon: mdi:calendar-blank
+          - type: markdown
+            content: >-
+              {% from 'formatting.jinja' import format_number_ptbr %}
+              {% set mileage = 'sensor.vehicle_primary_mileage_status' %}
+              {% set status = states(mileage) %}
+              {% set reason = state_attr(mileage, 'reason') %}
+              {% set month_names = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'] %}
+              {% set previous_ts = as_timestamp(state_attr(mileage, 'previous_month_start'), none) %}
+              {% set previous_name = month_names[(previous_ts | timestamp_custom('%m', true) | int) - 1] if previous_ts else none %}
+              {% set previous_km = state_attr(mileage, 'previous_month_km') %}
+              {% set previous_coverage = state_attr(mileage, 'previous_month_coverage') %}
+              {% set previous_since_ts = as_timestamp(state_attr(mileage, 'previous_month_since'), none) %}
+              {% set same_km = state_attr(mileage, 'same_period_km') %}
+              {% set change_km = state_attr(mileage, 'comparison_km') %}
+              {% set change_pct = state_attr(mileage, 'comparison_pct') %}
+              {% set month_coverage = state_attr(mileage, 'month_coverage') %}
+              {% set month_since_ts = as_timestamp(state_attr(mileage, 'month_since'), none) %}
+              {% set year_coverage = state_attr(mileage, 'year_coverage') %}
+              {% set year_since_ts = as_timestamp(state_attr(mileage, 'year_since'), none) %}
+              {% set year_source = state_attr(mileage, 'year_source') %}
+              {% set report_ts = as_timestamp(state_attr(mileage, 'odometer_reported_at'), none) %}
+              {% set reason_labels = dict(odometer_decreased='o hodômetro informado diminuiu; os valores seguem a maior leitura', odometer_stale='o carro não envia uma leitura válida do hodômetro', statistics_unavailable='o histórico do hodômetro não pode ser lido no Home Assistant', calculation_inconsistent='uma leitura de início de período ficou acima do hodômetro atual') %}
+              {% if previous_km is number %}
+              **Mês anterior{% if previous_name %} ({{ previous_name }}){% endif %}** · {{ format_number_ptbr(previous_km, 1) }} km{% if previous_coverage == 'partial' and previous_since_ts %} desde {{ previous_since_ts | timestamp_custom('%d/%m/%Y', true) }}{% endif %}
+              {% else %}
+              **Mês anterior** · sem histórico do hodômetro para o mês inteiro.
+              {% endif %}
+
+              {% if change_km is number and change_km > 0 %}🔺 **{% if change_pct is number %}{{ format_number_ptbr(change_pct, 0) }}%{% else %}{{ format_number_ptbr(change_km, 1) }} km{% endif %} a mais** que no mesmo período de {{ previous_name }} ({{ format_number_ptbr(same_km, 1) }} km).
+              {% elif change_km is number and change_km < 0 %}🔻 **{% if change_pct is number %}{{ format_number_ptbr(change_pct | abs, 0) }}%{% else %}{{ format_number_ptbr(change_km | abs, 1) }} km{% endif %} a menos** que no mesmo período de {{ previous_name }} ({{ format_number_ptbr(same_km, 1) }} km).
+              {% elif change_km is number %}⚪ **Mesma distância** do mesmo período de {{ previous_name }} ({{ format_number_ptbr(same_km, 1) }} km).
+              {% else %}⚪ **Comparação indisponível** · falta o histórico do mesmo período do mês anterior.
+              {% endif %}
+
+              {% if status == 'error' %}🔴 **Erro na quilometragem** · {{ reason_labels.get(reason, reason) }}{% if reason == 'odometer_stale' and report_ts %} desde {{ report_ts | timestamp_custom('%d/%m às %H:%M', true) }}{% endif %}.
+              {% elif status == 'partial' %}{% if year_coverage == 'partial' and year_since_ts %}🟡 **Ano parcial** · {% if year_source == 'owner_baseline' %}leitura informada em {{ year_since_ts | timestamp_custom('%d/%m/%Y', true) }}{% else %}histórico do hodômetro desde {{ year_since_ts | timestamp_custom('%d/%m/%Y', true) }}{% endif %}.
+              {% elif year_coverage == 'unavailable' %}🟡 **Ano indisponível** · sem histórico do hodômetro neste ano.
+              {% endif %}{% if month_coverage == 'partial' and month_since_ts %}🟡 **Mês parcial** · histórico desde {{ month_since_ts | timestamp_custom('%d/%m/%Y', true) }}.
+              {% elif month_coverage == 'unavailable' %}🟡 **Mês indisponível** · sem leitura do início do mês.
+              {% endif %}
+              {% elif status == 'ok' %}🟢 **Histórico completo** · mês e ano calculados pelo hodômetro.
+              {% elif status == 'waiting' %}🔵 **Aguardando a primeira leitura do hodômetro**.
+              {% else %}🔴 **Quilometragem indisponível** · o Node-RED ainda não publicou o cálculo.
+              {% endif %}
+
+      - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Último estacionamento e viagens

@@ -41167,6 +41167,7 @@
             "global_observer_coverage__startup_readiness_tab__out",
             "global_observer_coverage__storage_health_tab__out",
             "global_observer_coverage__vehicle_lock_reminder_tab__out",
+            "global_observer_coverage__vehicle_mileage_tab__out",
             "global_observer_coverage__weekly_docs_review_tab__out",
             "global_observer_coverage__zigbee_coordinator_recovery_tab__out",
             "global_observer_test_event_out"
@@ -41797,6 +41798,7 @@
             "global_observer_maintenance_release_out",
             "global_observer_maintenance_test_alert_out",
             "vehicle_lock_reminder_watch_alert",
+            "vehicle_mileage_alert_out",
             "external_confirmation_target_alert_out",
             "external_confirmation_incident_out",
             "local_ai_rtx_alert_out",
@@ -117299,5 +117301,1359 @@
                 "zigbee_notification_test_gate"
             ]
         ]
+    },
+    {
+        "id": "vehicle_mileage_tab",
+        "type": "tab",
+        "label": "quilometragem_carro",
+        "disabled": false,
+        "info": "Quilômetros do mês atual, do mês anterior (e do mesmo período dele) e do ano, pelo histórico de longo prazo do hodômetro no horário de Brasília. Só alerta em erro confirmado; carro parado não é erro. TESTE não publica no MQTT nem notifica.",
+        "env": [
+            {
+                "name": "ODOMETER_STATISTIC",
+                "value": "sensor.garagem_vehicle_primary_odometer",
+                "type": "str"
+            },
+            {
+                "name": "TZ",
+                "value": "America/Sao_Paulo",
+                "type": "str"
+            }
+        ]
+    },
+    {
+        "id": "vehicle_mileage_policy",
+        "type": "group",
+        "z": "vehicle_mileage_tab",
+        "name": "0. Parâmetros visíveis (rejeição mantém o último valor válido)",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_mileage_policy_notes",
+            "vehicle_mileage_policy_apply",
+            "vehicle_mileage_policy_store"
+        ],
+        "x": 64,
+        "y": 20,
+        "w": 900,
+        "h": 150
+    },
+    {
+        "id": "vehicle_mileage_policy_notes",
+        "type": "comment",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_policy",
+        "name": "Limites e unidades dos parâmetros",
+        "info": "stale_hours: horas sem leitura válida do carro até o erro (padrão 24, 6..168).\ndecrease_tolerance_km: queda tolerada, em km, contra a maior leitura (padrão 5, 0..50). Quedas pequenas já ocorreram quando a nuvem devolveu uma amostra antiga.\ndecrease_confirm_minutes: minutos de queda até o erro (padrão 30, 5..240).\nstatistics_confirm_minutes: minutos de falha na leitura do histórico até o erro (padrão 60, 15..720).\ninconsistent_confirm_minutes: minutos de cálculo inconsistente até o erro (padrão 60, 15..720).\nyear_baseline_date / year_baseline_km: leitura antiga informada pelo proprietário (AAAA-MM-DD, km), vazia por padrão. Sem ela, o ano é parcial desde o início do histórico.",
+        "x": 230,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_policy_apply",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_policy",
+        "name": "Aplicar parâmetros",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"stale_hours\":24,\"decrease_tolerance_km\":5,\"decrease_confirm_minutes\":30,\"statistics_confirm_minutes\":60,\"inconsistent_confirm_minutes\":60,\"year_baseline_date\":\"\",\"year_baseline_km\":\"\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "x": 200,
+        "y": 120,
+        "wires": [
+            [
+                "vehicle_mileage_policy_store"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_policy_store",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_policy",
+        "name": "Validar e guardar parâmetros",
+        "func": "// Validate the visible parameters. A rejected value keeps the last valid policy.\nconst LIMITS = {\n    stale_hours: [6, 168],\n    decrease_tolerance_km: [0, 50],\n    decrease_confirm_minutes: [5, 240],\n    statistics_confirm_minutes: [15, 720],\n    inconsistent_confirm_minutes: [15, 720],\n};\nconst DEFAULTS = {\n    stale_hours: 24, decrease_tolerance_km: 5, decrease_confirm_minutes: 30,\n    statistics_confirm_minutes: 60, inconsistent_confirm_minutes: 60,\n    year_baseline_date: \"\", year_baseline_km: \"\",\n};\nconst candidate = { ...DEFAULTS, ...(msg.payload ?? {}) };\nconst errors = [];\nconst policy = {};\nfor (const [name, [low, high]] of Object.entries(LIMITS)) {\n    const value = Number(candidate[name]);\n    if (!Number.isFinite(value) || value < low || value > high) errors.push(name);\n    else policy[name] = value;\n}\n// Optional owner reading: YYYY-MM-DD (Brasília) and the odometer that day.\nconst date = String(candidate.year_baseline_date ?? \"\").trim();\nconst km = String(candidate.year_baseline_km ?? \"\").trim();\nif (date || km) {\n    const valid = /^\\d{4}-\\d{2}-\\d{2}$/.test(date) && Number.isFinite(Number(km)) && Number(km) > 0;\n    if (!valid) errors.push(\"year_baseline\");\n    else Object.assign(policy, { year_baseline_date: date, year_baseline_km: Number(km) });\n}\nif (errors.length) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"rejeitado: \" + errors.join(\", \") });\n    node.warn(\"vehicle_mileage_policy_rejected \" + errors.join(\",\"));\n    return null;\n}\nflow.set(\"vehicle_mileage_policy_v1\", { ...policy, stored_at: Date.now() }, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: \"parâmetros válidos\" });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 520,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_read",
+        "type": "group",
+        "z": "vehicle_mileage_tab",
+        "name": "1. Gatilhos e leitura do hodômetro",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_mileage_changes",
+            "vehicle_mileage_tick",
+            "vehicle_mileage_accept",
+            "vehicle_mileage_entities",
+            "vehicle_mileage_extract",
+            "vehicle_mileage_read_out"
+        ],
+        "x": 64,
+        "y": 220,
+        "w": 1210,
+        "h": 190
+    },
+    {
+        "id": "vehicle_mileage_changes",
+        "type": "server-state-changed",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_read",
+        "name": "Hodômetro ou horário do carro mudou",
+        "server": "4126427d5e161a03",
+        "version": 6,
+        "outputs": 1,
+        "exposeAsEntityConfig": "",
+        "entities": {
+            "entity": [
+                "sensor.garagem_vehicle_primary_odometer",
+                "sensor.vehicle_primary_last_updated_at"
+            ],
+            "substring": [],
+            "regex": []
+        },
+        "outputInitially": true,
+        "outputOnlyOnStateChange": true,
+        "stateType": "str",
+        "ifState": "",
+        "ifStateType": "str",
+        "ifStateOperator": "is",
+        "for": "0",
+        "forType": "num",
+        "forUnits": "minutes",
+        "ignorePrevStateNull": false,
+        "ignorePrevStateUnknown": false,
+        "ignorePrevStateUnavailable": false,
+        "ignoreCurrentStateUnknown": false,
+        "ignoreCurrentStateUnavailable": false,
+        "outputProperties": [
+            {
+                "property": "test_mode",
+                "propertyType": "msg",
+                "value": "false",
+                "valueType": "bool"
+            }
+        ],
+        "x": 240,
+        "y": 270,
+        "wires": [
+            [
+                "vehicle_mileage_entities"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_tick",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_read",
+        "name": "A cada 15 min • viradas e atraso",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "false",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "*/15 * * * *",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 220,
+        "y": 320,
+        "wires": [
+            [
+                "vehicle_mileage_entities"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_accept",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_read",
+        "name": "Aceitar hodômetro atual",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "false",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_event",
+                "v": "accept_current",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 200,
+        "y": 370,
+        "wires": [
+            [
+                "vehicle_mileage_entities"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_entities",
+        "type": "ha-get-entities",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_read",
+        "name": "Ler hodômetro e horário do carro",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "rules": [
+            {
+                "condition": "state_object",
+                "property": "entity_id",
+                "logic": "includes",
+                "value": "sensor.garagem_vehicle_primary_odometer, sensor.vehicle_primary_last_updated_at",
+                "valueType": "str"
+            }
+        ],
+        "outputType": "array",
+        "outputEmptyResults": true,
+        "outputLocationType": "msg",
+        "outputLocation": "mileage_entities",
+        "outputResultsCount": 1,
+        "blockInputOverrides": true,
+        "x": 560,
+        "y": 320,
+        "wires": [
+            [
+                "vehicle_mileage_extract"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_extract",
+        "type": "change",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_read",
+        "name": "Extrair leitura",
+        "rules": [
+            {
+                "t": "set",
+                "p": "mileage_raw",
+                "pt": "msg",
+                "tot": "jsonata",
+                "to": "{\n      \"odometer\": mileage_entities[entity_id = \"sensor.garagem_vehicle_primary_odometer\"][0].state,\n      \"reported_at\": mileage_entities[entity_id = \"sensor.vehicle_primary_last_updated_at\"][0].state\n    }"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 850,
+        "y": 320,
+        "wires": [
+            [
+                "vehicle_mileage_read_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_read_out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_read",
+        "name": "Leitura → normalizar",
+        "mode": "link",
+        "links": [
+            "vehicle_mileage_normalize_in"
+        ],
+        "x": 1130,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_calc",
+        "type": "group",
+        "z": "vehicle_mileage_tab",
+        "name": "2. Normalizar, ler o histórico (no máximo uma vez por hora) e calcular",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_mileage_normalize_in",
+            "vehicle_mileage_normalize",
+            "vehicle_mileage_request",
+            "vehicle_mileage_stats_daily",
+            "vehicle_mileage_stats_hourly",
+            "vehicle_mileage_store",
+            "vehicle_mileage_store_out",
+            "vehicle_mileage_cache_out",
+            "vehicle_mileage_stats_catch",
+            "vehicle_mileage_cache_in",
+            "vehicle_mileage_test_request_out",
+            "vehicle_mileage_test_stats_in",
+            "vehicle_mileage_test_stats",
+            "vehicle_mileage_compute_in",
+            "vehicle_mileage_compute",
+            "vehicle_mileage_lifecycle",
+            "vehicle_mileage_publish_out",
+            "vehicle_mileage_alert_out"
+        ],
+        "x": 64,
+        "y": 460,
+        "w": 1760,
+        "h": 390
+    },
+    {
+        "id": "vehicle_mileage_normalize_in",
+        "type": "link in",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Receber leitura real ou de TESTE",
+        "links": [
+            "vehicle_mileage_read_out",
+            "vehicle_mileage_test_out"
+        ],
+        "x": 115,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_mileage_normalize"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_normalize",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Maior leitura, quedas e viradas",
+        "func": "// One reading of the odometer and of the car's own report time. Keeps the\n// highest reading, the latest valid report and, per month boundary, the\n// highest reading reported before it. Periods use Brasília local time.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = test ? \"vehicle_mileage_test_state_v1\" : \"vehicle_mileage_state_v1\";\nif (test && msg.mileage_event === \"reset\") {\n    for (const name of [key, \"vehicle_mileage_test_incident_v1\", \"vehicle_mileage_test_stats_v1\",\n        \"vehicle_mileage_test_last_dry_run\"]) flow.set(name, null, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"TESTE: estado sintético limpo\" });\n    return null;\n}\nconst now = test ? Number(msg.mileage_now) : Date.now();\nif (!Number.isFinite(now)) return null;\nconst policy = { stale_hours: 24, decrease_tolerance_km: 5, decrease_confirm_minutes: 30,\n    statistics_confirm_minutes: 60, inconsistent_confirm_minutes: 60,\n    ...(flow.get(\"vehicle_mileage_policy_v1\", \"persistent\") ?? {}) };\nconst tz = env.get(\"TZ\") || \"America/Sao_Paulo\";\nconst parts = (t) => {\n    const p = Object.fromEntries(new Intl.DateTimeFormat(\"en-CA\", { timeZone: tz, year: \"numeric\",\n        month: \"2-digit\", day: \"2-digit\", hour: \"2-digit\", minute: \"2-digit\", second: \"2-digit\", hourCycle: \"h23\" })\n        .formatToParts(t).map(({ type, value }) => [type, Number(value)]));\n    return p;\n};\n// Epoch of local midnight; two passes settle any offset change.\nconst midnight = (y, m, d) => {\n    let t = Date.UTC(y, m - 1, d);\n    for (let i = 0; i < 2; i += 1) {\n        const p = parts(t);\n        t -= Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Date.UTC(y, m - 1, d);\n    }\n    return t;\n};\nconst shift = (y, m, delta) => {\n    const index = y * 12 + (m - 1) + delta;\n    return [Math.floor(index / 12), (index % 12) + 1];\n};\nconst monthKey = (y, m) => `${y}-${String(m).padStart(2, \"0\")}`;\nconst local = parts(now);\nconst [py, pm] = shift(local.year, local.month, -1);\nconst [ny, nm] = shift(local.year, local.month, 1);\nconst periods = {\n    tz, month_key: monthKey(local.year, local.month), previous_key: monthKey(py, pm),\n    year_key: monthKey(local.year, 1), year: local.year,\n    year_start: midnight(local.year, 1, 1), previous_start: midnight(py, pm, 1),\n    month_start: midnight(local.year, local.month, 1), next_start: midnight(ny, nm, 1),\n};\n\nconst state = flow.get(key, store) ?? {};\nstate.version = 1;\nstate.before ??= {};\nstate.first_seen_at ??= now;\nconst raw = msg.mileage_raw ?? {};\nconst value = Number(raw.odometer);\nconst at = typeof raw.reported_at === \"number\" ? raw.reported_at : Date.parse(raw.reported_at);\nconst futureLimit = now + 5 * 60_000;\nlet kind = \"invalid\";\nif (Number.isFinite(value) && value > 0 && Number.isFinite(at) && at > 0 && at <= futureLimit) {\n    const highest = state.highest?.value;\n    if (msg.mileage_event === \"accept_current\") {\n        // Explicit owner action: the current reading becomes the new reference.\n        state.highest = { value, at };\n        state.decrease = null;\n        for (const [boundary, entry] of Object.entries(state.before)) {\n            if (entry.value > value) delete state.before[boundary];\n        }\n        kind = \"accepted\";\n    } else if (Number.isFinite(highest) && value < highest - policy.decrease_tolerance_km) {\n        state.decrease = state.decrease ?? { since: now };\n        Object.assign(state.decrease, { value, at, highest });\n        kind = \"decrease\";\n    } else {\n        state.decrease = null;\n        if (!Number.isFinite(highest) || value > highest) state.highest = { value, at };\n        const p = parts(at);\n        const [by, bm] = shift(p.year, p.month, 1);\n        const boundary = monthKey(by, bm);\n        const previous = state.before[boundary];\n        if (!previous || value > previous.value || (value === previous.value && at > previous.at)) {\n            state.before[boundary] = { value, at };\n        }\n        kind = Number.isFinite(highest) && value < highest ? \"small_drop_ignored\" : \"valid\";\n    }\n    if (kind !== \"decrease\" && (!Number.isFinite(state.latest_report_at) || at > state.latest_report_at)) {\n        state.latest_report_at = at;\n    }\n}\nconst keep = Object.keys(state.before).sort().slice(-15);\nstate.before = Object.fromEntries(keep.map((boundary) => [boundary, state.before[boundary]]));\nstate.updated_at = now;\nflow.set(key, state, store);\nmsg.mileage = { now, test, policy, periods, reading_kind: kind, state: JSON.parse(JSON.stringify(state)) };\nnode.status({ fill: kind === \"valid\" ? \"green\" : \"yellow\", shape: \"dot\", text: (test ? \"TESTE \" : \"\") + kind });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_mileage_request"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_request",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Histórico em cache ou nova leitura?",
+        "func": "// Decide whether the long-term statistics must be read again. They are\n// compiled once per hour, so a cached read stays valid until the next compile.\n// Outputs: 1 read statistics, 2 continue with the cache, 3 TESTE statistics.\nconst m = msg.mileage;\nif (!m) return null;\nif (m.test) return [null, null, msg];\nconst HOUR = 3_600_000;\nconst COMPILE_MARGIN = 12 * 60_000;\nconst PENDING_LIMIT = 5 * 60_000;\nconst cache = flow.get(\"vehicle_mileage_stats_cache_v1\") ?? null;\nconst pending = flow.get(\"vehicle_mileage_stats_pending_v1\") ?? null;\nconst fresh = cache && cache.month_key === m.periods.month_key && m.now < cache.valid_until;\nif (fresh) return [null, msg, null];\nif (pending && m.now - pending.at < PENDING_LIMIT) {\n    // A read is in flight: answer from the cache without a second request.\n    return [null, msg, null];\n}\nif (pending) {\n    // The previous read never answered: record it as a failed read.\n    flow.set(\"vehicle_mileage_stats_pending_v1\", null);\n    msg.mileage_stats_error = \"statistics_no_response\";\n    return [null, msg, null];\n}\nconst statistic = env.get(\"ODOMETER_STATISTIC\") || \"sensor.garagem_vehicle_primary_odometer\";\nconst iso = (t) => new Date(t).toISOString();\nconst base = { type: \"recorder/statistics_during_period\", statistic_ids: [statistic],\n    types: [\"state\"], units: { distance: \"km\" } };\nconst p = m.periods;\n// Daily rows: the year start, the start of the data and the owner baseline.\nmsg.mileage_daily_request = { ...base, period: \"day\",\n    start_time: iso(p.year_start - 2 * 24 * HOUR), end_time: iso(m.now) };\n// Hourly rows: the previous month, its same-period point and the month start.\nmsg.mileage_hourly_request = { ...base, period: \"hour\",\n    start_time: iso(p.previous_start - 26 * HOUR), end_time: iso(Math.min(m.now, p.month_start + HOUR)) };\nmsg._observer_owned = [\"vehicle_mileage_stats_daily\", \"vehicle_mileage_stats_hourly\"];\nflow.set(\"vehicle_mileage_stats_pending_v1\", { at: m.now });\nconst hour = Math.floor(m.now / HOUR) * HOUR;\nmsg.mileage_valid_until = m.now - hour < COMPILE_MARGIN ? hour + COMPILE_MARGIN : hour + HOUR + COMPILE_MARGIN;\nreturn [msg, null, null];",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_mileage_stats_daily"
+            ],
+            [
+                "vehicle_mileage_cache_out"
+            ],
+            [
+                "vehicle_mileage_test_request_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_stats_daily",
+        "type": "ha-api",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Histórico diário do hodômetro",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "debugenabled": false,
+        "protocol": "websocket",
+        "method": "get",
+        "path": "",
+        "data": "mileage_daily_request",
+        "dataType": "jsonata",
+        "responseType": "json",
+        "outputProperties": [
+            {
+                "property": "mileage_daily_result",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "results"
+            }
+        ],
+        "x": 960,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_mileage_stats_hourly"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_stats_hourly",
+        "type": "ha-api",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Histórico horário dos meses",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "debugenabled": false,
+        "protocol": "websocket",
+        "method": "get",
+        "path": "",
+        "data": "mileage_hourly_request",
+        "dataType": "jsonata",
+        "responseType": "json",
+        "outputProperties": [
+            {
+                "property": "mileage_hourly_result",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "results"
+            }
+        ],
+        "x": 1250,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_mileage_store"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_store",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Guardar histórico e saúde da leitura",
+        "func": "// Turn the recorder answer into rows, keep the hourly cache and the health of\n// the statistics read. A failed read keeps a cache younger than 3 h.\nconst m = msg.mileage;\nif (!m || m.test) return null;\nconst MAX_CACHE_AGE = 3 * 3_600_000;\nconst statistic = env.get(\"ODOMETER_STATISTIC\") || \"sensor.garagem_vehicle_primary_odometer\";\nconst health = flow.get(\"vehicle_mileage_stats_health_v1\", \"persistent\") ?? {};\nconst stamp = (value) => typeof value === \"number\" ? value : Date.parse(value);\nconst rows = (result) => {\n    if (!result || typeof result !== \"object\" || Array.isArray(result)) return null;\n    const list = result[statistic] ?? [];\n    if (!Array.isArray(list)) return null;\n    return list.map((row) => ({ start: stamp(row?.start), end: stamp(row?.end), state: Number(row?.state) }))\n        .filter((row) => Number.isFinite(row.start) && Number.isFinite(row.end) &&\n            row.state !== null && Number.isFinite(row.state) && row.state > 0);\n};\nlet cache = flow.get(\"vehicle_mileage_stats_cache_v1\") ?? null;\nconst read = \"mileage_daily_result\" in msg || \"mileage_hourly_result\" in msg || msg.error;\nlet failure = msg.mileage_stats_error ?? (msg.error ? \"statistics_read_failed\" : null);\nif (read) flow.set(\"vehicle_mileage_stats_pending_v1\", null);\nif (!failure && read) {\n    const daily = rows(msg.mileage_daily_result);\n    const hourly = rows(msg.mileage_hourly_result);\n    if (daily && hourly) {\n        cache = { month_key: m.periods.month_key, fetched_at: m.now, valid_until: msg.mileage_valid_until, daily, hourly };\n        flow.set(\"vehicle_mileage_stats_cache_v1\", cache);\n        health.fail_since = null;\n        health.last_error = null;\n        health.last_success_at = m.now;\n    } else {\n        failure = \"statistics_invalid_response\";\n    }\n}\nif (failure) {\n    health.fail_since ??= m.now;\n    health.last_error = failure;\n    health.last_failure_at = m.now;\n}\nflow.set(\"vehicle_mileage_stats_health_v1\", health, \"persistent\");\nconst usable = cache && cache.month_key === m.periods.month_key && m.now - cache.fetched_at <= MAX_CACHE_AGE;\nm.stats = usable ? { daily: cache.daily, hourly: cache.hourly, fetched_at: cache.fetched_at } : null;\nm.stats_health = { ...health };\ndelete msg.mileage_daily_result;\ndelete msg.mileage_hourly_result;\ndelete msg.mileage_daily_request;\ndelete msg.mileage_hourly_request;\ndelete msg.error;\nnode.status({ fill: failure ? \"yellow\" : \"green\", shape: \"dot\", text: failure ?? \"estatísticas lidas\" });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1530,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_mileage_store_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_store_out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Histórico → calcular",
+        "mode": "link",
+        "links": [
+            "vehicle_mileage_compute_in"
+        ],
+        "x": 1770,
+        "y": 520,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_cache_out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Cache ou sem resposta → guardar",
+        "mode": "link",
+        "links": [
+            "vehicle_mileage_cache_in"
+        ],
+        "x": 870,
+        "y": 600,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_stats_catch",
+        "type": "catch",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Falha ao ler o histórico",
+        "scope": [
+            "vehicle_mileage_stats_daily",
+            "vehicle_mileage_stats_hourly"
+        ],
+        "uncaught": false,
+        "x": 1150,
+        "y": 600,
+        "wires": [
+            [
+                "vehicle_mileage_store"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_cache_in",
+        "type": "link in",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Receber cache ou falta de resposta",
+        "links": [
+            "vehicle_mileage_cache_out"
+        ],
+        "x": 1380,
+        "y": 650,
+        "wires": [
+            [
+                "vehicle_mileage_store"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_request_out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "TESTE → histórico sintético",
+        "mode": "link",
+        "links": [
+            "vehicle_mileage_test_stats_in"
+        ],
+        "x": 870,
+        "y": 650,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_test_stats_in",
+        "type": "link in",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Receber pedido de TESTE",
+        "links": [
+            "vehicle_mileage_test_request_out"
+        ],
+        "x": 115,
+        "y": 720,
+        "wires": [
+            [
+                "vehicle_mileage_test_stats"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_stats",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "TESTE: histórico sintético",
+        "func": "// TESTE: synthetic recorder rows. History starts on 10/06/2026 00:00\n// (Brasília) at 40.000 km and grows 40 km per day; nothing reads the recorder.\nconst m = msg.mileage;\nif (!m?.test) return null;\nconst HOUR = 3_600_000;\nconst START = Date.parse(\"2026-06-10T03:00:00Z\");\nconst reading = (t) => Math.round((40000 + 40 * (t - START) / (24 * HOUR)) * 10) / 10;\nconst health = flow.get(\"vehicle_mileage_test_stats_v1\", \"memoryOnly\") ?? {};\nif (msg.test_stats_fail === true) {\n    health.fail_since ??= m.now;\n    health.last_error = \"statistics_read_failed\";\n    flow.set(\"vehicle_mileage_test_stats_v1\", health, \"memoryOnly\");\n    m.stats = null;\n    m.stats_health = { ...health };\n    return msg;\n}\nconst build = (from, to, step) => {\n    const rows = [];\n    for (let start = Math.max(from, START); start + step <= to + step && start < to; start += step) {\n        rows.push({ start, end: start + step, state: reading(Math.min(start + step, to)) });\n    }\n    return rows;\n};\nconst p = m.periods;\nm.stats = {\n    daily: build(p.year_start - 2 * 24 * HOUR, m.now, 24 * HOUR).filter((row) => row.end <= m.now + 24 * HOUR),\n    hourly: build(p.previous_start - 26 * HOUR, Math.min(m.now, p.month_start + HOUR), HOUR)\n        .filter((row) => row.end <= m.now),\n    fetched_at: m.now,\n};\nhealth.fail_since = null;\nhealth.last_error = null;\nhealth.last_success_at = m.now;\nflow.set(\"vehicle_mileage_test_stats_v1\", health, \"memoryOnly\");\nm.stats_health = { ...health };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 330,
+        "y": 720,
+        "wires": [
+            [
+                "vehicle_mileage_compute"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_compute_in",
+        "type": "link in",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Receber histórico real",
+        "links": [
+            "vehicle_mileage_store_out"
+        ],
+        "x": 450,
+        "y": 800,
+        "wires": [
+            [
+                "vehicle_mileage_compute"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_compute",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Calcular mês, mês anterior e ano",
+        "func": "// Distance per period = odometer at the end - odometer at the start. A start\n// reading is the highest reading reported up to that instant, from the recorder\n// rows or the flow's own month-boundary record, if it is at most 26 h older.\n// Without it the period starts at the first recorded reading (partial) or is\n// unavailable. Nothing is estimated.\nconst m = msg.mileage;\nif (!m) return null;\nconst GAP = 26 * 3_600_000;\nconst p = m.periods;\nconst state = m.state ?? {};\nconst tolerance = Number(m.policy?.decrease_tolerance_km ?? 5);\nconst rows = [...(m.stats?.daily ?? []), ...(m.stats?.hourly ?? [])].sort((a, b) => a.end - b.end);\nconst round = (value) => value === null ? null : Math.round(value * 10) / 10;\nconst fromRows = (t) => {\n    const before = rows.filter((row) => row.end <= t);\n    if (!before.length || t - before[before.length - 1].end > GAP) return null;\n    return Math.max(...before.map((row) => row.state));\n};\nconst fromBoundary = (t, key) => {\n    const entry = state.before?.[key];\n    return entry && entry.at < t && t - entry.at <= GAP ? entry.value : null;\n};\nconst readingAt = (t, key) => {\n    const values = [fromRows(t), key ? fromBoundary(t, key) : null].filter((value) => value !== null);\n    return values.length ? Math.max(...values) : null;\n};\nconst first = rows.length ? rows.reduce((a, b) => (b.end < a.end ? b : a)) : null;\nconst coverage = first ? { at: first.end, value: first.state } : null;\nconst latestRow = rows.length ? Math.max(...rows.map((row) => row.state)) : null;\nconst current = Number.isFinite(state.highest?.value) ? Math.max(state.highest.value, latestRow ?? 0) : latestRow;\nlet inconsistent = false;\nconst period = (start, end, endValue, startValue, extra = null) => {\n    let base = startValue;\n    let kind = \"complete\";\n    let since = start;\n    if (base === null) {\n        // The earliest real reading inside the period: owner baseline or first recorded row.\n        const inside = [extra, coverage].filter((entry) => entry && entry.at >= start && entry.at < end)\n            .sort((a, b) => a.at - b.at)[0];\n        if (inside) {\n            base = inside.value;\n            since = inside.at;\n            kind = inside.at === start ? \"complete\" : \"partial\";\n        }\n    }\n    if (base === null || endValue === null || endValue === undefined) return { km: null, coverage: \"unavailable\", since: null };\n    const km = endValue - base;\n    if (km < -tolerance) inconsistent = true;\n    return { km: round(Math.max(0, km)), coverage: kind, since };\n};\nconst monthStart = readingAt(p.month_start, p.month_key);\nconst month = period(p.month_start, m.now, current, monthStart);\nconst previousStart = readingAt(p.previous_start, p.previous_key);\nconst previous = period(p.previous_start, p.month_start, monthStart, previousStart);\n// Same point in the previous month: as much time since its start as now.\nconst point = Math.min(p.month_start, p.previous_start + (m.now - p.month_start));\nconst samePoint = previous.coverage === \"complete\" ? readingAt(point, null) : null;\nconst same = samePoint === null ? { km: null, coverage: \"unavailable\", since: null }\n    : period(p.previous_start, point, samePoint, previousStart);\nlet baseline = null;\nconst owner = m.policy ?? {};\nif (owner.year_baseline_date && String(owner.year_baseline_date).startsWith(String(p.year))) {\n    const [y, mo, d] = owner.year_baseline_date.split(\"-\").map(Number);\n    // Local midnight of that day; Brasília has no daylight saving time.\n    const at = Date.UTC(y, mo - 1, d) - (Date.UTC(y, 0, 1) - p.year_start);\n    if (at >= p.year_start && at < m.now) baseline = { value: Number(owner.year_baseline_km), at };\n}\nconst yearStart = readingAt(p.year_start, p.year_key);\nconst year = period(p.year_start, m.now, current, yearStart, baseline);\nconst comparable = month.coverage === \"complete\" && same.coverage === \"complete\" && same.km !== null;\nconst comparison = {\n    km: comparable ? round(month.km - same.km) : null,\n    pct: comparable && same.km >= 1 ? round(100 * (month.km - same.km) / same.km) : null,\n    coverage: comparable ? \"complete\" : \"unavailable\",\n};\nm.result = {\n    month_km: month.km, month_coverage: month.coverage, month_since: month.since,\n    previous_month_km: previous.km, previous_month_coverage: previous.coverage, previous_month_since: previous.since,\n    same_period_km: same.km, same_period_until: point,\n    comparison_km: comparison.km, comparison_pct: comparison.pct, comparison_coverage: comparison.coverage,\n    year_km: year.km, year_coverage: year.coverage, year_since: year.since,\n    year_source: baseline && yearStart === null && year.since === baseline.at ? \"owner_baseline\" : \"statistics\",\n    data_start: coverage?.at ?? null, odometer_km: current === null ? null : round(current),\n    statistics_available: rows.length > 0, inconsistent,\n};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 700,
+        "y": 760,
+        "wires": [
+            [
+                "vehicle_mileage_lifecycle"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_lifecycle",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Classificar e manter incidente",
+        "func": "// Classify the result and keep one incident. Only a confirmed error alerts;\n// a parked car, zero km or partial history never do. Recovery dismisses the\n// Home Assistant notice without a push. Outputs: 1 publish, 2 observer.\nconst m = msg.mileage;\nif (!m?.result) return null;\nconst test = m.test === true;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = test ? \"vehicle_mileage_test_incident_v1\" : \"vehicle_mileage_incident_v1\";\nconst MIN = 60_000;\nconst policy = m.policy;\nconst state = m.state ?? {};\nconst health = m.stats_health ?? {};\nconst result = m.result;\nconst memory = flow.get(key, store) ?? {};\nmemory.inconsistent_since = result.inconsistent ? (memory.inconsistent_since ?? m.now) : null;\nconst staleMs = policy.stale_hours * 60 * MIN;\nconst lastReport = Number.isFinite(state.latest_report_at) ? state.latest_report_at : null;\nconst silentSince = lastReport ?? state.first_seen_at ?? m.now;\nconst checks = [\n    [\"odometer_decreased\", state.decrease && m.now - state.decrease.since >= policy.decrease_confirm_minutes * MIN],\n    [\"odometer_stale\", m.now - silentSince >= staleMs],\n    [\"statistics_unavailable\", health.fail_since && m.now - health.fail_since >= policy.statistics_confirm_minutes * MIN],\n    [\"calculation_inconsistent\", memory.inconsistent_since !== null &&\n        m.now - memory.inconsistent_since >= policy.inconsistent_confirm_minutes * MIN],\n];\nconst error = checks.find(([, active]) => active)?.[0] ?? null;\nconst detectedAt = {\n    odometer_decreased: state.decrease?.since, odometer_stale: silentSince + staleMs,\n    statistics_unavailable: health.fail_since, calculation_inconsistent: memory.inconsistent_since,\n}[error] ?? m.now;\nconst partial = [\"month_coverage\", \"previous_month_coverage\", \"year_coverage\"]\n    .some((name) => result[name] !== \"complete\");\nconst status = error ? \"error\" : !result.statistics_available && lastReport === null ? \"waiting\"\n    : partial ? \"partial\" : \"ok\";\nconst reason = error ?? (status === \"waiting\" ? \"waiting_first_reading\" : partial ? \"history_partial\" : \"ok\");\nconst iso = (t) => Number.isFinite(t) ? new Date(t).toISOString() : null;\nconst published = {\n    ...result, status, reason, error: Boolean(error),\n    month_start: iso(m.periods.month_start), previous_month_start: iso(m.periods.previous_start),\n    year_start: iso(m.periods.year_start), month_since: iso(result.month_since),\n    previous_month_since: iso(result.previous_month_since), year_since: iso(result.year_since),\n    same_period_until: iso(result.same_period_until), data_start: iso(result.data_start),\n    odometer_reported_at: iso(lastReport), statistics_read_at: iso(m.stats?.fetched_at),\n    calculated_at: iso(m.now), test_mode: test,\n};\ndelete published.inconsistent;\ndelete published.statistics_available;\n\nconst fmt = (value, en) => Number(value).toLocaleString(en ? \"en-US\" : \"pt-BR\", { maximumFractionDigits: 1 });\nconst when = (t, en) => Number.isFinite(t) ? new Intl.DateTimeFormat(en ? \"en-GB\" : \"pt-BR\", {\n    timeZone: m.periods.tz, day: \"2-digit\", month: \"2-digit\", hour: \"2-digit\", minute: \"2-digit\" }).format(t) : \"—\";\nconst copy = (en) => {\n    const tab = \"quilometragem_carro\";\n    const t = (pt, english) => (en ? english : pt);\n    if (error === \"odometer_decreased\") return [t(\"Carro: hodômetro diminuiu\", \"Car: odometer went down\"), t(\n        `O carro informa ${fmt(state.decrease.value)} km, abaixo da maior leitura (${fmt(state.decrease.highest)} km). A quilometragem segue pela maior leitura. O que fazer: confira o hodômetro no painel do carro. Se ele foi trocado, use \"Aceitar hodômetro atual\" na aba ${tab} do Node-RED.`,\n        `The car reports ${fmt(state.decrease.value, true)} km, below the highest reading (${fmt(state.decrease.highest, true)} km). Mileage keeps using the highest reading. What to do: check the odometer on the car's dashboard. If it was replaced, use \"Aceitar hodômetro atual\" in the ${tab} Node-RED tab.`)];\n    if (error === \"odometer_stale\") return [t(\"Carro: hodômetro sem leitura\", \"Car: no odometer reading\"), t(\n        `O carro não envia uma leitura válida do hodômetro desde ${when(silentSince)}. Os quilômetros do mês e do ano podem estar desatualizados. O que fazer: confira a integração Bluelink e o estado no painel do carro.`,\n        `The car has not sent a valid odometer reading since ${when(silentSince, true)}. Month and year mileage may be out of date. What to do: check the Bluelink integration and the status on the car dashboard.`)];\n    if (error === \"statistics_unavailable\") return [t(\"Carro: cálculo da quilometragem falhou\", \"Car: mileage calculation failed\"), t(\n        `O Node-RED não consegue ler o histórico do hodômetro no Home Assistant desde ${when(health.fail_since)}. A quilometragem do mês e do ano pode ficar indisponível. O que fazer: confira o Recorder do Home Assistant e a aba ${tab} do Node-RED.`,\n        `Node-RED cannot read the odometer history from Home Assistant since ${when(health.fail_since, true)}. Month and year mileage may be unavailable. What to do: check the Home Assistant Recorder and the ${tab} Node-RED tab.`)];\n    return [t(\"Carro: quilometragem inconsistente\", \"Car: inconsistent mileage\"), t(\n        `Uma leitura de início de período ficou acima do hodômetro atual (${fmt(result.odometer_km)} km). Os quilômetros desse período aparecem como zero. O que fazer: confira o histórico do hodômetro e a aba ${tab} do Node-RED.`,\n        `A period's start reading is above the current odometer (${fmt(result.odometer_km, true)} km). That period shows zero km. What to do: check the odometer history and the ${tab} Node-RED tab.`)];\n};\nconst alert = (incident, open) => {\n    const [title, message] = open ? copy(false) : [\"Carro: alerta da quilometragem encerrado\", \"A condição foi resolvida.\"];\n    const [titleEn, messageEn] = open ? copy(true) : [\"Car: mileage alert closed\", \"The condition was resolved.\"];\n    const body = { audience: \"owner\", severity: open ? \"warning\" : \"resolved\", title, message,\n        translations: { en: { title: titleEn, message: messageEn } } };\n    return { _global_observer_test: test, observer_alert: body, alert: body, payload: {\n        test_mode: test, observer_kind: \"domain_alert\", incident_key: \"vehicle_mileage_\" + incident,\n        flow_id: \"vehicle_mileage_tab\", source_id: \"vehicle_mileage_lifecycle\", reason: open ? incident : \"closed\",\n        severity: body.severity, mobile_notification: open, persistent_notification_operation: open ? \"create\" : \"dismiss\",\n        source_observed_at: iso(open ? detectedAt : m.now), source_time_kind: \"producer_observation\",\n        first_detected_at: iso(open ? detectedAt : m.now), policy_decided_at: iso(m.now),\n    } };\n};\nconst alerts = [];\nif (memory.open && memory.open.reason !== error) {\n    alerts.push(alert(memory.open.reason, false));\n    memory.open = null;\n}\nif (error && !memory.open) {\n    memory.open = { reason: error, since: m.now };\n    alerts.push(alert(error, true));\n}\nflow.set(key, memory, store);\nmsg.payload = published;\nnode.status({ fill: status === \"ok\" ? \"green\" : \"yellow\", shape: error ? \"ring\" : \"dot\",\n    text: `${test ? \"TESTE \" : \"\"}${status} · ${reason}` });\nreturn [msg, alerts.length ? alerts : null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1010,
+        "y": 760,
+        "wires": [
+            [
+                "vehicle_mileage_publish_out"
+            ],
+            [
+                "vehicle_mileage_alert_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_publish_out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Resultado → publicar",
+        "mode": "link",
+        "links": [
+            "vehicle_mileage_publish_in"
+        ],
+        "x": 1250,
+        "y": 740,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_alert_out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_calc",
+        "name": "Erro ou encerramento → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 1250,
+        "y": 790,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_effect",
+        "type": "group",
+        "z": "vehicle_mileage_tab",
+        "name": "3. Publicar no Home Assistant ou dry-run; alertas pelo monitor global",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_mileage_publish_in",
+            "vehicle_mileage_effect_gate",
+            "vehicle_mileage_publish",
+            "vehicle_mileage_mqtt",
+            "vehicle_mileage_dry_run"
+        ],
+        "x": 64,
+        "y": 900,
+        "w": 1210,
+        "h": 190
+    },
+    {
+        "id": "vehicle_mileage_publish_in",
+        "type": "link in",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_effect",
+        "name": "Receber resultado",
+        "links": [
+            "vehicle_mileage_publish_out"
+        ],
+        "x": 115,
+        "y": 960,
+        "wires": [
+            [
+                "vehicle_mileage_effect_gate"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_effect_gate",
+        "type": "switch",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_effect",
+        "name": "Produção ou TESTE?",
+        "property": "payload.test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "false"
+            },
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 330,
+        "y": 960,
+        "wires": [
+            [
+                "vehicle_mileage_publish"
+            ],
+            [
+                "vehicle_mileage_dry_run"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_publish",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_effect",
+        "name": "Descoberta MQTT e estado",
+        "func": "// Production only: MQTT discovery (once per start) and the retained state that\n// feeds the Home Assistant sensors. TESTE never reaches this node.\nif (msg.payload?.test_mode !== false) return null;\nconst STATE = \"homeassistant/vehicle_primary/mileage/state\";\nconst device = { identifiers: [\"vehicle_primary_mileage\"], name: \"Quilometragem do carro\",\n    manufacturer: \"Node-RED\", model: \"quilometragem_carro\" };\nconst common = { state_topic: STATE, availability_topic: \"nodered/status\",\n    payload_available: \"online\", payload_not_available: \"offline\", device };\nconst km = { unit_of_measurement: \"km\", device_class: \"distance\", state_class: \"measurement\",\n    suggested_display_precision: 0 };\nconst sensors = [\n    [\"month\", \"Mês atual\", \"month_km\", km, \"mdi:calendar-month\"],\n    [\"previous_month\", \"Mês anterior\", \"previous_month_km\", km, \"mdi:calendar-arrow-left\"],\n    [\"same_period\", \"Mesmo período do mês anterior\", \"same_period_km\", km, \"mdi:calendar-range\"],\n    [\"month_change\", \"Variação do mês\", \"comparison_pct\",\n        { unit_of_measurement: \"%\", state_class: \"measurement\", suggested_display_precision: 0 }, \"mdi:swap-vertical\"],\n    [\"year\", \"Ano\", \"year_km\", km, \"mdi:calendar-blank\"],\n    [\"data_start\", \"Início dos dados\", \"data_start\", { device_class: \"timestamp\" }, \"mdi:calendar-start\"],\n    [\"status\", \"Estado\", \"status\", {}, \"mdi:counter\"],\n    [\"reason\", \"Motivo do estado\", \"reason\", {}, \"mdi:information-outline\"],\n];\nconst out = [];\nif (!flow.get(\"vehicle_mileage_discovery_sent\")) {\n    for (const [id, name, field, extra, icon] of sensors) {\n        out.push({ topic: `homeassistant/sensor/vehicle_primary_mileage_${id}/config`, retain: true, qos: 1,\n            payload: JSON.stringify({ name, unique_id: `vehicle_primary_mileage_${id}`,\n                default_entity_id: `sensor.vehicle_primary_mileage_${id}`, icon, ...common, ...extra,\n                value_template: `{{ value_json.${field} if value_json.${field} is not none else 'None' }}`,\n                ...(id === \"status\" ? { json_attributes_topic: STATE } : {}) }) });\n    }\n    flow.set(\"vehicle_mileage_discovery_sent\", true);\n}\nout.push({ topic: STATE, retain: true, qos: 1, payload: JSON.stringify(msg.payload) });\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 620,
+        "y": 940,
+        "wires": [
+            [
+                "vehicle_mileage_mqtt"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_mqtt",
+        "type": "mqtt out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_effect",
+        "name": "Publicar sensores de quilometragem",
+        "topic": "",
+        "qos": "1",
+        "retain": "true",
+        "respTopic": "",
+        "contentType": "application/json",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "721c47f31046b8bc",
+        "x": 920,
+        "y": 940,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_dry_run",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_effect",
+        "name": "TESTE: registrar publicação simulada",
+        "func": "// TESTE: record what production would publish; no MQTT, no service.\nconst record = { simulated: true, dispatched: false, status: msg.payload?.status ?? null,\n    reason: msg.payload?.reason ?? null, payload: msg.payload ?? null };\nflow.set(\"vehicle_mileage_test_last_dry_run\", record, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE simulado: ${record.status} · ${record.reason}` });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 1020,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_test",
+        "type": "group",
+        "z": "vehicle_mileage_tab",
+        "name": "4. TESTE manual sem MQTT, sem serviço e sem notificação real",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_mileage_test_help",
+            "vehicle_mileage_test_reset",
+            "vehicle_mileage_test_normal",
+            "vehicle_mileage_test_parked",
+            "vehicle_mileage_test_drop",
+            "vehicle_mileage_test_drop_confirmed",
+            "vehicle_mileage_test_recovered",
+            "vehicle_mileage_test_stale",
+            "vehicle_mileage_test_unavailable",
+            "vehicle_mileage_test_stats_fail",
+            "vehicle_mileage_test_stats_fail_confirmed",
+            "vehicle_mileage_test_rollover",
+            "vehicle_mileage_test_reading",
+            "vehicle_mileage_test_out"
+        ],
+        "x": 64,
+        "y": 1140,
+        "w": 1210,
+        "h": 640
+    },
+    {
+        "id": "vehicle_mileage_test_help",
+        "type": "comment",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "TESTE: siga a ordem dos números",
+        "info": "Relógio sintético; histórico sintético de 40 km/dia desde 10/06/2026. Resultados no terminal dry-run e no monitor global em dry-run.\nT1 reset → T2 normal (17/08 15:00): ok, ano parcial.\nT3 carro parado 6 h depois: mesma leitura, sem alerta.\nT4 queda de 50 km → T5 a queda continua 40 min depois: alerta → T6 leitura volta: encerramento sem push.\nT1 → T7 sem leitura há 30 h: alerta imediato. T8 hodômetro indisponível: não muda o cálculo.\nT1 → T9 histórico falha → T10 falha 65 min depois: alerta → T2 encerra.\nT1 → T11 virada de mês (01/09 00:05): agosto vira mês anterior, mês atual começa em 0.",
+        "x": 300,
+        "y": 1180,
+        "wires": []
+    },
+    {
+        "id": "vehicle_mileage_test_reset",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T1 reset",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_event",
+                "v": "reset",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1240,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_normal",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T2 leitura normal",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786989600000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1285,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_parked",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T3 carro parado 6 h depois",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1787011200000",
+                "vt": "num"
+            },
+            {
+                "p": "mileage_test_odometer_at",
+                "v": "1786989600000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1330,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_drop",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T4 queda de 50 km",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786990200000",
+                "vt": "num"
+            },
+            {
+                "p": "mileage_test_delta_km",
+                "v": "-50",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1375,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_drop_confirmed",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T5 queda 40 min depois",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786992600000",
+                "vt": "num"
+            },
+            {
+                "p": "mileage_test_delta_km",
+                "v": "-50",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1420,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_recovered",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T6 leitura recuperada",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786992900000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1465,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_stale",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T7 sem leitura há 30 h",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786989600000",
+                "vt": "num"
+            },
+            {
+                "p": "mileage_test_reported_ago_min",
+                "v": "1800",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1510,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_unavailable",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T8 hodômetro indisponível",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786990800000",
+                "vt": "num"
+            },
+            {
+                "p": "mileage_test_unavailable",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1555,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_stats_fail",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T9 histórico falha",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786989600000",
+                "vt": "num"
+            },
+            {
+                "p": "test_stats_fail",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1600,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_stats_fail_confirmed",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T10 falha 65 min depois",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1786993500000",
+                "vt": "num"
+            },
+            {
+                "p": "test_stats_fail",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1645,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_rollover",
+        "type": "inject",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "T11 virada de mês",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "mileage_now",
+                "v": "1788231900000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1690,
+        "wires": [
+            [
+                "vehicle_mileage_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_reading",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "TESTE: leitura sintética",
+        "func": "// TESTE: synthetic odometer on the same 40 km/day line as the synthetic\n// statistics. Nothing reads or writes Home Assistant.\nif (msg.test_mode !== true) return null;\nif (msg.mileage_event === \"reset\") return msg;\nconst START = Date.parse(\"2026-06-10T03:00:00Z\");\nconst now = Number(msg.mileage_now);\nconst reportedAt = now - Number(msg.mileage_test_reported_ago_min ?? 10) * 60_000;\nconst at = Number(msg.mileage_test_odometer_at ?? reportedAt);\nconst value = Math.round((40000 + 40 * (at - START) / 86_400_000 + Number(msg.mileage_test_delta_km ?? 0)) * 10) / 10;\nmsg.mileage_raw = {\n    odometer: msg.mileage_test_unavailable === true ? \"unavailable\" : value,\n    reported_at: reportedAt,\n};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 1465,
+        "wires": [
+            [
+                "vehicle_mileage_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_mileage_test_out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "vehicle_mileage_test",
+        "name": "TESTE → normalizar",
+        "mode": "link",
+        "links": [
+            "vehicle_mileage_normalize_in"
+        ],
+        "x": 920,
+        "y": 1465,
+        "wires": []
+    },
+    {
+        "id": "global_observer_coverage__vehicle_mileage_tab__group",
+        "type": "group",
+        "z": "vehicle_mileage_tab",
+        "name": "Observabilidade global: erros e indisponibilidade",
+        "style": {
+            "label": true,
+            "color": "#d97b72"
+        },
+        "nodes": [
+            "global_observer_coverage__vehicle_mileage_tab__catch",
+            "global_observer_coverage__vehicle_mileage_tab__status",
+            "global_observer_coverage__vehicle_mileage_tab__annotate",
+            "global_observer_coverage__vehicle_mileage_tab__out"
+        ],
+        "x": 1960,
+        "y": 40,
+        "w": 720,
+        "h": 162
+    },
+    {
+        "id": "global_observer_coverage__vehicle_mileage_tab__catch",
+        "type": "catch",
+        "z": "vehicle_mileage_tab",
+        "g": "global_observer_coverage__vehicle_mileage_tab__group",
+        "name": "Capturar erros de toda a aba",
+        "scope": null,
+        "uncaught": false,
+        "x": 2100,
+        "y": 100,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_mileage_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_mileage_tab__status",
+        "type": "status",
+        "z": "vehicle_mileage_tab",
+        "g": "global_observer_coverage__vehicle_mileage_tab__group",
+        "name": "Observar indisponibilidade da aba",
+        "scope": null,
+        "x": 2110,
+        "y": 160,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_mileage_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_mileage_tab__annotate",
+        "type": "function",
+        "z": "vehicle_mileage_tab",
+        "g": "global_observer_coverage__vehicle_mileage_tab__group",
+        "name": "Identificar fluxo observado",
+        "func": "msg._global_observer = {\"flow_id\":\"vehicle_mileage_tab\",\"flow_label\":\"quilometragem_carro\"};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2380,
+        "y": 130,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_mileage_tab__out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_mileage_tab__out",
+        "type": "link out",
+        "z": "vehicle_mileage_tab",
+        "g": "global_observer_coverage__vehicle_mileage_tab__group",
+        "name": "Falha da aba → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_events_in"
+        ],
+        "x": 2625,
+        "y": 130,
+        "wires": []
     }
 ]

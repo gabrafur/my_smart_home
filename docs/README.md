@@ -76,6 +76,7 @@ placeholders.
 - [Integração Moni Mobile / Intelbras](INTEGRACAO_MONI_MOBILE_INTELBRAS.md)
 - [Integração Hyundai/Kia](VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md)
 - [Lembrete noturno para travar o carro](LEMBRETE_TRAVAR_CARRO_NODERED.md) · [English](VEHICLE_LOCK_REMINDER_NODERED.en.md)
+- [Quilometragem do carro (mês, mês anterior e ano)](QUILOMETRAGEM_CARRO_NODERED.md) · [English](VEHICLE_MILEAGE_NODERED.en.md)
 - [Runbook de atualização Hyundai/Kia](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md)
 - [Portão: relé local](PORTAO_GARAGEM_RELE_LOCAL.md)
 - [Portão: botão de pulso](PORTAO_GARAGEM_BOTAO_PULSO.md)

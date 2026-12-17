@@ -10,6 +10,9 @@
     "/painel-casa": "/casa-en"
   },
   "exact": {
+    "Quilometragem": "Mileage",
+    "Este mês": "This month",
+    "No ano": "This year",
     "Cobertura Zigbee": "Zigbee coverage",
     "Refletores do jardim": "Garden floodlights",
     "Sinal no mapa · 24 h": "Map signal · 24 h",
@@ -1397,6 +1400,98 @@
     [
       "'outro disco'",
       "'other disk'"
+    ],
+    [
+      "['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']",
+      "['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']"
+    ],
+    [
+      "'o hodômetro informado diminuiu; os valores seguem a maior leitura'",
+      "'the reported odometer went down; values follow the highest reading'"
+    ],
+    [
+      "'o carro não envia uma leitura válida do hodômetro'",
+      "'the car is not sending a valid odometer reading'"
+    ],
+    [
+      "'o histórico do hodômetro não pode ser lido no Home Assistant'",
+      "'the odometer history cannot be read in Home Assistant'"
+    ],
+    [
+      "'uma leitura de início de período ficou acima do hodômetro atual'",
+      "'a period start reading is above the current odometer'"
+    ],
+    [
+      "**Mês anterior{% if previous_name %}",
+      "**Previous month{% if previous_name %}"
+    ],
+    [
+      " desde {{ previous_since_ts",
+      " since {{ previous_since_ts"
+    ],
+    [
+      "**Mês anterior** · sem histórico do hodômetro para o mês inteiro.",
+      "**Previous month** · no odometer history for the whole month."
+    ],
+    [
+      " a mais** que no mesmo período de {{ previous_name }}",
+      " more** than in the same period of {{ previous_name }}"
+    ],
+    [
+      " a menos** que no mesmo período de {{ previous_name }}",
+      " less** than in the same period of {{ previous_name }}"
+    ],
+    [
+      "**Mesma distância** do mesmo período de {{ previous_name }}",
+      "**Same distance** as in the same period of {{ previous_name }}"
+    ],
+    [
+      "**Comparação indisponível** · falta o histórico do mesmo período do mês anterior.",
+      "**Comparison unavailable** · the history for the same period of the previous month is missing."
+    ],
+    [
+      "**Erro na quilometragem** ·",
+      "**Mileage error** ·"
+    ],
+    [
+      " desde {{ report_ts",
+      " since {{ report_ts"
+    ],
+    [
+      "**Ano parcial** ·",
+      "**Partial year** ·"
+    ],
+    [
+      "leitura informada em {{ year_since_ts",
+      "reading provided on {{ year_since_ts"
+    ],
+    [
+      "histórico do hodômetro desde {{ year_since_ts",
+      "odometer history since {{ year_since_ts"
+    ],
+    [
+      "**Ano indisponível** · sem histórico do hodômetro neste ano.",
+      "**Year unavailable** · no odometer history this year."
+    ],
+    [
+      "**Mês parcial** · histórico desde {{ month_since_ts",
+      "**Partial month** · history since {{ month_since_ts"
+    ],
+    [
+      "**Mês indisponível** · sem leitura do início do mês.",
+      "**Month unavailable** · no reading at the start of the month."
+    ],
+    [
+      "**Histórico completo** · mês e ano calculados pelo hodômetro.",
+      "**Complete history** · month and year calculated from the odometer."
+    ],
+    [
+      "**Aguardando a primeira leitura do hodômetro**.",
+      "**Waiting for the first odometer reading**."
+    ],
+    [
+      "**Quilometragem indisponível** · o Node-RED ainda não publicou o cálculo.",
+      "**Mileage unavailable** · Node-RED has not published the calculation yet."
     ]
   ]
 }

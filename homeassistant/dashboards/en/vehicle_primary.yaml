@@ -10,6 +10,7 @@ views:
     dense_section_placement: true
     sections:
       - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Status
@@ -38,6 +39,29 @@ views:
                 name: Low fuel
                 icon: mdi:fuel
       - type: grid
+        cards:
+          - type: heading
+            heading: Mileage
+            icon: mdi:counter
+          - type: grid
+            columns: 2
+            square: false
+            cards:
+              - type: tile
+                entity: sensor.vehicle_primary_mileage_month
+                name: This month
+                icon: mdi:calendar-month
+              - type: tile
+                entity: sensor.vehicle_primary_mileage_year
+                name: This year
+                icon: mdi:calendar-blank
+          - type: markdown
+            content: |-
+              {% from 'formatting.jinja' import format_number_ptbr %} {% set mileage = 'sensor.vehicle_primary_mileage_status' %} {% set status = states(mileage) %} {% set reason = state_attr(mileage, 'reason') %} {% set month_names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] %} {% set previous_ts = as_timestamp(state_attr(mileage, 'previous_month_start'), none) %} {% set previous_name = month_names[(previous_ts | timestamp_custom('%m', true) | int) - 1] if previous_ts else none %} {% set previous_km = state_attr(mileage, 'previous_month_km') %} {% set previous_coverage = state_attr(mileage, 'previous_month_coverage') %} {% set previous_since_ts = as_timestamp(state_attr(mileage, 'previous_month_since'), none) %} {% set same_km = state_attr(mileage, 'same_period_km') %} {% set change_km = state_attr(mileage, 'comparison_km') %} {% set change_pct = state_attr(mileage, 'comparison_pct') %} {% set month_coverage = state_attr(mileage, 'month_coverage') %} {% set month_since_ts = as_timestamp(state_attr(mileage, 'month_since'), none) %} {% set year_coverage = state_attr(mileage, 'year_coverage') %} {% set year_since_ts = as_timestamp(state_attr(mileage, 'year_since'), none) %} {% set year_source = state_attr(mileage, 'year_source') %} {% set report_ts = as_timestamp(state_attr(mileage, 'odometer_reported_at'), none) %} {% set reason_labels = dict(odometer_decreased='the reported odometer went down; values follow the highest reading', odometer_stale='the car is not sending a valid odometer reading', statistics_unavailable='the odometer history cannot be read in Home Assistant', calculation_inconsistent='a period start reading is above the current odometer') %} {% if previous_km is number %} **Previous month{% if previous_name %} ({{ previous_name }}){% endif %}** · {{ format_number_ptbr(previous_km, 1) }} km{% if previous_coverage == 'partial' and previous_since_ts %} since {{ previous_since_ts | timestamp_custom('%d/%m/%Y', true) }}{% endif %} {% else %} **Previous month** · no odometer history for the whole month. {% endif %}
+              {% if change_km is number and change_km > 0 %}🔺 **{% if change_pct is number %}{{ format_number_ptbr(change_pct, 0) }}%{% else %}{{ format_number_ptbr(change_km, 1) }} km{% endif %} more** than in the same period of {{ previous_name }} ({{ format_number_ptbr(same_km, 1) }} km). {% elif change_km is number and change_km < 0 %}🔻 **{% if change_pct is number %}{{ format_number_ptbr(change_pct | abs, 0) }}%{% else %}{{ format_number_ptbr(change_km | abs, 1) }} km{% endif %} less** than in the same period of {{ previous_name }} ({{ format_number_ptbr(same_km, 1) }} km). {% elif change_km is number %}⚪ **Same distance** as in the same period of {{ previous_name }} ({{ format_number_ptbr(same_km, 1) }} km). {% else %}⚪ **Comparison unavailable** · the history for the same period of the previous month is missing. {% endif %}
+              {% if status == 'error' %}🔴 **Mileage error** · {{ reason_labels.get(reason, reason) }}{% if reason == 'odometer_stale' and report_ts %} since {{ report_ts | timestamp_custom('%d/%m at %H:%M', true) }}{% endif %}. {% elif status == 'partial' %}{% if year_coverage == 'partial' and year_since_ts %}🟡 **Partial year** · {% if year_source == 'owner_baseline' %}reading provided on {{ year_since_ts | timestamp_custom('%d/%m/%Y', true) }}{% else %}odometer history since {{ year_since_ts | timestamp_custom('%d/%m/%Y', true) }}{% endif %}. {% elif year_coverage == 'unavailable' %}🟡 **Year unavailable** · no odometer history this year. {% endif %}{% if month_coverage == 'partial' and month_since_ts %}🟡 **Partial month** · history since {{ month_since_ts | timestamp_custom('%d/%m/%Y', true) }}. {% elif month_coverage == 'unavailable' %}🟡 **Month unavailable** · no reading at the start of the month. {% endif %} {% elif status == 'ok' %}🟢 **Complete history** · month and year calculated from the odometer. {% elif status == 'waiting' %}🔵 **Waiting for the first odometer reading**. {% else %}🔴 **Mileage unavailable** · Node-RED has not published the calculation yet. {% endif %}
+      - type: grid
+        row_span: 2
         cards:
           - type: heading
             heading: Last parking and trips
