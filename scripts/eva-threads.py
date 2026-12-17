@@ -167,16 +167,6 @@ def is_subagent(source: str | None) -> bool:
     return bool(source) and source.startswith('{"subagent"')
 
 
-def hint(row: sqlite3.Row, policy: dict) -> str | None:
-    originator = row['originator'] or ''
-    if originator in policy['review_originators']:
-        return 'originator:' + originator
-    title = (row['name'] or row['title'] or '')
-    if re.search(r'\beva\b', title, re.IGNORECASE):
-        return 'title_mentions_eva'
-    return None
-
-
 def classify(row: sqlite3.Row, ctx: dict) -> tuple[str, str]:
     tid = row['id']
     if is_subagent(row['source']):
@@ -189,9 +179,10 @@ def classify(row: sqlite3.Row, ctx: dict) -> tuple[str, str]:
         return 'eva', 'marker'
     if BROKER_NAME.match(row['name'] or '') and row['thread_source'] is None:
         return 'eva', 'broker_name'
-    found = hint(row, ctx['policy'])
-    if found:
-        return 'review', found
+    # Owner rule (17/12/2026): Eva's threads are the broker's raspberry-task-*
+    # threads (or carry another proof above); every other thread is the owner's.
+    # Weak hints (ChatGPT client, raspberry_* clients, "Eva" in the title) no
+    # longer hold a thread for review.
     return 'user', 'default'
 
 

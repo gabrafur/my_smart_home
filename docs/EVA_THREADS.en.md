@@ -26,9 +26,10 @@ origin**:
 3. **Origin mark**: the first line of the first message is
    `[origem: eva | host: <ia> | motivo: <curto>]`.
 
-Without any of these proofs, the thread belongs to the owner. Weaker hints
-(ChatGPT remote client, `raspberry_*` clients, "Eva" in the title) only put the
-thread on a review list; nothing is moved by assumption.
+Without any of these proofs, the thread belongs to the owner. In practice,
+Eva's threads are the broker's `raspberry-task-…` threads; every other thread is
+the owner's (owner's rule, 17/12/2026). Weaker hints (ChatGPT remote client,
+`raspberry_*` clients, "Eva" in the title) do not count.
 
 ### How Codex Desktop groups remote threads
 

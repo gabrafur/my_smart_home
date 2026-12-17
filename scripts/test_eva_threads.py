@@ -135,7 +135,8 @@ class EvaThreadsTest(unittest.TestCase):
         self.assertEqual(got[tid(1)]['origin'], 'user')
         self.assertEqual((got[tid(2)]['origin'], got[tid(2)]['evidence']), ('eva', 'registry'))
         self.assertEqual((got[tid(3)]['origin'], got[tid(3)]['evidence']), ('eva', 'marker'))
-        self.assertEqual(got[tid(4)]['origin'], 'review')
+        self.assertEqual((got[tid(4)]['origin'], got[tid(4)]['evidence']), ('user', 'default'),
+                         'a ChatGPT client alone is the owner\'s thread')
         self.assertEqual(got[tid(5)]['origin'], 'subagent')
         self.assertEqual((got[tid(6)]['origin'], got[tid(6)]['evidence']), ('eva', 'owner'))
         self.assertEqual(got[tid(7)]['evidence'], 'broker_name')
@@ -229,7 +230,7 @@ class EvaThreadsTest(unittest.TestCase):
         self.assertIsNone(plan[tid(7)])
         self.assertEqual(plan[tid(8)], 'delete')
         self.assertIsNone(plan[tid(9)], 'a subagent waits for its parent to go idle')
-        self.assertIsNone(plan[tid(10)], 'unclassified threads are never touched')
+        self.assertEqual(plan[tid(10)], 'archive', 'without proof of Eva origin it follows the owner policy')
 
     def test_owner_approval_turns_a_proposal_into_a_deletion(self):
         self.f.thread(1, archived=1, updated_at_ms=NOW - 200 * DAY)

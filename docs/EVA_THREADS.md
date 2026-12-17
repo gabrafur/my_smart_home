@@ -25,9 +25,10 @@ projeto gravado na criação. A separação é feita pela **origem registrada**:
 3. **Marca de origem**: a primeira linha da primeira mensagem é
    `[origem: eva | host: <ia> | motivo: <curto>]`.
 
-Sem nenhuma dessas provas, a thread é do proprietário. Indícios mais fracos
-(cliente remoto do ChatGPT, clientes `raspberry_*`, "Eva" no título) só põem a
-thread numa lista de revisão; nada é movido por suposição.
+Sem nenhuma dessas provas, a thread é do proprietário. Na prática, as threads
+da Eva são as `raspberry-task-…` criadas pelo broker; todas as outras são do
+proprietário (regra do proprietário, 17/12/2026). Indícios mais fracos (cliente
+remoto do ChatGPT, clientes `raspberry_*`, "Eva" no título) não contam.
 
 ### Como o Codex Desktop agrupa threads remotas
 
