@@ -19,7 +19,7 @@ const cycleSource = source.slice(source.indexOf(begin), source.indexOf(end)).rep
 const start = Date.parse("2026-01-01T18:00:00Z");
 const agentId = "onedrive.synthetic";
 const policy = {
-  compose_bundle: { coverage: ["synthetic"], retention_policy: { maximum_daily_compose_backups: 90, maximum_age_days: 90 } },
+  compose_bundle: { homeassistant_wrapper: { include_database: true }, coverage: ["synthetic"], retention_policy: { maximum_daily_compose_backups: 90, maximum_age_days: 90 } },
   daily_orchestration: { maximum_service_outage_seconds: 600, maximum_backup_manager_ready_wait_seconds: 180 },
 };
 
@@ -31,7 +31,7 @@ function backupAt(date, id = "synthetic-new") {
 function registryFor(backups) {
   return { schema_version: 1, series: COMPOSE_RETENTION_SERIES, entries: backups.map(b => ({
     series: COMPOSE_RETENTION_SERIES, backup_id: b.backup_id, name: b.name,
-    backup_timestamp: b.date, size_bytes: 4096, protected: true,
+    database_included: b.database_included, backup_timestamp: b.date, size_bytes: 4096, protected: true,
   })) };
 }
 
@@ -114,7 +114,8 @@ function cycleHarness(options = {}) {
     requestBackupGenerationWhenIdle: async args => {
       events.push("generate"); assert.equal(args.timeoutMs, 180_000); tick += 120_000;
       if (options.managerTimeout) throw new Error("synthetic manager timeout");
-      created = { ...backupAt(options.invalidDate ? "invalid" : new Date(tick + (options.futureDate ? 1 : 0)).toISOString()),
+      created = { ...backupAt(null),
+        date: options.offsetDate ? new Date(tick).toISOString().replace("Z", "+00:00") : options.invalidDate ? "invalid" : new Date(tick + (options.futureDate ? 1 : 0)).toISOString(),
         name: args.generationRequest.name, database_included: args.generationRequest.include_database && !options.recorderMissing };
       if (args.request) return args.request("synthetic-token", args.generationRequest);
       return { backup_job_id: created.backup_id };
@@ -471,4 +472,22 @@ test("failed backup cannot dispatch rollback image continuation", async () => {
     assert.fail("failed backup reached image maintenance");
   }});
   await assert.rejects(harness.run());
+});
+
+test("daily Recorder proof survives worker filtering and omission blocks retention", async () => {
+  let proof;
+  const h = cycleHarness({offsetDate: true});
+  const result = await h.run({onVerified: p => {proof = p;}});
+  assert.equal(proof.recorder_included, true);
+  assert.equal(result.recorder_included, true);
+  assert.equal(result.backup_timestamp, proof.backup_timestamp);
+  assert.match(result.backup_timestamp, /Z$/);
+  const missing = cycleHarness({recorderMissing: true});
+  await assert.rejects(missing.run(), /receipt is invalid/);
+  assert.equal(missing.retentionCalls(), 0);
+  const b = backupAt(new Date(start).toISOString());
+  const registry = registryFor([b]);
+  delete registry.entries[0].database_included;
+  b.database_included = true;
+  assert.equal(planComposeRetention({backups:[b], agentId, registry}).matched, 0);
 });

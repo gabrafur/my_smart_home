@@ -52,7 +52,7 @@
       ],
       "protected_required": true,
       "remote_only": true,
-      "include_database": false,
+      "include_database": true,
       "schedule_unchanged": true,
       "retention_unchanged": true,
       "generic_upload_action_rejected": "no-supported-download-for-roundtrip-verification"

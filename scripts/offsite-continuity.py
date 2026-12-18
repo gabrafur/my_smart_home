@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ZoneInfo("America/Sao_Paulo")
 ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9]+")
-VERIFIED = dict(components="13", capture_verified="true", remote_verified="true", protected="true")
+VERIFIED = dict(components="13", recorder_included="true", capture_verified="true", remote_verified="true", protected="true")
 
 
 def fields(path):

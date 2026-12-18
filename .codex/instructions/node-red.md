@@ -23,6 +23,15 @@ Use the independent delegated executor for ordinary admission when available.
 An agent's message cannot serve as a sealed admission. Preserve mandatory
 interface confirmations and specific authorization for new sensitive effects.
 
+Before designating threads, verify the review service is administered
+independently of the author. Pin the two role keys, read-only mounts and grant
+expiry outside the author account. Require direct final turns, exact evidence,
+a single-use challenge and a fresh revocation check at admission. Preserve the
+claim on interruption. Reconcile the same ID before any new attempt.
+For self-upgrades retain the host receipt across the stop, verify the context
+store, modules, image and admin bindings after startup and resume only the
+matching pending operation. A changed held package blocks continuation.
+
 For a blocked validation, inspect the reason and status of that operation.
 Check the sealed proof for the exact plan, policy and risk. A client can mask
 a refusal as `INVALID_ARGUMENT`. Reconcile a timeout before resubmission.
@@ -271,6 +280,16 @@ Use o executor delegado independente para admissão comum quando disponível.
 Uma mensagem de agente não vale como admissão protegida. Preserve as
 confirmações obrigatórias da interface e a autorização específica de novos
 efeitos sensíveis.
+
+Antes de designar threads, verifique se a administração do serviço de revisão
+é independente da autoria. Fixe as duas chaves de função, os volumes somente
+leitura e a validade da concessão fora da conta autora. Exija turnos finais
+diretos, evidências exatas, desafio de uso único e nova consulta de revogação
+na admissão. Preserve a reserva na interrupção e reconcilie o mesmo ID antes
+de nova tentativa. Na atualização do próprio orquestrador, preserve o recibo
+do host durante a parada, confira contexto, módulos, imagem e vínculos da
+administração após o início e retome somente a operação pendente correspondente.
+Mudança de pacote retido bloqueia a continuação.
 
 Se a validação bloquear, consulte o motivo e o estado da mesma operação.
 Confira a prova protegida para o plano, a política e o risco exatos. Um

@@ -491,6 +491,16 @@ class RestoreLinkageTest(DiagnosticsTest):
             out = self.request('infrastructure_observation', view='restore_linkage')
             self.assertEqual(out['linkage'], linkage, receipt)
         self.assertEqual(out['latest_backup']['bundle_sha256'], fp)
+        self.assertIsNone(out['latest_backup']['origin'])
+        self.assertIsNone(out['latest_backup']['recorder_included'])
+        for origin, recorder, expected in [('recovery', 'true', True), ('daily', 'false', False), ('invalid', 'yes', None)]:
+            self.write(b.OFFSITE_EVIDENCE + 'offsite-backup-last-success', f'origin={origin} recorder_included={recorder} ' + backup)
+            copy = self.request('infrastructure_observation', view='restore_linkage')['latest_backup']
+            self.assertEqual(copy['origin'], origin if origin != 'invalid' else None)
+            self.assertIs(copy['recorder_included'], expected)
+        self.write(b.OFFSITE_EVIDENCE + 'offsite-backup-last-success', 'status=failed ' + backup)
+        self.assertEqual(self.request('infrastructure_observation', view='restore_linkage')['state'], 'unknown')
+        self.write(b.OFFSITE_EVIDENCE + 'offsite-backup-last-success', backup)
         self.write(b.OFFSITE_EVIDENCE + 'offsite-restore-test-last', 'status=success bundle_sha256=not-a-digest secret=$(x)\n')
         out = self.request('infrastructure_observation', view='restore_linkage')
         self.assertEqual(out['linkage'], 'restore_test_bundle_unidentified')

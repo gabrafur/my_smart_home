@@ -520,6 +520,7 @@ function validateRetentionState(state) {
         || typeof entry.name !== "string" || !composeBackupNamePattern.test(entry.name)
         || typeof entry.backup_timestamp !== "string"
         || !Number.isSafeInteger(entry.size_bytes) || entry.size_bytes <= 0
+        || (Object.hasOwn(entry, "database_included") && typeof entry.database_included !== "boolean")
         || entry.protected !== true || ids.has(entry.backup_id)) {
       fail("off-site retention registry entry is invalid");
     }
@@ -584,7 +585,7 @@ function backupMatchesRegistryEntry(backup, entry, agentId) {
     && composeBackupNamePattern.test(backup.name)
     && backup.date === entry.backup_timestamp
     && backup.homeassistant_included === true
-    && backup.database_included === false
+    && backup.database_included === (entry.database_included ?? false)
     && Array.isArray(backup.addons) && backup.addons.length === 0
     && Array.isArray(backup.folders) && backup.folders.length === 0
     && agents.length === 1 && agents[0] === agentId
@@ -603,6 +604,7 @@ function retentionRegistryEntry(backup, agentId) {
     name: backup?.name,
     backup_timestamp: backup?.date,
     size_bytes: agent?.size,
+    database_included: backup?.database_included,
     protected: agent?.protected,
   };
   validateRetentionState({ schema_version: 1, series: COMPOSE_RETENTION_SERIES, entries: [entry] });
@@ -786,7 +788,7 @@ export function validateOffsitePolicy(policy, manifest) {
       || policy.compose_bundle.automatic_delete !== true
       || policy.compose_bundle.homeassistant_wrapper?.protected_required !== true
       || policy.compose_bundle.homeassistant_wrapper?.remote_only !== true
-      || policy.compose_bundle.homeassistant_wrapper?.include_database !== false
+      || typeof policy.compose_bundle.homeassistant_wrapper?.include_database !== "boolean"
       || policy.compose_bundle.homeassistant_wrapper?.schedule_unchanged !== true
       || policy.compose_bundle.homeassistant_wrapper?.retention_unchanged !== true
       || policy.compose_bundle.homeassistant_wrapper?.generic_upload_action_rejected
@@ -1352,16 +1354,23 @@ export function writeReceipt(file, fields, mode = 0o660) {
   }
 }
 
-function recordWithObservation(file, fields) {
+function recordWithObservation(file, fields, origin = "daily") {
   writeReceipt(file, fields);
-  if (fields.status !== "success") return;
-  const projected = {};
+  projectObservation(file, fields, origin);
+}
+
+// The MCP observes this copy. Only the normal worker owns the release receipt.
+export function projectObservation(file, fields, origin, directory = observationDir) {
+  if (fields.status !== "success" &&
+      !(path.basename(file) === path.basename(lastRestoreTestFile) && fields.status === "failed")) return;
+  if (!["daily", "recovery", "manual"].includes(origin)) fail("invalid observation origin");
+  const projected = { origin };
   for (const key of ["status", "finished_at", "components", "capture_verified", "remote_verified", "protected",
     "backup_timestamp", "bundle_capture_at", "bundle_sha256", "recorder_included"]) {
     if (fields[key] !== undefined) projected[key] = fields[key];
   }
   try {
-    writeReceipt(path.join(observationDir, path.basename(file)), projected, 0o644);
+    writeReceipt(path.join(directory, path.basename(file)), projected, 0o644);
   } catch {
     process.stderr.write("offsite_backup_observation_receipt_unavailable\n");
   }
@@ -1370,7 +1379,7 @@ function recordWithObservation(file, fields) {
 export function runRestoreTestCommand({
   restore,
   write = text => process.stdout.write(text),
-  record = fields => recordWithObservation(lastRestoreTestFile, fields),
+  record = fields => recordWithObservation(lastRestoreTestFile, fields, "manual"),
 }) {
   let result;
   try {
@@ -1481,7 +1490,7 @@ export async function runDailyCycleCommand({
   const rollbackDetail = rollback
     ? ` rollback_state=${rollback.state} rollback_retired=${rollback.retired} rollback_reason=${rollback.reason ?? "none"}`
     : "";
-  write(`components=${result.components} capture_verified=${result.capture_verified} remote_verified=${result.remote_verified} protected=${result.protected} reason=${result.reason} outage_seconds=${result.outage_seconds ?? 0} backup_timestamp=${result.backup_timestamp ?? "none"} retention_eligible=${result.retention_eligible ?? 0} retention_pruned=${result.retention_pruned ?? 0} retention_mode=${result.retention_mode ?? "not_run"} mqtt_coordination=${result.mqtt_coordination ?? "unknown"}${rollbackDetail}${receiptError ? ` success_receipt_error=${receiptError}` : ""}\n`);
+  write(`components=${result.components} capture_verified=${result.capture_verified} remote_verified=${result.remote_verified} protected=${result.protected} reason=${result.reason} recorder_included=${result.recorder_included === true} outage_seconds=${result.outage_seconds ?? 0} backup_timestamp=${result.backup_timestamp ?? "none"} retention_eligible=${result.retention_eligible ?? 0} retention_pruned=${result.retention_pruned ?? 0} retention_mode=${result.retention_mode ?? "not_run"} mqtt_coordination=${result.mqtt_coordination ?? "unknown"}${rollbackDetail}${receiptError ? ` success_receipt_error=${receiptError}` : ""}\n`);
   return result.ready ? 0 : 75;
 }
 
@@ -1531,6 +1540,9 @@ export async function runDailyCycle({
   }
 
   const {manifest,policy} = configuration(manifestFile,policyFile);
+  if (!recovery && policy.compose_bundle.homeassistant_wrapper.include_database !== true) {
+    fail("daily backup requires Recorder coverage");
+  }
   const itemByName = new Map(manifest.items.map((item) => [item.logical_name, item]));
   const services = [...new Set(policy.compose_bundle.coverage.flatMap((name) =>
     itemByName.get(name).service_must_be_stopped))].sort();
@@ -1652,7 +1664,7 @@ export async function runDailyCycle({
         type: "backup/generate",
         agent_ids: [credentials.agent_id],
         include_all_addons: false,
-        include_database: Boolean(recovery),
+        include_database: true,
         include_homeassistant: true,
         include_folders: [],
         name: backupName,
@@ -1667,8 +1679,8 @@ export async function runDailyCycle({
       token,
       backupId,
       agentId: credentials.agent_id,
-      includeDatabase: Boolean(recovery),
-      backupName: recovery ? backupName : undefined,
+      includeDatabase: true,
+      backupName,
     }));
     const verifiedAt = new Date();
     const backupTime = new Date(remoteBackup.date);
@@ -1755,7 +1767,8 @@ export async function runDailyCycle({
     mqtt_coordination: metadataMaintenance
       ? metadataMaintenance.mode === "closed" ? "unknown" : "verified"
       : "not_installed",
-    backup_timestamp: remoteBackup.date,
+    backup_timestamp: new Date(remoteBackup.date).toISOString(),
+    recorder_included: remoteBackup.database_included,
     retention_eligible: retention.eligible,
     retention_pruned: retention.pruned,
     retention_mode: retention.mode,
@@ -1820,7 +1833,10 @@ async function runRecoveryCaptureCommand(id, confirm) {
     const record = (name, fields) => writeReceipt(path.join(directory, name), {
       operation_id: id, observed_at: new Date().toISOString(), ...fields,
     }, 0o600);
-    const recovery = { id, record };
+    const recovery = { id, record(name, fields) {
+      record(name, fields);
+      if (name === "copy") projectObservation(lastSuccessFile, fields, "recovery");
+    } };
     record("intent", { recorder_requested: true, automatic_retry: false });
     let stage = "preflight";
     try {

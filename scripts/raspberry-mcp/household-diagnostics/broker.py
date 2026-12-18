@@ -957,7 +957,7 @@ def critical_flow_records(root, end):
 # Restore-test linkage: the projected 0644 receipts of scripts/offsite-backup.mjs carry the bundle fingerprint
 # (bundle_sha256) of the latest protected backup and of the bundle the last isolated restore test used.
 OFFSITE_EVIDENCE = '.local-state/offsite-backup-evidence/'
-RECEIPT_KEYS = {'status', 'finished_at', 'components', 'backup_timestamp', 'bundle_capture_at', 'bundle_sha256',
+RECEIPT_KEYS = {'origin', 'recorder_included', 'status', 'finished_at', 'components', 'backup_timestamp', 'bundle_capture_at', 'bundle_sha256',
                 'capture_verified', 'remote_verified', 'protected'}
 
 
@@ -966,10 +966,15 @@ def offsite_receipt(root, name):
         path = root / OFFSITE_EVIDENCE / name
         if path.is_symlink() or path.stat().st_size > 2048:
             return None
-        fields = dict(part.split('=', 1) for part in path.read_text().split() if '=' in part)
+        pairs = [part.split('=', 1) for part in path.read_text().split()]
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            return None
     except (OSError, ValueError, UnicodeError):
         return None
     out = {k: v for k, v in fields.items() if k in RECEIPT_KEYS and re.fullmatch(r'[A-Za-z0-9:.+_-]{1,64}', v)}
+    if out.get('origin') not in ('daily', 'manual', 'recovery'):
+        out.pop('origin', None)
     if 'bundle_sha256' in out and not re.fullmatch(r'[0-9a-f]{64}', out['bundle_sha256']):
         out.pop('bundle_sha256')
     return out
@@ -994,10 +999,12 @@ def restore_linkage(root, end):
     return {'state': 'observed', 'linkage': linkage, 'latest_backup': {
                 'finished_at': utc(backup_at) if backup_at else None, 'bundle_sha256': backup_fp,
                 'bundle_capture_at': backup.get('bundle_capture_at'), 'components': backup.get('components'),
+                'origin': backup.get('origin'),
+                'recorder_included': {'true': True, 'false': False}.get(backup.get('recorder_included')),
                 'remote_verified': backup.get('remote_verified') == 'true'},
             'last_restore_test': {'finished_at': utc(test_at) if test_at else None, 'status': test.get('status'),
                                   'bundle_sha256': test_fp, 'bundle_capture_at': test.get('bundle_capture_at'),
-                                  'components': test.get('components')},
+                                  'components': test.get('components'), 'origin': test.get('origin')},
             'restore_test_age_seconds': round(end - test_at) if test_at else None,
             'coverage': ['producer_projected_receipts', 'fingerprint_equality_only', 'isolated_file_restore_not_full_recovery']}
 

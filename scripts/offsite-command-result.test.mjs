@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { runDailyCycleCommand, runRestoreTestCommand, writeReceipt } from "./offsite-backup.mjs";
+import { runDailyCycleCommand, runRestoreTestCommand, writeReceipt, projectObservation } from "./offsite-backup.mjs";
 
 for (const [code, reason, errorClass] of [
   ["EACCES", "authentication_or_access", "eacces"],
@@ -136,4 +136,22 @@ test("restore command records an isolated pass and a later sanitized failure", (
   assert.equal(records[1].status, "failed");
   assert.equal(records[1].error_class, "eacces");
   assert.doesNotMatch(output, /private/);
+});
+
+test("special captures project sanitized evidence without replacing daily authority", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "projection-"));
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const directory = path.join(root, "observations");
+  fs.mkdirSync(directory);
+  const file = path.join(root, "offsite-backup-last-success");
+  fs.writeFileSync(file, "previous");
+  projectObservation(file, {status:"success", recorder_included:true, operation_id:"private"}, "recovery", directory);
+  projectObservation(file, {status:"failed"}, "daily", directory);
+  const testFile = path.join(root, "offsite-restore-test-last");
+  projectObservation(testFile, {status:"success"}, "daily", directory);
+  projectObservation(testFile, {status:"failed"}, "manual", directory);
+  assert.equal(fs.readFileSync(path.join(directory, path.basename(testFile)), "utf8"), "origin=manual status=failed\n");
+  assert.equal(fs.readFileSync(file, "utf8"), "previous");
+  assert.equal(fs.readFileSync(path.join(directory, path.basename(file)), "utf8"),
+    "origin=recovery status=success recorder_included=true\n");
 });

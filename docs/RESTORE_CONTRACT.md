@@ -368,10 +368,19 @@ o histórico antes de publicar uma distribuição nova.
   `service_must_be_stopped` exige janela aprovada; a janela diária descrita
   abaixo fornece essa autorização, com teto de 10 minutos. Depois da captura e
   verificação, o conjunto é incluído em um
-  backup nativo protegido do Home Assistant, remoto apenas, sem banco, usando o
+  backup nativo protegido do Home Assistant, remoto apenas, com o banco do Recorder, usando o
   mesmo agente OneDrive e sem ampliar escopos.
 - Volumes de autenticação dos agentes e identidade SSH: exportação e restore
   separados, com aprovação específica; não entram no bundle padrão.
+
+Ative `compose_bundle.homeassistant_wrapper.include_database` na política
+privada antes do ciclo diário. Sem essa autorização a captura para antes de
+interromper serviços. Exija o recibo remoto exato com banco incluído. Os
+registros antigos cobrem apenas cópias sem banco. A retenção funciona em
+observação. A captura especial atualiza a observação do MCP com origem
+`recovery` e preserva o resultado regular. A falha de restauração substitui
+o resultado observado do teste. Compare os hashes dos pacotes antes de afirmar
+cobertura. A verificação dos arquivos não comprova o início dos serviços.
 
 Os comandos abaixo são somente leitura. `measure` percorre metadados de tamanho,
 não imprime caminhos privados e marca componentes ausentes ou ilegíveis:

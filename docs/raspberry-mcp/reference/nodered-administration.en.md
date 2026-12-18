@@ -113,6 +113,31 @@ or terminal access alone cannot establish independent admission. Keep the
 plan closed if the producer is unavailable. Review changes to the Node-RED
 image separately under the [runtime procedure](../operations.en.md).
 
+### Delegated review boundary
+
+The reference library `scripts/raspberry-mcp/delegated-review.mjs` is inactive
+without a separately operated producer. It has no grant installer, deploy tool
+or admission key. The owner enrolls two different Ed25519 verification keys
+for the flow and control roles with policy, expiry and revocation records.
+The author must have no administrative access to that environment. Never
+enroll keys from the proposal. Pin the authenticated channel to the enrolled
+key and keep signing outside the model sandbox. Disable tools that allow
+network access, steering or delegation. Provide only sanitized, immutable
+files named patch, candidate, tests, manifest and effects. Verify the actual
+read-only mount and hash each file at assignment and again at consumption.
+
+Use `designate` with protected adapters before preparing a plan. Require
+fresh dedicated threads, a private durable journal and a trusted clock in
+milliseconds. The plan adapter must call the sealed inspector for each read
+and return its canonical JSON and digests. Only an independently authorized
+sink may recheck the plan and grants under lock and seal an admission.
+The library checks references and signatures. The reviewers must still
+judge whether the cited evidence is sufficient. Block on ambiguity or
+timeout. Retain the case and reconcile the same operation. Revoke the grant
+at the producer, invalidate outstanding cases and use the existing MCP
+revocation procedure for a live admission. Re-enroll with new keys and
+repeat qualification after recovery. Synthetic tests confer no authority.
+
 ### Reading validation results
 
 After a valid `nodered_admin_validate` request, a recognized gate can return

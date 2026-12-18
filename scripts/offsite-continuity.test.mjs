@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 
 const source = path.dirname(fileURLToPath(import.meta.url));
 const id = "20261218T040000Z-41";
-const proof = "components=13 capture_verified=true remote_verified=true protected=true";
+const proof = "components=13 recorder_included=true capture_verified=true remote_verified=true protected=true";
 const microseconds = 246871;
 const timestamp = `backup_timestamp=2026-12-18T01:02:17.${microseconds}-03:00`;
 const detail = `stage=offsite-backup stage_exit=0 ${proof} reason=completed ${timestamp} mqtt_coordination=not_installed readiness=ok mode=production`;
@@ -99,6 +99,10 @@ test('normal receipt permits only verified, ordered, current prerequisites', t=>
   const result=`host-update stage=offsite-backup status=success request_id=${id} started_at=2026-12-18T04:01:05Z finished_at=2026-12-18T04:02:20Z ${detail}`;
   const env={CLOCK:'2026-12-18T04:03:00Z'};
   f.write(path.join(f.daily,'offsite-backup-last-success'),receipt);
+  for (const value of ['recorder_included=false','']) {
+    f.write(path.join(f.daily,'offsite-backup-result'),result.replace('recorder_included=true',value));
+    assert.equal(f.run(dep,[],env),75);
+  }
   f.write(path.join(f.daily,'offsite-backup-result'),result.replace('protected=true','protected=false'));
   assert.equal(f.run(dep,[],env),75);
   f.write(path.join(f.daily,'offsite-backup-result'),result);

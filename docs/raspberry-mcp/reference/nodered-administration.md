@@ -114,6 +114,32 @@ ou acesso ao terminal por si só não comprovam admissão independente. Aguarde
 o produtor antes de abrir o plano. Para mudanças na imagem do Node-RED, faça
 também a [revisão do ambiente](../operations.md).
 
+### Limite da revisão delegada
+
+A biblioteca de referência `scripts/raspberry-mcp/delegated-review.mjs` fica
+inativa sem produtor administrado em separado. Ela não instala concessões,
+não implanta e não possui chave de admissão. O proprietário cadastra duas
+chaves públicas Ed25519 distintas para fluxos e controles com política,
+validade e revogação. A autoria não pode administrar esse ambiente. Nunca
+cadastre chaves vindas da proposta. Vincule o canal autenticado à chave
+cadastrada e mantenha a assinatura fora do ambiente do modelo. Desative
+ferramentas que permitam rede, intervenção no turno ou delegação. Forneça
+somente arquivos sanitizados e imutáveis chamados patch, candidate, tests,
+manifest e effects. Confira a montagem somente leitura e o hash de cada
+arquivo na designação e novamente no consumo.
+
+Use `designate` com adaptadores protegidos antes de preparar um plano.
+Exija threads novas e exclusivas, registro privado durável e relógio confiável
+em milissegundos. A cada leitura, o adaptador deve chamar o inspetor protegido
+e devolver o JSON canônico e os hashes. Somente um produtor independente
+autorizado pode rever plano e concessões sob trava e emitir admissão protegida.
+A biblioteca verifica referências e assinaturas. Os revisores precisam julgar
+a suficiência das provas citadas. Bloqueie em caso de dúvida ou demora.
+Preserve o caso e reconcilie a mesma operação. Revogue a concessão no produtor,
+invalide casos pendentes e use o procedimento de revogação do MCP se já houver
+admissão. Após recuperação, cadastre novas chaves e repita a qualificação.
+Testes sintéticos não concedem autoridade.
+
 ### Como interpretar a validação
 
 Após um pedido válido de `nodered_admin_validate`, um bloqueio conhecido

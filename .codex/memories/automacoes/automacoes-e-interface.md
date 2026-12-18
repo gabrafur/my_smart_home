@@ -510,7 +510,7 @@ Runtime availability and an empty MCP error index cannot prove that a scheduled 
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"node-red-automation-boundary","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-18","evidence":[{"file":".codex/instructions/node-red.md","sha256":"d9d8a4e176ef849323216843e8e937cfc467244f66bfc29342b6383187d85eb3"}]} -->
+<!-- memory-record {"id":"node-red-automation-boundary","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-18","evidence":[{"file":".codex/instructions/node-red.md","sha256":"e64aa088004d5265f005834f9a5ebd6c62c534bed8329eed116d87179589930e"}]} -->
 ## Visible automation decisions across services and hosts
 
 The project chose native Node-RED nodes and visible decisions for household, service and server automation. A separate program in any language would split the policy between the editor and the host. The exception record identifies the technical obstacle in the flow, caller, contract and limits of the minimal helper. The canonical rule is in `.codex/instructions/node-red.md` under “Canonical boundary of data and decisions”.
@@ -518,6 +518,8 @@ The project chose native Node-RED nodes and visible decisions for household, ser
 For a worker-to-flow migration, test the generated nodes with unmodified worker receipts. Include deferral, duplication and stale evidence. Preserve one active producer across every intermediate state and keep unapproved files outside live mounts.
 
 Independent review takes place in separate agent threads. A technical opinion alone cannot satisfy protected admission. Verify the delegated identity and scope before starting the plan clock.
+
+Keep independent review outside the flow and the author account. Check both role grants before preparing the plan. Preserve operation claims on interruption and require the matching durable receipt before resuming after a self-upgrade.
 
 <!-- /memory-record -->
 
@@ -1038,7 +1040,7 @@ A disponibilidade do runtime e um índice de erros vazio no MCP não comprovam a
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"node-red-automation-boundary-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-18","evidence":[{"file":".codex/instructions/node-red.md","sha256":"d9d8a4e176ef849323216843e8e937cfc467244f66bfc29342b6383187d85eb3"}]} -->
+<!-- memory-record {"id":"node-red-automation-boundary-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-18","evidence":[{"file":".codex/instructions/node-red.md","sha256":"e64aa088004d5265f005834f9a5ebd6c62c534bed8329eed116d87179589930e"}]} -->
 ## Decisões visíveis nas automações de serviços e servidores
 
 O projeto escolheu nós nativos do Node-RED e decisões visíveis para automações da casa, dos serviços e dos servidores. Um programa separado em qualquer linguagem dividiria a política entre o editor e o host. O registro de exceção identifica a inviabilidade técnica no fluxo, o chamador, o contrato e os limites do auxiliar mínimo. A regra canônica está em `.codex/instructions/node-red.md`, na seção “Fronteira canônica de dados e decisões”.
@@ -1046,5 +1048,7 @@ O projeto escolheu nós nativos do Node-RED e decisões visíveis para automaç�
 Ao transferir uma rotina do worker para o fluxo, teste os nós gerados com os recibos originais do executor. Inclua adiamento, duplicação e evidência vencida. Mantenha apenas um produtor ativo em cada estado intermediário e os arquivos sem aprovação fora dos volumes em uso.
 
 A revisão independente ocorre em threads separadas de agentes. O parecer técnico por si só não satisfaz a admissão protegida. Confira a identidade delegada e o escopo antes de iniciar a contagem do prazo do plano.
+
+Mantenha a revisão independente fora do fluxo e da conta autora. Confira as duas concessões antes de preparar o plano. Preserve as reservas em interrupções e exija o recibo durável correspondente antes de retomar após a atualização do próprio orquestrador.
 
 <!-- /memory-record -->

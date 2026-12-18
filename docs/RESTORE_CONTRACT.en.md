@@ -318,11 +318,20 @@ distribution.
   with `service_must_be_stopped` requires an approved window; the daily window
   described below provides that authority, with a ten-minute ceiling. After
   capture and verification, the set is included in a
-  protected remote-only native Home Assistant backup without the database,
+  protected remote-only native Home Assistant backup with the Recorder database,
   using the same OneDrive agent and no broader scopes.
 - Agent authentication volumes and the review worker SSH identity require a
   separately approved export and restore procedure and stay outside the default
   bundle.
+
+Set `compose_bundle.homeassistant_wrapper.include_database` to true in the
+private policy before running the daily cycle. Missing authorization stops
+capture before the first service stop. Require the exact remote receipt with
+database coverage. Legacy registry entries cover only database-free copies.
+Retention is observation only. A special capture updates the MCP observation
+with origin `recovery` while the regular result remains unchanged. A failed
+restore replaces the observed test result. Compare bundle hashes before
+claiming coverage. File checks do not prove service startup.
 
 These commands are read-only. `measure` reads size metadata, prints no private
 paths, and reports missing or unreadable components:
