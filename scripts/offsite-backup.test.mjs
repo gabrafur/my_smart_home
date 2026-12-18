@@ -15,6 +15,7 @@ import {
   COMPOSE_RETENTION_SERIES,
   composeBundleManifest,
   dailyCycleReadiness,
+  drainZigbeeOperation,
   defaultPolicyFile,
   planComposeRetention,
   requestBackupGenerationWhenIdle,
@@ -30,6 +31,21 @@ import {
 import { createSyntheticBundle, loadManifest } from "./restore.mjs";
 const syntheticPolicyFile = fileURLToPath(new URL("./fixtures/offsite-backup-policy.synthetic.json", import.meta.url));
 const publicExampleFile = fileURLToPath(new URL("../restore/offsite-backup-policy.example.json", import.meta.url));
+
+test("service stops wait for a previously admitted coordinator operation to finish", async () => {
+  const idle = {Type:"oneshot",LoadState:"loaded",ActiveState:"inactive",SubState:"dead"};
+  const busy = {...idle,ActiveState:"activating",SubState:"start"};
+  let elapsed = 0;
+  const timing = {clock:()=>elapsed, pause:async ms=>{ elapsed+=ms; }};
+  await drainZigbeeOperation({...timing,inspect:()=>elapsed<35000 ? busy : idle});
+  assert.equal(elapsed,35000);
+  await assert.rejects(drainZigbeeOperation({...timing,inspect:()=>busy}),/Zigbee maintenance barrier/);
+  assert.equal(elapsed,95000);
+  for (const state of [{}, {...idle,ActiveState:"failed"}, {...idle,SubState:"unknown"},
+    {...idle,Type:"simple"}, {...idle,LoadState:"not-found"}]) {
+    await assert.rejects(drainZigbeeOperation({...timing,inspect:()=>state}),/Zigbee maintenance barrier/);
+  }
+});
 
 test("a fresh clone has no active off-site policy or upload authorization", () => {
   assert.equal(path.basename(path.dirname(defaultPolicyFile)), ".local-secrets");

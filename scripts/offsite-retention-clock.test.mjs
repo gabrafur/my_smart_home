@@ -97,10 +97,19 @@ function cycleHarness(options = {}) {
       if (tick > deadline) throw new Error("service readiness deadline exceeded");
     },
     spawnSync: (_file, args) => {
+      if (_file === "/usr/bin/flock") {
+        assert.deepEqual([...args], ["-n","-E","199","/synthetic-only/.daily-maintenance.lock","/usr/bin/true"]);
+        return {status:options.lockStatus ?? 199};
+      }
       if (args.includes("python")) { events.push("cleanup"); return { status: 0 }; }
       return { status: 1 };
     },
-    fs: {mkdirSync:()=>{},rmSync: () => events.push("cleanup") },
+    fs: {existsSync:file=>file==="/etc/systemd/system/zigbee-coordinator-recovery.service",
+      mkdirSync:()=>{},rmSync: () => events.push("cleanup") },
+    drainZigbeeOperation: async () => {
+      assert.deepEqual(events, []);
+      if (options.coordinatorBusy) throw Error("Zigbee maintenance barrier unavailable");
+    },
     readHomeAssistantToken: () => "synthetic-token", readHomeAssistantBackupCredentials: () => ({ agent_id: agentId, password: "synthetic" }),
     requestBackupGenerationWhenIdle: async args => {
       events.push("generate"); assert.equal(args.timeoutMs, 180_000); tick += 120_000;
@@ -162,6 +171,14 @@ function cycleHarness(options = {}) {
   const run = vm.runInContext(`${options.cycleBody ?? cycleSource}\nrunDailyCycle`, context);
   return { run, events, retentionCalls: () => retentionCalls, time: () => tick };
 }
+
+test("missing maintenance exclusion or a busy coordinator blocks before any stop", async () => {
+  for (const options of [{lockStatus:0},{lockStatus:1},{coordinatorBusy:true}]) {
+    const h = cycleHarness(options);
+    await assert.rejects(h.run(), /Zigbee maintenance barrier/);
+    assert.deepEqual(h.events, []);
+  }
+});
 
 test("cycle reports the current stage and confirms the copy before retention", async () => {
   const h = cycleHarness({ applyRetention: async () => { throw new Error("synthetic retention fault"); } });

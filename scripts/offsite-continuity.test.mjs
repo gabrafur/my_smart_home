@@ -67,7 +67,8 @@ exit "$STAGE_CODE"
   for (const name of ['result','last-success']) write(path.join(daily,'offsite-backup-'+name),prior);
   function run(file, args=[], extra={}) {
     const p = spawnSync(path.join(scripts,file), args, {cwd:root,encoding:'utf8',timeout:3000,
-      env:{PATH:scripts+':/usr/bin:/bin',MINUTE:'0100',STAGE_CODE:'0',CODE:'75',REASON:'validation_busy',...extra}});
+      env:{PATH:scripts+':/usr/bin:/bin',REPOSITORY_DEPENDENCY_NODE_BIN:process.execPath,
+        MINUTE:'0100',STAGE_CODE:'0',CODE:'75',REASON:'validation_busy',...extra}});
     assert.ifError(p.error);
     return p.status;
   }

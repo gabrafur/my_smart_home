@@ -1307,6 +1307,7 @@ const ERROR_CLASSES = [
   [/recovery capture requires a clean/, "recovery_checkout_dirty"],
   [/recovery staging cleanup/, "recovery_staging_cleanup_unconfirmed"],
   [/all protected services must be running/, "services_not_running_before"],
+  [/Zigbee maintenance barrier/, "zigbee_maintenance_unconfirmed"],
   [/installed MQTT observer requires/, "mqtt_metadata_contract"],
   [/consistent off-site capture did not verify/, "capture_unverified"],
   [/maximum service outage exceeded/, "service_outage_exceeded"],
@@ -1484,6 +1485,31 @@ export async function runDailyCycleCommand({
   return result.ready ? 0 : 75;
 }
 
+// The host holds .daily-maintenance.lock across the stop of Node-RED itself.
+// New coordinator operations check that lock, but one already admitted may
+// still be waiting for its MQTT reply. Drain that systemd oneshot before
+// touching the broker. This barrier never requests or retries a snapshot.
+export async function drainZigbeeOperation({
+  inspect = () => {
+    const result = spawnSync("/usr/bin/systemctl", ["show", "zigbee-coordinator-recovery.service",
+      "-p", "Type", "-p", "LoadState", "-p", "ActiveState", "-p", "SubState"],
+    {encoding:"utf8",timeout:2000});
+    if (result.status !== 0) return {};
+    return Object.fromEntries(result.stdout.trim().split("\n").map(line => line.split("=")));
+  },
+  pause = delay, clock = () => performance.now(),
+} = {}) {
+  const deadline = clock() + 60_000;
+  while (clock() < deadline) {
+    const state = inspect();
+    if (state.Type !== "oneshot" || state.LoadState !== "loaded") break;
+    if (state.ActiveState === "inactive" && state.SubState === "dead") return;
+    if (!["activating","deactivating"].includes(state.ActiveState)) break;
+    await pause(1000);
+  }
+  fail("Zigbee maintenance barrier unavailable");
+}
+
 export async function runDailyCycle({
   requestFileRestore = false,
   manifestFile = path.join(repoRoot, "restore/private-state-manifest.yaml"),
@@ -1497,6 +1523,12 @@ export async function runDailyCycle({
   const readiness = dailyCycleReadiness({ manifestFile, policyFile });
   if (!readiness.ready) return readiness;
   onStage("preflight_services");
+  if (fs.existsSync("/etc/systemd/system/zigbee-coordinator-recovery.service")) {
+    const lock = spawnSync("/usr/bin/flock", ["-n", "-E", "199",
+      path.join(repoRoot, ".daily-maintenance.lock"), "/usr/bin/true"], {timeout:2000});
+    if (lock.status !== 199) fail("Zigbee maintenance barrier requires the daily lock");
+    await drainZigbeeOperation();
+  }
 
   const {manifest,policy} = configuration(manifestFile,policyFile);
   const itemByName = new Map(manifest.items.map((item) => [item.logical_name, item]));
