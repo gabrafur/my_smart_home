@@ -120,7 +120,14 @@ class GatewayTests(unittest.TestCase):
         for raw in ['[]', '{"jsonrpc":"2.0","jsonrpc":"2.0","method":"initialize","id":1}',
                     '{"jsonrpc":"2.0","method":"x","id":NaN}']:
             self.assertEqual(self.request(raw=raw)[0], 400)
-        self.assertEqual(self.request(raw='x' * (g.MAX_REQUEST + 1))[0], 413)
+        # At the limit the body reaches the parser. Above it the gateway
+        # must reject the declared length before waiting for a body. Sending
+        # unread bytes can reset the loopback connection before we see 413.
+        self.assertEqual(self.request(raw='x' * g.MAX_REQUEST)[0], 400)
+        status, _, body = self.request(raw=b'', headers={'Content-Length': str(g.MAX_REQUEST + 1)})
+        self.assertEqual(status, 413)
+        self.assertEqual(body['error'], 'request_too_large')
+        self.assertFalse(body['automatic_retry'])
         self.assertEqual(self.backends, [])
 
     def test_unknown_paths_query_and_public_bind_are_refused(self):
