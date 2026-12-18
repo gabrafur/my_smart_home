@@ -78,3 +78,27 @@ test("Codex paths follow the host_operator HOME or explicit overrides, never a t
   assert.doesNotThrow(() => assertOperatorContext(env, 0));
   assert.throws(() => assertOperatorContext({ CODEX_REMOTE_CONTROL_SOCKET: "/run/example.sock" }, 0), /codex_operator_paths_unresolved/);
 });
+
+test("only a matching refusal for an idle ephemeral thread makes goals inapplicable", async () => {
+  const next = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+  const check = (changes = {}, code = -32600, target = id, others = [], changed = false) => {
+    let lists = 0;
+    return inspectActivity(async (method, { threadId }) => {
+      if (method === "thread/loaded/list") return { data: changed && lists++ ? [] : [id, ...others] };
+      if (method === "thread/read") return { thread: threadId === next
+        ? { id: next, status: { type: "active" } }
+        : { id, status: { type: "idle" }, ephemeral: true, path: null, ...changes } };
+      throw Object.assign(Error("rpc_refused"), {
+        rpcCode: code, rpcMessage: "ephemeral thread does not support goals: " + target,
+      });
+    });
+  };
+  assert.equal((await check()).state, "idle");
+  assert.equal((await check({}, -32600, id, [next])).state, "busy");
+  assert.equal((await check({ status: { type: "active" } })).state, "busy");
+  assert.equal((await check({}, -32600, id, [], true)).state, "unknown");
+  for (const args of [[{ ephemeral: false }], [{ path: "/persistent" }], [{ path: undefined }],
+    [{ id: next }], [{}, -32601], [{}, -32600, next]]) {
+    assert.equal((await check(...args)).state, "unknown");
+  }
+});

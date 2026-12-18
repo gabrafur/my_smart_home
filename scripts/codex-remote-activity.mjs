@@ -35,7 +35,17 @@ export async function inspectActivity(invoke) {
       const state = row.thread.status?.type;
       if (state === "active") return { state: "busy", reason: "active_turn", no_effects: true };
       if (state !== "idle") return unknown("thread_state_unconfirmed");
-      const result = await invoke("thread/goal/get", { threadId });
+      let result;
+      try {
+        result = await invoke("thread/goal/get", { threadId });
+      } catch (error) {
+        // A transient UI thread cannot own a goal. Verify the server's exact
+        // refusal for this identity, then continue to check all other work.
+        if (row.thread.ephemeral === true && row.thread.path === null &&
+            error?.rpcCode === -32600 &&
+            error.rpcMessage === "ephemeral thread does not support goals: " + threadId) continue;
+        return unknown("activity_collection_failed");
+      }
       if (!result || !Object.hasOwn(result, "goal")) return unknown("goal_state_unconfirmed");
       if (result.goal !== null) {
         if (result.goal.threadId !== threadId) return unknown("goal_identity_unconfirmed");
@@ -96,7 +106,10 @@ async function collect(controlSocket) {
       try {
         const value = JSON.parse(data); const entry = pending.get(value.id);
         if (!entry) return; pending.delete(value.id);
-        if (value.error) entry.reject(Error("rpc_refused")); else entry.resolve(value.result);
+        if (value.error) {
+          entry.reject(Object.assign(Error("rpc_refused"), Object.hasOwn(value, "result") ? {} :
+            { rpcCode: value.error.code, rpcMessage: value.error.message }));
+        } else entry.resolve(value.result);
       } catch { finish(unknown("activity_collection_failed")); }
     });
     ws.on("error", () => finish(unknown("activity_collection_failed")));
