@@ -26,12 +26,20 @@ values: `policy`, `runtime`, `plan_diff` and `node_field` (there is no `node` or
 {"host":"raspberry","view":"policy","operation_id":null,"node_id":null,"field":null,"offset":0,"expected_sha256":null}
 ```
 
-State observed on 18/11/2026: `policy` answers normally; `runtime` refuses with
-`metadata_closed_response_required`. The refusal comes from the continuity
-client embedded and sealed in closure 3a (it requires a closed response from
-the Node-RED metadata endpoint); fixing it requires a closure of its own. Until
-then, compare runtime × disk only through the local Node-RED API, with the
-owner's credential.
+Read the current policy and runtime separately. If the runtime reports
+`metadata_closed_response_required`, check the metadata response contract.
+Recheck the active revision before assuming a historical refusal still applies.
+
+### Before preparing a plan
+
+The versioned engine bounds the request and resulting diff independently
+at 128 entries and 1 MiB each. Plan lifetime is at most 900 seconds. Check
+the installed policy, the diff including links and groups, and the independent
+proof producer before starting the clock. Test coupled changes with unmodified
+worker receipts, including duplicate and deferred outcomes. If the change
+requires multiple plans, each intermediate state must preserve one producer.
+Refresh the base and proof after each change. Keep unapproved candidates
+outside directories loaded by the live stack.
 
 ## Capability and authority
 

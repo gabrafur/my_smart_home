@@ -55,6 +55,15 @@ Um backup é renovado a cada 15 minutos enquanto elegível. O botão
 antecipar a captura após manutenção ou pareamento. Pedido aceito não prova
 recuperação: o retorno depende de telemetria real posterior.
 
+Diante de `snapshot_not_healthy`, compare a amostra usada na decisão com
+a verificação do host na execução. O pedido pode continuar válido por 90
+segundos enquanto `last_seen_age_s` ultrapassa o limite de 300 segundos da
+telemetria. Confira também o tempo em atividade, os erros do rádio, a
+identidade da rede e a quantidade de dispositivos. Preserve a última cópia boa
+e confira separadamente seu hash e seus membros. Mesmo com a ponte online, a
+cópia pode ser recusada. Teste o limite com horários sintéticos e sem comandos
+a dispositivos.
+
 ## Instalação e verificação
 
 No checkout residencial canônico:

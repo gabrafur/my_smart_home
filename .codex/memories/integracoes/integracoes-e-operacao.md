@@ -317,7 +317,7 @@ alone leaves root cause and recurrence unverified.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"zigbee-backup-nao-comprova-queda","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"nodered/tools/install-zigbee-recovery-flow.mjs","sha256":"49fcd1d19ccc36d0ec6918bebae4a600bd453da668dd43da3882fd95d70c91d0"},{"file":"nodered/tools/test-zigbee-coordinator-recovery.mjs","sha256":"4594eddc3a0efb6119e83da04397b0346f5bdc5284eac4a989f1f6d583cee4a4"}]} -->
+<!-- memory-record {"id":"zigbee-backup-nao-comprova-queda","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-18","evidence":[{"file":"nodered/tools/install-zigbee-recovery-flow.mjs","sha256":"49fcd1d19ccc36d0ec6918bebae4a600bd453da668dd43da3882fd95d70c91d0"},{"file":"nodered/tools/test-zigbee-coordinator-recovery.mjs","sha256":"4594eddc3a0efb6119e83da04397b0346f5bdc5284eac4a989f1f6d583cee4a4"},{"file":"scripts/zigbee-coordinator-recovery.mjs","sha256":"671d351091e18dd5fed428a14a451ea28df6991f911520d86604b436ae41f645"},{"file":"docs/ZIGBEE_COORDINATOR_RECOVERY.en.md","sha256":"0bd41fae272ba768570086d1ad5d5780b7b969bd7c7c4801775192d300173e95"}]} -->
 ## A failed Zigbee copy is insufficient evidence of a network outage
 
 A snapshot blocked by `snapshot_not_healthy` or `maintenance_active` without an
@@ -328,6 +328,8 @@ still apply. Alert deduplication uses a persistent key separate from the failure
 count because branches with cloned messages can overwrite shared state. A
 synthetic reset clears only the two test keys, and replay never writes a
 household request.
+
+A request may still be within its 90-second validity while telemetry exceeds the host limit of 300 seconds. Compare observation and execution times, uptime, radio errors, network identity and device counts. Verify the last good copy separately and reproduce the timing boundary with synthetic data.
 
 <!-- /memory-record -->
 
@@ -813,10 +815,12 @@ O deadline do transporte não inclui toda a inicialização e persistência do p
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"zigbee-backup-nao-comprova-queda-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"nodered/tools/install-zigbee-recovery-flow.mjs","sha256":"49fcd1d19ccc36d0ec6918bebae4a600bd453da668dd43da3882fd95d70c91d0"},{"file":"nodered/tools/test-zigbee-coordinator-recovery.mjs","sha256":"4594eddc3a0efb6119e83da04397b0346f5bdc5284eac4a989f1f6d583cee4a4"}]} -->
+<!-- memory-record {"id":"zigbee-backup-nao-comprova-queda-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-18","evidence":[{"file":"nodered/tools/install-zigbee-recovery-flow.mjs","sha256":"49fcd1d19ccc36d0ec6918bebae4a600bd453da668dd43da3882fd95d70c91d0"},{"file":"nodered/tools/test-zigbee-coordinator-recovery.mjs","sha256":"4594eddc3a0efb6119e83da04397b0346f5bdc5284eac4a989f1f6d583cee4a4"},{"file":"scripts/zigbee-coordinator-recovery.mjs","sha256":"671d351091e18dd5fed428a14a451ea28df6991f911520d86604b436ae41f645"},{"file":"docs/ZIGBEE_COORDINATOR_RECOVERY.en.md","sha256":"0bd41fae272ba768570086d1ad5d5780b7b969bd7c7c4801775192d300173e95"}]} -->
 ## Falha de cópia Zigbee não comprova queda da rede
 
 Uma recusa de snapshot por snapshot_not_healthy ou maintenance_active, sem queda, banco vazio ou erro de rádio, permanece diagnóstico local e preserva a última cópia boa. Falha inesperada da cópia tem alerta próprio; o alerta de queda exige fatos da rede. Os gates de recuperação e a persistência dos recibos não são relaxados. A deduplicação do alerta usa chave persistente separada da contagem de falha, pois branches com mensagens clonadas podem sobrescrever o estado compartilhado. O reset sintético limpa somente as duas chaves de teste; replay nunca grava pedido residencial.
+
+O pedido pode continuar válido por 90 segundos enquanto a telemetria ultrapassa o limite de 300 segundos do host. Compare os horários de observação e execução, tempo em atividade, erros do rádio, identidade da rede e quantidade de dispositivos. Confira a última cópia boa separadamente e reproduza o limite com dados sintéticos.
 
 <!-- /memory-record -->
 

@@ -56,6 +56,14 @@ the same validations and can bring the capture forward after maintenance or
 pairing. An accepted request does not prove recovery: the return depends on
 later real telemetry.
 
+For `snapshot_not_healthy`, compare the sample used for the decision with
+the host check at execution. The request can remain valid for 90 seconds
+while `last_seen_age_s` crosses the 300-second telemetry limit. Also check
+uptime, radio errors, network identity and device counts. Preserve the last
+good copy and inspect its digest and membership separately. A bridge that
+is online can still have a refused snapshot. Test the boundary with synthetic
+timestamps and no device calls.
+
 ## Installation and verification
 
 In the canonical residential checkout:

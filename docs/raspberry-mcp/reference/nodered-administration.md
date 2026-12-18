@@ -25,11 +25,21 @@ recusado com `nodered_admin_parameters_refused`. Só existem quatro `view`:
 {"host":"raspberry","view":"policy","operation_id":null,"node_id":null,"field":null,"offset":0,"expected_sha256":null}
 ```
 
-Estado observado em 18/11/2026: `policy` responde normalmente; `runtime` recusa com
-`metadata_closed_response_required`. A recusa vem do cliente de continuidade
-embutido e selado no fechamento 3a (exige resposta fechada do endpoint de
-metadados do Node-RED); corrigir exige um fechamento próprio. Até lá, comparar
-runtime × disco só pela API local do Node-RED, com credencial do proprietário.
+Consulte a política e o ambiente ativo separadamente. Se o ambiente devolver
+`metadata_closed_response_required`, confira o contrato da resposta de
+metadados. Releia a revisão ativa antes de assumir que uma recusa antiga
+continua valendo.
+
+### Antes de preparar o plano
+
+O motor versionado limita o pedido e a diferença resultante separadamente
+a 128 entradas e 1 MiB cada. A validade máxima é de 900 segundos. Antes de
+iniciar o prazo, confira a política instalada, a diferença incluindo conexões
+e grupos e a disponibilidade do produtor independente de provas. Para mudanças
+acopladas, use os recibos originais dos executores nos testes, incluindo
+duplicações e adiamentos. Se precisar de vários planos, preserve um único
+produtor em cada etapa. Renove a base e a prova após cada alteração. Mantenha
+candidatos sem aprovação fora das pastas carregadas pela casa.
 
 ## Capacidade e autoridade
 

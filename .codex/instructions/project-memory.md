@@ -66,6 +66,12 @@ Codex. `memory_context.py retrieve` selects files without inference. The
 canonical skill defines paths, limits and fallback. Do not create a cache or
 another copy of memory; telemetry records only metadata.
 
+As soon as public evidence confirms a reusable failure mode, update the
+existing topic and the procedure where the mistake can recur. State the
+observable signal, how to distinguish competing causes and the next safe
+action. Add a regression test when the distinction is executable. Keep
+unverified diagnoses and deployment status out of permanent guidance.
+
 When finishing work with a durable discovery, assess whether the thematic memory
 became stale or incomplete. Confirm the decision in current public sources and
 update only what is needed. For notes with verifiable evidence, use the
@@ -171,6 +177,13 @@ principal. `local-ai memory-audit` mede contexto observável, não uso efetivo p
 Codex. `memory_context.py retrieve` seleciona arquivos sem inferência. A skill
 canônica define caminhos, limites e fallback. Não crie cache ou outra cópia de
 memória; telemetria registra somente metadados.
+
+Assim que fontes públicas confirmarem uma falha recorrente, atualize o tema
+existente e o procedimento em que o erro pode se repetir. Registre o sinal
+observável, como distinguir causas possíveis e a próxima ação segura. Inclua
+um teste de regressão quando a distinção puder ser verificada por código.
+Mantenha diagnósticos incertos e o estado da implantação fora das orientações
+permanentes.
 
 Ao concluir trabalho com descoberta durável, avalie se a memória temática ficou
 obsoleta ou incompleta. Confirme a decisão em fontes públicas atuais e atualize

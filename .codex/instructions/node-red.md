@@ -2,6 +2,22 @@
 
 <!-- lang: en -->
 
+## Before preparing an administrative change
+
+Read the current policy and runtime through MCP. Compare revision, graph
+hash and canonical sources. Check the actual edit and diff bounds, plan
+lifetime and availability of an independent reviewer before opening a
+short-lived plan. Keep candidate files off live mounts. Split large changes
+only at safe boundaries and read the new baseline after each deployment.
+When moving a producer from a worker to a flow, test both with the original
+worker output. Preserve one producer and one durable claim per operation.
+
+For a blocked validation, inspect the reason and status of that operation.
+Check the sealed proof for the exact plan, policy and risk. A client can mask
+a refusal as `INVALID_ARGUMENT`. Reconcile a timeout before resubmission.
+Never create a replacement ID to evade a gate or issue your own approval.
+See `docs/raspberry-mcp/reference/nodered-administration.en.md`.
+
 ## Mandatory organization of Node-RED canvases
 
 Before a Node-RED deploy, commit or push, organize groups and reading
@@ -222,6 +238,23 @@ alert. Recovery stays manual and explicit because it may interfere with the VPN
 and the remote environment.
 
 <!-- lang: pt-BR -->
+
+## Antes de preparar uma mudança administrativa
+
+Leia pelo MCP a política e o ambiente em execução. Compare revisão, hash do
+grafo e fontes canônicas. Confira os limites de edição e de diferenças, a
+validade e a disponibilidade de revisor independente antes de abrir um plano
+curto. Mantenha candidatos fora dos volumes ativos. Divida mudanças grandes
+apenas em etapas seguras e releia a base após cada implantação. Ao transferir
+um produtor do worker para o fluxo, teste os dois com a saída original do
+worker. Preserve um produtor e uma reserva durável por operação.
+
+Se a validação bloquear, consulte o motivo e o estado da mesma operação.
+Confira a prova protegida para o plano, a política e o risco exatos. Um
+cliente pode mascarar uma recusa com `INVALID_ARGUMENT`. Reconcilie um tempo
+esgotado antes de reenviar. Nunca troque o ID para contornar o controle nem
+emita a própria aprovação. Consulte
+`docs/raspberry-mcp/reference/nodered-administration.md`.
 
 ## Organização obrigatória dos canvases Node-RED
 
