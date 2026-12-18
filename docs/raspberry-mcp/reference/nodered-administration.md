@@ -91,6 +91,29 @@ e reconciliação das fontes. A admissão acrescenta a revisão de inicializaç�
 efeitos sensíveis. O identificador dessa admissão referencia esses metadados;
 a confirmação exigida pelo cliente ocorre na chamada MCP de aplicação.
 
+### Revisão independente antes do plano
+
+Um revisor confere o grafo gerado, os testes isolados, os horários, a
+inicialização, os callbacks e os efeitos nos destinos. Outro confere a
+política ativa, o executor instalado, as provas e os limites de admissão.
+Ambos informam os hashes dos artefatos e as objeções pendentes. Após cada
+correção, repita a revisão afetada.
+
+Confira a compatibilidade do revisor antes de iniciar o prazo do plano.
+Compare a revisão e o hash do grafo no MCP, a política protegida completa e a
+política do motor. Repita após mudar a imagem, a identidade do contêiner ou o
+Docker CLI. O revisor reutilizável precisa de um novo pacote de provas quando
+o escopo muda. Preserve os anteriores para auditoria. Inclua hashes exatos e
+compare presença, tipo JSON e valor dos campos. Em Python um booleano pode
+ser igual a um número. Exija a ordem exata do ambiente no grafo planejado e
+compare o fonte regenerado por ID único.
+
+Somente o produtor independente autenticado emite a prova temporária para o
+plano, a política e os riscos reais. Parecer técnico, pacote correspondente
+ou acesso ao terminal por si só não comprovam admissão independente. Aguarde
+o produtor antes de abrir o plano. Para mudanças na imagem do Node-RED, faça
+também a [revisão do ambiente](../operations.md).
+
 ### Como interpretar a validação
 
 Após um pedido válido de `nodered_admin_validate`, um bloqueio conhecido

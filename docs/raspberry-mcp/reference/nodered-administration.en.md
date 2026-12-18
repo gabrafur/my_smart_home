@@ -91,6 +91,28 @@ source reconciliation. Admission adds the review of initialization and
 sensitive effects. That admission's identifier references this metadata; the
 confirmation required by the client happens in the MCP apply call.
 
+### Independent review before the plan
+
+One reviewer checks the generated graph, isolated tests, scheduling, startup,
+callbacks and downstream effects. A second checks the active policy, installed
+executor, evidence and admission boundaries. Both report the artifact hashes
+and outstanding objections. Repeat the affected review after corrections.
+
+Check reviewer compatibility before starting the plan clock. Compare the MCP
+revision and graph hash, the full protected policy and the engine policy.
+Recheck these after image, container identity or Docker CLI changes. A
+reusable reviewer needs a new evidence profile for each changed scope.
+Preserve old profiles for audit. Include exact file hashes and compare
+field presence and JSON types as well as values. A boolean and a number can
+compare equal in Python. Require the exact runtime order for the planned
+graph and compare the regenerated source by unique ID.
+
+Only the authenticated independent producer can issue the short-lived proof
+for the actual plan, policy and risks. A technical opinion, a matching bundle
+or terminal access alone cannot establish independent admission. Keep the
+plan closed if the producer is unavailable. Review changes to the Node-RED
+image separately under the [runtime procedure](../operations.en.md).
+
 ### Reading validation results
 
 After a valid `nodered_admin_validate` request, a recognized gate can return

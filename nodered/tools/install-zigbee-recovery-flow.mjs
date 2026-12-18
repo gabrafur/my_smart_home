@@ -36,7 +36,8 @@ change('zg_restore',dec,'DECISÃO: restaurar backup','restore',2730,850,'zg_effe
 change('zg_restart',dec,'DECISÃO: reconectar ponte','restart',2730,930,'zg_effect_out');
 out('zg_effect_out',dec,'Recuperação → efeito','zg_effect_in',2940,890);
 fn('zg_mark_healthy',dec,'Encerrar contagem da falha',`msg.guard_state.failure_since=0;msg.guard_state.alert_open=false;return msg;`,1530,1070,[['zg_snapshot_health']]);
-sw('zg_snapshot_health',dec,'Telemetria real recente e sem perda?',`guard_facts.invalid_param_count = 0 and $type(guard_facts.last_seen_age_s) = 'number' and guard_facts.last_seen_age_s <= 300 and guard_facts.device_count > 0 and guard_facts.device_count >= guard_facts.last_good_count`,1910,1070,[['zg_snapshot_due'],['zg_persist_wait']]);
+// Allow for the entire 90 s request lifetime enforced by requestValid. The host still checks the 300 s limit.
+sw('zg_snapshot_health',dec,'Telemetria real recente e sem perda?',`guard_facts.invalid_param_count = 0 and $type(guard_facts.last_seen_age_s) = 'number' and guard_facts.last_seen_age_s >= 0 and guard_facts.last_seen_age_s + (guard_now - guard_facts.observed_at) / 1000 + 90 <= 300 and guard_facts.device_count > 0 and guard_facts.device_count >= guard_facts.last_good_count`,1910,1070,[['zg_snapshot_due'],['zg_persist_wait']]);
 sw('zg_snapshot_due',dec,'Intervalo do backup venceu?',`(guard_force_snapshot = true or guard_facts.device_count > guard_facts.last_good_count or guard_now >= guard_facts.last_snapshot_at + guard_policy.backup_interval_min*60000) and (guard_force_snapshot = true or guard_now >= guard_state.last_snapshot_request_at + guard_policy.backup_interval_min*60000)`,2310,1070,[['zg_snapshot'],['zg_persist_wait']]);
 change('zg_snapshot',dec,'DECISÃO: renovar cópia boa','snapshot',2720,1070,'zg_snapshot_out');
 out('zg_snapshot_out',dec,'Backup → mesmo gate','zg_effect_in',2940,1070);

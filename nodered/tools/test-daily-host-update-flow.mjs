@@ -56,8 +56,8 @@ try {
 assert.equal(node("git_backup_tab").label, "backup_git");
 assert.deepEqual(node("git_backup_daily_update_out").links, ["daily_update_offsite_git_in"]);
 assert.deepEqual(node("daily_update_offsite_git_in").links, ["git_backup_daily_update_out"]);
-assert.deepEqual(node("daily_update_offsite_success_out").links, ["daily_update_after_backup_in"]);
-assert.deepEqual(node("daily_update_after_backup_in").links, ["daily_update_offsite_success_out"]);
+assert.deepEqual(node("daily_update_offsite_success_out").links, ["daily_update_check_offsite_in"]);
+assert.deepEqual(node("daily_update_after_backup_in").links, ["daily_update_check_offsite_out"]);
 assert.equal(node("global_observer_coverage__daily_host_updates_tab__catch").type, "catch");
 assert.deepEqual(node("global_observer_coverage__daily_host_updates_tab__out").links, ["global_observer_events_in"]);
 assert.equal(node("daily_update_request_host").command, "/opt/request-host-update-stage.sh dietpi");
@@ -159,12 +159,12 @@ assert.deepEqual(node("daily_update_containers_parse_result").wires, [
   ["daily_update_containers_result_test_out"],
   ["daily_update_codex_cli_request_out"],
 ]);
-assert.deepEqual(node("daily_update_codex_cli_request_out").links, ["daily_update_codex_cli_request_in"]);
+assert.deepEqual(node("daily_update_codex_cli_request_out").links, ["daily_update_check_containers_in"]);
 assert.deepEqual(node("daily_update_codex_cli_parse_result").wires, [
   ["daily_update_codex_cli_result_test_out"],
   ["daily_update_dependency_chain_out"],
 ]);
-assert.deepEqual(node("daily_update_dependency_chain_out").links, ["daily_update_dependency_chain_in"]);
+assert.deepEqual(node("daily_update_dependency_chain_out").links, ["daily_update_check_codex_cli_in"]);
 assert.equal(node("daily_update_dependency_scan").command, "node /data/tools/scan-repository-dependency-audit.mjs");
 assert.equal(node("daily_update_dependency_request").command, "/opt/request-host-repository-dependency-update.sh");
 assert.equal(node("daily_update_dependency_request").addpay, "payload");
@@ -259,7 +259,7 @@ assert.equal(prepareOffsite(
   { payload: { event: "git_backup_completed", status: "failed" } }, offsiteRuntimeNode, flow,
 ), null);
 const offsiteRequest = prepareOffsite(
-  { payload: { event: "git_backup_completed", status: "success", finished_at: "synthetic" } }, offsiteRuntimeNode, flow,
+  { payload: { event: "git_backup_completed", status: "success", origin: "scheduled", reason: "none", request_id: "20000101T040000Z-1", finished_at: new Date().toISOString() } }, offsiteRuntimeNode, flow,
 );
 assert.equal(offsiteRequest.payload.event, "offsite_backup_requested");
 assert.equal(offsiteRequest.payload.source, "git_backup");
@@ -359,7 +359,7 @@ assert.equal(coreSuccess[1].payload.stage, "home-assistant-core");
 // A compatibility gate refuses the Core image before any change: alert, and still let
 // the other containers update. A real failure keeps holding them.
 const coreGate = parseCore(
-  { payload: "host-update stage=home-assistant-core status=failed request_id=core-gate stage_exit=1 reason=unsupported_icloud_core_version" },
+  { payload: "host-update stage=home-assistant-core status=failed request_id=core-gate exit_code=1 stage_exit=1 reason=unsupported_icloud_core_version" },
   runtimeNode,
   flow,
 );
@@ -718,4 +718,95 @@ assert.match(compose, /\.\/\.local-state\/kia-uvo-merge-trigger:\/run\/kia-uvo-m
 assert.match(compose, /kia-uvo-codex-merge:/);
 assert.match(compose, /KIA_UVO_MERGE_PUSH=\$\{KIA_UVO_MERGE_PUSH:-true\}/);
 
+
+// Exercise the serialized nodes only. No live exec, notifications or services.
+const runStep = (id, msg) => new Function("msg", "node", "flow", node("daily_update_" + id).func)(msg, runtimeNode, flow);
+for (const [slug, stage, next] of [
+  ["offsite","offsite-backup","after_backup_in"],["dietpi","dietpi","core_request_in"],
+  ["core","home-assistant-core","containers_request_in"],["containers","containers","codex_cli_request_in"],
+  ["codex_cli","codex-cli","dependency_chain_in"],
+]) {
+  const base = "check_" + slug + "_";
+  const prefix = slug === "dietpi" ? "" : slug + "_";
+  const bound = node("daily_update_" + base + "boundary");
+  assert.equal(bound.property,"_daily_update_test");
+  assert.deepEqual(bound.wires,[["daily_update_"+base+"dry"],["daily_update_"+base+"out"]]);
+  assert.deepEqual(node("daily_update_"+base+"out").links,["daily_update_"+next]);
+  assert.deepEqual(node("daily_update_"+next).links,["daily_update_"+base+"out"]);
+  for (const terminal of ["dry","hold_dry"]) assert.deepEqual(node("daily_update_"+base+terminal).links,["daily_update_dry_run_in"]);
+  const id = "20000101T040100Z-23";
+  const key = "daily_receipt_" + slug + "_v1";
+  const reply = "host-update-request stage="+stage+" status=accepted request_id="+id;
+  for (const [payload,code] of [[reply,1],[reply.replace("accepted","coalesced"),0],[reply+" invalid",0]]) {
+    runStep(prefix+"request_ack",{payload,rc:{code}});
+    assert.equal(flow.get(key),undefined);
+  }
+  const accept = () => runStep(prefix+"request_ack",{payload:reply,rc:{code:0},git_receipt_id:"20000101T040000Z-1"});
+  accept();
+  const accepted = structuredClone(flow.get(key));
+  assert.equal(accepted.id,id);
+  const stamp = new Date().toISOString();
+  const line = "host-update stage="+stage+" status=success request_id="+id+" started_at="+stamp+
+    " finished_at="+stamp+" stage="+stage+" stage_exit=0 mode=production"+
+    (slug === "codex_cli" ? " codex-cli-update status=success action=current" : " readiness=ok")+
+    (slug === "offsite" ? " reason=completed components=13 capture_verified=true remote_verified=true protected=true mqtt_coordination=not_installed" : "");
+  const gate = (stage_line,code=0) => runStep(base+"check",{stage_line,rc:{code}}).release;
+  assert.equal(gate(line,1),false);
+  for (const bad of [line.replace(id,id+"0"),line+" stage_exit=0",line.replace("production","dry-run"),
+    line.replace("stage_exit=0","stage_exit=1"),line.replace(stamp,"2000-01-01T00:00:00Z"),line+" request_id="+id]) {
+    assert.equal(gate(bad),false);
+  }
+  if (slug !== "codex_cli") assert.equal(gate(line.replace("readiness=ok","readiness=unknown")),false);
+  if (slug === "offsite") {
+    for (const field of ["remote_verified=true","capture_verified=true","protected=true","components=13","mqtt_coordination=not_installed"]) {
+      assert.equal(gate(line.replace(field,field+"0")),false);
+    }
+    assert.equal(gate(line+" success_receipt_error=1"),false);
+  }
+  const sample = payload => runStep(base+"sample",{payload,_daily_update_test:true});
+  assert.equal(sample("reset"),null);
+  for (const [input,expected] of [["invalid",false],["valid",true],["valid",false]]) {
+    const sim = runStep(base+"check",sample(input));
+    assert.equal(sim.release,expected);
+    runStep("dry_run_terminal",sim);
+    assert.equal(flow.get("daily_update_last_dry_run_v1").dispatched,false);
+    assert.equal(flow.get("daily_update_last_dry_run_v1").simulated,true);
+  }
+  assert.deepEqual(flow.get(key),accepted);
+  const parsed = runStep(prefix+"parse_result",{payload:line,rc:{code:0}})[1];
+  assert.equal(runStep(base+"check",parsed).release,true);
+  assert.equal(parsed.stage_line,undefined);
+  accept();
+  assert.equal(gate(line),false);
+  if (slug === "core") {
+    flow.set(key,accepted);
+    const refused = line.replace("status=success","status=failed").replace("stage_exit=0","exit_code=1 stage_exit=1 reason=unsupported_icloud_core_version");
+    const reason = "unsupported_icloud_core_version";
+    for (const [i, bad] of [
+      refused.replace("exit_code=1 ", ""), refused.replace("stage_exit=1 ", ""),
+      refused.replace("exit_code=1", "exit_code=2"), refused.replaceAll("=1 ", "=0 "),
+      refused.replaceAll("=1 ", "=256 "), refused.replace(reason,"unsupported_unknown"),
+    ].entries()) {
+      const fresh = "20000101T040100Z-" + (31+i);
+      const payload = bad.replace(id,fresh);
+      flow.set(key,{...accepted,id:fresh,used:false});
+      assert.equal(runStep(prefix+"parse_result",{payload,rc:{code:0}})[1],null);
+      assert.equal(runStep(base+"check",{stage_line:payload,rc:{code:0},
+        payload:{released_after_gate:payload.includes(reason)?reason:"unsupported_unknown"}}).release,false);
+    }
+    flow.set(key,accepted);
+    assert.equal(gate(refused),false);
+    assert.equal(runStep(base+"check",runStep(prefix+"parse_result",{payload:refused,rc:{code:0}})[1]).release,true);
+  }
+}
+assert.equal(JSON.parse(node("daily_update_dependency_policy").rules[0].to).auto_apply,false);
+for (const reason of ["residential_heavy_work_deferred","backup_prerequisites_missing"]) {
+  const payload = "repository-dependency-update package=demo status=deferred request_id=1 reason="+reason;
+  assert.deepEqual(runStep("dependency_parse_result",{payload}),[null,null,null]);
+  assert.equal(flow.get("repository_dependency_last_result_v1").reason,reason);
+}
+for (const origin of ["manual","unknown"]) {
+  assert.equal(prepareOffsite({payload:{event:"git_backup_completed",status:"success",origin,reason:"none",
+    finished_at:new Date().toISOString(),request_id:"20000101T040000Z-1"}},runtimeNode,flow),null);
+}
 console.log("Daily host update flow contracts are valid");

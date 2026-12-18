@@ -29,6 +29,16 @@ if (!TEST_MODE && (msg.payload?.event !== "git_backup_completed" || msg.payload?
     node.warn("offsite_backup_ignored_without_successful_git_backup");
     return null;
 }
+if (!TEST_MODE) {
+    const p = msg.payload;
+    const finished = Date.parse(p.finished_at);
+    if (p.origin !== "scheduled" || p.reason !== "none" || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(p.request_id)
+        || !Number.isFinite(finished) || finished > Date.now() || Date.now()-finished > 90000) {
+        node.warn("offsite_backup_invalid_git_receipt");
+        return null;
+    }
+    msg.git_receipt_id = p.request_id;
+}
 msg._offsite_backup_test = TEST_MODE;
 msg.payload = {
     version: 1,
@@ -40,7 +50,8 @@ msg.payload = {
 node.status({ fill: TEST_MODE ? "blue" : "green", shape: "dot", text: TEST_MODE ? "TESTE preparado" : "backup externo solicitado" });
 return msg;`;
 
-const parseOffsiteBackupResult = `const TEST_MODE = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
+const parseOffsiteBackupResult = `const receipt = msg.payload;
+const TEST_MODE = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
 const text = String(msg.payload ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0, 700);
 if (!text) return [null, null];
 const status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];
@@ -76,6 +87,7 @@ node.status({
 });
 if (TEST_MODE) return [msg, null];
 if (validSuccess) {
+    msg.stage_line = receipt;
     msg.payload = {
         version: 1, event: "offsite_backup_completed", status: "success",
         finished_at: new Date().toISOString(), mqtt_coordination: mqttCoordination, test_mode: false
@@ -185,7 +197,7 @@ if (!status) {
     if (!TEST_MODE) node.error("repository_dependency_result_unrecognized", msg);
     return [null, null, null];
 }
-const reason = [...text.matchAll(/\\breason=(nodered_dependency_validation_failed)(?= |$)/g)].at(-1)?.[1] ?? null;
+const reason = [...text.matchAll(/\\breason=(nodered_dependency_validation_failed|residential_heavy_work_deferred|backup_prerequisites_missing)(?= |$)/g)].at(-1)?.[1] ?? null;
 const rollback = [...text.matchAll(/\\brollback=(verified|unconfirmed|not_required)(?= |$)/g)].at(-1)?.[1] ?? null;
 const result = {
     version: 1, status, package: packageName, request_id: requestId, reason, rollback,
@@ -196,7 +208,7 @@ const result = {
 const signature = [packageName, requestId, status, result.to].join(":");
 const key = TEST_MODE ? "repository_dependency_last_result_v1__test" : "repository_dependency_last_result_v1";
 const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
-if (!TEST_MODE && previous?.signature === signature) return [null, null, null];
+if (!TEST_MODE && previous?.signature === signature && (status !== "deferred" || previous.reason === reason)) return [null, null, null];
 result.signature = signature;
 if (TEST_MODE) flow.set(key, result); else flow.set(key, result, "persistent");
 msg.payload = result;
@@ -208,7 +220,7 @@ if (status === "failed") {
     return [null, null, null];
 }
 if (status === "success") return [null, msg, null];
-if (status === "deferred") return [null, null, msg];
+if (status === "deferred" && !["residential_heavy_work_deferred","backup_prerequisites_missing"].includes(reason)) return [null, null, msg];
 return [null, null, null];`;
 
 const recordRepositoryDependencyBlocked = `const candidate = msg.payload ?? {};
@@ -233,7 +245,8 @@ msg.payload = {
 node.status({ fill: TEST_MODE ? "blue" : "green", shape: "dot", text: TEST_MODE ? "TESTE preparado" : "${stage} solicitado" });
 return msg;`;
 
-const parseHostStageResult = (expectedStage, label, hasNext, gateRelease = false) => `const TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;
+const parseHostStageResult = (expectedStage, label, hasNext, gateRelease = false) => `const receipt = msg.payload;
+const TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;
 const text = String(msg.payload ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0, 700);
 if (!text) return [null, null];
 const status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];
@@ -296,14 +309,17 @@ if (failed) {
     // Owner decision (18/11/2026): a compatibility gate refuses the Core image before any
     // compose or container change, so the other containers can still update. A real
     // failure keeps the safe order and holds them. The alert above is kept either way.
-    if (${gateRelease ? "true" : "false"} && ${hasNext ? "true" : "false"} && reason &&
-        /^(unsupported_[a-z0-9_]+|compatibility_unconfirmed|compatibility_probe_timeout)$/.test(reason)) {
+    if (${gateRelease ? "true" : "false"} && ${hasNext ? "true" : "false"} && status === "failed" && reason &&
+        Number.isInteger(stageExit) && stageExit > 0 && stageExit <= 255 &&
+        text.split(" ").includes("exit_code=" + stageExit) && text.split(" ").includes("stage_exit=" + stageExit) &&
+        /^(unsupported_icloud_core_version|unsupported_pyicloud_version|compatibility_unconfirmed|compatibility_probe_timeout)$/.test(reason)) {
+        msg.stage_line = receipt;
         msg.payload = { ...result, released_after_gate: reason };
         return [null, msg];
     }
     return [null, null];
 }
-if (status === "success" && ${hasNext ? "true" : "false"}) return [null, msg];
+if (status === "success" && ${hasNext ? "true" : "false"}) { msg.stage_line = receipt; return [null, msg]; }
 return [null, null];`;
 
 const prepareKiaUpdateCheck = `const TEST_MODE = msg._kia_update_test === true || msg.payload?.test_mode === true;
@@ -2063,7 +2079,7 @@ const nodes = [
   },
   {
     id: "daily_update_dependency_architecture", type: "comment", z: TAB, g: dependencyGroup,
-    name: "POLÍTICA: override exato + correção disponível + mesma major + qualquer severidade → aplicar",
+    name: "Raspberry · auditar e adiar",
     info: "O npm audit é apenas o produtor. Switches visuais autorizam somente overrides exatos com correção disponível. O worker mantém a mesma major, atualiza lock, revalida audit e flows, instala no runtime e reinicia somente o Node-RED com rollback. Sucesso solicita o backup Git canônico.",
     x: 970, y: 5490, wires: [],
   },
@@ -2085,7 +2101,7 @@ const nodes = [
   },
   {
     id: "daily_update_dependency_policy", type: "change", z: TAB, g: dependencyGroup,
-    name: "PARÂMETROS: override, mesma major, auto", rules: [{ t: "set", p: "dependency_policy", pt: "msg", to: '{"version":1,"managed_surface":"override","same_major_only":true,"auto_apply":true,"severities":["low","moderate","high","critical"]}', tot: "json" }],
+    name: "npm · só auditoria no Pi", rules: [{ t: "set", p: "dependency_policy", pt: "msg", to: '{"version":1,"managed_surface":"override","same_major_only":true,"auto_apply":false,"severities":["low","moderate","high","critical"]}', tot: "json" }],
     action: "", property: "", from: "", to: "", reg: false, x: 500, y: 5600,
     wires: [["daily_update_dependency_source"]],
   },
@@ -2264,7 +2280,7 @@ const nodes = [
   },
   {
     id: "daily_update_dependency_test_instructions", type: "comment", z: TAB, g: dependencyTestGroup,
-    name: "TESTE: 1) reset 2) elegível ou transitive bloqueado 3) resultado; confira o terminal dry-run",
+    name: "TESTE · reset → candidato retido → resultado simulado",
     info: "Os candidatos sintéticos atravessam normalização, política, dedupe e gate final. Nenhum npm install, restart ou push é executado.",
     x: 670, y: 6250, wires: [],
   },
@@ -2464,6 +2480,119 @@ installEvaExposureFlow(nodes);
 installCodexModelsFlow(nodes);
 installTailscaleUpdateFlow(nodes);
 installVaultUpdateFlow(nodes);
+// Keep the authorization at each handoff on the canvas. The exec node in
+// non-spawn mode supplies rc on stdout. Neither stdout alone nor a coalesced
+// request proves this flow owns the operation.
+const handoffs = [
+  ["offsite", "offsite-backup", "offsite_success_out", "after_backup_in", "Cópia externa → DietPi e pacotes do host"],
+  ["dietpi", "dietpi", "core_request_out", "core_request_in", "DietPi → Home Assistant Core"],
+  ["core", "home-assistant-core", "containers_request_out", "containers_request_in", "Core → imagens Docker elegíveis, inclusive Portainer"],
+  ["containers", "containers", "codex_cli_request_out", "codex_cli_request_in", "Contêineres → Codex CLI"],
+  ["codex_cli", "codex-cli", "dependency_chain_out", "dependency_chain_in", "Codex CLI → auditoria npm, sem instalação local"],
+];
+const dailyNode = (suffix) => nodes.find(n => n.id === "daily_update_" + suffix);
+for (const [i, [slug, stage, from, to, label]] of handoffs.entries()) {
+  const prefix = slug === "dietpi" ? "" : slug + "_";
+  const base = "daily_update_check_" + slug + "_";
+  const key = "daily_receipt_" + slug + "_v1";
+  const group = base + "group";
+  const top = 15240 + i * 320;
+  const members = [];
+  const add = (id, type, name, x, y, options) => {
+    members.push(base + id);
+    nodes.push({ id: base + id, type, z:TAB, g:group, name, x, y:top+y, ...options });
+  };
+  const fn = (id, name, x, y, code, targets) => {
+    members.push(base + id);
+    nodes.push(functionNode(base + id, group, name, code, 1, x, top+y, [targets]));
+  };
+  const source = dailyNode(from), target = dailyNode(to);
+  source.links = [base + "in"];
+  target.links = [base + "out"];
+  dailyNode("dry_run_in").links.push(base + "dry");
+  const ack = dailyNode(prefix + "request_ack");
+  ack.func = String.raw`const reply = String(msg.payload ?? "").trim();
+const match = /^host-update-request stage=${stage} status=accepted request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)$/.exec(reply);
+if (msg.rc?.code !== 0 || msg.rc.signal || !match || msg._daily_update_test || msg._offsite_backup_test) {
+    node.status({fill:"yellow",shape:"ring",text:"sem aceite exclusivo"});
+    return null;
+}
+const previous = flow.get("${key}", "persistent");
+if (previous?.id === match[1]) return null;
+flow.set("${key}", {id:match[1], at:Date.now(), git:msg.git_receipt_id ?? null, used:false}, "persistent");
+node.status({fill:"green",shape:"dot",text:"pedido aceito"});
+return null;`;
+  add("in","link in","Recibo de " + stage,260,80,{links:[source.id],wires:[[base+"check"]]});
+  fn("check","Conferir ID, hora e saída",600,80,String.raw`const test = msg._daily_update_test === true;
+const store = test ? "memoryOnly" : "persistent";
+const key = "${key}" + (test ? "__test" : "");
+const ack = flow.get(key,store);
+const raw = String(msg.stage_line ?? "").trim();
+delete msg.stage_line;
+const fields = Object.create(null);
+let exact = raw.startsWith("host-update ") && raw.length <= 1024 && !/[\r\n]/.test(raw);
+for (const token of raw.split(" ").slice(1)) {
+    if (token === "codex-cli-update" && "${stage}" === "codex-cli") continue;
+    const pair = /^([a-z_][a-z_0-9]*)=([^ ]+)$/.exec(token);
+    if (!pair) { exact=false; break; }
+    const [,k,v] = pair;
+    if (k in fields && !(fields[k] === v && (k === "stage" || (k === "status" && "${stage}" === "codex-cli")))) exact=false;
+    fields[k]=v;
+}
+const start = Date.parse(fields.started_at), end = Date.parse(fields.finished_at);
+const now = Date.now();
+const bound = exact && msg.rc?.code === 0 && !msg.rc.signal && fields.mode === "production" &&
+    fields.stage === "${stage}" && ack?.used === false && ack.id === fields.request_id &&
+    /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(fields.request_id) &&
+    start >= ack.at-999 && start <= end && end <= now && new Date(ack.at).toDateString() === new Date(now).toDateString();
+const success = fields.status === "success" && fields.stage_exit === "0" && !("exit_code" in fields);
+const gate = fields.stage === "home-assistant-core" && fields.status === "failed" &&
+    /^[1-9][0-9]{0,2}$/.test(fields.stage_exit) && Number(fields.stage_exit) <= 255 &&
+    fields.exit_code === fields.stage_exit && fields.reason === msg.payload?.released_after_gate &&
+    /^(unsupported_icloud_core_version|unsupported_pyicloud_version|compatibility_unconfirmed|compatibility_probe_timeout)$/.test(fields.reason);
+const ready = fields.stage === "codex-cli" || fields.readiness === "ok";
+const copy = fields.stage !== "offsite-backup" ||
+    (/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack?.git) && fields.reason === "completed" &&
+     fields.components === "13" && fields.capture_verified === "true" && fields.remote_verified === "true" &&
+     fields.protected === "true" && !("success_receipt_error" in fields) &&
+     ["verified","not_installed"].includes(fields.mqtt_coordination));
+msg.release = bound && ready && copy && (success || gate);
+if (msg.release) flow.set(key,{...ack,used:true,finished:end},store);
+node.status({fill:msg.release?"green":"yellow",shape:msg.release?"dot":"ring",
+    text:(test?"TESTE · ":"")+(msg.release?"confirmado":"sem autorização")});
+if (test) msg.payload={status:msg.release?"confirmed":"blocked",test_mode:true};
+return msg;`,[base+"authorized"]);
+  const branch = (id,name,x,y,property,yes,no) => add(id,"switch",name,x,y,{
+    property,propertyType:"msg",rules:[{t:"true"},{t:"else"}],checkall:"false",repair:false,outputs:2,
+    wires:[[base+yes],[base+no]]});
+  branch("authorized","Liberar?",820,80,"release","boundary","hold");
+  branch("boundary","É teste?",1000,70,"_daily_update_test","dry","out");
+  add("out","link out","Seguir para " + target.name,1150,105,{mode:"link",links:[target.id],wires:[]});
+  add("dry","link out","Registrar simulação",1150,45,{mode:"link",links:["daily_update_dry_run_in"],wires:[]});
+  fn("hold","Reter sem repetir",1000,160,`if (msg._daily_update_test === true) return msg;
+node.status({fill:"yellow",shape:"ring",text:"verificar recibo"});
+return null;`,[base+"hold_dry"]);
+  add("hold_dry","link out","Simular retenção",1150,160,{mode:"link",links:["daily_update_dry_run_in"],wires:[]});
+  dailyNode("dry_run_in").links.push(base+"hold_dry");
+  for (const [j,mode] of ["reset","valid","invalid"].entries()) {
+    add(mode,"inject",["1 · Reset","2 · Válido","3 · ID errado"][j],155,140+50*j,{
+      once:false,onceDelay:0.1,repeat:"",crontab:"",topic:"",payload:mode,payloadType:"str",
+      props:[{p:"payload"},{p:"_daily_update_test",v:"true",vt:"bool"}],wires:[[base+"sample"]]});
+  }
+  fn("sample","Simular aceite e recibo",360,190,`if (msg._daily_update_test !== true) return null;
+const key = "${key}__test";
+if (msg.payload === "reset") {flow.set(key,undefined,"memoryOnly");node.status({});return null;}
+const id="20000101T000000Z-1", now=Date.now(), stamp=new Date(now).toISOString();
+if (!flow.get(key,"memoryOnly")) flow.set(key,{id,at:now,git:id,used:false},"memoryOnly");
+msg.rc={code:0};
+msg.stage_line="host-update stage=${stage} status=success request_id="+(msg.payload==="valid"?id:id+"2")+
+    " started_at="+stamp+" finished_at="+stamp+" stage_exit=0 mode=production readiness=ok"+
+    " reason=completed components=13 capture_verified=true remote_verified=true protected=true mqtt_coordination=verified";
+return msg;`,[base+"check"]);
+  add("help","comment","Reset → válido → repetição bloqueada · Reset → ID errado",925,235,{wires:[]});
+  nodes.push({id:group,type:"group",z:TAB,name:"Confirmação " + (i+1) + " · " + label,
+    style:{label:true,stroke:"#92a9bd",fill:"#f7fafc"},nodes:members,x:64,y:top,w:1160,h:280});
+}
 
 const replacements = new Map(nodes.map((node) => [node.id, node]));
 // Preserve approved named routes when they still lead to the generated target.

@@ -19,6 +19,19 @@ for(const over of [{maintenance_active:true},{blocked_unknown:true},{uptime_s:10
  await h.run('zg_test_reset',{});const before=dry().length;await run({...over,last_snapshot_at:0},t+3000000);assert.equal(dry().length,before,JSON.stringify(over));
 }
 await h.run('zg_test_reset',{});
+// Withhold stale requests before they consume a 15 minute slot. A new observation
+// can immediately authorize the next regular check, even after a refusal.
+for (const [age,lag] of [[282.761,0],[210.001,0],[200,10001],[-1,0]]) {
+ await h.run('zg_test_reset',{});
+ const at=t+3500000,before=dry().length;
+ await h.run('zg_facts',{payload:{...base,observed_at:at-lag,last_seen_age_s:age,last_snapshot_at:0},
+   monitor_now:at,test_mode:true,_msgid:'c'.repeat(16)});
+ assert.equal(dry().length,before,'telemetry too old for the request lifetime or invalid');
+ await run({last_seen_age_s:210,last_snapshot_at:0},at+30000);
+ assert.equal(dry().length,before+1);
+ assert.equal(dry().at(-1).msg.guard_action,'snapshot');
+}
+await h.run('zg_test_reset',{});
 await run({running:false,recoveries_24h:2},t+4000000);await run({running:false,recoveries_24h:2},t+4060000);
 assert.equal(dry().at(-1).msg.payload.observer_kind,'domain_alert');const count=dry().length;
 assert.equal(dry().at(-1).msg.alert.severity,'critical');

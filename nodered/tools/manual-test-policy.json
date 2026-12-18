@@ -167,7 +167,22 @@
         "daily_update_vault_test_request",
         "daily_update_vault_test_success",
         "daily_update_vault_test_failure",
-        "daily_update_vault_test_reset"
+        "daily_update_vault_test_reset",
+        "daily_update_check_offsite_reset",
+        "daily_update_check_offsite_valid",
+        "daily_update_check_offsite_invalid",
+        "daily_update_check_dietpi_reset",
+        "daily_update_check_dietpi_valid",
+        "daily_update_check_dietpi_invalid",
+        "daily_update_check_core_reset",
+        "daily_update_check_core_valid",
+        "daily_update_check_core_invalid",
+        "daily_update_check_containers_reset",
+        "daily_update_check_containers_valid",
+        "daily_update_check_containers_invalid",
+        "daily_update_check_codex_cli_reset",
+        "daily_update_check_codex_cli_valid",
+        "daily_update_check_codex_cli_invalid"
       ],
       "automated_test": "test-daily-host-update-flow.mjs",
       "dry_run_terminal_ids": [

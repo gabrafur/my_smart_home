@@ -12,6 +12,15 @@ only at safe boundaries and read the new baseline after each deployment.
 When moving a producer from a worker to a flow, test both with the original
 worker output. Preserve one producer and one durable claim per operation.
 
+For ordinary Node-RED changes and upgrades, delegate independent reviews
+of the candidate and of the administrative controls to separate reviewer
+agents. Keep both read-only during assessment. Resolve findings and request
+a fresh review of changed evidence. Before preparing a plan, verify that the
+protected reviewer accepts the current policy, revision and evidence profile.
+Use the independent delegated executor for ordinary admission when available.
+An agent's message cannot serve as a sealed admission. Preserve mandatory
+interface confirmations and specific authorization for new sensitive effects.
+
 For a blocked validation, inspect the reason and status of that operation.
 Check the sealed proof for the exact plan, policy and risk. A client can mask
 a refusal as `INVALID_ARGUMENT`. Reconcile a timeout before resubmission.
@@ -248,6 +257,16 @@ curto. Mantenha candidatos fora dos volumes ativos. Divida mudanças grandes
 apenas em etapas seguras e releia a base após cada implantação. Ao transferir
 um produtor do worker para o fluxo, teste os dois com a saída original do
 worker. Preserve um produtor e uma reserva durável por operação.
+
+Nas mudanças e atualizações comuns do Node-RED, delegue a agentes revisores
+independentes a análise do candidato e a dos controles administrativos.
+Mantenha ambos em leitura durante a análise. Corrija os problemas e peça
+nova revisão das evidências alteradas. Antes de preparar o plano, confira se
+o revisor protegido aceita a política, a revisão e o pacote de provas atuais.
+Use o executor delegado independente para admissão comum quando disponível.
+Uma mensagem de agente não vale como admissão protegida. Preserve as
+confirmações obrigatórias da interface e a autorização específica de novos
+efeitos sensíveis.
 
 Se a validação bloquear, consulte o motivo e o estado da mesma operação.
 Confira a prova protegida para o plano, a política e o risco exatos. Um
