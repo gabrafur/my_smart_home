@@ -475,6 +475,30 @@ test("chain drift source names every drifted check, including session cleanup pi
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("Codex usage follows the installed broker even when cron has a different home", () => {
+  const source = SOURCES.find((item) => item.id === "ai.codex_account");
+  const calls = [];
+  let result = { status: 0, stdout: JSON.stringify({ source: "fixed_codex_account_status_broker",
+    state: "observed", reason: "codex_usage_available", usage_allowed: true, privateField: "ignored" }) };
+  const context = (accountServiceInstalled) => createContext({
+    policy: policy(), accountServiceInstalled, repoRoot: "/fixture", home: "/different",
+    run(...args) { calls.push(args); return result; },
+  });
+  const data = source.collect(context(true));
+  assert.equal(data.usage_allowed, true);
+  assert.equal(Object.hasOwn(data, "privateField"), false);
+  assert.deepEqual(calls[0].slice(0, 2), ["/usr/bin/sudo",
+    ["-n", "-u", "raspberry-mcp", "--", "/usr/bin/nc", "-N", "-w", "10", "-U", "/run/raspberry-mcp/codex-account.sock"]]);
+  assert.equal(calls[0][2].input, '{"name":"codex_account_status"}\n');
+  source.collect(context(false));
+  assert.deepEqual(calls[1].slice(0, 2), [process.execPath, ["/fixture/scripts/raspberry-mcp/codex-account-status/broker.cjs"]]);
+  result = { status: 1, stdout: "" };
+  assert.throws(() => source.collect(context(true)), /codex_account_probe_failed/);
+  result = { status: 0, stdout: '{"state":"observed"}' };
+  assert.throws(() => source.collect(context(true)), /codex_account_response_invalid/);
+  assert.equal(calls.length, 4);
+});
+
 test("exhausted ChatGPT/Codex usage is a clear P1 finding with the reset time", () => {
   const evidence = replace(healthy(), "ai.codex_account", { reason: "codex_usage_limit_reached", plan: "prolite", usage_allowed: false,
     limit_reached_type: "rate_limit_reached", paid_credits_available: false, resets_at: "2026-11-21T12:06:20.000Z" });

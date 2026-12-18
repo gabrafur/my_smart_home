@@ -518,11 +518,15 @@ export const SOURCES = [
     id: "ai.codex_account",
     origin: "read-only Codex/ChatGPT account usage (account/read, account/rateLimits/read) through the fixed broker",
     collect(ctx) {
-      // Same broker the MCP uses; it reads plan, usage and reset only (no tokens or identity).
-      const broker = path.join(ctx.repoRoot, "scripts/raspberry-mcp/codex-account-status/broker.cjs");
-      const r = spawnSync(process.execPath, [broker], { input: '{"name":"codex_account_status"}\n', encoding: "utf8", timeout: 15000 });
-      if (r.status !== 0) throw new Error("codex_account_probe_failed");
+      // The installed service selects the operator. Cron may have a different HOME.
+      // On a transport failure never retry against the caller's personal daemon.
+      const [command, ...args] = ctx.accountServiceInstalled
+        ? ["/usr/bin/sudo", "-n", "-u", "raspberry-mcp", "--", "/usr/bin/nc", "-N", "-w", "10", "-U", "/run/raspberry-mcp/codex-account.sock"]
+        : [process.execPath, path.join(ctx.repoRoot, "scripts/raspberry-mcp/codex-account-status/broker.cjs")];
+      const r = ctx.run(command, args, { input: '{"name":"codex_account_status"}\n', encoding: "utf8", timeout: 15000, maxBuffer: 8192 });
+      if (r.status !== 0 || r.error) throw new Error("codex_account_probe_failed");
       const v = JSON.parse(r.stdout);
+      if (v?.source !== "fixed_codex_account_status_broker") throw new Error("codex_account_response_invalid");
       if (v.state !== "observed") throw new Error(v.collection_error || "codex_account_unknown");
       return { reason: v.reason, plan: v.plan, usage_allowed: v.usage_allowed, limit_reached_type: v.limit_reached_type,
         paid_credits_available: v.paid_credits_available, resets_at: v.resets_at };
@@ -707,9 +711,10 @@ export function createContext({ policy, repoRoot = REPO_ROOT, now = Date.now(), 
   cgroupControllersPath = "/sys/fs/cgroup/cgroup.controllers",
   clientPolicyPath = "/usr/local/lib/raspberry-task-terminal-observer/client-policy.json",
   metadataReaderPath = "/usr/local/lib/raspberry-nodered-runtime-metadata/reader.py",
+  accountServiceInstalled = fs.existsSync("/etc/systemd/system/raspberry-codex-account-status.socket"),
   dockerBinaryPath = "/usr/bin/docker" } = {}) {
   return {
-    policy, repoRoot, now, run, sysRoot, cgroupControllersPath, clientPolicyPath, metadataReaderPath, dockerBinaryPath,
+    policy, repoRoot, now, run, accountServiceInstalled, sysRoot, cgroupControllersPath, clientPolicyPath, metadataReaderPath, dockerBinaryPath,
     procPath: (name) => path.join(procRoot, name),
     resolvePath: (value) => (value.startsWith("~/") ? path.join(home, value.slice(2)) : value),
   };
