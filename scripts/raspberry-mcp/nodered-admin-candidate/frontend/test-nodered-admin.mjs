@@ -106,6 +106,46 @@ test('rollback prepares a distinct operation; status never retries effects',asyn
   let calls=0;const route=makeAdminRoute(()=>assert.fail(),async()=>{calls++;throw Error('outcome_unknown');});
   assert.equal((await route(q())).result.isError,true);assert.equal(calls,1);
 });
+test('sealed validation blockers survive clients that replace isError with INVALID_ARGUMENT',async()=>{
+  const params={host:'raspberry',operation_id:id};
+  const request=q('nodered_admin_validate',params);
+  for(const reason of ['required_sealed_evidence_unavailable','attestation_expired_or_unknown_clock',
+    'attestation_authority_unconfirmed','validation_attestation_binding_changed',
+    'validation_attestation_incomplete','prepared_plan_missing','prepared_policy_changed',
+    'validation_binding_changed','shared_lock_busy']) {
+    const rows=[];
+    const route=makeAdminRoute(()=>assert.fail(),async()=>{throw Error(reason);},row=>rows.push(row));
+    const {result}=JSON.parse(encodeRoutedResponse(request,await route(request)));
+    assert.equal(result.isError,undefined);
+    const data=result.structuredContent;
+    assert.deepEqual(JSON.parse(result.content[0].text),data);
+    assert.equal(data.operation_id,id);
+    assert.equal(data.state,'blocked');
+    assert.equal(data.reason,reason);
+    assert.equal(data.ok,false);
+    assert.equal(data.validated,false);
+    assert.equal(data.automatic_retry,false);
+    assert.ok(data.next_step);
+    for(const key of ['approval_id','validated_at','plan_sha256'])assert.ok(!(key in data));
+    assert.deepEqual(rows,[{tool:'nodered_admin_validate',id:7,success:false}]);
+  }
+});
+test('validation preserves positive proofs, malformed requests and uncertain outcomes',async()=>{
+  const args={host:'raspberry',operation_id:id}, request=q('nodered_admin_validate',args);
+  const proof={plan_sha256:sha,validated_at:123};
+  const success=makeAdminRoute(()=>assert.fail(),async()=>proof);
+  assert.deepEqual((await success(request)).result.structuredContent,proof);
+  const reject=makeAdminRoute(()=>assert.fail(),async()=>{throw Error('required_sealed_evidence_unavailable');});
+  assert.equal((await reject(q('nodered_admin_status',args))).result.isError,true);
+  assert.equal((await reject(q('nodered_admin_validate',{...args,approved:true}))).result.isError,true);
+  for(const reason of ['unknown_error','private /file/path','nodered_admin_transport_unconfirmed']) {
+    const route=makeAdminRoute(()=>assert.fail(),async()=>{throw Error(reason);});
+    const {result}=await route(request);
+    assert.equal(result.isError,true);
+    assert.equal(result.structuredContent,undefined);
+    assert.doesNotMatch(JSON.stringify(result),/private/);
+  }
+});
 test('rate cap 60 per minute and 64 KiB response cap',()=>{
   let now=0;const parser=new FrameParser({now:()=>now});
   for(let i=0;i<60;i++)assert.equal(parser.push(bytes({id:i})).length,1);

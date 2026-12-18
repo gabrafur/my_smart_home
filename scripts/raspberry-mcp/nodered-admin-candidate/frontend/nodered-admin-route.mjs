@@ -153,6 +153,19 @@ export function adminCall(params) {
 }
 function refusal(id, message) {return {jsonrpc:'2.0',id:validId(id)?id:null,
   result:{isError:true,content:[{type:'text',text:message}]}};}
+// The client collapses MCP isError to INVALID_ARGUMENT. Keep known validation
+// gates observable, without turning them into proof, admission or a retry.
+const validationBlocks = new Map([
+  ['required_sealed_evidence_unavailable','check_sealed_evidence_for_this_plan'],
+  ['attestation_expired_or_unknown_clock','check_clock_and_request_fresh_review'],
+  ['attestation_authority_unconfirmed','check_independent_validator'],
+  ['validation_attestation_binding_changed','review_current_plan_and_policy'],
+  ['validation_attestation_incomplete','complete_independent_review'],
+  ['prepared_plan_missing','check_original_operation_id'],
+  ['prepared_policy_changed','review_current_plan_and_policy'],
+  ['validation_binding_changed','reconcile_original_operation'],
+  ['shared_lock_busy','observe_same_operation_status'],
+]);
 export function makeAdminRoute(prior, invoke=adminCall, audit=()=>{}) {
   return async q => {
     if(q?.method === 'tools/list') {
@@ -174,7 +187,17 @@ export function makeAdminRoute(prior, invoke=adminCall, audit=()=>{}) {
         throw Error('nodered_admin_response_limit');
       audit({tool:name,id:q.id,success:true});
       return response;
-    } catch(error) {return refusal(q.id,/^[a-z_]{1,80}$/.test(error.message)
-      ? error.message : 'nodered_admin_unconfirmed_observe_status');}
+    } catch(error) {
+      const reason=error?.message;
+      if(name==='nodered_admin_validate' && validationBlocks.has(reason)) {
+        const data={source:name,operation_id:q.params.arguments.operation_id,
+          state:'blocked',ok:false,validated:false,reason,automatic_retry:false,
+          next_step:validationBlocks.get(reason)};
+        return {jsonrpc:'2.0',id:q.id,result:{structuredContent:data,
+          content:[{type:'text',text:JSON.stringify(data)}]}};
+      }
+      return refusal(q.id,typeof reason==='string' && /^[a-z_]{1,80}$/.test(reason)
+        ? reason : 'nodered_admin_unconfirmed_observe_status');
+    }
   };
 }

@@ -81,6 +81,17 @@ e reconciliação das fontes. A admissão acrescenta a revisão de inicializaç�
 efeitos sensíveis. O identificador dessa admissão referencia esses metadados;
 a confirmação exigida pelo cliente ocorre na chamada MCP de aplicação.
 
+### Como interpretar a validação
+
+Após um pedido válido de `nodered_admin_validate`, um bloqueio conhecido
+retorna `state=blocked`, `ok=false`, `validated=false`, `reason` e
+`automatic_retry=false`. Confira o estado pelo mesmo `operation_id`.
+O código `required_sealed_evidence_unavailable` indica falta de evidência
+protegida. Confira se o revisor independente forneceu as provas da operação
+e se continuam válidas para o plano, a política e o risco atuais.
+O campo `next_step` orienta o diagnóstico. O bloqueio não autoriza implantação.
+Pedidos malformados e falhas de transporte continuam como erros.
+
 ## Compatibilidade dos registros de coordenação
 
 O guardião verifica o esquema exato dos bancos de tarefas, reparos e workflows

@@ -83,6 +83,17 @@ source reconciliation. Admission adds the review of initialization and
 sensitive effects. That admission's identifier references this metadata; the
 confirmation required by the client happens in the MCP apply call.
 
+### Reading validation results
+
+After a valid `nodered_admin_validate` request, a recognized gate can return
+`state=blocked`, `ok=false`, `validated=false`, `reason` and
+`automatic_retry=false`. Check status using the same `operation_id`.
+The code `required_sealed_evidence_unavailable` indicates missing sealed
+evidence. Check that the independent reviewer supplied the operation proofs
+and that they still match the current plan, policy and risk.
+Use `next_step` for diagnosis. A block grants no deployment authority.
+Malformed inputs and transport failures remain errors.
+
 ## Compatibility of the coordination records
 
 The guard checks the exact schema of the task, repair and workflow databases

@@ -13,8 +13,8 @@
     "fixed_transport.py": "544ec777527b693db808dc909eab8d78325b083ea0ae973fcfbbb38aef9844dc",
     "frontend/nodered-admin-entry.mjs": "0a650c159484f2af86f8868ff2d674b98c16edbef8a776c2fec19570e0ed031a",
     "frontend/nodered-admin-parser.mjs": "698f3c56c2b28796a3c4cfb5174c421e02dcfbe171eb0ef637e108632f0b7cec",
-    "frontend/nodered-admin-route.mjs": "953b1073b26f39ad84c0d170d39bb0324b96bf88ff46be908310560cbf98bd68",
-    "frontend/test-nodered-admin.mjs": "6c83cdf6b87f7896b2dc7749e01a5fcac4bc4893b680f6d6c3759908ba05ea19",
+    "frontend/nodered-admin-route.mjs": "4a3aab627aea64617ba65152544bfb59417a73eb8323292a57cb67ccc51d12c8",
+    "frontend/test-nodered-admin.mjs": "20c824be3c296be5b56bb2f064e232755610826414105fac7041c005064254f4",
     "gateway.py": "516190e6d9d453477612e4d9d4a709ee987e6f90e35cc01278f00f3dfe9f2e3c",
     "lighting.patch": "992552b7300cd9458c21ee25cab1ec2c3b8956a18d431ae3e1dfc4c09bc7391c",
     "native_guard.py": "5f5845c8c903454fadc555ccef7c1a5fe8ed1d5aa96c3ffdb7d257e5dffed8ff",
@@ -30,7 +30,7 @@
     "test_policy_diagnostic_classification.py": "d977b19ecd83044e137e989a98d455acbc112ed895ed78a0aebc25106cba51d9",
     "test_process_discovery.py": "447d5b0611cb58244c4766e053c2b764811bb04d74a69b775136da6dedbcb95d",
     "test_public_source_validator.py": "279968fa6fe83f0666a179530f8e7a381676d2d35b0a3dfb03240d2e85bee5a6",
-    "test_session_cleanup.py": "9a7564cfe0054f065406aef75e605087fec6cbcabb02b39605c2f0f6a59241b5",
+    "test_session_cleanup.py": "a7e6981aa247bc4c0512dcafa86ba03734d3c1ac7fb05d41740c92e96214642c",
     "test_builtins.py": "19b75689ba0e902ec4e0122032f70d768a1a5692db7e5b08f5eb864f419ac1af"
   },
   "proposed_root_modules": [
