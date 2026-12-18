@@ -89,6 +89,30 @@ def run(host):
     return status, dict(item.split('=', 1) for item in out.getvalue().split())
 
 
+class CliFloors(unittest.TestCase):
+    def test_public_lock_and_installed_semver_floor(self):
+        lock = Path(__file__).resolve().parents[1] / 'cli-lock'
+        package = json.loads((lock / 'package.json').read_text())
+        version = package['dependencies'][helper.CLI_PACKAGE]
+        self.assertEqual(package, helper.cli_package(version))
+        packages = json.loads((lock / 'package-lock.json').read_text())['packages']
+        floor = helper.CLI_DEPENDENCY_FLOORS['semver']
+        self.assertGreaterEqual(helper.key(floor), helper.key('7.8.6'))
+        self.assertGreaterEqual(helper.key(packages['node_modules/semver']['version']), helper.key(floor))
+        with tempfile.TemporaryDirectory() as temp:
+            tree = Path(temp)
+            host = helper.Host(tree, tree)
+            cli = 'node_modules/@bitwarden/cli'
+            nested = cli + '/node_modules/semver'
+            for installed, expected in [('7.7.3', False), ('7.8.6', True)]:
+                entries = {cli: {'version': version}, nested: {'version': installed}}
+                for name, info in entries.items():
+                    (tree / name).mkdir(parents=True, exist_ok=True)
+                    (tree / name / 'package.json').write_text(json.dumps(info))
+                (tree / 'package-lock.json').write_text(json.dumps({'packages': entries}))
+                self.assertEqual(host.cli_secure(tree), expected)
+
+
 class Selection(unittest.TestCase):
     def test_node_only_v22_old_enough_and_newer(self):
         index = node_index(('v24.1.0', '2026-11-01'), ('v22.24.0', '2026-12-18'), ('v22.23.9', '2026-12-10'),

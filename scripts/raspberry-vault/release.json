@@ -12,7 +12,7 @@
     "install.py": "c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003",
     "health-publisher.mjs": "b9cdbcac227f1da8caa690b6260cb408fb12596b685c3fd4c1244c5f6f4cd09c",
     "ha-bridge.mjs": "b61e3a41f375b5a081f11df04ddba1833b0ee92c84ff066fa68815e7a556b33b",
-    "update-root.py": "304b00286a8730cb0876ebc0060ec5643b53f0a028ef03ec901dd3b059dfda8c",
+    "update-root.py": "63f5336cedde9cc80312dae238d7d10af2ae38f02feea19474ac12eb46406f47",
     "local_tools.py": "07064052752e94779e3910bbbffc99536c44b0948321876249fa477fea324eef",
     "vault_edge.py": "a3eb13c795fd1153ad0871009c6c1bc133c50cbcb1b15f0c2fa91076d06cccde",
     "vault_edge_admin.py": "014529362c626fa7cc1cb60b382de65a2cc964beb64ce743c43ecfdf2ba98c76",
