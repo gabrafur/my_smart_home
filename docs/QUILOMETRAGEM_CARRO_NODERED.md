@@ -57,6 +57,16 @@ Se o proprietário tiver uma leitura antiga do hodômetro, preencha
 inject **Aplicar parâmetros** do grupo 0 da aba. O ano passa a contar dessa
 leitura e o painel mostra "leitura informada em …". Sem esses campos, nada muda.
 
+## Leituras conferidas
+
+A leitura ao vivo vem de `sensor.vehicle_primary_odometer_checked`, do fluxo
+[`leituras_carro`](LEITURAS_CARRO_NODERED.md), que retém um hodômetro que salta
+ou recua sem explicação. O histórico de longo prazo continua no sensor bruto,
+mas cada linha é conferida com as outras: vale a maior sequência de linhas que
+só sobe, e uma linha fora dela, ou que sobe mais rápido que 160 km/h, é
+descartada. No histórico real até 18/12/2026, só os recuos de 1 km de 22/10 e
+08/12 ficaram de fora.
+
 ## O que conta como erro
 
 Somente estas condições abrem um alerta:

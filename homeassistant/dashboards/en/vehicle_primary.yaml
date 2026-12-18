@@ -21,11 +21,11 @@ views:
             coordinator: sensor.vehicle_primary_refresh_coordinator
           - type: custom:vehicle-range-card
             title: Range
-            fuel: sensor.vehicle_primary_fuel_level
-            native: sensor.garagem_vehicle_primary_total_driving_range
+            fuel: sensor.vehicle_primary_fuel_level_checked
+            native: sensor.vehicle_primary_driving_range_checked
             snapshot: sensor.vehicle_primary_range_snapshot
             reference: sensor.vehicle_primary_pbev_range
-            odometer: sensor.garagem_vehicle_primary_odometer
+            odometer: sensor.vehicle_primary_odometer_checked
           - type: grid
             columns: 2
             square: false
@@ -293,7 +293,7 @@ views:
             entities:
               - entity: binary_sensor.vehicle_primary_engine
                 name: Engine
-              - entity: sensor.vehicle_primary_fuel_level
+              - entity: sensor.vehicle_primary_fuel_level_checked
                 name: Fuel
           - type: history-graph
             title: Bluelink model · 7 days

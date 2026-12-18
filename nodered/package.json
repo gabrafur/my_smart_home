@@ -43,6 +43,8 @@
         "flows:update-vehicle-lock-reminder": "node tools/install-vehicle-lock-reminder-flow.mjs && node tools/install-global-flow-observer.mjs && FLOW_LAYOUT_CANVASES=vehicle_lock_reminder_tab node tools/apply-left-margin.mjs",
         "flows:update-vehicle-mileage": "node tools/install-vehicle-mileage-flow.mjs && node tools/install-global-flow-observer.mjs && FLOW_LAYOUT_CANVASES=vehicle_mileage_tab node tools/apply-left-margin.mjs",
         "flows:test-vehicle-mileage": "node tools/test-vehicle-mileage-flow.mjs",
+        "flows:update-vehicle-reading-check": "node tools/install-vehicle-reading-check-flow.mjs && node tools/install-global-flow-observer.mjs && FLOW_LAYOUT_CANVASES=vehicle_reading_tab node tools/apply-left-margin.mjs",
+        "flows:test-vehicle-reading-check": "node tools/test-vehicle-reading-check-flow.mjs",
         "flows:update-battery-weekly": "node tools/install-battery-weekly-flow.mjs && node tools/install-global-flow-observer.mjs && node tools/apply-left-margin.mjs",
         "flows:test-alarm-arrival": "node tools/test-alarm-arrival-disarm-flow.mjs",
         "flows:test-alarm-house": "node tools/test-alarm-house-flow.mjs",

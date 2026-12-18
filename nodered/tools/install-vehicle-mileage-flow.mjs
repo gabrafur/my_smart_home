@@ -10,6 +10,9 @@ const PREFIX = "vehicle_mileage_";
 const SERVER = "4126427d5e161a03";
 const BROKER = "721c47f31046b8bc";
 const ODOMETER = "sensor.garagem_vehicle_primary_odometer";
+// Live readings come from the coherence gate (leituras_carro); the long-term
+// statistics stay on the raw sensor, filtered for spikes in the store step.
+const CHECKED = "sensor.vehicle_primary_odometer_checked";
 const REPORTED = "sensor.vehicle_primary_last_updated_at";
 export const POLICY_DEFAULTS = {
   stale_hours: 24, decrease_tolerance_km: 5, decrease_confirm_minutes: 30,
@@ -81,9 +84,9 @@ export function installVehicleMileage(flows) {
   fn("policy_store", "policy", "Validar e guardar parâmetros", 520, 120, source("policy"), []);
 
   group("read", "1. Gatilhos e leitura do hodômetro", 64, 220, 1210, 190);
-  add("changes", "read", "server-state-changed", "Hodômetro ou horário do carro mudou", 240, 270, [["entities"]], {
+  add("changes", "read", "server-state-changed", "Hodômetro conferido ou horário mudou", 240, 270, [["entities"]], {
     server: SERVER, version: 6, outputs: 1, exposeAsEntityConfig: "",
-    entities: { entity: [ODOMETER, REPORTED], substring: [], regex: [] },
+    entities: { entity: [CHECKED, REPORTED], substring: [], regex: [] },
     outputInitially: true, outputOnlyOnStateChange: true, stateType: "str",
     ifState: "", ifStateType: "str", ifStateOperator: "is", for: "0", forType: "num", forUnits: "minutes",
     ignorePrevStateNull: false, ignorePrevStateUnknown: false, ignorePrevStateUnavailable: false,
@@ -94,16 +97,16 @@ export function installVehicleMileage(flows) {
     { crontab: "*/15 * * * *" });
   inject("accept", "read", "Aceitar hodômetro atual", 200, 370, "entities",
     [production, property("mileage_event", "accept_current")]);
-  add("entities", "read", "ha-get-entities", "Ler hodômetro e horário do carro", 560, 320, [["extract"]], {
+  add("entities", "read", "ha-get-entities", "Ler hodômetro conferido e horário", 560, 320, [["extract"]], {
     server: SERVER, version: 1, rules: [{
-      condition: "state_object", property: "entity_id", logic: "includes", value: [ODOMETER, REPORTED].join(", "), valueType: "str",
+      condition: "state_object", property: "entity_id", logic: "includes", value: [CHECKED, REPORTED].join(", "), valueType: "str",
     }],
     outputType: "array", outputEmptyResults: true, outputLocationType: "msg", outputLocation: "mileage_entities",
     outputResultsCount: 1, blockInputOverrides: true,
   });
   add("extract", "read", "change", "Extrair leitura", 850, 320, [["read_out"]], {
     rules: [{ t: "set", p: "mileage_raw", pt: "msg", tot: "jsonata", to: `{
-      "odometer": mileage_entities[entity_id = "${ODOMETER}"][0].state,
+      "odometer": mileage_entities[entity_id = "${CHECKED}"][0].state,
       "reported_at": mileage_entities[entity_id = "${REPORTED}"][0].state
     }` }],
     action: "", property: "", from: "", to: "", reg: false,

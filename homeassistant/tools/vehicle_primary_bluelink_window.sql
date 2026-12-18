@@ -31,17 +31,30 @@ WITH gauge_changes AS (
   SELECT received, km, pct, CASE WHEN utc > received + 60 THEN utc - 10800 ELSE utc END AS observed
   FROM clocks WHERE typeof(km) IN ('real','integer') AND km >= 0
     AND typeof(pct) IN ('real','integer') AND pct BETWEEN 0 AND 100
+), neighbours AS (
+  SELECT *, lag(pct) OVER w AS before_pct, lag(km) OVER w AS before_km,
+         lead(pct) OVER w AS after_pct, lead(km) OVER w AS after_km, lead(pct, 2) OVER w AS later_pct
+  FROM valid WINDOW w AS (ORDER BY received)
 ), plausible AS (
-  -- A gauge dip that no driving explains (worse than 3 km/L for ten points or
-  -- more) and that comes back within 6 h without a refill is a provider
-  -- glitch: 17/12/2026 37% -> 0% -> 37% parked. Never let it open a window.
-  SELECT v.* FROM valid v WHERE NOT (
+  -- Cross-check each reading with its neighbours. A gauge dip of ten points or
+  -- more that no driving explains (worse than 3 km/L) and that comes back, or
+  -- a spike of ten points the next readings stay below without driving, is a
+  -- provider glitch: it never opens or closes a window (17/12/2026: 37% -> 0%
+  -- -> 37% parked). The same dip seen twice within 6 h is caught as well.
+  SELECT v.received, v.km, v.pct, v.observed FROM neighbours v WHERE NOT (
     EXISTS (SELECT 1 FROM valid b WHERE b.received < v.received
             AND b.received >= v.received - 21600 AND b.pct >= v.pct + 10
             AND v.km - b.km < 1.5 * (b.pct - v.pct))
     AND EXISTS (SELECT 1 FROM valid a WHERE a.received > v.received
             AND a.received <= v.received + 21600 AND a.pct >= v.pct + 10
             AND a.km - v.km < 1.5 * (a.pct - v.pct)))
+    AND NOT (v.before_pct IS NOT NULL AND v.after_pct IS NOT NULL
+             AND v.before_pct - v.pct >= 10 AND v.after_pct - v.pct >= 10
+             AND v.km - v.before_km < 1.5 * (v.before_pct - v.pct))
+    AND NOT (v.before_pct IS NOT NULL AND v.after_pct IS NOT NULL
+             AND v.pct - v.before_pct >= 10 AND v.pct - v.after_pct >= 10
+             AND v.after_km - v.km < 1.5 * (v.pct - v.after_pct)
+             AND (v.later_pct IS NULL OR v.later_pct - v.after_pct < 10))
 ), ordered AS (
   SELECT *, lag(pct) OVER w AS prev_pct, lag(km) OVER w AS prev_km
   FROM plausible WHERE observed BETWEEN received - 86400 AND received + 60
@@ -68,6 +81,9 @@ WITH gauge_changes AS (
 SELECT CASE
     WHEN l.received IS NULL OR l.received != (SELECT max(received) FROM samples) THEN 'missing'
     WHEN l.observed < unixepoch() - 3600 THEN 'stale'
+    -- The newest reading drops more than the distance explains: wait for the next one.
+    WHEN l.prev_pct - l.pct >= 10 AND l.km >= l.prev_km
+      AND l.km - l.prev_km < 1.5 * (l.prev_pct - l.pct) THEN 'unconfirmed'
     WHEN r.received IS NULL THEN 'no_refill'
     WHEN span.reset OR l.observed <= r.observed OR l.km <= r.km
       OR span.n < 5 OR r.pct - l.pct < 10 THEN 'insufficient'

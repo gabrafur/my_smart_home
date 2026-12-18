@@ -831,6 +831,26 @@
         "vehicle_mileage_dry_run"
       ],
       "reason": "Leituras e histórico sintéticos passam pela mesma normalização, cálculo, classificação e ciclo de incidente da produção. A publicação MQTT vira um registro simulado e os alertas chegam ao monitor global marcados como TESTE, que os encerra no dry-run."
+    },
+    "vehicle_reading_tab": {
+      "strategy": "manual_full_dry_run",
+      "evidence_node_ids": [
+        "vehicle_reading_test",
+        "vehicle_reading_test_reset",
+        "vehicle_reading_test_base",
+        "vehicle_reading_test_glitch",
+        "vehicle_reading_test_back",
+        "vehicle_reading_test_driven",
+        "vehicle_reading_test_refill",
+        "vehicle_reading_test_jump",
+        "vehicle_reading_test_jump_again",
+        "vehicle_reading_test_jump_confirmed"
+      ],
+      "automated_test": "test-vehicle-reading-check-flow.mjs",
+      "dry_run_terminal_ids": [
+        "vehicle_reading_dry_run"
+      ],
+      "reason": "Relatórios sintéticos passam pela mesma conferência de hodômetro, combustível e autonomia da produção, com estado só em memória. A publicação MQTT vira um registro simulado; não há notificação."
     }
   }
 }

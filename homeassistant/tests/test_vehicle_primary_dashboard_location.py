@@ -161,7 +161,12 @@ def main() -> None:
     assert "text: Travar as portas do carro remotamente?" in dashboard
     overview = dashboard.split("  - title: Detalhes", 1)[0]
     assert "type: custom:vehicle-range-card" in overview
-    assert "native: sensor.garagem_vehicle_primary_total_driving_range" in overview
+    # Indicators read the checked readings from the coherence gate, never raw reports.
+    assert "native: sensor.vehicle_primary_driving_range_checked" in overview
+    assert "fuel: sensor.vehicle_primary_fuel_level_checked" in overview
+    assert "odometer: sensor.vehicle_primary_odometer_checked" in overview
+    for raw in ("sensor.vehicle_primary_fuel_level\n", "total_driving_range", "garagem_vehicle_primary_odometer"):
+        assert raw not in dashboard, raw
     assert "reference: sensor.vehicle_primary_pbev_range" in overview
     assert "snapshot: sensor.vehicle_primary_range_snapshot" in overview
     assert "getCardSize() { return 8; }" in card

@@ -93,6 +93,16 @@ class BluelinkWindow(unittest.TestCase):
         row = self.result()
         self.assertEqual((row["start_percent"], row["status"]), (95, "insufficient"))
 
+    def test_parked_gauge_spike_and_unconfirmed_newest_reading(self):
+        self.populate(3600)
+        self.add(100, 1125, 3000)  # a refill that never happened: parked, then back
+        self.add(80, 1125, 2400)
+        self.add(79, 1128, 1800)
+        row = self.result()
+        self.assertEqual((row["status"], row["start_percent"], row["start_odometer"]), ("ready", 100, 1025))
+        self.add(0, 1128, 60)  # newest reading drops 79 points without driving
+        self.assertEqual(self.result()["status"], "unconfirmed")
+
     def test_no_projection_on_short_stale_or_reset_history(self):
         self.populate()
         self.assertIsNone(self.result()["refill_time"])
@@ -136,7 +146,7 @@ class BluelinkWindow(unittest.TestCase):
         row.update(start_percent=100, fuel_percent=69, drop_percent=31, distance_km=145.297,
                    end_odometer=row["start_odometer"]+145.297, start_time=t-600)
         values = {"sensor.vehicle_primary_bluelink_window": "ready",
-                  "sensor.vehicle_primary_last_updated_at": t, "sensor.vehicle_primary_fuel_level": "69"}
+                  "sensor.vehicle_primary_last_updated_at": t, "sensor.vehicle_primary_fuel_level_checked": "69"}
         coordinator = {"data_freshness": "healthy", "data_fresh_within_seconds": 1800}
 
         def replay(old, clock):
@@ -230,9 +240,14 @@ class BluelinkWindow(unittest.TestCase):
         coordinator["data_freshness"] = "critical"
         self.assertEqual(replay(stale, t+2101)[0], stale)
         coordinator["data_freshness"] = "healthy"
-        values["sensor.vehicle_primary_fuel_level"] = "70"
+        values["sensor.vehicle_primary_fuel_level_checked"] = "70"
         self.assertEqual(replay(stale, t+2102)[0], stale)
-        values["sensor.vehicle_primary_fuel_level"] = "69"
+        values["sensor.vehicle_primary_fuel_level_checked"] = "69"
+        # Fuel and distance must agree: 31 points (15.5 L) over 20 km is 1.3 km/L.
+        distance = row["distance_km"]
+        row["distance_km"] = 20
+        self.assertEqual(replay(stale, t+2105)[0], stale)
+        row["distance_km"] = distance
         new, value, audit, status = replay(stale, t+2110)
         self.assertEqual(new.split("|")[1:4], ["fresh", str(t+2100), str(t+2110)])
         self.assertNotEqual(value, km)

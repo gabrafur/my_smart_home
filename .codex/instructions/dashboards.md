@@ -40,6 +40,24 @@ If a displayed value needs operational interpretation, also publish the canonica
 classification and reason. Do not hide that interpretation in text, color or an icon computed
 only in the frontend.
 
+## Cross-checked readings before indicators
+
+A raw reading from a device or cloud API is not an indicator yet. Before any number, chart,
+forecast or statistic uses it, check it against the readings that must agree with it (for the
+car: odometer against elapsed time, fuel against distance driven, provider range against
+fuel; for history: each row against its neighbours).
+
+- Keep one canonical check per source and route every consumer (dashboard, calculation,
+  history, MCP) to its checked values; never re-check, or skip the check, in a consumer.
+- A reading that contradicts the others is held and the last coherent value stays published.
+  Accept the new value only when several distinct reports confirm it over time, or when the
+  owner accepts it explicitly.
+- Publish the hold with its reason and the raw value, so the decision is visible.
+- History that cannot pass through the check (recorder rows, SQL windows) applies the same
+  rule to its own rows and discards isolated spikes and dips.
+- A held reading is not an error notification by itself.
+- Add a replay of the real failure that motivated the check.
+
 ## Section packing on a computer
 
 Every dashboard change that adds, removes, moves or changes the height of a card or section
@@ -98,6 +116,25 @@ Em todo dashboard ou card novo ou materialmente alterado:
 Se um valor exibido exigir interpretação operacional, publique também a
 classificação e a razão canônicas. Não esconda essa interpretação em texto,
 cor ou ícone calculado exclusivamente no frontend.
+
+## Leituras conferidas antes dos indicadores
+
+Uma leitura bruta de um equipamento ou de uma API de nuvem ainda não é indicador. Antes que
+qualquer número, gráfico, previsão ou estatística a use, confira-a com as leituras que
+precisam concordar com ela (no carro: hodômetro contra o tempo decorrido, combustível contra
+a distância rodada, autonomia do provedor contra o combustível; no histórico: cada linha
+contra as vizinhas).
+
+- Mantenha uma conferência canônica por fonte e ligue todo consumidor (painel, cálculo,
+  histórico, MCP) aos valores conferidos; nunca refaça nem pule a conferência no consumidor.
+- Uma leitura que contradiz as outras fica retida e o último valor coerente continua
+  publicado. Aceite o valor novo só quando vários relatórios distintos o confirmarem ao longo
+  do tempo, ou quando o proprietário o aceitar explicitamente.
+- Publique a retenção com o motivo e o valor bruto, para a decisão ficar visível.
+- O histórico que não passa pela conferência (linhas do recorder, janelas SQL) aplica a
+  mesma regra às próprias linhas e descarta picos e mergulhos isolados.
+- Uma leitura retida não é, sozinha, notificação de erro.
+- Acrescente um replay da falha real que motivou a conferência.
 
 ## Encaixe das seções no computador
 

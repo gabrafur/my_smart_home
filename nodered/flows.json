@@ -41168,6 +41168,7 @@
             "global_observer_coverage__storage_health_tab__out",
             "global_observer_coverage__vehicle_lock_reminder_tab__out",
             "global_observer_coverage__vehicle_mileage_tab__out",
+            "global_observer_coverage__vehicle_reading_tab__out",
             "global_observer_coverage__weekly_docs_review_tab__out",
             "global_observer_coverage__zigbee_coordinator_recovery_tab__out",
             "global_observer_test_event_out"
@@ -117425,14 +117426,14 @@
         "type": "server-state-changed",
         "z": "vehicle_mileage_tab",
         "g": "vehicle_mileage_read",
-        "name": "Hodômetro ou horário do carro mudou",
+        "name": "Hodômetro conferido ou horário mudou",
         "server": "4126427d5e161a03",
         "version": 6,
         "outputs": 1,
         "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
-                "sensor.garagem_vehicle_primary_odometer",
+                "sensor.vehicle_primary_odometer_checked",
                 "sensor.vehicle_primary_last_updated_at"
             ],
             "substring": [],
@@ -117530,7 +117531,7 @@
         "type": "ha-get-entities",
         "z": "vehicle_mileage_tab",
         "g": "vehicle_mileage_read",
-        "name": "Ler hodômetro e horário do carro",
+        "name": "Ler hodômetro conferido e horário",
         "server": "4126427d5e161a03",
         "version": 1,
         "rules": [
@@ -117538,7 +117539,7 @@
                 "condition": "state_object",
                 "property": "entity_id",
                 "logic": "includes",
-                "value": "sensor.garagem_vehicle_primary_odometer, sensor.vehicle_primary_last_updated_at",
+                "value": "sensor.vehicle_primary_odometer_checked, sensor.vehicle_primary_last_updated_at",
                 "valueType": "str"
             }
         ],
@@ -117568,7 +117569,7 @@
                 "p": "mileage_raw",
                 "pt": "msg",
                 "tot": "jsonata",
-                "to": "{\n      \"odometer\": mileage_entities[entity_id = \"sensor.garagem_vehicle_primary_odometer\"][0].state,\n      \"reported_at\": mileage_entities[entity_id = \"sensor.vehicle_primary_last_updated_at\"][0].state\n    }"
+                "to": "{\n      \"odometer\": mileage_entities[entity_id = \"sensor.vehicle_primary_odometer_checked\"][0].state,\n      \"reported_at\": mileage_entities[entity_id = \"sensor.vehicle_primary_last_updated_at\"][0].state\n    }"
             }
         ],
         "action": "",
@@ -117768,7 +117769,7 @@
         "z": "vehicle_mileage_tab",
         "g": "vehicle_mileage_calc",
         "name": "Guardar histórico e saúde da leitura",
-        "func": "// Turn the recorder answer into rows, keep the hourly cache and the health of\n// the statistics read. A failed read keeps a cache younger than 3 h.\nconst m = msg.mileage;\nif (!m || m.test) return null;\nconst MAX_CACHE_AGE = 3 * 3_600_000;\nconst statistic = env.get(\"ODOMETER_STATISTIC\") || \"sensor.garagem_vehicle_primary_odometer\";\nconst health = flow.get(\"vehicle_mileage_stats_health_v1\", \"persistent\") ?? {};\nconst stamp = (value) => typeof value === \"number\" ? value : Date.parse(value);\nconst rows = (result) => {\n    if (!result || typeof result !== \"object\" || Array.isArray(result)) return null;\n    const list = result[statistic] ?? [];\n    if (!Array.isArray(list)) return null;\n    return list.map((row) => ({ start: stamp(row?.start), end: stamp(row?.end), state: Number(row?.state) }))\n        .filter((row) => Number.isFinite(row.start) && Number.isFinite(row.end) &&\n            row.state !== null && Number.isFinite(row.state) && row.state > 0);\n};\nlet cache = flow.get(\"vehicle_mileage_stats_cache_v1\") ?? null;\nconst read = \"mileage_daily_result\" in msg || \"mileage_hourly_result\" in msg || msg.error;\nlet failure = msg.mileage_stats_error ?? (msg.error ? \"statistics_read_failed\" : null);\nif (read) flow.set(\"vehicle_mileage_stats_pending_v1\", null);\nif (!failure && read) {\n    const daily = rows(msg.mileage_daily_result);\n    const hourly = rows(msg.mileage_hourly_result);\n    if (daily && hourly) {\n        cache = { month_key: m.periods.month_key, fetched_at: m.now, valid_until: msg.mileage_valid_until, daily, hourly };\n        flow.set(\"vehicle_mileage_stats_cache_v1\", cache);\n        health.fail_since = null;\n        health.last_error = null;\n        health.last_success_at = m.now;\n    } else {\n        failure = \"statistics_invalid_response\";\n    }\n}\nif (failure) {\n    health.fail_since ??= m.now;\n    health.last_error = failure;\n    health.last_failure_at = m.now;\n}\nflow.set(\"vehicle_mileage_stats_health_v1\", health, \"persistent\");\nconst usable = cache && cache.month_key === m.periods.month_key && m.now - cache.fetched_at <= MAX_CACHE_AGE;\nm.stats = usable ? { daily: cache.daily, hourly: cache.hourly, fetched_at: cache.fetched_at } : null;\nm.stats_health = { ...health };\ndelete msg.mileage_daily_result;\ndelete msg.mileage_hourly_result;\ndelete msg.mileage_daily_request;\ndelete msg.mileage_hourly_request;\ndelete msg.error;\nnode.status({ fill: failure ? \"yellow\" : \"green\", shape: \"dot\", text: failure ?? \"estatísticas lidas\" });\nreturn msg;",
+        "func": "// Turn the recorder answer into rows, keep the hourly cache and the health of\n// the statistics read. A failed read keeps a cache younger than 3 h.\nconst m = msg.mileage;\nif (!m || m.test) return null;\nconst MAX_CACHE_AGE = 3 * 3_600_000;\nconst statistic = env.get(\"ODOMETER_STATISTIC\") || \"sensor.garagem_vehicle_primary_odometer\";\nconst health = flow.get(\"vehicle_mileage_stats_health_v1\", \"persistent\") ?? {};\nconst stamp = (value) => typeof value === \"number\" ? value : Date.parse(value);\n// Cross-check every row with the others before it counts. The odometer never\n// goes down, so the longest run of rows that only rises is the consensus; a\n// row outside it is a provider spike or dip. A rise faster than the car can\n// go is also dropped (same limit as leituras_carro: 160 km/h).\nconst TOLERANCE_KM = Number(m.policy?.decrease_tolerance_km ?? 5);\nconst MAX_SPEED_KMH = 160;\nlet discarded = 0;\nconst plausible = (list) => {\n    const sorted = [...list].sort((a, b) => a.end - b.end);\n    const tails = [];\n    const parent = [];\n    sorted.forEach((row, i) => {\n        let low = 0;\n        let high = tails.length;\n        while (low < high) {\n            const mid = (low + high) >> 1;\n            if (sorted[tails[mid]].state <= row.state) low = mid + 1; else high = mid;\n        }\n        parent[i] = low ? tails[low - 1] : -1;\n        tails[low] = i;\n    });\n    const chain = [];\n    for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = parent[i]) chain.unshift(sorted[i]);\n    const kept = [];\n    for (const row of chain) {\n        const prev = kept[kept.length - 1];\n        if (prev && row.state - prev.state > TOLERANCE_KM + MAX_SPEED_KMH * (row.end - prev.end) / 3_600_000) continue;\n        kept.push(row);\n    }\n    discarded += sorted.length - kept.length;\n    return kept;\n};\nconst rows = (result) => {\n    if (!result || typeof result !== \"object\" || Array.isArray(result)) return null;\n    const list = result[statistic] ?? [];\n    if (!Array.isArray(list)) return null;\n    return plausible(list.map((row) => ({ start: stamp(row?.start), end: stamp(row?.end), state: Number(row?.state) }))\n        .filter((row) => Number.isFinite(row.start) && Number.isFinite(row.end) &&\n            row.state !== null && Number.isFinite(row.state) && row.state > 0));\n};\nlet cache = flow.get(\"vehicle_mileage_stats_cache_v1\") ?? null;\nconst read = \"mileage_daily_result\" in msg || \"mileage_hourly_result\" in msg || msg.error;\nlet failure = msg.mileage_stats_error ?? (msg.error ? \"statistics_read_failed\" : null);\nif (read) flow.set(\"vehicle_mileage_stats_pending_v1\", null);\nif (!failure && read) {\n    const daily = rows(msg.mileage_daily_result);\n    const hourly = rows(msg.mileage_hourly_result);\n    if (daily && hourly) {\n        cache = { month_key: m.periods.month_key, fetched_at: m.now, valid_until: msg.mileage_valid_until, daily, hourly };\n        flow.set(\"vehicle_mileage_stats_cache_v1\", cache);\n        health.fail_since = null;\n        health.last_error = null;\n        health.last_success_at = m.now;\n    } else {\n        failure = \"statistics_invalid_response\";\n    }\n}\nif (failure) {\n    health.fail_since ??= m.now;\n    health.last_error = failure;\n    health.last_failure_at = m.now;\n}\nflow.set(\"vehicle_mileage_stats_health_v1\", health, \"persistent\");\nconst usable = cache && cache.month_key === m.periods.month_key && m.now - cache.fetched_at <= MAX_CACHE_AGE;\nm.stats = usable ? { daily: cache.daily, hourly: cache.hourly, fetched_at: cache.fetched_at } : null;\nm.stats_health = { ...health };\ndelete msg.mileage_daily_result;\ndelete msg.mileage_hourly_result;\ndelete msg.mileage_daily_request;\ndelete msg.mileage_hourly_request;\ndelete msg.error;\nnode.status({ fill: failure ? \"yellow\" : \"green\", shape: \"dot\",\n    text: failure ?? (discarded ? `estatísticas lidas; ${discarded} pico(s) descartado(s)` : \"estatísticas lidas\") });\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -118653,6 +118654,1055 @@
             "global_observer_events_in"
         ],
         "x": 2625,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_tab",
+        "type": "tab",
+        "label": "leituras_carro",
+        "disabled": false,
+        "info": "Confere cada relatório do carro antes de qualquer indicador: hodômetro contra o tempo, combustível contra a distância rodada e autonomia contra o combustível. Leitura incoerente fica retida até ser confirmada por vários relatórios. Publica os valores conferidos; TESTE não publica no MQTT.",
+        "env": []
+    },
+    {
+        "id": "vehicle_reading_policy",
+        "type": "group",
+        "z": "vehicle_reading_tab",
+        "name": "0. Parâmetros visíveis (rejeição mantém o último valor válido)",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_reading_policy_notes",
+            "vehicle_reading_policy_apply",
+            "vehicle_reading_policy_store"
+        ],
+        "x": 64,
+        "y": 20,
+        "w": 900,
+        "h": 150
+    },
+    {
+        "id": "vehicle_reading_policy_notes",
+        "type": "comment",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_policy",
+        "name": "Limites e unidades dos parâmetros",
+        "info": "drop_points: queda do tanque, em pontos percentuais, que exige distância para ser aceita (padrão 10, 5..50).\nmin_km_per_point: km mínimos rodados por ponto de queda (padrão 1,5 = 3 km/L num tanque de 50 L; 0,5..5).\nmax_speed_kmh: velocidade média máxima entre relatórios para o hodômetro subir (padrão 160, 80..300).\nodometer_tolerance_km: km de tolerância do hodômetro para baixo e para cima (padrão 5, 0..50).\nmin_km_per_liter / max_km_per_liter: faixa física da autonomia do Bluelink para o combustível aceito (padrão 3 e 20).\nratio_tolerance: quanto a relação km por ponto do Bluelink pode mudar de um relatório para outro (padrão 1,6 vez, 1,1..3).\nconfirm_minutes / confirm_reports: tempo e número de relatórios distintos que confirmam um valor retido (padrão 45 min e 3).",
+        "x": 230,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_policy_apply",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_policy",
+        "name": "Aplicar parâmetros",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"drop_points\":10,\"min_km_per_point\":1.5,\"max_speed_kmh\":160,\"odometer_tolerance_km\":5,\"min_km_per_liter\":3,\"max_km_per_liter\":20,\"ratio_tolerance\":1.6,\"confirm_minutes\":45,\"confirm_reports\":3}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "x": 200,
+        "y": 120,
+        "wires": [
+            [
+                "vehicle_reading_policy_store"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_policy_store",
+        "type": "function",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_policy",
+        "name": "Validar e guardar parâmetros",
+        "func": "// Validate the visible parameters. A rejected value keeps the last valid policy.\nconst LIMITS = {\n    drop_points: [5, 50],\n    min_km_per_point: [0.5, 5],\n    max_speed_kmh: [80, 300],\n    odometer_tolerance_km: [0, 50],\n    min_km_per_liter: [1, 10],\n    max_km_per_liter: [10, 40],\n    ratio_tolerance: [1.1, 3],\n    confirm_minutes: [15, 240],\n    confirm_reports: [2, 10],\n};\nconst DEFAULTS = {\n    drop_points: 10, min_km_per_point: 1.5, max_speed_kmh: 160, odometer_tolerance_km: 5,\n    min_km_per_liter: 3, max_km_per_liter: 20, ratio_tolerance: 1.6,\n    confirm_minutes: 45, confirm_reports: 3,\n};\nconst candidate = { ...DEFAULTS, ...(msg.payload ?? {}) };\nconst errors = [];\nconst policy = {};\nfor (const [name, [low, high]] of Object.entries(LIMITS)) {\n    const value = Number(candidate[name]);\n    if (!Number.isFinite(value) || value < low || value > high) errors.push(name);\n    else policy[name] = value;\n}\nif (!errors.length && policy.min_km_per_liter >= policy.max_km_per_liter) errors.push(\"km_per_liter_band\");\nif (errors.length) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"rejeitado: \" + errors.join(\", \") });\n    node.warn(\"vehicle_reading_policy_rejected \" + errors.join(\",\"));\n    return null;\n}\nflow.set(\"vehicle_reading_policy_v1\", { ...policy, stored_at: Date.now() }, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: \"parâmetros válidos\" });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 520,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_read",
+        "type": "group",
+        "z": "vehicle_reading_tab",
+        "name": "1. Gatilhos e leitura do relatório do carro",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_reading_changes",
+            "vehicle_reading_accept",
+            "vehicle_reading_settle",
+            "vehicle_reading_entities",
+            "vehicle_reading_extract",
+            "vehicle_reading_read_out"
+        ],
+        "x": 64,
+        "y": 220,
+        "w": 1430,
+        "h": 190
+    },
+    {
+        "id": "vehicle_reading_changes",
+        "type": "server-state-changed",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_read",
+        "name": "Leitura ou horário do carro mudou",
+        "server": "4126427d5e161a03",
+        "version": 6,
+        "outputs": 1,
+        "exposeAsEntityConfig": "",
+        "entities": {
+            "entity": [
+                "sensor.garagem_vehicle_primary_odometer",
+                "sensor.vehicle_primary_fuel_level",
+                "sensor.garagem_vehicle_primary_total_driving_range",
+                "sensor.vehicle_primary_last_updated_at"
+            ],
+            "substring": [],
+            "regex": []
+        },
+        "outputInitially": true,
+        "outputOnlyOnStateChange": true,
+        "stateType": "str",
+        "ifState": "",
+        "ifStateType": "str",
+        "ifStateOperator": "is",
+        "for": "0",
+        "forType": "num",
+        "forUnits": "minutes",
+        "ignorePrevStateNull": false,
+        "ignorePrevStateUnknown": false,
+        "ignorePrevStateUnavailable": false,
+        "ignoreCurrentStateUnknown": false,
+        "ignoreCurrentStateUnavailable": false,
+        "outputProperties": [
+            {
+                "property": "test_mode",
+                "propertyType": "msg",
+                "value": "false",
+                "valueType": "bool"
+            }
+        ],
+        "x": 240,
+        "y": 270,
+        "wires": [
+            [
+                "vehicle_reading_settle"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_accept",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_read",
+        "name": "Aceitar leituras atuais",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "false",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_event",
+                "v": "accept_current",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 540,
+        "y": 370,
+        "wires": [
+            [
+                "vehicle_reading_entities"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_settle",
+        "type": "trigger",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_read",
+        "name": "Esperar 5 s o relatório completo",
+        "op1": "",
+        "op2": "",
+        "op1type": "nul",
+        "op2type": "payl",
+        "duration": "5",
+        "extend": true,
+        "overrideDelay": false,
+        "units": "s",
+        "reset": "",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 520,
+        "y": 270,
+        "wires": [
+            [
+                "vehicle_reading_entities"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_entities",
+        "type": "ha-get-entities",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_read",
+        "name": "Ler hodômetro, combustível, autonomia e horário",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "rules": [
+            {
+                "condition": "state_object",
+                "property": "entity_id",
+                "logic": "includes",
+                "value": "sensor.garagem_vehicle_primary_odometer, sensor.vehicle_primary_fuel_level, sensor.garagem_vehicle_primary_total_driving_range, sensor.vehicle_primary_last_updated_at",
+                "valueType": "str"
+            }
+        ],
+        "outputType": "array",
+        "outputEmptyResults": true,
+        "outputLocationType": "msg",
+        "outputLocation": "reading_entities",
+        "outputResultsCount": 1,
+        "blockInputOverrides": true,
+        "x": 800,
+        "y": 320,
+        "wires": [
+            [
+                "vehicle_reading_extract"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_extract",
+        "type": "change",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_read",
+        "name": "Extrair relatório",
+        "rules": [
+            {
+                "t": "set",
+                "p": "reading_raw",
+                "pt": "msg",
+                "tot": "jsonata",
+                "to": "{\n      \"odometer\": reading_entities[entity_id = \"sensor.garagem_vehicle_primary_odometer\"][0].state,\n      \"fuel\": reading_entities[entity_id = \"sensor.vehicle_primary_fuel_level\"][0].state,\n      \"range\": reading_entities[entity_id = \"sensor.garagem_vehicle_primary_total_driving_range\"][0].state,\n      \"reported_at\": reading_entities[entity_id = \"sensor.vehicle_primary_last_updated_at\"][0].state\n    }"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1110,
+        "y": 320,
+        "wires": [
+            [
+                "vehicle_reading_read_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_read_out",
+        "type": "link out",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_read",
+        "name": "Relatório → conferir",
+        "mode": "link",
+        "links": [
+            "vehicle_reading_check_in"
+        ],
+        "x": 1370,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_gate",
+        "type": "group",
+        "z": "vehicle_reading_tab",
+        "name": "2. Conferir uma leitura com as outras",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_reading_check_in",
+            "vehicle_reading_check",
+            "vehicle_reading_publish_out"
+        ],
+        "x": 64,
+        "y": 460,
+        "w": 900,
+        "h": 130
+    },
+    {
+        "id": "vehicle_reading_check_in",
+        "type": "link in",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_gate",
+        "name": "Receber relatório real ou de TESTE",
+        "links": [
+            "vehicle_reading_read_out",
+            "vehicle_reading_test_out"
+        ],
+        "x": 115,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_reading_check"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_check",
+        "type": "function",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_gate",
+        "name": "Conferir hodômetro, combustível e autonomia",
+        "func": "// Cross-check one car report before any indicator uses it: the odometer\n// against the time elapsed, the fuel gauge against the distance driven and\n// the provider range against the fuel. A value that does not fit the others\n// is held; the last coherent value stays published until several reports\n// over time confirm the new one. One definition for every consumer.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = test ? \"vehicle_reading_test_state_v1\" : \"vehicle_reading_state_v1\";\nif (test && msg.reading_event === \"reset\") {\n    for (const name of [key, \"vehicle_reading_test_last_dry_run\"]) flow.set(name, null, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"TESTE: estado sintético limpo\" });\n    return null;\n}\nconst now = test ? Number(msg.reading_now) : Date.now();\nif (!Number.isFinite(now)) return null;\nconst p = { drop_points: 10, min_km_per_point: 1.5, max_speed_kmh: 160, odometer_tolerance_km: 5,\n    min_km_per_liter: 3, max_km_per_liter: 20, ratio_tolerance: 1.6, confirm_minutes: 45, confirm_reports: 3,\n    ...(flow.get(\"vehicle_reading_policy_v1\", \"persistent\") ?? {}) };\nconst TANK_L = 50; // nominal tank of the car, in litres\nconst raw = msg.reading_raw ?? {};\nconst num = (v) => (v === null || v === undefined || v === \"\" || !Number.isFinite(Number(v)) ? null : Number(v));\nconst odometer = num(raw.odometer);\nconst fuelRaw = num(raw.fuel);\nconst fuel = fuelRaw !== null && fuelRaw >= 0 && fuelRaw <= 100 ? fuelRaw : null;\nconst range = num(raw.range) !== null && num(raw.range) >= 0 ? num(raw.range) : null;\nconst parsed = typeof raw.reported_at === \"number\" ? raw.reported_at : Date.parse(raw.reported_at);\nconst reported = Number.isFinite(parsed) ? parsed : now;\nconst state = flow.get(key, store) ?? { accepted: {}, held: {} };\nconst acc = state.accepted;\nconst held = state.held;\nconst results = {};\n\n// The owner can accept the current readings at once (\"Aceitar leituras atuais\").\nconst force = msg.reading_event === \"accept_current\";\n\n// Coherent → accept now. Otherwise hold, and accept only when the same new\n// value is seen in confirm_reports distinct reports over confirm_minutes.\nconst decide = (field, value, verdict, agree, accept) => {\n    if (value === null) { results[field] = \"missing\"; return; }\n    if (verdict === \"ok\" || force) { accept(value); delete held[field]; results[field] = force ? \"accepted\" : \"ok\"; return; }\n    let entry = held[field];\n    if (!entry || !agree(entry.value, value)) entry = { since: reported, reports: [] };\n    if (!entry.reports.includes(reported)) entry.reports = [...entry.reports, reported].slice(-10);\n    Object.assign(entry, { value, reason: verdict });\n    held[field] = entry;\n    if (entry.reports.length >= p.confirm_reports && reported - entry.since >= p.confirm_minutes * 60_000) {\n        accept(value);\n        delete held[field];\n        results[field] = \"confirmed\";\n        return;\n    }\n    results[field] = \"held\";\n};\n\n// 1. Odometer: never backwards beyond the tolerance, never faster than the car can go.\nlet verdict = \"ok\";\nif (odometer !== null && acc.odometer !== undefined) {\n    const hours = Math.max(0, reported - acc.odometer_at) / 3_600_000;\n    if (odometer < acc.odometer - p.odometer_tolerance_km) verdict = \"odometer_decrease\";\n    else if (odometer > acc.odometer + p.odometer_tolerance_km + p.max_speed_kmh * hours) verdict = \"odometer_jump\";\n}\ndecide(\"odometer\", odometer, verdict, (a, b) => Math.abs(a - b) <= p.odometer_tolerance_km, (value) => {\n    const confirmed = verdict !== \"ok\" || force;\n    acc.odometer = confirmed || acc.odometer === undefined ? value : Math.max(acc.odometer, value);\n    acc.odometer_at = reported;\n});\n\n// 2. Fuel: a large drop needs the distance to burn it; a refill needs a range that rose with it.\nverdict = \"ok\";\nif (fuel !== null && acc.fuel !== undefined) {\n    const drop = acc.fuel - fuel;\n    const driven = (acc.odometer ?? 0) - (acc.fuel_odometer ?? acc.odometer ?? 0);\n    if (drop >= p.drop_points && driven < p.min_km_per_point * drop) verdict = \"fuel_drop_without_distance\";\n    else if (-drop >= p.drop_points) {\n        const ratio = range !== null && fuel >= 5 ? range / fuel : null;\n        if (ratio === null || !acc.ratio) verdict = \"refill_unconfirmed\";\n        else if (ratio / acc.ratio > p.ratio_tolerance || acc.ratio / ratio > p.ratio_tolerance) verdict = \"fuel_range_mismatch\";\n    }\n}\ndecide(\"fuel\", fuel, verdict, (a, b) => Math.abs(a - b) <= 3, (value) => {\n    if (value !== acc.fuel) acc.fuel_odometer = acc.odometer;\n    acc.fuel = value;\n});\n\n// 3. Provider range: inside the physical band for the accepted fuel and near the usual km per point.\nverdict = \"ok\";\nif (range !== null && acc.fuel !== undefined) {\n    const liters = TANK_L * acc.fuel / 100;\n    const low = acc.fuel < 10 ? 0 : liters * p.min_km_per_liter;\n    if (range < low || range > liters * p.max_km_per_liter + 30) verdict = \"range_out_of_band\";\n    else if (acc.ratio && acc.fuel >= 10) {\n        const ratio = range / acc.fuel;\n        if (ratio / acc.ratio > p.ratio_tolerance || acc.ratio / ratio > p.ratio_tolerance) verdict = \"range_ratio_jump\";\n    }\n}\ndecide(\"range\", range, verdict, (a, b) => Math.abs(a - b) <= Math.max(10, 0.15 * Math.max(a, b)), (value) => {\n    acc.range = value;\n    if (acc.fuel !== undefined && acc.fuel >= 5) acc.ratio = value / acc.fuel;\n});\n\nconst reasons = Object.entries(held).map(([field, entry]) => `${field}:${entry.reason}`);\nconst status = acc.odometer === undefined && acc.fuel === undefined ? \"waiting\" : reasons.length ? \"holding\" : \"ok\";\nflow.set(key, JSON.parse(JSON.stringify(state)), store);\nconst iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);\nmsg.payload = {\n    test_mode: test, status, reason: reasons[0] ?? status,\n    fuel_level: acc.fuel ?? null, driving_range: acc.range ?? null,\n    odometer: acc.odometer === undefined ? null : Math.round(acc.odometer * 10) / 10,\n    held: Object.fromEntries(Object.entries(held).map(([field, entry]) => [field, {\n        value: entry.value, reason: entry.reason, since: iso(entry.since), reports: entry.reports.length }])),\n    held_fields: Object.keys(held).join(\", \") || \"none\",\n    results, raw: { odometer, fuel: fuelRaw, range: num(raw.range) },\n    reported_at: iso(reported), checked_at: iso(now),\n};\nnode.status({ fill: status === \"ok\" ? \"green\" : status === \"holding\" ? \"yellow\" : \"grey\", shape: test ? \"ring\" : \"dot\",\n    text: `${test ? \"TESTE \" : \"\"}${status}${reasons.length ? \": \" + reasons.join(\", \") : \"\"}` });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 520,
+        "wires": [
+            [
+                "vehicle_reading_publish_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_publish_out",
+        "type": "link out",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_gate",
+        "name": "Conferido → publicar",
+        "mode": "link",
+        "links": [
+            "vehicle_reading_publish_in"
+        ],
+        "x": 720,
+        "y": 520,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_effect",
+        "type": "group",
+        "z": "vehicle_reading_tab",
+        "name": "3. Publicar no Home Assistant ou dry-run",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_reading_publish_in",
+            "vehicle_reading_effect_gate",
+            "vehicle_reading_publish",
+            "vehicle_reading_mqtt",
+            "vehicle_reading_dry_run"
+        ],
+        "x": 64,
+        "y": 640,
+        "w": 1010,
+        "h": 190
+    },
+    {
+        "id": "vehicle_reading_publish_in",
+        "type": "link in",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_effect",
+        "name": "Receber resultado",
+        "links": [
+            "vehicle_reading_publish_out"
+        ],
+        "x": 115,
+        "y": 700,
+        "wires": [
+            [
+                "vehicle_reading_effect_gate"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_effect_gate",
+        "type": "switch",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_effect",
+        "name": "Produção ou TESTE?",
+        "property": "payload.test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "false"
+            },
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 330,
+        "y": 700,
+        "wires": [
+            [
+                "vehicle_reading_publish"
+            ],
+            [
+                "vehicle_reading_dry_run"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_publish",
+        "type": "function",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_effect",
+        "name": "Descoberta MQTT e estado",
+        "func": "// Production only: MQTT discovery (once per start) and the retained state of\n// the checked readings. TESTE never reaches this node.\nif (msg.payload?.test_mode !== false) return null;\nconst STATE = \"homeassistant/vehicle_primary/reading_check/state\";\nconst device = { identifiers: [\"vehicle_primary_reading_check\"], name: \"Leituras conferidas do carro\",\n    manufacturer: \"Node-RED\", model: \"leituras_carro\" };\nconst common = { state_topic: STATE, availability_topic: \"nodered/status\",\n    payload_available: \"online\", payload_not_available: \"offline\", device };\nconst sensors = [\n    [\"fuel_level_checked\", \"Combustível conferido\", \"fuel_level\",\n        { unit_of_measurement: \"%\", state_class: \"measurement\", suggested_display_precision: 0 }, \"mdi:gas-station\"],\n    [\"driving_range_checked\", \"Autonomia Bluelink conferida\", \"driving_range\",\n        { unit_of_measurement: \"km\", device_class: \"distance\", state_class: \"measurement\", suggested_display_precision: 0 }, \"mdi:map-marker-distance\"],\n    [\"odometer_checked\", \"Hodômetro conferido\", \"odometer\",\n        { unit_of_measurement: \"km\", device_class: \"distance\", state_class: \"total_increasing\", suggested_display_precision: 1 }, \"mdi:counter\"],\n    [\"reading_check\", \"Conferência das leituras\", \"status\", { json_attributes_topic: STATE }, \"mdi:check-decagram\"],\n    [\"reading_check_held\", \"Leituras retidas\", \"held_fields\", {}, \"mdi:pause-octagon-outline\"],\n];\nconst out = [];\nif (!flow.get(\"vehicle_reading_discovery_sent\")) {\n    for (const [id, name, field, extra, icon] of sensors) {\n        out.push({ topic: `homeassistant/sensor/vehicle_primary_${id}/config`, retain: true, qos: 1,\n            payload: JSON.stringify({ name, unique_id: `vehicle_primary_${id}`,\n                default_entity_id: `sensor.vehicle_primary_${id}`, icon, ...common, ...extra,\n                value_template: `{{ value_json.${field} if value_json.${field} is not none else 'None' }}` }) });\n    }\n    flow.set(\"vehicle_reading_discovery_sent\", true);\n}\nout.push({ topic: STATE, retain: true, qos: 1, payload: JSON.stringify(msg.payload) });\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 620,
+        "y": 680,
+        "wires": [
+            [
+                "vehicle_reading_mqtt"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_mqtt",
+        "type": "mqtt out",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_effect",
+        "name": "Publicar leituras conferidas",
+        "topic": "",
+        "qos": "1",
+        "retain": "true",
+        "respTopic": "",
+        "contentType": "application/json",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "721c47f31046b8bc",
+        "x": 900,
+        "y": 680,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_dry_run",
+        "type": "function",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_effect",
+        "name": "TESTE: registrar publicação simulada",
+        "func": "// TESTE: record what production would publish; no MQTT, no service.\nconst record = { simulated: true, dispatched: false, status: msg.payload?.status ?? null,\n    reason: msg.payload?.reason ?? null, payload: msg.payload ?? null };\nflow.set(\"vehicle_reading_test_last_dry_run\", record, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE simulado: ${record.status} · ${record.reason}` });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 760,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_test",
+        "type": "group",
+        "z": "vehicle_reading_tab",
+        "name": "4. TESTE manual sem MQTT, sem serviço e sem notificação real",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "vehicle_reading_test_help",
+            "vehicle_reading_test_reset",
+            "vehicle_reading_test_base",
+            "vehicle_reading_test_glitch",
+            "vehicle_reading_test_back",
+            "vehicle_reading_test_driven",
+            "vehicle_reading_test_refill",
+            "vehicle_reading_test_jump",
+            "vehicle_reading_test_jump_again",
+            "vehicle_reading_test_jump_confirmed",
+            "vehicle_reading_test_reading",
+            "vehicle_reading_test_out"
+        ],
+        "x": 64,
+        "y": 880,
+        "w": 1010,
+        "h": 600
+    },
+    {
+        "id": "vehicle_reading_test_help",
+        "type": "comment",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "TESTE: siga a ordem dos números",
+        "info": "Relógio e relatórios sintéticos; resultado no terminal dry-run.\nT1 reset → T2 base 37% / 170 km / 52.955 km: ok.\nT3 falha do provedor 0% / 0 km parado: retido, segue 37% / 170 km. T4 volta 37%: ok, nada mudou.\nT5 consumo real 33% depois de 30 km: aceito. T6 abastecimento 100% / 470 km: aceito na hora.\nT7 salto do hodômetro +900 km em 15 min: retido. T8 e T9 o mesmo salto 30 e 60 min depois: confirmado.",
+        "x": 300,
+        "y": 920,
+        "wires": []
+    },
+    {
+        "id": "vehicle_reading_test_reset",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T1 reset",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_event",
+                "v": "reset",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 980,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_base",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T2 base coerente",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797541200000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "52955",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "37",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "170",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1025,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_glitch",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T3 0% e 0 km parado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797542100000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "52955",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "0",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "0",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1070,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_back",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T4 leitura volta",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797543000000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "52955",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "37",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "170",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1115,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_driven",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T5 consumo real",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797546600000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "52985",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "33",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "150",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1160,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_refill",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T6 abastecimento",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797548400000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "52986",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "100",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "470",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1205,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_jump",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T7 salto do hodômetro",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797549300000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "53886",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "100",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "470",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1250,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_jump_again",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T8 salto 30 min depois",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797551100000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "53886",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "100",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "470",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1295,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_jump_confirmed",
+        "type": "inject",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "T9 salto 60 min depois",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "reading_now",
+                "v": "1797552900000",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_odometer",
+                "v": "53886",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_fuel",
+                "v": "100",
+                "vt": "num"
+            },
+            {
+                "p": "reading_test_range",
+                "v": "470",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1340,
+        "wires": [
+            [
+                "vehicle_reading_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_reading",
+        "type": "function",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "TESTE: relatório sintético",
+        "func": "// TESTE: one synthetic car report. Nothing reads or writes Home Assistant.\nif (msg.test_mode !== true) return null;\nif (msg.reading_event === \"reset\") return msg;\nconst now = Number(msg.reading_now);\nmsg.reading_raw = {\n    odometer: msg.reading_test_odometer ?? null,\n    fuel: msg.reading_test_fuel ?? null,\n    range: msg.reading_test_range ?? null,\n    reported_at: now - 60_000,\n};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 600,
+        "y": 1160,
+        "wires": [
+            [
+                "vehicle_reading_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "vehicle_reading_test_out",
+        "type": "link out",
+        "z": "vehicle_reading_tab",
+        "g": "vehicle_reading_test",
+        "name": "TESTE → conferir",
+        "mode": "link",
+        "links": [
+            "vehicle_reading_check_in"
+        ],
+        "x": 880,
+        "y": 1160,
+        "wires": []
+    },
+    {
+        "id": "global_observer_coverage__vehicle_reading_tab__group",
+        "type": "group",
+        "z": "vehicle_reading_tab",
+        "name": "Observabilidade global: erros e indisponibilidade",
+        "style": {
+            "label": true,
+            "color": "#d97b72"
+        },
+        "nodes": [
+            "global_observer_coverage__vehicle_reading_tab__catch",
+            "global_observer_coverage__vehicle_reading_tab__status",
+            "global_observer_coverage__vehicle_reading_tab__annotate",
+            "global_observer_coverage__vehicle_reading_tab__out"
+        ],
+        "x": 1560,
+        "y": 40,
+        "w": 720,
+        "h": 162
+    },
+    {
+        "id": "global_observer_coverage__vehicle_reading_tab__catch",
+        "type": "catch",
+        "z": "vehicle_reading_tab",
+        "g": "global_observer_coverage__vehicle_reading_tab__group",
+        "name": "Capturar erros de toda a aba",
+        "scope": null,
+        "uncaught": false,
+        "x": 1700,
+        "y": 100,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_reading_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_reading_tab__status",
+        "type": "status",
+        "z": "vehicle_reading_tab",
+        "g": "global_observer_coverage__vehicle_reading_tab__group",
+        "name": "Observar indisponibilidade da aba",
+        "scope": null,
+        "x": 1710,
+        "y": 160,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_reading_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_reading_tab__annotate",
+        "type": "function",
+        "z": "vehicle_reading_tab",
+        "g": "global_observer_coverage__vehicle_reading_tab__group",
+        "name": "Identificar fluxo observado",
+        "func": "msg._global_observer = {\"flow_id\":\"vehicle_reading_tab\",\"flow_label\":\"leituras_carro\"};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1980,
+        "y": 130,
+        "wires": [
+            [
+                "global_observer_coverage__vehicle_reading_tab__out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__vehicle_reading_tab__out",
+        "type": "link out",
+        "z": "vehicle_reading_tab",
+        "g": "global_observer_coverage__vehicle_reading_tab__group",
+        "name": "Falha da aba → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_events_in"
+        ],
+        "x": 2225,
         "y": 130,
         "wires": []
     }

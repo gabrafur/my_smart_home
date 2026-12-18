@@ -58,6 +58,16 @@ parâmetros** inject of the tab's group 0. The year then counts from that
 reading and the dashboard shows "reading provided on …". Without these fields
 nothing changes.
 
+## Checked readings
+
+The live reading comes from `sensor.vehicle_primary_odometer_checked`, from the
+[`leituras_carro`](VEHICLE_READINGS_NODERED.en.md) flow, which holds an odometer
+that jumps or goes back without explanation. The long-term history stays on the
+raw sensor, but each row is checked against the others: the longest run of rows
+that only rises counts, and a row outside it, or one rising faster than
+160 km/h, is discarded. In the real history up to 18/12/2026, only the 1 km
+drops of 22/10 and 08/12 were left out.
+
 ## What counts as an error
 
 Only these conditions open an alert:

@@ -21,11 +21,13 @@ views:
             coordinator: sensor.vehicle_primary_refresh_coordinator
           - type: custom:vehicle-range-card
             title: Autonomia
-            fuel: sensor.vehicle_primary_fuel_level
-            native: sensor.garagem_vehicle_primary_total_driving_range
+            # Checked readings (Node-RED leituras_carro): a report that contradicts
+            # the others never reaches the card.
+            fuel: sensor.vehicle_primary_fuel_level_checked
+            native: sensor.vehicle_primary_driving_range_checked
             snapshot: sensor.vehicle_primary_range_snapshot
             reference: sensor.vehicle_primary_pbev_range
-            odometer: sensor.garagem_vehicle_primary_odometer
+            odometer: sensor.vehicle_primary_odometer_checked
           - type: grid
             columns: 2
             square: false
@@ -418,7 +420,7 @@ views:
             entities:
               - entity: binary_sensor.vehicle_primary_engine
                 name: Motor
-              - entity: sensor.vehicle_primary_fuel_level
+              - entity: sensor.vehicle_primary_fuel_level_checked
                 name: Combustível
           - type: history-graph
             title: Modelo Bluelink · 7 dias

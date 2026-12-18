@@ -22,7 +22,7 @@ class VehiclePrimaryPbevRangeTest(unittest.TestCase):
 
     def render(self, fuel_percent):
         def state(entity_id):
-            self.assertEqual(entity_id, "sensor.vehicle_primary_fuel_level")
+            self.assertEqual(entity_id, "sensor.vehicle_primary_fuel_level_checked")
             return fuel_percent
 
         return self.template.render(states=state).strip()

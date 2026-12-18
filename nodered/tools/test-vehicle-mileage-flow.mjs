@@ -20,7 +20,8 @@ assert.deepEqual(installVehicleMileage(flows), flows, "generator is idempotent a
 // Structure: sources, recorder reads, scoped failure, effect boundary, observer route.
 const ODOMETER = "sensor.garagem_vehicle_primary_odometer";
 const REPORTED = "sensor.vehicle_primary_last_updated_at";
-assert.deepEqual(get("changes").entities.entity, [ODOMETER, REPORTED]);
+assert.deepEqual(get("changes").entities.entity, ["sensor.vehicle_primary_odometer_checked", REPORTED],
+  "live readings come from the coherence gate");
 assert.equal(get("changes").outputInitially, true, "a restart recomputes at once");
 assert.equal(get("tick").crontab, "*/15 * * * *");
 assert.equal(get("policy_apply").once, true);
@@ -164,12 +165,15 @@ values = new Map();
 run("policy_store", { payload: POLICY_DEFAULTS });
 const HOUR = 3_600_000;
 const line = (t) => Math.round((50000 + 30 * (t - tz("2026-03-01T00:00:00")) / (24 * HOUR)) * 10) / 10;
+// Provider spikes injected into the recorder answer, keyed by row end.
+const spikes = new Map();
 const answer = (request) => {
   const step = request.period === "day" ? 24 * HOUR : HOUR;
   const from = Math.max(Date.parse(request.start_time), tz("2026-03-01T00:00:00"));
   const rows = [];
   for (let start = from; start < Date.parse(request.end_time); start += step) {
-    rows.push({ start, end: start + step, state: line(Math.min(start + step, Date.parse(request.end_time))) });
+    const end = start + step;
+    rows.push({ start, end, state: line(Math.min(end, Date.parse(request.end_time))) + (spikes.get(end) ?? 0) });
   }
   return { [ODOMETER]: rows };
 };
@@ -290,6 +294,24 @@ clock = tz("2026-12-12T11:00:00");
 live = produce({ odometer: "unavailable", reportedAt: clock });
 assert.equal(live.payload.reason, "odometer_stale");
 assert.match(live.alerts[0].observer_alert.message, /desde 11\/12/);
+
+// Recorder spikes are cross-checked with the neighbouring rows and dropped.
+values = new Map();
+run("policy_store", { payload: POLICY_DEFAULTS });
+clock = tz("2026-12-17T18:00:00");
+const clean = produce({ odometer: line(clock), reportedAt: clock }).payload;
+values = new Map();
+run("policy_store", { payload: POLICY_DEFAULTS });
+spikes.set(tz("2026-11-01T00:00:00"), 900);   // a jump at the start of November
+spikes.set(tz("2026-12-01T00:00:00"), -400);  // a dip at the start of December
+spikes.set(tz("2026-12-10T00:00:00"), 5000);  // a spike inside the month
+const spiked = produce({ odometer: line(clock), reportedAt: clock }).payload;
+spikes.clear();
+for (const field of ["month_km", "previous_month_km", "same_period_km", "year_km"]) {
+  // A dropped boundary row falls back to the last valid reading, one hour (1.25 km) earlier.
+  assert.ok(Math.abs(spiked[field] - clean[field]) <= 1.25, `spike ignored in ${field}: ${spiked[field]} vs ${clean[field]}`);
+}
+assert.notEqual(spiked.reason, "calculation_inconsistent");
 
 // The dashboards only format; the producer owns the classification.
 for (const file of ["../../homeassistant/dashboards/vehicle_primary.yaml", "../../homeassistant/dashboards/en/vehicle_primary.yaml"]) {
