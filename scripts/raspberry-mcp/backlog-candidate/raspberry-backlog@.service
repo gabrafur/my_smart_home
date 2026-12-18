@@ -1,0 +1,34 @@
+[Unit]
+Description=Private MCP backlog broker
+[Service]
+User=@OWNER@
+Group=@GROUP@
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-backlog/broker.py
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@mount @reboot @swap @raw-io @debug
+MemoryDenyWriteExecute=yes
+MemoryMax=64M
+TasksMax=2
+RuntimeMaxSec=12
+UMask=0077
+TemporaryFileSystem=/:ro
+BindReadOnlyPaths=/usr /lib /etc/raspberry-backlog
+BindPaths=@QUEUE@:/queue
+BindPaths=/var/lib/raspberry-backlog
