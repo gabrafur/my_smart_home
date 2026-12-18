@@ -10,7 +10,11 @@ import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
 const outputPath = path.resolve(process.argv[3] ?? sourcePath);
-const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+// The Admin API can save JSON without a final LF. Preserve the source
+// convention across the generator chain, including in-place writes.
+const sourceText = fs.readFileSync(sourcePath, "utf8");
+const finalNewline = sourceText.endsWith("\n") ? "\n" : "";
+const flows = JSON.parse(sourceText);
 const originalFlows = structuredClone(flows);
 const broker = flows.find((node) => node.id === "721c47f31046b8bc");
 if (!broker) throw new Error("Configuração MQTT esperada não foi encontrada.");
@@ -19,7 +23,7 @@ Object.assign(broker, {
   closeTopic: "nodered/status", closeQos: "1", closeRetain: "true", closePayload: "offline",
   willTopic: "nodered/status", willQos: "1", willRetain: "true", willPayload: "offline",
 });
-fs.writeFileSync(outputPath, `${JSON.stringify(flows, null, 4)}\n`);
+fs.writeFileSync(outputPath, `${JSON.stringify(flows, null, 4)}${finalNewline}`);
 
 for (const script of [
   "install-infrastructure-notifier-subflow.mjs",
@@ -41,5 +45,5 @@ const routedFlows = routeLikeApproved(originalFlows, JSON.parse(fs.readFileSync(
 const tabs = new Set(["monitoramento_internet_tab", "monitoramento_zigbee_tab", "monitoramento_tuya_tab"]);
 const owned = (node) => tabs.has(node.id) || tabs.has(node.z) || node.id === broker.id;
 const reconciled = reconcileGeneratedFlows(originalFlows, routedFlows, { isOwned: owned, shouldUpdate: owned });
-fs.writeFileSync(outputPath, `${JSON.stringify(reconciled, null, 4)}\n`);
+fs.writeFileSync(outputPath, `${JSON.stringify(reconciled, null, 4)}${finalNewline}`);
 console.log(`Canonical infrastructure flows installed in ${outputPath}`);

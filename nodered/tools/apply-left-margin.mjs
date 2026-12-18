@@ -8,7 +8,11 @@ import { nodeDimensions } from "./flow-layout-validator.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
 const outputPath = path.resolve(process.argv[3] ?? sourcePath);
-const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+// The Admin API can save JSON without a final LF. Preserve the source
+// convention across the generator chain, including in-place writes.
+const sourceText = fs.readFileSync(sourcePath, "utf8");
+const finalNewline = sourceText.endsWith("\n") ? "\n" : "";
+const flows = JSON.parse(sourceText);
 const MIN_LEFT_MARGIN = 64;
 const overridesPath = path.join(here, "flow-layout-overrides.json");
 const overrides = fs.existsSync(overridesPath)
@@ -182,5 +186,5 @@ for (const canvas of flows.filter((node) =>
   shifted += 1;
 }
 
-fs.writeFileSync(outputPath, `${JSON.stringify(flows, null, 4)}\n`);
+fs.writeFileSync(outputPath, `${JSON.stringify(flows, null, 4)}${finalNewline}`);
 console.log(`Layout visual preservado em ${overridden} nó(s); margem esquerda de ${MIN_LEFT_MARGIN}px aplicada: ${shifted} canvas(es) deslocado(s).`);

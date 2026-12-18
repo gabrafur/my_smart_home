@@ -45,7 +45,11 @@ const externalEventOutIds = [
 ];
 // Nested helpers may rebuild routes; anchor final ordering to the real input,
 // including nodes recently appended by the revision-checked Admin API.
-const originalInputFlows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+// The Admin API can save JSON without a final LF. Preserve the source
+// convention across the generator chain, including in-place writes.
+const sourceText = fs.readFileSync(sourcePath, "utf8");
+const finalNewline = sourceText.endsWith("\n") ? "\n" : "";
+const originalInputFlows = JSON.parse(sourceText);
 const parsedFlows = installMqttNative(installHostObserver(installStartupReadiness(installOperationalAlerts(structuredClone(originalInputFlows)))));
 const notificationHubTabs = Object.values(NOTIFICATION_HUBS).map(({ tab }) => tab);
 const hasNotificationHubs = notificationHubTabs.every((tabId) =>
@@ -1606,7 +1610,7 @@ if (process.env.NODE_RED_NOTIFICATION_ROUTE_WIRES !== "0") {
 const stableFinalized = reconcileGeneratedFlows(originalInputFlows, finalized, {
   isOwned: () => true,
 });
-fs.writeFileSync(outputPath, `${JSON.stringify(stableFinalized, null, 4)}\n`);
+fs.writeFileSync(outputPath, `${JSON.stringify(stableFinalized, null, 4)}${finalNewline}`);
 console.log(
   `Global flow observer installed for ${tabs.length} tabs in ${outputPath}`,
 );

@@ -5,7 +5,11 @@ import path from "node:path";
 
 const sourcePath = path.resolve(process.argv[2] ?? new URL("../flows.json", import.meta.url).pathname);
 const outputPath = path.resolve(process.argv[3] ?? `${sourcePath}.new`);
-const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+// The Admin API can save JSON without a final LF. Preserve the source
+// convention across the generator chain, including in-place writes.
+const sourceText = fs.readFileSync(sourcePath, "utf8");
+const finalNewline = sourceText.endsWith("\n") ? "\n" : "";
+const flows = JSON.parse(sourceText);
 const scheduleLabel = "Segunda 05:30 (08:30 UTC)";
 const scheduleCron = "30 05 * * 1";
 const architectureLabel = "Segunda 05:30 America/Sao_Paulo (08:30 UTC); Node-RED agenda, worker valida/commita/pusha; dashboard preserva status sanitizado";
@@ -16,7 +20,7 @@ if (process.argv.includes("--schedule-only")) {
   if (!schedule || !comment) throw new Error("weekly review must be installed before updating its schedule");
   Object.assign(schedule, { name: scheduleLabel, crontab: scheduleCron });
   comment.name = architectureLabel;
-  fs.writeFileSync(outputPath, `${JSON.stringify(flows, null, 4)}\n`);
+  fs.writeFileSync(outputPath, `${JSON.stringify(flows, null, 4)}${finalNewline}`);
   console.log(`Updated weekly schedule only in ${outputPath}`);
   process.exit(0);
 }
@@ -972,6 +976,16 @@ const nodes = [
   functionNode("weekly_docs_review_dry_run_terminal", TEST_GROUP, "TESTE FINAL: worker bloqueado", dryRunTerminal, 0, 1420, 560, []),
 ];
 
+// A nodes-only API deployment may reorder object fields on unrelated tabs.
+// Retain that order without reviving removed fields or reordering arrays.
+function inSourceOrder(source, value) {
+  if (Array.isArray(value)) return value.map((item, i) => inSourceOrder(source?.[i], item));
+  if (value === null || typeof value !== "object") return value;
+  const keys = new Set([...Object.keys(source ?? {}), ...Object.keys(value)]);
+  return Object.fromEntries([...keys].filter(key => Object.hasOwn(value, key))
+    .map(key => [key, inSourceOrder(source?.[key], value[key])]));
+}
+
 const replacements = new Map(nodes.map((node) => [node.id, node]));
 const installed = new Set();
 const updated = [];
@@ -983,7 +997,7 @@ for (const node of flows) {
   }
   const replacement = replacements.get(node.id);
   if (replacement) {
-    updated.push(replacement);
+    updated.push(inSourceOrder(node, replacement));
     installed.add(node.id);
     lastOwnedIndex = updated.length - 1;
   }
@@ -997,5 +1011,5 @@ if (observerInput) {
   links.splice(insertion < 0 ? links.length : insertion, 0, "weekly_docs_review_alert_out");
   observerInput.links = links;
 }
-fs.writeFileSync(outputPath, `${JSON.stringify(updated, null, 4)}\n`);
+fs.writeFileSync(outputPath, `${JSON.stringify(updated, null, 4)}${finalNewline}`);
 console.log(`Installed ${nodes.length} weekly documentation review nodes in ${outputPath}`);
