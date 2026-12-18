@@ -76,6 +76,23 @@ class BluelinkWindow(unittest.TestCase):
         self.assertEqual((row["km_per_day"], row["refill_percent"]), (50, 20))
         self.assertEqual(row["refill_time"], self.now + 6 * day)
 
+    def test_parked_gauge_dip_does_not_open_a_window(self):
+        # 17/12/2026: Bluelink reported 37% -> 0% -> 37% parked. Not a refill.
+        self.populate(3600)
+        self.add(80, 1125, 3000)
+        self.add(0, 1125, 2400)
+        self.add(0, 1125, 1800)
+        self.add(80, 1125, 1200)
+        self.add(79, 1128, 600)
+        row = self.result()
+        self.assertEqual(row["status"], "ready")
+        self.assertEqual((row["start_percent"], row["fuel_percent"], row["start_odometer"]), (100, 79, 1025))
+        # A real low reading before a refill stays: it was driven down to it.
+        self.add(15, 1300, 300)
+        self.add(95, 1301, 60)
+        row = self.result()
+        self.assertEqual((row["start_percent"], row["status"]), (95, "insufficient"))
+
     def test_no_projection_on_short_stale_or_reset_history(self):
         self.populate()
         self.assertIsNone(self.result()["refill_time"])

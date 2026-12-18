@@ -31,9 +31,20 @@ WITH gauge_changes AS (
   SELECT received, km, pct, CASE WHEN utc > received + 60 THEN utc - 10800 ELSE utc END AS observed
   FROM clocks WHERE typeof(km) IN ('real','integer') AND km >= 0
     AND typeof(pct) IN ('real','integer') AND pct BETWEEN 0 AND 100
+), plausible AS (
+  -- A gauge dip that no driving explains (worse than 3 km/L for ten points or
+  -- more) and that comes back within 6 h without a refill is a provider
+  -- glitch: 17/12/2026 37% -> 0% -> 37% parked. Never let it open a window.
+  SELECT v.* FROM valid v WHERE NOT (
+    EXISTS (SELECT 1 FROM valid b WHERE b.received < v.received
+            AND b.received >= v.received - 21600 AND b.pct >= v.pct + 10
+            AND v.km - b.km < 1.5 * (b.pct - v.pct))
+    AND EXISTS (SELECT 1 FROM valid a WHERE a.received > v.received
+            AND a.received <= v.received + 21600 AND a.pct >= v.pct + 10
+            AND a.km - v.km < 1.5 * (a.pct - v.pct)))
 ), ordered AS (
   SELECT *, lag(pct) OVER w AS prev_pct, lag(km) OVER w AS prev_km
-  FROM valid WHERE observed BETWEEN received - 86400 AND received + 60
+  FROM plausible WHERE observed BETWEEN received - 86400 AND received + 60
   WINDOW w AS (ORDER BY received)
 ), fill_levels AS (
   -- A transient zero followed by the same level is not a visit to the pump.
