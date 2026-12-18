@@ -56,8 +56,18 @@ unresolved() {
   mv "$processing_file" "$trigger_dir/$stage-unresolved-$$"
   exit 70
 }
+case "$stage:$resuming" in
+  codex-cli:true|raspberry-vault:true)
+    # A crash after the atomic result rename can leave a stale claim.
+    previous=$(sed -n '1p' "$result_file" 2>/dev/null || true)
+    case "$previous" in
+      "host-update stage=$stage status=success request_id=$request_id started_at="*|"host-update stage=$stage status=failed request_id=$request_id started_at="*)
+        rm -f -- "$processing_file"
+        exit 0 ;;
+    esac ;;
+esac
 case "$stage" in
-  offsite-backup|dietpi|home-assistant-core|containers)
+  offsite-backup|dietpi|home-assistant-core|containers|codex-cli|raspberry-vault)
     if [ "$resuming" = true ]; then unresolved; fi
     trap 'unresolved' HUP INT TERM ;;
   *) trap 'restore_request; exit 75' HUP INT TERM ;;
@@ -77,14 +87,60 @@ fi
 
 publish_result "host-update stage=$stage status=running request_id=$request_id started_at=$started_at"
 rm -f -- "$detail_file"
+# A last-detail file is a diagnostic cache. Bind the two CLI receipts to
+# this invocation before publishing the result that Node-RED consumes.
+output=$detail_file
+case "$stage" in
+  codex-cli|raspberry-vault)
+    receipt_dir=$(mktemp -d "$trigger_dir/.$stage.XXXXXXXX")
+    output="$receipt_dir/$stage-detail"
+    trap 'rm -f -- "$output"; rmdir -- "$receipt_dir"' EXIT ;;
+esac
 set +e
-DAILY_OPERATION_ID="$request_id" DAILY_UPDATE_DETAIL_FILE="$detail_file" "$update_script" "$stage"
+DAILY_OPERATION_ID="$request_id" DAILY_UPDATE_DETAIL_FILE="$output" "$update_script" "$stage"
 status=$?
 set -e
 
 detail=""
-if [ -r "$detail_file" ]; then
-  detail=$(sed -n '1p' "$detail_file" | tr -cd 'A-Za-z0-9_.:= -')
+if [ -f "$output" ] && [ ! -L "$output" ]; then
+  detail=$(sed -n '1p' "$output" | tr -cd 'A-Za-z0-9_.:= -')
+fi
+if [ "$output" != "$detail_file" ]; then
+  # Check the host protocol, including the helper's own terminal result.
+  # A zero exit without a complete receipt is an unconfirmed operation.
+  if [ "$status" -eq 0 ] && ! { [ -f "$output" ] && [ ! -L "$output" ] &&
+    LC_ALL=C awk -v stage="$stage" '
+      function version(s, parts) {
+        sub(/^v/,"",s)
+        split(s,parts,/[.]/)
+        return parts[1]*1000000+parts[2]*1000+parts[3]
+      }
+      NR == 1 && $1 == "stage=" stage && $2 == "stage_exit=0" && $NF == "mode=production" {
+        if (stage == "codex-cli" && $3 == "codex-cli-update" && $4 == "status=success" &&
+            $7 ~ /^to=[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$/) {
+          same = ($6 == "from=" substr($7,4))
+          valid = (NF == 8 && same && $5 == "action=current") ||
+            (NF == 9 && $8 == "remote_restart=completed" &&
+             ((same && $5 == "action=restarted") || (!same && $5 == "action=updated" &&
+               ($6 == "from=missing" || $6 ~ /^from=[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$/))))
+        }
+        if (stage == "raspberry-vault" && NF == 11 && $9 == "rollback=not_required" && $10 == "reason=none" &&
+            $4 ~ /^node_from=v22\.[0-9][0-9]?[0-9]?\.[0-9][0-9]?[0-9]?$/ &&
+            $5 ~ /^node_to=v22\.[0-9][0-9]?[0-9]?\.[0-9][0-9]?[0-9]?$/ &&
+            $6 ~ /^cli_from=20[0-9][0-9]\.[0-9][0-9]?\.[0-9][0-9]?[0-9]?$/ &&
+            $7 ~ /^cli_to=20[0-9][0-9]\.[0-9][0-9]?\.[0-9][0-9]?[0-9]?$/ &&
+            version(substr($4,11)) <= version(substr($5,9)) && version(substr($6,10)) <= version(substr($7,8)))
+          valid = ($3 == "vault=updated" && $8 == "check=ok") ||
+            ($3 == "vault=current" && $8 == "check=skipped" &&
+             substr($4,11) == substr($5,9) && substr($6,10) == substr($7,8))
+      }
+      END {exit !(valid && NR == 1)}
+    ' "$output"; }; then
+    status=70
+    detail="stage=$stage stage_exit=70 reason=stage_receipt_invalid mode=production"
+  elif [ -n "$detail" ]; then
+    mv -T -- "$output" "$detail_file"
+  fi
 fi
 finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
@@ -101,6 +157,18 @@ if [ "$status" -eq 75 ]; then
   restore_request
   trap - HUP INT TERM
   exit 75
+fi
+
+if [ "$output" != "$detail_file" ]; then
+  # Keep the claim until the terminal result is visible. On interruption
+  # the next invocation reconciles it without starting another CLI update.
+  trap - HUP INT TERM
+  outcome=success
+  suffix=""
+  if [ "$status" -ne 0 ]; then outcome=failed; suffix=" exit_code=$status"; fi
+  publish_result "host-update stage=$stage status=$outcome request_id=$request_id started_at=$started_at finished_at=$finished_at$suffix $detail"
+  rm -f -- "$processing_file"
+  exit "$status"
 fi
 
 rm -f -- "$processing_file"

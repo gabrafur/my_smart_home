@@ -70,6 +70,21 @@ manual repeats.
 
 No initial confirmation gate; `continue` is ordinary input unless a risky action independently needs confirmation.
 
+## Independent review
+
+Whenever independent review is required, delegate it to an agent in a
+different thread from the author. Keep the review read-only and provide
+the exact changes, scope and evidence. Resolve objections and return changed
+artifacts for review. Use authorized automation first. Involve a person only
+for a required decision, trust setup or confirmation that cannot be delegated.
+Do not routinely ask the owner to act as reviewer.
+
+Separate threads provide independent analysis. For a protected admission,
+verify a distinct authenticated reviewer identity and its grant before
+opening a timed plan. If unavailable, keep the work staged, report the
+missing prerequisite and continue other safe work. A thread ID, chat reply
+or shared author account cannot issue that admission.
+
 ## Conclusion
 
 Follow `docs/TESTING_STRATEGY.en.md` (`docs/ESTRATEGIA_DE_TESTES.md`).
@@ -246,6 +261,23 @@ fallback da OpenAI, nunca repetições manuais.
 ## Política de confirmação e continuação
 
 Sem gate de confirmação inicial; `continue` é entrada comum, a menos que uma ação arriscada exija confirmação por si só.
+
+## Revisão independente
+
+Sempre que for necessária revisão independente, delegue-a a um agente em
+outra thread, separada da autoria. Mantenha a revisão em modo de leitura e
+forneça as alterações exatas, o escopo e as evidências. Resolva objeções e
+devolva os artefatos alterados para revisão. Priorize a automação autorizada.
+Envolva uma pessoa apenas para decisão, configuração de confiança ou
+confirmação obrigatória que não possa ser delegada. Evite recorrer ao
+proprietário como revisor de rotina.
+
+Threads separadas permitem análise independente. Para admissão protegida,
+verifique a identidade autenticada e distinta do revisor e sua autorização
+antes de abrir um plano com prazo. Se indisponíveis, mantenha a proposta
+preparada, informe o requisito ausente e prossiga com o trabalho seguro.
+O identificador da thread, uma mensagem ou a conta compartilhada com a
+autoria não permitem emitir essa admissão.
 
 ## Conclusão
 

@@ -33,6 +33,11 @@ for argument in "$@"; do
   esac
 done
 
+# Reject a crossed diagnostic destination before invoking either updater.
+case "${detail_file##*/}" in
+  *-detail) [ "${detail_file##*/}" = "$stage-detail" ] || exit 64 ;;
+esac
+
 write_detail() {
   [ -n "$detail_file" ] || return 0
   case "$detail_file" in
@@ -205,6 +210,11 @@ if [ "$stage" = "codex-cli" ]; then
   codex_cli_detail=$($codex_cli_update_script)
   codex_cli_status=$?
   set -e
+  if [ "$codex_cli_status" -eq 0 ]; then
+    case "$codex_cli_detail" in
+      ''|*[!A-Za-z0-9_.=\ -]*) codex_cli_status=70; codex_cli_detail="reason=stage_receipt_invalid" ;;
+    esac
+  fi
   codex_cli_detail=$(printf '%s\n' "$codex_cli_detail" | sed -n '1p' | tr -cd 'A-Za-z0-9_.:=@ -')
   write_detail "stage=codex-cli stage_exit=$codex_cli_status $codex_cli_detail mode=production"
   exit "$codex_cli_status"
@@ -290,6 +300,12 @@ if [ "$stage" = "raspberry-vault" ]; then
   vault_detail=$("$sudo_bin" -n "$vault_helper" 2>/dev/null)
   vault_status=$?
   set -e
+  if [ "$vault_status" -eq 0 ] && ! printf '%s\n' "$vault_detail" |
+    LC_ALL=C awk 'NR == 1 && NF == 8 {ok=1; for(i=1;i<=8;i++) if ($i !~ /^[a-z_]+=[a-z0-9_.~-]+$/) ok=0}
+      END {exit !(ok && NR==1)}'; then
+    vault_status=70
+    vault_detail="vault=failed reason=stage_receipt_invalid"
+  fi
   vault_detail=$(printf '%s\n' "$vault_detail" | sed -n '1p' | tr ' ' '\n' |
     grep -E '^(vault|node_from|node_to|cli_from|cli_to|check|rollback|reason)=[a-z0-9_.~+-]{1,48}$' | tr '\n' ' ' | sed 's/ $//')
   case "$vault_detail" in vault=*) ;; *) vault_detail="vault=failed reason=helper_unavailable" ;; esac

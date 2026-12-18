@@ -14,7 +14,9 @@ worker output. Preserve one producer and one durable claim per operation.
 
 For ordinary Node-RED changes and upgrades, delegate independent reviews
 of the candidate and of the administrative controls to separate reviewer
-agents. Keep both read-only during assessment. Resolve findings and request
+agents, each in its own thread separate from the author, following the
+independent review rule in `codex-general.md`. Keep both read-only during
+assessment. Resolve findings and request
 a fresh review of changed evidence. Before preparing a plan, verify that the
 protected reviewer accepts the current policy, revision and evidence profile.
 Use the independent delegated executor for ordinary admission when available.
@@ -260,7 +262,9 @@ worker. Preserve um produtor e uma reserva durável por operação.
 
 Nas mudanças e atualizações comuns do Node-RED, delegue a agentes revisores
 independentes a análise do candidato e a dos controles administrativos.
-Mantenha ambos em leitura durante a análise. Corrija os problemas e peça
+Cada um deve trabalhar em thread própria, separada da autoria, conforme a
+regra de revisão independente de `codex-general.md`. Mantenha ambos em
+leitura durante a análise. Corrija os problemas e peça
 nova revisão das evidências alteradas. Antes de preparar o plano, confira se
 o revisor protegido aceita a política, a revisão e o pacote de provas atuais.
 Use o executor delegado independente para admissão comum quando disponível.

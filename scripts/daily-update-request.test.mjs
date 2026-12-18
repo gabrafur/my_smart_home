@@ -72,7 +72,14 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
   const updater = path.join(fixture, "update.sh");
   const calls = path.join(fixture, "calls");
   fs.mkdirSync(triggerDir);
-  fs.writeFileSync(updater, `#!/bin/sh\nprintf '%s\\n' "$1" >> "${calls}"\nprintf 'stage=%s stage_exit=0\\n' "$1" > "$DAILY_UPDATE_DETAIL_FILE"\n`);
+  fs.writeFileSync(updater, `#!/bin/sh
+printf '%s\\n' "$1" >> "${calls}"
+case "$1" in
+  codex-cli) echo 'stage=codex-cli stage_exit=0 codex-cli-update status=success action=current from=1.0.0 to=1.0.0 mode=production' ;;
+  raspberry-vault) echo 'stage=raspberry-vault stage_exit=0 vault=current node_from=v22.1.2 node_to=v22.1.2 cli_from=2026.1.0 cli_to=2026.1.0 check=skipped rollback=not_required reason=none mode=production' ;;
+  *) echo "stage=$1 stage_exit=0" ;;
+esac > "$DAILY_UPDATE_DETAIL_FILE"
+`);
   fs.chmodSync(updater, 0o755);
   const env = {
     ...process.env,
@@ -99,6 +106,72 @@ test("staged bridges isolate off-site backup and every host update stage", () =>
   ]);
   assert.equal(spawnSync(requestStageScript, ["invalid"], { encoding: "utf8", env }).status, 64);
   fs.rmSync(fixture, { recursive: true, force: true });
+});
+
+test("CLI receipts are private to the invocation and incomplete or crossed success is rejected", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-receipts-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const updater = path.join(dir, "fixture");
+  fs.writeFileSync(updater, `#!/bin/sh
+test "$DAILY_UPDATE_DETAIL_FILE" != "$DAILY_UPDATE_TRIGGER_DIR/$1-detail" || exit 11
+if [ -n "$RECEIPT" ]; then echo "$RECEIPT" > "$DAILY_UPDATE_DETAIL_FILE"; fi
+exit "$CODE"
+`, {mode:0o700});
+  const cli = "stage=codex-cli stage_exit=0 codex-cli-update status=success action=updated from=1.0.0 to=1.1.0 remote_restart=completed mode=production";
+  const vault = "stage=raspberry-vault stage_exit=0 vault=updated node_from=v22.1.2 node_to=v22.1.2 cli_from=2026.1.0 cli_to=2026.1.0 check=ok rollback=not_required reason=none mode=production";
+  const run = (stage, receipt, expected, code=0) => {
+    fs.writeFileSync(path.join(dir, stage+"-requested"), "fixture-1\n");
+    fs.writeFileSync(path.join(dir, stage+"-detail"), cli);
+    const r = spawnSync(processStageScript, [stage], {encoding:"utf8", env:{...process.env,
+      DAILY_UPDATE_TRIGGER_DIR:dir, HOST_UPDATE_STAGE_SCRIPT:updater, RECEIPT:receipt, CODE:String(code)}});
+    assert.equal(r.status, expected, r.stderr + receipt);
+    const line = fs.readFileSync(path.join(dir, stage+"-result"), "utf8");
+    assert.ok(line.includes("request_id=fixture-1"));
+    if (expected === 70 && code === 0) assert.match(line, /status=failed .*reason=stage_receipt_invalid/);
+    if (!expected) assert.ok(line.includes(receipt));
+    assert.equal(fs.readdirSync(dir).some(f=>f.startsWith(".")), false);
+    if (expected !== 75) {
+      fs.writeFileSync(path.join(dir,stage+"-processing"),"fixture-1\n");
+      const replay = spawnSync(processStageScript,[stage],{env:{...process.env,DAILY_UPDATE_TRIGGER_DIR:dir,HOST_UPDATE_STAGE_SCRIPT:updater,CODE:"11"}});
+      assert.equal(replay.status,0);
+      assert.equal(fs.readFileSync(path.join(dir,stage+"-result"),"utf8"),line);
+      assert.equal(fs.existsSync(path.join(dir,stage+"-processing")),false);
+    }
+    return line;
+  };
+  for (const bad of ["", vault, cli+"\n"+cli, cli.replace(" remote_restart=completed",""),
+    cli.replace("action=updated","action=restarted"), cli.replace("1.1.0","1.0.0"), cli.replace("1.1.0","error")]) run("codex-cli",bad,70);
+  for (const bad of [cli, vault.replace("check=ok","check=failed"), vault.replace("vault=updated","vault=failed"),
+      vault.replace("v22","v23"), vault.replace("cli_to=2026","cli_to=2025"),
+      vault.replace("reason=none","reason=unknown")]) run("raspberry-vault",bad,70);
+  run("codex-cli",cli,0);
+  run("codex-cli",cli.replace("updated","restarted").replace("1.0.0","1.1.0"),0);
+  run("raspberry-vault",vault,0);
+  assert.match(run("raspberry-vault","stage=raspberry-vault stage_exit=70 vault=failed rollback=verified",70,70), /rollback=verified/);
+  assert.match(run("codex-cli","",75,75), /status=deferred/);
+  assert.equal(fs.readFileSync(path.join(dir,"codex-cli-requested"),"utf8"),"fixture-1\n");
+  const crossed = path.join(dir, "codex-cli-detail");
+  fs.writeFileSync(crossed, "original");
+  assert.equal(spawnSync(runScript, ["raspberry-vault","--dry-run"], {env:{...process.env,DAILY_UPDATE_DETAIL_FILE:crossed}}).status,64);
+  assert.equal(fs.readFileSync(crossed,"utf8"),"original");
+  for (const stage of ["codex-cli","raspberry-vault"]) {
+    const pending = path.join(dir,stage+"-processing");
+    fs.writeFileSync(pending,"interrupted\n");
+    const env = {...process.env,DAILY_UPDATE_TRIGGER_DIR:dir,HOST_UPDATE_STAGE_SCRIPT:updater,
+      DAILY_UPDATE_SUDO_BIN:updater,CODEX_CLI_UPDATE_SCRIPT:updater,DAILY_UPDATE_MEMINFO:path.join(dir,"mem"),
+      DAILY_UPDATE_DETAIL_FILE:path.join(dir,"detail"),CODE:"0"};
+    assert.equal(spawnSync(processStageScript,[stage],{env}).status,70);
+    assert.match(fs.readFileSync(path.join(dir,stage+"-result"),"utf8"),/request_id=interrupted .*maintenance_receipt_missing/);
+    fs.writeFileSync(path.join(dir,"mem"),"MemAvailable: 4194304 kB\n");
+    const body = (stage === "codex-cli" ? cli : vault).split(" stage_exit=0 ")[1].replace(" mode=production","");
+    fs.writeFileSync(updater, "#!/bin/sh\necho '" + body + "'\necho 'status=failed'\n");
+    assert.equal(spawnSync(runScript,[stage],{env}).status,70);
+    assert.match(fs.readFileSync(env.DAILY_UPDATE_DETAIL_FILE,"utf8"),/reason=stage_receipt_invalid/);
+    if (stage === "raspberry-vault") {
+      fs.writeFileSync(updater, "#!/bin/sh\necho '" + body + " status=failed'\n");
+      assert.equal(spawnSync(runScript,[stage],{env}).status,70);
+    }
+  }
 });
 
 test("a staged resource deferral preserves the exact stage request for retry", () => {
@@ -560,7 +633,7 @@ test("Raspberry vault stage runs only the fixed Root helper, waits for memory an
   fs.writeFileSync(meminfo, "MemAvailable:    4194304 kB\n");
   fs.writeFileSync(sudo, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + calls + "\"\n" +
     "if [ -n \"$FIXTURE_FAIL\" ]; then echo 'vault=failed node_from=v22.23.5 node_to=v22.23.5 cli_from=2026.11.1 cli_to=2026.12.0 check=failed rollback=verified reason=cli_check_failed'; exit 70; fi\n" +
-    "echo 'vault=updated node_from=v22.23.5 node_to=v22.23.9 cli_from=2026.11.1 cli_to=2026.12.0 check=ok rollback=not_required reason=none /var/lib/raspberry-vault/session.key BW_SESSION=abc'\n");
+    "echo 'vault=updated node_from=v22.23.5 node_to=v22.23.9 cli_from=2026.11.1 cli_to=2026.12.0 check=ok rollback=not_required reason=none'\n");
   fs.chmodSync(sudo, 0o755);
   const run = (args, extra = {}) => spawnSync(runScript, args, {
     encoding: "utf8",
@@ -581,6 +654,10 @@ test("Raspberry vault stage runs only the fixed Root helper, waits for memory an
   assert.equal(low.status, 75);
   assert.match(low.stdout, /stage=raspberry-vault deferred reason=memory_low/);
   assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 2, "low memory never calls the helper");
+  fs.writeFileSync(meminfo, "MemAvailable:    4194304 kB\n");
+  fs.appendFileSync(sudo, "echo '/var/lib/raspberry-vault/session.key BW_SESSION=abc'\n");
+  assert.equal(run(["raspberry-vault"]).status,70);
+  assert.doesNotMatch(fs.readFileSync(detail,"utf8"),/session|BW_SESSION|\//);
   fs.writeFileSync(meminfo, "MemAvailable:    4194304 kB\n");
   fs.writeFileSync(sudo, "#!/bin/sh\nexit 1\n");
   assert.equal(run(["raspberry-vault"]).status, 1);
