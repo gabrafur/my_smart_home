@@ -84,9 +84,30 @@ O Git cobre somente os arquivos públicos versionáveis. Ele não substitui o
 backup privado e criptografado do estado do Home Assistant, Node-RED, Zigbee,
 MQTT, Matter ou das credenciais.
 
-Caminhos de desenvolvimento adiados para o autor não bloqueiam mais o push:
-o backup chama o `pre-push` com `GIT_BACKUP_CLEAN_VALIDATION=1`, que valida o
-`HEAD` exato num worktree temporário limpo, sob a mesma trava de validação.
+No Raspberry Pi, o backup preserva os commits locais e adia a publicação com
+`validation_busy` e saída 75. O hook também bloqueia antes de inspecionar a
+árvore de trabalho. Validação integral e publicação exigem executor isolado.
+
+### Cópia criptografada com publicação adiada
+
+A ponte registra o primeiro ID observado no minuto das 01:00 locais.
+Pedidos manuais e novas observações usam o mesmo comando e a origem é
+indistinguível nesse minuto. Até as 01:20 locais, o worker Git pode admitir
+uma única execução avulsa de `run-daily-host-update.sh offsite-backup` para
+esse ID após adiamento explícito e recente por validação. Ele adquire as
+travas diária e de backup externo e verifica tentativas existentes antes de
+registrar a intenção. A etapa normal mantém resultado próprio. Um pedido
+tardio após admissão fica retido.
+
+Consulte `.local-state/offsite-backup-evidence/git-deferred-YYYY-MM-DD/`.
+Confronte intenção, detalhe e resultado com o recibo de execução
+`offsite-backup-last-success` no diretório privado `.daily-update-trigger`
+dentro de `homeassistant`. Se faltar
+resultado ou houver incerteza, reconcilie a mesma operação sem repeti-la.
+A cópia cobre estado privado e registra a revisão Git como metadado.
+Guarde separadamente objetos Git inéditos e arquivos locais de proteção.
+A instalação de dependências exige recibo Git de sucesso e recibo posterior
+de backup externo normal verificado no mesmo dia local.
 
 As atualizações diárias (DietPi, depois Home Assistant Core, depois contêineres) só
 começam depois de um backup Git e de um backup externo verificados. Uma
@@ -141,6 +162,22 @@ produtor somente leitura é `homeassistant/tools/backup_results_status.py`
 - Lê os resultados dos produtores e os recibos duráveis da última cópia
   externa verificada e do último teste de restauração. Uma falha posterior
   preserva o horário da cópia já confirmada.
+- Uma cópia avulsa verificada só conta como nova tentativa se a captura começou
+  após o fim da etapa registrada. O produtor confere horário, hash do pacote,
+  quantidade de componentes e recibo remoto protegido. Isso preserva o
+  resultado original do worker e não libera a instalação de atualizações.
+- Em janela autorizada, o operador pode passar `--test-files` a
+  `offsite-backup.mjs daily-cycle` com os locks diário e do worker externo
+  e o limitador de recursos. Isso **inicia um novo backup**. Após a verificação
+  remota, solicita um teste de arquivos do mesmo pacote, mantém a proteção de
+  memória e dispensa a remoção de imagens Docker. Compare os hashes da cópia
+  e do teste com `node scripts/offsite-backup.mjs restore-status`. O teste de
+  arquivos não inicia serviços nem verifica o Recorder.
+- Se o Docker não retornar a linha de inicialização do Zigbee2MQTT, a sonda
+  lê trechos limitados do registro aberto pelo processo atual da ponte. O
+  arquivo precisa ter sido criado após a partida do contêiner. O MQTT também
+  precisa informar que a ponte está online. Um sinal explícito de parada
+  continua bloqueando a confirmação.
 - `confirmed` exige `status=success`; na cópia externa exige também
   `remote_verified=true`. Sucesso sem essa prova aparece como `unconfirmed`.
 - O frescor é classificado pelo produtor; o painel só formata. Git e cópia

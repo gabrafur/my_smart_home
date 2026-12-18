@@ -467,6 +467,8 @@ test("a run after the SSD cutover never subtracts SD card counters", (t) => {
   fs.writeFileSync(path.join(procRoot, "sys/kernel/random/boot_id"), "boot-fixture\n");
   const stateFile = path.join(root, "state.json");
   // Legacy state: SD card counters without a device name, one minute old.
+  fs.mkdirSync(path.join(procRoot, "pressure"), { recursive: true });
+  fs.writeFileSync(path.join(procRoot, "pressure/io"), "some avg10=0.10 avg60=0.25 avg300=0.50 total=321\n");
   fs.writeFileSync(stateFile, JSON.stringify({ version: 1, observations: {},
     disk: { reads: 1, readMs: 1, writes: 1, writeMs: 1, inFlight: 0, ioMs: 1 }, diskAt: Date.now() - 60_000 }));
   const sysRoot = path.join(path.dirname(procRoot), "sys");
@@ -475,6 +477,7 @@ test("a run after the SSD cutover never subtracts SD card counters", (t) => {
     { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, / sd_read_ms=unknown sd_write_ms=unknown sd_busy_percent=unknown .* storage_device=sda storage_kind=usb storage_baseline=first_sample storage_period=[a-f0-9]{16}$/m);
+  assert.match(run.stdout, / io_psi_some_60s_pct=0.25 io_psi_full_60s_pct=unknown /);
   const saved = JSON.parse(fs.readFileSync(stateFile, "utf8")).disk;
   assert.equal(saved.device, "sda");
   // The new baseline carries its boot and medium, so the next run can prove continuity.

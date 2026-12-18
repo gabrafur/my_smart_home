@@ -17,6 +17,7 @@ function fixture({ scope = true } = {}) {
   const remote = path.join(root, "remote.git");
   for (const dir of ["scripts", "docs", "nodered/tools", ".codex/memories", "homeassistant/packages"]) fs.mkdirSync(path.join(repo, dir), { recursive: true });
   fs.copyFileSync(path.join(scriptsDir, "git-backup.sh"), path.join(repo, "scripts", "git-backup.sh"));
+  fs.copyFileSync(path.join(scriptsDir, "run-resource-safe.sh"), path.join(repo, "scripts", "run-resource-safe.sh"));
   if (scope) fs.copyFileSync(path.join(scriptsDir, "git-backup-scope.conf"), path.join(repo, "scripts", "git-backup-scope.conf"));
   fs.writeFileSync(path.join(repo, "scripts", "security-scan.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const write = (name, body) => fs.writeFileSync(path.join(repo, name), body);

@@ -243,6 +243,7 @@ test("backup retries an existing local commit after validation contention", () =
   fs.mkdirSync(path.join(repo, "scripts"));
   fs.mkdirSync(path.join(repo, ".githooks"));
   fs.copyFileSync(backupScript, path.join(repo, "scripts", "git-backup.sh"));
+  fs.copyFileSync(path.join(scriptsDir, "run-resource-safe.sh"), path.join(repo, "scripts", "run-resource-safe.sh"));
   fs.chmodSync(path.join(repo, "scripts", "git-backup.sh"), 0o755);
   fs.writeFileSync(path.join(repo, "scripts", "security-scan.sh"), "#!/bin/sh\nexit 0\n");
   fs.chmodSync(path.join(repo, "scripts", "security-scan.sh"), 0o755);

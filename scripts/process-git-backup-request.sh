@@ -73,6 +73,14 @@ else
       printf 'finished_at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     } > "$result_tmp"
     mv "$result_tmp" "$result_file"
+    # Only a fresh, explicit validation deferral is eligible. Keep the Git
+    # result and ID intact even if the independent capture cannot be verified.
+    if [ "$reason" = validation_busy ] &&
+       [ "$trigger_dir" = "$repo_root/homeassistant/.git-backup-trigger" ] &&
+       [ "$backup_script" = "$script_dir/git-backup.sh" ] &&
+       [ "$(TZ=America/Sao_Paulo date +%H)" = 01 ]; then
+      /usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" deferred "$request_id" || :
+    fi
     exit 75
   fi
   status=failed

@@ -126,6 +126,19 @@ independent of the observed runtime.
 
 ## Canonical boundary of data and decisions
 
+All agents must apply this boundary before creating files, including when
+repairing an existing external program. Do not implement flow-capable logic
+outside Node-RED, even in an existing worker, cron job or generator. Use
+native nodes first. Any unavoidable function must be visible in the editor.
+An existing generator may serialize the nodes to keep `flows.json` in sync.
+It must never make runtime decisions. A helper requires a documented
+technical limitation and must expose only the minimum operation and evidence.
+Examples include stopping Node-RED itself, holding an atomic host lock across
+that stop, handling privileged credentials, recording durable receipts,
+enforcing a Git hook before a push and the native systemd watchdog.
+Keep independent safety interlocks. When migrating, verify the handoff and
+deduplication before retiring the old path. Never leave two active producers.
+
 Node-RED is the canonical source of the policies and decisions that belong to
 automation, but it does not need to replace natural producers of raw facts.
 Home Assistant integrations, MQTT, passive sensors and sanitized workers may
@@ -333,6 +346,20 @@ independente do runtime observado.
   `TESTE`; não use nós de produção individuais para esse smoke test.
 
 ## Fronteira canônica de dados e decisões
+
+Todos os agentes devem aplicar este limite antes de criar arquivos, inclusive
+ao corrigir programa externo existente. É proibido implementar fora do
+Node-RED lógica possível no fluxo, mesmo em worker, cron ou gerador existente.
+Priorize nós nativos. Toda função inevitável deve ficar visível no editor.
+O gerador existente pode serializar os nós para sincronizar `flows.json`,
+sem tomar decisões em execução. Um auxiliar exige limitação técnica
+documentada e deve expor apenas a operação mínima e sua evidência.
+Exemplos incluem parar o próprio Node-RED, manter trava atômica durante essa
+parada, usar credenciais privilegiadas, gravar recibos duráveis, aplicar o
+hook Git antes do envio e manter o watchdog nativo do systemd.
+Preserve as proteções independentes. Na migração, verifique a transferência
+e a deduplicação antes de retirar o caminho anterior. Nunca deixe dois
+produtores ativos.
 
 O Node-RED é a fonte canônica das políticas e decisões que pertencem à
 automação, mas não precisa substituir produtores naturais de fatos brutos.

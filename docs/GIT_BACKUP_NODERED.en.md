@@ -87,9 +87,29 @@ Git covers only the public versionable files. It does not replace the private,
 encrypted backup of the state of Home Assistant, Node-RED, Zigbee, MQTT, Matter
 or the credentials.
 
-Development paths postponed for the author no longer block the push: the backup
-calls `pre-push` with `GIT_BACKUP_CLEAN_VALIDATION=1`, which validates the exact
-`HEAD` in a clean temporary worktree, under the same validation lock.
+On the Raspberry Pi the backup retains local commits and defers publication
+with `validation_busy` and exit 75. The hook also blocks before inspecting the
+worktree. Full validation and publication require an isolated runner.
+
+### Encrypted copy while publication is deferred
+
+The bridge records the first request ID it observes in the 01:00 local minute.
+Manual requests and retries use the same command, so their origin cannot be
+distinguished within that minute. Until 01:20 local time the Git worker can
+admit one standalone `run-daily-host-update.sh offsite-backup` for that ID
+after a fresh, explicit validation deferral. It takes the daily and offsite
+locks and checks for existing work before recording the intent. The normal
+stage retains its own result. A late request after admission is held.
+
+Inspect `.local-state/offsite-backup-evidence/git-deferred-YYYY-MM-DD/`.
+Match the intent, detail and result against the runtime receipt
+`offsite-backup-last-success` in the private `.daily-update-trigger` directory
+under `homeassistant`. If the
+result is absent or uncertain, reconcile the same operation without retrying.
+The copy covers private state and records the Git revision as metadata.
+Keep unpublished Git objects and local protection files separately.
+Repository dependency installation requires both a successful Git receipt
+and a subsequent verified normal offsite receipt from the same local day.
 
 The daily updates (DietPi, then Home Assistant Core, then containers) only start
 after a verified Git backup and a verified external backup. An image update
@@ -144,6 +164,21 @@ when the last attempt did not confirm. The read-only producer is
 - It reads the producers' results and the durable receipts of the last verified
   external copy and of the last restore test. A later failure keeps the time of
   the already confirmed copy.
+- A verified separate copy counts as a new attempt only if its capture started
+  after the recorded stage ended. The producer checks the capture time, bundle
+  digest, component count and protected remote receipt. This does not change
+  the original worker result or grant permission to install updates.
+- During an authorized maintenance window, the operator can pass
+  `--test-files` to `offsite-backup.mjs daily-cycle` under the daily and
+  offsite worker locks and the resource wrapper. This **starts a new backup**.
+  It requests a file test on the same bundle after remote verification,
+  retains the memory guard and skips Docker image retirement. Compare the
+  copy and test hashes with `node scripts/offsite-backup.mjs restore-status`.
+  A file test does not start services or verify the Recorder.
+- If Docker cannot return the Zigbee2MQTT startup line, the readiness probe
+  checks bounded portions of the log held open by the current bridge process.
+  The log must have been created after container start. MQTT must also report
+  the bridge online. An explicit stop signal still blocks readiness.
 - `confirmed` requires `status=success`; for the external copy it also requires
   `remote_verified=true`. A success without that proof shows as `unconfirmed`.
 - Freshness is classified by the producer; the panel only formats it. Git and

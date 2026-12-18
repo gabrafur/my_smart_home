@@ -2,6 +2,8 @@
 set -eu
 
 repository_root=$(git rev-parse --show-toplevel)
+guard="$repository_root/scripts/run-resource-safe.sh"
+"$guard" --pre-push "$repository_root"
 head_oid=$(git -C "$repository_root" rev-parse HEAD)
 zero_oid=0000000000000000000000000000000000000000
 

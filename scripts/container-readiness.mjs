@@ -94,6 +94,40 @@ export function startupComplete(service, logs) {
   return last(markers[0]) > last(markers[1]);
 }
 
+// A damaged Docker JSON stream or a long-running bridge can hide the startup
+// line. Only the running bridge can identify its open log. Read bounded slices
+// inside its namespace and return just the verdict, never the log or MQTT data.
+export const zigbeeStartupScript = String.raw`
+const fs = require("fs");
+const started = Date.parse(process.argv[1]);
+const read = (fd, position) => {
+  const buf = Buffer.alloc(65536);
+  return buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, position));
+};
+try {
+  for (const pid of fs.readdirSync("/proc").filter(id => /^\d+$/.test(id))) {
+    const dir = "/proc/" + pid;
+    if (Number(pid) === process.pid || !fs.existsSync(dir + "/cmdline")) continue;
+    if (!/^node\x00index\.js\x00/.test(fs.readFileSync(dir + "/cmdline", "utf8"))) continue;
+    for (const number of fs.readdirSync(dir + "/fd")) {
+      const file = dir + "/fd/" + number;
+      let target;
+      try { target = fs.readlinkSync(file); } catch { continue; }
+      if (!/^\/app\/data\/log\/[\d.:-]+\/log\.log$/.test(target)) continue;
+      const fd = fs.openSync(file, "r");
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile() || !(stat.birthtimeMs >= started)) process.exit(1);
+      const lines = read(fd, 0) + "\n" + read(fd, Math.max(0, stat.size - 65536));
+      fs.closeSync(fd);
+      const marker = text => lines.split("\n").some(line => line.includes("z2m: " + text));
+      process.exit(marker("Zigbee2MQTT started!") && !marker("Stopping Zigbee2MQTT") &&
+        !marker("Stopped Zigbee2MQTT") ? 0 : 1);
+    }
+  }
+} catch {}
+process.exit(1);
+`;
+
 export function probeService(service, { execute = execFileSync } = {}) {
   const docker = args => execute("docker", args, {
     encoding: "utf8", timeout: 10000, maxBuffer: 1024 * 1024,
@@ -109,8 +143,13 @@ export function probeService(service, { execute = execFileSync } = {}) {
       const started = docker(["inspect", service, "--format", "{{.State.StartedAt}}"] ).trim();
       if (!/^\d{4}-\d{2}-\d{2}T/.test(started)) return false;
       // Node-RED logs to stdout; Zigbee2MQTT does too. Never print log contents.
-      const logs = docker(["logs", "--since", started, "--tail", "500", service]);
-      if (!startupComplete(service, logs)) return false;
+      let logs = "";
+      try { logs = docker(["logs", "--since", started, "--tail", "500", service]); }
+      catch { if (service !== "zigbee2mqtt") return false; }
+      if (!startupComplete(service, logs)) {
+        if (service !== "zigbee2mqtt" || /Stopping Zigbee2MQTT|Stopped Zigbee2MQTT/.test(logs)) return false;
+        docker(["exec", service, "node", "-e", zigbeeStartupScript, started]);
+      }
     }
     docker(["exec", service === "mosquitto" ? "nodered" : service, "node", "-e",
       service === "mosquitto" ? mqttProbeScript : service === "nodered" ? nodeRedProbeScript : zigbeeProbeScript]);

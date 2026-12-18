@@ -118,6 +118,14 @@ function runtimeVersion(packageName) {
 
 export function updateDependency({ packageName, dryRun = false }) {
   const name = validatePackageName(packageName);
+  // Direct callers must also stop before npm, Git inspection or file writes.
+  if (!dryRun) {
+    const guard = spawnSync(path.join(here, "run-resource-safe.sh"), ["--check-broad"]);
+    if (guard.status !== 0) {
+      return { status: "deferred", package: name,
+        reason: guard.status === 75 ? "residential_heavy_work_deferred" : "host_guard_unavailable" };
+    }
+  }
   const packageBefore = fs.readFileSync(packagePath, "utf8");
   const lockBefore = fs.readFileSync(lockPath, "utf8");
   const packageJson = JSON.parse(packageBefore);
@@ -181,7 +189,12 @@ function parseArgs(argv) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const result = updateDependency(parseArgs(process.argv.slice(2)));
-    console.log(`repository-dependency-update status=${result.status} package=${result.package} from=${result.from} to=${result.to}`);
+    if (result.status === "deferred") {
+      console.log(`repository-dependency-update status=deferred package=${result.package} reason=${result.reason}`);
+      process.exitCode = 75;
+    } else {
+      console.log(`repository-dependency-update status=${result.status} package=${result.package} from=${result.from} to=${result.to}`);
+    }
   } catch (error) {
     const rollback = ["not_required", "verified", "unconfirmed"].includes(error?.rollback) ? error.rollback : "unknown";
     console.error(`repository-dependency-update status=failed reason=${String(error?.message ?? "unknown").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 80)} rollback=${rollback}`);

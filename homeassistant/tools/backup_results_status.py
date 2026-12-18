@@ -51,24 +51,28 @@ def read_result(path: Path) -> dict[str, str]:
         return parse(file.read(8192))
 
 
-def last_offsite_copy(path: Path, now: datetime) -> datetime | None:
+def last_offsite_copy(path: Path, now: datetime) -> tuple[datetime | None, datetime | None]:
     try:
         receipt = read_result(path.with_name("offsite-backup-last-success"))
     except (OSError, UnicodeError):
-        return None
+        return None, None
     copied = timestamp(receipt.get("backup_timestamp"))
     verified = timestamp(receipt.get("finished_at"))
     if (receipt.get("status") == "success" and copied and verified and copied <= verified <= now
             and all(receipt.get(key) == "true" for key in ("capture_verified", "remote_verified", "protected"))):
-        return verified
-    return None
+        captured = timestamp(receipt.get("bundle_capture_at"))
+        digest = receipt.get("bundle_sha256", "")
+        linked = (captured and captured <= copied and receipt.get("components") == "13"
+                  and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest))
+        return verified, captured if linked else None
+    return None, None
 
 
 def result(kind: str, now: datetime) -> dict[str, object]:
     checked = now.isoformat()
     source = (SOURCES["offsite"].with_name("offsite-restore-test-last")
               if kind == "restore" else SOURCES[kind])
-    last_confirmed = last_offsite_copy(source, now) if kind == "offsite" else None
+    last_confirmed, captured = last_offsite_copy(source, now) if kind == "offsite" else (None, None)
 
     def unknown(reason: str) -> dict[str, object]:
         return {"state": "unknown", "reason": reason, "last_attempt_at": None,
@@ -85,14 +89,20 @@ def result(kind: str, now: datetime) -> dict[str, object]:
     finished = timestamp(fields.get("finished_at"))
     if status not in STATUSES or finished is None or finished > now:
         return unknown("result_invalid")
+    # A separate recovery copy has its own receipt. Only a capture begun
+    # after the terminal stage is a newer attempt. A late confirmation of
+    # the same run must never mask a failure. This view cannot release updates.
+    separate = bool(last_confirmed and captured and captured > finished)
+    if separate and last_confirmed:
+        finished = last_confirmed
     age = int((now - finished).total_seconds())
     verified = (kind != "offsite" or fields.get("remote_verified") == "true")
     if kind == "restore":
         count = fields.get("components", "")
         verified = count.isascii() and count.isdecimal() and len(count) <= 4 and int(count) > 0
-    confirmed = finished if status == "success" and verified else None
+    confirmed = finished if separate or (status == "success" and verified) else None
     last_confirmed = max(at for at in (confirmed, last_confirmed) if at) if confirmed or last_confirmed else None
-    reason = fields.get("reason", "none")
+    reason = "verified_separate_copy" if separate else fields.get("reason", "none")
     if kind == "restore" and status == "failed":
         reason = "isolated_restore_test_failed"
     if not reason.replace("_", "").isalnum():

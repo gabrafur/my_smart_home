@@ -851,6 +851,7 @@ export function formatResult(decision, snapshot, terminated = 0, temporary = {},
     `temp_removed=${Number(temporary.removedCount ?? 0)}`,
     `temp_reclaimed_mib=${Math.round(Number(temporary.reclaimedBytes ?? 0) / 1024 / 1024)}`,
     `cleanup_errors=${Number(temporary.errors ?? 0)}`,
+    ...(storage.ioPressure ?? []),
     `sd_read_ms=${metric(storage.sdReadMs)}`,
     `sd_write_ms=${metric(storage.sdWriteMs)}`,
     `sd_busy_percent=${metric(storage.sdBusyPercent)}`,
@@ -983,7 +984,14 @@ async function main() {
   const identity = systemDisk?.device ? storageIdentity(systemDisk.device, { procRoot: options.procRoot, sysRoot: options.sysRoot }) : null;
   const elapsedMs = nowMs - Number(previousState.diskAt ?? 0);
   const baseline = systemDisk?.device ? storageBaseline(disk, previousState.disk, elapsedMs, identity) : null;
+  // Kernel observations only. No thresholds or actions depend on PSI here.
+  const psi = options.scenario ? null : readText(path.join(options.procRoot, "pressure/io"));
   const storage = {
+    ioPressure: options.scenario ? [] : ["some", "full"].map(kind => {
+      const line = psi?.split("\n").find(row => row.startsWith(kind + " "));
+      const value = line?.match(/ avg60=(\d+(?:\.\d+)?) /)?.[1];
+      return `io_psi_${kind}_60s_pct=${Number(value) <= 100 ? value : "unknown"}`;
+    }),
     ...(baseline === "continuous" ? storageMetrics(disk, previousState.disk, elapsedMs) : storageMetrics(null, null, 0)),
     ...(baseline ? { baseline } : {}),
     blockedTasks: options.scenario ? null : snapshot.processes.filter((entry) => entry.state === "D").length,

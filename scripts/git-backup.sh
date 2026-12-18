@@ -296,10 +296,13 @@ defer_development_paths() {
     exit 0
   fi
 
-  # A validação canônica do pre-push pode estar ocupada por uma tarefa
-  # interativa. Preserve o commit local e sinalize indisponibilidade
-  # temporária para que a ponte tente novamente, em vez de esquecer um HEAD
-  # já criado e depois falhar como "behind" quando o remoto avançar.
+  # Keep the local commit. Without full external evidence, defer before
+  # contacting the push endpoint, even when Git would skip a missing hook.
+  if ! "$SCRIPT_DIR/run-resource-safe.sh" --pre-push "$REPO_DIR"; then
+    log "backup deferred: external validation required or guard unavailable reason=validation_busy"
+    emit_reason "validation_busy"
+    exit 75
+  fi
   push_ref="$BRANCH"
   if [[ -n "${GIT_BACKUP_RECOVERY_JOB:-}" ]]; then
     approved_head=$(/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-mcp/git_recovery.py --guard push) || { emit_reason "unapproved_tree"; exit 1; }

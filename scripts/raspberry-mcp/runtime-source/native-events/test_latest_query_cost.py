@@ -68,9 +68,13 @@ class CostCases(unittest.TestCase):
         self.assertEqual(selected['subscription'], 'fixture_sub'); self.assertEqual(selected['event'], 'f' * 64)
 
     def test_batch_membership_seek_skips_other_batches_in_the_same_subscription(self):
-        self.db.executemany('INSERT INTO delivery_members VALUES(?,?,?)',
-                            (('fixture_sub', format(i, '064x'), 'earlier_batch')
-                             for i in range(1, 4500)))
+        # The registry uses autocommit and synchronous=FULL. Populate the
+        # fixture in one transaction before measuring the unchanged query.
+        with self.db:
+            self.db.execute('BEGIN')
+            self.db.executemany('INSERT INTO delivery_members VALUES(?,?,?)',
+                                (('fixture_sub', format(i, '064x'), 'earlier_batch')
+                                 for i in range(1, 4500)))
         args = ('fixture_sub', self.dispatch['event_id'])
         sql = 'SELECT event FROM delivery_members WHERE subscription=? AND batch=? ORDER BY event LIMIT 257'
         plan = [row[-1] for row in self.db.execute('EXPLAIN QUERY PLAN ' + sql, args)]

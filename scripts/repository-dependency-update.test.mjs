@@ -53,7 +53,8 @@ test("validation installs public packages with a readable mask under a private c
     for (const target of ["validate-dependencies", "validate-node-red"]) {
       const planned = spawnSync("make", ["--no-print-directory", "-n", target], { encoding: "utf8" });
       assert.equal(planned.status, 0, planned.stderr);
-      const install = planned.stdout.split("\n")[0];
+      const install = planned.stdout.split("\n").find(line => line.includes("npm --prefix") && line.includes(" ci "));
+      assert.ok(install, "expected a dependency install after the broad validation guard");
       const result = spawnSync("sh", ["-c", `umask 077\n${install}`], {
         cwd: fixture, encoding: "utf8", env: { ...process.env, PATH: `${fixture}:${process.env.PATH}` },
       });

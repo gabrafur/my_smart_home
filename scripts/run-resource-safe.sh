@@ -6,6 +6,27 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 
+refuse() {
+  echo "resource-safe: refusing validation; $1" >&2
+  exit 75
+}
+
+on_pi() {
+  case "$(uname -r)" in *-rpi-*) return 0 ;; esac
+  grep -aq '^Raspberry Pi' /proc/device-tree/model /sys/firmware/devicetree/base/model 2>/dev/null
+}
+
+# The residential host never runs public validation, including nightly backups.
+case "$1" in
+  --pre-push|--check-broad|--public)
+    if on_pi; then
+      refuse "full validation requires an isolated PC or CI"
+    fi
+    [ "$1" = --public ] || exit 0
+    shift
+    ;;
+esac
+
 min_available_kb=${RESOURCE_SAFE_MIN_AVAILABLE_KB:-2097152}
 max_disk_percent=${RESOURCE_SAFE_MAX_DISK_PERCENT:-85}
 lock_file=${RESOURCE_SAFE_LOCK_FILE:-/tmp/my-smart-home-public-validation.lock}

@@ -1409,9 +1409,14 @@ export function periodicRestoreTest(options) {
 function periodicRestoreTestOnce({
   bundleDir,
   temporaryRoot,
+  requested = false,
   now = new Date(),
   lastFile = lastRestoreTestFile,
-  freeMemory = () => os.freemem(),
+  // Linux uses free RAM for reclaimable cache. Use the same available-memory
+  // metric as the host safety wrapper, without evicting caches.
+  freeMemory = () => process.platform === "linux"
+    ? Number(/^MemAvailable:\s+(\d+) kB$/m.exec(fs.readFileSync("/proc/meminfo", "utf8"))?.[1]) * 1024
+    : os.freemem(),
   restore = (bundle, destination) => restoreOffsiteBundle(bundle, destination),
   record = fields => recordWithObservation(lastRestoreTestFile, fields),
 }) {
@@ -1427,7 +1432,7 @@ function periodicRestoreTestOnce({
   } catch {
     // No readable receipt: the test is due.
   }
-  if (lastSuccess !== null && now.getTime() - lastSuccess < RESTORE_TEST_INTERVAL_DAYS * 86_400_000) return { state: "not_due" };
+  if (!requested && lastSuccess !== null && now.getTime() - lastSuccess < RESTORE_TEST_INTERVAL_DAYS * 86_400_000) return { state: "not_due" };
   if (!(freeMemory() >= RESTORE_TEST_MIN_FREE_BYTES)) return { state: "deferred", reason: "memory_guard" };
   const destination = path.join(temporaryRoot, "restore-test");
   try {
@@ -1480,6 +1485,7 @@ export async function runDailyCycleCommand({
 }
 
 export async function runDailyCycle({
+  requestFileRestore = false,
   manifestFile = path.join(repoRoot, "restore/private-state-manifest.yaml"),
   policyFile = defaultPolicyFile,
   now = new Date(),
@@ -1650,8 +1656,9 @@ export async function runDailyCycle({
       });
       else {
         onVerified(proof);
-        periodicRestoreTest({ bundleDir, temporaryRoot, now: verifiedAt,
+        const test = periodicRestoreTest({ bundleDir, temporaryRoot, now: verifiedAt, requested: requestFileRestore,
           restore: (bundle, destination) => restoreOffsiteBundle(bundle, destination, { manifestFile, policyFile }) });
+        if (requestFileRestore) process.stderr.write("isolated_file_restore=" + test.state + "\n");
       }
     } else if (recovery) {
       fail("recovery backup receipt has an invalid timestamp");
@@ -1701,7 +1708,8 @@ export async function runDailyCycle({
   });
 
   onStage("rollback_continuation");
-  const rollbackRetention = runRollbackCloudContinuation({root: repoRoot});
+  // A manually requested file test does not authorize Docker image retirement.
+  const rollbackRetention = requestFileRestore ? null : runRollbackCloudContinuation({root: repoRoot});
   onStage("completed");
   return {
     ready: true,
@@ -1825,8 +1833,11 @@ async function main() {
     });
     return;
   }
-  if (command === "daily-cycle" && process.argv.length === 3) {
-    process.exitCode = await runDailyCycleCommand({ recordSuccess: fields => recordWithObservation(lastSuccessFile, fields) });
+  if (command === "daily-cycle" && (process.argv.length === 3 ||
+      (process.argv.length === 4 && process.argv[3] === "--test-files"))) {
+    process.exitCode = await runDailyCycleCommand({
+      cycle: options => runDailyCycle({ ...options, requestFileRestore: process.argv[3] === "--test-files" }),
+      recordSuccess: fields => recordWithObservation(lastSuccessFile, fields) });
     return;
   }
   if (command === "recovery-capture" && process.argv.length === 5) {

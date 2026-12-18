@@ -34,6 +34,17 @@ else
   printf '%s\n' "$request_id" > "$request_tmp"
   mv "$request_tmp" "$request_file"
 fi
+# The deployed exec shares one command for scheduled, manual and retry
+# messages. Record only the first observation in the 01:00 local minute,
+# including a coalesced ID. This marker alone cannot authorize a capture.
+if [ "$trigger_dir" = /run/git-backup-trigger ] && [ "$timeout_seconds" = 600 ] &&
+   [ "$(date +%H%M)" = 0100 ]; then
+  window="$trigger_dir/daily-window-$(date +%Y-%m-%d)"
+  if [ ! -e "$window" ]; then
+    (set -C; umask 022; printf 'request_id=%s observed_at=%s\n' "$request_id" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$window") ||
+      echo "git-backup daily window unavailable" >&2
+  fi
+fi
 rmdir "$enqueue_lock"
 trap - EXIT HUP INT TERM
 

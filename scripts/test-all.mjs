@@ -6,6 +6,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const scriptsDirectory = path.dirname(fileURLToPath(import.meta.url));
+const guard = spawnSync(path.join(scriptsDirectory, "run-resource-safe.sh"), ["--check-broad"], { stdio: "inherit" });
+if (guard.status !== 0) process.exit(guard.status ?? 75);
+
 // These categories have first-class Make targets so validate-public runs them
 // exactly once while every other new public test is discovered automatically.
 const standalone = new Set([

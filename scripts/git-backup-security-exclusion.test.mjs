@@ -31,6 +31,7 @@ function fixture() {
   const remote = path.join(root, "remote.git");
   fs.mkdirSync(path.join(repo, "scripts"), { recursive: true });
   fs.copyFileSync(path.join(scriptsDir, "git-backup.sh"), path.join(repo, "scripts", "git-backup.sh"));
+  fs.copyFileSync(path.join(scriptsDir, "run-resource-safe.sh"), path.join(repo, "scripts", "run-resource-safe.sh"));
   fs.writeFileSync(path.join(repo, "scripts", "security-scan.sh"), scanner, { mode: 0o755 });
   const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
   assert.equal(spawnSync("git", ["init", "--bare", "-q", remote]).status, 0);

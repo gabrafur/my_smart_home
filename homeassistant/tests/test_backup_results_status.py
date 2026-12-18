@@ -81,6 +81,23 @@ class BackupResultsStatusTest(unittest.TestCase):
         self.assertEqual(row["state"], "failed")
         self.assertEqual(row["last_confirmed_at"], "2026-11-19T05:00:00+00:00")
 
+    def test_newer_independent_copy_preserves_the_failed_worker_receipt(self) -> None:
+        failed = "status=failed finished_at=2026-11-20T04:13:58Z reason=unknown_failure"
+        self.offsite.write_text(failed)
+        receipt = self.offsite.with_name("offsite-backup-last-success")
+        proof = ("status=success finished_at=2026-11-20T10:44:01Z backup_timestamp=2026-11-20T10:43:36Z "
+                 "capture_verified=true remote_verified=true protected=true components=13 "
+                 "bundle_capture_at=2026-11-20T10:42:32Z bundle_sha256=" + "a" * 64)
+        receipt.write_text(proof)
+        row = MODULE.result("offsite", NOW)
+        self.assertEqual((row["state"], row["reason"]), ("confirmed", "verified_separate_copy"))
+        self.assertEqual(row["last_attempt_at"], row["last_confirmed_at"])
+        self.assertEqual(self.offsite.read_text(), failed)
+        for invalid in (proof.replace("10:42", "04:01"), proof.replace("10:42", "10:44"),
+                        proof.replace("13 ", "12 "), proof[:-1], proof.replace("protected=true", "protected=false")):
+            receipt.write_text(invalid)
+            self.assertEqual(MODULE.result("offsite", NOW)["state"], "failed")
+
     def test_restore_uses_only_the_last_explicit_test(self) -> None:
         receipt = self.offsite.with_name("offsite-restore-test-last")
         receipt.write_text("status=success components=13 finished_at=2026-11-20T05:00:00Z")

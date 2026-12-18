@@ -77,6 +77,7 @@ test("host worker publishes only the guardian's sanitized result", () => {
   };
   const processed = spawnSync(processScript, [], { encoding: "utf8", env });
   assert.equal(processed.status, 0, processed.stderr);
+  assert.match(processed.stdout, /^guardian checked_at=\S+Z status=healthy .*exit_code=0\n$/);
   assert.ok(!fs.existsSync(path.join(trigger, "processing")));
   const result = fs.readFileSync(path.join(trigger, "result"), "utf8");
   assert.match(result, /^host-memory-guardian status=healthy /);

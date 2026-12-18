@@ -146,11 +146,14 @@ rm -f -- "$processing_file"
 
 checked_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 detail=$(printf '%s\n' "$output" | tail -n 1 | tr -cd 'A-Za-z0-9_.:= -' | cut -c 1-600)
+# Cron already captures stdout. Keep a small terminal receipt beyond the
+# 200-sample working set, without rewriting a full day of SSD history each minute.
 if [ "$status" -eq 0 ] && printf '%s\n' "$detail" | grep -q '^memory-guardian status='; then
   publish_result "host-$detail request_id=$request_id checked_at=$checked_at"
   retain_result "host-$detail request_id=$request_id checked_at=$checked_at exit_code=0" || :
   retain_daily_minimum "host-$detail request_id=$request_id checked_at=$checked_at exit_code=0" || :
   retain_daily_storage "host-$detail request_id=$request_id checked_at=$checked_at exit_code=0" || :
+  printf 'guardian checked_at=%s %s exit_code=0\n' "$checked_at" "${detail#memory-guardian }" || :
   exit 0
 fi
 
@@ -158,4 +161,5 @@ reason=$(printf '%s' "$detail" | tr ' ' '_' | cut -c 1-160)
 [ -n "$reason" ] || reason="guardian_failed"
 publish_result "host-memory-guardian status=failed request_id=$request_id checked_at=$checked_at reason=$reason"
 retain_result "host-memory-guardian status=failed request_id=$request_id checked_at=$checked_at reason=$reason exit_code=$status" || :
+printf 'guardian checked_at=%s status=failed exit_code=%s\n' "$checked_at" "$status" || :
 exit 1

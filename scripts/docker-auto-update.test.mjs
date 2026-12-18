@@ -19,7 +19,7 @@ import {
   mirrorDemoImages,
 } from "./docker-auto-update.mjs";
 import { probeService, startupComplete, requireReadinessCoverage,
-  mqttProbeScript, zigbeeProbeScript, nodeRedProbeScript, portainerProbeScript } from "./container-readiness.mjs";
+  mqttProbeScript, zigbeeProbeScript, zigbeeStartupScript, nodeRedProbeScript, portainerProbeScript } from "./container-readiness.mjs";
 import {
   assessKiaRuntimeStates,
   candidateMetadataMatchesTarget,
@@ -254,6 +254,48 @@ test("probes use bounded private subprocesses and current-start logs without pub
   assert.equal(startupComplete("nodered", "Stopped flows\nStarted flows"), true);
   assert.equal(startupComplete("zigbee2mqtt", "Zigbee2MQTT started!\nStopping Zigbee2MQTT"), false);
   assert.equal(startupComplete("zigbee2mqtt", "HTTP listening"), false);
+});
+
+test("Zigbee fallback rejects old logs and stops with signal details", () => {
+  const started = "2026-10-13T00:00:00Z";
+  const ready = "info: z2m: Zigbee2MQTT started!\n";
+  for (const [log, age, code] of [[ready, 1, 0], [ready, -1, 1], ["", 1, 1],
+    [ready + "info: z2m: Stopping Zigbee2MQTT (restart=false, code=0, signal=SIGTERM)", 1, 1]]) {
+    const fake = {
+      readdirSync: () => ["7"], existsSync: () => true,
+      readFileSync: () => "node\0index.js\0", readlinkSync: () => "/app/data/log/2026-10-13.00-00-01/log.log",
+      openSync: () => 12, closeSync: () => {},
+      fstatSync: () => ({ birthtimeMs: Date.parse(started) + age, isFile: () => true, size: log.length }),
+      readSync: (_, buf) => buf.write(log),
+    };
+    let result;
+    const exit = new Error("exit");
+    assert.throws(() => vm.runInNewContext(zigbeeStartupScript, {
+      Buffer, require: () => fake,
+      process: { argv: ["node", started], pid: 20, exit(value) { result ??= value; throw exit; } },
+    }), error => error === exit);
+    assert.equal(result, code);
+  }
+});
+
+test("damaged Docker logs require live Zigbee startup evidence and MQTT together", () => {
+  for (const [logs, failAt, expected] of [[null, 0, true], ["", 1, false], ["", 2, false],
+    ["Stopping Zigbee2MQTT", 0, false], ["", 0, true]]) {
+    let probes = 0;
+    const execute = (_, args) => {
+      if (args[0] === "inspect") return "2026-10-13T00:00:00Z";
+      if (args[0] === "logs") {
+        if (logs === null) throw Error("decode");
+        return logs;
+      }
+      assert.equal(args[0], "exec");
+      if (++probes === failAt) throw Error("unconfirmed");
+      return "";
+    };
+    assert.equal(probeService("zigbee2mqtt", { execute }), expected);
+    if (expected) assert.equal(probes, 2);
+    assert.equal(probeService("nodered", { execute }), false);
+  }
 });
 
 test("all updated services must pass before clearing recovery; failures preserve the gate", async () => {

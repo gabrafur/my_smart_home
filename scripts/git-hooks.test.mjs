@@ -32,6 +32,7 @@ function fixture(t) {
     ".githooks/pre-push",
     "scripts/commit-message-check.mjs",
     "scripts/install-git-hooks.sh",
+    "scripts/run-resource-safe.sh",
   ]) {
     fs.copyFileSync(path.join(repositoryRoot, file), path.join(root, file));
   }

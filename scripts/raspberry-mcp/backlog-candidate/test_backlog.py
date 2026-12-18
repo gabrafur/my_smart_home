@@ -358,3 +358,23 @@ class BacklogTests(unittest.TestCase):
             b.publish(c.root,b.TARGET,b"- [x] MQTT backup private\n",b.read_file(c.root,b.TARGET))
             self.assertEqual(search("zigbee")["total"],0)
             self.assertEqual(search("mqtt")["total"],1)
+
+    def test_local_save_cli_flush_and_stale_revision(self):
+        import pathlib
+        import subprocess
+        import sys
+        import tempfile
+        script = pathlib.Path(__file__).resolve().with_name("edit_local.py")
+        with tempfile.TemporaryDirectory() as directory:
+            target = pathlib.Path(directory) / b.TARGET
+            target.write_bytes(SEED)
+            target.chmod(0o644)
+            args = [sys.executable, "-B", str(script), b.digest(SEED)]
+            new = SEED + b"updated\n"
+            result = subprocess.run(args, cwd=directory, input=new, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.decode().strip(), b.digest(new))
+            stale = subprocess.run(args, cwd=directory, input=SEED, capture_output=True, timeout=5)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertEqual(stale.stderr.strip(), b"conflict")
+            self.assertEqual(target.read_bytes(), new)

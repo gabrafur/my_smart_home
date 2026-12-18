@@ -63,6 +63,18 @@ case "$stage" in
   *) trap 'restore_request; exit 75' HUP INT TERM ;;
 esac
 
+# A late Git success cannot start a second capture after a standalone
+# admission, including an interrupted one. Both workers hold the daily lock.
+if [ "$stage" = offsite-backup ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
+  day=$(TZ=America/Sao_Paulo date +%F)
+  if [ -d "$repo_root/.local-state/offsite-backup-evidence/git-deferred-$day" ]; then
+    publish_result "host-update stage=$stage status=failed request_id=$request_id finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) reason=standalone_already_admitted readiness=unknown"
+    held=$(mktemp "$trigger_dir/$stage-held-$request_id.XXXXXX")
+    mv "$processing_file" "$held"
+    exit 70
+  fi
+fi
+
 publish_result "host-update stage=$stage status=running request_id=$request_id started_at=$started_at"
 rm -f -- "$detail_file"
 set +e

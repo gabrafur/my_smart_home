@@ -84,9 +84,10 @@ export function main(argv = process.argv.slice(2)) {
   }
   const report = collectCodexRemoteHealth();
   if (argv[0] === "--publish") publishCodexRemoteHealth(report);
-  process.stdout.write(`${argv[0] === "--publish" ? "CODEX_REMOTE_HEALTH_PUBLISHED" : JSON.stringify(report)}\n`);
+  const receipt = `CODEX_REMOTE_HEALTH_PUBLISHED checked_at=${report.checked_at} finished_at=${new Date().toISOString()} ssh=${report.services.remote_shell.healthy} codex=${report.services.codex_remote.healthy}`;
+  process.stdout.write(`${argv[0] === "--publish" ? receipt : JSON.stringify(report)}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { main(); } catch (error) { console.error(`CODEX_REMOTE_HEALTH_FAILED ${error.message}`); process.exitCode = 1; }
+  try { main(); } catch (error) { console.error(`CODEX_REMOTE_HEALTH_FAILED finished_at=${new Date().toISOString()} ${error.message}`); process.exitCode = 1; }
 }

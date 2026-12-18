@@ -268,6 +268,9 @@ test("the nightly cycle runs the isolated restore test once a month and never fa
     receipt("success", RESTORE_TEST_INTERVAL_DAYS - 1);
     assert.deepEqual(run(), { state: "not_due" });
     assert.deepEqual(recorded, []);
+    assert.deepEqual(run({ requested: true, freeMemory: () => 0 }), { state: "deferred", reason: "memory_guard" });
+    assert.deepEqual(run({ requested: true, record: fields => assert.equal(fields.status, "success") }), { state: "success" });
+    assert.equal(fs.existsSync(restored.at(-1)), false);
 
     receipt("success", RESTORE_TEST_INTERVAL_DAYS);
     assert.deepEqual(run(), { state: "success" });

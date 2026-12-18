@@ -5,6 +5,14 @@
 This checkout serves the live house. SSH, Home Assistant, Node-RED, MQTT and
 the automations take priority over audits, builds and tests.
 
+**Mandatory for every agent, including Codex and Claude Code.** Before
+designing or changing automation, read `.codex/instructions/node-red.md`.
+Do not create or extend programs, scripts or helper files in Python,
+JavaScript, shell or any other language for logic that Node-RED can perform.
+Keep decisions, schedules, state, retries and routing visible in the existing
+flows. Prefer native nodes. An external helper is allowed only for the
+smallest operation Node-RED cannot perform. Document why it is necessary.
+
 - Subagents only for independent fronts, with separate files and coordination
   by the main agent.
 - Keep only one heavy validation, NPM install, clean-room run or broad suite
@@ -27,6 +35,15 @@ Persistence and full validation do not authorize sacrificing the house.
 
 Este checkout atende a casa ativa. SSH, Home Assistant, Node-RED, MQTT e
 as automações têm prioridade sobre auditorias, builds e testes.
+
+**Obrigatório para todos os agentes, inclusive Codex e Claude Code.** Antes
+de projetar ou alterar automações, leia `.codex/instructions/node-red.md`.
+Não crie nem amplie programas, scripts ou arquivos auxiliares em Python,
+JavaScript, shell ou qualquer linguagem para lógica que o Node-RED possa
+executar. Mantenha decisões, agendas, estados, tentativas e roteamento
+visíveis nos fluxos existentes. Prefira nós nativos. Só se admite auxiliar
+externo para a operação mínima que o Node-RED não consegue executar.
+Documente por que ele é necessário.
 
 - Subagentes só em frentes independentes, com arquivos separados e
   coordenação do agente principal.

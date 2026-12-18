@@ -74,9 +74,9 @@ export function record({ file = DEFAULT_FILE, now = new Date(), containers = lis
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   try {
     const result = record();
-    console.log(`container-memory-peaks recorded=${result.recorded}`);
+    console.log(`container-memory-peaks recorded=${result.recorded} finished_at=${new Date().toISOString()}`);
   } catch (error) {
-    console.log(`container-memory-peaks status=failed reason=${/^[a-z_]{3,64}$/.test(error?.message) ? error.message : "unclassified"}`);
+    console.log(`container-memory-peaks status=failed finished_at=${new Date().toISOString()} reason=${/^[a-z_]{3,64}$/.test(error?.message) ? error.message : "unclassified"}`);
     process.exitCode = 1;
   }
 }
