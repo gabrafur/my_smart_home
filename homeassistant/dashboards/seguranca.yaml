@@ -7,182 +7,1269 @@
 #   embutido do HA abre o RTSP só enquanto alguém assiste, compartilha a
 #   conexão entre telas e não transcodifica o vídeo no Raspberry;
 # - camera.cftv_NN: NN é o canal do NVR;
-# - cada bloco é um picture-glance: o nome fica numa faixa fina à esquerda e
-#   não cobre o rótulo que o NVR grava no canto direito do vídeo; enquanto o
-#   vídeo carrega, o nome já identifica o bloco;
-# - vistas "panel", sem moldura de seção. As colunas seguem a proporção da
-#   tela para o mosaico caber sem rolagem: 3 colunas em telas comuns, 4 em
-#   telas largas ou baixas (proporção a partir de 1,9:1, ou altura até
-#   500 px, como o celular deitado) e 2 no celular em pé. O cartão oculto
-#   não é desenhado e não abre vídeo;
+# - as abas de mosaico seguem o desenho dos painéis Casa e Sistema: vista em
+#   seções, título de seção com ícone (Área externa, Área interna) e cartões
+#   com o mesmo espaçamento. Cada bloco é um picture-glance: o nome fica numa
+#   faixa fina à esquerda e não cobre o rótulo que o NVR grava no canto
+#   direito; enquanto o vídeo carrega, o nome já identifica o bloco;
+# - as grades escolhem colunas pela tela (visibility com media query); a
+#   grade oculta não é desenhada e não abre vídeo;
 # - tocar abre a vista individual em HD (seta volta ao mosaico); manter
 #   pressionado abre o diálogo nativo do fluxo HD, com tela cheia,
 #   picture-in-picture e som nas câmeras que enviam áudio (hoje 06 e 07);
-# - o canal 08 aparece como "pendente" até a câmera existir; ao instalar,
-#   troque o cartão pelo mesmo modelo das demais (camera.cftv_08).
+# - vistas com um vídeo só (individual e Gravações) usam "panel" e escolhem a
+#   proporção do cartão pela proporção da tela, para o vídeo caber sem
+#   rolagem; o vídeo fica inteiro (fit_mode: contain). Os limites de
+#   proporção são contíguos (máximo 0,0001 abaixo do mínimo seguinte), para
+#   toda tela ter exatamente um cartão;
+# - o canal 08 ainda não existe; ao instalar, acrescente camera.cftv_08 à
+#   seção da área dela e a vista individual camera-08.
 title: Segurança
 views:
+  # Todas as câmeras: área externa numa fileira de 3 e área interna numa
+  # fileira de 4 no computador; 1 e 2 colunas no celular em pé.
   - title: Câmeras
     path: cameras
     icon: mdi:cctv
-    type: panel
-    cards:
-      - type: vertical-stack
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
         cards:
-          - type: conditional
-            conditions:
+          - type: heading
+            heading: Área externa
+            icon: mdi:road-variant
+            grid_options:
+              columns: full
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            visibility:
               - condition: screen
-                media_query: "(min-width: 600px) and (min-height: 501px) and (max-aspect-ratio: 189/100)"
-            card:
-              type: grid
-              columns: 3
-              square: false
-              cards: &all_cameras
-                - &camera_01
-                  type: picture-glance
-                  title: 01 Portões Frontais
-                  camera_image: camera.cftv_01
-                  camera_view: live
-                  aspect_ratio: "16:9"
-                  fit_mode: cover
-                  entities: []
-                  tap_action:
-                    action: navigate
-                    navigation_path: /painel-seguranca/camera-01
-                  hold_action:
-                    action: more-info
-                    entity: camera.cftv_01_hd
-                - &camera_02
-                  <<: *camera_01
-                  title: 02 Rua Visão Esquerda
-                  camera_image: camera.cftv_02
-                  tap_action:
-                    action: navigate
-                    navigation_path: /painel-seguranca/camera-02
-                  hold_action:
-                    action: more-info
-                    entity: camera.cftv_02_hd
-                - &camera_03
-                  <<: *camera_01
-                  title: 03 Rua Visão Direita
-                  camera_image: camera.cftv_03
-                  tap_action:
-                    action: navigate
-                    navigation_path: /painel-seguranca/camera-03
-                  hold_action:
-                    action: more-info
-                    entity: camera.cftv_03_hd
-                - &camera_04
-                  <<: *camera_01
-                  title: 04 Fachada Interna
-                  camera_image: camera.cftv_04
-                  tap_action:
-                    action: navigate
-                    navigation_path: /painel-seguranca/camera-04
-                  hold_action:
-                    action: more-info
-                    entity: camera.cftv_04_hd
-                - &camera_05
-                  <<: *camera_01
-                  title: 05 Lateral Interna
-                  camera_image: camera.cftv_05
-                  tap_action:
-                    action: navigate
-                    navigation_path: /painel-seguranca/camera-05
-                  hold_action:
-                    action: more-info
-                    entity: camera.cftv_05_hd
-                - &camera_06
-                  <<: *camera_01
-                  title: 06 Fundos
-                  camera_image: camera.cftv_06
-                  tap_action:
-                    action: navigate
-                    navigation_path: /painel-seguranca/camera-06
-                  hold_action:
-                    action: more-info
-                    entity: camera.cftv_06_hd
-                - &camera_07
-                  <<: *camera_01
-                  title: 07 Garagem
-                  camera_image: camera.cftv_07
-                  tap_action:
-                    action: navigate
-                    navigation_path: /painel-seguranca/camera-07
-                  hold_action:
-                    action: more-info
-                    entity: camera.cftv_07_hd
-                - type: picture-glance
-                  title: 08 · Pendente de instalação
-                  image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3'/%3E%3C/svg%3E"
-                  aspect_ratio: "16:9"
-                  entities: []
-          # Telas largas ou baixas (monitor largo, celular deitado): 4 colunas
-          # para as duas fileiras caberem na altura.
-          - type: conditional
-            conditions:
-              - condition: screen
-                media_query: "(min-width: 600px) and (max-height: 500px), (min-width: 600px) and (min-aspect-ratio: 19/10)"
-            card:
-              type: grid
-              columns: 4
-              square: false
-              cards: *all_cameras
-          - type: conditional
-            conditions:
+                media_query: "(min-width: 600px)"
+            cards: &outside
+              - &camera_01
+                type: picture-glance
+                title: 01 Portões Frontais
+                camera_image: camera.cftv_01
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /painel-seguranca/camera-01
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_01_hd
+              - &camera_02
+                <<: *camera_01
+                title: 02 Rua Visão Esquerda
+                camera_image: camera.cftv_02
+                tap_action:
+                  action: navigate
+                  navigation_path: /painel-seguranca/camera-02
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_02_hd
+              - &camera_03
+                <<: *camera_01
+                title: 03 Rua Visão Direita
+                camera_image: camera.cftv_03
+                tap_action:
+                  action: navigate
+                  navigation_path: /painel-seguranca/camera-03
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_03_hd
+          - type: grid
+            columns: 1
+            square: false
+            grid_options:
+              columns: full
+            visibility:
               - condition: screen
                 media_query: "(max-width: 599px)"
-            card:
-              type: grid
-              columns: 2
-              square: false
-              cards: *all_cameras
+            cards: *outside
+          - type: heading
+            heading: Área interna
+            icon: mdi:home-outline
+            grid_options:
+              columns: full
+          - type: grid
+            columns: 4
+            square: false
+            grid_options:
+              columns: full
+            visibility:
+              - condition: screen
+                media_query: "(min-width: 600px)"
+            cards: &inside
+              - &camera_04
+                <<: *camera_01
+                title: 04 Fachada Interna
+                camera_image: camera.cftv_04
+                tap_action:
+                  action: navigate
+                  navigation_path: /painel-seguranca/camera-04
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_04_hd
+              - &camera_05
+                <<: *camera_01
+                title: 05 Lateral Interna
+                camera_image: camera.cftv_05
+                tap_action:
+                  action: navigate
+                  navigation_path: /painel-seguranca/camera-05
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_05_hd
+              - &camera_06
+                <<: *camera_01
+                title: 06 Fundos
+                camera_image: camera.cftv_06
+                tap_action:
+                  action: navigate
+                  navigation_path: /painel-seguranca/camera-06
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_06_hd
+              - &camera_07
+                <<: *camera_01
+                title: 07 Garagem
+                camera_image: camera.cftv_07
+                tap_action:
+                  action: navigate
+                  navigation_path: /painel-seguranca/camera-07
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_07_hd
+          - type: grid
+            columns: 2
+            square: false
+            grid_options:
+              columns: full
+            visibility:
+              - condition: screen
+                media_query: "(max-width: 599px)"
+            cards: *inside
 
   # Rua e portões: o que está fora do lote. 2 colunas em telas comuns, uma
   # fileira de 3 em telas largas ou baixas, uma coluna no celular em pé.
   - title: Área externa
     path: externa
     icon: mdi:road-variant
-    type: panel
-    cards:
-      - type: vertical-stack
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
         cards:
-          - type: conditional
-            conditions:
+          - type: heading
+            heading: Área externa
+            icon: mdi:road-variant
+            grid_options:
+              columns: full
+          - type: grid
+            columns: 2
+            square: false
+            grid_options:
+              columns: full
+            visibility:
               - condition: screen
-                media_query: "(min-width: 600px) and (min-height: 501px) and (max-aspect-ratio: 189/100)"
-            card:
-              type: grid
-              columns: 2
-              square: false
-              cards: &outside
-                - *camera_01
-                - *camera_02
-                - *camera_03
-          - type: conditional
-            conditions:
+                media_query: "(min-width: 600px) and (min-height: 501px) and (max-aspect-ratio: 18999/10000)"
+            cards: *outside
+          - type: grid
+            columns: 3
+            square: false
+            grid_options:
+              columns: full
+            visibility:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px), (min-width: 600px) and (min-aspect-ratio: 19/10)"
-            card:
-              type: grid
-              columns: 3
-              square: false
-              cards: *outside
-          - type: conditional
-            conditions:
+            cards: *outside
+          - type: grid
+            columns: 1
+            square: false
+            grid_options:
+              columns: full
+            visibility:
               - condition: screen
                 media_query: "(max-width: 599px)"
-            card:
-              type: grid
-              columns: 1
-              square: false
-              cards: *outside
+            cards: *outside
 
   # Dentro do lote: fachada, lateral, fundos e garagem. 2×2 em telas comuns,
   # uma fileira de 4 em telas largas ou baixas, uma coluna no celular em pé.
   - title: Área interna
     path: interna
     icon: mdi:home-outline
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Área interna
+            icon: mdi:home-outline
+            grid_options:
+              columns: full
+          - type: grid
+            columns: 2
+            square: false
+            grid_options:
+              columns: full
+            visibility:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (max-aspect-ratio: 18999/10000)"
+            cards: *inside
+          - type: grid
+            columns: 4
+            square: false
+            grid_options:
+              columns: full
+            visibility:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px), (min-width: 600px) and (min-aspect-ratio: 19/10)"
+            cards: *inside
+          - type: grid
+            columns: 1
+            square: false
+            grid_options:
+              columns: full
+            visibility:
+              - condition: screen
+                media_query: "(max-width: 599px)"
+            cards: *inside
+
+  # Gravações: voltar no tempo pelo NVR. A câmera camera.cftv_reproducao lê
+  # o endereço de reprodução RTSP do NVR, montado pelo modelo da Generic
+  # Camera a partir da câmera e do horário escolhidos (uma hora de gravação).
+  # Título e blocos (tile) como nos painéis Casa e Sistema; a hora abre o
+  # diálogo nativo de data e hora. Um vídeo aberto não muda de horário
+  # sozinho: o player é recriado quando a câmera muda ou quando "Assistir" é
+  # desligado e ligado. Por decisão do proprietário (21/12/2026), veem a aba
+  # os administradores e uma pessoa autorizada; outras contas, inclusive as novas, não.
+  # A implantação acrescenta "visible" com esses usuários, lidos da lista do
+  # HA, para não guardar ids de conta no Git; um administrador novo exige
+  # nova implantação. Isso só esconde a aba: o HA não tem permissão por
+  # entidade.
+  - title: Gravações
+    path: gravacoes
+    icon: mdi:history
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: heading
+            heading: Gravações
+            icon: mdi:history
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px)"
+            card:
+              type: horizontal-stack
+              cards: &playback_controls
+                - type: tile
+                  entity: input_select.cftv_reproducao_camera
+                  name: Câmera
+                  icon: mdi:cctv
+                  hide_state: true
+                  vertical: false
+                  features_position: inline
+                  features:
+                    - type: select-options
+                - type: tile
+                  entity: input_datetime.cftv_reproducao_inicio
+                  name: A partir de
+                  icon: mdi:calendar-clock
+                  vertical: false
+                  tap_action:
+                    action: more-info
+                - type: tile
+                  entity: input_boolean.cftv_reproducao_assistir
+                  name: Assistir
+                  icon: mdi:play-circle
+                  vertical: false
+                  tap_action:
+                    action: toggle
+                  hold_action:
+                    action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px)"
+            card:
+              type: vertical-stack
+              cards: *playback_controls
+          # Telas comuns e celular em pé: 16:9.
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 16999/10000)"
+            card:
+              type: vertical-stack
+              cards:
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "off"
+                  card:
+                    type: picture-glance
+                    title: Escolha a câmera e o horário e toque em Assistir
+                    image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90' preserveAspectRatio='none'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"
+                    aspect_ratio: "16:9"
+                    entities: []
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 01 Portões Frontais
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 02 Rua Visão Esquerda
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 03 Rua Visão Direita
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 04 Fachada Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 05 Lateral Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 06 Fundos
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+          # Notebooks 16:9 com a barra do navegador: 2:1.
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 17/10) and (max-aspect-ratio: 18999/10000)"
+            card:
+              type: vertical-stack
+              cards:
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "off"
+                  card:
+                    type: picture-glance
+                    title: Escolha a câmera e o horário e toque em Assistir
+                    image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90' preserveAspectRatio='none'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"
+                    aspect_ratio: "2:1"
+                    entities: []
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 01 Portões Frontais
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 02 Rua Visão Esquerda
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 03 Rua Visão Direita
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 04 Fachada Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 05 Lateral Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 06 Fundos
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+          # Full HD com a barra do navegador: 9:4.
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 19/10) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: vertical-stack
+              cards:
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "off"
+                  card:
+                    type: picture-glance
+                    title: Escolha a câmera e o horário e toque em Assistir
+                    image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90' preserveAspectRatio='none'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"
+                    aspect_ratio: "9:4"
+                    entities: []
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 01 Portões Frontais
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 02 Rua Visão Esquerda
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 03 Rua Visão Direita
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 04 Fachada Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 05 Lateral Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 06 Fundos
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+          # Telas largas: 3:1.
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: vertical-stack
+              cards:
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "off"
+                  card:
+                    type: picture-glance
+                    title: Escolha a câmera e o horário e toque em Assistir
+                    image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90' preserveAspectRatio='none'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"
+                    aspect_ratio: "3:1"
+                    entities: []
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 01 Portões Frontais
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 02 Rua Visão Esquerda
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 03 Rua Visão Direita
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 04 Fachada Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 05 Lateral Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 06 Fundos
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+          # Monitores muito largos: 7:2.
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: vertical-stack
+              cards:
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "off"
+                  card:
+                    type: picture-glance
+                    title: Escolha a câmera e o horário e toque em Assistir
+                    image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90' preserveAspectRatio='none'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"
+                    aspect_ratio: "7:2"
+                    entities: []
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 01 Portões Frontais
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 02 Rua Visão Esquerda
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 03 Rua Visão Direita
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 04 Fachada Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 05 Lateral Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 06 Fundos
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+          # Celular deitado: 4:1.
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: vertical-stack
+              cards:
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "off"
+                  card:
+                    type: picture-glance
+                    title: Escolha a câmera e o horário e toque em Assistir
+                    image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90' preserveAspectRatio='none'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"
+                    aspect_ratio: "4:1"
+                    entities: []
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 01 Portões Frontais
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 02 Rua Visão Esquerda
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 03 Rua Visão Direita
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 04 Fachada Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 05 Lateral Interna
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 06 Fundos
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+
+  # Vistas individuais: fluxo principal do NVR (H.265, 2560×1440) repassado
+  # sem transcodificar; o navegador decodifica. A seta volta ao mosaico; o
+  # título já mostra o nome, então o cartão não repete o rodapé. A proporção
+  # do cartão segue a da tela para o vídeo caber sem rolagem.
+  - title: 01 Portões Frontais
+    path: camera-01
+    subview: true
+    back_path: /painel-seguranca/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -190,90 +1277,608 @@ views:
           - type: conditional
             conditions:
               - condition: screen
-                media_query: "(min-width: 600px) and (min-height: 501px) and (max-aspect-ratio: 189/100)"
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: grid
-              columns: 2
-              square: false
-              cards: &inside
-                - *camera_04
-                - *camera_05
-                - *camera_06
-                - *camera_07
+              type: picture-entity
+              entity: camera.cftv_01_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
           - type: conditional
             conditions:
               - condition: screen
-                media_query: "(min-width: 600px) and (max-height: 500px), (min-width: 600px) and (min-aspect-ratio: 19/10)"
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: grid
-              columns: 4
-              square: false
-              cards: *inside
+              type: picture-entity
+              entity: camera.cftv_01_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
           - type: conditional
             conditions:
               - condition: screen
-                media_query: "(max-width: 599px)"
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: grid
-              columns: 1
-              square: false
-              cards: *inside
-
-  # Vistas individuais: fluxo principal do NVR (H.265, 2560×1440) repassado
-  # sem transcodificar; o navegador decodifica. A seta volta ao mosaico; o
-  # título já mostra o nome, então o cartão não repete o rodapé.
-  - &single
-    title: 01 Portões Frontais
-    path: camera-01
+              type: picture-entity
+              entity: camera.cftv_01_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_01_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_01_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+  - title: 02 Rua Visão Esquerda
+    path: camera-02
     subview: true
     back_path: /painel-seguranca/cameras
     type: panel
     cards:
-      - &single_camera
-        type: picture-entity
-        entity: camera.cftv_01_hd
-        camera_view: live
-        show_name: false
-        show_state: false
-        aspect_ratio: "16:9"
-        fit_mode: contain
-        tap_action:
-          action: more-info
-        hold_action:
-          action: more-info
-  - <<: *single
-    title: 02 Rua Visão Esquerda
-    path: camera-02
-    cards:
-      - <<: *single_camera
-        entity: camera.cftv_02_hd
-  - <<: *single
-    title: 03 Rua Visão Direita
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_02_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_02_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_02_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_02_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_02_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+  - title: 03 Rua Visão Direita
     path: camera-03
+    subview: true
+    back_path: /painel-seguranca/cameras
+    type: panel
     cards:
-      - <<: *single_camera
-        entity: camera.cftv_03_hd
-  - <<: *single
-    title: 04 Fachada Interna
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_03_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_03_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_03_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_03_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_03_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+  - title: 04 Fachada Interna
     path: camera-04
+    subview: true
+    back_path: /painel-seguranca/cameras
+    type: panel
     cards:
-      - <<: *single_camera
-        entity: camera.cftv_04_hd
-  - <<: *single
-    title: 05 Lateral Interna
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_04_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_04_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_04_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_04_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_04_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+  - title: 05 Lateral Interna
     path: camera-05
+    subview: true
+    back_path: /painel-seguranca/cameras
+    type: panel
     cards:
-      - <<: *single_camera
-        entity: camera.cftv_05_hd
-  - <<: *single
-    title: 06 Fundos
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_05_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_05_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_05_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_05_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_05_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+  - title: 06 Fundos
     path: camera-06
+    subview: true
+    back_path: /painel-seguranca/cameras
+    type: panel
     cards:
-      - <<: *single_camera
-        entity: camera.cftv_06_hd
-  - <<: *single
-    title: 07 Garagem
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_06_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_06_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_06_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_06_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_06_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+  - title: 07 Garagem
     path: camera-07
+    subview: true
+    back_path: /painel-seguranca/cameras
+    type: panel
     cards:
-      - <<: *single_camera
-        entity: camera.cftv_07_hd
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_07_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_07_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_07_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_07_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_07_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info

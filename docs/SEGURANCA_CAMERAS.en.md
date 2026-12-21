@@ -38,9 +38,10 @@ cameras ──(ONVIF/RTSP, unchanged)──► NVR ──RTSP──► go2rtc bu
 
 ## Credentials
 
-- The NVR has a dedicated HA user with **live view only** on every channel:
-  no playback, configuration, PTZ, two-way audio or user management. The item
-  lives in Bitwarden.
+- The NVR has a dedicated HA user with **live view and playback** on every
+  channel: no configuration, PTZ, two-way audio, recording deletion or user
+  management. The item lives in Bitwarden. Playback was added to the same
+  account for the Recordings tab, at the owner's request.
 - The owner types the username and password into the Generic Camera form.
   The agent fills in only the URL, without credentials, and the options. HA
   keeps the credential in its own storage, outside Git. RTSP URLs with
@@ -50,38 +51,73 @@ cameras ──(ONVIF/RTSP, unchanged)──► NVR ──RTSP──► go2rtc bu
 
 ## Layout
 
-The columns follow the screen's aspect ratio so the mosaic fits without
-scrolling. Measured in the PC browser (CSS viewport):
+The mosaic tabs follow the design of the Casa and Sistema dashboards: a
+sections view, section headings with icons and cards with the same spacing.
+Measured in the PC browser (CSS viewport), English copy, same structure:
 
-| Screen | "Câmeras" mosaic | Last tile ends at |
-|---|---|---|
-| 1366×768 | 3 columns, 365×205 tiles | 688 px, no scrolling |
-| 1440×900 | 3 columns, 389×219 tiles | 729 px, no scrolling |
-| 1920×960 (Full HD with the browser bar) | 4 columns, 410×231 tiles | 525 px, no scrolling |
-| wide monitor 2048×684 | 4 columns, 442×249 tiles | 561 px, no scrolling |
-| phone portrait 390×844 | 2 columns, 191×108 tiles | 510 px, no scrolling |
-| phone landscape 844×390 | 4 columns, 205×115 tiles | 295 px, no scrolling |
+| Screen | Cameras | Street side | Inside the lot | Single view | Recordings |
+|---|---|---|---|---|---|
+| 1366×768 | 3 + 4 per row, ends at 492 px | 2 columns, 706 px | 2×2, 706 px | 16:9, 681 px | 2:1, 709 px |
+| 1440×900 | 3 + 4, 516 px | 2 columns, 747 px | 2×2, 747 px | 16:9, 722 px | 16:9, 820 px |
+| 1920×960 | 3 + 4, 662 px | 3 columns, 404 px | 4 columns, 330 px | 2:1, 888 px | 9:4, 893 px |
+| wide monitor 2048×684 | 3 + 4 | 3 columns | 4 columns | 3:1, 653 px | 7:2, 666 px |
 
-- 4 columns apply from a 1.9:1 aspect ratio or a height up to 500 px; 2
-  columns below 600 px of width; 3 columns otherwise.
-- The views are `panel` views: the mosaic uses the full width, with no
-  section frame. Column changes use `conditional` cards with a screen
-  condition, and the hidden card opens no video.
-- Each tile is a `picture-glance`. The name sits in a thin bar on the left and
-  does not cover the label the NVR burns into the right corner of the video.
-  While the video loads, the name already identifies the tile.
-- **Área externa** (01–03, street and gates): 2 columns on common screens and
-  a row of 3 on wide screens. **Área interna** (04–07, inside the lot): 2×2 on
-  common screens and a row of 4 on wide screens. On a phone in portrait both
-  use one column; the inside view scrolls about 100 px.
-- **Tap** opens the HD single view; the back arrow returns to the mosaic.
-  **Press and hold** opens the native dialog directly on the HD stream, with
+No tab scrolls on these screens.
+
+- **Cameras:** heading "Street side" (`mdi:road-variant`) with 01–03 in a row
+  of 3, and heading "Inside the lot" (`mdi:home-outline`) with 04–07 in a row
+  of 4. On a phone held upright, 1 and 2 columns.
+- **Street side** and **Inside the lot:** the same section with more room per
+  camera. On common screens, 2 columns (street as 2 + 1, lot as 2×2); from
+  1.9:1 or with a height up to 500 px, one row of 3 or 4; one column on a
+  phone held upright.
+- The section spans at most three section columns (about 1,560 px), as in
+  the other dashboards. Grids use `visibility` with a media query: the
+  hidden grid is not drawn and opens no video.
+- Each tile is a `picture-glance`. The name sits on a thin strip on the left
+  and does not cover the label the NVR burns into the right corner of the
+  video. While the video loads, the name already identifies the tile.
+- **Tap** opens the single view in HD; the arrow returns to the mosaic.
+  **Hold** opens the native dialog already on the HD stream, with
   fullscreen, picture-in-picture and sound.
-- Channel 08 shows as a dashed "Pendente de instalação" tile.
-- Evaluated and dropped for this phase: "1 main + 7" in a `sections` view.
-  At 1366 px the main camera takes the whole row and the height reaches
-  1,483 px. A camera that spans several cells responsively needs a custom card
-  (phase 2).
+- The **single view** and **Recordings** use `panel`, so the video takes the
+  full width. The card's proportion follows the screen's (16:9 on common
+  screens up to 3:1 or 4:1 on wide monitors and a phone held sideways), and
+  the whole video stays visible (`fit_mode: contain`), with side bands when
+  the screen is wider than the video.
+
+## Recordings
+
+The **Recordings** tab goes back in time through the NVR itself, with no copy
+on the Raspberry.
+
+- `camera.cftv_reproducao` is a Generic Camera whose RTSP address is a
+  template: the NVR's `cam/playback`, channel chosen in
+  `input_select.cftv_reproducao_camera`, start in
+  `input_datetime.cftv_reproducao_inicio` and end one hour later. The
+  credential is the same HA account, typed by the owner.
+- A heading and three tiles follow the Casa dashboard design: **Camera**
+  (list inside the tile), **From** (tap opens the native date and time
+  dialog) and **Watch** (tap turns the video on or off).
+- An open video does not change time by itself. Changing the camera
+  recreates the video at once; for another time, turn **Watch** off and on.
+- Tested: 07 at 19:00, 03 at 18:30 and 19:15, 06 at 18:00 and 19:15, at
+  2560×1440 H.265 with the right time in the NVR label; first frame in about
+  4 to 5 s.
+- By the owner's decision (2026-12-21), administrators and one authorized resident see the
+  tab; other accounts, including ones added later, do not. Deployment sets
+  `visible` on the view with those users, read from HA's user list, on both
+  dashboards; account ids stay out of Git. A new administrator needs a new
+  deployment.
+- `visible` only hides the tab. HA has no per-entity permissions: anyone who
+  logs in can open `camera.cftv_reproducao` through search or the view's
+  address. The real control is the playback permission of the HA account on
+  the NVR.
+- Changing who sees recordings is an access change (high risk): it requires
+  independent review, owner approval in Home Assistant and a second
+  confirmation.
+- The playback camera is not shown to Eva (the `camera` domain is state
+  only).
 
 ## Deployment
 
@@ -245,8 +281,11 @@ NVR is down, channels joining and leaving and the production lifecycle.
    Dashboards.
 2. Delete the "Generic Camera" entries `CFTV NN …` in Settings → Devices &
    services.
-3. Optionally, remove the view-only user from the NVR.
-4. To drop the alerts, remove the `monitoramento_cftv` tab (`cctv_monitor_*`
+3. To drop only recordings, delete the `CFTV Reprodução` entry and the
+   `cftv_reproducao_*` helpers, and remove the playback permission from the
+   HA account on the NVR.
+4. Optionally, remove the view-only user from the NVR.
+5. To drop the alerts, remove the `monitoramento_cftv` tab (`cctv_monitor_*`
    nodes) through a Node-RED administrative plan and delete the
    **Ping (ICMP)** entries `cftv_*_online`. Open notices clear on recovery or
    can be dismissed in the panel.
@@ -260,7 +299,8 @@ For each new channel:
 1. Create the Generic Camera entries for the sub stream (`subtype=1`) and the
    main stream (`subtype=0`) with the same account.
 2. Rename them to `camera.cftv_NN` and `camera.cftv_NN_hd`.
-3. Replace the pending tile with the channel's card and add its single view.
+3. Add the channel's card to its area grid, its single view, and the option
+   in `input_select.cftv_reproducao_camera` with the matching playback card.
 
 With 9 to 15 channels, the mosaic moves to 4 columns on a computer, 4×4 = 16
 slots.

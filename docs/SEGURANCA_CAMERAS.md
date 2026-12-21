@@ -38,9 +38,11 @@ câmeras ──(ONVIF/RTSP, inalterado)──► NVR ──RTSP──► go2rtc 
 
 ## Credenciais
 
-- O NVR tem um usuário próprio para o HA, com permissão **apenas de
-  visualização ao vivo** em todos os canais: sem reprodução, configuração,
-  PTZ, áudio bidirecional ou gestão de usuários. O item fica no Bitwarden.
+- O NVR tem um usuário próprio para o HA, com permissão de **visualização ao
+  vivo e reprodução** em todos os canais: sem configuração, PTZ, áudio
+  bidirecional, exclusão de gravações ou gestão de usuários. O item fica no
+  Bitwarden. A reprodução foi acrescentada à mesma conta para a aba
+  Gravações, a pedido do proprietário.
 - O proprietário digita usuário e senha no formulário da Generic Camera. O
   agente preenche só a URL, sem credencial, e as opções. O HA guarda a
   credencial no próprio armazenamento, fora do Git. URLs RTSP com credencial
@@ -50,38 +52,72 @@ câmeras ──(ONVIF/RTSP, inalterado)──► NVR ──RTSP──► go2rtc 
 
 ## Disposição
 
-As colunas seguem a proporção da tela, para o mosaico caber sem rolagem.
-Medida no navegador do PC (viewport CSS):
+As abas de mosaico seguem o desenho dos painéis Casa e Sistema: vista em
+seções, título de seção com ícone e cartões com o mesmo espaçamento.
+Medida no navegador do PC (viewport CSS), cópia em inglês, mesma estrutura:
 
-| Tela | Mosaico "Câmeras" | Último bloco termina em |
-|---|---|---|
-| 1366×768 | 3 colunas, blocos 365×205 | 688 px, sem rolagem |
-| 1440×900 | 3 colunas, blocos 389×219 | 729 px, sem rolagem |
-| 1920×960 (Full HD com a barra do navegador) | 4 colunas, blocos 410×231 | 525 px, sem rolagem |
-| monitor largo 2048×684 | 4 colunas, blocos 442×249 | 561 px, sem rolagem |
-| celular em pé 390×844 | 2 colunas, blocos 191×108 | 510 px, sem rolagem |
-| celular deitado 844×390 | 4 colunas, blocos 205×115 | 295 px, sem rolagem |
+| Tela | Câmeras | Área externa | Área interna | Vista individual | Gravações |
+|---|---|---|---|---|---|
+| 1366×768 | 3 + 4 por fileira, termina em 492 px | 2 colunas, 706 px | 2×2, 706 px | 16:9, 681 px | 2:1, 709 px |
+| 1440×900 | 3 + 4, 516 px | 2 colunas, 747 px | 2×2, 747 px | 16:9, 722 px | 16:9, 820 px |
+| 1920×960 | 3 + 4, 662 px | 3 colunas, 404 px | 4 colunas, 330 px | 2:1, 888 px | 9:4, 893 px |
+| monitor largo 2048×684 | 3 + 4 | 3 colunas | 4 colunas | 3:1, 653 px | 7:2, 666 px |
 
-- 4 colunas valem para proporção a partir de 1,9:1 ou altura até 500 px; 2
-  colunas abaixo de 600 px de largura; 3 colunas nos demais casos.
-- As vistas são do tipo `panel`: o mosaico ocupa a largura toda, sem moldura
-  de seção. A troca de colunas usa cartões `conditional` com condição de
-  tela, e o cartão oculto não abre vídeo.
+Nenhuma aba rola nessas telas.
+
+- **Câmeras:** título "Área externa" (`mdi:road-variant`) com 01–03 numa
+  fileira de 3 e título "Área interna" (`mdi:home-outline`) com 04–07 numa
+  fileira de 4. No celular em pé, 1 e 2 colunas.
+- **Área externa** e **Área interna:** a mesma seção com mais espaço por
+  câmera. Em telas comuns, 2 colunas (a externa em 2 + 1, a interna em
+  2×2); a partir de 1,9:1 ou com altura até 500 px, uma fileira de 3 ou 4;
+  uma coluna no celular em pé.
+- A seção ocupa no máximo três colunas de seção (cerca de 1.560 px), como
+  nos outros painéis. As grades usam `visibility` com media query: a grade
+  oculta não é desenhada e não abre vídeo.
 - Cada bloco é um `picture-glance`. O nome fica numa faixa fina à esquerda e
   não cobre o rótulo que o NVR grava no canto direito do vídeo. Enquanto o
   vídeo carrega, o nome já identifica o bloco.
-- **Área externa** (01–03, rua e portões): 2 colunas em telas comuns e uma
-  fileira de 3 em telas largas. **Área interna** (04–07, dentro do lote):
-  2×2 em telas comuns e uma fileira de 4 em telas largas. No celular em pé,
-  as duas usam uma coluna; a interna rola cerca de 100 px.
 - **Tocar** abre a vista individual em HD; a seta volta ao mosaico.
   **Manter pressionado** abre o diálogo nativo já no fluxo HD, com tela
   cheia, picture-in-picture e som.
-- O canal 08 aparece tracejado como "Pendente de instalação".
-- Avaliado e descartado nesta fase: "1 principal + 7" em vista `sections`.
-  A 1366 px a principal ocupa a linha toda e a altura chega a 1.483 px. Uma
-  câmera que ocupe várias células com responsividade exige cartão próprio
-  (fase 2).
+- **Vista individual** e **Gravações** usam `panel`, para o vídeo usar a
+  largura toda. A proporção do cartão segue a da tela (16:9 em telas comuns
+  até 3:1 ou 4:1 em monitores largos e no celular deitado), e o vídeo fica
+  inteiro (`fit_mode: contain`), com faixas laterais quando a tela é mais
+  larga que o vídeo.
+
+## Gravações
+
+A aba **Gravações** volta no tempo pelo próprio NVR, sem cópia no Raspberry.
+
+- `camera.cftv_reproducao` é uma Generic Camera cujo endereço RTSP é um
+  modelo: `cam/playback` do NVR, canal escolhido em
+  `input_select.cftv_reproducao_camera`, início em
+  `input_datetime.cftv_reproducao_inicio` e fim uma hora depois. A
+  credencial é a mesma conta do HA, digitada pelo proprietário.
+- O título e três blocos (tile) seguem o desenho do painel Casa: **Câmera**
+  (lista no próprio bloco), **A partir de** (toque abre o diálogo nativo de
+  data e hora) e **Assistir** (toque liga ou desliga o vídeo).
+- Um vídeo aberto não muda de horário sozinho. Trocar a câmera recria o
+  vídeo na hora; para outro horário, desligue e ligue **Assistir**.
+- Testado: 07 às 19:00, 03 às 18:30 e 19:15, 06 às 18:00 e 19:15, em
+  2560×1440 H.265 com o horário certo no rótulo do NVR; primeiro quadro em
+  cerca de 4 a 5 s.
+- Por decisão do proprietário (21/12/2026), veem a aba os administradores e
+  uma pessoa autorizada; outras contas, inclusive as acrescentadas depois, não. A
+  implantação põe `visible` na vista com esses usuários, lidos da lista do
+  HA, nos dois painéis; os ids de conta não vão para o Git. Um administrador
+  novo exige nova implantação.
+- `visible` só esconde a aba. O HA não tem permissão por entidade: quem
+  entra no HA consegue abrir `camera.cftv_reproducao` pela busca ou pelo
+  endereço da vista. O controle real é a permissão de reprodução da conta do
+  HA no NVR.
+- Mudar quem vê as gravações é mudança de acesso (alto risco): exige revisão
+  independente, aprovação do proprietário no Home Assistant e segunda
+  confirmação.
+- A câmera de reprodução não aparece para a Eva (o domínio `camera` fica só
+  com estado).
 
 ## Implantação
 
@@ -246,8 +282,11 @@ fora, entrada e saída de canais e o ciclo de produção.
    Painéis.
 2. Apague as entradas "Generic Camera" `CFTV NN …` em Configurações →
    Dispositivos e serviços.
-3. Opcionalmente, remova o usuário de visualização do NVR.
-4. Para tirar os alertas, remova a aba `monitoramento_cftv` (nós
+3. Para tirar só as gravações, apague a entrada `CFTV Reprodução` e os
+   auxiliares `cftv_reproducao_*` e retire a permissão de reprodução da
+   conta do HA no NVR.
+4. Opcionalmente, remova o usuário de visualização do NVR.
+5. Para tirar os alertas, remova a aba `monitoramento_cftv` (nós
    `cctv_monitor_*`) por um plano administrativo do Node-RED e apague as
    entradas **Ping (ICMP)** `cftv_*_online`. Os avisos abertos somem com o
    retorno ou podem ser dispensados no painel.
@@ -261,8 +300,9 @@ Para cada canal novo:
 1. Crie as entradas Generic Camera do fluxo secundário (`subtype=1`) e do
    principal (`subtype=0`), com a mesma conta.
 2. Renomeie para `camera.cftv_NN` e `camera.cftv_NN_hd`.
-3. Troque o bloco pendente pelo cartão do canal e acrescente a vista
-   individual.
+3. Acrescente o cartão do canal à grade da área dele, a vista individual e
+   a opção em `input_select.cftv_reproducao_camera` com o cartão de
+   reprodução correspondente.
 
 Com 9 a 15 canais, o mosaico passa a 4 colunas no computador, 4×4 = 16
 espaços.
