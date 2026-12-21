@@ -434,8 +434,10 @@
     "ha-notices/content_sanitizer.cjs": {
       "source": "/usr/local/lib/raspberry-ha-notices/content_sanitizer.cjs",
       "source_sha256": "452070af08fa74a0b8c6ad0eb3771668813833b9f633ed4473bae527e9b80466",
-      "export_sha256": "452070af08fa74a0b8c6ad0eb3771668813833b9f633ed4473bae527e9b80466",
-      "normalizations": []
+      "export_sha256": "fa310405a48c491b0ca4b38d5e4ee199d5361c59247a2c8e01e34f168e6a43b7",
+      "normalizations": [
+        "reference_update_zigbee_route_unconfirmed_wording;not_original_captured_runtime_bytes"
+      ]
     },
     "ha-notices/content_reader.py": {
       "source": "/usr/local/lib/raspberry-ha-notices/content_reader.py",
@@ -1328,9 +1330,10 @@
     "ha-notices/zigbee_target.cjs": {
       "source": "repository_reference_addition_not_native_capture",
       "source_sha256": "907173b01c8f317b0ede71c2c2ba3aac1d99de5d6476346d0dfe3de427f13be6",
-      "export_sha256": "907173b01c8f317b0ede71c2c2ba3aac1d99de5d6476346d0dfe3de427f13be6",
+      "export_sha256": "59db580f9a253f3fca7a8c9a79bf15cb0b6dd6baa7b623d516697e920fe2fe41",
       "normalizations": [
-        "new_closed_subject_identity_validator;not_an_original_native_capture"
+        "new_closed_subject_identity_validator;not_an_original_native_capture",
+        "reference_update_zigbee_route_unconfirmed_wording;not_original_captured_runtime_bytes"
       ]
     },
     "ha-notices/zigbee_target_policy.json": {

@@ -14,7 +14,9 @@ function route(name,event='route_failure'){
  return {...msg.notification,notification_id:msg.notification.id,created_at:stamp};
 }
 function component(name,event='down'){
- const msg={zigbee_component:name,zigbee_component_event:event,zigbee_now:now,policy:{reminder_interval_h:24}};
+ const msg={topic:'zigbee2mqtt/'+name+'/availability',payload:event==='recovery'?'online':'offline',
+  zigbee_component_event:event,monitor_now:now,policy:{reminder_interval_h:24}};
+ new Function('msg','Buffer',source('zigbee-component-key.js')+'\n'+source('zigbee-component-normalize.js'))(msg,Buffer);
  new Function('msg','Buffer',source('zigbee-component-notification-build.js'))(msg,Buffer);
  return {...msg.notification,notification_id:msg.notification.id,created_at:stamp};
 }

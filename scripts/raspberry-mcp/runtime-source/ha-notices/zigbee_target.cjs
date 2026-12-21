@@ -7,6 +7,7 @@ function zigbeeTemplate(title,message){
  const patterns=[
   ['Falha de rota Zigbee',`O dispositivo Zigbee “${subject}” apresentou (?<radio>MAC_NO_ACK|NWK_NO_ROUTE|MAC_NO_CHANNEL_ACCESS) em ${when}\\. A recuperação automática foi iniciada \\(tentativa 1 de (?<limit>[1-5])\\)\\.`, 'zigbee_route_failure',true],
   ['Recuperação Zigbee não concluída',`“${subject}” continua sem rota após (?<attempts>[1-5]) tentativas\\. O processo automático foi encerrado; verifique a alimentação e a malha Zigbee\\.`, 'zigbee_route_unconfirmed',true],
+  ['Zigbee: rota não confirmada',`“${subject}”: rota incerta\\. Tentativas encerradas: (?<attempts>[1-5])\\. O que fazer: confira a alimentação e a malha Zigbee\\.`, 'zigbee_route_unconfirmed',true],
   ['Rota Zigbee recuperada',`O dispositivo Zigbee “${subject}” voltou a publicar dados após (?<stable>[1-9]\\d{0,3}) segundos sem nova falha de rota\\. Recuperação confirmada em ${when}\\.`, 'zigbee_route_recovery_notice',true],
   ['Componente Zigbee indisponível',`O componente Zigbee “${subject}” ficou indisponível em ${when}\\. Verifique alimentação, alcance, bateria e a malha Zigbee\\.`, 'zigbee_component_unavailable',true],
   ['Componente Zigbee continua indisponível',`O componente Zigbee “${subject}” continua indisponível há pelo menos (?<hours>[1-9]\\d{0,2}) horas\\. Novo lembrete em ${when}\\.`, 'zigbee_component_unavailable',true],

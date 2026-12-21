@@ -3,7 +3,9 @@ import fs from "node:fs";
 export function diagnosticFunctionSource(body) {
   const library=fs.readFileSync(new URL('lib/content_sanitizer.cjs',import.meta.url),'utf8');
   const catalog=JSON.parse(fs.readFileSync(new URL('lib/diagnostic_templates.json',import.meta.url),'utf8'));
-  return `const noticeSanitizer=(()=>{const module={exports:{}};const require=name=>{if(name!=='./diagnostic_templates.json')throw Error('unapproved_import');return ${JSON.stringify(catalog)};};\n${library}\nreturn module.exports;})();\n${body}`;
+  // Keep the shared sanitizer byte-identical. Omit standalone adapter comments in the embedded copy.
+  const adapter=body.replace(/^\/\/[^\n]*/gm,"");
+  return `const noticeSanitizer=(()=>{const module={exports:{}};const require=name=>{if(name!=='./diagnostic_templates.json')throw Error('unapproved_import');return ${JSON.stringify(catalog)};};\n${library}\nreturn module.exports;})();\n${adapter}`;
 }
 
 // Append independent diagnostics branches; notification and safety gates stay canonical.

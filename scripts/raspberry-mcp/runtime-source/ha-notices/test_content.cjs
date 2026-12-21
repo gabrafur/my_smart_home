@@ -100,8 +100,8 @@ test('reviewed formatting cannot hide an unknown cause, section, origin or trail
   message.replace('09:00','29:00'),
   message.replace('_Origem: Saúde do armazenamento_','_Origem: PRIVATE_ORIGIN_'),
   message.replace('**Ocorrência:**','**O que fazer:**'),
-  message.replace('\\n\\n_Origem:', '\\n\\n**O que fazer:** PRIVATE_ACTION\\n\\n_Origem:'),
-  message+'\\n'
+  message.replace('\n\n_Origem:', '\n\n**O que fazer:** PRIVATE_ACTION\n\n_Origem:'),
+  message+'\n'
  ]){
   const d=operationalDiagnostic(title,changed);
   assert.deepEqual(d.title_codes,['op_storage_growth_title']);

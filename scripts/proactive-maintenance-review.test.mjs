@@ -319,6 +319,30 @@ test("owner hears only about overdue priority items or explicit decisions, once,
   } finally { fixture.cleanup(); }
 });
 
+test("partial Zigbee recovery updates the same owner notice once, independent of ordering and age", async () => {
+  const fixture = fixtureRepo();
+  try {
+    const sent = [];
+    const send = async (path, body) => sent.push({ path, body });
+    const run = (hour, names) => patchedRun(fixture, replace(healthy(), "zigbee.devices_offline", {
+      devices: names.map(name => ({ name, mains: true, silent_minutes: 60 + hour * 60 })),
+    }), NOW + hour * HOUR, { send });
+    await run(0, ["first", "second"]);
+    await run(25, ["first", "second"]);
+    await run(26, ["second", "first"]);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].body.title, /1 item precisa /);
+    assert.match(sent[0].body.message, /first/);
+    await run(27, ["second"]);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].body.notification_id, sent[0].body.notification_id);
+    assert.doesNotMatch(sent[1].body.message, /first/);
+    assert.match(sent[1].body.message, /second/);
+    await run(28, []);
+    assert.equal(sent[2].path, "/api/services/persistent_notification/dismiss");
+  } finally { fixture.cleanup(); }
+});
+
 test("policy keeps the private notice out of Home Assistant by construction", () => {
   const bad = (change) => { const value = policy(); change(value); assert.throws(() => validatePolicy(value)); };
   bad((value) => { value.notification.notification_id = "proactive_maintenance_review"; });

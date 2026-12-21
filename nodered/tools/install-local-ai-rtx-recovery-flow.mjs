@@ -209,12 +209,12 @@ fn("local_ai_rtx_status_terminal", groups.health, "Estado visível da RTX", "loc
 fn("local_ai_rtx_alert_build", groups.health, "Abrir incidente", "local-ai-rtx-alert-build.js", 1, 5710, 500, [["local_ai_rtx_alert_catalog"]]);
 change("local_ai_rtx_alert_catalog", groups.health, "Texto PT / EN", [{
   t: "set", p: "alert", pt: "msg", tot: "json", to: JSON.stringify({
-    title: "RTX indisponível",
-    message: "A conexão da RTX está indisponível. O Node-RED verifica o computador e pode reparar somente o proxy, com tentativas limitadas. Veja a aba recuperacao_rtx para o resultado; VPN, WSL e serviços compartilhados não são reiniciados automaticamente.",
+    title: "RTX: serviço local indisponível",
+    message: "O serviço da RTX não respondeu. A IA local pode ficar indisponível. O que fazer: confira na aba recuperacao_rtx o resultado das tentativas de reparo do proxy.",
     severity: "warning",
     translations: { en: {
       title: "RTX: connection unavailable",
-      message: "The RTX connection is unavailable. Node-RED checks the computer and can make a limited number of proxy-only repair attempts. Where to look: open the recuperacao_rtx tab for the result.",
+      message: "The RTX service did not respond. Local AI may be unavailable. What to do: check the proxy-only repair attempts in the recuperacao_rtx tab.",
     } },
   }),
 }, { t: "set", p: "observer_alert.audience", pt: "msg", to: "owner", tot: "str" }],

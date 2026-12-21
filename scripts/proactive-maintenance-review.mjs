@@ -1034,13 +1034,14 @@ export function evaluate(evidence, policy) {
       const label = (item) => `${item.name} (${item.mains ? "rede elétrica" : "bateria"}, ${item.silent_minutes === null ? "sem contato registrado" : `${Math.round(item.silent_minutes / 6) / 10} h sem contato`})`;
       add({
         key: "zigbee.devices_offline", priority: routers.length ? "P1" : "P2", risk: "baixo",
-        title: `Módulo(s) Zigbee sem resposta: ${lost.map(label).join("; ")}`,
+        title: `Zigbee sem resposta: ${lost.map(label).join("; ")}`,
+        detail: { offline_devices: lost.map(item => item.name).sort() },
         // 19/11/2026: the Node-RED tab monitoramento_zigbee already recovers individual
         // devices (confirmed offline -> route map + bounded configure, 3 attempts / 15 min,
         // alert on exhaustion) and Zigbee2MQTT pings routers every 10 min. Past these
         // thresholds that automatic path has run out, so the action left is physical.
         benefit: "O Node-RED já tenta recuperar cada módulo sozinho (mapa de rotas e reconfiguração, 3 tentativas a cada 15 min) e o Zigbee2MQTT testa os roteadores a cada 10 min; este alerta mostra o que continua sem contato depois disso.",
-        proposed_action: "A recuperação automática por módulo já foi tentada: conferir energia (interruptor de parede, tomada) ou bateria e religar o módulo; se continuar sem resposta, revisar a malha e a rota. Não acionar equipamentos sensíveis (portão) sem autorização específica.",
+        proposed_action: "confira a alimentação ou a bateria. Se o módulo continuar sem resposta, verifique a rota Zigbee. Não acione o portão para testar.",
         evidence: ["zigbee.devices_offline"],
       });
     }
@@ -1511,10 +1512,10 @@ export function escalatedRecommendations(ledger, policy, now) {
 export function renderEscalation(ledger, policy, now) {
   const items = escalatedRecommendations(ledger, policy, now);
   const lines = items.slice(0, policy.owner_escalation.max_items).map((r) =>
-    `- **${r.priority}** ${r.title}\n  ${r.owner_decision_required ? `Decisão necessária: ${r.owner_decision_note ?? r.proposed_action}`
-      : `Sem solução há ${Math.floor((now - Date.parse(r.first_seen_at)) / 3600000)} h. Ação proposta: ${r.proposed_action}`}`);
+    `- **${r.priority}** ${r.title}\n  ${r.owner_decision_required ? `O que fazer: Decisão necessária: ${r.owner_decision_note ?? r.proposed_action}`
+      : `Sem solução há ${Math.floor((now - Date.parse(r.first_seen_at)) / 3600000)} h na última revisão. O que fazer: ${r.proposed_action}`}`);
   return {
-    title: `Manutenção do servidor: ${items.length} item(ns) precisam da sua atenção`,
+    title: items.length === 1 ? "Servidor: 1 item precisa de atenção" : `Servidor: ${items.length} itens precisam de atenção`,
     message: redact([...lines, items.length > lines.length ? `… e mais ${items.length - lines.length}.` : null,
       "Os demais achados técnicos seguem com a assistente e não geram aviso aqui."].filter(Boolean).join("\n")),
   };
@@ -1524,7 +1525,13 @@ async function publishEscalation(ledger, policy, now, send) {
   const rule = policy.owner_escalation;
   ledger.escalation ??= { digest: null, published_at: null, pending: false };
   const items = rule.enabled ? escalatedRecommendations(ledger, policy, now) : [];
-  const digest = sha256(JSON.stringify(items.map((r) => [r.id, r.priority, r.signature, r.owner_decision_required === true])));
+  // Refresh the existing owner notice after partial recovery, without treating
+  // a shorter list as an aggravation or resending it as silence ages.
+  const digest = sha256(JSON.stringify(items.map((r) => {
+    const identity = [r.id, r.priority, r.signature, r.owner_decision_required === true];
+    if (r.key === "zigbee.devices_offline" && r.detail?.offline_devices) identity.push(r.detail.offline_devices);
+    return identity;
+  })));
   const empty = sha256("[]");
   if ((digest === ledger.escalation.digest || (digest === empty && ledger.escalation.digest === null)) && !ledger.escalation.pending) {
     return { state: "unchanged", items: items.length };
