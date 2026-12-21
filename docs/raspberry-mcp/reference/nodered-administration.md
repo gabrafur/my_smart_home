@@ -192,6 +192,8 @@ arquivo na designação e novamente no consumo.
 
 Antes de abrir um plano com prazo ou renovar credenciais de revisão, teste a leitura isolada nos dois papéis com a CLI, os executáveis auxiliares, as permissões, a pasta de trabalho e as montagens de leitura reais. Cada revisor deve usar suas ferramentas para ler cinco arquivos de teste inofensivos e devolver os hashes para conferência independente. Confira a conclusão das ferramentas, a resposta final e a releitura dos itens. A conexão RPC e um parecer simulado são insuficientes para comprovar o acesso aos arquivos. Se faltar um auxiliar, corrija o ambiente primeiro. Preserve qualquer recusa e reconcilie a operação. Nunca use um teste como admissão.
 
+Uma resposta REJECT sem justificativa bloqueia a implantação mesmo quando todos os arquivos foram lidos. Preserve o parecer original. Registre apenas achados públicos e diferencie erros de ferramenta de uma recusa de conteúdo sem supor sua causa. Inclua valores anteriores suficientes para reconstruir a base, testes com resultados esperados e observados e os caminhos entre nós alterados e efeitos reais. Separe inicialização, callbacks em andamento, ramos existentes e destinos novos. Preserve o inventário canônico de risco. Reconcilie a mesma operação e resolva as objeções antes de submeter evidências atualizadas a nova revisão.
+
 Use `designate` com adaptadores protegidos antes de preparar um plano.
 Exija threads novas e exclusivas, registro privado durável e relógio confiável
 em milissegundos. A cada leitura, o adaptador deve chamar o inspetor protegido

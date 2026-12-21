@@ -149,6 +149,35 @@ const track = getFunction("zigbee_bridge_coverage");
 const receipt = getFunction("zigbee_mobile_receipt");
 assert.deepEqual(byId.get("zigbee_notify_effect__mobile_call").wires, [["zigbee_mobile_receipt"]]);
 assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_coverage"));
+// A bridge can fail during an existing loss of observation. Only its own accepted
+// notification covers SMLIGHT, without postponing the incident's reminder.
+{
+  const sharedState = context();
+  const earlier = unknownFlow.get("zigbee_network_monitor_state_v1", "persistent");
+  observe(unknownFlow, "offline", now + 200000);
+  const outage = networkCycle(unknownFlow, now + 230000);
+  assert.equal(outage.zigbee_state_action, "keep_offline");
+  assert.equal(outage.zigbee_event, "network_down");
+  assert.equal(outage.zigbee_state.next_reminder_at, earlier.next_reminder_at);
+  const call = networkNotification(outage, unknownFlow, nodeMock, sharedState);
+  track(outage, unknownFlow, nodeMock, sharedState);
+  const bridge = sharedState.get("zigbee_bridge_coverage_v1", "memoryOnly");
+  const coverage = () => getFunction("global_observer_integration_normalize")({
+    observer_now: now + 231000,
+    config_entries: [{entry_id:"fixture", domain:"smlight", state:"setup_retry"}]
+  }, unknownFlow, nodeMock, sharedState)._integration_monitor_snapshot.entries[0].coverage;
+  assert.equal(coverage(), undefined);
+  sharedState.set("zigbee_mobile_receipt_v1", {id:bridge.id, since:bridge.since,
+    issued:Date.parse(earlier.last_notification_at), accepted:now + 230050}, "persistent");
+  assert.equal(coverage(), undefined);
+  const delivery = {source:"monitoramento_zigbee", channel:"mobile", recipient:"resident_primary",
+    accepted_at:now + 230100};
+  receipt({...call, notification_delivery:{...delivery, status:"failed"}}, unknownFlow, nodeMock, sharedState);
+  assert.equal(coverage(), undefined);
+  receipt({...call, notification_delivery:{...delivery, status:"accepted"}}, unknownFlow, nodeMock, sharedState);
+  assert.deepEqual(coverage(), {since:now + 200000, until:now + 260000});
+  assert.equal(bridge.issued, now + 230000);
+}
 track(result, flow, nodeMock, shared);
 const evidence = shared.get("zigbee_bridge_coverage_v1","memoryOnly");
 assert.equal(evidence.id, result.zigbee_state.incident_id);

@@ -9,17 +9,15 @@ const action = msg.zigbee_state_action;
 const proof = msg.zigbee_evidence;
 const now = msg.zigbee_now;
 const interval = msg.policy.reminder_interval_h * 3600000;
-const opening = action === "open_failure";
+const due = action === "open_failure" || action === "network_reminder";
 const seconds = at => Math.floor((now - at) / 1000);
 if (state.incident_open) {
     state.kind = state.bridge_down ? "bridge" : "observation";
     if (state.bridge_down) state.bridge_duration_s = seconds(state.bridge_down.since);
     state.phase = action === "mark_recovering" ? "recovering" :
         state.bridge_down ? "offline" : "observation_lost";
-    if (opening || action === "network_reminder") {
-        state.last_notification_at = msg.zigbee_now_iso;
-        state.next_reminder_at = new Date(now + interval).toISOString();
-    }
+    if (due || msg.zigbee_event === "network_down") state.last_notification_at = msg.zigbee_now_iso;
+    if (due) state.next_reminder_at = new Date(now + interval).toISOString();
     if (action === "recover_online") {
         state.incident_open = false;
         state.phase = proof.direct ? "online" : "observing";
