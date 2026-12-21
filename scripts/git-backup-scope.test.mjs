@@ -13,17 +13,25 @@ const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 // which is what unfinished interactive work looks like to the real one.
 function fixture({ scope = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "git-backup-scope-test-"));
+  const env = {
+    PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null", GIT_ALLOW_PROTOCOL: "file", GIT_TERMINAL_PROMPT: "0",
+  };
   const repo = path.join(root, "repo");
   const remote = path.join(root, "remote.git");
   for (const dir of ["scripts", "docs", "nodered/tools", ".codex/memories", "homeassistant/packages"]) fs.mkdirSync(path.join(repo, dir), { recursive: true });
   fs.copyFileSync(path.join(scriptsDir, "git-backup.sh"), path.join(repo, "scripts", "git-backup.sh"));
-  fs.copyFileSync(path.join(scriptsDir, "run-resource-safe.sh"), path.join(repo, "scripts", "run-resource-safe.sh"));
+  // Only the fixture's bare remote may receive these commits. Keep the real
+  // residential pre-push policy out of this isolated scope test.
+  fs.writeFileSync(path.join(repo, "scripts", "run-resource-safe.sh"),
+    '#!/bin/sh\n[ "$1" = --pre-push ] && [ "$2" = "$PWD" ] && [ "$(git remote get-url --push --all origin)" = "$(dirname "$PWD")/remote.git" ]\n',
+    { mode: 0o755 });
   if (scope) fs.copyFileSync(path.join(scriptsDir, "git-backup-scope.conf"), path.join(repo, "scripts", "git-backup-scope.conf"));
   fs.writeFileSync(path.join(repo, "scripts", "security-scan.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const write = (name, body) => fs.writeFileSync(path.join(repo, name), body);
-  const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
-  assert.equal(spawnSync("git", ["init", "--bare", "-q", remote]).status, 0);
-  assert.equal(spawnSync("git", ["init", "-q", repo]).status, 0);
+  const git = (...args) => spawnSync("git", args, { env, cwd: repo, encoding: "utf8" });
+  assert.equal(spawnSync("git", ["init", "--bare", "-q", remote], { env }).status, 0);
+  assert.equal(spawnSync("git", ["init", "-q", repo], { env }).status, 0);
   git("config", "user.name", "Backup Test");
   git("config", "user.email", "backup@example.invalid");
   git("remote", "add", "origin", remote);
@@ -39,12 +47,13 @@ function fixture({ scope = true } = {}) {
   git("add", ".");
   assert.equal(git("commit", "-m", "test: create scope fixture").status, 0);
   git("branch", "-M", "main");
+  assert.equal(git("remote", "get-url", "--push", "--all", "origin").stdout.trim(), remote);
   assert.equal(git("push", "-u", "origin", "main").status, 0);
   fs.writeFileSync(path.join(repo, ".git", "hooks", "pre-push"),
     "#!/bin/sh\nif git show HEAD:docs/guide.md | grep -q BROKEN; then echo 'pre-push: canonical validation rejected the commit' >&2; exit 1; fi\n", { mode: 0o755 });
   return { repo, git, write,
     read: (name) => fs.readFileSync(path.join(repo, name), "utf8"),
-    backup: () => spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo, encoding: "utf8" }),
+    backup: () => spawnSync("bash", ["scripts/git-backup.sh"], { env, cwd: repo, encoding: "utf8" }),
     log: () => fs.readFileSync(path.join(repo, ".git-backup.log"), "utf8"),
     committed: () => git("show", "--name-only", "--pretty=format:", "HEAD").stdout.trim().split("\n").filter(Boolean).sort(),
     cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
@@ -211,5 +220,29 @@ test("the versioned scope only defers known author paths and keeps worker-writte
   for (const [, value] of rules.filter(([kind]) => kind === "keep")) {
     assert.ok(deferred.some((prefix) => value.startsWith(prefix)), `${value} is only meaningful inside a deferred prefix`);
     assert.ok(fs.existsSync(path.join(scriptsDir, "..", value)), `${value} exists`);
+  }
+});
+
+test("resource guard shares a read-only lock without truncation and rejects contention", { skip: process.platform !== "linux" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "validation-lock-test-"));
+  const lock = path.join(dir, "shared.lock");
+  const guard = path.join(scriptsDir, "run-resource-safe.sh");
+  const run = (...args) => spawnSync(guard, args, {
+    encoding: "utf8", env: { ...process.env, RESOURCE_SAFE_LOCK_FILE: lock }
+  });
+  try {
+    fs.writeFileSync(lock, "preserve", { mode: 0o444 });
+    const nested = run(guard, "true");
+    assert.equal(nested.status, 75, nested.stderr);
+    assert.match(nested.stderr, /another broad validation/);
+    assert.equal(fs.readFileSync(lock, "utf8"), "preserve");
+    assert.equal(run("true").status, 0);
+    fs.unlinkSync(lock);
+    assert.equal(run("true").status, 0);
+    fs.unlinkSync(lock);
+    fs.symlinkSync("/dev/null", lock);
+    assert.equal(run("true").status, 75);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

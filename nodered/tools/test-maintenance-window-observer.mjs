@@ -374,4 +374,64 @@ function nodeError(flow, now, message, observerAlert) {
   assert.ok(deliver(flow, daytime, day).outputs[0]);
 }
 
+
+// Exercise the CCTV producer, maintenance gate and real dispatch guard together.
+function camera(flow, event, ids, minute, target = "channels") {
+  const now = at(minute);
+  const copy = run("cctv_monitor_alert_copy", { cctv_alert: {
+    target, event, now, test: false, first_since: at(0), since: at(0), recovered_at: now,
+    labels: { "01": "Alpha", "02": "Beta" }, members: Object.fromEntries(ids.map(id => [id, at(0)]))
+  } }, flow).result;
+  return deliver(flow, copy, now).outputs;
+}
+function maintenance(flow) {
+  tick(flow, at(0), [stage("home-assistant-core", "running", at(0))]);
+}
+function settle(flow) {
+  tick(flow, at(20), [stage("home-assistant-core", "idle", at(0), at(15))]);
+  return tick(flow, at(26), [stage("home-assistant-core", "idle", at(0), at(15))]).released;
+}
+for (const target of ["nvr", "channels"]) {
+  const flow = setup();
+  maintenance(flow);
+  assert.equal(camera(flow, "open", ["01"], 0, target)[0], null);
+  if (target === "channels") assert.equal(camera(flow, "changed", ["01", "02"], 0.5)[0], null);
+  const closed = camera(flow, "closed", ["01"], 1, target);
+  assert.equal(closed[0], null, "cancelled opening must not send a mobile recovery");
+  assert.equal(closed[1].payload.persistent_notification_operation, "dismiss");
+  assert.equal(settle(flow).length, 0);
+}
+{
+  const flow = setup();
+  maintenance(flow);
+  camera(flow, "open", ["01", "02"], 0);
+  const reduced = camera(flow, "shrunk", ["02"], 1);
+  assert.equal(reduced[0], null);
+  assert.ok(reduced[1]);
+  const released = settle(flow);
+  assert.equal(released.length, 1);
+  const mobile = deliver(flow, released[0], at(26)).outputs[0];
+  assert.equal(mobile.payload.maintenance_deferred_at, new Date(at(0)).toISOString());
+  for (const copy of [mobile.alert, mobile.alert.translations.en]) {
+    assert.match(copy.message, /Beta/);
+    assert.doesNotMatch(copy.message, /Alpha/);
+  }
+  assert.ok(camera(flow, "closed", ["02"], 27)[0]);
+}
+{
+  const flow = setup();
+  assert.ok(camera(flow, "open", ["01"], -5)[0]);
+  maintenance(flow);
+  assert.equal(camera(flow, "changed", ["01", "02"], 0)[0], null);
+  assert.ok(camera(flow, "closed", ["01", "02"], 1)[0], "a previous mobile opening still needs recovery");
+  assert.equal(settle(flow).length, 0);
+}
+for (const close of [true, false]) {
+  const flow = setup();
+  maintenance(flow);
+  assert.equal(camera(flow, "open", ["01"], 0)[0], null);
+  assert.ok(camera(flow, "changed", ["01", "02"], 3)[0], "stale observations fail open");
+  if (close) assert.ok(camera(flow, "closed", ["01", "02"], 4)[0]);
+  assert.equal(settle(flow).length, 0, "do not send the obsolete opening");
+}
 console.log("Maintenance window observer replay passed.");

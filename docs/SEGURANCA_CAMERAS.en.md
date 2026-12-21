@@ -249,10 +249,12 @@ persistent notice; recovery removes the persistent notice.
 | Channels back | `CFTV: câmeras voltaram a responder` | `CCTV: cameras responding again` |
 | NVR probe missing | `CFTV: monitoramento sem sonda` | `CCTV: monitoring probe missing` |
 
-Known limits: an NVR that flaps past both windows costs two pushes per cycle;
-during the overnight maintenance window the global observer holds the push,
-and a recovery inside the window can still send the recovery push for an
-alert whose push was cancelled (a shared observer behaviour).
+During overnight maintenance, the dashboard still receives alerts. If an
+incident ends before the first mobile alert is sent, the phone receives no
+recovery alert. If only some cameras recover, the pending alert lists the
+remaining unavailable cameras. An incident already announced on the phone
+keeps its recovery alert. Outside maintenance, a recorder flapping past both
+confirmation periods can generate two alerts per cycle.
 
 ### Activation
 

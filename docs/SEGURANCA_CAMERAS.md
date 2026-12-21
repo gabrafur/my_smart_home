@@ -250,10 +250,12 @@ Assistant; o retorno remove o aviso persistente.
 | Canais voltaram | `CFTV: câmeras voltaram a responder` | `CCTV: cameras responding again` |
 | Sonda do NVR ausente | `CFTV: monitoramento sem sonda` | `CCTV: monitoring probe missing` |
 
-Limites conhecidos: um NVR que oscila além das duas janelas custa dois pushes
-por ciclo; na janela de manutenção noturna o observador global retém o push, e
-um retorno dentro da janela ainda pode enviar o push de retorno de um alerta
-cujo push foi cancelado (comportamento do observador compartilhado).
+Durante a manutenção noturna, o painel continua recebendo os avisos. Se a
+falha terminar antes do envio do primeiro aviso móvel, o celular não recebe
+o aviso de retorno. Se apenas algumas câmeras voltarem, o aviso em espera
+passa a listar as que continuam indisponíveis. Um incidente já anunciado no
+celular mantém o aviso de retorno. Fora da janela, um NVR que oscila além
+dos dois prazos de confirmação pode gerar dois avisos por ciclo.
 
 ### Ativação
 

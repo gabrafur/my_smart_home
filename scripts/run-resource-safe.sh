@@ -44,7 +44,13 @@ if [ -n "$disk_percent" ] && [ "$disk_percent" -ge "$max_disk_percent" ]; then
 fi
 
 if command -v flock >/dev/null 2>&1; then
-  exec 9>"$lock_file"
+  # A shared lock needs no write access. Never truncate a file in /tmp.
+  if [ ! -e "$lock_file" ]; then
+    (umask 022; set -C; : >"$lock_file") 2>/dev/null || [ -f "$lock_file" ] || refuse "cannot create validation lock"
+  fi
+  [ -f "$lock_file" ] && [ ! -L "$lock_file" ] && [ -r "$lock_file" ] || refuse "unsafe validation lock"
+  exec 9<"$lock_file"
+  [ ! -d /proc/self/fd ] || [ "$lock_file" -ef /proc/self/fd/9 ] || refuse "validation lock changed"
   if ! flock -n 9; then
     echo "resource-safe: another broad validation is already running" >&2
     exit 75
