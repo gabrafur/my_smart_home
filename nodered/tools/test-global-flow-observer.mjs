@@ -27,6 +27,7 @@ const code = {
   stateSave: source("global-flow-observer-state-save.js"),
   errorMutate: source("global-flow-observer-error-mutate.js"),
   errorAlert: source("global-flow-observer-error-alert.js"),
+  maintenanceGate: source("global-flow-observer-maintenance-gate.js"),
   statusUnmonitored: source("global-flow-observer-status-unmonitored.js"),
   statusFailure: source("global-flow-observer-status-failure.js"),
   statusRecovery: source("global-flow-observer-status-recovery.js"),
@@ -49,6 +50,7 @@ const flowNodeIds = {
   stateSave: "global_observer_error_accepted_save",
   errorMutate: "global_observer_error_mutate",
   errorAlert: "global_observer_error_alert",
+  maintenanceGate: "global_observer_maintenance_gate",
   statusUnmonitored: "global_observer_status_unmonitored",
   statusFailure: "global_observer_status_failure",
   statusRecovery: "global_observer_status_recovery",
@@ -285,7 +287,21 @@ const store = memory();
   assert.equal(clear(queued), null);
   assert.equal(expand(), undefined);
   assert.equal(failure("secondary", now), null);
-  assert.ok(failure("primary", now));
+  const repeated = failure("primary", now);
+  assert.ok(repeated);
+  local.set("maintenance_window_policy_v1", { maintenance_facts_max_age_seconds: 60 });
+  local.set("maintenance_window_v1", { version: 1, active: true, opened_at: now - 60000, observed_at: now });
+  const deferred = execute(code.maintenanceGate, repeated, local);
+  assert.equal(deferred.payload.maintenance_deferred, true);
+  assert.equal(deferred.payload.mobile_notification, false);
+  const record = local.get("global_flow_observer_v1").errors[deferred.payload.error_key];
+  assert.equal(record.notified_at, undefined);
+  assert.equal(record.maintenance_deferred_at, now);
+  assert.equal(clear(expand()), null);
+  observe(0, 0);
+  assert.equal(clear(expand()), null, "simultaneous report cannot close a maintenance alert");
+  record.last_seen_at = record.maintenance_deferred_at = now - 1000;
+  assert.equal(clear(expand()).payload.persistent_notification_operation, "dismiss");
 }
 
 const baseError = () => ({

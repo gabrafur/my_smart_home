@@ -13,8 +13,12 @@ if (data.kind === "icloud_refresh") {
     // Re-read all error signatures. A newer failure at the same node vetoes dismissal.
     const matches = Object.entries(state.errors ?? {}).filter(([, e]) =>
         e.flow_id === tab && e.source_id === source);
-    if (!matches.length || !matches.every(([, e]) => Number.isFinite(e.notified_at) &&
-        Number.isFinite(e.last_seen_at) && Math.max(e.last_seen_at, e.notified_at) < fix.at)) return null;
+    if (!matches.length || !matches.every(([, e]) => {
+        // A panel-only maintenance alert deliberately has no mobile dedupe stamp.
+        const published = e.notified_at ?? e.maintenance_deferred_at;
+        return Number.isFinite(published) && Number.isFinite(e.last_seen_at) &&
+            Math.max(e.last_seen_at, published, e.maintenance_deferred_at ?? 0) < fix.at;
+    })) return null;
     for (const [key] of matches) delete state.errors[key];
     flow.set(data.state_key, state, data.store);
     return {
