@@ -673,7 +673,7 @@ for (const [domain, state, expected] of [
   assert.equal(notice.observer_alert.audience, "owner");
   assert.equal(notice.alert.message.includes("aguarde a religação"), expected);
   if (expected) {
-    assert.match(notice.alert.translations.en.message, /if it is off/);
+    assert.match(notice.alert.translations.en.message, /If this is the coordinator that was switched off/);
     assert.doesNotMatch(notice.alert.message, /reautenticar/);
     assert.equal(runIntegrationSnapshot(entries, 1062000, isolated), null);
     const recovered = runIntegrationSnapshot([{...entries[0], state:"loaded"}], 1063000, isolated)[0][0];
@@ -690,10 +690,14 @@ for (const [domain, state, expected] of [
     ensurePolicy(store);
     return execute(code.integrationLifecycle, execute(code.integrationNormalize, structuredClone(msg), store), store)?.[0];
   };
-  for (const mode of ["accepted", "missing", "delayed", "stale", "other", "unknown", "restart", "earlier", "multiple", "expired"]) {
+  for (const mode of ["accepted", "missing", "delayed", "stale", "other", "unknown", "restart", "earlier", "multiple", "expired", "unbound", "unrelated", "replaced", "old_receipt"]) {
     const store = memory();
     assert.equal(run(store, fixture("failure")), undefined);
     const input = fixture("confirm");
+    if (mode === "unbound") { delete input._test_bridge.entry; delete input._test_receipt.entry; }
+    if (mode === "unrelated") input._test_bridge.entry = input._test_receipt.entry = "another";
+    if (mode === "replaced") input._test_bridge.entry = "replacement";
+    if (mode === "old_receipt") input._test_receipt.entry = "old";
     if (mode === "missing") delete input._test_receipt;
     if (mode === "delayed") input._test_receipt.issued--;
     if (mode === "stale") input._test_bridge.expires = input.observer_now;

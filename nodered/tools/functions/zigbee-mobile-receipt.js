@@ -11,8 +11,12 @@ const issued = Date.parse(s.last_notification_at);
 if (live?.incident_open && live.incident_id === s.incident_id &&
     live.bridge_down?.since === s.bridge_down.since && issued === Date.parse(live.last_notification_at) &&
     Number.isFinite(d.accepted_at) && d.accepted_at >= issued) {
+    const bridge = global.get("zigbee_bridge_coverage_v1", "memoryOnly");
+    if (!bridge?.entry || bridge.issued !== issued || bridge.id !== s.incident_id ||
+        bridge.since !== s.bridge_down.since) return null;
     global.set("zigbee_mobile_receipt_v1", {
+        entry: bridge.entry,
         id: s.incident_id, issued, since: s.bridge_down.since, accepted: d.accepted_at
-    }, "persistent");
+    }, "memoryOnly");
 }
 return null;

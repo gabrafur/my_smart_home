@@ -170,11 +170,11 @@ for (const entry of snapshot.entries) {
             },
             alert: coordinatorRetry ? {
                 title: prefix + "Zigbee: SMLIGHT aguardando conexão",
-                message: `O Home Assistant tenta conectar ao SMLIGHT há ${minutes.format(durationMinutes)} min. A telemetria do coordenador está indisponível. O que fazer: se ele está desligado, aguarde a religação. Se a falha persistir depois, confira a rede local e a integração SMLIGHT.`,
+                message: `O Home Assistant tenta conectar ao SMLIGHT há ${minutes.format(durationMinutes)} min. Se este for o coordenador desligado, aguarde a religação. Se a falha persistir depois, confira a rede local e a integração SMLIGHT.`,
                 severity: "critical",
                 translations: { en: {
                     title: prefix + "Zigbee: waiting for SMLIGHT",
-                    message: `Home Assistant has been retrying SMLIGHT for ${durationMinutes} min. Coordinator telemetry is unavailable. What to do: if it is off, wait until it is back on. If the issue persists, check the local network and the SMLIGHT integration.`
+                    message: `Home Assistant has been retrying SMLIGHT for ${durationMinutes} min. If this is the coordinator that was switched off, wait until it is back on. If the issue persists, check the local network and the SMLIGHT integration.`
                 } }
             } : {
                 title: prefix + failureTitle,

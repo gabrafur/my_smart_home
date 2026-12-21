@@ -61,10 +61,11 @@ const failureStates = new Set([
 ]);
 // A service acceptance covers only the matching outage. Keep the HA record in all cases.
 const bridge = TEST_MODE ? msg._test_bridge : global.get("zigbee_bridge_coverage_v1", "memoryOnly");
-const receipt = TEST_MODE ? msg._test_receipt : global.get("zigbee_mobile_receipt_v1", "persistent");
+const receipt = TEST_MODE ? msg._test_receipt : global.get("zigbee_mobile_receipt_v1", "memoryOnly");
 const singleCoordinator = normalized.filter(e => !e.disabled && e.domain === "smlight").length === 1;
 const covered =
-    singleCoordinator && bridge?.id && bridge.id === receipt?.id &&
+    singleCoordinator && typeof bridge?.entry === "string" && bridge.entry && bridge.entry === receipt?.entry &&
+    bridge.id && bridge.id === receipt?.id &&
     Number.isFinite(bridge.since) && bridge.since === receipt.since &&
     Number.isFinite(receipt.accepted) && bridge.issued === receipt.issued && bridge.since <= bridge.issued && bridge.issued <= receipt.accepted && receipt.accepted <= now &&
     bridge.checked <= now && now < bridge.expires && now < bridge.reminder;
@@ -100,7 +101,7 @@ const status = failingEntries > 0
 for (const entry of normalized) {
     entry.failing = failureStates.has(entry.state);
     entry.optional = optionalPrinter(entry);
-    if (covered && entry.domain === "smlight" && entry.state === "setup_retry") {
+    if (covered && !entry.disabled && entry.entry_id === bridge.entry && entry.domain === "smlight" && entry.state === "setup_retry") {
         entry.coverage = { since: bridge.since, until: Math.min(bridge.expires, bridge.reminder) };
     }
 }

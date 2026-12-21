@@ -1353,8 +1353,8 @@ const observerNodes = [
     g: testGroup,
     name: "TESTE 8: confirmar após 1 min",
     props: [
-      { p: "_test_bridge", v: '{"id":"fixture","since":990000,"issued":1020000,"checked":1060000,"expires":1090000,"reminder":87420000}', vt: "json" },
-      { p: "_test_receipt", v: '{"id":"fixture","since":990000,"issued":1020000,"accepted":1021000}', vt: "json" },
+      { p: "_test_bridge", v: '{"id":"fixture","entry":"test_bridge","since":990000,"issued":1020000,"checked":1060000,"expires":1090000,"reminder":87420000}', vt: "json" },
+      { p: "_test_receipt", v: '{"id":"fixture","entry":"test_bridge","since":990000,"issued":1020000,"accepted":1021000}', vt: "json" },
       {
         p: "config_entries",
         v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"setup_retry"}]',

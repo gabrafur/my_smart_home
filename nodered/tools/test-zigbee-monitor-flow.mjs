@@ -10,10 +10,13 @@ const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.ur
 const byId = new Map(flows.map((node) => [node.id, node]));
 const TAB = "monitoramento_zigbee_tab";
 const tabNodes = flows.filter((node) => node.z === TAB);
+const fixtureEntry = "a".repeat(32);
+let binding = fixtureEntry;
 const getFunction = (id) => {
   const node = byId.get(id);
   assert.equal(node?.type, "function", `function ausente: ${id}`);
-  return new Function("msg", "flow", "node", "global", node.func);
+  const fn = new Function("msg", "flow", "node", "global", "env", node.func);
+  return (...args) => fn(args[0],args[1],args[2],args[3],{get:k=>k==="ZIGBEE_BRIDGE_SMLIGHT_ENTRY_ID"?binding:undefined});
 };
 function context(initial = {}) {
   const stores = {
@@ -164,11 +167,11 @@ assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_
   const bridge = sharedState.get("zigbee_bridge_coverage_v1", "memoryOnly");
   const coverage = () => getFunction("global_observer_integration_normalize")({
     observer_now: now + 231000,
-    config_entries: [{entry_id:"fixture", domain:"smlight", state:"setup_retry"}]
+    config_entries: [{entry_id:fixtureEntry, domain:"smlight", state:"setup_retry"}]
   }, unknownFlow, nodeMock, sharedState)._integration_monitor_snapshot.entries[0].coverage;
   assert.equal(coverage(), undefined);
   sharedState.set("zigbee_mobile_receipt_v1", {id:bridge.id, since:bridge.since,
-    issued:Date.parse(earlier.last_notification_at), accepted:now + 230050}, "persistent");
+    issued:Date.parse(earlier.last_notification_at), accepted:now + 230050, entry:fixtureEntry}, "memoryOnly");
   assert.equal(coverage(), undefined);
   const delivery = {source:"monitoramento_zigbee", channel:"mobile", recipient:"resident_primary",
     accepted_at:now + 230100};
@@ -177,6 +180,12 @@ assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_
   receipt({...call, notification_delivery:{...delivery, status:"accepted"}}, unknownFlow, nodeMock, sharedState);
   assert.deepEqual(coverage(), {since:now + 200000, until:now + 260000});
   assert.equal(bridge.issued, now + 230000);
+  assert.equal(bridge.entry, fixtureEntry);
+  for (const alternative of [undefined,"bad","b".repeat(32),fixtureEntry]) {
+    binding = alternative;
+    track({...outage,zigbee_event:"none",zigbee_now:now+230500}, unknownFlow, nodeMock, sharedState);
+    assert.equal(coverage(),undefined,"a changed binding must not inherit an old receipt");
+  }
 }
 track(result, flow, nodeMock, shared);
 const evidence = shared.get("zigbee_bridge_coverage_v1","memoryOnly");
@@ -188,9 +197,9 @@ for (const patch of [{status:"failed"}, {simulated:true}, {recipient:"resident_s
   receipt({...sent, notification_delivery:{...sent.notification_delivery,...patch}}, flow, nodeMock, shared);
 }
 receipt({...sent, _zigbee_test:true}, flow, nodeMock, shared);
-assert.equal(shared.get("zigbee_mobile_receipt_v1","persistent"), undefined);
+assert.equal(shared.get("zigbee_mobile_receipt_v1","memoryOnly"), undefined);
 receipt(sent, flow, nodeMock, shared);
-assert.equal(shared.get("zigbee_mobile_receipt_v1","persistent").id, evidence.id);
+assert.equal(shared.get("zigbee_mobile_receipt_v1","memoryOnly").id, evidence.id);
 track({...result,zigbee_state:{...result.zigbee_state,raw_state:"unknown"}}, flow, nodeMock, shared);
 assert.equal(shared.get("zigbee_bridge_coverage_v1","memoryOnly"), undefined);
 assert.match(networkDown.translations.en.message, /Bridge reported offline/);
@@ -199,7 +208,7 @@ result = networkCycle(flow, now + 40000 + 86400000);
 assert.equal(result.zigbee_event, "network_reminder", "lembrete exato em 24 h");
 const delayed = context();
 receipt({...sent,notification_delivery:{...sent.notification_delivery,accepted_at:result.zigbee_now+1}}, flow, nodeMock, delayed);
-assert.equal(delayed.get("zigbee_mobile_receipt_v1","persistent"), undefined);
+assert.equal(delayed.get("zigbee_mobile_receipt_v1","memoryOnly"), undefined);
 assert.equal(networkCycle(flow, now + 40001 + 86400000).zigbee_event, "none", "lembrete não duplica");
 observe(flow, "online", now + 50000 + 86400000);
 assert.equal(networkCycle(flow, now + 109000 + 86400000).zigbee_state.phase, "recovering");
@@ -208,7 +217,7 @@ track(result, flow, nodeMock, shared);
 assert.equal(shared.get("zigbee_bridge_coverage_v1","memoryOnly"), undefined);
 const late = context();
 receipt(sent, flow, nodeMock, late);
-assert.equal(late.get("zigbee_mobile_receipt_v1","persistent"), undefined);
+assert.equal(late.get("zigbee_mobile_receipt_v1","memoryOnly"), undefined);
 assert.equal(result.zigbee_event, "network_recovery", "limite exato de 60 s confirma retorno");
 assert.equal(networkNotification(result, flow, nodeMock, globalMock).notification.dismiss_id, "zigbee_network_failure");
 assert.equal(expandPublications(result, flow, nodeMock, globalMock)[0].length, 3);
