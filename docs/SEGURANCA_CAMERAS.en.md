@@ -50,24 +50,33 @@ cameras ──(ONVIF/RTSP, unchanged)──► NVR ──RTSP──► go2rtc bu
 
 ## Layout
 
-Measured in the PC browser (CSS viewport):
+The columns follow the screen's aspect ratio so the mosaic fits without
+scrolling. Measured in the PC browser (CSS viewport):
 
-| Screen | "Câmeras" mosaic | Result |
+| Screen | "Câmeras" mosaic | Last tile ends at |
 |---|---|---|
-| 1366×768 | 3 columns, 365×205 tiles | no scrolling |
-| 1440×900 | 3 columns, 389×219 tiles | no scrolling |
-| 1920×1080 | 3 columns, 549×309 tiles | no scrolling |
-| phone portrait 390×844 | 2 columns, 191×108 tiles | all visible |
-| phone landscape 844×390 | 4 columns, 205×115 tiles | no scrolling |
+| 1366×768 | 3 columns, 365×205 tiles | 688 px, no scrolling |
+| 1440×900 | 3 columns, 389×219 tiles | 729 px, no scrolling |
+| 1920×960 (Full HD with the browser bar) | 4 columns, 410×231 tiles | 525 px, no scrolling |
+| wide monitor 2048×684 | 4 columns, 442×249 tiles | 561 px, no scrolling |
+| phone portrait 390×844 | 2 columns, 191×108 tiles | 510 px, no scrolling |
+| phone landscape 844×390 | 4 columns, 205×115 tiles | 295 px, no scrolling |
 
+- 4 columns apply from a 1.9:1 aspect ratio or a height up to 500 px; 2
+  columns below 600 px of width; 3 columns otherwise.
 - The views are `panel` views: the mosaic uses the full width, with no
   section frame. Column changes use `conditional` cards with a screen
   condition, and the hidden card opens no video.
-- **Área externa** (01–03, street and gates) and **Área interna** (04–07,
-  inside the lot) use 2 columns.
+- Each tile is a `picture-glance`. The name sits in a thin bar on the left and
+  does not cover the label the NVR burns into the right corner of the video.
+  While the video loads, the name already identifies the tile.
+- **Área externa** (01–03, street and gates): 2 columns on common screens and
+  a row of 3 on wide screens. **Área interna** (04–07, inside the lot): 2×2 on
+  common screens and a row of 4 on wide screens. On a phone in portrait both
+  use one column; the inside view scrolls about 100 px.
 - **Tap** opens the HD single view; the back arrow returns to the mosaic.
-  **Press and hold** opens the native dialog, with fullscreen and
-  picture-in-picture.
+  **Press and hold** opens the native dialog directly on the HD stream, with
+  fullscreen, picture-in-picture and sound.
 - Channel 08 shows as a dashed "Pendente de instalação" tile.
 - Evaluated and dropped for this phase: "1 main + 7" in a `sections` view.
   At 1366 px the main camera takes the whole row and the height reaches
@@ -102,8 +111,8 @@ and `/sys/class/net`:
 
 - While the page is open, HA's go2rtc also starts one `ffmpeg` per channel to
   offer Opus audio. It reads the local restream (127.0.0.1), not the NVR, and
-  uses about 43 MB and 0.2% CPU each. The current streams carry no audio. This
-  is HA behaviour and cannot be configured in the built-in go2rtc.
+  uses about 43 MB and 0.2% CPU each. This is HA behaviour and cannot be
+  configured in the built-in go2rtc.
 - After leaving the HD view, go2rtc closes the main-stream connection in about
   30 s. With the dashboard closed there are 0 RTSP sessions, no `ffmpeg` and
   0% go2rtc CPU.
@@ -115,8 +124,10 @@ and `/sys/class/net`:
   view, and the H.264 mosaic keeps working.
 - The first HD frame takes 4.5 to 6 s (measured on all 7 channels), the main
   stream's keyframe interval; after that it runs at ~20 FPS.
-- Audio appears only if the NVR sends audio in the stream. It does not today,
-  and the recording settings were not changed.
+- Audio: only cameras 06 and 07 send audio, and only on the main stream. HA
+  delivers it as Opus. In the single view the video starts muted; the dialog
+  (press and hold) plays with sound. The other cameras and the sub stream
+  carry no audio, and the recording settings were not changed.
 
 ## Eva and MCP
 

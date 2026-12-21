@@ -50,24 +50,33 @@ câmeras ──(ONVIF/RTSP, inalterado)──► NVR ──RTSP──► go2rtc 
 
 ## Disposição
 
+As colunas seguem a proporção da tela, para o mosaico caber sem rolagem.
 Medida no navegador do PC (viewport CSS):
 
-| Tela | Mosaico "Câmeras" | Resultado |
+| Tela | Mosaico "Câmeras" | Último bloco termina em |
 |---|---|---|
-| 1366×768 | 3 colunas, blocos 365×205 | sem rolagem |
-| 1440×900 | 3 colunas, blocos 389×219 | sem rolagem |
-| 1920×1080 | 3 colunas, blocos 549×309 | sem rolagem |
-| celular em pé 390×844 | 2 colunas, blocos 191×108 | todas visíveis |
-| celular deitado 844×390 | 4 colunas, blocos 205×115 | sem rolagem |
+| 1366×768 | 3 colunas, blocos 365×205 | 688 px, sem rolagem |
+| 1440×900 | 3 colunas, blocos 389×219 | 729 px, sem rolagem |
+| 1920×960 (Full HD com a barra do navegador) | 4 colunas, blocos 410×231 | 525 px, sem rolagem |
+| monitor largo 2048×684 | 4 colunas, blocos 442×249 | 561 px, sem rolagem |
+| celular em pé 390×844 | 2 colunas, blocos 191×108 | 510 px, sem rolagem |
+| celular deitado 844×390 | 4 colunas, blocos 205×115 | 295 px, sem rolagem |
 
+- 4 colunas valem para proporção a partir de 1,9:1 ou altura até 500 px; 2
+  colunas abaixo de 600 px de largura; 3 colunas nos demais casos.
 - As vistas são do tipo `panel`: o mosaico ocupa a largura toda, sem moldura
   de seção. A troca de colunas usa cartões `conditional` com condição de
   tela, e o cartão oculto não abre vídeo.
-- **Área externa** (01–03, rua e portões) e **Área interna** (04–07, dentro
-  do lote) usam 2 colunas.
+- Cada bloco é um `picture-glance`. O nome fica numa faixa fina à esquerda e
+  não cobre o rótulo que o NVR grava no canto direito do vídeo. Enquanto o
+  vídeo carrega, o nome já identifica o bloco.
+- **Área externa** (01–03, rua e portões): 2 colunas em telas comuns e uma
+  fileira de 3 em telas largas. **Área interna** (04–07, dentro do lote):
+  2×2 em telas comuns e uma fileira de 4 em telas largas. No celular em pé,
+  as duas usam uma coluna; a interna rola cerca de 100 px.
 - **Tocar** abre a vista individual em HD; a seta volta ao mosaico.
-  **Manter pressionado** abre o diálogo nativo, com tela cheia e
-  picture-in-picture.
+  **Manter pressionado** abre o diálogo nativo já no fluxo HD, com tela
+  cheia, picture-in-picture e som.
 - O canal 08 aparece tracejado como "Pendente de instalação".
 - Avaliado e descartado nesta fase: "1 principal + 7" em vista `sections`.
   A 1366 px a principal ocupa a linha toda e a altura chega a 1.483 px. Uma
@@ -103,8 +112,8 @@ O Raspberry 5 atende a casa. Leituras de 20 s com `/proc`, `ss` e
 
 - Com a página aberta, o go2rtc do HA abre também um `ffmpeg` por canal para
   oferecer áudio Opus. Ele lê o restream local (127.0.0.1), não o NVR, e usa
-  cerca de 43 MB e 0,2% de CPU cada. Os fluxos atuais não têm áudio. Esse
-  comportamento é do HA e não é configurável no go2rtc embutido.
+  cerca de 43 MB e 0,2% de CPU cada. Esse comportamento é do HA e não é
+  configurável no go2rtc embutido.
 - Ao sair da vista HD, o go2rtc fecha a conexão principal em cerca de 30 s.
   Com o painel fechado, ficam 0 sessões RTSP, nenhum `ffmpeg` e 0% de CPU
   do go2rtc.
@@ -116,8 +125,10 @@ O Raspberry 5 atende a casa. Leituras de 20 s com `/proc`, `ss` e
   na vista HD, e o mosaico em H.264 continua funcionando.
 - O primeiro quadro HD leva de 4,5 a 6 s (medido nos 7 canais), o intervalo
   de quadro-chave do fluxo principal; depois segue a ~20 FPS.
-- O áudio só aparece se o NVR enviar áudio no fluxo. Hoje não envia, e a
-  configuração de gravação não foi alterada.
+- Áudio: só as câmeras 06 e 07 enviam áudio, e só no fluxo principal. O HA o
+  entrega como Opus. Na vista individual o vídeo começa mudo; o diálogo
+  (manter pressionado) toca com som. As outras câmeras e o fluxo secundário
+  não têm áudio, e a configuração de gravação não foi alterada.
 
 ## Eva e MCP
 

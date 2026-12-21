@@ -33,41 +33,56 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
   const views = dashboard.views;
   const byPath = new Map(views.map((view) => [view.path, view]));
 
+  // A camera card names its stream in `entity` (picture-entity) or
+  // `camera_image` (picture-glance).
+  const cameraOf = (card) => card.entity ?? card.camera_image;
+  const cameraCards = cards(views).filter((card) => cameraOf(card)?.startsWith('camera.'));
+  const MOSAIC = [
+    ['(min-width: 600px) and (min-height: 501px) and (max-aspect-ratio: 189/100)', 3],
+    ['(min-width: 600px) and (max-height: 500px), (min-width: 600px) and (min-aspect-ratio: 19/10)', 4],
+    ['(max-width: 599px)', 2],
+  ];
+  const layoutsOf = (view) => cards(view.cards).filter((card) => card.type === 'conditional')
+    .map((layout) => ({ query: layout.conditions[0].media_query, columns: layout.card.columns,
+      square: layout.card.square, channels: layout.card.cards.map(cameraOf).filter(Boolean) }));
+
   test(`${language}: every camera card is live video, never a still`, () => {
-    const cameraCards = cards(views).filter((card) => card.entity?.startsWith('camera.'));
     assert.ok(cameraCards.length >= CHANNELS.length);
     for (const card of cameraCards) {
-      assert.equal(card.type, 'picture-entity', card.entity);
-      assert.equal(card.camera_view, 'live', card.entity);
+      assert.ok(['picture-entity', 'picture-glance'].includes(card.type), cameraOf(card));
+      assert.equal(card.camera_view, 'live', cameraOf(card));
     }
   });
 
   test(`${language}: the mosaic shows all seven channels in every layout`, () => {
     const mosaic = byPath.get('cameras');
     assert.equal(mosaic.type, 'panel');
-    const layouts = cards(mosaic.cards).filter((card) => card.type === 'conditional');
-    assert.deepEqual(
-      layouts.map((layout) => [layout.conditions[0].media_query, layout.card.columns]),
-      [
-        ['(min-width: 600px) and (min-height: 501px)', 3],
-        ['(min-width: 600px) and (max-height: 500px)', 4],
-        ['(max-width: 599px)', 2],
-      ],
-    );
+    const layouts = layoutsOf(mosaic);
+    assert.deepEqual(layouts.map((l) => [l.query, l.columns]), MOSAIC);
     for (const layout of layouts) {
-      const entities = layout.card.cards.map((card) => card.entity).filter(Boolean);
-      assert.deepEqual(entities, CHANNELS.map((ch) => `camera.cftv_${ch}`));
-      assert.equal(layout.card.square, false);
+      assert.deepEqual(layout.channels, CHANNELS.map((ch) => `camera.cftv_${ch}`));
+      assert.equal(layout.square, false);
+    }
+  });
+
+  test(`${language}: mosaic tiles carry the channel name beside the NVR label`, () => {
+    for (const card of cameraCards.filter((c) => c.type === 'picture-glance')) {
+      const channel = cameraOf(card).slice(-2);
+      assert.equal(card.title, `${channel} ${NAMES[channel]}`);
+      assert.deepEqual(card.entities, []);
+      assert.equal(card.aspect_ratio, '16:9');
     }
   });
 
   test(`${language}: each tile opens its own channel and each subview returns to the mosaic`, () => {
-    for (const card of cards(views).filter((c) => c.entity?.startsWith('camera.cftv_'))) {
-      const channel = card.entity.slice(-2);
+    for (const card of cameraCards.filter((c) => cameraOf(c).startsWith('camera.cftv_'))) {
+      const channel = cameraOf(card).replace(/_hd$/, '').slice(-2);
       if (card.tap_action.action === 'navigate') {
         assert.equal(card.tap_action.navigation_path, `${base}/camera-${channel}`);
       }
       assert.equal(card.hold_action.action, 'more-info');
+      // Holding a mosaic tile enlarges it in HD, with audio where the NVR sends it.
+      if (card.type === 'picture-glance') assert.equal(card.hold_action.entity, `camera.cftv_${channel}_hd`);
     }
     for (const channel of CHANNELS) {
       const view = byPath.get(`camera-${channel}`);
@@ -80,10 +95,13 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
     }
   });
 
-  test(`${language}: area views split street and lot without losing a channel`, () => {
-    const outside = cards(byPath.get('externa').cards).map((c) => c.entity).filter(Boolean);
-    const inside = cards(byPath.get('interna').cards).map((c) => c.entity).filter(Boolean);
-    assert.deepEqual([...outside, ...inside], CHANNELS.map((ch) => `camera.cftv_${ch}`));
+  test(`${language}: area views split street and lot in every layout`, () => {
+    const outside = layoutsOf(byPath.get('externa'));
+    const inside = layoutsOf(byPath.get('interna'));
+    assert.deepEqual(outside.map((l) => [l.query, l.columns]), MOSAIC.map(([q], i) => [q, [2, 3, 1][i]]));
+    assert.deepEqual(inside.map((l) => [l.query, l.columns]), MOSAIC.map(([q], i) => [q, [2, 4, 1][i]]));
+    for (const layout of outside) assert.deepEqual(layout.channels, ['01', '02', '03'].map((ch) => `camera.cftv_${ch}`));
+    for (const layout of inside) assert.deepEqual(layout.channels, ['04', '05', '06', '07'].map((ch) => `camera.cftv_${ch}`));
   });
 
   test(`${language}: no credential, address or stream URL reaches the dashboard`, () => {
