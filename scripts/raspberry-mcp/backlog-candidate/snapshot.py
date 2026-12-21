@@ -20,10 +20,11 @@ CONFIG = Path("/etc/raspberry-backlog")
 PRIVATE = Path("/var/lib/raspberry-backlog")
 LIB = Path("/usr/local/lib/raspberry-backlog")
 SYSTEM = Path("/etc/systemd/system")
+SERVICE_TEMPLATE = "raspberry-backlog@.service"
 BACKUPS = Path("/var/backups")
 PERMANENT = Path("/srv/smart-home/backlog")
 FIXED = (CONFIG, PRIVATE, LIB, LIB.parent / "raspberry-mcp/relay.py",
-         SYSTEM / "raspberry-backlog.socket", SYSTEM / "raspberry-backlog@.service",
+         SYSTEM / "raspberry-backlog.socket", SYSTEM / SERVICE_TEMPLATE,
          SYSTEM / "raspberry-mcp-tunnel.service")
 ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 
@@ -39,7 +40,8 @@ def command(*args, cwd="/"):
 
 
 def queue():
-    bindings = command("/usr/bin/systemctl", "show", "raspberry-backlog@probe.service",
+    instance = SERVICE_TEMPLATE.replace("@.", "@probe.")
+    bindings = command("/usr/bin/systemctl", "show", instance,
                        "--value", "-p", "BindPaths").decode().split()
     paths = [v.split(":")[0] for v in bindings if v.endswith(":/queue:rbind")]
     check(len(paths) == 1)
