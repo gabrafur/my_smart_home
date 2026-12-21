@@ -866,6 +866,31 @@
         "vehicle_reading_dry_run"
       ],
       "reason": "Relatórios sintéticos passam pela mesma conferência de hodômetro, combustível e autonomia da produção, com estado só em memória. A publicação MQTT vira um registro simulado; não há notificação."
+    },
+    "cctv_monitor_tab": {
+      "strategy": "manual_full_dry_run",
+      "evidence_node_ids": [
+        "cctv_monitor_test",
+        "cctv_monitor_test_reset",
+        "cctv_monitor_test_all_online",
+        "cctv_monitor_test_nvr_offline",
+        "cctv_monitor_test_nvr_confirm",
+        "cctv_monitor_test_nvr_duplicate",
+        "cctv_monitor_test_restart",
+        "cctv_monitor_test_probe_unknown",
+        "cctv_monitor_test_nvr_online",
+        "cctv_monitor_test_nvr_recovery",
+        "cctv_monitor_test_channel_offline",
+        "cctv_monitor_test_channel_confirm",
+        "cctv_monitor_test_channel_online",
+        "cctv_monitor_test_channel_recovery",
+        "cctv_monitor_test_ha_lost"
+      ],
+      "automated_test": "test-cctv-monitor-flow.mjs",
+      "dry_run_terminal_ids": [
+        "global_observer_dry_run_terminal"
+      ],
+      "reason": "Leituras sintéticas do Ping passam pela mesma classificação online/offline/unknown, confirmação, dedupe e ciclo de incidente da produção, com memória separada. Os avisos chegam ao monitor global marcados como TESTE e terminam no dry-run dele, sem push nem aviso persistente."
     }
   }
 }

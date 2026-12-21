@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+// monitoramento_cftv: failure and recovery alerts for the NVR and the CCTV
+// channels (docs/SEGURANCA_CAMERAS.en.md). The Generic Camera entities do not
+// poll without a viewer, so the probe is Home Assistant's native Ping (ICMP)
+// integration: binary_sensor.cftv_nvr_online and, optionally, one
+// binary_sensor.cftv_NN_online per channel. The address stays in Home
+// Assistant's storage; no credential, RTSP URL or address reaches the flow.
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
+
+const TAB = "cctv_monitor_tab";
+const PREFIX = "cctv_monitor_";
+const SERVER = "4126427d5e161a03";
+export const PROBE_PATTERN = "^binary_sensor\\.cftv_(nvr|\\d{2})_online$";
+// Channel labels are the names the NVR burns into the image, already public
+// in homeassistant/dashboards/seguranca.yaml. Channel 08 is not installed yet.
+export const POLICY_DEFAULTS = {
+  nvr_offline_confirm_s: 180,
+  channel_offline_confirm_s: 300,
+  recovery_confirm_s: 120,
+  channels: {
+    "01": "Portões Frontais", "02": "Rua Visão Esquerda", "03": "Rua Visão Direita",
+    "04": "Fachada Interna", "05": "Lateral Interna", "06": "Fundos", "07": "Garagem",
+  },
+};
+const source = (name) => fs.readFileSync(new URL(`./functions/cctv-monitor-${name}.js`, import.meta.url), "utf8").trimEnd();
+
+export function installCctvMonitor(flows) {
+  const nodes = [{
+    id: TAB, type: "tab", label: "monitoramento_cftv", disabled: false,
+    info: "Alertas de queda e retorno do NVR e dos canais do CFTV. A sonda é passiva: o Ping (ICMP) nativo do Home Assistant em binary_sensor.cftv_nvr_online e, se existir, binary_sensor.cftv_NN_online por canal. O endereço fica no Home Assistant; nenhuma credencial, URL RTSP ou endereço chega ao fluxo. Nada aqui acorda, reconfigura ou altera o NVR ou as câmeras. on = online, off = offline, qualquer outro valor = unknown, que nunca abre nem fecha incidente. Canais só são julgados com o NVR confirmado online. TESTE termina no dry-run do monitor global.",
+    env: [],
+  }];
+  const groups = new Map();
+  const id = (name) => PREFIX + name;
+  const group = (key, name, x, y, w, h, stroke, fill) => {
+    const entry = {
+      id: id(key), type: "group", z: TAB, name,
+      style: { label: true, "label-position": "nw", color: "#1f2937", stroke, fill, "fill-opacity": "0.35" },
+      nodes: [], x, y, w, h,
+    };
+    groups.set(key, entry);
+    nodes.push(entry);
+  };
+  const add = (key, kind, type, name, x, y, targets, config = {}) => {
+    groups.get(kind).nodes.push(id(key));
+    nodes.push({ id: id(key), type, z: TAB, g: id(kind), name, ...config, x, y,
+      wires: targets.map((output) => output.map(id)) });
+  };
+  const inject = (key, kind, name, x, y, target, properties, config = {}) =>
+    add(key, kind, "inject", name, x, y, [[target]], {
+      props: properties, repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", ...config,
+    });
+  const fn = (key, kind, name, x, y, file, targets, outputs = targets.length) =>
+    add(key, kind, "function", name, x, y, targets, {
+      func: source(file), outputs, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [],
+    });
+  const terminal = (key, kind, name, x, y, status) =>
+    add(key, kind, "function", name, x, y, [], {
+      func: `node.status(${JSON.stringify(status)});\nreturn null;`,
+      outputs: 0, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [],
+    });
+  const sw = (key, kind, name, x, y, property, rules, targets) =>
+    add(key, kind, "switch", name, x, y, targets, {
+      property, propertyType: "msg", rules, checkall: "true", repair: false, outputs: rules.length,
+    });
+  const linkOut = (key, kind, name, x, y, targets) =>
+    add(key, kind, "link out", name, x, y, [], { mode: "link", links: targets.map((t) => t.includes("global_observer") ? t : id(t)) });
+  const linkIn = (key, kind, name, x, y, origins, target) =>
+    add(key, kind, "link in", name, x, y, [[target]], { links: origins.map(id) });
+  const property = (p, v, vt = "str") => ({ p, v, vt });
+
+  group("policy", "0. Política visível (valor inválido mantém o último válido)", 64, 20, 700, 150, "#2563eb", "#dbeafe");
+  add("policy_note", "policy", "comment", "Padrões: NVR 180 s; canal 300 s; retorno 120 s; canais 01–07", 330, 55, [], {
+    info: [
+      "nvr_offline_confirm_s: segundos de NVR sem resposta até o alerta (padrão 180, 60..1800).",
+      "channel_offline_confirm_s: segundos de canal sem resposta, com o NVR online, até o alerta (padrão 300, 60..3600).",
+      "recovery_confirm_s: segundos respondendo até encerrar o incidente (padrão 120, 30..900).",
+      "channels: canal (01..15) → nome gravado na imagem pelo NVR. Para o canal 08, acrescente \"08\" quando a câmera for instalada e crie binary_sensor.cftv_08_online.",
+    ].join("\n"),
+  });
+  inject("policy_apply", "policy", "CONFIG: aplicar política", 200, 110, "policy_store",
+    [property("payload", JSON.stringify(POLICY_DEFAULTS), "json")], { once: true, onceDelay: 1 });
+  fn("policy_store", "policy", "Validar e guardar política", 520, 110, "policy", [], 0);
+
+  group("source", "1. Sonda passiva: Ping nativo do Home Assistant", 64, 210, 700, 220, "#7c3aed", "#ede9fe");
+  add("probe", "source", "server-state-changed", "FONTE: NVR e canais respondem ao ping?", 250, 270, [["observe"]], {
+    server: SERVER, version: 6, outputs: 1, exposeAsEntityConfig: "",
+    entities: { entity: [], substring: [], regex: [PROBE_PATTERN] },
+    outputInitially: true, outputOnlyOnStateChange: true, stateType: "str",
+    ifState: "", ifStateType: "str", ifStateOperator: "is", for: "0", forType: "num", forUnits: "minutes",
+    ignorePrevStateNull: false, ignorePrevStateUnknown: false, ignorePrevStateUnavailable: false,
+    ignoreCurrentStateUnknown: false, ignoreCurrentStateUnavailable: false,
+    outputProperties: [
+      { property: "payload", propertyType: "msg", value: "", valueType: "entityState" },
+      { property: "data", propertyType: "msg", value: "", valueType: "eventData" },
+      { property: "topic", propertyType: "msg", value: "", valueType: "triggerId" },
+    ],
+  });
+  add("probe_status", "source", "status", "Conexão do Home Assistant caiu?", 250, 330, [["observe"]], {
+    scope: [id("probe")],
+  });
+  fn("observe", "source", "Guardar leitura deste runtime", 560, 300, "observe", [], 0);
+  inject("tick", "source", "POLÍTICA: avaliar a cada 30 s", 250, 390, "tick_out",
+    [property("test_mode", "false", "bool")], { repeat: "30", once: true, onceDelay: "20" });
+  linkOut("tick_out", "source", "Agenda → classificar", 560, 390, ["evaluate_in"]);
+
+  group("decision", "2. Classificar, confirmar e manter um incidente por alvo", 64, 470, 1460, 200, "#0f766e", "#ccfbf1");
+  linkIn("evaluate_in", "decision", "Receber agenda ou TESTE", 115, 550, ["tick_out", "test_out"], "facts");
+  fn("facts", "decision", "online, offline ou unknown", 310, 550, "facts", [["policy_available"]]);
+  sw("policy_available", "decision", "Existe política válida?", 540, 550, "policy_available",
+    [{ t: "true" }, { t: "else" }], [["nvr_lifecycle"], ["policy_missing"]]);
+  terminal("policy_missing", "decision", "Falha fechada sem política", 780, 630,
+    { fill: "yellow", shape: "ring", text: "CFTV: sem política válida" });
+  fn("nvr_lifecycle", "decision", "Incidente do NVR", 780, 550, "nvr-lifecycle", [["nvr_gate"], ["nvr_alert_out"]]);
+  linkOut("nvr_alert_out", "decision", "NVR → texto", 1000, 610, ["alert_in"]);
+  sw("nvr_gate", "decision", "NVR confirmado online?", 1010, 530, "cctv.nvr.confirmed",
+    [{ t: "eq", v: "online", vt: "str" }, { t: "else" }], [["channels_lifecycle"], ["channels_wait"]]);
+  terminal("channels_wait", "decision", "Canais aguardam o NVR", 1270, 610,
+    { fill: "grey", shape: "ring", text: "CFTV: canais em espera do NVR" });
+  fn("channels_lifecycle", "decision", "Incidente dos canais", 1270, 530, "channels-lifecycle", [["channels_alert_out"]]);
+  linkOut("channels_alert_out", "decision", "Canais → texto", 1460, 530, ["alert_in"]);
+
+  group("deliver", "3. Texto PT/EN e entrega pelo monitor global", 800, 20, 560, 150, "#b45309", "#ffedd5");
+  linkIn("alert_in", "deliver", "Receber evento decidido", 850, 95, ["nvr_alert_out", "channels_alert_out"], "alert_copy");
+  fn("alert_copy", "deliver", "Montar aviso bilíngue", 1060, 95, "alert-copy", [["alert_out"]]);
+  linkOut("alert_out", "deliver", "Aviso → monitor global", 1280, 95, ["global_observer_alert_to_dispatch_in"]);
+
+  group("test", "4. TESTE manual: caminho real até o dry-run do monitor global", 64, 710, 900, 680, "#0891b2", "#cffafe");
+  add("test_help", "test", "comment", "TESTE: siga a ordem dos números", 300, 750, [], {
+    info: [
+      "Relógio sintético fixo; leituras e incidentes de TESTE ficam em memória separada. Os avisos chegam ao monitor global marcados como TESTE e terminam no dry-run (simulated: true, dispatched: false).",
+      "T1 reset → T2 tudo respondendo → T3 NVR sem resposta → T4 +181 s: alerta do NVR → T5 +10 min: sem duplicata.",
+      "T6 reinício do Node-RED: leituras somem, incidente fica, nada é enviado → T7 sonda indisponível: unknown, nada muda.",
+      "T8 NVR responde → T9 +121 s: aviso de retorno do NVR.",
+      "T10 canal 03 sem resposta → T11 +301 s: alerta do canal → T12 canal 03 responde → T13 +121 s: retorno dos canais.",
+      "T14 Home Assistant sem conexão: todas as sondas ficam unknown.",
+    ].join("\n"),
+  });
+  const base = Date.parse("2026-12-21T12:00:00Z");
+  const at = (seconds) => String(base + seconds * 1000);
+  const scenarios = [
+    ["test_reset", "T1 reset", "reset", 0],
+    ["test_all_online", "T2 tudo respondendo", "state", 0, "all", "on"],
+    ["test_nvr_offline", "T3 NVR sem resposta", "state", 300, "nvr", "off"],
+    ["test_nvr_confirm", "T4 avaliar +181 s", "evaluate", 481],
+    ["test_nvr_duplicate", "T5 avaliar +10 min", "evaluate", 1081],
+    ["test_restart", "T6 reinício do Node-RED", "restart", 1100],
+    ["test_probe_unknown", "T7 sonda indisponível", "state", 1150, "nvr", "unavailable"],
+    ["test_nvr_online", "T8 NVR responde", "state", 1200, "nvr", "on"],
+    ["test_nvr_recovery", "T9 avaliar +121 s", "evaluate", 1321],
+    ["test_channel_offline", "T10 canal 03 sem resposta", "state", 1400, "03", "off"],
+    ["test_channel_confirm", "T11 avaliar +301 s", "evaluate", 1701],
+    ["test_channel_online", "T12 canal 03 responde", "state", 1800, "03", "on"],
+    ["test_channel_recovery", "T13 avaliar +121 s", "evaluate", 1921],
+    ["test_ha_lost", "T14 Home Assistant sem conexão", "ha_lost", 2000],
+  ];
+  scenarios.forEach(([key, label, event, seconds, target, state], index) => {
+    const props = [property("test_mode", "true", "bool"), property("cctv_test_event", event),
+      property("cctv_now", at(seconds), "num")];
+    if (target) props.push(property("cctv_test_target", target), property("cctv_test_state", state));
+    inject(key, "test", label, 240, 810 + index * 42, "test_input", props);
+  });
+  fn("test_input", "test", "TESTE: leitura sintética acumulada", 600, 1080, "test-input", [["test_out"]]);
+  linkOut("test_out", "test", "TESTE → classificar", 860, 1080, ["evaluate_in"]);
+
+  const owned = (node) => node.id.startsWith(PREFIX);
+  return reconcileGeneratedFlows(flows, [...flows.filter((node) => !owned(node)), ...nodes], { isOwned: owned });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const input = process.argv[2] ?? new URL("../flows.json", import.meta.url);
+  const output = process.argv[3] ?? input;
+  const flows = JSON.parse(fs.readFileSync(input, "utf8"));
+  fs.writeFileSync(output, `${JSON.stringify(installCctvMonitor(flows), null, 4)}\n`);
+  console.log("CCTV monitor flow installed");
+}

@@ -141,10 +141,84 @@ na cobertura do MCP sem imagem e sem URL. Nenhuma ferramenta nova foi criada.
 ## Alertas de falha
 
 As entidades Generic Camera não verificam o NVR sem alguém assistindo e não
-ficam indisponíveis quando um canal cai. Os avisos de falha e recuperação
-precisam de uma sonda passiva própria e passam pelo observador global do
-Node-RED, como exige `.codex/instructions/node-red.md`. Ficam como etapa
-seguinte, no backlog.
+ficam indisponíveis quando um canal cai. Por isso a aba `monitoramento_cftv`
+do Node-RED (`cctv_monitor_tab`, gerada por
+`nodered/tools/install-cctv-monitor-flow.mjs`) usa uma sonda passiva própria e
+entrega pelo observador global.
+
+### Sonda passiva
+
+A fonte é a integração nativa **Ping (ICMP)** do Home Assistant:
+
+| Entidade | Alvo | Obrigatória |
+| --- | --- | --- |
+| `binary_sensor.cftv_nvr_online` | IP do NVR | sim |
+| `binary_sensor.cftv_NN_online` | IP da câmera do canal `NN` | não |
+
+- O ICMP não abre RTSP, não acorda o go2rtc, não usa a conta do NVR e não
+  muda nada no NVR, nas câmeras, na gravação ou na rede. O endereço fica no
+  armazenamento do Home Assistant; nenhum IP, URL RTSP ou credencial entra no
+  Git, no fluxo, nos logs ou nos avisos.
+- Avaliadas e descartadas: um teste TCP/RTSP na porta 554 exigiria o endereço
+  no fluxo e uma conexão ao serviço de vídeo; a saúde do fluxo de cada canal
+  (DESCRIBE RTSP ou status de canal do NVR) exige credencial e abre sessão no
+  NVR. Nenhuma das duas é passiva o bastante.
+- As sondas por canal são opcionais. Elas só fazem sentido se as câmeras
+  estiverem na rede da casa; câmeras ligadas na rede PoE interna do NVR não
+  respondem ao Ping do Home Assistant. Sem a entidade, o canal fica
+  `unknown` e não gera aviso. O ICMP mostra que a câmera está na rede, não que
+  o NVR está gravando aquele canal.
+
+### Decisão
+
+- `on` = `online`, `off` = `offline`; ausente, `unavailable`, `unknown` ou
+  Home Assistant desconectado = `unknown`. `unknown` nunca abre nem fecha
+  incidente.
+- **NVR:** `offline` por 180 s abre um incidente crítico; `online` por 120 s o
+  encerra com aviso de retorno.
+- **Canais:** só são julgados com o NVR confirmado `online` (pré-requisito).
+  `offline` por 300 s coloca o canal num incidente único dos canais; a entrada
+  de outro canal avisa de novo, listando todos; um retorno parcial só atualiza
+  o aviso persistente; o último retorno encerra com aviso de retorno.
+- Os prazos e os nomes dos canais ficam no grupo "0. Política visível" da aba;
+  um valor fora dos limites é recusado e o último válido continua valendo.
+- O ciclo de vida de produção fica no contexto `persistent` e sobrevive a
+  reinícios: depois de reiniciar, o Node-RED não repete o alerta nem anuncia
+  um retorno falso. O TESTE usa memória separada.
+
+### Avisos
+
+Os avisos vão ao `observabilidade_global` como `domain_alert`, com
+`observer_alert.audience: "owner"` (a falha exige alguém no local), texto em
+pt-BR e en e a severidade `critical` (NVR), `warning` (canais) ou `resolved`
+(retorno). O proprietário recebe push no celular e aviso persistente no Home
+Assistant; o retorno remove o aviso persistente.
+
+| Evento | Título (pt-BR) | Título (en) |
+| --- | --- | --- |
+| NVR sem resposta | `CFTV: gravador sem resposta` | `CCTV: recorder not responding` |
+| NVR voltou | `CFTV: gravador voltou a responder` | `CCTV: recorder responding again` |
+| Canal sem resposta | `CFTV: câmera sem resposta` / `CFTV: N câmeras sem resposta` | `CCTV: camera not responding` / `CCTV: N cameras not responding` |
+| Canais voltaram | `CFTV: câmeras voltaram a responder` | `CCTV: cameras responding again` |
+
+### Ativação
+
+1. O proprietário cria em Configurações → Dispositivos e serviços →
+   Adicionar integração → **Ping (ICMP)** uma entrada com o IP do NVR e
+   renomeia a entidade para `binary_sensor.cftv_nvr_online`. Opcionalmente,
+   faz o mesmo para cada câmera (`binary_sensor.cftv_NN_online`).
+2. A aba é implantada pelo plano administrativo do Node-RED, com revisão
+   independente e a decisão do proprietário exigida pelo risco.
+3. Para o canal 08, acrescente `"08"` em `channels` na política e crie
+   `binary_sensor.cftv_08_online`.
+
+### Teste
+
+`TESTE` na aba percorre a mesma classificação, confirmação, dedupe e ciclo de
+vida até o dry-run do monitor global, sem push nem aviso persistente.
+`node nodered/tools/test-cctv-monitor-flow.mjs` repete o caminho real para
+queda, duplicata, `unknown`, reinício, retorno, bloqueio dos canais com o NVR
+fora, entrada e saída de canais e o ciclo de produção.
 
 ## Reversão
 
@@ -153,6 +227,10 @@ seguinte, no backlog.
 2. Apague as entradas "Generic Camera" `CFTV NN …` em Configurações →
    Dispositivos e serviços.
 3. Opcionalmente, remova o usuário de visualização do NVR.
+4. Para tirar os alertas, remova a aba `monitoramento_cftv` (nós
+   `cctv_monitor_*`) por um plano administrativo do Node-RED e apague as
+   entradas **Ping (ICMP)** `cftv_*_online`. Os avisos abertos somem com o
+   retorno ou podem ser dispensados no painel.
 
 Nenhuma configuração do NVR, das câmeras, da rede ou da gravação foi
 alterada, então não há nada a restaurar nelas.

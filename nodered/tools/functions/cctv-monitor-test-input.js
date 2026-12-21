@@ -1,0 +1,25 @@
+// TESTE only: cumulative synthetic probe readings in separate memory, then the
+// real evaluation. Never touches production readings, incidents or delivery.
+const OBS = "cctv_monitor_test_observations";
+const now = Number(msg.cctv_now);
+const event = msg.cctv_test_event;
+if (event === "reset") {
+    flow.set(OBS, { ha_link: "up", entities: {} }, "memoryOnly");
+    flow.set("cctv_monitor_test_incidents_v1", { nvr: null, channels: null }, "memoryOnly");
+    node.status({ fill: "blue", shape: "dot", text: "TESTE CFTV: estado sintético zerado" });
+    return null;
+}
+let memo = flow.get(OBS, "memoryOnly") ?? { ha_link: "up", entities: {} };
+if (event === "restart") memo = { ha_link: "unknown", entities: {} };
+if (event === "ha_lost") memo = { ha_link: "lost", entities: {} };
+if (event === "state") {
+    const channels = Object.keys(flow.get("cctv_monitor_policy_v1", "persistent")?.channels ?? {});
+    const targets = msg.cctv_test_target === "all" ? ["nvr", ...channels] : [String(msg.cctv_test_target)];
+    memo.ha_link = "up";
+    for (const target of targets) {
+        memo.entities[target] = { state: String(msg.cctv_test_state), since: now, seen_at: now };
+    }
+}
+flow.set(OBS, memo, "memoryOnly");
+node.status({ fill: "blue", shape: "dot", text: `TESTE CFTV: ${event} ${msg.cctv_test_target ?? ""}`.trim() });
+return { test_mode: true, cctv_now: now, topic: "cctv_test" };
