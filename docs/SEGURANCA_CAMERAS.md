@@ -1,0 +1,159 @@
+# Painel Segurança: câmeras ao vivo
+
+[Português (principal)](SEGURANCA_CAMERAS.md) · [English](SEGURANCA_CAMERAS.en.md)
+
+O painel **Segurança** (barra lateral, `/painel-seguranca`) mostra as câmeras
+do CFTV ao vivo, pelo NVR. A cópia em inglês, **Security**
+(`/seguranca-en`), é só para administradores, como as demais cópias
+(veja [DASHBOARDS.md](DASHBOARDS.md)). A fonte é
+`homeassistant/dashboards/seguranca.yaml`. A cópia em inglês é gerada por
+`node scripts/dashboard-i18n.mjs`.
+
+## Arquitetura
+
+```text
+câmeras ──(ONVIF/RTSP, inalterado)──► NVR ──RTSP──► go2rtc embutido no HA ──WebRTC──► navegador/app
+                                       (grava)      (repassa, sem transcodificar)
+```
+
+- **Fonte única: o NVR.** O HA lê os canais do gravador e não fala com as
+  câmeras. As contas ONVIF que o NVR usa com as câmeras, a gravação contínua,
+  o bitrate, o FPS, a resolução e os codecs ficam intactos.
+- **go2rtc embutido no HA** (integração `go2rtc`, ativa por `default_config`).
+  Ele abre a conexão RTSP só enquanto alguém assiste e compartilha uma
+  conexão por canal entre todas as telas abertas. Entrega o vídeo por WebRTC
+  ao navegador sem transcodificar. Nenhum contêiner novo foi criado.
+- **Entidades Generic Camera**, uma por fluxo:
+  - `camera.cftv_NN`: fluxo secundário H.264 (640×360, 10 FPS), usado no
+    mosaico;
+  - `camera.cftv_NN_hd`: fluxo principal H.265 (2560×1440), usado na vista
+    individual. O navegador decodifica o H.265.
+  - `NN` é o canal do NVR. O nome visível ("01 Portões Frontais") fica no
+    registro de dispositivos e é igual ao rótulo que o NVR grava na imagem.
+- **Por que não ONVIF no HA:** a integração ONVIF do HA aceita só perfis
+  H.264, então perderia o fluxo principal H.265, e ainda assinaria eventos do
+  NVR. Fica para a fase de telemetria.
+- **Por que não Frigate agora:** a primeira entrega não depende de detecção.
+  Frigate e reconhecimento facial seguem no backlog.
+
+## Credenciais
+
+- O NVR tem um usuário próprio para o HA, com permissão **apenas de
+  visualização ao vivo** em todos os canais: sem reprodução, configuração,
+  PTZ, áudio bidirecional ou gestão de usuários. O item fica no Bitwarden.
+- O proprietário digita usuário e senha no formulário da Generic Camera. O
+  agente preenche só a URL, sem credencial, e as opções. O HA guarda a
+  credencial no próprio armazenamento, fora do Git. URLs RTSP com credencial
+  não aparecem em painel, log nem documentação.
+- O snapshot CGI do NVR recusa essa conta. As entidades ficam sem
+  "Still image URL", e a miniatura sai do próprio fluxo.
+
+## Disposição
+
+Medida no navegador do PC (viewport CSS):
+
+| Tela | Mosaico "Câmeras" | Resultado |
+|---|---|---|
+| 1366×768 | 3 colunas, blocos 365×205 | sem rolagem |
+| 1440×900 | 3 colunas, blocos 389×219 | sem rolagem |
+| 1920×1080 | 3 colunas, blocos 549×309 | sem rolagem |
+| celular em pé 390×844 | 2 colunas, blocos 191×108 | todas visíveis |
+| celular deitado 844×390 | 4 colunas, blocos 205×115 | sem rolagem |
+
+- As vistas são do tipo `panel`: o mosaico ocupa a largura toda, sem moldura
+  de seção. A troca de colunas usa cartões `conditional` com condição de
+  tela, e o cartão oculto não abre vídeo.
+- **Área externa** (01–03, rua e portões) e **Área interna** (04–07, dentro
+  do lote) usam 2 colunas.
+- **Tocar** abre a vista individual em HD; a seta volta ao mosaico.
+  **Manter pressionado** abre o diálogo nativo, com tela cheia e
+  picture-in-picture.
+- O canal 08 aparece tracejado como "Pendente de instalação".
+- Avaliado e descartado nesta fase: "1 principal + 7" em vista `sections`.
+  A 1366 px a principal ocupa a linha toda e a altura chega a 1.483 px. Uma
+  câmera que ocupe várias células com responsividade exige cartão próprio
+  (fase 2).
+
+## Implantação
+
+Os painéis estão em **modo storage**. Foram criados pela sessão
+administrativa do HA (`lovelace/dashboards/create`) e preenchidos com
+`lovelace/config/save` a partir do JSON gerado pela fonte YAML. Esta conta
+de agente não grava na configuração de produção do HA. Assim o painel
+entrou no ar sem reiniciar o HA.
+
+- Para atualizar: edite `seguranca.yaml`, rode
+  `node scripts/dashboard-i18n.mjs` e o teste, e publique o JSON de cada
+  idioma com `lovelace/config/save` (`url_path` `painel-seguranca` e
+  `seguranca-en`).
+- **Não registre** esses `url_path` em `configuration.yaml` enquanto as
+  cópias storage existirem: o HA recusaria o painel duplicado. Para migrar
+  para YAML, apague antes os dois painéis storage.
+
+## Desempenho
+
+O Raspberry 5 atende a casa. Leituras de 20 s com `/proc`, `ss` e
+`/sys/class/net`:
+
+| Situação | CPU go2rtc | Sessões RTSP com o NVR | Rede (entrada) |
+|---|---|---|---|
+| Painel fechado | 0% | 0 | — |
+| Mosaico com 7 canais | ~3% de um núcleo | 7 (uma por canal) | ~1,6 Mbit/s |
+| Uma vista HD (H.265 4 MP) | ~2% de um núcleo | 1 | ~9,6 Mbit/s |
+
+- Com a página aberta, o go2rtc do HA abre também um `ffmpeg` por canal para
+  oferecer áudio Opus. Ele lê o restream local (127.0.0.1), não o NVR, e usa
+  cerca de 43 MB e 0,2% de CPU cada. Os fluxos atuais não têm áudio. Esse
+  comportamento é do HA e não é configurável no go2rtc embutido.
+- Ao sair da vista HD, o go2rtc fecha a conexão principal em cerca de 30 s.
+  Com o painel fechado, ficam 0 sessões RTSP, nenhum `ffmpeg` e 0% de CPU
+  do go2rtc.
+
+## Limitações
+
+- H.265 depende do navegador. Chrome no Windows, Safari e Android com
+  decodificação por hardware reproduzem; um navegador sem H.265 mostra erro
+  na vista HD, e o mosaico em H.264 continua funcionando.
+- O primeiro quadro HD leva de 4,5 a 6 s (medido nos 7 canais), o intervalo
+  de quadro-chave do fluxo principal; depois segue a ~20 FPS.
+- O áudio só aparece se o NVR enviar áudio no fluxo. Hoje não envia, e a
+  configuração de gravação não foi alterada.
+
+## Eva e MCP
+
+A política de exposição da Eva
+(`scripts/raspberry-mcp/eva-exposure/rules.json`) exclui o domínio `camera`
+por privacidade de imagem. O broker de estados do MCP publica só o estado das
+entidades `camera.*` (`coverage_state_only`). Assim, as 14 entidades entram
+na cobertura do MCP sem imagem e sem URL. Nenhuma ferramenta nova foi criada.
+
+## Alertas de falha
+
+As entidades Generic Camera não verificam o NVR sem alguém assistindo e não
+ficam indisponíveis quando um canal cai. Os avisos de falha e recuperação
+precisam de uma sonda passiva própria e passam pelo observador global do
+Node-RED, como exige `.codex/instructions/node-red.md`. Ficam como etapa
+seguinte, no backlog.
+
+## Reversão
+
+1. Apague os painéis **Segurança** e **Security** em Configurações →
+   Painéis.
+2. Apague as entradas "Generic Camera" `CFTV NN …` em Configurações →
+   Dispositivos e serviços.
+3. Opcionalmente, remova o usuário de visualização do NVR.
+
+Nenhuma configuração do NVR, das câmeras, da rede ou da gravação foi
+alterada, então não há nada a restaurar nelas.
+
+## Câmera 08 e expansão até 15
+
+Para cada canal novo:
+1. Crie as entradas Generic Camera do fluxo secundário (`subtype=1`) e do
+   principal (`subtype=0`), com a mesma conta.
+2. Renomeie para `camera.cftv_NN` e `camera.cftv_NN_hd`.
+3. Troque o bloco pendente pelo cartão do canal e acrescente a vista
+   individual.
+
+Com 9 a 15 canais, o mosaico passa a 4 colunas no computador, 4×4 = 16
+espaços.

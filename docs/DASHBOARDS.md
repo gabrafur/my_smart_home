@@ -14,6 +14,8 @@ Todos ficam em YAML em `homeassistant/dashboards/` e são registrados em
 | Car | `/creta-en` | Só administradores | Overview, Details | `en/vehicle_primary.yaml` (gerado) |
 | Mapa | `/map` (nativo) | Todos | Mapa | `location.yaml`, aplicado por `consolidated_map` |
 | Chat | `/chat-assistants` | Todos | Codex | `chat.yaml` |
+| Segurança | `/painel-seguranca` | Todos | Câmeras, Área externa, Área interna | `seguranca.yaml` ([câmeras](SEGURANCA_CAMERAS.md)) |
+| Security | `/seguranca-en` | Só administradores | Cameras, Street side, Inside the lot | `en/seguranca.yaml` (gerado) |
 | System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Network and backups, Codex, RTX 4070 | `en/sistema.yaml` (gerado de `sistema.yaml`) |
 
 O painel Casa é o padrão do sistema (dado de sistema `frontend` ›

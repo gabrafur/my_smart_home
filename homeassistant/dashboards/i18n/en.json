@@ -3,13 +3,20 @@
   "outputs": {
     "casa.yaml": "en/casa.yaml",
     "vehicle_primary.yaml": "en/vehicle_primary.yaml",
-    "sistema.yaml": "en/sistema.yaml"
+    "sistema.yaml": "en/sistema.yaml",
+    "seguranca.yaml": "en/seguranca.yaml"
   },
   "navigation": {
     "/creta-viagens": "/creta-en",
-    "/painel-casa": "/casa-en"
+    "/painel-casa": "/casa-en",
+    "/painel-seguranca": "/seguranca-en"
   },
   "exact": {
+    "Câmeras": "Cameras",
+    "Grade": "Grid",
+    "Área externa": "Street side",
+    "Área interna": "Inside the lot",
+    "08 · Pendente de instalação": "08 · Awaiting installation",
     "Quilometragem": "Mileage",
     "Este mês": "This month",
     "No ano": "This year",
@@ -670,6 +677,13 @@
     "Aviso crítico SMART do SSD": "SSD SMART critical warning"
   },
   "keep": [
+    "01 Portões Frontais",
+    "02 Rua Visão Esquerda",
+    "03 Rua Visão Direita",
+    "04 Fachada Interna",
+    "05 Lateral Interna",
+    "06 Fundos",
+    "07 Garagem",
     "Alexa Media",
     "CPU",
     "Chat",

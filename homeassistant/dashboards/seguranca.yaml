@@ -1,0 +1,196 @@
+# Painel Segurança: câmeras do CFTV ao vivo pelo NVR, para todos os moradores.
+#
+# Regras de desenho (docs/SEGURANCA_CAMERAS.md):
+# - toda imagem é vídeo ao vivo (camera_view: live); nenhum cartão mostra
+#   foto estática como se fosse transmissão;
+# - o mosaico usa o fluxo secundário H.264 do NVR (640×360, 10 FPS); o go2rtc
+#   embutido do HA abre o RTSP só enquanto alguém assiste, compartilha a
+#   conexão entre telas e não transcodifica o vídeo no Raspberry;
+# - camera.cftv_NN: NN é o canal do NVR. O nome visível vem do registro
+#   ("01 Portões Frontais"), igual ao rótulo gravado pelo NVR na imagem;
+# - vistas "panel": o mosaico ocupa a largura toda, sem moldura de seção.
+#   3 colunas a partir de 600 px (computador, tablet), 4 em telas baixas
+#   (celular deitado) e 2 no celular em pé; o cartão oculto não é desenhado
+#   e não abre vídeo;
+# - tocar abre a vista individual (seta volta ao mosaico); manter pressionado
+#   abre o diálogo nativo, com tela cheia e picture-in-picture;
+# - o canal 08 aparece como "pendente" até a câmera existir; ao instalar,
+#   troque o cartão pelo mesmo modelo das demais (camera.cftv_08).
+title: Segurança
+views:
+  - title: Câmeras
+    path: cameras
+    icon: mdi:cctv
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px)"
+            card:
+              type: grid
+              columns: 3
+              square: false
+              cards: &all_cameras
+                - &camera
+                  type: picture-entity
+                  entity: camera.cftv_01
+                  camera_view: live
+                  show_state: false
+                  aspect_ratio: "16:9"
+                  fit_mode: contain
+                  tap_action:
+                    action: navigate
+                    navigation_path: /painel-seguranca/camera-01
+                  hold_action:
+                    action: more-info
+                - &camera_02
+                  <<: *camera
+                  entity: camera.cftv_02
+                  tap_action:
+                    action: navigate
+                    navigation_path: /painel-seguranca/camera-02
+                - &camera_03
+                  <<: *camera
+                  entity: camera.cftv_03
+                  tap_action:
+                    action: navigate
+                    navigation_path: /painel-seguranca/camera-03
+                - &camera_04
+                  <<: *camera
+                  entity: camera.cftv_04
+                  tap_action:
+                    action: navigate
+                    navigation_path: /painel-seguranca/camera-04
+                - &camera_05
+                  <<: *camera
+                  entity: camera.cftv_05
+                  tap_action:
+                    action: navigate
+                    navigation_path: /painel-seguranca/camera-05
+                - &camera_06
+                  <<: *camera
+                  entity: camera.cftv_06
+                  tap_action:
+                    action: navigate
+                    navigation_path: /painel-seguranca/camera-06
+                - &camera_07
+                  <<: *camera
+                  entity: camera.cftv_07
+                  tap_action:
+                    action: navigate
+                    navigation_path: /painel-seguranca/camera-07
+                - type: picture-glance
+                  title: 08 · Pendente de instalação
+                  image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 90'%3E%3Crect x='1' y='1' width='158' height='88' rx='3' fill='%23808a99' fill-opacity='0.10' stroke='%23808a99' stroke-opacity='0.45' stroke-dasharray='4 3'/%3E%3C/svg%3E"
+                  aspect_ratio: "16:9"
+                  entities: []
+          # Celular deitado: 4 colunas para as duas fileiras caberem na altura.
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: grid
+              columns: 4
+              square: false
+              cards: *all_cameras
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px)"
+            card:
+              type: grid
+              columns: 2
+              square: false
+              cards: *all_cameras
+
+  # Rua e portões: o que está fora do lote.
+  - title: Área externa
+    path: externa
+    icon: mdi:road-variant
+    type: panel
+    cards:
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - *camera
+          - *camera_02
+          - *camera_03
+
+  # Dentro do lote: fachada, lateral, fundos e garagem.
+  - title: Área interna
+    path: interna
+    icon: mdi:home-outline
+    type: panel
+    cards:
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - *camera_04
+          - *camera_05
+          - *camera_06
+          - *camera_07
+
+  # Vistas individuais: fluxo principal do NVR (H.265, 2560×1440) repassado
+  # sem transcodificar; o navegador decodifica. A seta volta ao mosaico; o
+  # título já mostra o nome, então o cartão não repete o rodapé.
+  - &single
+    title: 01 Portões Frontais
+    path: camera-01
+    subview: true
+    back_path: /painel-seguranca/cameras
+    type: panel
+    cards:
+      - &single_camera
+        type: picture-entity
+        entity: camera.cftv_01_hd
+        camera_view: live
+        show_name: false
+        show_state: false
+        aspect_ratio: "16:9"
+        fit_mode: contain
+        tap_action:
+          action: more-info
+        hold_action:
+          action: more-info
+  - <<: *single
+    title: 02 Rua Visão Esquerda
+    path: camera-02
+    cards:
+      - <<: *single_camera
+        entity: camera.cftv_02_hd
+  - <<: *single
+    title: 03 Rua Visão Direita
+    path: camera-03
+    cards:
+      - <<: *single_camera
+        entity: camera.cftv_03_hd
+  - <<: *single
+    title: 04 Fachada Interna
+    path: camera-04
+    cards:
+      - <<: *single_camera
+        entity: camera.cftv_04_hd
+  - <<: *single
+    title: 05 Lateral Interna
+    path: camera-05
+    cards:
+      - <<: *single_camera
+        entity: camera.cftv_05_hd
+  - <<: *single
+    title: 06 Fundos
+    path: camera-06
+    cards:
+      - <<: *single_camera
+        entity: camera.cftv_06_hd
+  - <<: *single
+    title: 07 Garagem
+    path: camera-07
+    cards:
+      - <<: *single_camera
+        entity: camera.cftv_07_hd

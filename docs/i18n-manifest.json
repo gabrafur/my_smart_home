@@ -164,6 +164,7 @@
     { "id": "portao-garagem-rele-local", "area": "features", "strategy": "full pair", "pt": "docs/PORTAO_GARAGEM_RELE_LOCAL.md", "en": "docs/PORTAO_GARAGEM_RELE_LOCAL.en.md" },
     { "id": "raspberry-pi-system-health", "area": "operations", "strategy": "full pair", "pt": "docs/RASPBERRY_PI_SYSTEM_HEALTH.md", "en": "docs/RASPBERRY_PI_SYSTEM_HEALTH.en.md" },
     { "id": "dashboards", "area": "features", "strategy": "full pair", "pt": "docs/DASHBOARDS.md", "en": "docs/DASHBOARDS.en.md" },
+    { "id": "seguranca-cameras", "area": "features", "strategy": "full pair", "pt": "docs/SEGURANCA_CAMERAS.md", "en": "docs/SEGURANCA_CAMERAS.en.md" },
     { "id": "recorder-retention-nodered", "area": "operations", "strategy": "full pair", "pt": "docs/RECORDER_RETENTION_NODERED.md", "en": "docs/RECORDER_RETENTION_NODERED.en.md" },
     { "id": "operations-storage-audit", "area": "operations", "strategy": "full pair", "pt": "docs/operations/storage-audit.md", "en": "docs/operations/storage-audit.en.md" },
     { "id": "operations-storage-audit-phase-2", "area": "operations", "strategy": "full pair", "pt": "docs/operations/storage-audit-phase-2.md", "en": "docs/operations/storage-audit-phase-2.en.md" },
