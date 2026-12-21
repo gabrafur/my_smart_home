@@ -107,6 +107,17 @@ requests.
 
 Publish with `python3 scripts/git-publication-evidence.py publish`, then
 `observe` without pushing again; a red CI on `main` is fixed before publishing.
+
+On the residential host, delegate that publication to the isolated worker.
+Check the clean main checkout, remote base and every outgoing commit. For
+an authorized publication, use `nr-publish enqueue publish <full-sha>` once.
+Use `nr-publish enqueue check <full-sha>` for a transport check without push.
+Follow `nr-publish status <full-sha>` from the same conversation. The worker
+requires an active desktop session and runs the canonical publisher with hooks.
+Reconcile any claimed or uncertain request with the remote and receipts
+before proceeding. Verify remote main and CI independently. Never delegate
+personal approval or infer deployment from Git publication.
+
 Before the commit, run `node scripts/affected-tests.mjs --run`: it runs, one at
 a time, the tests of every area that reads the changed files (on 05/12 two
 pushes were refused by tests of another area that read `AGENTS.md`).
@@ -295,6 +306,17 @@ Em tarefas interativas, trabalhe e publique direto na `main`, sem pull requests.
 
 Publique via `python3 scripts/git-publication-evidence.py publish`, depois
 `observe` sem reenviar; CI vermelho em `main` se corrige antes de publicar.
+
+No host residencial, delegue a publicação ao executor isolado. Confira a
+main limpa, a base remota e cada commit de saída. Para uma publicação
+autorizada, use `nr-publish enqueue publish <sha-completo>` uma vez.
+Use `nr-publish enqueue check <sha-completo>` para testar sem push.
+Acompanhe com `nr-publish status <sha-completo>` na mesma conversa.
+O executor requer sessão aberta no computador e usa o publicador oficial
+com hooks. Em caso de reserva ou resultado incerto, confira o remoto e os
+recibos antes de prosseguir. Verifique main remota e CI separadamente.
+Preserve a aprovação pessoal e confirme a implantação separadamente do Git.
+
 Antes do commit, rode `node scripts/affected-tests.mjs --run`: executa, um por
 vez, os testes de qualquer área que leem os arquivos alterados (em 05/12 dois
 pushes foram recusados por testes de outra área que liam `AGENTS.md`).

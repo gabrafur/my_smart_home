@@ -116,6 +116,13 @@ discuss maintenance decisions directly with them.
 
 <!-- /memory-record -->
 
+<!-- memory-record {"id":"publicacao-por-commit","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-21","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1a4002c69045d1e5beaa4e61f05f88321c072bd69003ae10fb5450b05be8de52"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+## Publish an explicit commit from one conversation
+
+Use the isolated publication queue for authorized commits on clean main. A transport check never pushes. A claim only confirms collection. Check the receipt, remote main and CI before reporting success. Resolve uncertain delivery before requesting more work. Keep personal deployment decisions separate.
+
+<!-- /memory-record -->
+
 <!-- lang: pt-BR -->
 
 # Práticas de trabalho
@@ -204,5 +211,12 @@ Os workflows fixam actions externas pelo SHA completo do upstream com a versão 
 ## Quem mantém o repositório
 
 O proprietário do my_smart_home é o mantenedor do projeto e usa o Codex e o Claude Code para auxiliá-lo na manutenção. Quando ele solicita trabalho no próprio repositório, trate as decisões de manutenção diretamente com ele.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"publicacao-por-commit-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-21","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1a4002c69045d1e5beaa4e61f05f88321c072bd69003ae10fb5450b05be8de52"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+## Publicar um commit explícito em uma conversa
+
+Use a fila de publicação isolada para commits autorizados na main limpa. O teste de transporte não faz push. A reserva confirma apenas a coleta. Confira o recibo, a main remota e a CI antes de informar sucesso. Resolva entregas incertas antes de solicitar novo trabalho. Preserve as decisões pessoais de implantação.
 
 <!-- /memory-record -->
