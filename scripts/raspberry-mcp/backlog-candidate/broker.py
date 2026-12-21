@@ -18,7 +18,9 @@ def gate(request, policy, uid):
     name, args = request["name"], request["arguments"]
     b.require(type(args) is dict)
     values = args.copy()
-    if name == "backlog_append":
+    if name in ("backlog_update", "backlog_history"):
+        b.require(policy.get("structured_updates") is True, "policy_refused")
+    if name in b.WRITES:
         b.require(policy.get("confirmation") == "conversation_preview_v1", "policy_refused")
         proof = values.pop("confirmation", "")
         b.require(type(proof) is str and (not proof or b.re.fullmatch("[a-f0-9]{64}", proof)))
@@ -30,19 +32,22 @@ def challenge(key, values, period):
 
 
 def handle(service, request, key, now):
-    if request["name"] != "backlog_append":
+    if request["name"] not in b.WRITES:
         return service.dispatch("tools/call", request)
     values = request["arguments"].copy()
     proof = values.pop("confirmation", "")
     period = int(now) // 600
+    binding = values
+    if request["name"] == "backlog_update":
+        binding = [request["name"], values, b.digest(b.encode(service.reviewed))]
     if proof:
-        b.require(any(hmac.compare_digest(proof, challenge(key, values, i))
+        b.require(any(hmac.compare_digest(proof, challenge(key, binding, i))
                       for i in (period, period-1)), "preview_expired_or_changed")
     result = service.call(request["name"], values, preview=not proof)
     if result.get("state") == "confirmation_required":
-        result.update(confirmation=challenge(key, values, period),
+        result.update(confirmation=challenge(key, binding, period),
                       expires_at=(period+2)*600,
-                      instruction="Show priority, title and description. Wait for explicit owner approval in a NEW message. Do not call again before approval.")
+                      instruction="Show affected IDs, before, after and impacts. Wait for explicit owner approval in a NEW message. Do not call again before approval.")
     return dict(content=[dict(type="text",text=b.encode(result).decode())],
                 structuredContent=result,isError="error" in result)
 

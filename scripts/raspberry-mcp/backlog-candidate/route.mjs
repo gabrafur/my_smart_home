@@ -31,7 +31,7 @@ export function withBacklog(prior, {allowed, confirm, broker}) {
     const input = structuredClone({name, arguments:params.arguments});
     try {
       if (await allowed(name) !== true) return failure(id, -32601, "not_available");
-      if (name === "backlog_append" && await confirm(structuredClone(input)) !== true)
+      if (byName.get(name).annotations.destructiveHint && await confirm(structuredClone(input)) !== true)
         return failure(id, -32600, "confirmation_required");
       const result = await broker(input);
       if (!Array.isArray(result?.content) || typeof result.isError !== "boolean")

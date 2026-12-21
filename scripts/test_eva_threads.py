@@ -111,6 +111,7 @@ class EvaThreadsTest(unittest.TestCase):
         self.f = Fixture(self.tmp.name)
         self.patch = mock.patch.dict(os.environ, self.f.env())
         self.patch.start()
+        self.enterContext(mock.patch.object(et, 'BACKLOG', self.f.root / 'queue/BACKLOG.md'))
         self.policy = et.load_policy()
 
     def tearDown(self):
@@ -231,6 +232,21 @@ class EvaThreadsTest(unittest.TestCase):
         self.assertEqual(plan[tid(8)], 'delete')
         self.assertIsNone(plan[tid(9)], 'a subagent waits for its parent to go idle')
         self.assertEqual(plan[tid(10)], 'archive', 'without proof of Eva origin it follows the owner policy')
+
+    def test_permanent_queue_precedes_legacy_and_blocks_on_loss(self):
+        legacy = self.f.local_state / 'eva-maintenance/a/b'
+        legacy.mkdir(parents=True)
+        (legacy / 'BACKLOG.md').write_text('old')
+        target = et.paths()['backlog']
+        target.parent.mkdir()
+        with self.assertRaises(et.Refused):
+            et.backlog_text(et.paths())
+        target.write_text('current')
+        self.assertEqual(et.backlog_text(et.paths()), 'current')
+        target.unlink()
+        target.symlink_to(legacy / 'BACKLOG.md')
+        with self.assertRaises(et.Refused):
+            et.backlog_text(et.paths())
 
     def test_owner_approval_turns_a_proposal_into_a_deletion(self):
         self.f.thread(1, archived=1, updated_at_ms=NOW - 200 * DAY)

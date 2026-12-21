@@ -28,10 +28,10 @@ class BacklogTests(unittest.TestCase):
         return self.client.call("backlog_append", WRITE | args)
 
     def test_contract(self):
-        self.assertEqual([t["name"] for t in b.TOOLS], ["backlog_read", "backlog_search", "backlog_get", "backlog_append"])
+        self.assertEqual([t["name"] for t in b.TOOLS], ["backlog_read", "backlog_search", "backlog_get", "backlog_history", "backlog_update", "backlog_append"])
         for t in b.TOOLS:
             self.assertFalse(t["inputSchema"]["additionalProperties"])
-            self.assertEqual(t["annotations"]["readOnlyHint"], t["name"] != "backlog_append")
+            self.assertEqual(t["annotations"]["readOnlyHint"], t["name"] not in b.WRITES)
         self.assertIn("error", self.client.call("backlog_delete", READ))
 
     def test_in_process_mcp_roundtrip(self):
@@ -43,7 +43,7 @@ class BacklogTests(unittest.TestCase):
             self.assertEqual(response["isError"], "error" in result)
             return result
 
-        read, search, get, append = self.client.dispatch("tools/list", {})["tools"]
+        read, search, get, history, update, append = self.client.dispatch("tools/list", {})["tools"]
         before = invoke(read["name"], READ)
         receipt = invoke(append["name"], WRITE | dict(expected_sha256=before["sha256"]))
         after = invoke(read["name"], READ)
@@ -378,3 +378,186 @@ class BacklogTests(unittest.TestCase):
             self.assertNotEqual(stale.returncode, 0)
             self.assertEqual(stale.stderr.strip(), b"conflict")
             self.assertEqual(target.read_bytes(), new)
+
+    def update(self, key, field, value, op, **overrides):
+        return dict(host="raspberry", operation_id=op * 32, item_id=key, field=field,
+                    value=value, reason="Reviewed evidence.",
+                    expected_sha256=b.digest(self.content())) | overrides
+
+    def test_update_confirmation_and_history(self):
+        import broker
+        self.append()
+        args = self.update(WRITE["operation_id"], "state", "partial", "b")
+        def invoke(now, **kw):
+            request = dict(name="backlog_update", arguments=args | kw)
+            return broker.handle(self.client, request, b"test", now)["structuredContent"]
+        before = self.content()
+        preview = invoke(10)
+        self.assertEqual(preview["preview"]["before"]["state"], "open")
+        self.assertEqual(preview["preview"]["after"]["state"], "partial")
+        proof = preview["confirmation"]
+        for now, change in [(1200, {}), (11, dict(value="done")), (11, dict(reason="Different"))]:
+            with self.assertRaises(b.Refused):
+                invoke(now, confirmation=proof, **change)
+        self.assertEqual(self.content(), before)
+        receipt = invoke(11, confirmation=proof)
+        self.assertEqual(receipt["state"], "committed")
+        self.assertEqual(self.content("b"*32 + ".bak"), before)
+        self.assertTrue(invoke(12, confirmation=proof)["replay"])
+        self.assertEqual(self.read()["items"][-1]["state"], "partial")
+        query = dict(host="raspberry", item_id=args["item_id"], expected_sha256=receipt["after"])
+        result = self.client.call("backlog_history", dict(query, offset=1, limit=1))
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(result["items"][0]["change"], preview["preview"])
+        self.assertEqual(self.client.call("backlog_update", args | dict(operation_id="c"*32)),
+                         {"error":"conflict"})
+
+    def test_reviewed_legacy_and_redaction(self):
+        key = self.read()["items"][0]["item_id"]
+        args = self.update(key, "title", "New title", "b")
+        call = lambda a: self.client.call("backlog_update", a)
+        self.assertEqual(call(args)["error"], "review_required")
+        self.client.reviewed[b.digest(SEED.splitlines()[1])] = "Reviewed"
+        self.assertEqual(call(args | dict(value="secret"))["error"], "unsafe_text")
+        receipt = call(args)
+        self.assertNotIn(b"private sample", b.encode(receipt))
+        self.assertIn(b"private sample", self.content())
+        self.assertEqual(self.read()["items"][0]["item_id"], key)
+        self.assertEqual(self.read()["items"][0]["title"], "New title")
+        b.publish(self.root, b.TARGET, self.content().replace(b"private", b"changed"),
+                  b.read_file(self.root, b.TARGET))
+        self.assertTrue(self.read()["items"][0]["redacted"])
+
+    def test_relations_reopen_and_cycles(self):
+        self.append()
+        self.append(operation_id="b"*32, title="Child", expected_sha256=b.digest(self.content()))
+        def write(source, field, value, op):
+            return self.client.call("backlog_update", self.update(source*32, field, value, op))
+        self.assertEqual(write("b", "parent", "a"*32, "c")["state"], "committed")
+        self.assertEqual(write("a", "parent", "b"*32, "d")["error"], "invalid_relation")
+        self.assertEqual(write("b", "duplicate_of", "a"*32, "e")["state"], "committed")
+        self.assertEqual(self.read()["items"][-1]["state"], "done")
+        change = write("b", "state", "open", "f")["change"]
+        self.assertNotIn("duplicate_of", change["after"])
+        self.assertEqual(self.read()["total"], 5)
+
+    def test_offline_staging_and_restore(self):
+        import stage_queue
+        import tempfile
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            def directory():
+                fd = os.open(stack.enter_context(tempfile.TemporaryDirectory()), os.O_DIRECTORY)
+                stack.callback(os.close, fd)
+                return fd
+            src, dst, restore = directory(), directory(), directory()
+            b.publish(src, b.TARGET, SEED, mode=0o644)
+            info = os.fstat(src)
+            policy = dict(identity=[info.st_dev, info.st_ino], summaries_hash=b.digest(b"{}"))
+            def stage(expected):
+                return stage_queue.stage(src, dst, self.root, policy, b"{}", expected)
+            with self.assertRaisesRegex(b.Refused, "conflict"):
+                stage("0"*64)
+            publish = b.publish
+            def interrupt(fd, *args, **kwargs):
+                if fd == dst:
+                    raise InterruptedError()
+                publish(fd, *args, **kwargs)
+            with patch.object(b, "publish", side_effect=interrupt):
+                with self.assertRaises(InterruptedError):
+                    stage(b.digest(SEED))
+            name = "migration-" + b.digest(SEED) + ".bak"
+            saved = b.read_file(self.root, name)
+            self.assertEqual(os.listdir(dst), [])
+            result = stage(b.digest(SEED))
+            self.assertEqual(b.read_file(self.root, name), saved)
+            self.assertEqual(result["states"], dict(open=1, partial=1, done=1))
+            self.assertEqual(result["before"], result["after"])
+            backup = self.content("migration-" + result["before"] + ".bak")
+            b.publish(restore, b.TARGET, backup, mode=0o644)
+            for fd in (src, dst, restore):
+                self.assertEqual(b.read_file(fd, b.TARGET, mode=0o644)[0], SEED)
+            with self.assertRaisesRegex(b.Refused, "destination"):
+                stage(b.digest(SEED))
+
+    def test_update_policy_and_summary_change(self):
+        import broker
+        self.append()
+        args = self.update("a"*32, "priority", "P1", "b")
+        req = dict(name="backlog_update", arguments=args)
+        policy = dict(enabled=True, peer_uid=20, confirmation="conversation_preview_v1")
+        with self.assertRaisesRegex(b.Refused, "policy_refused"):
+            broker.gate(req, policy, 20)
+        broker.gate(req, policy | dict(structured_updates=True), 20)
+        preview = broker.handle(self.client, req, b"test", 100)["structuredContent"]
+        args["confirmation"] = preview["confirmation"]
+        self.client.reviewed["0"*64] = "New projection"
+        with self.assertRaisesRegex(b.Refused, "preview_expired_or_changed"):
+            broker.handle(self.client, req, b"test", 101)
+
+    def test_structured_fields_and_receipt_recovery(self):
+        import broker
+        self.append()
+        key = WRITE["operation_id"]
+        values = dict(priority="P1", title="Changed", description="New description",
+                      evidence="Validated", dependencies="Review", acceptance="Verified",
+                      next_action="Observe", blockers="Waiting", resume="Ready")
+        for n, (field, value) in enumerate(values.items(), 1):
+            args = self.update(key, field, value, str(n))
+            request = dict(name="backlog_update", arguments=args | dict(confirmation="0"*64))
+            with self.assertRaisesRegex(b.Refused, "preview_expired_or_changed"):
+                broker.handle(self.client, request, b"test", 100)
+            result = self.client.call("backlog_update", args)
+            self.assertEqual(result["state"], "committed")
+            self.assertEqual(self.client.call("backlog_update", args)["replay"], True)
+        item = self.client.call("backlog_get", dict(host="raspberry", item_id=key,
+                                expected_sha256=b.digest(self.content())))["item"]
+        self.assertEqual(item["fields"], values | dict(state="open"))
+        self.assertEqual(self.client.call("backlog_search", READ | dict(query="Observe"))["total"], 1)
+        self.assertEqual(self.content().count(b"[current]"), 1)
+
+    def test_snapshot_roundtrip(self):
+        import snapshot
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            queue = root / "queue"
+            queue.mkdir()
+            doc = queue / b.TARGET
+            doc.write_bytes(SEED)
+            private = root / "private"
+            private.mkdir()
+            (private / "audit.json").write_text("[]")
+            output = root / "snapshot"
+            output.mkdir()
+            with self.assertRaises(ValueError):
+                snapshot.capture([doc, private], output, doc, "0"*64)
+            result = snapshot.capture([doc, private], output, doc, b.digest(SEED))
+            self.assertEqual(result["files"], 2)
+            self.assertTrue(result["restore_verified"])
+            self.assertEqual(result["archive_sha256"], b.digest((output / "recovery.tar").read_bytes()))
+            self.assertIn("queue.acl", (output / "SHA256SUMS").read_text())
+            (private / "link").symlink_to(doc)
+            with self.assertRaises(ValueError):
+                snapshot.inventory([private])
+
+    def test_migration_never_overwrites_a_conflicting_backup(self):
+        import stage_queue
+        import tempfile
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            def queue():
+                fd = os.open(stack.enter_context(tempfile.TemporaryDirectory()), os.O_DIRECTORY)
+                stack.callback(os.close, fd)
+                return fd
+            src, dst = queue(), queue()
+            b.publish(src, b.TARGET, SEED, mode=0o644)
+            info = os.fstat(src)
+            policy = dict(identity=[info.st_dev, info.st_ino], summaries_hash=b.digest(b"{}"))
+            name = "migration-" + b.digest(SEED) + ".bak"
+            b.publish(self.root, name, b"other")
+            with self.assertRaisesRegex(b.Refused, "backup_invalid"):
+                stage_queue.stage(src, dst, self.root, policy, b"{}", b.digest(SEED))
+            self.assertEqual(os.listdir(dst), [])
+            self.assertEqual(self.content(name), b"other")

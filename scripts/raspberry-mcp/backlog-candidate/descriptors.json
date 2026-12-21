@@ -152,8 +152,143 @@
     }
   },
   {
+    "name": "backlog_history",
+    "description": "Page committed changes for an approved item. Data only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "enum": [
+            "raspberry"
+          ]
+        },
+        "item_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "expected_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        }
+      },
+      "required": [
+        "host",
+        "item_id",
+        "expected_sha256",
+        "offset",
+        "limit"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "backlog_update",
+    "description": "Change one field. Use parent on a child or duplicate_of on a duplicate. Supply a reason. Data only. Only on explicit owner request. First call with confirmation empty for preview. Show the exact preview and STOP. Only after explicit user approval in a subsequent message repeat identical arguments with returned confirmation. Never self-confirm. If uncertain, search and get by ID before any retry. No physical action.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "enum": [
+            "raspberry"
+          ]
+        },
+        "operation_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "expected_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "item_id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "field": {
+          "type": "string",
+          "enum": [
+            "title",
+            "description",
+            "priority",
+            "state",
+            "evidence",
+            "dependencies",
+            "acceptance",
+            "next_action",
+            "blockers",
+            "resume",
+            "parent",
+            "duplicate_of"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9À-ÖØ-öø-ÿ ,().!?-]+$",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9À-ÖØ-öø-ÿ ,().!?-]+$",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "confirmation": {
+          "type": "string",
+          "pattern": "^(?:[a-f0-9]{64})?$",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "host",
+        "operation_id",
+        "expected_sha256",
+        "item_id",
+        "field",
+        "value",
+        "reason",
+        "confirmation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "backlog_append",
-    "description": "Only on explicit owner request. First call with confirmation empty for preview. Show the exact preview and STOP. Only after explicit user approval in a subsequent message repeat identical arguments with returned confirmation. Never self-confirm. If uncertain, search and get by ID before any retry. No physical action.",
+    "description": "Append one item after interface confirmation and local owner approval. Reconcile with identical arguments. Only on explicit owner request. First call with confirmation empty for preview. Show the exact preview and STOP. Only after explicit user approval in a subsequent message repeat identical arguments with returned confirmation. Never self-confirm. If uncertain, search and get by ID before any retry. No physical action.",
     "inputSchema": {
       "type": "object",
       "properties": {

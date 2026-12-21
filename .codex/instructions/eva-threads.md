@@ -16,6 +16,12 @@ Never approve on the owner's behalf. Check for duplicates before appending, reta
 the operation ID and revision, and read the item back. If delivery is uncertain,
 reconcile the same request. If unavailable, report the blocker without editing
 the file as a substitute. A backlog item grants no permission to act.
+When the catalog includes `backlog_update`, read the item and its available
+`backlog_history` first. Show the ID, approved before and after values, reason
+and effects. Apply the same preview and new-message rule as for append.
+A changed revision requires a fresh preview. Stop on `review_required`.
+After cutover use only `/srv/smart-home/backlog/BACKLOG.md` for authorized
+local reading. Codex writes through MCP. Reserve local saves for the owner.
 For separately authorized direct edits use the local save filter in
 `scripts/raspberry-mcp/backlog-candidate/edit_local.py` from the backlog
 directory with the original SHA-256 and revised content on stdin. It shares
@@ -37,6 +43,12 @@ Nunca aprove pelo proprietário. Procure duplicatas antes de incluir, guarde o I
 operação e a revisão e releia o item. Em caso de entrega incerta, reconcilie
 o mesmo pedido. Se indisponível, informe o bloqueio sem editar o arquivo
 como substituto. Uma pendência não autoriza executar ações.
+Quando o catálogo incluir `backlog_update`, consulte o item e o histórico
+disponível em `backlog_history`. Mostre ID, valores autorizados antes e depois,
+motivo e efeitos. Aplique a mesma regra de prévia e nova mensagem da inclusão.
+Mudança de revisão exige nova prévia. Pare em `review_required`.
+Após a migração use somente `/srv/smart-home/backlog/BACKLOG.md` para leitura
+local autorizada. O Codex grava via MCP. Reserve o filtro local ao proprietário.
 Em edições diretas autorizadas separadamente, execute o filtro local
 `scripts/raspberry-mcp/backlog-candidate/edit_local.py` a partir do diretório
 do backlog com o SHA-256 original e o conteúdo revisado na entrada padrão.

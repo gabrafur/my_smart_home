@@ -50,6 +50,7 @@ POLICY_PATH = ROOT / 'scripts/eva-threads.policy.json'
 DAY_MS = 86_400_000
 THREAD_ID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 BROKER_NAME = re.compile(r'^raspberry-task-[0-9a-f]{32}$')
+BACKLOG = Path('/srv/smart-home/backlog/BACKLOG.md')
 BACKLOG_GLOB = 'eva-maintenance/*/*/BACKLOG.md'
 MAX_MESSAGE = 8 * 1024 * 1024
 
@@ -76,6 +77,7 @@ def paths() -> dict[str, Path]:
         'legacy_db': env_path('EVA_THREADS_LEGACY_DB',
                               Path('/var/lib/raspberry-mcp-operations/codex-control/jobs.sqlite3')),
         'state': env_path('EVA_THREADS_STATE', ROOT / '.local-secrets/eva-threads'),
+        'backlog': BACKLOG,
         'local_state': env_path('EVA_THREADS_LOCAL_STATE', ROOT / '.local-state'),
         'disk': env_path('EVA_THREADS_DISK', ROOT),
         'spool': env_path('EVA_THREADS_SPOOL', Path('/var/lib/raspberry-eva-notices/spool')),
@@ -138,6 +140,19 @@ def delete_approvals(p: dict[str, Path]) -> set[str]:
 
 
 def backlog_text(p: dict[str, Path]) -> str:
+    # Once provisioned, missing or unreadable data must block retention.
+    target = p['backlog']
+    try:
+        target.parent.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        try:
+            if target.resolve(strict=True) != target or not target.is_file():
+                raise Refused('unsafe_backlog')
+            return target.read_text(encoding='utf-8')
+        except (OSError, UnicodeError, RuntimeError) as exc:
+            raise Refused('unavailable_backlog') from exc
     parts = []
     for path in sorted(p['local_state'].glob(BACKLOG_GLOB)):
         try:

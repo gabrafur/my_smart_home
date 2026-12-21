@@ -1,5 +1,6 @@
 [Unit]
 Description=Private MCP backlog broker
+RequiresMountsFor=/srv/smart-home/backlog /var/lib/raspberry-backlog
 [Service]
 User=@OWNER@
 Group=@GROUP@
@@ -30,5 +31,5 @@ RuntimeMaxSec=12
 UMask=0077
 TemporaryFileSystem=/:ro
 BindReadOnlyPaths=/usr /lib /etc/raspberry-backlog
-BindPaths=@QUEUE@:/queue
+BindPaths=/srv/smart-home/backlog:/queue
 BindPaths=/var/lib/raspberry-backlog
