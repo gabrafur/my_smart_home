@@ -122387,7 +122387,7 @@
         "type": "tab",
         "label": "monitoramento_cftv",
         "disabled": false,
-        "info": "Alertas de queda e retorno do NVR e dos canais do CFTV. A sonda é passiva: o Ping (ICMP) nativo do Home Assistant em binary_sensor.cftv_nvr_online e, se existir, binary_sensor.cftv_NN_online por canal. O endereço fica no Home Assistant; nenhuma credencial, URL RTSP ou endereço chega ao fluxo. Nada aqui acorda, reconfigura ou altera o NVR ou as câmeras. on = online, off = offline, qualquer outro valor = unknown, que nunca abre nem fecha incidente. Canais só são julgados com o NVR confirmado online. TESTE termina no dry-run do monitor global.",
+        "info": "Alertas de queda e retorno do NVR e dos canais do CFTV. A sonda é passiva: o Ping (ICMP) nativo do Home Assistant em binary_sensor.cftv_nvr_online e, se existir, binary_sensor.cftv_NN_online por canal, relidos do cache do HA a cada 30 s. O endereço fica no Home Assistant; nenhuma credencial, URL RTSP ou endereço chega ao fluxo. Nada aqui acorda, reconfigura ou altera o NVR ou as câmeras. on = online; off = offline só com a Internet confirmada ao vivo (prova da rede local); qualquer outro valor = unknown, que nunca abre nem fecha incidente. Canais só são julgados com o NVR confirmado online, contando o tempo a partir do retorno do NVR. Sonda do NVR sem leitura por 6 h gera um aviso de monitoramento separado. TESTE termina no dry-run do monitor global.",
         "env": []
     },
     {
@@ -122410,7 +122410,7 @@
         ],
         "x": 64,
         "y": 20,
-        "w": 700,
+        "w": 820,
         "h": 150
     },
     {
@@ -122418,9 +122418,9 @@
         "type": "comment",
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_policy",
-        "name": "Padrões: NVR 180 s; canal 300 s; retorno 120 s; canais 01–07",
-        "info": "nvr_offline_confirm_s: segundos de NVR sem resposta até o alerta (padrão 180, 60..1800).\nchannel_offline_confirm_s: segundos de canal sem resposta, com o NVR online, até o alerta (padrão 300, 60..3600).\nrecovery_confirm_s: segundos respondendo até encerrar o incidente (padrão 120, 30..900).\nchannels: canal (01..15) → nome gravado na imagem pelo NVR. Para o canal 08, acrescente \"08\" quando a câmera for instalada e crie binary_sensor.cftv_08_online.",
-        "x": 330,
+        "name": "Padrões: NVR 180 s; canal 300 s; retorno 120 s; sonda 6 h; Internet 180 s",
+        "info": "nvr_offline_confirm_s: segundos de NVR sem resposta até o alerta (padrão 180, 60..1800).\nchannel_offline_confirm_s: segundos de canal sem resposta, com o NVR online, até o alerta (padrão 300, 60..3600).\nrecovery_confirm_s: segundos respondendo até encerrar o incidente (padrão 120, 30..900).\nprobe_missing_alert_s: segundos sem leitura on/off da sonda obrigatória do NVR até o aviso de monitoramento (padrão 21600, 1800..172800).\nuplink_fresh_s: idade máxima, em segundos, do estado ao vivo da Internet que confirma a rede local antes de aceitar off (padrão 180, 60..900).\nchannels: canal (01..15) → nome gravado na imagem pelo NVR. Para o canal 08, acrescente \"08\" na fonte geradora quando a câmera for instalada e crie binary_sensor.cftv_08_online.",
+        "x": 400,
         "y": 55,
         "wires": []
     },
@@ -122433,7 +122433,7 @@
         "props": [
             {
                 "p": "payload",
-                "v": "{\"nvr_offline_confirm_s\":180,\"channel_offline_confirm_s\":300,\"recovery_confirm_s\":120,\"channels\":{\"01\":\"Portões Frontais\",\"02\":\"Rua Visão Esquerda\",\"03\":\"Rua Visão Direita\",\"04\":\"Fachada Interna\",\"05\":\"Lateral Interna\",\"06\":\"Fundos\",\"07\":\"Garagem\"}}",
+                "v": "{\"nvr_offline_confirm_s\":180,\"channel_offline_confirm_s\":300,\"recovery_confirm_s\":120,\"probe_missing_alert_s\":21600,\"uplink_fresh_s\":180,\"channels\":{\"01\":\"Portões Frontais\",\"02\":\"Rua Visão Esquerda\",\"03\":\"Rua Visão Direita\",\"04\":\"Fachada Interna\",\"05\":\"Lateral Interna\",\"06\":\"Fundos\",\"07\":\"Garagem\"}}",
                 "vt": "json"
             }
         ],
@@ -122456,7 +122456,7 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_policy",
         "name": "Validar e guardar política",
-        "func": "// Validate the visible CCTV policy. A rejected value keeps the last valid one.\nconst KEY = \"cctv_monitor_policy_v1\";\nconst LIMITS = {\n    nvr_offline_confirm_s: [60, 1800],\n    channel_offline_confirm_s: [60, 3600],\n    recovery_confirm_s: [30, 900]\n};\nconst input = msg.payload ?? {};\nconst problems = [];\nconst policy = { version: 1 };\nfor (const [name, [min, max]] of Object.entries(LIMITS)) {\n    const value = input[name];\n    if (!Number.isInteger(value) || value < min || value > max) problems.push(name);\n    else policy[name] = value;\n}\nconst channels = {};\nconst entries = input.channels && typeof input.channels === \"object\" && !Array.isArray(input.channels)\n    ? Object.entries(input.channels) : [];\nif (entries.length < 1 || entries.length > 15) problems.push(\"channels\");\nfor (const [id, label] of entries) {\n    if (!/^(0[1-9]|1[0-5])$/.test(id) || typeof label !== \"string\" || !label.trim() || label.length > 40) {\n        problems.push(\"channel \" + id);\n    } else channels[id] = label.trim();\n}\nif (problems.length) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"CFTV: política recusada · \" + problems.join(\", \") });\n    return null;\n}\npolicy.channels = channels;\nflow.set(KEY, policy, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: `CFTV: política válida · ${entries.length} canais` });\nreturn null;",
+        "func": "// Validate the visible CCTV policy. A rejected value keeps the last valid one.\nconst KEY = \"cctv_monitor_policy_v1\";\nconst LIMITS = {\n    nvr_offline_confirm_s: [60, 1800],\n    channel_offline_confirm_s: [60, 3600],\n    recovery_confirm_s: [30, 900],\n    probe_missing_alert_s: [1800, 172800],\n    uplink_fresh_s: [60, 900]\n};\nconst input = msg.payload ?? {};\nconst problems = [];\nconst policy = { version: 1 };\nfor (const [name, [min, max]] of Object.entries(LIMITS)) {\n    const value = input[name];\n    if (!Number.isInteger(value) || value < min || value > max) problems.push(name);\n    else policy[name] = value;\n}\nconst channels = {};\nconst entries = input.channels && typeof input.channels === \"object\" && !Array.isArray(input.channels)\n    ? Object.entries(input.channels) : [];\nif (entries.length < 1 || entries.length > 15) problems.push(\"channels\");\nfor (const [id, label] of entries) {\n    if (!/^(0[1-9]|1[0-5])$/.test(id) || typeof label !== \"string\" || !label.trim() || label.length > 40) {\n        problems.push(\"channel \" + id);\n    } else channels[id] = label.trim();\n}\nif (problems.length) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"CFTV: política recusada · \" + problems.join(\", \") });\n    return null;\n}\npolicy.channels = channels;\nflow.set(KEY, policy, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: `CFTV: política válida · ${entries.length} canais` });\nreturn null;",
         "outputs": 0,
         "timeout": 0,
         "noerr": 0,
@@ -122471,7 +122471,7 @@
         "id": "cctv_monitor_source",
         "type": "group",
         "z": "cctv_monitor_tab",
-        "name": "1. Sonda passiva: Ping nativo do Home Assistant",
+        "name": "1. Sonda passiva: Ping nativo do Home Assistant e rede local",
         "style": {
             "label": true,
             "label-position": "nw",
@@ -122483,21 +122483,23 @@
         "nodes": [
             "cctv_monitor_probe",
             "cctv_monitor_probe_status",
+            "cctv_monitor_uplink",
             "cctv_monitor_observe",
             "cctv_monitor_tick",
+            "cctv_monitor_read",
             "cctv_monitor_tick_out"
         ],
         "x": 64,
         "y": 210,
-        "w": 700,
-        "h": 220
+        "w": 820,
+        "h": 290
     },
     {
         "id": "cctv_monitor_probe",
         "type": "server-state-changed",
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_source",
-        "name": "FONTE: NVR e canais respondem ao ping?",
+        "name": "Conexão com o HA (eventos das sondas)",
         "server": "4126427d5e161a03",
         "version": 6,
         "outputs": 1,
@@ -122506,7 +122508,7 @@
             "entity": [],
             "substring": [],
             "regex": [
-                "^binary_sensor\\.cftv_(nvr|\\d{2})_online$"
+                "^binary_sensor\\.cftv_(nvr|0[1-9]|1[0-5])_online$"
             ]
         },
         "outputInitially": true,
@@ -122569,12 +122571,34 @@
         ]
     },
     {
+        "id": "cctv_monitor_uplink",
+        "type": "mqtt in",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_source",
+        "name": "Internet ao vivo (prova da rede local)",
+        "topic": "nodered/infrastructure/internet/state",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "721c47f31046b8bc",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 250,
+        "y": 390,
+        "wires": [
+            [
+                "cctv_monitor_observe"
+            ]
+        ]
+    },
+    {
         "id": "cctv_monitor_observe",
         "type": "function",
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_source",
-        "name": "Guardar leitura deste runtime",
-        "func": "// Keep the latest raw probe reading per entity, for this runtime only. A\n// restart starts empty and Home Assistant re-sends current states on connect.\n// An explicit disconnection drops every reading, so nothing stale counts.\nconst KEY = \"cctv_monitor_observations\";\nconst memo = flow.get(KEY, \"memoryOnly\") ?? { ha_link: \"unknown\", entities: {} };\nconst now = Date.now();\nif (msg.status) {\n    const text = String(msg.status.text ?? \"\").toLowerCase();\n    const lost = /^(?:home-assistant\\.status\\.(?:disconnected|error)|disconnected|not connected|connection (?:lost|error|failed|timed out))(?:$|: )/;\n    if (!lost.test(text)) return null;\n    flow.set(KEY, { ha_link: \"lost\", ha_link_since: now, entities: {} }, \"memoryOnly\");\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"CFTV: Home Assistant sem conexão · leituras descartadas\" });\n    return null;\n}\nconst entityId = String(msg.data?.entity_id ?? msg.topic ?? \"\");\nconst match = /^binary_sensor\\.cftv_(nvr|\\d{2})_online$/.exec(entityId);\nif (!match) return null;\nconst current = msg.data?.new_state;\nconst since = Date.parse(current?.last_changed);\nif (memo.ha_link !== \"up\") memo.ha_link_since = now;\nmemo.ha_link = \"up\";\nmemo.entities = memo.entities ?? {};\nmemo.entities[match[1]] = current\n    ? { state: String(current.state), since: Number.isFinite(since) ? since : now, seen_at: now }\n    : { state: \"removed\", since: now, seen_at: now };\nflow.set(KEY, memo, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: `CFTV: ${match[1]} = ${memo.entities[match[1]].state}` });\nreturn null;",
+        "name": "Guardar conexão e Internet",
+        "func": "// Track only what the tick cannot read from the Home Assistant cache: whether\n// the HA connection explicitly dropped, and the live (non-retained) internet\n// state that proves the local network path. Readings come from the cache on\n// every tick, so nothing here can leave the monitor blind after a reconnect.\nconst KEY = \"cctv_monitor_observations\";\nconst memo = flow.get(KEY, \"memoryOnly\") ?? { ha_link: \"unknown\" };\nconst now = Date.now();\nif (msg.status) {\n    const text = String(msg.status.text ?? \"\").toLowerCase();\n    if (/^(?:home-assistant\\.status\\.(?:disconnected|error)|disconnected|not connected|connection (?:lost|error|failed|timed out))(?:$|: )/.test(text)) {\n        memo.ha_link = \"lost\";\n    } else if (/^(?:home-assistant\\.status\\.)?(?:connected|running)$/.test(text)) {\n        memo.ha_link = \"up\";\n    } else return null;\n} else if (msg.topic === \"nodered/infrastructure/internet/state\") {\n    if (msg.retain === true) return null;\n    memo.uplink = { state: String(msg.payload), received_at: now };\n} else if (/^binary_sensor\\.cftv_(?:nvr|0[1-9]|1[0-5])_online$/.test(String(msg.data?.entity_id ?? \"\"))) {\n    memo.ha_link = \"up\";\n} else return null;\nmemo.ha_link_changed_at = now;\nflow.set(KEY, memo, \"memoryOnly\");\nnode.status({ fill: memo.ha_link === \"lost\" ? \"grey\" : \"blue\", shape: \"dot\",\n    text: `CFTV: Home Assistant ${memo.ha_link === \"lost\" ? \"sem conexão\" : \"conectado\"} · Internet ${memo.uplink?.state ?? \"sem leitura\"}` });\nreturn null;",
         "outputs": 0,
         "timeout": 0,
         "noerr": 0,
@@ -122582,7 +122606,7 @@
         "finalize": "",
         "libs": [],
         "x": 560,
-        "y": 300,
+        "y": 330,
         "wires": []
     },
     {
@@ -122604,7 +122628,38 @@
         "onceDelay": "20",
         "topic": "",
         "x": 250,
-        "y": 390,
+        "y": 450,
+        "wires": [
+            [
+                "cctv_monitor_read"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_read",
+        "type": "ha-get-entities",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_source",
+        "name": "FONTE: ler sondas no cache do HA",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "rules": [
+            {
+                "condition": "state_object",
+                "property": "entity_id",
+                "logic": "includes",
+                "value": "binary_sensor.cftv_nvr_online, binary_sensor.cftv_01_online, binary_sensor.cftv_02_online, binary_sensor.cftv_03_online, binary_sensor.cftv_04_online, binary_sensor.cftv_05_online, binary_sensor.cftv_06_online, binary_sensor.cftv_07_online, binary_sensor.cftv_08_online, binary_sensor.cftv_09_online, binary_sensor.cftv_10_online, binary_sensor.cftv_11_online, binary_sensor.cftv_12_online, binary_sensor.cftv_13_online, binary_sensor.cftv_14_online, binary_sensor.cftv_15_online",
+                "valueType": "str"
+            }
+        ],
+        "outputType": "array",
+        "outputEmptyResults": true,
+        "outputLocationType": "msg",
+        "outputLocation": "cctv_entities",
+        "outputResultsCount": 1,
+        "blockInputOverrides": true,
+        "x": 560,
+        "y": 450,
         "wires": [
             [
                 "cctv_monitor_tick_out"
@@ -122616,13 +122671,13 @@
         "type": "link out",
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_source",
-        "name": "Agenda → classificar",
+        "name": "Leitura → classificar",
         "mode": "link",
         "links": [
             "cctv_monitor_evaluate_in"
         ],
-        "x": 560,
-        "y": 390,
+        "x": 800,
+        "y": 450,
         "wires": []
     },
     {
@@ -122643,6 +122698,8 @@
             "cctv_monitor_facts",
             "cctv_monitor_policy_available",
             "cctv_monitor_policy_missing",
+            "cctv_monitor_probe_lifecycle",
+            "cctv_monitor_probe_alert_out",
             "cctv_monitor_nvr_lifecycle",
             "cctv_monitor_nvr_alert_out",
             "cctv_monitor_nvr_gate",
@@ -122651,8 +122708,8 @@
             "cctv_monitor_channels_alert_out"
         ],
         "x": 64,
-        "y": 470,
-        "w": 1460,
+        "y": 540,
+        "w": 1680,
         "h": 200
     },
     {
@@ -122660,13 +122717,13 @@
         "type": "link in",
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_decision",
-        "name": "Receber agenda ou TESTE",
+        "name": "Receber leitura ou TESTE",
         "links": [
             "cctv_monitor_tick_out",
             "cctv_monitor_test_out"
         ],
         "x": 115,
-        "y": 550,
+        "y": 620,
         "wires": [
             [
                 "cctv_monitor_facts"
@@ -122679,7 +122736,7 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_decision",
         "name": "online, offline ou unknown",
-        "func": "// Classify each probe as online, offline or unknown. Only \"on\" and \"off\" read\n// from a connected Home Assistant count; missing, unavailable or any other\n// value is unknown and never confirms either side.\nconst test = msg.test_mode === true;\nconst policy = flow.get(\"cctv_monitor_policy_v1\", \"persistent\");\nmsg.policy_available = Boolean(policy?.channels);\nif (!msg.policy_available) return msg;\nconst memo = flow.get(test ? \"cctv_monitor_test_observations\" : \"cctv_monitor_observations\", \"memoryOnly\") ?? {};\nconst now = test && Number.isFinite(msg.cctv_now) ? msg.cctv_now : Date.now();\nconst linkUp = memo.ha_link === \"up\";\nconst read = (key) => {\n    const entry = linkUp ? memo.entities?.[key] : null;\n    const state = entry?.state === \"on\" ? \"online\" : entry?.state === \"off\" ? \"offline\" : \"unknown\";\n    if (state === \"unknown\") return { state, since: null, elapsed_s: null };\n    const since = Math.min(Number(entry.since) || now, now);\n    return { state, since, elapsed_s: Math.floor((now - since) / 1000) };\n};\nmsg.cctv = {\n    test, now, policy,\n    ha_link: memo.ha_link ?? \"unknown\",\n    nvr: read(\"nvr\"),\n    channels: Object.fromEntries(Object.keys(policy.channels).map((id) => [id, read(id)]))\n};\nreturn msg;",
+        "func": "// Classify each probe as online, offline or unknown. Only \"on\" and \"off\" read\n// from a connected Home Assistant count. \"off\" also needs the local network\n// confirmed (a fresh live internet state); otherwise it is unknown. Unknown\n// never confirms either side. probe = \"missing\" when there is no on/off.\nconst test = msg.test_mode === true;\nconst policy = flow.get(\"cctv_monitor_policy_v1\", \"persistent\");\nmsg.policy_available = Boolean(policy?.channels);\nif (!msg.policy_available) return msg;\nconst memo = flow.get(test ? \"cctv_monitor_test_observations\" : \"cctv_monitor_observations\", \"memoryOnly\") ?? {};\nconst now = test && Number.isFinite(msg.cctv_now) ? msg.cctv_now : Date.now();\nconst entities = {};\nif (test) Object.assign(entities, memo.entities);\nelse for (const entity of Array.isArray(msg.cctv_entities) ? msg.cctv_entities : []) {\n    const match = /^binary_sensor\\.cftv_(nvr|0[1-9]|1[0-5])_online$/.exec(String(entity?.entity_id));\n    if (match) entities[match[1]] = { state: String(entity.state), since: Date.parse(entity.last_changed) };\n}\nconst linkUp = memo.ha_link !== \"lost\";\nconst uplinkAge = now - Number(memo.uplink?.received_at);\nconst uplink = memo.uplink?.state === \"online\" && uplinkAge >= 0 && uplinkAge <= policy.uplink_fresh_s * 1000;\nconst read = (key) => {\n    const entry = linkUp ? entities[key] : null;\n    const raw = entry?.state === \"on\" ? \"online\" : entry?.state === \"off\" ? \"offline\" : \"unknown\";\n    const state = raw === \"offline\" && !uplink ? \"unknown\" : raw;\n    const probe = raw === \"unknown\" ? \"missing\" : \"present\";\n    if (state === \"unknown\") return { state, probe, since: null, elapsed_s: null };\n    const since = Math.min(Number.isFinite(Number(entry.since)) ? Number(entry.since) : now, now);\n    return { state, probe, since, elapsed_s: Math.floor((now - since) / 1000) };\n};\nmsg.cctv = {\n    test, now, policy, ha_link: memo.ha_link ?? \"unknown\", uplink: uplink ? \"online\" : \"unconfirmed\",\n    nvr: read(\"nvr\"),\n    channels: Object.fromEntries(Object.keys(policy.channels).map((id) => [id, read(id)]))\n};\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -122687,7 +122744,7 @@
         "finalize": "",
         "libs": [],
         "x": 310,
-        "y": 550,
+        "y": 620,
         "wires": [
             [
                 "cctv_monitor_policy_available"
@@ -122714,10 +122771,10 @@
         "repair": false,
         "outputs": 2,
         "x": 540,
-        "y": 550,
+        "y": 620,
         "wires": [
             [
-                "cctv_monitor_nvr_lifecycle"
+                "cctv_monitor_probe_lifecycle"
             ],
             [
                 "cctv_monitor_policy_missing"
@@ -122738,7 +122795,45 @@
         "finalize": "",
         "libs": [],
         "x": 780,
-        "y": 630,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_probe_lifecycle",
+        "type": "function",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_decision",
+        "name": "Sonda do NVR tem leitura?",
+        "func": "// Monitoring health, kept apart from the outage: the required NVR probe giving\n// no on/off reading for probe_missing_alert_s raises one owner warning; the\n// next reading closes it without a push. It never opens or closes the outage.\n// Outputs: 1 facts for the NVR lifecycle, 2 decided event for the copy.\nconst c = msg.cctv;\nconst store = c.test ? \"memoryOnly\" : \"persistent\";\nconst key = c.test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\";\nconst book = flow.get(key, store) ?? { nvr: null, channels: null };\nconst before = JSON.stringify(book);\nconst probe = book.probe ?? { missing_since: null, open: false };\nlet event = null;\nif (c.nvr.probe === \"missing\") {\n    probe.missing_since = probe.missing_since ?? c.now;\n    if (!probe.open && c.now - probe.missing_since >= c.policy.probe_missing_alert_s * 1000) {\n        probe.open = true;\n        event = { target: \"probe\", event: \"open\", since: probe.missing_since };\n    }\n} else {\n    if (probe.open) event = { target: \"probe\", event: \"closed\", since: probe.missing_since };\n    probe.missing_since = null;\n    probe.open = false;\n}\nbook.probe = probe;\nif (JSON.stringify(book) !== before) flow.set(key, book, store);\nreturn [msg, event ? { cctv_alert: { ...event, test: c.test, now: c.now } } : null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 770,
+        "y": 620,
+        "wires": [
+            [
+                "cctv_monitor_nvr_lifecycle"
+            ],
+            [
+                "cctv_monitor_probe_alert_out"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_probe_alert_out",
+        "type": "link out",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_decision",
+        "name": "Sonda → texto",
+        "mode": "link",
+        "links": [
+            "cctv_monitor_alert_in"
+        ],
+        "x": 960,
+        "y": 690,
         "wires": []
     },
     {
@@ -122747,15 +122842,15 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_decision",
         "name": "Incidente do NVR",
-        "func": "// One NVR incident at a time. Offline must last the confirmation before it\n// opens; online must last the recovery window before it closes. Unknown never\n// opens or closes. Production survives restarts; TESTE lives in memory.\n// Outputs: 1 facts for the channel gate, 2 decided event for the copy.\nconst c = msg.cctv;\nconst store = c.test ? \"memoryOnly\" : \"persistent\";\nconst key = c.test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\";\nconst book = flow.get(key, store) ?? { nvr: null, channels: null };\nconst nvr = c.nvr;\nlet event = null;\nif (!book.nvr && nvr.state === \"offline\" && nvr.elapsed_s >= c.policy.nvr_offline_confirm_s) {\n    book.nvr = { opened_at: c.now, since: nvr.since };\n    event = { target: \"nvr\", event: \"open\", since: nvr.since };\n} else if (book.nvr && nvr.state === \"online\" && nvr.elapsed_s >= c.policy.recovery_confirm_s) {\n    event = { target: \"nvr\", event: \"closed\", since: book.nvr.since, recovered_at: nvr.since };\n    book.nvr = null;\n}\nflow.set(key, book, store);\nnvr.incident_open = Boolean(book.nvr);\nnvr.confirmed = book.nvr ? \"offline\" : nvr.state;\nconst label = { online: \"respondendo\", offline: \"sem resposta\", unknown: \"sonda sem leitura\" }[nvr.confirmed];\nnode.status({\n    fill: nvr.confirmed === \"online\" ? \"green\" : nvr.confirmed === \"offline\" ? \"yellow\" : \"grey\",\n    shape: book.nvr ? \"ring\" : \"dot\",\n    text: `${c.test ? \"TESTE \" : \"\"}CFTV: NVR ${label}${book.nvr ? \" · incidente aberto\" : \"\"}`\n});\nreturn [msg, event ? { cctv_alert: { ...event, test: c.test, now: c.now } } : null];",
+        "func": "// One NVR incident at a time. Offline must last the confirmation before it\n// opens; online must last the recovery window before it closes. Unknown never\n// opens or closes. Production survives restarts; TESTE lives in memory.\n// Outputs: 1 facts for the channel gate, 2 decided event for the copy.\nconst c = msg.cctv;\nconst store = c.test ? \"memoryOnly\" : \"persistent\";\nconst key = c.test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\";\nconst book = flow.get(key, store) ?? { nvr: null, channels: null };\nconst before = JSON.stringify(book);\nconst nvr = c.nvr;\nlet event = null;\nif (!book.nvr && nvr.state === \"offline\" && nvr.elapsed_s >= c.policy.nvr_offline_confirm_s) {\n    book.nvr = { opened_at: c.now, since: nvr.since };\n    event = { target: \"nvr\", event: \"open\", since: nvr.since };\n} else if (book.nvr && nvr.state === \"online\" && nvr.elapsed_s >= c.policy.recovery_confirm_s) {\n    event = { target: \"nvr\", event: \"closed\", since: book.nvr.since, recovered_at: nvr.since };\n    book.nvr = null;\n}\nif (JSON.stringify(book) !== before) flow.set(key, book, store);\nnvr.incident_open = Boolean(book.nvr);\nnvr.confirmed = book.nvr ? \"offline\" : nvr.state;\nconst label = { online: \"respondendo\", offline: \"sem resposta\", unknown: \"sem leitura confirmada\" }[nvr.confirmed];\nnode.status({\n    fill: nvr.confirmed === \"online\" ? \"green\" : nvr.confirmed === \"offline\" ? \"yellow\" : \"grey\",\n    shape: book.nvr ? \"ring\" : \"dot\",\n    text: `${c.test ? \"TESTE \" : \"\"}CFTV: NVR ${label}${book.nvr ? \" · incidente aberto\" : \"\"}${c.uplink === \"online\" ? \"\" : \" · rede local não confirmada\"}`\n});\nreturn [msg, event ? { cctv_alert: { ...event, test: c.test, now: c.now } } : null];",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 780,
-        "y": 550,
+        "x": 1000,
+        "y": 620,
         "wires": [
             [
                 "cctv_monitor_nvr_gate"
@@ -122775,8 +122870,8 @@
         "links": [
             "cctv_monitor_alert_in"
         ],
-        "x": 1000,
-        "y": 610,
+        "x": 1190,
+        "y": 690,
         "wires": []
     },
     {
@@ -122800,8 +122895,8 @@
         "checkall": "true",
         "repair": false,
         "outputs": 2,
-        "x": 1010,
-        "y": 530,
+        "x": 1230,
+        "y": 600,
         "wires": [
             [
                 "cctv_monitor_channels_lifecycle"
@@ -122824,8 +122919,8 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 1270,
-        "y": 610,
+        "x": 1480,
+        "y": 690,
         "wires": []
     },
     {
@@ -122834,15 +122929,15 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_decision",
         "name": "Incidente dos canais",
-        "func": "// One incident for every channel, judged only while the NVR is confirmed\n// online. A channel joins after its offline confirmation and leaves after the\n// recovery window; unknown keeps it as it is. A newly failed channel pushes\n// again, a partial recovery only refreshes the notice, the last one closes it.\nconst c = msg.cctv;\nconst store = c.test ? \"memoryOnly\" : \"persistent\";\nconst key = c.test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\";\nconst book = flow.get(key, store) ?? { nvr: null, channels: null };\nconst open = book.channels;\nconst members = Object.assign({}, open?.members);\nlet grew = false;\nlet shrank = false;\nfor (const [id, channel] of Object.entries(c.channels)) {\n    if (!members[id] && channel.state === \"offline\" && channel.elapsed_s >= c.policy.channel_offline_confirm_s) {\n        members[id] = channel.since;\n        grew = true;\n    } else if (members[id] && channel.state === \"online\" && channel.elapsed_s >= c.policy.recovery_confirm_s) {\n        delete members[id];\n        shrank = true;\n    }\n}\nfor (const id of Object.keys(members)) if (!c.policy.channels[id]) { delete members[id]; shrank = true; }\nconst count = Object.keys(members).length;\nlet event = null;\nif (!open && count) event = \"open\";\nelse if (open && !count) event = \"closed\";\nelse if (open && grew) event = \"changed\";\nelse if (open && shrank) event = \"shrunk\";\nbook.channels = count ? { opened_at: open?.opened_at ?? c.now, members } : null;\nflow.set(key, book, store);\nnode.status({\n    fill: count ? \"yellow\" : \"green\", shape: count ? \"ring\" : \"dot\",\n    text: `${c.test ? \"TESTE \" : \"\"}CFTV: ${count ? count + \" canal(is) sem resposta\" : \"canais respondendo\"}`\n});\nif (!event) return null;\nreturn { cctv_alert: {\n    target: \"channels\", event, test: c.test, now: c.now,\n    members: event === \"closed\" ? open.members : members, labels: c.policy.channels\n} };",
+        "func": "// One incident for every channel, judged only while the NVR is confirmed\n// online. A channel's offline time counts from the later of its own change and\n// the NVR's return, so cameras still booting after an NVR outage do not alert.\n// Joins after the offline confirmation, leaves after the recovery window;\n// unknown keeps it as it is. A new channel pushes again, a partial recovery\n// only refreshes the notice, the last recovery closes it. A channel removed\n// from the policy leaves silently.\nconst c = msg.cctv;\nconst store = c.test ? \"memoryOnly\" : \"persistent\";\nconst key = c.test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\";\nconst book = flow.get(key, store) ?? { nvr: null, channels: null };\nconst before = JSON.stringify(book);\nconst open = book.channels;\nconst members = Object.assign({}, open?.members);\nlet grew = false;\nlet shrank = false;\nlet retired = false;\nfor (const [id, channel] of Object.entries(c.channels)) {\n    const since = channel.since === null ? null : Math.max(channel.since, c.nvr.since);\n    const elapsed = since === null ? null : (c.now - since) / 1000;\n    if (!members[id] && channel.state === \"offline\" && elapsed >= c.policy.channel_offline_confirm_s) {\n        members[id] = since;\n        grew = true;\n    } else if (members[id] && channel.state === \"online\" && channel.elapsed_s >= c.policy.recovery_confirm_s) {\n        delete members[id];\n        shrank = true;\n    }\n}\nfor (const id of Object.keys(members)) if (!c.policy.channels[id]) { delete members[id]; retired = true; }\nconst ids = Object.keys(members);\nlet event = null;\nif (!open && ids.length) event = \"open\";\nelse if (open && !ids.length) event = shrank ? \"closed\" : \"retired\";\nelse if (open && grew) event = \"changed\";\nelse if (open && (shrank || retired)) event = \"shrunk\";\nconst firstSince = open?.first_since ?? (ids.length ? Math.min(...ids.map((id) => members[id])) : null);\nbook.channels = ids.length ? { opened_at: open?.opened_at ?? c.now, first_since: firstSince, members } : null;\nif (JSON.stringify(book) !== before) flow.set(key, book, store);\nconst unknown = Object.values(c.channels).filter((channel) => channel.state === \"unknown\").length;\nnode.status({\n    fill: ids.length ? \"yellow\" : unknown === Object.keys(c.channels).length ? \"grey\" : \"green\",\n    shape: ids.length ? \"ring\" : \"dot\",\n    text: `${c.test ? \"TESTE \" : \"\"}CFTV: ${ids.length} canal(is) sem resposta · ${unknown} sem leitura`\n});\nif (!event) return null;\nreturn { cctv_alert: {\n    target: \"channels\", event, test: c.test, now: c.now, first_since: firstSince,\n    members: ids.length ? members : open.members, labels: c.policy.channels\n} };",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 1270,
-        "y": 530,
+        "x": 1480,
+        "y": 600,
         "wires": [
             [
                 "cctv_monitor_channels_alert_out"
@@ -122859,8 +122954,8 @@
         "links": [
             "cctv_monitor_alert_in"
         ],
-        "x": 1460,
-        "y": 530,
+        "x": 1680,
+        "y": 600,
         "wires": []
     },
     {
@@ -122881,10 +122976,10 @@
             "cctv_monitor_alert_copy",
             "cctv_monitor_alert_out"
         ],
-        "x": 800,
-        "y": 20,
+        "x": 1784,
+        "y": 540,
         "w": 560,
-        "h": 150
+        "h": 200
     },
     {
         "id": "cctv_monitor_alert_in",
@@ -122893,11 +122988,12 @@
         "g": "cctv_monitor_deliver",
         "name": "Receber evento decidido",
         "links": [
+            "cctv_monitor_probe_alert_out",
             "cctv_monitor_nvr_alert_out",
             "cctv_monitor_channels_alert_out"
         ],
-        "x": 850,
-        "y": 95,
+        "x": 1835,
+        "y": 620,
         "wires": [
             [
                 "cctv_monitor_alert_copy"
@@ -122910,15 +123006,15 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_deliver",
         "name": "Montar aviso bilíngue",
-        "func": "// Presentation only: bilingual text and the domain-alert contract for the\n// decided event. Times stay ISO for the hub to localize. Audience is the\n// owner: a camera outage needs a person on site, Eva cannot fix it.\nconst a = msg.cctv_alert;\nconst iso = (t) => new Date(t).toISOString().replace(/\\.\\d{3}Z$/, \"Z\");\nconst join = (items, and) => items.length < 2 ? items[0]\n    : items.slice(0, -1).join(\", \") + ` ${and} ` + items[items.length - 1];\nconst nvr = a.target === \"nvr\";\nconst ids = nvr ? [] : Object.keys(a.members).sort();\nconst first = nvr ? a.since : Math.min(...ids.map((id) => a.members[id]));\nconst many = ids.length > 1;\nconst cams = (word) => ids.map((id) => `${word} ${id} (${a.labels[id] ?? id})`);\nlet pt;\nlet en;\nif (nvr && a.event === \"open\") {\n    pt = [\"CFTV: gravador sem resposta\", `O gravador das câmeras (NVR) não responde na rede desde ${iso(first)}. O painel Segurança fica sem imagem ao vivo e a gravação pode ter parado. O que fazer: confira se o NVR está ligado e com o cabo de rede conectado.`];\n    en = [\"CCTV: recorder not responding\", `The camera recorder (NVR) has not responded on the network since ${iso(first)}. The Security dashboard has no live video and recording may have stopped. What to do: check that the NVR is powered on and its network cable is connected.`];\n} else if (nvr) {\n    const minutes = Math.max(1, Math.round((a.recovered_at - first) / 60000));\n    pt = [\"CFTV: gravador voltou a responder\", `O gravador das câmeras (NVR) voltou a responder depois de ${minutes} min sem resposta, desde ${iso(first)}. O painel Segurança volta a mostrar as câmeras.`];\n    en = [\"CCTV: recorder responding again\", `The camera recorder (NVR) is responding again after ${minutes} min without response, since ${iso(first)}. The Security dashboard shows the cameras again.`];\n} else if (a.event === \"closed\") {\n    pt = [\"CFTV: câmeras voltaram a responder\", `Todas as câmeras monitoradas voltaram a responder. O incidente aberto desde ${iso(first)} foi encerrado.`];\n    en = [\"CCTV: cameras responding again\", `Every monitored camera is responding again. The incident open since ${iso(first)} was closed.`];\n} else {\n    pt = [many ? `CFTV: ${ids.length} câmeras sem resposta` : \"CFTV: câmera sem resposta\",\n        `Sem resposta desde ${iso(first)}: ${join(cams(\"câmera\"), \"e\")}. O gravador segue respondendo, mas ${many ? \"esses canais ficam\" : \"esse canal fica\"} sem imagem ao vivo e ${many ? \"podem\" : \"pode\"} não estar gravando. O que fazer: confira a alimentação e o cabo de rede da câmera.`];\n    en = [many ? `CCTV: ${ids.length} cameras not responding` : \"CCTV: camera not responding\",\n        `Not responding since ${iso(first)}: ${join(cams(\"camera\"), \"and\")}. The recorder is still responding, but ${many ? \"these channels have\" : \"this channel has\"} no live video and may not be recording. What to do: check the camera's power and network cable.`];\n}\nconst mark = (title) => a.test ? \"TESTE — \" + title : title;\nconst open = a.event !== \"closed\";\nconst severity = !open ? \"resolved\" : nvr ? \"critical\" : \"warning\";\nconst body = {\n    audience: \"owner\", severity, title: mark(pt[0]), message: pt[1],\n    translations: { en: { title: mark(en[0]), message: en[1] } }\n};\nreturn {\n    _global_observer_test: a.test, observer_alert: body, alert: body,\n    payload: {\n        test_mode: a.test, observer_kind: \"domain_alert\",\n        incident_key: nvr ? \"cctv_nvr_offline\" : \"cctv_channels_offline\",\n        flow_id: \"cctv_monitor_tab\",\n        source_id: nvr ? \"cctv_monitor_nvr_lifecycle\" : \"cctv_monitor_channels_lifecycle\",\n        reason: a.event, severity,\n        mobile_notification: a.event !== \"shrunk\",\n        persistent_notification_operation: open ? \"create\" : \"dismiss\",\n        source_observed_at: iso(open ? first : (a.recovered_at ?? a.now)),\n        source_time_kind: \"producer_observation\",\n        first_detected_at: iso(first), policy_decided_at: iso(a.now)\n    }\n};",
+        "func": "// Presentation only: bilingual text and the domain-alert contract for the\n// decided event. Times stay ISO for the hub to localize. Audience is the\n// owner: a camera outage needs a person on site, Eva cannot fix it.\nconst a = msg.cctv_alert;\nconst iso = (t) => new Date(t).toISOString().replace(/\\.\\d{3}Z$/, \"Z\");\nconst join = (items, and) => items.length < 2 ? items[0]\n    : items.slice(0, -1).join(\", \") + ` ${and} ` + items[items.length - 1];\nconst ids = a.target === \"channels\" ? Object.keys(a.members).sort() : [];\nconst first = a.target === \"channels\" ? a.first_since : a.since;\nconst many = ids.length > 1;\nconst cams = (word) => ids.map((id) => `${word} ${id} (${a.labels[id] ?? id})`);\nconst open = ![\"closed\", \"retired\"].includes(a.event);\nconst key = `${a.target}:${open ? \"open\" : a.event}`;\nconst copy = {\n    \"nvr:open\": [[\"CFTV: gravador sem resposta\", `O gravador das câmeras (NVR) não responde na rede desde ${iso(first)}. O painel Segurança fica sem imagem ao vivo e a gravação pode ter parado. O que fazer: confira se o NVR está ligado e com o cabo de rede conectado.`],\n        [\"CCTV: recorder not responding\", `The camera recorder (NVR) has not responded on the network since ${iso(first)}. The Security dashboard has no live video and recording may have stopped. What to do: check that the NVR is powered on and its network cable is connected.`]],\n    \"nvr:closed\": () => {\n        const minutes = Math.max(1, Math.round((a.recovered_at - first) / 60000));\n        return [[\"CFTV: gravador voltou a responder\", `O gravador das câmeras (NVR) responde de novo. Ficou ${minutes} min sem resposta, a partir de ${iso(first)}. O painel Segurança volta a mostrar as câmeras.`],\n            [\"CCTV: recorder responding again\", `The camera recorder (NVR) is responding again. It went ${minutes} min without response, starting ${iso(first)}. The Security dashboard shows the cameras again.`]];\n    },\n    \"channels:open\": () => [[many ? `CFTV: ${ids.length} câmeras sem resposta` : \"CFTV: câmera sem resposta\",\n        `Sem resposta desde ${iso(first)}: ${join(cams(\"câmera\"), \"e\")}. O gravador segue respondendo, mas ${many ? \"esses canais ficam\" : \"esse canal fica\"} sem imagem ao vivo e ${many ? \"podem\" : \"pode\"} não estar gravando. O que fazer: confira a alimentação e o cabo de rede ${many ? \"das câmeras\" : \"da câmera\"}.`],\n        [many ? `CCTV: ${ids.length} cameras not responding` : \"CCTV: camera not responding\",\n        `Not responding since ${iso(first)}: ${join(cams(\"camera\"), \"and\")}. The recorder is still responding, but ${many ? \"these channels have\" : \"this channel has\"} no live video and may not be recording. What to do: check the power and network cable of ${many ? \"these cameras\" : \"this camera\"}.`]],\n    \"channels:closed\": [[\"CFTV: câmeras voltaram a responder\", `Todas as câmeras monitoradas voltaram a responder. O incidente aberto desde ${iso(first)} foi encerrado.`],\n        [\"CCTV: cameras responding again\", `Every monitored camera is responding again. The incident open since ${iso(first)} was closed.`]],\n    \"channels:retired\": [[\"CFTV: aviso de câmera removido\", \"O canal saiu da política do monitoramento e o aviso foi removido.\"],\n        [\"CCTV: camera notice removed\", \"The channel left the monitoring policy and the notice was removed.\"]],\n    \"probe:open\": [[\"CFTV: monitoramento sem sonda\", `O monitoramento das câmeras não recebe leitura do Ping do gravador (binary_sensor.cftv_nvr_online) desde ${iso(first)}. Sem ela, uma queda do NVR não gera aviso. O que fazer: confira no Home Assistant a integração Ping (ICMP) do NVR e o nome da entidade.`],\n        [\"CCTV: monitoring probe missing\", `Camera monitoring has had no reading from the recorder Ping (binary_sensor.cftv_nvr_online) since ${iso(first)}. Without it, an NVR outage raises no notice. What to do: check the NVR Ping (ICMP) integration and the entity name in Home Assistant.`]],\n    \"probe:closed\": [[\"CFTV: sonda do gravador voltou\", \"O monitoramento das câmeras voltou a receber a leitura do Ping do gravador.\"],\n        [\"CCTV: recorder probe back\", \"Camera monitoring receives the recorder Ping reading again.\"]]\n}[key];\nconst [pt, en] = typeof copy === \"function\" ? copy() : copy;\nconst mark = (title) => a.test ? \"TESTE — \" + title : title;\nconst severity = !open ? \"resolved\" : a.target === \"nvr\" ? \"critical\" : \"warning\";\nconst body = {\n    audience: \"owner\", severity, title: mark(pt[0]), message: pt[1],\n    translations: { en: { title: mark(en[0]), message: en[1] } }\n};\nconst quiet = a.event === \"shrunk\" || a.event === \"retired\" || (a.target === \"probe\" && !open);\nreturn {\n    _global_observer_test: a.test, observer_alert: body, alert: body,\n    payload: {\n        test_mode: a.test, observer_kind: \"domain_alert\",\n        incident_key: { nvr: \"cctv_nvr_offline\", channels: \"cctv_channels_offline\", probe: \"cctv_probe_missing\" }[a.target],\n        flow_id: \"cctv_monitor_tab\", source_id: `cctv_monitor_${a.target}_lifecycle`,\n        reason: a.event, severity,\n        mobile_notification: !quiet,\n        persistent_notification_operation: open ? \"create\" : \"dismiss\",\n        source_observed_at: iso(open ? first : (a.recovered_at ?? a.now)),\n        source_time_kind: \"producer_observation\",\n        first_detected_at: iso(first), policy_decided_at: iso(a.now)\n    }\n};",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 1060,
-        "y": 95,
+        "x": 2040,
+        "y": 620,
         "wires": [
             [
                 "cctv_monitor_alert_out"
@@ -122935,8 +123031,8 @@
         "links": [
             "global_observer_alert_to_dispatch_in"
         ],
-        "x": 1280,
-        "y": 95,
+        "x": 2260,
+        "y": 620,
         "wires": []
     },
     {
@@ -122968,13 +123064,15 @@
             "cctv_monitor_test_channel_online",
             "cctv_monitor_test_channel_recovery",
             "cctv_monitor_test_ha_lost",
+            "cctv_monitor_test_probe_missing",
+            "cctv_monitor_test_probe_back",
             "cctv_monitor_test_input",
             "cctv_monitor_test_out"
         ],
         "x": 64,
-        "y": 710,
-        "w": 900,
-        "h": 680
+        "y": 790,
+        "w": 760,
+        "h": 820
     },
     {
         "id": "cctv_monitor_test_help",
@@ -122982,9 +123080,9 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_test",
         "name": "TESTE: siga a ordem dos números",
-        "info": "Relógio sintético fixo; leituras e incidentes de TESTE ficam em memória separada. Os avisos chegam ao monitor global marcados como TESTE e terminam no dry-run (simulated: true, dispatched: false).\nT1 reset → T2 tudo respondendo → T3 NVR sem resposta → T4 +181 s: alerta do NVR → T5 +10 min: sem duplicata.\nT6 reinício do Node-RED: leituras somem, incidente fica, nada é enviado → T7 sonda indisponível: unknown, nada muda.\nT8 NVR responde → T9 +121 s: aviso de retorno do NVR.\nT10 canal 03 sem resposta → T11 +301 s: alerta do canal → T12 canal 03 responde → T13 +121 s: retorno dos canais.\nT14 Home Assistant sem conexão: todas as sondas ficam unknown.",
+        "info": "Relógio sintético fixo; leituras e incidentes de TESTE ficam em memória separada. Os avisos chegam ao monitor global marcados como TESTE e terminam no dry-run (simulated: true, dispatched: false).\nT1 reset → T2 tudo respondendo → T3 NVR sem resposta → T4 +181 s: alerta do NVR → T5 +10 min: sem duplicata.\nT6 reinício do Node-RED: leituras somem, incidente fica, nada é enviado → T7 sonda indisponível: unknown, nada muda.\nT8 NVR responde → T9 +121 s: aviso de retorno do NVR.\nT10 canal 03 sem resposta → T11 +301 s: alerta do canal → T12 canal 03 responde → T13 +121 s: retorno dos canais.\nT14 Home Assistant sem conexão: todas as sondas ficam unknown → T15 +6 h sem leitura: aviso de monitoramento sem sonda → T16 tudo respondendo: o aviso some sem push.\nCada passo simula a Internet ao vivo online; a regressão automatizada cobre a Internet não confirmada.",
         "x": 300,
-        "y": 750,
+        "y": 830,
         "wires": []
     },
     {
@@ -123016,7 +123114,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 810,
+        "y": 890,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123062,7 +123160,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 852,
+        "y": 932,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123108,7 +123206,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 894,
+        "y": 974,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123144,7 +123242,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 936,
+        "y": 1016,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123180,7 +123278,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 978,
+        "y": 1058,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123216,7 +123314,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1020,
+        "y": 1100,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123262,7 +123360,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1062,
+        "y": 1142,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123308,7 +123406,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1104,
+        "y": 1184,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123344,7 +123442,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1146,
+        "y": 1226,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123390,7 +123488,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1188,
+        "y": 1268,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123426,7 +123524,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1230,
+        "y": 1310,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123472,7 +123570,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1272,
+        "y": 1352,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123508,7 +123606,7 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1314,
+        "y": 1394,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123544,7 +123642,89 @@
         "onceDelay": 0.1,
         "topic": "",
         "x": 240,
-        "y": 1356,
+        "y": 1436,
+        "wires": [
+            [
+                "cctv_monitor_test_input"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_test_probe_missing",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_test",
+        "name": "T15 avaliar +6 h sem sonda",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "cctv_test_event",
+                "v": "evaluate",
+                "vt": "str"
+            },
+            {
+                "p": "cctv_now",
+                "v": "1797878000000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1478,
+        "wires": [
+            [
+                "cctv_monitor_test_input"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_test_probe_back",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_test",
+        "name": "T16 tudo respondendo",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "cctv_test_event",
+                "v": "state",
+                "vt": "str"
+            },
+            {
+                "p": "cctv_now",
+                "v": "1797878100000",
+                "vt": "num"
+            },
+            {
+                "p": "cctv_test_target",
+                "v": "all",
+                "vt": "str"
+            },
+            {
+                "p": "cctv_test_state",
+                "v": "on",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 240,
+        "y": 1520,
         "wires": [
             [
                 "cctv_monitor_test_input"
@@ -123557,15 +123737,15 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_test",
         "name": "TESTE: leitura sintética acumulada",
-        "func": "// TESTE only: cumulative synthetic probe readings in separate memory, then the\n// real evaluation. Never touches production readings, incidents or delivery.\nconst OBS = \"cctv_monitor_test_observations\";\nconst now = Number(msg.cctv_now);\nconst event = msg.cctv_test_event;\nif (event === \"reset\") {\n    flow.set(OBS, { ha_link: \"up\", entities: {} }, \"memoryOnly\");\n    flow.set(\"cctv_monitor_test_incidents_v1\", { nvr: null, channels: null }, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE CFTV: estado sintético zerado\" });\n    return null;\n}\nlet memo = flow.get(OBS, \"memoryOnly\") ?? { ha_link: \"up\", entities: {} };\nif (event === \"restart\") memo = { ha_link: \"unknown\", entities: {} };\nif (event === \"ha_lost\") memo = { ha_link: \"lost\", entities: {} };\nif (event === \"state\") {\n    const channels = Object.keys(flow.get(\"cctv_monitor_policy_v1\", \"persistent\")?.channels ?? {});\n    const targets = msg.cctv_test_target === \"all\" ? [\"nvr\", ...channels] : [String(msg.cctv_test_target)];\n    memo.ha_link = \"up\";\n    for (const target of targets) {\n        memo.entities[target] = { state: String(msg.cctv_test_state), since: now, seen_at: now };\n    }\n}\nflow.set(OBS, memo, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE CFTV: ${event} ${msg.cctv_test_target ?? \"\"}`.trim() });\nreturn { test_mode: true, cctv_now: now, topic: \"cctv_test\" };",
+        "func": "// TESTE only: cumulative synthetic readings in separate memory, then the real\n// evaluation. Each step also stands in for the internet monitor's live state\n// (online unless a step says otherwise). Never touches production readings,\n// incidents or delivery.\nconst OBS = \"cctv_monitor_test_observations\";\nconst now = Number(msg.cctv_now);\nconst event = msg.cctv_test_event;\nif (event === \"reset\") {\n    flow.set(OBS, { ha_link: \"up\", uplink_sim: \"online\", entities: {} }, \"memoryOnly\");\n    flow.set(\"cctv_monitor_test_incidents_v1\", { nvr: null, channels: null }, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE CFTV: estado sintético zerado\" });\n    return null;\n}\nlet memo = flow.get(OBS, \"memoryOnly\") ?? { ha_link: \"up\", uplink_sim: \"online\", entities: {} };\nif (event === \"restart\") memo = { ha_link: \"unknown\", uplink_sim: memo.uplink_sim, entities: {} };\nif (event === \"ha_lost\") memo = { ha_link: \"lost\", uplink_sim: memo.uplink_sim, entities: {} };\nif (event === \"uplink\") memo.uplink_sim = String(msg.cctv_test_state);\nif (event === \"state\") {\n    const channels = Object.keys(flow.get(\"cctv_monitor_policy_v1\", \"persistent\")?.channels ?? {});\n    const targets = msg.cctv_test_target === \"all\" ? [\"nvr\", ...channels] : [String(msg.cctv_test_target)];\n    memo.ha_link = \"up\";\n    for (const target of targets) memo.entities[target] = { state: String(msg.cctv_test_state), since: now };\n}\nmemo.uplink = { state: memo.uplink_sim ?? \"online\", received_at: now };\nflow.set(OBS, memo, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE CFTV: ${event} ${msg.cctv_test_target ?? \"\"}`.trim() });\nreturn { test_mode: true, cctv_now: now, topic: \"cctv_test\" };",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 600,
-        "y": 1080,
+        "x": 540,
+        "y": 1205,
         "wires": [
             [
                 "cctv_monitor_test_out"
@@ -123582,8 +123762,8 @@
         "links": [
             "cctv_monitor_evaluate_in"
         ],
-        "x": 860,
-        "y": 1080,
+        "x": 800,
+        "y": 1205,
         "wires": []
     },
     {
@@ -123601,7 +123781,7 @@
             "global_observer_coverage__cctv_monitor_tab__annotate",
             "global_observer_coverage__cctv_monitor_tab__out"
         ],
-        "x": 1640,
+        "x": 2440,
         "y": 40,
         "w": 720,
         "h": 162
@@ -123614,7 +123794,7 @@
         "name": "Capturar erros de toda a aba",
         "scope": null,
         "uncaught": false,
-        "x": 1780,
+        "x": 2580,
         "y": 100,
         "wires": [
             [
@@ -123629,7 +123809,7 @@
         "g": "global_observer_coverage__cctv_monitor_tab__group",
         "name": "Observar indisponibilidade da aba",
         "scope": null,
-        "x": 1790,
+        "x": 2590,
         "y": 160,
         "wires": [
             [
@@ -123650,7 +123830,7 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 2060,
+        "x": 2860,
         "y": 130,
         "wires": [
             [
@@ -123668,7 +123848,7 @@
         "links": [
             "global_observer_events_in"
         ],
-        "x": 2305,
+        "x": 3105,
         "y": 130,
         "wires": []
     }

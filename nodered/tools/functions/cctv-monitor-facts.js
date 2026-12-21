@@ -1,23 +1,33 @@
 // Classify each probe as online, offline or unknown. Only "on" and "off" read
-// from a connected Home Assistant count; missing, unavailable or any other
-// value is unknown and never confirms either side.
+// from a connected Home Assistant count. "off" also needs the local network
+// confirmed (a fresh live internet state); otherwise it is unknown. Unknown
+// never confirms either side. probe = "missing" when there is no on/off.
 const test = msg.test_mode === true;
 const policy = flow.get("cctv_monitor_policy_v1", "persistent");
 msg.policy_available = Boolean(policy?.channels);
 if (!msg.policy_available) return msg;
 const memo = flow.get(test ? "cctv_monitor_test_observations" : "cctv_monitor_observations", "memoryOnly") ?? {};
 const now = test && Number.isFinite(msg.cctv_now) ? msg.cctv_now : Date.now();
-const linkUp = memo.ha_link === "up";
+const entities = {};
+if (test) Object.assign(entities, memo.entities);
+else for (const entity of Array.isArray(msg.cctv_entities) ? msg.cctv_entities : []) {
+    const match = /^binary_sensor\.cftv_(nvr|0[1-9]|1[0-5])_online$/.exec(String(entity?.entity_id));
+    if (match) entities[match[1]] = { state: String(entity.state), since: Date.parse(entity.last_changed) };
+}
+const linkUp = memo.ha_link !== "lost";
+const uplinkAge = now - Number(memo.uplink?.received_at);
+const uplink = memo.uplink?.state === "online" && uplinkAge >= 0 && uplinkAge <= policy.uplink_fresh_s * 1000;
 const read = (key) => {
-    const entry = linkUp ? memo.entities?.[key] : null;
-    const state = entry?.state === "on" ? "online" : entry?.state === "off" ? "offline" : "unknown";
-    if (state === "unknown") return { state, since: null, elapsed_s: null };
-    const since = Math.min(Number(entry.since) || now, now);
-    return { state, since, elapsed_s: Math.floor((now - since) / 1000) };
+    const entry = linkUp ? entities[key] : null;
+    const raw = entry?.state === "on" ? "online" : entry?.state === "off" ? "offline" : "unknown";
+    const state = raw === "offline" && !uplink ? "unknown" : raw;
+    const probe = raw === "unknown" ? "missing" : "present";
+    if (state === "unknown") return { state, probe, since: null, elapsed_s: null };
+    const since = Math.min(Number.isFinite(Number(entry.since)) ? Number(entry.since) : now, now);
+    return { state, probe, since, elapsed_s: Math.floor((now - since) / 1000) };
 };
 msg.cctv = {
-    test, now, policy,
-    ha_link: memo.ha_link ?? "unknown",
+    test, now, policy, ha_link: memo.ha_link ?? "unknown", uplink: uplink ? "online" : "unconfirmed",
     nvr: read("nvr"),
     channels: Object.fromEntries(Object.keys(policy.channels).map((id) => [id, read(id)]))
 };

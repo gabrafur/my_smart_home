@@ -884,13 +884,15 @@
         "cctv_monitor_test_channel_confirm",
         "cctv_monitor_test_channel_online",
         "cctv_monitor_test_channel_recovery",
-        "cctv_monitor_test_ha_lost"
+        "cctv_monitor_test_ha_lost",
+        "cctv_monitor_test_probe_missing",
+        "cctv_monitor_test_probe_back"
       ],
       "automated_test": "test-cctv-monitor-flow.mjs",
       "dry_run_terminal_ids": [
         "global_observer_dry_run_terminal"
       ],
-      "reason": "Leituras sintéticas do Ping passam pela mesma classificação online/offline/unknown, confirmação, dedupe e ciclo de incidente da produção, com memória separada. Os avisos chegam ao monitor global marcados como TESTE e terminam no dry-run dele, sem push nem aviso persistente."
+      "reason": "Leituras sintéticas do Ping e da Internet passam pela mesma classificação online/offline/unknown, confirmação, dedupe, aviso de sonda ausente e ciclo de incidente da produção, com memória separada. Os avisos chegam ao monitor global marcados como TESTE e terminam no dry-run dele, sem push nem aviso persistente."
     }
   }
 }

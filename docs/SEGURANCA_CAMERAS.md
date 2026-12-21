@@ -171,15 +171,27 @@ A fonte é a integração nativa **Ping (ICMP)** do Home Assistant:
 
 ### Decisão
 
-- `on` = `online`, `off` = `offline`; ausente, `unavailable`, `unknown` ou
-  Home Assistant desconectado = `unknown`. `unknown` nunca abre nem fecha
-  incidente.
+- A cada 30 s a aba relê as sondas no cache do Home Assistant, então um
+  reinício ou reconexão nunca a deixa numa leitura antiga.
+- `on` = `online`; `off` = `offline` só enquanto o estado ao vivo (não
+  retido) do monitor de Internet, com no máximo 180 s, comprova o caminho da
+  rede local, para uma falha de rede do Raspberry Pi não parecer queda do NVR.
+  Ausente, `unavailable`, `unknown`, rede não confirmada ou Home Assistant
+  desconectado = `unknown`. `unknown` nunca abre nem fecha incidente.
 - **NVR:** `offline` por 180 s abre um incidente crítico; `online` por 120 s o
   encerra com aviso de retorno.
 - **Canais:** só são julgados com o NVR confirmado `online` (pré-requisito).
-  `offline` por 300 s coloca o canal num incidente único dos canais; a entrada
+  O tempo sem resposta de um canal conta a partir do mais recente entre a
+  mudança dele e o retorno do NVR, para câmeras ainda reiniciando depois de uma
+  queda do NVR não gerarem aviso. `offline` por 300 s coloca o canal num
+  incidente único dos canais; a entrada
   de outro canal avisa de novo, listando todos; um retorno parcial só atualiza
-  o aviso persistente; o último retorno encerra com aviso de retorno.
+  o aviso persistente; o último retorno encerra com aviso de retorno. Um canal
+  retirado da política sai do incidente sem aviso.
+- **Sonda:** se a sonda obrigatória do NVR ficar 6 h sem leitura `on`/`off`
+  (entidade ausente, renomeada, presa em `unavailable` ou Home Assistant fora),
+  um aviso separado ao proprietário diz que o monitoramento está cego. A
+  próxima leitura o remove sem push. Ele nunca abre nem fecha a queda.
 - Os prazos e os nomes dos canais ficam no grupo "0. Política visível" da aba;
   um valor fora dos limites é recusado e o último válido continua valendo.
 - O ciclo de vida de produção fica no contexto `persistent` e sobrevive a
@@ -200,6 +212,12 @@ Assistant; o retorno remove o aviso persistente.
 | NVR voltou | `CFTV: gravador voltou a responder` | `CCTV: recorder responding again` |
 | Canal sem resposta | `CFTV: câmera sem resposta` / `CFTV: N câmeras sem resposta` | `CCTV: camera not responding` / `CCTV: N cameras not responding` |
 | Canais voltaram | `CFTV: câmeras voltaram a responder` | `CCTV: cameras responding again` |
+| Sonda do NVR ausente | `CFTV: monitoramento sem sonda` | `CCTV: monitoring probe missing` |
+
+Limites conhecidos: um NVR que oscila além das duas janelas custa dois pushes
+por ciclo; na janela de manutenção noturna o observador global retém o push, e
+um retorno dentro da janela ainda pode enviar o push de retorno de um alerta
+cujo push foi cancelado (comportamento do observador compartilhado).
 
 ### Ativação
 
@@ -209,7 +227,9 @@ Assistant; o retorno remove o aviso persistente.
    faz o mesmo para cada câmera (`binary_sensor.cftv_NN_online`).
 2. A aba é implantada pelo plano administrativo do Node-RED, com revisão
    independente e a decisão do proprietário exigida pelo risco.
-3. Para o canal 08, acrescente `"08"` em `channels` na política e crie
+3. Para o canal 08 (ou até 15), acrescente `"08"` em `POLICY_DEFAULTS.channels`
+   de `nodered/tools/install-cctv-monitor-flow.mjs`, regenere com
+   `npm run flows:update-cctv-monitor` e crie
    `binary_sensor.cftv_08_online`.
 
 ### Teste

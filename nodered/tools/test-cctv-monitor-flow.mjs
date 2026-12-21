@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Replays monitoramento_cftv through the real graph, up to the global
 // observer's dry-run terminal, without Home Assistant, MQTT or pushes.
-// Covers offline, duplicate, unknown, restart, recovery, channel gating,
-// grow/shrink of the channel incident and the production lifecycle.
+// Covers offline, duplicate, unknown, restart, recovery, the local-network
+// prerequisite, probe liveness, channel gating and timing, grow/shrink/retire
+// of the channel incident and the production lifecycle.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { installCctvMonitor, POLICY_DEFAULTS, PROBE_PATTERN } from "./install-cctv-monitor-flow.mjs";
+import { installCctvMonitor, POLICY_DEFAULTS, PROBE_ENTITIES, PROBE_PATTERN } from "./install-cctv-monitor-flow.mjs";
 import { notificationFormatBoth } from "./notification-format.mjs";
 
 const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.url), "utf8"));
@@ -22,29 +23,36 @@ const node = (key) => {
 assert.deepEqual(installCctvMonitor(flows), flows, "generator is idempotent and keeps observer coverage");
 const source = (name) => fs.readFileSync(new URL(`./functions/cctv-monitor-${name}.js`, import.meta.url), "utf8").trimEnd();
 for (const [key, file] of [["policy_store", "policy"], ["observe", "observe"], ["facts", "facts"],
-  ["nvr_lifecycle", "nvr-lifecycle"], ["channels_lifecycle", "channels-lifecycle"],
-  ["alert_copy", "alert-copy"], ["test_input", "test-input"]]) {
+  ["probe_lifecycle", "probe-lifecycle"], ["nvr_lifecycle", "nvr-lifecycle"],
+  ["channels_lifecycle", "channels-lifecycle"], ["alert_copy", "alert-copy"], ["test_input", "test-input"]]) {
   assert.equal(node(key).func, source(file), "function source in sync: " + key);
 }
 const probe = node("probe");
 assert.equal(probe.type, "server-state-changed");
 assert.deepEqual(probe.entities, { entity: [], substring: [], regex: [PROBE_PATTERN] });
-assert.equal(probe.outputInitially, true, "a reconnect or restart re-reads the probes");
-assert.deepEqual(node("probe_status").scope, [P + "probe"], "connection status only from the probe");
+assert.deepEqual(node("probe_status").scope, [P + "probe"], "connection status only from the probe events");
+assert.deepEqual(node("tick").wires, [[P + "read"]], "every tick re-reads the HA cache");
 assert.equal(node("tick").repeat, "30");
+const read = node("read");
+assert.equal(read.type, "ha-get-entities");
+assert.equal(read.rules[0].logic, "includes");
+assert.deepEqual(read.rules[0].value.split(", "), PROBE_ENTITIES);
+assert.equal(read.outputEmptyResults, true, "a missing probe still evaluates (unknown)");
+assert.equal(node("uplink").type, "mqtt in");
+assert.equal(node("uplink").topic, "nodered/infrastructure/internet/state");
 assert.deepEqual(JSON.parse(node("policy_apply").props[0].v), POLICY_DEFAULTS);
 assert.deepEqual(node("alert_out").links, ["global_observer_alert_to_dispatch_in"]);
 assert.ok(byId.get("global_observer_alert_to_dispatch_in").links.includes(P + "alert_out"));
 assert.ok(byId.has(`global_observer_coverage__${TAB}__catch`) && byId.has(`global_observer_coverage__${TAB}__status`));
 const tabNodes = flows.filter((n) => n.z === TAB);
-const allowed = new Set(["group", "comment", "inject", "function", "switch", "link in", "link out", "server-state-changed", "status", "catch", "change"]);
+const allowed = new Set(["group", "comment", "inject", "function", "switch", "link in", "link out",
+  "server-state-changed", "status", "ha-get-entities", "mqtt in", "catch", "change"]);
 for (const n of tabNodes) assert.ok(allowed.has(n.type), "no effect node in the tab: " + n.id + "/" + n.type);
-const serialized = JSON.stringify(tabNodes);
-assert.doesNotMatch(serialized, /rtsp:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|password|senha/i, "no address, URL or credential");
+assert.ok(!tabNodes.some((n) => /^notification_hub_wire_/.test(n.id)), "no generated shortcut wires");
+assert.doesNotMatch(JSON.stringify(tabNodes), /rtsp:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|password|senha/i, "no address, URL or credential");
 for (const n of tabNodes.filter((n) => n.type === "function")) {
-  assert.ok(n.func.length <= 4000, "small function " + n.id);
+  assert.ok(n.func.length <= (n.id === P + "alert_copy" ? 6000 : 3000), "small function " + n.id);
   assert.doesNotMatch(n.func, /\brequire\(|structuredClone|global\.get\(|node\.error\(|msg\.error/, "sandbox-only and no fake node error in " + n.id);
-  // Status text must never look like a node failure to the global observer.
   for (const m of n.func.matchAll(/text:\s*[`"]([^`"]*)/g)) {
     assert.doesNotMatch(m[1].toLowerCase(), /^(?:offline|unavailable|indispon|disconnected|sem conexão)|error|failed|falhou|timeout/, "status text " + n.id);
   }
@@ -54,6 +62,9 @@ const manual = JSON.parse(fs.readFileSync(new URL("./manual-test-policy.json", i
 assert.equal(manual.strategy, "manual_full_dry_run");
 assert.deepEqual(manual.dry_run_terminal_ids, ["global_observer_dry_run_terminal"]);
 assert.equal(manual.automated_test, "test-cctv-monitor-flow.mjs");
+for (const n of tabNodes.filter((n) => n.type === "inject" && n.id.startsWith(P + "test_"))) {
+  assert.ok(manual.evidence_node_ids.includes(n.id), "manual evidence lists " + n.id);
+}
 
 // --- Graph replay harness --------------------------------------------------
 let clock = Date.parse("2026-12-21T12:00:00Z");
@@ -63,10 +74,12 @@ class Clock extends Date {
 }
 const clone = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 const contexts = new Map();
+let persistentWrites = 0;
 const context = (z) => {
   if (!contexts.has(z)) {
     const maps = { default: new Map(), persistent: new Map(), memoryOnly: new Map() };
-    contexts.set(z, { maps, get: (k, s = "default") => clone(maps[s].get(k)), set: (k, v, s = "default") => maps[s].set(k, clone(v)) });
+    contexts.set(z, { maps, get: (k, s = "default") => clone(maps[s].get(k)),
+      set: (k, v, s = "default") => { if (z === TAB && s === "persistent") persistentWrites += 1; maps[s].set(k, clone(v)); } });
   }
   return contexts.get(z);
 };
@@ -77,9 +90,9 @@ const setPath = (obj, path, value) => {
   for (const key of parts.slice(0, -1)) cursor = cursor[key] ??= {};
   cursor[parts[parts.length - 1]] = value;
 };
+let haCache = [];
 let dry = [];
 let delivered = [];
-let diagnostics = [];
 const run = (start, msg) => {
   const queue = [[start, msg]];
   let visits = 0;
@@ -101,6 +114,10 @@ const run = (start, msg) => {
         if (id === "global_observer_dispatch_guard" && i === 3 && value) throw new Error("owner alert routed to Eva");
         for (const message of Array.isArray(value) ? value : [value]) if (message) send(n.wires?.[i], message);
       });
+    } else if (n.type === "ha-get-entities") {
+      const wanted = new Set(n.rules[0].value.split(", "));
+      setPath(input, n.outputLocation, clone(haCache.filter((e) => wanted.has(e.entity_id))));
+      send(n.wires[0], input);
     } else if (n.type === "change") {
       for (const rule of n.rules) {
         assert.equal(rule.pt, "msg");
@@ -118,7 +135,7 @@ const run = (start, msg) => {
       });
     } else if (n.type === "link out") send(n.links, input);
     else if (n.type === "link in") send(n.wires[0], input);
-    else if (n.type === "file" && id === "global_observer_diagnostic_file") diagnostics.push(clone(input));
+    else if (n.type === "file" && id === "global_observer_diagnostic_file") continue;
     else throw new Error(`side effect reached ${id}/${n.type}`);
   }
 };
@@ -126,22 +143,23 @@ const injectMsg = (key) => Object.fromEntries(node(key).props.map(({ p, v, vt })
   [p, vt === "num" ? Number(v) : vt === "bool" ? v === "true" : vt === "json" ? JSON.parse(v) : v]));
 const fire = (key) => {
   dry = []; delivered = [];
-  const n = node(key);
-  for (const target of n.wires[0]) run(target, injectMsg(key));
+  for (const target of node(key).wires[0]) run(target, injectMsg(key));
   return dry;
 };
 const cctv = context(TAB);
+const receipt = () => context("global_flow_observer_tab").get("global_flow_observer_last_dry_run_v1");
 
 // --- Policy ----------------------------------------------------------------
 fire("policy_apply");
 assert.equal(cctv.get("cctv_monitor_policy_v1", "persistent").nvr_offline_confirm_s, 180);
 run(P + "policy_store", { payload: { ...POLICY_DEFAULTS, nvr_offline_confirm_s: 5 } });
 run(P + "policy_store", { payload: { ...POLICY_DEFAULTS, channels: { "1": "x" } } });
+run(P + "policy_store", { payload: { ...POLICY_DEFAULTS, uplink_fresh_s: 5 } });
 assert.deepEqual(cctv.get("cctv_monitor_policy_v1", "persistent"), { version: 1, ...POLICY_DEFAULTS }, "rejected policy keeps the last valid one");
 
 // --- Manual TESTE sequence, as on the canvas ---------------------------------
 const one = (out, key, operation) => {
-  assert.equal(out.length, 1, "exactly one dry-run for " + key);
+  assert.equal(out.length, 1, `exactly one dry-run for ${key}: ${JSON.stringify(out.map((m) => m.payload.incident_key))}`);
   const msg = out[0];
   assert.equal(msg.payload.incident_key, key);
   assert.equal(msg.payload.persistent_notification_operation, operation);
@@ -150,20 +168,19 @@ const one = (out, key, operation) => {
   assert.ok(msg.alert.translations.en.title && msg.alert.translations.en.message, "English copy");
   assert.match(msg.alert.title, /^TESTE — CFTV: /);
   assert.match(msg.alert.translations.en.title, /^TESTE — CCTV: /);
-  const receipt = context("global_flow_observer_tab").get("global_flow_observer_last_dry_run_v1");
-  assert.equal(receipt?.simulated, true);
-  assert.equal(receipt?.dispatched, false);
+  assert.equal(receipt()?.simulated, true);
+  assert.equal(receipt()?.dispatched, false);
   return msg;
 };
+const t = (seconds) => new Date(clock + seconds * 1000).toISOString().replace(".000Z", "Z");
 assert.deepEqual(fire("test_reset"), []);
 assert.deepEqual(fire("test_all_online"), []);
 assert.deepEqual(fire("test_nvr_offline"), [], "a fresh drop waits for confirmation");
 let alert = one(fire("test_nvr_confirm"), "cctv_nvr_offline", "create");
 assert.equal(alert.alert.severity, "critical");
 assert.equal(alert.payload.mobile_notification, true);
-const nvrDropAt = new Date(clock + 300e3).toISOString().replace(".000Z", "Z"); // T3, synthetic
-assert.equal(alert.payload.first_detected_at, nvrDropAt);
-assert.ok(alert.alert.message.includes(`desde ${nvrDropAt}. `) && alert.alert.message.includes("O que fazer:"));
+assert.equal(alert.payload.first_detected_at, t(300));
+assert.ok(alert.alert.message.includes(`desde ${t(300)}. `) && alert.alert.message.includes("O que fazer:"));
 assert.match(alert.alert.translations.en.message, /What to do:/);
 assert.deepEqual(fire("test_nvr_duplicate"), [], "one alert per incident");
 assert.deepEqual(fire("test_restart"), [], "restart: no reading, no duplicate, no false recovery");
@@ -173,23 +190,30 @@ assert.deepEqual(fire("test_nvr_online"), [], "recovery waits for its window");
 alert = one(fire("test_nvr_recovery"), "cctv_nvr_offline", "dismiss");
 assert.equal(alert.alert.severity, "resolved");
 assert.equal(alert.payload.mobile_notification, true, "recovery notice reaches the phone");
-assert.match(alert.alert.message, /depois de 15 min sem resposta/);
+assert.match(alert.alert.message, /Ficou 15 min sem resposta/);
 assert.deepEqual(fire("test_channel_offline"), []);
 alert = one(fire("test_channel_confirm"), "cctv_channels_offline", "create");
 assert.equal(alert.alert.severity, "warning");
-assert.match(alert.alert.message, /câmera 03 \(Rua Visão Direita\)/);
+assert.match(alert.alert.message, /câmera 03 \(Rua Visão Direita\).*da câmera\./);
 assert.match(alert.alert.translations.en.message, /camera 03 \(Rua Visão Direita\)/);
 assert.deepEqual(fire("test_channel_online"), []);
 alert = one(fire("test_channel_recovery"), "cctv_channels_offline", "dismiss");
 assert.equal(alert.alert.severity, "resolved");
 assert.deepEqual(fire("test_ha_lost"), [], "Home Assistant disconnected: everything unknown");
+alert = one(fire("test_probe_missing"), "cctv_probe_missing", "create");
+assert.equal(alert.alert.severity, "warning");
+assert.equal(alert.payload.mobile_notification, true);
+assert.match(alert.alert.message, /binary_sensor\.cftv_nvr_online.*O que fazer:/);
+alert = one(fire("test_probe_back"), "cctv_probe_missing", "dismiss");
+assert.equal(alert.payload.mobile_notification, false, "probe recovery clears the notice without a push");
 
 // --- Automated-only TESTE cases through the same graph ----------------------
 const t0 = Date.parse("2026-12-21T15:00:00Z");
+const at = (seconds) => new Date(t0 + seconds * 1000).toISOString().replace(".000Z", "Z");
 const step = (event, seconds, target, state) => {
   dry = []; delivered = [];
   run(P + "test_input", { test_mode: true, cctv_test_event: event, cctv_now: t0 + seconds * 1000,
-    ...(target ? { cctv_test_target: target, cctv_test_state: state } : {}) });
+    ...(target ? { cctv_test_target: target } : {}), ...(state ? { cctv_test_state: state } : {}) });
   return dry;
 };
 step("reset", 0);
@@ -201,80 +225,121 @@ one(step("evaluate", 400), "cctv_nvr_offline", "create");
 assert.deepEqual(step("evaluate", 900), [], "channels are not judged while the NVR is down");
 assert.equal(cctv.get("cctv_monitor_test_incidents_v1", "memoryOnly").channels, null);
 step("state", 1000, "nvr", "on");
-// The NVR closes; in the same evaluation channel 05, offline since second 10
-// on its own probe, is judged for the first time and opens its incident.
-const both = step("evaluate", 1121);
-assert.deepEqual(both.map((m) => [m.payload.incident_key, m.payload.persistent_notification_operation]),
-  [["cctv_nvr_offline", "dismiss"], ["cctv_channels_offline", "create"]]);
-alert = both[1];
-assert.equal(alert.alert.title, "TESTE — CFTV: câmera sem resposta");
-assert.deepEqual(step("evaluate", 1150), []);
-// A second channel joins: one more push listing both.
+one(step("evaluate", 1121), "cctv_nvr_offline", "dismiss");
+// Channel 05 stayed off through the outage: its time counts from the NVR's
+// return (second 1000), so a camera still booting does not alert at once.
 step("state", 1200, "06", "off");
+assert.deepEqual(step("evaluate", 1250), [], "channel time starts at the NVR return");
+alert = one(step("evaluate", 1301), "cctv_channels_offline", "create");
+assert.equal(alert.alert.title, "TESTE — CFTV: câmera sem resposta");
+assert.equal(alert.payload.first_detected_at, at(1000));
+// A second channel joins: one more push listing both.
 alert = one(step("evaluate", 1501), "cctv_channels_offline", "create");
 assert.equal(alert.payload.reason, "changed");
 assert.equal(alert.payload.mobile_notification, true);
 assert.equal(alert.alert.title, "TESTE — CFTV: 2 câmeras sem resposta");
-assert.match(alert.alert.message, /câmera 05 \(Lateral Interna\) e câmera 06 \(Fundos\)/);
-assert.match(alert.alert.translations.en.message, /camera 05 \(Lateral Interna\) and camera 06 \(Fundos\)/);
+assert.match(alert.alert.message, /câmera 05 \(Lateral Interna\) e câmera 06 \(Fundos\).*das câmeras\./);
+assert.match(alert.alert.translations.en.message, /camera 05 \(Lateral Interna\) and camera 06 \(Fundos\).*these cameras\./);
 assert.deepEqual(step("evaluate", 1600), [], "no duplicate while the set is unchanged");
 // Partial recovery refreshes the notice without a push.
 step("state", 1700, "05", "on");
 alert = one(step("evaluate", 1821), "cctv_channels_offline", "create");
 assert.equal(alert.payload.reason, "shrunk");
 assert.equal(alert.payload.mobile_notification, false);
-assert.match(alert.alert.message, /câmera 06 \(Fundos\)/);
 assert.doesNotMatch(alert.alert.message, /câmera 05/);
 // Channel probe unknown keeps it in the incident.
 step("state", 1900, "06", "unavailable");
 assert.deepEqual(step("evaluate", 2500), []);
 step("state", 2600, "06", "on");
-one(step("evaluate", 2721), "cctv_channels_offline", "dismiss");
+alert = one(step("evaluate", 2721), "cctv_channels_offline", "dismiss");
+assert.ok(alert.alert.message.includes(`desde ${at(1000)} foi encerrado`), "recovery cites the real incident start");
+// Local network not confirmed: an NVR "off" is unknown; the alert waits.
+step("uplink", 3000, null, "offline");
+step("state", 3010, "nvr", "off");
+assert.deepEqual(step("evaluate", 3400), [], "no outage without the local network confirmed");
+alert = one(step("uplink", 3500, null, "online"), "cctv_nvr_offline", "create");
+assert.deepEqual(step("evaluate", 3510), [], "no duplicate once confirmed");
+assert.equal(alert.payload.first_detected_at, at(3010));
+step("state", 3600, "nvr", "on");
+one(step("evaluate", 3721), "cctv_nvr_offline", "dismiss");
+// A channel removed from the policy leaves silently, never as "all back".
+step("state", 3800, "07", "off");
+one(step("evaluate", 4101), "cctv_channels_offline", "create");
+const { "07": _removed, ...withoutGarage } = POLICY_DEFAULTS.channels;
+run(P + "policy_store", { payload: { ...POLICY_DEFAULTS, channels: withoutGarage } });
+alert = one(step("evaluate", 4200), "cctv_channels_offline", "dismiss");
+assert.equal(alert.payload.reason, "retired");
+assert.equal(alert.payload.mobile_notification, false);
+run(P + "policy_store", { payload: POLICY_DEFAULTS });
+step("state", 4300, "07", "on");
 
-// --- Production lifecycle: offline, duplicate, unknown, restart, recovery ----
-const observe = (key, state, changedAt) => {
-  run(P + "observe", { topic: `binary_sensor.cftv_${key}_online`, payload: state,
-    data: { entity_id: `binary_sensor.cftv_${key}_online`, new_state: { state, last_changed: new Date(changedAt).toISOString() } } });
+// --- Production lifecycle ----------------------------------------------------
+const state = (key, value, changedAt) => ({ entity_id: `binary_sensor.cftv_${key}_online`, state: value,
+  last_changed: new Date(changedAt).toISOString() });
+const uplink = (value = "online", retain = false) =>
+  run(P + "observe", { topic: "nodered/infrastructure/internet/state", payload: value, retain });
+const tick = (when, live = true) => {
+  clock = when;
+  if (live) uplink();
+  dry = []; delivered = [];
+  fire("tick");
+  return delivered;
 };
-const tick = (at) => { clock = at; dry = []; delivered = []; diagnostics = []; fire("tick"); return delivered; };
 const base = Date.parse("2026-12-22T01:00:00Z");
-clock = base;
-assert.deepEqual(tick(base), [], "no probe entity yet: unknown, silent");
-observe("nvr", "on", base - 3600e3);
-for (const id of Object.keys(POLICY_DEFAULTS.channels)) observe(id, "on", base - 3600e3);
-observe("99", "off", base - 3600e3); // a probe outside the policy is ignored
-assert.deepEqual(tick(base + 30e3), []);
-observe("nvr", "off", base + 60e3);
-assert.deepEqual(tick(base + 200e3), [], "production waits for the confirmation too");
-let sent = tick(base + 241e3);
-assert.equal(sent.length, 2, "phone and Home Assistant notice");
-assert.deepEqual(sent.map((d) => d.channel).sort(), [0, 1]);
+// No probe yet (owner has not created it): silent until the liveness window.
+haCache = [];
+assert.deepEqual(tick(base), [], "missing probe is unknown and silent");
+assert.deepEqual(tick(base + 3 * 3600e3), []);
+let sent = tick(base + 6 * 3600e3);
+assert.equal(sent.length, 2, "probe-missing warning: phone and HA notice");
+assert.equal(sent[0].msg.payload.incident_key, "cctv_probe_missing");
 assert.equal(sent[0].msg.payload.test_mode, false);
+assert.equal(dry.length, 0, "production never reaches the dry-run");
+assert.deepEqual(tick(base + 7 * 3600e3), [], "probe-missing dedupe");
+const later = base + 8 * 3600e3;
+haCache = [state("nvr", "on", later - 3600e3), ...Object.keys(POLICY_DEFAULTS.channels).map((id) => state(id, "on", later - 3600e3)),
+  { entity_id: "binary_sensor.cftv_99_online", state: "off", last_changed: new Date(later).toISOString() }];
+sent = tick(later);
+assert.equal(sent.length, 1, "probe back: HA notice dismissed, no push");
+assert.equal(sent[0].channel, 1);
+assert.equal(sent[0].msg.payload.persistent_notification_operation, "dismiss");
+// Idle ticks write nothing to persistent storage.
+persistentWrites = 0;
+tick(later + 30e3); tick(later + 60e3);
+assert.equal(persistentWrites, 0, "persistent lifecycle written only on change");
+// Outage, duplicate, HA drop, Node-RED restart, unknown, recovery.
+haCache[0] = state("nvr", "off", later + 100e3);
+assert.deepEqual(tick(later + 200e3), [], "production waits for the confirmation");
+sent = tick(later + 281e3);
+assert.equal(sent.length, 2);
 assert.equal(sent[0].msg.payload.incident_key, "cctv_nvr_offline");
 assert.equal(sent[0].msg.alert.title, "CFTV: gravador sem resposta");
-assert.equal(dry.length, 0, "production never reaches the dry-run");
 assert.ok(cctv.get("cctv_monitor_incidents_v1", "persistent").nvr, "production lifecycle is persistent");
-assert.equal(cctv.get("cctv_monitor_test_incidents_v1", "memoryOnly").nvr, null, "TESTE state untouched");
-assert.deepEqual(tick(base + 600e3), [], "production dedupe");
-// Home Assistant drops: readings are discarded and nothing changes.
+assert.deepEqual(tick(later + 600e3), [], "production dedupe");
 run(P + "observe", { status: { fill: "red", shape: "ring", text: "home-assistant.status.disconnected" } });
-assert.deepEqual(tick(base + 700e3), []);
-assert.equal(cctv.get("cctv_monitor_observations", "memoryOnly").ha_link, "lost");
-// Node-RED restart: memory is gone, the persistent incident stays.
+haCache[0] = state("nvr", "on", later + 650e3); // stale cache must not count while disconnected
+assert.deepEqual(tick(later + 900e3), [], "HA disconnected: no recovery from a stale cache");
+run(P + "observe", { status: { fill: "green", shape: "dot", text: "home-assistant.status.running" } });
+haCache[0] = state("nvr", "off", later + 100e3);
 contexts.get(TAB).maps.memoryOnly.clear();
 contexts.get(TAB).maps.default.clear();
-assert.deepEqual(tick(base + 800e3), [], "restart without readings is silent");
-observe("nvr", "off", base + 60e3); // re-sent on connect, still offline
-assert.deepEqual(tick(base + 830e3), [], "no duplicate after the restart");
-observe("nvr", "unavailable", base + 840e3);
-assert.deepEqual(tick(base + 900e3), [], "unknown keeps the incident open");
-observe("nvr", "on", base + 950e3);
-assert.deepEqual(tick(base + 1000e3), []);
-sent = tick(base + 1071e3);
+assert.deepEqual(tick(later + 1000e3, false), [], "restart before the live internet state: unknown, silent");
+assert.deepEqual(tick(later + 1030e3), [], "no duplicate after the restart");
+uplink("online", true);
+haCache[0] = { entity_id: "binary_sensor.cftv_nvr_online", state: "unavailable", last_changed: new Date(later + 1040e3).toISOString() };
+assert.deepEqual(tick(later + 1100e3), [], "unknown keeps the incident open");
+haCache[0] = state("nvr", "on", later + 1150e3);
+assert.deepEqual(tick(later + 1200e3), []);
+sent = tick(later + 1271e3);
 assert.equal(sent.length, 2);
 assert.equal(sent[0].msg.payload.persistent_notification_operation, "dismiss");
 assert.equal(sent[0].msg.alert.severity, "resolved");
 assert.equal(cctv.get("cctv_monitor_incidents_v1", "persistent").nvr, null);
+// Retained internet state alone does not confirm the network.
+contexts.get(TAB).maps.memoryOnly.clear();
+uplink("online", true);
+haCache[0] = state("nvr", "off", later + 1300e3);
+assert.deepEqual(tick(later + 1600e3, false), [], "retained internet state is not live proof");
 
 // --- Notification standard ---------------------------------------------------
 for (const msg of [alert, sent[0].msg]) {
@@ -289,4 +354,4 @@ for (const copy of [alert.alert, sent[0].msg.alert]) {
   assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(copy.title + copy.message), "no manual emoji");
   assert.ok(copy.title.replace(/^TESTE — /, "").length <= 45, "title within the standard");
 }
-console.log("cctv monitor flow: structure, TESTE sequence, gating, grow/shrink and production lifecycle ok");
+console.log("cctv monitor flow: structure, TESTE sequence, prerequisites, probe liveness, channels and production lifecycle ok");

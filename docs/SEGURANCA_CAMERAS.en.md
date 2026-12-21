@@ -170,16 +170,27 @@ The source is Home Assistant's native **Ping (ICMP)** integration:
 
 ### Decision
 
-- `on` = `online`, `off` = `offline`; missing, `unavailable`, `unknown` or a
-  disconnected Home Assistant = `unknown`. `unknown` never opens or closes an
-  incident.
+- Every 30 s the tab re-reads the probes from Home Assistant's cache, so a
+  restart or reconnect never leaves it on an old reading.
+- `on` = `online`; `off` = `offline` only while the internet monitor's live
+  (non-retained) state, at most 180 s old, proves the local network path, so a
+  Raspberry Pi network fault does not look like an NVR outage. Missing,
+  `unavailable`, `unknown`, an unconfirmed network or a disconnected Home
+  Assistant = `unknown`. `unknown` never opens or closes an incident.
 - **NVR:** `offline` for 180 s opens a critical incident; `online` for 120 s
   closes it with a recovery notice.
 - **Channels:** judged only while the NVR is confirmed `online`
-  (prerequisite). `offline` for 300 s puts the channel into a single channel
+  (prerequisite). A channel's offline time counts from the later of its own
+  change and the NVR's return, so cameras still booting after an NVR outage do
+  not alert. `offline` for 300 s puts the channel into a single channel
   incident; another channel joining notifies again, listing all of them; a
   partial recovery only refreshes the persistent notice; the last recovery
-  closes it with a recovery notice.
+  closes it with a recovery notice. A channel removed from the policy leaves
+  the incident silently.
+- **Probe:** if the required NVR probe gives no `on`/`off` reading for 6 h
+  (missing entity, renamed, stuck `unavailable` or Home Assistant down), one
+  separate owner warning says the monitoring is blind. The next reading clears
+  it without a push. It never opens or closes the outage.
 - The delays and channel names live in the tab's "0. Política visível"
   group; an out-of-range value is refused and the last valid one stays.
 - The production lifecycle lives in the `persistent` context and survives
@@ -200,6 +211,12 @@ persistent notice; recovery removes the persistent notice.
 | NVR back | `CFTV: gravador voltou a responder` | `CCTV: recorder responding again` |
 | Channel not responding | `CFTV: câmera sem resposta` / `CFTV: N câmeras sem resposta` | `CCTV: camera not responding` / `CCTV: N cameras not responding` |
 | Channels back | `CFTV: câmeras voltaram a responder` | `CCTV: cameras responding again` |
+| NVR probe missing | `CFTV: monitoramento sem sonda` | `CCTV: monitoring probe missing` |
+
+Known limits: an NVR that flaps past both windows costs two pushes per cycle;
+during the overnight maintenance window the global observer holds the push,
+and a recovery inside the window can still send the recovery push for an
+alert whose push was cancelled (a shared observer behaviour).
 
 ### Activation
 
@@ -209,7 +226,9 @@ persistent notice; recovery removes the persistent notice.
    (`binary_sensor.cftv_NN_online`).
 2. The tab is deployed through the Node-RED administrative plan, with
    independent review and the owner decision the risk requires.
-3. For channel 08, add `"08"` to `channels` in the policy and create
+3. For channel 08 (or up to 15), add `"08"` to `POLICY_DEFAULTS.channels` in
+   `nodered/tools/install-cctv-monitor-flow.mjs`, regenerate with
+   `npm run flows:update-cctv-monitor` and create
    `binary_sensor.cftv_08_online`.
 
 ### Test

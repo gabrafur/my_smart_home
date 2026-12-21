@@ -3,7 +3,9 @@ const KEY = "cctv_monitor_policy_v1";
 const LIMITS = {
     nvr_offline_confirm_s: [60, 1800],
     channel_offline_confirm_s: [60, 3600],
-    recovery_confirm_s: [30, 900]
+    recovery_confirm_s: [30, 900],
+    probe_missing_alert_s: [1800, 172800],
+    uplink_fresh_s: [60, 900]
 };
 const input = msg.payload ?? {};
 const problems = [];
