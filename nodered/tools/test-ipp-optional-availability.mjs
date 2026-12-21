@@ -3,6 +3,7 @@ import fs from 'node:fs';
 const load = name => new Function('msg', 'flow', 'node', fs.readFileSync(new URL(`functions/${name}.js`, import.meta.url), 'utf8'));
 const normalize = load('global-flow-observer-integration-normalize');
 const lifecycle = load('global-flow-observer-integration-lifecycle');
+const copy = load('global-flow-observer-notification-copy');
 const reason = 'Invalid response from API: Error occurred while communicating with IPP server.';
 const node = {error(message) { throw Error(message); }, status() {}, warn() {}, log() {}};
 const runCase = (domain, state, failureReason) => {
@@ -12,13 +13,37 @@ const runCase = (domain, state, failureReason) => {
   assert.equal(run(1_000_000), null);
   const alert = run(1_061_000)[0][0];
   assert.equal(run(1_062_000),null,'dedupe remains active');
-  const recovery=run(1_063_000,'loaded')[0][0];
+  let recoveryAt = 1_063_000;
+  if (domain === 'ipp' && state === 'setup_retry' && failureReason !== reason) {
+    const reminderAt = 1_000_000 + 3141 * 60000;
+    const reminder = run(reminderAt)[0][0];
+    assert.equal(reminder.payload.integration_reminder, true);
+    recoveryAt = reminderAt + 1000;
+    for (const notice of [alert, reminder]) {
+      const before = structuredClone(notice.payload);
+      const rendered = copy(structuredClone(notice), flow, node);
+      assert.deepEqual(rendered.payload, before);
+      assert.equal(before.mobile_notification, true);
+      assert.equal(rendered.alert.severity, 'critical');
+      assert.match(rendered.alert.title, /^TESTE — Impressora:/);
+      assert.match(rendered.alert.message, /O que fazer:/);
+      assert.match(rendered.alert.translations.en.title, /^TESTE — Printer:/);
+      assert.match(rendered.alert.translations.en.message, /What to do:/);
+      assert.doesNotMatch(JSON.stringify(rendered.alert), /reautenticar|reauthenticate/i);
+      if (before.integration_reminder) assert.match(rendered.alert.message, /3\.141 min/);
+      const live = structuredClone(notice);
+      live.alert.title = live.alert.title.replace(/^TESTE — /, '');
+      assert.match(copy(live, flow, node).alert.title, /^Impressora:/);
+    }
+  }
+  const recovery=run(recoveryAt,'loaded')[0][0];
   assert.equal(recovery.payload.persistent_notification_operation,'dismiss');
   assert.equal(recovery.payload.mobile_notification, !(domain === 'ipp' && state === 'setup_retry' && failureReason === reason));
   assert(!JSON.stringify(data).includes(reason));
   return alert;
 };
 const optional=runCase('ipp','setup_retry',reason);
+runCase('ipp','setup_retry',undefined);
 assert.equal(optional.payload.mobile_notification,false,'expected optional availability never sends push');
 assert.equal(optional.payload.availability_reason,'optional_printer_unreachable');
 assert.equal(optional.payload.availability_classification,'unknown','transport failure is not proof of power state');
