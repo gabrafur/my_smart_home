@@ -15,6 +15,20 @@ msg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : 
         `Onde olhar: aba “${data.flow_label}” do Node-RED, nesse nó. ` +
         `O mesmo erro só será avisado de novo daqui a ${data.policy.reminder_hours} horas.`
 };
+if (!msg.payload.producer_diagnosis && data.flow_id === "ea0a6aa0d24ff863" &&
+    ["people_visual_primary_icloud_update", "people_visual_secondary_icloud_update"].includes(data.source_id)) {
+    const primary = data.source_id === "people_visual_primary_icloud_update";
+    const prefix = data.test_mode ? "TESTE — " : "";
+    msg.alert = {
+        title: prefix + "iCloud: falha no perfil " + (primary ? "principal" : "secundário"),
+        message: "O iCloud não atualizou a localização. A casa ainda pode usar o aplicativo. O que fazer: se a falha persistir, confira a integração iCloud no Home Assistant.",
+        severity: "warning",
+        translations: { en: {
+            title: prefix + "iCloud: " + (primary ? "primary" : "secondary") + " profile failed",
+            message: "iCloud could not refresh the location. The app may still provide it. What to do: if this persists, check the iCloud integration in Home Assistant."
+        } }
+    };
+}
 if (msg.payload.producer_diagnosis) {
     msg.alert.severity = tailored.severity;
     msg.alert.translations = tailored.translations;

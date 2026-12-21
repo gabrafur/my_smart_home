@@ -37,6 +37,18 @@ for (const key of Object.keys(state.status_incidents)) {
 setState(state);
 
 const evaluation = [];
+// The two error notifications share the existing persistent-only recovery route.
+if (!testMode) {
+    const fixes = global.get("icloud_location_recovery_v1", "memoryOnly");
+    for (const role of ["primary", "secondary"]) {
+        const source = "people_visual_" + role + "_icloud_update";
+        if (!fixes?.[role] || !Object.values(state.errors).some(e =>
+            e.flow_id === "ea0a6aa0d24ff863" && e.source_id === source)) continue;
+        evaluation.push({ _observer_evaluation: {
+            kind: "icloud_refresh", role, state_key: stateKey, store, corroborated: false
+        } });
+    }
+}
 for (const [key, incident] of grouped) {
     const active = incident.sources.length > 0;
     const corroborated = active && (incident.kind !== "home_assistant" ||

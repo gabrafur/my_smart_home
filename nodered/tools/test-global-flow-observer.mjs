@@ -229,6 +229,65 @@ function runIntegrationSnapshot(entries, observerNow, flow) {
 }
 
 const store = memory();
+{
+  const local = memory();
+  const tab = "ea0a6aa0d24ff863";
+  const source = "people_visual_primary_icloud_update";
+  const now = Date.now();
+  local.set("global_observer_boot_at", now - 3600000);
+  const failure = (role, at) => runIngest({
+    observer_now: at,
+    _global_observer: { flow_id: tab, flow_label: "Localização" },
+    error: { message: "synthetic timeout", source: { id: source.replace("primary", role), type: "api-call-service" } },
+  }, local);
+  const opened = failure("primary", now - 60000);
+  assert.match(opened.alert.title, /iCloud.*principal/);
+  assert.match(opened.alert.translations.en.title, /primary/);
+  assert.match(failure("secondary", now - 60000).alert.title, /secundário/);
+  const context = { location_policy_v1: { version: 1, complete: true, future_tolerance_seconds: 60,
+    location_fresh_minutes: 10, source_report_fresh_minutes: 10, max_gps_accuracy_m: 100 } };
+  const normalize = new Function("msg", "global", "node", byId.get("people_visual_normalize").func);
+  const observe = (age, reportAge, provider = "2", test = false) => normalize({
+    _location_test: test, payload: { resident_primary_icloud: {
+      entity_id: "device_tracker.mobile_primary_source_" + provider, state: "home", last_changed: new Date(now).toISOString(),
+      attributes: { latitude: 1, longitude: 2, gps_accuracy: 5,
+        location_observed_at: age === null ? undefined : new Date(now - age).toISOString(),
+        source_reported_at: new Date(now - reportAge).toISOString() },
+    } },
+  }, {
+    get: key => context[key],
+    set(key, value, store) { assert.equal(store, "memoryOnly"); context[key] = value; },
+  }, {});
+  const expand = () => execute(code.evaluateExpand, {}, local, [], context)[0]?.[0];
+  const clear = msg => execute(code.evaluateClear, msg, local, [], context);
+  assert.equal(expand(), undefined);
+  observe(1000, 1000, "1");
+  observe(1000, 1000, "2", true);
+  assert.equal(expand(), undefined);
+  observe(null, 1000);
+  assert.equal(expand(), undefined);
+  observe(-30000, 1000);
+  assert.equal(expand(), undefined);
+  for (const ages of [[70000, 1000], [1000, 70000]]) {
+    observe(...ages);
+    assert.equal(clear(expand()), null);
+  }
+  observe(5000, 5000);
+  const queued = expand();
+  assert.equal(clear({ ...queued, _global_observer_test: true }), null);
+  assert.equal(failure("primary", now - 3000), null);
+  assert.equal(clear(queued), null);
+  observe(1000, 1000);
+  const [mobile, panel] = execute(code.guard, clear(expand()), local);
+  assert.equal(mobile, null);
+  assert.equal(panel.payload.persistent_notification_operation, "dismiss");
+  assert.equal(panel._observer_persistent_notification_id, "nodered_observabilidade_global_node_error_" + tab + "_" + source);
+  assert.equal(clear(queued), null);
+  assert.equal(expand(), undefined);
+  assert.equal(failure("secondary", now), null);
+  assert.ok(failure("primary", now));
+}
+
 const baseError = () => ({
   _global_observer_test: true,
   observer_now: 100_000,

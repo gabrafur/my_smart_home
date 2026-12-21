@@ -66,6 +66,24 @@ function position(selected, primary, fallback) {
         primary_home_for_ms: Number.isFinite(changedAt) ? Date.now() - changedAt : null
     };
 }
+// Share only the provider clocks. The companion app cannot clear an iCloud error.
+if (!TEST_MODE) {
+    const evidence = {};
+    const now = Date.now();
+    for (const role of ["primary", "secondary"]) {
+        const source = msg.payload?.["resident_" + role + "_icloud"];
+        if (source?.entity_id !== "device_tracker.mobile_" + role + "_source_2") continue;
+        if (!source.attributes?.location_observed_at || !source.attributes.source_reported_at) continue;
+        const fix = position(source, null, source);
+        if (!fix.ready || !fix.location_reliable || fix.source_stale ||
+            fix.updated_at > now || fix.source_updated_at > now ||
+            Math.abs(fix.latitude) > 90 || Math.abs(fix.longitude) > 180 ||
+            (fix.gps_accuracy !== null && (fix.gps_accuracy < 0 || fix.gps_accuracy > policy.max_gps_accuracy_m))) continue;
+        const until = Math.min(fix.updated_at + locationFreshMs, fix.source_updated_at + reportFreshMs);
+        evidence[role] = { at: Math.min(fix.updated_at, fix.source_updated_at), until };
+    }
+    global.set("icloud_location_recovery_v1", evidence, "memoryOnly");
+}
 const people = {
     resident_primary: position(msg.payload?.resident_primary_selected,
         msg.payload?.resident_primary, msg.payload?.resident_primary_icloud),
