@@ -57,6 +57,30 @@ smallest operation Node-RED cannot perform. Document why it is necessary.
 
 Persistence and full validation do not authorize sacrificing the house.
 
+## Deployments to the home
+
+Classify every agent change to live configuration or code by its effects,
+including dashboards in YAML or storage, APIs, browser sessions, SSH and
+administrative tools. Development, isolated tests and Git publication alone
+remain separate. A push that triggers deployment must satisfy this rule
+before it triggers. Access to an administrator session grants no approval.
+
+- Record the target, exact diff, baseline, risk and reason. Obtain independent
+  read-only review in another thread with the same model and effort. Keep
+  the existing service controls, including both Node-RED reviewers.
+- Low risk (e.g. reversible wording only) proceeds automatically after review.
+  Medium risk (e.g. new live video streams) also requires owner approval in
+  Home Assistant. High risk (e.g. access changes or possible service loss)
+  requires a second confirmation. Use only the authenticated owner terminal
+  fallback for the same plan. Apply the stricter applicable classification.
+- Check resource headroom and expected load, preserve a recoverable baseline
+  and verify the rollback procedure. Recheck the plan before applying once.
+  Read back the result and verify service health, resource use and effects.
+  Stop on degradation and follow the reviewed recovery procedure.
+- A missing approval channel, rejection, expiration or changed plan stops
+  the deployment. Keep development staged and resolve the cause. Never
+  switch accounts, formats or tools to evade a control.
+
 <!-- lang: pt-BR -->
 
 Este checkout atende a casa ativa. SSH, Home Assistant, Node-RED, MQTT e
@@ -88,6 +112,32 @@ Documente por que ele é necessário.
 - Troca de disco: `.agents/skills/ssd-usb-migration/SKILL.md`.
 
 Persistência e validação completa não autorizam sacrificar a casa.
+
+## Implantações na casa
+
+Classifique pelos efeitos toda alteração de agente em configuração ou código
+de produção, incluindo painéis YAML ou storage, APIs, navegador, SSH e
+ferramentas administrativas. Desenvolvimento, testes isolados e publicação
+apenas no Git seguem separados. Se o push dispara implantação, aplique esta
+regra antes do disparo. Acesso a uma sessão administrativa não dá aprovação.
+
+- Registre destino, diferença exata, base, risco e motivo. Obtenha revisão
+  independente somente de leitura em outra thread com o mesmo modelo e
+  esforço. Preserve os controles de cada serviço, inclusive os dois revisores
+  do Node-RED.
+- Baixo risco (como texto reversível) segue automaticamente após revisão.
+  Médio risco (como novas transmissões de vídeo ao vivo) exige também
+  aprovação do proprietário no Home Assistant. Alto risco (como mudança de
+  acessos ou possível indisponibilidade) exige segunda confirmação. A única
+  contingência é o terminal autenticado do proprietário para o mesmo plano.
+  Aplique a classificação mais rigorosa cabível.
+- Confira a folga de recursos e a carga esperada, preserve uma base recuperável
+  e verifique o procedimento de reversão. Reconfira o plano antes de aplicar
+  uma vez. Releia o resultado e confira saúde, consumo de recursos e efeitos.
+  Em caso de degradação, pare e siga o procedimento de recuperação revisado.
+- Canal de aprovação ausente, recusa, expiração ou plano alterado impedem a
+  implantação. Preserve o trabalho preparado e resolva a causa. Nunca troque
+  conta, formato ou ferramenta para contornar um controle.
 
 ---
 
