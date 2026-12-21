@@ -11,12 +11,13 @@ const byId = new Map(flows.map((node) => [node.id, node]));
 const TAB = "monitoramento_zigbee_tab";
 const tabNodes = flows.filter((node) => node.z === TAB);
 const fixtureEntry = "a".repeat(32);
-let binding = fixtureEntry;
+const setBinding = (shared, id) => shared.set("publicBindings", {
+  roles: { zigbee_bridge: { smlight_entry_id: id } }
+});
 const getFunction = (id) => {
   const node = byId.get(id);
   assert.equal(node?.type, "function", `function ausente: ${id}`);
-  const fn = new Function("msg", "flow", "node", "global", "env", node.func);
-  return (...args) => fn(args[0],args[1],args[2],args[3],{get:k=>k==="ZIGBEE_BRIDGE_SMLIGHT_ENTRY_ID"?binding:undefined});
+  return new Function("msg", "flow", "node", "global", node.func);
 };
 function context(initial = {}) {
   const stores = {
@@ -148,6 +149,7 @@ const networkDown = networkNotification(result, flow, nodeMock, globalMock).noti
 assert.equal(networkDown.id, "zigbee_network_failure");
 assert.equal(networkDown.severity, "critical");
 const shared = context();
+setBinding(shared, fixtureEntry);
 const track = getFunction("zigbee_bridge_coverage");
 const receipt = getFunction("zigbee_mobile_receipt");
 assert.deepEqual(byId.get("zigbee_notify_effect__mobile_call").wires, [["zigbee_mobile_receipt"]]);
@@ -156,6 +158,7 @@ assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_
 // notification covers SMLIGHT, without postponing the incident's reminder.
 {
   const sharedState = context();
+  setBinding(sharedState, fixtureEntry);
   const earlier = unknownFlow.get("zigbee_network_monitor_state_v1", "persistent");
   observe(unknownFlow, "offline", now + 200000);
   const outage = networkCycle(unknownFlow, now + 230000);
@@ -182,7 +185,7 @@ assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_
   assert.equal(bridge.issued, now + 230000);
   assert.equal(bridge.entry, fixtureEntry);
   for (const alternative of [undefined,"bad","b".repeat(32),fixtureEntry]) {
-    binding = alternative;
+    setBinding(sharedState, alternative);
     track({...outage,zigbee_event:"none",zigbee_now:now+230500}, unknownFlow, nodeMock, sharedState);
     assert.equal(coverage(),undefined,"a changed binding must not inherit an old receipt");
   }

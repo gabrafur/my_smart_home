@@ -4,7 +4,7 @@ const s = msg.zigbee_state;
 const active = s.incident_open && s.phase === "offline" && s.raw_state === "offline" && s.bridge_down;
 // Private deployment binding, verified against the adapter before configuration.
 // Capture it at dispatch. A changed or missing binding cannot inherit an old acceptance.
-const configured = typeof env !== "undefined" && env.get("ZIGBEE_BRIDGE_SMLIGHT_ENTRY_ID");
+const configured = global.get("publicBindings")?.roles?.zigbee_bridge?.smlight_entry_id;
 const previous = global.get("zigbee_bridge_coverage_v1", "memoryOnly");
 const issued = Date.parse(s.last_notification_at);
 const fresh = ["network_down", "network_reminder"].includes(msg.zigbee_event) && issued === msg.zigbee_now;
