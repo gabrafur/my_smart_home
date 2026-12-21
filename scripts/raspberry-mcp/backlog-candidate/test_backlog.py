@@ -516,7 +516,13 @@ class BacklogTests(unittest.TestCase):
         self.assertEqual(self.client.call("backlog_search", READ | dict(query="Observe"))["total"], 1)
         self.assertEqual(self.content().count(b"[current]"), 1)
 
+    def test_snapshot_missing_acl_export_fails_closed(self):
+        self.snapshot_roundtrip(missing_acl=True)
+
     def test_snapshot_roundtrip(self):
+        self.snapshot_roundtrip(missing_acl=False)
+
+    def snapshot_roundtrip(self, missing_acl):
         import snapshot
         import tempfile
         from pathlib import Path
@@ -533,7 +539,30 @@ class BacklogTests(unittest.TestCase):
             output.mkdir()
             with self.assertRaises(ValueError):
                 snapshot.capture([doc, private], output, doc, "0"*64)
-            result = snapshot.capture([doc, private], output, doc, b.digest(SEED))
+            # Keep tar, extraction, byte comparison, checksums and fsync real.
+            # Minimal build images may lack the OS ACL utility installed on the host.
+            command = snapshot.command
+            acl_tool = Path("/usr/bin/getfacl")
+            acl_sample = b"user::rw-\ngroup::---\nother::---\n"
+
+            def run(*args, **kwargs):
+                if args[0] == str(acl_tool):
+                    self.assertEqual(args[1:], ("--absolute-names", str(queue), str(doc)))
+                    if missing_acl:
+                        raise FileNotFoundError(str(acl_tool))
+                    if not acl_tool.exists():
+                        return acl_sample
+                return command(*args, **kwargs)
+
+            with patch.object(snapshot, "command", side_effect=run):
+                if missing_acl:
+                    with self.assertRaises(FileNotFoundError):
+                        snapshot.capture([doc, private], output, doc, b.digest(SEED))
+                    self.assertFalse((output / "SHA256SUMS").exists())
+                    return
+                result = snapshot.capture([doc, private], output, doc, b.digest(SEED))
+            expected_acl = command(str(acl_tool), "--absolute-names", str(queue), str(doc)) if acl_tool.exists() else acl_sample
+            self.assertEqual((output / "queue.acl").read_bytes(), expected_acl)
             self.assertEqual(result["files"], 2)
             self.assertTrue(result["restore_verified"])
             self.assertEqual(result["archive_sha256"], b.digest((output / "recovery.tar").read_bytes()))
