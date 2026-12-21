@@ -16,6 +16,8 @@ const source = (name) => fs.readFileSync(path.join(functionsDir, name), "utf8").
 const newIds = new Set(flows.filter((node) => node.id.startsWith("storage_visual_")).map((node) => node.id));
 newIds.add("storage_set_config");
 newIds.add("storage_evaluate");
+newIds.add("storage_test_critical_clear");
+newIds.add("storage_test_critical_review");
 flows = flows.filter((node) => !newIds.has(node.id));
 for (const node of flows) {
   for (const field of ["nodes", "scope", "links"]) if (Array.isArray(node[field])) node[field] = node[field].filter((id) => !newIds.has(id));
@@ -91,11 +93,26 @@ grouped(healthGroup.id, { id: "storage_visual_history_seed_tick", type: "inject"
   name: "Recompor histórico ao iniciar e diariamente", props: [{ p: "payload" }], repeat: "", crontab: "10 02 * * *",
   once: true, onceDelay: "12", payload: "", payloadType: "date", x: 1780, y: 80, wires: [["storage_visual_history_fetch"]] });
 grouped(healthGroup.id, { id: "storage_visual_history_fetch", type: "api-get-history", z: TAB, g: healthGroup.id,
-  name: "Ler 8 dias reais do Recorder", server: required("storage_read_ha").server, version: 1, startDate: "", endDate: "",
+  name: "Recorder · 8 dias", server: required("storage_read_ha").server, version: 1, startDate: "", endDate: "",
   entityId: "sensor.raspberry_pi_storage_usage", entityIdType: "equals", useRelativeTime: true, relativeTime: "8 days",
-  flatten: true, outputType: "array", outputLocationType: "msg", outputLocation: "payload", x: 2070, y: 80,
+  flatten: true, outputType: "array", outputLocationType: "msg", outputLocation: "history_rows", x: 2070, y: 80,
   wires: [["storage_visual_history_seed"]] });
-fn("storage_visual_history_seed", healthGroup.id, "Validar e compactar histórico real", "storage-history-seed.js", 1, 2320, 80, [["storage_visual_history_seed_out"]]);
+fn("storage_visual_history_seed", healthGroup.id, "Compactar", "storage-history-seed.js", 1, 2320, 80, [["storage_visual_history_receipt"]]);
+change("storage_visual_history_receipt", healthGroup.id, "Guardar recibo", [{
+  t: "set", p: "#:(persistent)::storage_history_runs_v1", pt: "flow", tot: "jsonata", to: `(
+    $prior := $flowContext("storage_history_runs_v1","persistent");
+    $runs := $type($prior)="array" ? $prior : [];
+    $begin := payload;
+    $end := $millis();
+    $n := storage_history_seeded.imported;
+    $valid := $type($begin)="number" and $begin>0 and $begin<=$end and ($not($exists(test_mode)) or test_mode=false);
+    $valid ? $append([$filter($runs,function($v,$i){$i >= $count($runs)-31})],[{
+      "started_at":$begin,"finished_at":$end,"duration_ms":$end-$begin,
+      "status":$type(history_rows)!="array"?"invalid":$n>0?"processed":"no_valid_rows",
+      "valid_rows":$n,"points":storage_history_seeded.points
+    }]) : $runs
+  )`
+}, { t: "move", p: "history_rows", pt: "msg", to: "payload", tot: "msg" }], 2450, 80, [["storage_visual_history_seed_out"]]);
 linkOut("storage_visual_history_seed_out", healthGroup.id, "Histórico recomposto → avaliar", "storage_visual_history_seed_in", 2520, 80);
 linkIn("storage_visual_history_seed_in", healthGroup.id, "Reavaliar após recomposição", "storage_visual_history_seed_out", "storage_read_ha", 1660, 270);
 Object.assign(required("storage_manual_health"), { x: 1760, y: 330 });

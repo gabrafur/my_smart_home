@@ -1134,7 +1134,8 @@ const observerNodes = [
       "TESTE: 1–4 erro/status; 5 push real opcional; 6–9 integração falha, confirma e recupera",
     info:
       "Erro e status atravessam classificação, dedupe e guard até o dry-run. " +
-      "Os passos 6–9 usam um snapshot sintético de config_entries. Somente o " +
+      "6 limpa o teste. 7 inicia falhas de iCloud e SMLIGHT. 8 confirma ambas, com aceite da queda Zigbee. " +
+      "SMLIGHT deve ficar só no HA simulado. Repita 6–8 sem _test_receipt para simular push também. 9 encerra. Somente o " +
       "passo 5 chama o Home Assistant; ele é o smoke test explícito do canal.",
     x: 710,
     y: 420,
@@ -1330,7 +1331,7 @@ const observerNodes = [
     props: [
       {
         p: "config_entries",
-        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null}]',
+        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"setup_retry"}]',
         vt: "json",
       },
       { p: "_global_observer_test", v: "true", vt: "bool" },
@@ -1352,9 +1353,11 @@ const observerNodes = [
     g: testGroup,
     name: "TESTE 8: confirmar após 1 min",
     props: [
+      { p: "_test_bridge", v: '{"id":"fixture","since":990000,"issued":1020000,"checked":1060000,"expires":1090000,"reminder":87420000}', vt: "json" },
+      { p: "_test_receipt", v: '{"id":"fixture","since":990000,"issued":1020000,"accepted":1021000}', vt: "json" },
       {
         p: "config_entries",
-        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null}]',
+        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"setup_retry"}]',
         vt: "json",
       },
       { p: "_global_observer_test", v: "true", vt: "bool" },
@@ -1378,7 +1381,7 @@ const observerNodes = [
     props: [
       {
         p: "config_entries",
-        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"loaded","disabled_by":null}]',
+        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"loaded","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"loaded"}]',
         vt: "json",
       },
       { p: "_global_observer_test", v: "true", vt: "bool" },

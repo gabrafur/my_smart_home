@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+test "$#" = 0
+exec /usr/bin/python3 -I -S -B /usr/local/lib/raspberry-nodered-owner/owner_mobile.py --terminal

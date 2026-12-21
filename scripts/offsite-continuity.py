@@ -1,9 +1,7 @@
 """Keep a deferred Git backup separate from the update-authorizing daily receipt."""
-import fcntl
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -85,64 +83,88 @@ def record(path, text):
     sync_dir(path.parent)
 
 
-def continue_once(root, request, now, run):
-    # Only the installed Git worker calls this after a fresh explicit 75.
-    if now.hour != 1 or now.minute >= 20 or not ID.fullmatch(request):
-        return
-    git = root / "homeassistant/.git-backup-trigger"
+def admit(root, now):
+    # Called only by the locked stage worker. No dispatch, retry or Git mutation.
     daily = root / "homeassistant/.daily-update-trigger"
-    claim = reservation(root, now.date())
-    window = git / ("daily-window-" + now.date().isoformat())
-    if claim.exists() or not window.is_file():
-        return
-    with (root / ".daily-maintenance.lock").open("a") as maintenance, \
-            (root / ".offsite-backup-request-worker.lock").open("a") as worker:
-        locks = (maintenance.fileno(), worker.fileno())
-        for fd in locks:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        marker = fields(window)
-        result = fields(git / "result")
-        observed = instant(marker["observed_at"])
-        if (marker["request_id"] != request or (git / "processing").read_text().strip() != request
-                or observed.date() != now.date() or (observed.hour, observed.minute) != (1, 0)
-                or not observed <= instant(result["finished_at"]) <= now
-                or (now - instant(result["finished_at"])).total_seconds() > 90
-                or not dict(request_id=request, status="deferred", reason="validation_busy",
-                            exit_code="75").items() <= result.items()):
-            return
-        # Never overtake a queued, running, failed or uncertain normal attempt.
-        if any((daily / ("offsite-backup-" + name)).exists() for name in ("requested", "processing", "request.lock")):
-            return
-        if any(daily.glob("offsite-backup-unresolved-*")):
-            return
-        prior = fields(daily / "offsite-backup-result")
-        last = fields(daily / "offsite-backup-last-success")
-        if (prior["status"] not in ("success", "failed") or
-                any(instant(item["finished_at"]).date() >= now.date() for item in (prior, last))):
-            return
-        # O_EXCL equivalent for the entire local day. Never remove or retry an
-        # intent, even if the child failed, was interrupted or lost its reply.
-        claim.mkdir(mode=0o700)
-        sync_dir(claim.parent)
-        operation = f"continuity-{now.date()}-{request}"
-        record(claim / "intent", f"git_request={request} operation={operation} at={now.isoformat()}")
-        detail = claim / "detail"
-        status = run([str(root / "scripts/run-daily-host-update.sh"), "offsite-backup"],
-                     cwd=root, pass_fds=locks, stdout=subprocess.DEVNULL,
-                     env=dict(os.environ, DAILY_OPERATION_ID=operation, DAILY_UPDATE_DETAIL_FILE=str(detail))).returncode
-        end = datetime.now(LOCAL)
-        ok = status == 0 and verified(fields(detail), fields(daily / "offsite-backup-last-success"), now, end)
-        outcome = "verified" if ok else "unconfirmed"
-        record(claim / "result", f"operation={operation} offsite={outcome} exit_code={status} at={end.isoformat()}")
-        print(f"offsite-continuity: {outcome} git=deferred updates=blocked")
+    git = root / "homeassistant/.git-backup-trigger"
+    evidence = root / ".local-state/offsite-backup-evidence"
+    # Only the host sees the atomic queue rename and the Git result inode.
+    # A result published after the request cannot have caused the request.
+    queued = daily / "offsite-backup-processing"
+    receipt = git / "result"
+    if queued.is_symlink() or not queued.is_file() or queued.stat().st_size > 128:
+        raise ValueError("invalid queue entry")
+    request = queued.read_text().strip()
+    prior_stat = receipt.stat()
+    if prior_stat.st_ctime_ns >= queued.stat().st_mtime_ns:
+        raise ValueError("Git receipt replaced or order ambiguous")
+    result = fields(receipt)
+    identity = result["request_id"]
+    if not ID.fullmatch(request) or not ID.fullmatch(identity):
+        raise ValueError("invalid identity")
+    completed = instant(result["finished_at"])
+    if (not 0 <= (now - completed).total_seconds() <= 90
+            or completed.date() != now.date() or reservation(root, now.date()).exists()
+            or any(daily.glob("offsite-backup-unresolved-*"))
+            or any((git / k).exists() for k in ("requested","processing","copy-requested","copy-processing"))
+            or any((daily / ("offsite-backup-" + k)).exists() for k in ("requested","request.lock"))):
+        raise ValueError("conflicting or stale request")
+    prior = fields(daily / "offsite-backup-result")
+    last = fields(daily / "offsite-backup-last-success")
+    closed = prior["status"] in ("success","failed")
+    if prior["status"] == "deferred":
+        began, ended = instant(prior["started_at"]), instant(prior["finished_at"])
+        intent = fields(evidence / ("offsite-stage-" + began.date().isoformat()) / "intent")
+        closed = (prior.get("stage") == "offsite-backup" and prior.get("exit_code") == "75"
+                  and began <= ended and began.date() == ended.date()
+                  and ID.fullmatch(prior["request_id"]) and ID.fullmatch(prior["git_request"])
+                  and prior["request_id"] != request and prior["git_request"] != identity
+                  and prior["git_status"] in ("success", "deferred")
+                  and intent == dict(request_id=prior["request_id"], git_request=prior["git_request"],
+                                     status=prior["git_status"]))
+    if (not closed or
+            any(instant(item["finished_at"]).date() >= now.date() for item in (prior,last))):
+        raise ValueError("prior operation")
+    normal = dict(status="success",reason="none",exit_code="0").items() <= result.items()
+    if not normal and (not dict(status="deferred",reason="validation_busy",exit_code="75").items() <= result.items()
+                       or (git / ("held-" + identity)).read_text().strip() != identity):
+        raise ValueError("invalid Git evidence")
+    current = receipt.stat()
+    if (current.st_dev, current.st_ino, current.st_ctime_ns) != (
+            prior_stat.st_dev, prior_stat.st_ino, prior_stat.st_ctime_ns):
+        raise ValueError("Git receipt changed during admission")
+    claim = evidence / ("offsite-stage-" + now.date().isoformat())
+    claim.mkdir(mode=0o700)
+    sync_dir(evidence)
+    record(claim / "intent", f"git_request={identity} request_id={request} status={result['status']}")
+    if not normal:
+        reservation(root,now.date()).mkdir(mode=0o700)
+        sync_dir(evidence)
+    print(f"git_request={identity} git_status={result['status']}")
+
+
+def reserve_update(root, now):
+    # A stale cached accepted context must not start DietPi twice after a crash.
+    claim = root / ".local-state/offsite-backup-evidence" / ("offsite-stage-" + now.date().isoformat())
+    intent = fields(claim / "intent")
+    stage = fields(root / "homeassistant/.daily-update-trigger/offsite-backup-result")
+    git = fields(root / "homeassistant/.git-backup-trigger/result")
+    if (not dependencies_ready(root, now) or intent["status"] != "success"
+            or stage["git_status"] != "success" or stage["request_id"] != intent["request_id"]
+            or stage["git_request"] != intent["git_request"] or git["request_id"] != stage["git_request"]):
+        raise ValueError("unbound receipt")
+    record(claim / "update", "request_id=" + stage["request_id"])
 
 
 def main():
     now = datetime.now(LOCAL)
     if sys.argv[1:] == ["dependencies"]:
         return 0 if dependencies_ready(ROOT, now) else 75
-    if len(sys.argv) == 3 and sys.argv[1] == "deferred":
-        continue_once(ROOT, sys.argv[2], now, subprocess.run)
+    if sys.argv[1:] == ["reserve-update"]:
+        reserve_update(ROOT, now)
+        return 0
+    if sys.argv[1:] == ["admit"]:
+        admit(ROOT, now)
         return 0
     return 64
 

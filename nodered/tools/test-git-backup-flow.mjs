@@ -25,7 +25,7 @@ const logicalWireTargets = (id, output = 0) => (node(id).wires?.[output] ?? []).
   return (target.links ?? []).flatMap((linkInId) => node(linkInId).wires?.[0] ?? []);
 });
 function memory() {
-  const stores = { default: new Map(), persistent: new Map() };
+  const stores = { default: new Map(), persistent: new Map(), memoryOnly: new Map() };
   return {
     get(key, store = "default") { return stores[store].get(key); },
     set(key, value, store = "default") { stores[store].set(key, structuredClone(value)); },
@@ -118,6 +118,50 @@ assert.ok(!JSON.stringify(node("git_backup_test_success")).includes("git_backup_
 
 const flow = memory();
 const normalize = source("git-backup-result-normalize.js");
+{
+  const state = memory();
+  const replay = node("git_backup_copy_replay").props[0].v;
+  const sample = (payload = replay) => execute(normalize, {
+    payload, _git_backup_test:true, topic:"scheduled", git_slot:Date.now(),
+    copy_limits:JSON.parse(node("git_backup_limits").rules[0].to),
+  }, state).result;
+  const claim = msg => execute(node("git_backup_cycle").func,msg,state).result;
+  assert.equal(claim({...sample(),git_slot:Date.now()-1200001}),null);
+  assert.equal(claim(sample(replay+" exit_code=75")),null);
+  assert.equal(claim(sample(replay.replace("code=75","code=1"))),null);
+  assert.equal(claim(sample(replay.replace("validation_busy","maintenance_busy"))),null);
+  const manual = sample();
+  manual.payload.origin="manual";
+  assert.equal(claim(manual),null);
+  assert.equal(claim(sample()).copy_only,true);
+  assert.equal(claim(sample()),null);
+  const normal=sample(replay.replace("deferred","success").replace("validation_busy","none").replace("code=75","code=0"));
+  assert.equal(claim(normal),null);
+  assert.equal(state.stores.persistent.size,0);
+  execute(node("git_backup_test_reset_state").func,{},state);
+  assert.equal(claim(normal).copy_only,false);
+  assert.equal(claim(sample()),null);
+  assert.deepEqual(node("git_backup_copy_only").wires,[["git_backup_copy_test"],["git_backup_confirm_out"]]);
+  assert.deepEqual(node("git_backup_copy_test").wires,[["git_backup_copy_dry"],["git_backup_copy_id"]]);
+  assert.deepEqual(node("git_backup_copy_out").links,["daily_update_offsite_git_in"]);
+  assert.equal(byId.has("git_backup_copy_exec") || byId.has("git_backup_copy_read"),false);
+  assert.equal(sample("git-backup status=deferred reason=validation_busy request_id=20261218T040000Z-41 finished_at=2026-12-18T04:00:01Z").payload.bridge_deferred,true);
+  const retry = msg => execute(node("git_backup_retry_limit").func,msg,state).result;
+  assert.equal(retry(sample()),null);
+  assert.equal(retry(retry(sample(replay.replace("validation_busy","maintenance_busy")))),null);
+  const policy = JSON.parse(node("daily_update_dependency_policy").rules[0].to);
+  assert.equal(policy.auto_apply,false);
+  const audit = JSON.parse(node("daily_update_dependency_test_safe").props[0].v);
+  const hold = msg => execute(node("daily_update_dependency_blocked").func,msg,state).result;
+  const candidate = {_repository_dependency_test:true,dependency_policy:policy,payload:audit.candidates[0]};
+  assert.equal(hold({...candidate}).payload.reason,"residential_heavy_work_deferred");
+  assert.equal(hold({...candidate}),null);
+  assert.equal(state.stores.persistent.size,0);
+  hold({...candidate,_repository_dependency_test:false});
+  hold({_repository_dependency_test:true,reset:true});
+  assert.equal(state.get("dependency_hold","persistent").package_joi.status,"deferred");
+  assert.equal(hold({...candidate}).payload.status,"deferred");
+}
 for (const [status, reason, testMode] of [
   ["success", "none", true],
   ["failed", "network_unavailable", true],

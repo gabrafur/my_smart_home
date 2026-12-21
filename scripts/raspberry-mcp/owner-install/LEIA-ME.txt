@@ -1,0 +1,62 @@
+PC principal | Preparação administrativa do Node-RED
+
+Extraia tudo em uma pasta local do Windows. Abra Instalar.cmd usando sua
+conta habitual. Informe o alias SSH configurado no Windows para a conta
+administrativa do Raspberry. O instalador usa o usuário desse alias e
+recusa chaves de servidor desconhecidas. Requer o WSL Ubuntu,
+Node 18 ou superior e sudo nos dois ambientes. Digite senhas apenas nos
+prompts locais do sudo. Não informe tokens nem senhas no chat.
+
+O instalador procura o Ubuntu registrado na sua conta, inclusive nomes
+como Ubuntu-24.04. Se aparecer uma lista, digite o nome exato da distribuição
+onde foram criadas as três contas nr-review. Se ela não aparecer, confira
+a conta do Windows com que você abriu o instalador. Não reinstale o Ubuntu.
+
+O diagnóstico verifica uma conta por vez. Se aparecer AUSENTE, confirme
+que está no Ubuntu correto. R cria apenas as contas locais ausentes sem login,
+sem chaves de revisão e sem sudo. S sai sem criar contas. Contas incompatíveis
+ou grupos sem conta interrompem a preparação. P preserva as contas, inclusive
+se uma criação posterior falhar. Para retomar, execute o instalador de novo.
+
+V confere a instalação. I confere e instala cópias privadas inativas.
+P retira as cópias da preparação e preserva o backup para auditoria.
+A pasta aparece no terminal em /var/backups/nr-owner-*. O Raspberry
+guarda a política e as seis fontes protegidas com o serviço original,
+além dos arquivos candidatos. O WSL guarda as bibliotecas de supervisão
+e revisão. O verificador anterior permanece no lugar. Não publique o backup.
+
+Nenhum modo troca a política ativa, reinicia serviços ou
+aplica alterações na casa. Se o Raspberry retornar erro de instalação,
+o programa tenta retirar a nova cópia WSL. Uma queda de conexão pode
+ocorrer após a gravação. Repita V antes de decidir se deseja usar P.
+Uma versão alterada é preservada. Não há exclusão de recibos.
+
+Para ativar, o administrador do PC principal ainda precisa integrar os
+serviços de revisão com chaves distintas, concessões e emissão autenticada
+sob trava. A biblioteca supervisor.mjs não é um serviço autônomo.
+Também faltam o cadastro protegido da conta pessoal do proprietário
+no HA, python3-aiohttp no Raspberry, instalação das unidades, validação dos
+dois canais, revisão dos efeitos e selagem da política. Consulte o roteiro
+em docs/raspberry-mcp/reference/nodered-administration.md no projeto.
+Só após a ativação estará disponível o comando de contingência
+sudo /usr/local/sbin/aprovar-nodered
+
+Atualização para o PC principal já preparado
+Não repita a instalação antiga. Confira o SHA-256 do pacote e use somente
+uma cópia revisada de cadastrar-ha.py protegida pelo root. No Raspberry,
+execute o cadastro interativamente com Python isolado e aiohttp. Confira o nome
+da conta pessoal autenticada e o celular antes de salvar. Use um token
+exclusivo e revogável do perfil pessoal. O programa não substitui cadastro
+existente. A conta pessoal amplia o impacto de vazamento do token. Mantenha
+o segredo fora do Git, do WSL e das sessões dos agentes.
+
+No terminal pessoal, use uma chave Ed25519 exclusiva com senha, nunca a chave
+SSH da automação. Somente terminal.pub fica no Raspberry. Após a ativação,
+abra o comando de contingência e confira o resumo e a decisão no assinador.
+Execute python -I assinar.py CAMINHO_DA_CHAVE no terminal privado e devolva
+somente a assinatura. O assinador exige Python 3 e OpenSSH com ssh-keygen -Y.
+A assinatura é verificada pela interface de terminal. O serviço de resposta
+e os administradores do Raspberry continuam dentro do perímetro de confiança.
+
+O lançador preparar-cadastro.sh recebe como primeiro argumento o caminho
+absoluto do arquivo cadastrar-ha.py verificado para esta versão.

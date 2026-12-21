@@ -36,6 +36,7 @@ function fixture(t) {
       .replaceAll('/sys/firmware/devicetree/base/model', path.join(root,'model'))
       .replaceAll('/usr/local/lib/raspberry-mcp/git_recovery.py', path.join(root,'absent'))
       .replaceAll('/run/git-backup-trigger',git)
+      .replace('if on_pi; then', 'if [ "$FIXTURE_PI" = yes ]; then')
       .replace('now = datetime.now(LOCAL)', 'now = instant(os.getenv("CLOCK", "2026-12-18T04:01:05Z"))')
       .replace('end = datetime.now(LOCAL)', 'end = instant("2026-12-18T04:02:20Z")');
     write(path.join(scripts,file), contents);
@@ -43,7 +44,10 @@ function fixture(t) {
   write(path.join(scripts,'date'),`#!/bin/sh
 case "$*" in
   +%H%M) echo "$MINUTE";;
-  -u*) echo 2026-12-18T04:00:01Z;;
+  -u*) if [ -f starts ]; then echo 2026-12-18T04:02:20Z
+       elif [ -f homeassistant/.daily-update-trigger/offsite-backup-processing ]; then echo 2026-12-18T04:01:05Z
+       else echo 2026-12-18T04:00:01Z
+       fi;;
   +%H) echo 01;;
   +%F|+%Y-%m-%d) echo 2026-12-18;;
   *) echo 2026-12-18T04:01:03Z;;
@@ -61,14 +65,14 @@ exit "$STAGE_CODE"
 `);
   write(path.join(scripts,'run-resource-safe.sh'), '#!/bin/sh\necho unexpected >> dependency-starts\nexit 94\n');
   write(path.join(scripts,'update-repository-dependency.mjs'),'');
-  write(path.join(git,'processing'),id+'\n');
-  write(path.join(git,'daily-window-2026-12-18'),`request_id=${id} observed_at=2026-12-18T04:00:01Z\n`);
+  write(path.join(git,'requested'),id+'\n');
   const prior = 'status=success finished_at=2026-12-17T04:02:12Z';
   for (const name of ['result','last-success']) write(path.join(daily,'offsite-backup-'+name),prior);
   function run(file, args=[], extra={}) {
-    const p = spawnSync(path.join(scripts,file), args, {cwd:root,encoding:'utf8',timeout:3000,
-      env:{PATH:scripts+':/usr/bin:/bin',REPOSITORY_DEPENDENCY_NODE_BIN:process.execPath,
-        MINUTE:'0100',STAGE_CODE:'0',CODE:'75',REASON:'validation_busy',...extra}});
+    const stage=file==='process-update-stage-request.sh';
+    const p = spawnSync(stage?'/usr/bin/flock':file==='/usr/bin/python3'?file:path.join(scripts,file),stage?
+      ['-n','.daily-maintenance.lock','/usr/bin/flock','-n','.offsite-backup-request-worker.lock',path.join(scripts,file),...args]:args, {cwd:root,encoding:'utf8',timeout:3000,
+      env:{PATH:scripts+':/usr/bin:/bin',FIXTURE_PI:'no',REPOSITORY_DEPENDENCY_NODE_BIN:process.execPath,MINUTE:'0100',STAGE_CODE:'0',CODE:'75',REASON:'validation_busy',...extra}});
     assert.ifError(p.error);
     return p.status;
   }
@@ -77,20 +81,42 @@ exit "$STAGE_CODE"
 }
 
 const worker = 'process-git-backup-request.sh';
-test('bridge records the existing ID only during the local scheduled minute',t=>{
+test('unresolved Git admission is never replayed',t=>{
   const f=fixture(t);
-  const window=path.join(f.git,'daily-window-2026-12-18');
-  fs.unlinkSync(window);
-  f.write(path.join(f.git,'result'),`request_id=${id}\nstatus=deferred\nreason=validation_busy\n`);
-  const env={GIT_BACKUP_REQUEST_TIMEOUT_SECONDS:'600'};
-  assert.equal(f.run('request-host-git-backup.sh',[],{...env,MINUTE:'0059'}),0);
-  assert(!fs.existsSync(window));
-  assert.equal(f.run('request-host-git-backup.sh',[],env),0);
-  assert.equal(f.read(window).trim(),`request_id=${id} observed_at=2026-12-18T04:00:01Z`);
+  fs.renameSync(path.join(f.git,'requested'),path.join(f.git,'processing'));
   assert.equal(f.run(worker),75);
-  assert.equal(f.starts(),1);
+  assert.equal(f.read(path.join(f.git,'processing')).trim(),id);
+  assert(!fs.existsSync(path.join(f.git,'result')));
+  assert.equal(f.starts(),0);
 });
-
+test('invalid Git input is quarantined before execution and releases the queue',t=>{
+  const f=fixture(t);
+  const request=path.join(f.git,'requested');
+  for (const bad of ['invalid\n',id+'\nsecond\n',id+'x\n',id+'\0\n','']) {
+    f.write(request,bad);
+    assert.equal(f.run(worker),65);
+    assert(!fs.existsSync(path.join(f.git,'processing')));
+    assert(!fs.existsSync(path.join(f.git,'result')));
+  }
+  const rejected=fs.readdirSync(f.git).filter(n=>n.startsWith('rejected.'));
+  assert.equal(rejected.length,5);
+  for(const dir of rejected) assert.equal(f.read(path.join(f.git,dir,'result')),'status=failed reason=invalid_git_request exit_code=65\n');
+  assert.equal(f.run(worker),0);
+  f.write(request,id+'\n');
+  assert.equal(f.run(worker,[],{CODE:'0'}),0);
+  assert.match(f.read(path.join(f.git,'result')),/status=success/);
+  assert.equal(f.starts(),0);
+});
+test('Pi retains the original dependency ID without running an installer',t=>{
+  const f=fixture(t);
+  const dep='process-repository-dependency-update-request.sh';
+  const pending=path.join(f.daily,'repository-dependency-requested');
+  f.write(pending,id+'\njoi\n');
+  assert.equal(f.run(dep,[],{FIXTURE_PI:'yes'}),75);
+  assert.equal(f.run(dep,[],{FIXTURE_PI:'yes'}),0);
+  assert.equal(f.read(pending),id+'\njoi\n');
+  assert(!fs.existsSync(path.join(f.root,'dependency-starts')));
+});
 test('normal receipt permits only verified, ordered, current prerequisites', t=>{
   const f=fixture(t);
   const dep='process-repository-dependency-update-request.sh';
@@ -99,10 +125,6 @@ test('normal receipt permits only verified, ordered, current prerequisites', t=>
   const result=`host-update stage=offsite-backup status=success request_id=${id} started_at=2026-12-18T04:01:05Z finished_at=2026-12-18T04:02:20Z ${detail}`;
   const env={CLOCK:'2026-12-18T04:03:00Z'};
   f.write(path.join(f.daily,'offsite-backup-last-success'),receipt);
-  for (const value of ['recorder_included=false','']) {
-    f.write(path.join(f.daily,'offsite-backup-result'),result.replace('recorder_included=true',value));
-    assert.equal(f.run(dep,[],env),75);
-  }
   f.write(path.join(f.daily,'offsite-backup-result'),result.replace('protected=true','protected=false'));
   assert.equal(f.run(dep,[],env),75);
   f.write(path.join(f.daily,'offsite-backup-result'),result);
@@ -111,44 +133,141 @@ test('normal receipt permits only verified, ordered, current prerequisites', t=>
   assert.equal(f.run(dep,[],env),94); // Only the synthetic resource sentinel can return 94.
   assert.equal(f.starts(),0);
 });
-test('same deferred Git ID, isolated verified receipt, no update authorization or late duplicate', t=>{
+
+const stageId='20261218T040100Z-57';
+const stage='process-update-stage-request.sh';
+// Fixtures share a coarse filesystem clock. Make receipt order explicit.
+const queue=(f, order=1)=>{
+  const file=path.join(f.daily,'offsite-backup-requested');
+  f.write(file,stageId+'\n');
+  const stamp=fs.statSync(path.join(f.git,'result')).ctimeMs/1000 + order;
+  fs.utimesSync(file,stamp,stamp);
+};
+for(const normal of [true,false]) test('only the stage worker captures, normal='+normal,t=>{
   const f=fixture(t);
-  assert.equal(f.run(worker),75);
-  assert.match(f.read(path.join(f.git,'result')),/status=deferred\nexit_code=75\nreason=validation_busy/);
-  assert.equal(f.read(path.join(f.git,'processing')).trim(),id);
-  assert.equal(f.read(path.join(f.daily,'offsite-backup-result')),f.prior);
-  assert.match(f.read(path.join(f.claim,'result')),/offsite=verified/);
-  assert.equal(f.run(worker),75);
-  f.write(path.join(f.daily,'repository-dependency-requested'),id+'\njoi\n');
-  assert.equal(f.run('process-repository-dependency-update-request.sh'),75);
-  assert(!fs.existsSync(path.join(f.root,'dependency-starts')));
-  f.write(path.join(f.daily,'offsite-backup-requested'),id+'\n');
-  assert.equal(f.run('process-update-stage-request.sh',['offsite-backup']),70);
+  assert.equal(f.run(worker,[],normal?{CODE:'0',REASON:'none'}:{}),normal?0:75);
+  assert.equal(f.run(worker),0);
+  assert.equal(f.starts(),0);
+  queue(f);
+  assert.equal(f.run(stage,['offsite-backup']),0);
+  const result=f.read(path.join(f.daily,'offsite-backup-result'));
+  assert(result.includes('status=success request_id='+stageId));
+  assert(result.includes('git_request='+id+' git_status='+(normal?'success':'deferred')));
+  assert.equal(fs.existsSync(f.claim),!normal);
+  assert.equal(f.starts(),1);
+  assert(result.includes("started_at=2026-12-18T04:01:05Z finished_at=2026-12-18T04:02:20Z"));
+  // Feed the original worker output into the compiled flow with isolated state.
+  const nodes=JSON.parse(fs.readFileSync(path.join(source,"../nodered/flows.json"),"utf8"));
+  const clock=class extends Date {static now(){return Date.parse("2026-12-18T04:03:00Z");}};
+  const context=new Map([["offsite_intent_v2",{
+    id:stageId,git:id,mode:normal?"normal":"copy",day:"2026-12-18",phase:"accepted",
+    rc:true,used:false,at:Date.parse("2026-12-18T04:00:59Z")
+  }]]);
+  const flow={get:k=>context.get(k),set:(k,v)=>context.set(k,v)};
+  const node={status(){},error:assert.fail,warn:assert.fail};
+  const run=(key,msg)=>{
+    const fn=nodes.find(n=>n.id===key);
+    assert(fn?.func,key);
+    return new Function("msg","node","flow","Date",fn.func)(msg,node,flow,clock);
+  };
+  const parse=()=>run("daily_update_offsite_parse_result",{payload:result,rc:{code:0}});
+  const [,accepted]=parse();
+  assert.equal(accepted?.offsite_release,normal);
+  const checked=run("daily_update_check_offsite_check",accepted);
+  assert.equal(checked.release,normal);
+  if(normal){
+    const request=run("daily_update_prepare_request",structuredClone(checked));
+    assert.equal(request?.payload.event,"daily_update_requested");
+    assert.equal(run("daily_update_prepare_request",checked),null);
+  }
+  assert.deepEqual(parse(),[null,null]);
+  assert.equal(context.get("offsite_intent_v2").phase,normal?"released":"copy_done");
+  const reserve=()=>f.run('/usr/bin/python3',['-IB',path.join(f.root,'scripts/offsite-continuity.py'),'reserve-update'],{CLOCK:'2026-12-18T04:03:00Z'});
+  assert.equal(reserve(),normal?0:75);
+  assert.equal(reserve(),75);
+  queue(f);
+  assert.equal(f.run(stage,['offsite-backup']),70);
   assert.equal(f.starts(),1);
 });
-
-for (const code of ['1','75']) test('no retry after child exit '+code,t=>{
+test('a later successful Git result cannot authorize an older offsite request',t=>{
   const f=fixture(t);
-  assert.equal(f.run(worker,[],{STAGE_CODE:code}),75);
-  assert.equal(f.run(worker),75);
-  assert.match(f.read(path.join(f.claim,'result')),/unconfirmed/);
-  assert.equal(f.starts(),1);
+  assert.equal(f.run(worker,[],{CODE:'0',REASON:'none'}),0);
+  const result=path.join(f.git,'result');
+  const original=fs.statSync(result,{bigint:true}).ctimeNs;
+  queue(f,0.002);
+  const queued=fs.statSync(path.join(f.daily,'offsite-backup-requested'),{bigint:true}).mtimeNs;
+  assert(original < queued);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,30);
+  f.write(result+'.new',f.read(result).replace(id,'20261218T040101Z-89'));
+  fs.renameSync(result+'.new',result);
+  assert(queued < fs.statSync(result,{bigint:true}).ctimeNs);
+  assert.equal(f.run(stage,['offsite-backup']),70);
+  assert.equal(f.starts(),0);
+  assert.match(f.read(path.join(f.daily,'offsite-backup-result')),/reason=offsite_admission_refused/);
 });
 
-for (const [label,code,reason] of [['normal','0','none'],['failure','1','validation_failed'],
-  ['lock','75','maintenance_busy'],['missing reason','75','']]) test(label+' never uses fallback',t=>{
+for(const code of ['1','75']) test('no retry after stage exit '+code,t=>{
   const f=fixture(t);
-  assert.equal(f.run(worker,[],{CODE:code,REASON:reason}),Number(code));
+  assert.equal(f.run(worker),75);
+  queue(f);
+  assert.equal(f.run(stage,['offsite-backup'],{STAGE_CODE:code}),Number(code));
+  const result=f.read(path.join(f.daily,'offsite-backup-result'));
+  assert.match(result,code==='75'?/status=deferred/:/status=failed/);
+  const request=result.match(/request_id=([^ ]+)/)[1];
+  f.write(path.join(f.daily,'offsite-backup-processing'),request+'\n');
+  assert.equal(f.run(stage,['offsite-backup']),0);
+  assert.equal(f.read(path.join(f.daily,'offsite-backup-result')),result);
+  assert.equal(f.run(stage,['offsite-backup']),0);
+  assert.equal(f.starts(),1);
+});
+for(const name of ['lock','ambiguous','stale','wrong-id','legacy','unresolved','late','prior','no-reason','other','failure','bad-code']) test('refuse '+name,t=>{
+  const f=fixture(t);
+  assert.equal(f.run(worker,[],{CODE:name==='failure'?'1':'75',REASON:name==='no-reason'?'':name==='other'?'maintenance_busy':'validation_busy'}),name==='failure'?1:75);
+  queue(f);
+  if(name==='lock') fs.mkdirSync(path.join(f.daily,'offsite-backup-request.lock'));
+  if(name==='ambiguous') f.write(path.join(f.git,'requested'),id);
+  if(name==='wrong-id') f.write(path.join(f.git,'held-'+id),'mismatch');
+  if(name==='legacy') fs.mkdirSync(f.claim);
+  if(name==='unresolved') f.write(path.join(f.daily,'offsite-backup-unresolved-1'),id);
+  if(name==='late') fs.mkdirSync(path.join(path.dirname(f.claim),'offsite-stage-2026-12-18'));
+  if(name==='prior') f.write(path.join(f.daily,'offsite-backup-result'),'status=failed finished_at=2026-12-18T04:00:00Z');
+  if(name==='bad-code') f.write(path.join(f.git,'result'),f.read(path.join(f.git,'result')).replace('exit_code=75','exit_code=1'));
+  assert.equal(f.run(stage,['offsite-backup'],name==='stale'?{CLOCK:'2026-12-18T04:03:00Z'}:{}),70);
   assert.equal(f.starts(),0);
 });
-for (const name of ['requested','processing','unresolved-1','request.lock','result','last-success','intent','wrong-id','no-window']) {
-  test('no second capture with '+name,t=>{
+
+for (const scenario of ["terminal","wrong_code","wrong_operation","missing_claim"]) test("next day after 75 "+scenario,t=>{
+  const f=fixture(t);
+  assert.equal(f.run(worker),75);
+  queue(f);
+  assert.equal(f.run(stage,['offsite-backup'],{STAGE_CODE:'75'}),75);
+  const result=path.join(f.daily,"offsite-backup-result");
+  if(scenario==="wrong_code")f.write(result,f.read(result).replace("exit_code=75","exit_code=1"));
+  if(scenario==="wrong_operation")f.write(result,f.read(result).replace(stageId,stageId+"0"));
+  if(scenario==="missing_claim")fs.unlinkSync(path.join(f.claim,"../offsite-stage-2026-12-18/intent"));
+  f.write(path.join(f.git,"result"),"request_id=20261219T040000Z-100 status=success exit_code=0 reason=none finished_at=2026-12-19T04:00:01Z");
+  const queued=path.join(f.daily,"offsite-backup-requested");
+  f.write(queued,'20261219T040100Z-55\n');
+  const stamp=fs.statSync(path.join(f.git,'result')).ctimeMs/1000+1;
+  fs.utimesSync(queued,stamp,stamp);
+  assert.equal(f.run(stage,["offsite-backup"],{CLOCK:"2026-12-19T04:01:05Z"}),scenario==="terminal"?0:70);
+  assert.equal(f.starts(),scenario==="terminal"?2:1);
+});
+
+for(const [state,rc,reason] of [["success",0,"none"],["deferred",75,"validation_busy"],["failed",1,"failure"],["success",75,"none"],["deferred",0,"none"]]){
+  test("Git crash reconciliation "+state+"/"+rc,t=>{
     const f=fixture(t);
-    if (name==='intent') fs.mkdirSync(f.claim);
-    else if (name==='wrong-id') f.write(path.join(f.git,'processing'),'20261218T040000Z-42');
-    else if (name==='no-window') fs.unlinkSync(path.join(f.git,'daily-window-2026-12-18'));
-    else f.write(path.join(f.daily,'offsite-backup-'+name),'status=failed finished_at=2026-12-18T04:01:00Z');
-    assert.equal(f.run(worker),75);
-    assert.equal(f.starts(),0);
+    const file=path.join(f.git,"processing");
+    fs.renameSync(path.join(f.git,"requested"),file);
+    fs.utimesSync(file,1,1);
+    const result="request_id="+id+"\nstatus="+state+"\nexit_code="+rc+"\nreason="+reason+"\nfinished_at=2026-12-18T04:01:00Z\n";
+    f.write(path.join(f.git,"result"),result);
+    f.write(path.join(f.root,"scripts/git-backup.sh"),"#!/bin/sh\ntouch executed\nexit 99\n");
+    const valid=(state==="success" && rc===0) || (state==="deferred" && rc===75) || state==="failed";
+    assert.equal(f.run(worker),valid?0:75);
+    assert.equal(fs.existsSync(file),!valid);
+    assert.equal(fs.existsSync(path.join(f.git,"held-"+id)),valid && state==="deferred");
+    assert.equal(f.read(path.join(f.git,"result")),result);
+    assert.equal(fs.existsSync(path.join(f.root,"executed")),false);
   });
 }

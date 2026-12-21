@@ -17,6 +17,9 @@ const requestId = text.match(/\brequest_id=([^ ]+)/)?.[1] ?? "unknown";
 const reason = text.match(/\breason=([a-z][a-z0-9_]{0,63})(?= |$)/)?.[1] ?? null;
 const result = {
     version: 1, stage, request_id: requestId, status,
+    started_at: text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
+    finished_at: text.split(" ").find(t=>t.startsWith("finished_at="))?.slice(12) ?? null,
+    production: text.split(" ").includes("mode=production"),
     stage_exit: number("stage_exit"),
     exposed: number("exposed"), added: number("added"), removed: number("removed"), excluded: number("excluded"),
     changed: text.match(/\bchanged=(true|false)\b/)?.[1] === "true",
@@ -42,8 +45,7 @@ msg.payload = result;
 if (TEST_MODE) return msg;
 if (failed) {
     msg.observer_alert = {
-        // Audience rule: Eva's own read list stays as it was; she fixes the review via the MCP.
-        audience: "eva",
+        audience: "owner",
         copy_kind: "eva_exposure_update",
         copy_facts: { reason },
         title: "Atualização noturna: exposição para a Eva falhou",

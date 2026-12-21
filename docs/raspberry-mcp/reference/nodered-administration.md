@@ -33,7 +33,9 @@ continua valendo.
 ### Antes de preparar o plano
 
 O motor versionado limita o pedido e a diferença resultante separadamente
-a 128 entradas e 1 MiB cada. A validade máxima é de 900 segundos. Antes de
+a 128 entradas e 1 MiB cada. A política selada seleciona 900 ou 3600 segundos para novos planos e reversões.
+Uma troca de política invalida planos anteriores. As provas e os desafios pessoais
+mantêm prazos próprios mais curtos e a margem de execução de 90 segundos. Antes de
 iniciar o prazo, confira a política instalada, a diferença incluindo conexões
 e grupos e a disponibilidade do produtor independente de provas. Para mudanças
 acopladas, use os recibos originais dos executores nos testes, incluindo
@@ -91,6 +93,64 @@ e reconciliação das fontes. A admissão acrescenta a revisão de inicializaç�
 efeitos sensíveis. O identificador dessa admissão referencia esses metadados;
 a confirmação exigida pelo cliente ocorre na chamada MCP de aplicação.
 
+### Confirmação do proprietário por risco
+
+A política opcional `owner_confirmation_v1` do motor só entra em vigor após
+cadastro protegido. Sem ela permanece a rota anterior. Os revisores independentes
+de fluxos e controles usam o modelo efetivo e o esforço da autoria obtidos de
+uma leitura protegida. O supervisor passa esse perfil a `startReviewer`.
+O emissor confere as duas assinaturas, escopo e concessões atuais sob trava
+antes de selar os campos revisados. Todos os níveis exigem validação, revisão
+técnica e as confirmações de interface.
+
+* Baixo risco abrange texto de comentários e pares exatos de hashes de grafo
+  cadastrados para textos revisados de notificação, sem efeitos de inicialização
+  ou sensíveis. Dispensa pedido adicional ao proprietário.
+* Médio risco exige escopo revisado exclusivo de notificações e nós elegíveis.
+  Escolha Aprovar ou Recusar no celular cadastrado.
+* Alto risco inclui reversões, inicialização, efeitos sensíveis e demais mudanças
+  fora desse escopo. Revise o efeito específico e confirme novamente.
+
+Após o cadastro, se o celular estiver indisponível, execute
+`sudo /usr/local/sbin/aprovar-nodered` no terminal do proprietário. Selecione
+o pedido se houver vários. Digite SIM ou RECUSAR. Alto risco pede também
+o código exibido. Enter sozinho deixa pendente. Vale a primeira decisão
+entre os canais. A janela encerra 90 segundos antes do primeiro vencimento
+de prova ou plano. Repita a validação da mesma operação para consultar a
+decisão. Essa consulta nunca implanta a mudança.
+
+A instalação exige administração independente. Reconcilie a versão instalada
+com a base real e fixe as novas somas sem substituir proteções específicas do
+host. Consulte o [roteiro de cadastro](#cadastro-do-proprietário).
+
+### Cadastro do proprietário
+
+1. Fixe o UID separado do serviço sem login em `engine.owner_confirmation_v1.responder_uid`.
+   Inicie `approved_copy_transitions` como lista vazia. Cadastre apenas pares
+   SHA-256 revisados [antes, depois]. Instale os modelos revisados de serviço,
+   socket e tmpfiles nos respectivos diretórios do systemd. Crie os dois
+   diretórios protegidos com tmpfiles antes da ativação do socket.
+2. Instale `owner_mobile.py` de propriedade do root em `/usr/local/lib/raspberry-nodered-owner`
+   e o comando fixo em `/usr/local/sbin`. Restrinja sudo ao proprietário.
+   Exija Python com aiohttp e HA local em loopback. Forneça apenas ao root
+   `/etc/raspberry-nodered-owner/mobile.json` com token, owner (ID do usuário HA),
+   service (nome mobile_app sem domínio), language (pt-BR ou en) e mode.
+   Use personal para a conta pessoal com token exclusivo ou separate para
+   transporte separado. Proteja o token dos agentes. Confira no celular os
+   eventos remotos com o usuário esperado e ação única por etapa.
+   Instale apenas a chave pública Ed25519 exclusiva do proprietário como
+   `terminal.pub` de propriedade do root na mesma pasta. Use `assinar.py` com
+   a chave privada no terminal pessoal e devolva somente a assinatura.
+   Defina a pasta como root:root com modo 0700 e ambos os arquivos como
+   root:root com modo 0600. No modo personal, execute como root o auxiliar
+   revisado `vincular-identidades.py` de owner-install para criar ou conferir
+   `identities.json`. No modo separate, o administrador deve provisionar e
+   verificar as duas referências de identidade por outro meio antes da
+   ativação. O auxiliar só atende ao modo personal.
+3. Exija que o emissor independente vincule reviewFields ao escopo assinado.
+   Confira a política, recusas simuladas e os dois canais antes de habilitar
+   efeitos. Revogue a concessão antes da reversão. Preserve todos os recibos.
+
 ### Revisão independente antes do plano
 
 Um revisor confere o grafo gerado, os testes isolados, os horários, a
@@ -120,7 +180,9 @@ A biblioteca de referência `scripts/raspberry-mcp/delegated-review.mjs` fica
 inativa sem produtor administrado em separado. Ela não instala concessões,
 não implanta e não possui chave de admissão. O proprietário cadastra duas
 chaves públicas Ed25519 distintas para fluxos e controles com política,
-validade e revogação. A autoria não pode administrar esse ambiente. Nunca
+validade e revogação. Use o `workstation_primary` como servidor de confiança. Separe a manutenção
+administrativa das sessões de autoria e revisão. Mantenha as chaves, concessões
+e o controle do intermediário fora dessas sessões. Nunca
 cadastre chaves vindas da proposta. Vincule o canal autenticado à chave
 cadastrada e mantenha a assinatura fora do ambiente do modelo. Desative
 ferramentas que permitam rede, intervenção no turno ou delegação. Forneça
@@ -408,7 +470,7 @@ Node-RED. O reparo não inclui execução de injects de teste em produção.
 O escopo proposto dura 48 horas a partir da ativação, limitado pelo prazo
 administrativo existente, sem renovação automática. Limites: quatro deploys
 por 24 horas incluindo reversões, intervalo de 60 segundos, plano de até
-15 minutos, até 128 nós/1 MiB por mudança, 64 operações e 256 MiB de journal.
+60 minutos, até 128 nós/1 MiB por mudança, 64 operações e 256 MiB de journal.
 Não há purge automático de beforeimages ou recibos. Provas nativas têm teto adicional de 64 MiB, até 32 gerações de locks por operação; o journal de autenticação admite até 1.023 sessões por concessão, sem apagar recibos para liberar cota.
 
 Antes da instalação, o operador deve fechar o manifesto com hashes exatos,

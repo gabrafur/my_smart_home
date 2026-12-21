@@ -147,6 +147,12 @@ fi
 
 if [ "$stage" = "dietpi" ]; then
   [ "$dry_run" = true ] || require_memory dietpi
+  # Only the host can read dpkg selections across the host upgrade.
+  package_facts=""
+  if [ "$dry_run" != true ]; then
+    packages="dropbear dropbear-bin bluez libtomcrypt1 docker-ce docker-ce-cli docker-ce-rootless-extras containerd.io docker-compose-plugin docker-buildx-plugin docker-model-plugin"
+    before_versions=$(dpkg-query -W -f='${Package}=${Version}=${db:Status-Status}\n' $packages 2>/dev/null || true)
+  fi
   starts_before=$(container_starts) || starts_before=unknown
   run_dietpi
   starts_after=$(container_starts) || starts_after=unknown
@@ -156,8 +162,24 @@ if [ "$stage" = "dietpi" ]; then
   if [ "$dry_run" != true ]; then
     readiness=$(readiness_field)
     echo "daily-host-update stage=dietpi $readiness"
+    after_versions=$(dpkg-query -W -f='${Package}=${Version}=${db:Status-Want} ${db:Status-Status}\n' $packages 2>/dev/null || true)
+    for pkg in $packages; do
+      state=unknown
+      before=$(printf '%s\n' "$before_versions" | awk -F= -v key="$pkg" '$1==key && $3=="installed" {print $2}')
+      pair=$(printf '%s\n' "$after_versions" | awk -F= -v key="$pkg" '$1==key {print $2 "=" $3}')
+      after=${pair%%=*}
+      selection=${pair#*=}
+      if [ "$selection" = 'hold installed' ]; then
+        if [ -z "$before" ] || [ -z "$after" ]; then state=unknown
+        elif [ "$before" = "$after" ]; then state=held
+        else state=changed_held; fi
+      elif [ "$selection" = 'install installed' ] && [ -n "$before" ] && [ -n "$after" ]; then
+        if [ "$before" = "$after" ]; then state=unchanged; else state=changed; fi
+      fi
+      package_facts="$package_facts pkg_$(printf '%s' "$pkg" | tr '.-' '__')=$state"
+    done
   fi
-  write_detail "stage=dietpi stage_exit=$dietpi_status failure_stage=$dietpi_stage containers_restarted=$containers_restarted $readiness mode=$([ "$dry_run" = true ] && printf dry-run || printf production)"
+  write_detail "stage=dietpi stage_exit=$dietpi_status failure_stage=$dietpi_stage containers_restarted=$containers_restarted $readiness$package_facts mode=$([ "$dry_run" = true ] && printf dry-run || printf production)"
   exit "$dietpi_status"
 fi
 
@@ -169,7 +191,8 @@ if [ "$stage" = "home-assistant-core" ] || [ "$stage" = "containers" ]; then
   image_output=$(mktemp)
   image_status_file=$(mktemp)
   set +e
-  { run_images "$stage" 2>&1; echo $? > "$image_status_file"; } | tee "$image_output"
+  image_evidence=$(mktemp) || exit 70
+  { DAILY_IMAGE_RECEIPT=fd3 run_images "$stage" 3>"$image_evidence" 2>&1; echo $? > "$image_status_file"; } | tee "$image_output"
   image_status=$(cat "$image_status_file")
   set -e
   image_reason=$(grep -aoE '(update blocked reason|git-backup-reason)=[a-z0-9_]{1,64}' "$image_output" | tail -n 1 | sed 's/.*=//')
@@ -178,7 +201,29 @@ if [ "$stage" = "home-assistant-core" ] || [ "$stage" = "containers" ]; then
   if [ -z "$image_reason" ] && grep -aqE 'Service [A-Za-z0-9_.-]+ has no readiness probe or healthcheck' "$image_output"; then
     image_reason=readiness_coverage_missing
   fi
-  rm -f -- "$image_output" "$image_status_file"
+  # Validate the fixed descriptor grammar. Only Node-RED can authorize a successor.
+  image_facts=""
+  if [ "$dry_run" != true ] && [ "$image_status" = 0 ]; then
+    case "$stage" in
+      home-assistant-core) shape='image_homeassistant=(held|current|converged)' ;;
+      containers) shape='image_portainer=(held|current|converged) image_mosquitto=(held|current|converged) image_matter_server=(held|current|converged) image_appdaemon=(held|current|converged) image_nodered=(held|current|converged) image_zigbee2mqtt=(held|current|converged)' ;;
+    esac
+    publication=""
+    if [ "$(wc -l < "$image_evidence")" -eq 2 ] && [ "$(tail -n 1 "$image_evidence")" = publication=deferred ] &&
+       [ "$(tail -c 1 "$image_evidence" | wc -l)" -eq 1 ]; then
+      publication=" publication=deferred"
+      sed -i '2d' "$image_evidence"
+    fi
+    if [ "$(wc -c < "$image_evidence")" -le 384 ] && [ "$(wc -l < "$image_evidence")" -eq 1 ] &&
+       LC_ALL=C grep -aExq "$shape" "$image_evidence" && [ "$(tail -c 1 "$image_evidence" | wc -l)" -eq 1 ]; then
+      image_facts=$(cat "$image_evidence")$publication
+    else
+      image_status=70
+      image_reason=image_receipt_invalid
+    fi
+  fi
+  rm -f -- "$image_output" "$image_status_file" "$image_evidence"
+  if [ -n "$image_facts" ]; then image_facts=" $image_facts"; fi
   case "$image_status" in ''|*[!0-9]*) image_status=70 ;; esac
   reason_field=""
   [ "$image_status" -eq 0 ] || reason_field=" reason=${image_reason:-unclassified}"
@@ -189,7 +234,7 @@ if [ "$stage" = "home-assistant-core" ] || [ "$stage" = "containers" ]; then
     readiness_detail=" $(readiness_field)"
     echo "daily-host-update stage=$stage${readiness_detail}"
   fi
-  write_detail "stage=$stage stage_exit=$image_status${reason_field}${readiness_detail} mode=$([ "$dry_run" = true ] && printf dry-run || printf production)"
+  write_detail "stage=$stage stage_exit=$image_status${reason_field}${readiness_detail}${image_facts} mode=$([ "$dry_run" = true ] && printf dry-run || printf production)"
   exit "$image_status"
 fi
 

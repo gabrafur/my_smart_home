@@ -2,9 +2,8 @@
 
 <!-- lang: en -->
 
-Eva creates threads only through `codex_task_create` (project "Raspberry — Eva");
-outside it, the first line is `[origem: eva | host: <ia>]`. Root `/mnt/data/docker`,
-no subfolders; see `docs/EVA_THREADS.md`. Final JSON: no URL, IP or secret;
+Eva creates threads only through `codex_task_create` (project "Raspberry - Eva");
+outside it, the first line is `[origem: eva | host: <ia>]`. Require the isolated Eva project ID, its sole registered root and a matching thread cwd. Stop on revocation or mismatch. Never fall back to the owner checkout; see `docs/EVA_THREADS.md`. Final JSON: no URL, IP or secret;
 `summary` with the fields Causa:/Mudou:/Evidência:/Pendência: (kept in Portuguese,
 they are the contract).
 
@@ -25,9 +24,8 @@ out of public documentation and treat topic-only matches as partial.
 
 <!-- lang: pt-BR -->
 
-A Eva cria threads só via `codex_task_create` (projeto "Raspberry — Eva");
-fora dele, 1ª linha `[origem: eva | host: <ia>]`. Raiz `/mnt/data/docker`,
-sem subpastas; `docs/EVA_THREADS.md`. JSON final: sem URL, IP ou
+A Eva cria threads só via `codex_task_create` (projeto "Raspberry - Eva");
+fora dele, 1ª linha `[origem: eva | host: <ia>]`. Exija o ID do projeto isolado da Eva, sua única raiz cadastrada e a mesma pasta na thread. Pare se houver revogação ou divergência. Nunca use a pasta do proprietário como alternativa; `docs/EVA_THREADS.md`. JSON final: sem URL, IP ou
 segredo; `summary` com Causa:/Mudou:/Evidência:/Pendência:.
 
 Para o backlog, confira primeiro o catálogo ativo do MCP. Use diretamente as

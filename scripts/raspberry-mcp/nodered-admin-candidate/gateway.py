@@ -175,6 +175,8 @@ COORDINATION_EXECUTION_REASONS = frozenset({
 })
 
 SAFE_REASONS=COORDINATION_EXECUTION_REASONS|frozenset({
+ 'review_profile_unconfirmed','owner_confirmation_missing','owner_graph_changed','owner_channel_unconfirmed','owner_policy_invalid',
+ 'owner_response_invalid','owner_summary_required','owner_plan_inactive',
  'global_compare_swap_conflict','node_compare_swap_conflict','operation_id_conflict',
  'validation_required','validation_attestation_binding_changed','validation_attestation_incomplete',
  'policy_not_activated','policy_revoked','policy_expired_or_completion_margin','prepared_plan_expired',
@@ -293,12 +295,17 @@ class Gateway:
                     'standing_maintenance_active':active and p.get('standing_maintenance_authorized')is True,
                     'allowed_tools':['nodered_admin_'+name for name in ('read','prepare','validate','preflight','apply','status','verify','rollback','revoke')],
                     'interface_confirmations_required':True,'household_device_testing_authorized':False,
+                    'owner_confirmation_enabled':'owner_confirmation_v1' in p,
                     'fresh_native_preflight_required':True,'policy_is_not_effect_admission':True}
         if method == 'read' and args['view'] == 'plan_diff':
             with self.coordinator.locks():
                 return self._read(args)
         if method == 'validate':
-            return self.engine.validate(args['operation_id'])
+            result = self.engine.validate(args['operation_id'])
+            if 'owner_confirmation_v1' in self.engine.policy:
+                with self.coordinator.locks():
+                    result['owner_confirmation'] = self.coordinator.owner_gate(args['operation_id'], notify=True)
+            return result
         # No credentials are read or token requested before active policy proof.
         self.engine._policy(effect=method == 'apply')
         need(self.sessions is not None, 'session_receipt_adapter_required')

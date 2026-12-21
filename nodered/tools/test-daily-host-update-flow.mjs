@@ -55,7 +55,7 @@ try {
 }
 assert.equal(node("git_backup_tab").label, "backup_git");
 assert.deepEqual(node("git_backup_daily_update_out").links, ["daily_update_offsite_git_in"]);
-assert.deepEqual(node("daily_update_offsite_git_in").links, ["git_backup_daily_update_out"]);
+assert.deepEqual(node("daily_update_offsite_git_in").links, ["git_backup_daily_update_out","git_backup_copy_out"]);
 assert.deepEqual(node("daily_update_offsite_success_out").links, ["daily_update_check_offsite_in"]);
 assert.deepEqual(node("daily_update_after_backup_in").links, ["daily_update_check_offsite_out"]);
 assert.equal(node("global_observer_coverage__daily_host_updates_tab__catch").type, "catch");
@@ -236,15 +236,7 @@ assert.equal(prepare(
   runtimeNode,
   flow,
 ), null);
-const prepared = prepare(
-  { payload: { event: "offsite_backup_completed", status: "success", finished_at: "synthetic" } },
-  runtimeNode,
-  flow,
-);
-assert.equal(prepared.payload.event, "daily_update_requested");
-assert.equal(prepared.payload.source, "offsite_backup");
-assert.equal(prepared._daily_update_test, false);
-
+assert.equal(prepare({payload:{event:"offsite_backup_completed",status:"success"}},runtimeNode,flow),null);
 const preparedTest = prepare(
   { _daily_update_test: true, payload: { event: "offsite_backup_completed", status: "success", test_mode: true } },
   runtimeNode,
@@ -258,22 +250,58 @@ const offsiteRuntimeNode = { ...runtimeNode, error(value) { offsiteErrors.push(v
 assert.equal(prepareOffsite(
   { payload: { event: "git_backup_completed", status: "failed" } }, offsiteRuntimeNode, flow,
 ), null);
-const offsiteRequest = prepareOffsite(
-  { payload: { event: "git_backup_completed", status: "success", origin: "scheduled", reason: "none", request_id: "20000101T040000Z-1", finished_at: new Date().toISOString() } }, offsiteRuntimeNode, flow,
-);
-assert.equal(offsiteRequest.payload.event, "offsite_backup_requested");
-assert.equal(offsiteRequest.payload.source, "git_backup");
 const parseOffsite = new Function("msg", "node", "flow", node("daily_update_offsite_parse_result").func);
-const offsiteSuccess = parseOffsite({
-  payload: "offsite-backup status=success request_id=prod-ok components=13 capture_verified=true remote_verified=true protected=true mqtt_coordination=not_installed",
-}, offsiteRuntimeNode, flow);
-assert.equal(offsiteSuccess[0], null);
-assert.equal(offsiteSuccess[1].payload.event, "offsite_backup_completed");
-assert.equal(offsiteSuccess[1].payload.mqtt_coordination, "not_installed");
+const ackOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_ack").func);
+const doneOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_complete").func);
+const gitId="20261218T040001Z-41", stageId="20261218T040100Z-42";
+for (const scenario of ["normal","copy","lost","coalesced","wrong","wrongGit","noAck","noReturn","failure","badReceipt","reversed","late","terminal","stderr","missingBinding"]) {
+  const local=new Map();
+  const ctx={get:(k,s)=>local.get(s+k),set:(k,v,s)=>local.set(s+k,structuredClone(v))};
+  const copy=scenario==="copy";
+  const msg={copy_only:copy,git_deadline:Date.now()+60000,payload:{origin:"scheduled",request_id:gitId,
+    event:copy?"git_backup_deferred_copy":"git_backup_completed",status:copy?"deferred":"success",
+    reason:copy?"validation_busy":"none",bridge_deferred:copy}};
+  const now=new Date().toISOString();
+  const request=prepareOffsite(structuredClone(msg),offsiteRuntimeNode,ctx);
+  assert.equal(request.payload.source,copy?"git_deferred":"git_backup");
+  assert.equal(prepareOffsite(structuredClone(msg),offsiteRuntimeNode,ctx),null);
+  const ack=()=>ackOffsite({...request,payload:"host-update-request stage=offsite-backup status="+(scenario==="coalesced"?"coalesced":"accepted")+" request_id="+stageId},offsiteRuntimeNode,ctx);
+  const done=()=>doneOffsite({...request,payload:{code:scenario==="failure"?1:0}},offsiteRuntimeNode,ctx);
+  if(scenario==="reversed") done();
+  if(scenario!=="noAck") ack();
+  if(!["reversed","noReturn"].includes(scenario)) done();
+  if(scenario==="stderr") new Function("msg","node","flow",node("daily_update_offsite_request_error").func)({...request,payload:"synthetic"},offsiteRuntimeNode,ctx);
+  const restored=new Map(JSON.parse(JSON.stringify([...local])));
+  if(scenario==="lost") restored.clear();
+  const after={get:(k,s)=>restored.get(s+k),set:(k,v,s)=>restored.set(s+k,v)};
+  let receipt="host-update stage=offsite-backup status=success request_id="+stageId+" started_at="+now+" finished_at="+now+
+    " git_request="+gitId+" git_status="+(copy?"deferred":"success")+" stage=offsite-backup stage_exit=0 components=13 recorder_included=true capture_verified=true remote_verified=true protected=true reason=completed mqtt_coordination=verified readiness=ok mode=production";
+  if(scenario==="wrong") receipt=receipt.replace(stageId,stageId+"2");
+  if(scenario==="wrongGit") receipt=receipt.replace(gitId,gitId+"2");
+  if(scenario==="badReceipt") receipt+=" success_receipt_error=unavailable";
+  if(scenario==="late") receipt=receipt.replace(now,"2020-01-01T00:00:00Z");
+  if(scenario==="terminal") parseOffsite({payload:receipt.replace("status=success","status=failed")},offsiteRuntimeNode,after);
+  if(scenario==="missingBinding") receipt=receipt.replace(" git_request="+gitId,"");
+  const output=parseOffsite({payload:receipt,rc:{code:0}},offsiteRuntimeNode,after)[1];
+  if(["normal","reversed"].includes(scenario)){
+    assert.equal(output.offsite_release,true);
+    const check = new Function("msg","node","flow",node("daily_update_check_offsite_check").func);
+    assert.equal(prepare(structuredClone(output),runtimeNode,after),null);
+    assert.equal(check(structuredClone(output),runtimeNode,after).release,true);
+    assert.equal(check(structuredClone(output),runtimeNode,after).release,false);
+    assert.equal(prepare(structuredClone(output),runtimeNode,after).payload.event,"daily_update_requested");
+    assert.equal(prepare(output,runtimeNode,after),null);
+  } else if(copy) {
+    assert.equal(output.offsite_release,false);
+    assert.equal(prepare(output,runtimeNode,after),null);
+  } else assert.equal(output,null,scenario);
+  assert.equal(parseOffsite({payload:receipt},offsiteRuntimeNode,after)[1],null);
+}
+assert.deepEqual(node("daily_update_offsite_release").wires,[["daily_update_offsite_success_out"],["daily_update_offsite_copy_done"]]);
 for (const state of ["verified", "failed", "unknown", ""]) {
   const sample = parseOffsite({ _offsite_backup_test: true,
     payload: "offsite-backup status=success request_id=coordination-" + (state || "missing")
-      + " components=13 capture_verified=true remote_verified=true protected=true"
+      + " components=13 recorder_included=true capture_verified=true remote_verified=true protected=true"
       + (state ? " mqtt_coordination=" + state : ""),
   }, offsiteRuntimeNode, flow);
   assert.equal(sample[0].payload.status, state === "verified" ? "success" : "failed");
@@ -282,12 +310,12 @@ for (const state of ["verified", "failed", "unknown", ""]) {
 }
 const offsiteFailureCount = offsiteErrors.length;
 assert.deepEqual(parseOffsite({
-  payload: "offsite-backup status=failed request_id=prod-fail components=13 capture_verified=true remote_verified=false protected=true",
+  payload: "offsite-backup status=failed request_id=prod-fail components=13 recorder_included=true capture_verified=true remote_verified=false protected=true",
 }, offsiteRuntimeNode, flow), [null, null]);
 assert.equal(offsiteErrors.length, offsiteFailureCount + 1);
 const offsiteSynthetic = parseOffsite({
   _offsite_backup_test: true,
-  payload: "offsite-backup status=success request_id=test-ok components=13 capture_verified=true remote_verified=true protected=true mqtt_coordination=verified",
+  payload: "offsite-backup status=success request_id=test-ok components=13 recorder_included=true capture_verified=true remote_verified=true protected=true mqtt_coordination=verified",
 }, offsiteRuntimeNode, flow);
 assert.equal(offsiteSynthetic[0].payload.test_mode, true);
 assert.equal(offsiteSynthetic[1], null);
@@ -459,14 +487,42 @@ for (const invalidPolicy of [
 }
 
 const normalizeInventory = new Function("msg", "node", "flow", node("daily_update_inventory_normalize").func);
+const scheduled = node("daily_update_inventory_apply_schedule");
+assert.deepEqual(scheduled.props.map(p=>p.p),["payload.source","_update_apply_authorized"]);
+const timerRule = node("daily_update_inventory_parameters").rules.find(r=>r.p==="install_window_started_at");
+assert.equal(timerRule.tot,"jsonata");
+const timer = (await import("jsonata")).default(timerRule.to);
+const windowInput = {payload:{source:scheduled.props[0].v},_update_apply_authorized:true};
+const beforeWindow = Date.now();
+const startedAt = await timer.evaluate(windowInput);
+assert.ok(startedAt>=beforeWindow && startedAt<=Date.now());
+for (const extra of [{payload:{source:"manual_install"}},{payload:{source:"boot"}},{payload:[]},
+  {_ha_updates_test:true},{_update_apply_authorized:false},{_update_apply_authorized:"true"}]) {
+  assert.equal(await timer.evaluate({...windowInput,install_window_started_at:100,...extra}),null);
+}
+const recordWindow=new Function("msg","node","flow",node("daily_update_inventory_record").func);
+const windowKey="daily_inventory_window_runs_v1";
+const timedWindow=(extra)=>recordWindow(normalizeInventory({
+  _update_apply_authorized:true,install_window_started_at:Date.now()-25,ha_update_states:[],...extra
+},runtimeNode,flow)[1],runtimeNode,flow);
+timedWindow({_ha_updates_test:true});
+timedWindow({install_window_started_at:undefined});
+timedWindow({install_window_started_at:Date.now()+60000});
+timedWindow({_update_apply_authorized:false});
+assert.equal(flow.get(windowKey),undefined);
+for(let i=0;i<34;i++)timedWindow({});
+assert.equal(flow.get(windowKey).length,32);
+assert.equal(flow.get(windowKey)[0].scope,"inventory_only");
+assert.equal(flow.get(windowKey)[0].pending,0);
+assert.ok(flow.get(windowKey)[0].duration_ms>=25);
 const normalizedInventory = normalizeInventory({
   _ha_updates_test: true,
   _update_apply_authorized: true,
   update_observed_at: 1000,
   update_policy: policyValue,
   payload: [
-    { entity_id: "update.synthetic_firmware", state: "on", attributes: { friendly_name: "SLZB firmware", installed_version: "1", latest_version: "2" } },
-    { entity_id: "update.synthetic_hacs", state: "off", attributes: { friendly_name: "HACS Update", installed_version: "2", latest_version: "2" } },
+    { entity_id: "update.synthetic_firmware", state: "on", last_reported:new Date(1000).toISOString(), attributes: { friendly_name: "SLZB firmware", installed_version: "1", latest_version: "2" } },
+    { entity_id: "update.synthetic_hacs", state: "off", last_reported:new Date(1000).toISOString(), attributes: { friendly_name: "HACS Update", installed_version: "2", latest_version: "2" } },
     { entity_id: "update.synthetic_unknown", state: "unavailable", attributes: {} },
     { entity_id: "sensor.not_an_update", state: "on", attributes: {} },
   ],
@@ -735,30 +791,48 @@ for (const [slug, stage, next] of [
   assert.deepEqual(node("daily_update_"+next).links,["daily_update_"+base+"out"]);
   for (const terminal of ["dry","hold_dry"]) assert.deepEqual(node("daily_update_"+base+terminal).links,["daily_update_dry_run_in"]);
   const id = "20000101T040100Z-23";
-  const key = "daily_receipt_" + slug + "_v1";
+  const key = slug === "offsite" ? "offsite_intent_v2" : "daily_receipt_" + slug + "_v1";
   const reply = "host-update-request stage="+stage+" status=accepted request_id="+id;
   for (const [payload,code] of [[reply,1],[reply.replace("accepted","coalesced"),0],[reply+" invalid",0]]) {
     runStep(prefix+"request_ack",{payload,rc:{code}});
     assert.equal(flow.get(key),undefined);
   }
-  const accept = () => runStep(prefix+"request_ack",{payload:reply,rc:{code:0},git_receipt_id:"20000101T040000Z-1"});
+  const accept = () => {
+    const intent = {offsite_git:"20000101T040000Z-1"};
+    if (slug==="offsite" && !flow.get(key)) flow.set(key,{phase:"pending",git:intent.offsite_git,
+      day:new Date().toISOString().slice(0,10),at:Date.now(),mode:"normal",used:false});
+    runStep(prefix+"request_ack",{...intent,payload:reply,rc:{code:0}});
+    if (slug==="offsite") runStep("offsite_request_complete",{...intent,payload:{code:0}});
+  };
   accept();
   const accepted = structuredClone(flow.get(key));
   assert.equal(accepted.id,id);
   const stamp = new Date().toISOString();
+  const details = {
+    containers: " image_portainer=converged image_mosquitto=current image_matter_server=current image_zigbee2mqtt=current image_nodered=held image_appdaemon=held",
+    core:" image_homeassistant=current",dietpi:" pkg_dropbear=held pkg_dropbear_bin=held pkg_bluez=unchanged pkg_libtomcrypt1=changed pkg_docker_ce=unchanged pkg_docker_ce_cli=unchanged pkg_docker_ce_rootless_extras=unchanged pkg_containerd_io=unchanged pkg_docker_compose_plugin=unchanged pkg_docker_buildx_plugin=unchanged pkg_docker_model_plugin=unchanged"
+  };
   const line = "host-update stage="+stage+" status=success request_id="+id+" started_at="+stamp+
-    " finished_at="+stamp+" stage="+stage+" stage_exit=0 mode=production"+
-    (slug === "codex_cli" ? " codex-cli-update status=success action=current" : " readiness=ok")+
-    (slug === "offsite" ? " reason=completed components=13 capture_verified=true remote_verified=true protected=true mqtt_coordination=not_installed" : "");
+    " finished_at="+stamp+" stage="+stage+" stage_exit=0"+
+    (slug === "codex_cli" ? " codex-cli-update status=success action=current from=1.2.3 to=1.2.3 mode=production" : " mode=production readiness=ok")+(details[slug]??"")+
+    (slug === "offsite" ? " git_request=20000101T040000Z-1 git_status=success reason=completed components=13 recorder_included=true capture_verified=true remote_verified=true protected=true mqtt_coordination=not_installed" : "");
   const gate = (stage_line,code=0) => runStep(base+"check",{stage_line,rc:{code}}).release;
   assert.equal(gate(line,1),false);
+  if (slug==="codex_cli") for(const bad of ["","vault=current","codex-cli-update status=success action=current","codex-cli-update status=success action=updated from=1.2.3 to=1.2.4"]) {
+    assert.equal(gate(line.replace("codex-cli-update status=success action=current from=1.2.3 to=1.2.3",bad)),false);
+  }
+  if(slug==="dietpi") assert.equal(gate(line.replace("pkg_dropbear=held","pkg_dropbear=changed_held")),false);
+  if (details[slug]) {
+    assert.equal(gate(line.replace(details[slug],"")),false);
+    assert.equal(gate(line.replace(details[slug],details[slug]+" "+details[slug].trim())),false);
+  }
   for (const bad of [line.replace(id,id+"0"),line+" stage_exit=0",line.replace("production","dry-run"),
     line.replace("stage_exit=0","stage_exit=1"),line.replace(stamp,"2000-01-01T00:00:00Z"),line+" request_id="+id]) {
     assert.equal(gate(bad),false);
   }
   if (slug !== "codex_cli") assert.equal(gate(line.replace("readiness=ok","readiness=unknown")),false);
   if (slug === "offsite") {
-    for (const field of ["remote_verified=true","capture_verified=true","protected=true","components=13","mqtt_coordination=not_installed"]) {
+    for (const field of ["recorder_included=true","remote_verified=true","capture_verified=true","protected=true","components=13","mqtt_coordination=not_installed"]) {
       assert.equal(gate(line.replace(field,field+"0")),false);
     }
     assert.equal(gate(line+" success_receipt_error=1"),false);
@@ -774,6 +848,10 @@ for (const [slug, stage, next] of [
   }
   assert.deepEqual(flow.get(key),accepted);
   const parsed = runStep(prefix+"parse_result",{payload:line,rc:{code:0}})[1];
+  if (slug === "offsite") {
+    assert.equal(gate(line.replace("git_status=success","git_status=deferred")),false);
+    assert.equal(gate(line.replace("040000Z-1","040000Z-2")),false);
+  }
   assert.equal(runStep(base+"check",parsed).release,true);
   assert.equal(parsed.stage_line,undefined);
   accept();
@@ -810,3 +888,105 @@ for (const origin of ["manual","unknown"]) {
     finished_at:new Date().toISOString(),request_id:"20000101T040000Z-1"}},runtimeNode,flow),null);
 }
 console.log("Daily host update flow contracts are valid");
+
+// Replay production receipts into sanitized MQTT packets without contacting a broker.
+{
+  const catalog=Object.fromEntries(node("daily_update_report_catalog").rules.map(rule=>[rule.p,JSON.parse(rule.to)]));
+  const collect = new Function("msg","flow",node("daily_update_report_collect").func);
+  const encode = new Function("msg","context","node",node("daily_update_report_encode").func);
+  const fake = {get(){throw Error("production state touched in test")},set(){throw Error("test wrote state")}};
+  const now = new Date().toISOString();
+  const inventory = normalizeInventory({_ha_updates_test:true,payload:[
+    {entity_id:"update.synthetic_radio",state:"on",last_reported:now,attributes:{friendly_name:"SMLIGHT Zigbee PRIVATE"}},
+    {entity_id:"update.synthetic_integration",state:"unknown",attributes:{friendly_name:"Tuya PRIVATE"}}
+  ]},runtimeNode,flow)[1].payload;
+  const fixture={daily_update_inventory_last_v1:inventory,
+    kia_uvo_promotion_last_result_v1:{state:"main_published",updated_at:now},
+    host_update_containers_last_result_v1:{mode:"production",stage_exit:0,request_id:"PRIVATE",status:"success",
+      finished_at:now,components:{image_nodered:"held",image_portainer:"converged"},readiness:"ok"}};
+  const rows=()=>collect({...catalog,_daily_update_test:true,fixture},fake);
+  const status=id=>rows().payload.find(v=>v.service===id).status;
+  assert.equal(status("slzb_radio"),"pending");
+  assert.equal(status("tuya"),"unavailable");
+  assert.equal(status("alexa_system"),"not_exposed");
+  assert.equal(status("kia_promotion"),"main_published");
+  assert.equal(status("containers"),"incomplete");
+  assert.equal(status("image_nodered"),"unknown");
+  fixture.daily_receipt_containers_v1={id:"PRIVATE",used:true,finished:Date.parse(now)};
+  assert.equal(status("image_nodered"),"held");
+  assert.equal(status("image_portainer"),"converged");
+  for (const [suffix,expected] of [["good","success"],["bad","failed"],["reset","unknown"]]){
+    const fixture=JSON.parse(node("daily_update_report_"+suffix).props[1].v);
+    const result=collect({...catalog,_daily_update_test:true,fixture},fake);
+    assert.equal(result.payload.find(v=>v.service==="containers").status,expected);
+  }
+  const classes=node("daily_update_inventory_test").props[0];
+  assert.equal(classes.vt,"jsonata");
+  const entities=await (await import("jsonata")).default(classes.v).evaluate({});
+  const normalized=normalizeInventory({_ha_updates_test:true,payload:entities},runtimeNode,flow);
+  assert.equal(normalized[1].payload.pending,entities.filter(e=>e.state==="on").length);
+  const resultDir=fs.mkdtempSync(path.join(os.tmpdir(),"alexa-bridge-"));
+  try {
+    const file=path.join(resultDir,"result");
+    for (const suffix of [""," checked_at="+now,"_invalid"]){
+      fs.writeFileSync(file,"alexa-media-update status=success target=v1.2.3 checked_at="+now+suffix+" private=PRIVATE request_id=demo\n");
+      const payload=execFileSync("sh",[path.resolve(here,"../../scripts/read-host-alexa-media-update-result.sh")],
+        {env:{...process.env,ALEXA_MEDIA_UPDATE_RESULT_FILE:file},encoding:"utf8"});
+      assert.doesNotMatch(payload,/PRIVATE/);
+      const parsed=parseAlexaMedia({_alexa_media_update_test:true,payload},runtimeNode,flow)[0].payload;
+      fixture.alexa_media_update_last_result_v1=parsed;
+      const packet=encode(rows(),fake,runtimeNode)[0].find(m=>m.topic==="smart_home/updates/alexa/state");
+      assert.equal(JSON.parse(packet.payload).status,suffix?"unknown":"success");
+    }
+  } finally { fs.rmSync(resultDir,{recursive:true,force:true}); }
+  const original=fixture.host_update_containers_last_result_v1;
+  fixture.host_update_containers_last_result_v1={status:"running",started_at:now};
+  assert.equal(status("image_nodered"),"running");
+  assert.equal(rows().payload.find(r=>r.service==="image_nodered").finished_at,null);
+  assert.equal(rows().payload.find(r=>r.service==="image_nodered").duration_ms,null);
+  assert.equal(rows().payload.find(r=>r.service==="image_nodered").started_at,now);
+  fixture.host_update_containers_last_result_v1=original;
+  const packets=encode(rows(),fake,runtimeNode)[0];
+  assert.equal(packets.length,84);
+  const code="host_update_tailscale_last_result_v1";
+  fixture[code]={status:"success",stage_exit:0,production:true,outcome:"current",to:"1.2.3",finished_at:now,started_at:new Date(Date.parse(now)-7000).toISOString()};
+  const sample=()=>rows().payload.find(r=>r.service==="tailscale");
+  assert.equal(sample().duration_ms,7000);
+  assert.equal(sample().installed,"1.2.3");
+  assert.equal(sample().status,"current");
+  assert.match(sample().scheduled_at,/T08:30:00/);
+  for(const when of [null,"invalid", new Date(Date.now()+100000).toISOString(),new Date(Date.now()-93700000).toISOString()]){
+    fixture[code].finished_at=when;
+    assert.notEqual(sample().status,"current");
+    assert.equal(sample().proof,"unknown");
+  }
+  const tick=node("daily_update_report_tick"), out=node("daily_update_report_publish");
+  assert.equal(tick.repeat,"120");
+  assert.equal(tick.crontab,"");
+  assert.equal(out.broker,node("storage_mqtt_state").broker);
+  assert.equal(out.qos,"1");
+  assert.equal(out.retain,"");
+  assert.equal(out.topic,"");
+  assert.deepEqual(flows.filter(n=>n.wires?.flat().includes(out.id)).map(n=>n.id),["daily_update_report_route"]);
+  const history=node("storage_visual_history_fetch");
+  assert.equal(history.entityId,"sensor.raspberry_pi_storage_usage");
+  assert.equal(history.entityIdType,"equals");
+  assert.equal(history.relativeTime,"8 days");
+  assert.equal(history.useRelativeTime,true);
+  assert.equal(node(history.server).type,"server");
+  assert.equal(new Set(packets.map(p=>p.topic)).size,packets.length);
+  assert.doesNotMatch(JSON.stringify(packets),/PRIVATE|synthetic_radio|request_id/);
+  for(const packet of packets){
+    assert.equal(packet._daily_update_test,true);
+    if(packet.retain){
+      assert.match(packet.topic,/^homeassistant\/sensor\/atualizacao_[a-z0-9_]+\/config$/);
+      assert.equal(JSON.parse(packet.payload).expire_after,360);
+    }else assert.match(packet.topic,/^smart_home\/updates\/[a-z0-9_]+\/state$/);
+  }
+  assert.deepEqual(node("daily_update_report_route").wires,[["daily_update_report_dry"],["daily_update_report_publish"]]);
+  assert.equal(node("daily_update_report_tick").once,false);
+  for(const id of ["codex_cli","eva_exposure","codex_models","vault","tailscale"]) {
+    assert.match(node("daily_update_"+id+"_parse_result").func,/audience: "owner"/);
+  }
+  console.log("Daily status replay passed for",packets.length/2,"MCP sensor states.");
+}

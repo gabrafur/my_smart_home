@@ -15,6 +15,7 @@ const result = {
     dispatched: false,
     external_call_sent: false,
     notification_sent: false,
+    mobile_requested: msg.payload?.mobile_notification !== false,
     observer_kind: msg.payload?.observer_kind ?? "unknown",
     maintenance_context: msg.payload?.maintenance_deferred === true ? "deferred"
         : msg.payload?.maintenance_released === true ? "released" : "none",

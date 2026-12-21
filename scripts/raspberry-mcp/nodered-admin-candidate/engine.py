@@ -207,7 +207,7 @@ def build_plan(operation_id, base, edits, policy_sha256, now, ttl=900, projector
     before = snapshot(base)
     need(type(edits) is list and 0 < len(edits) <= MAX_CHANGED and len(raw(edits)) <= 1048576, 'edit_bound')
     need(type(now) in (float, int) and math.isfinite(now)
-         and type(ttl) is int and 1 <= ttl <= 900, 'plan_clock_or_ttl')
+         and type(ttl) is int and 1 <= ttl <= 3600, 'plan_clock_or_ttl')
     flows = copy.deepcopy(before['flows'])
     index = {n['id']: n for n in flows}
     touched = set()
@@ -449,7 +449,8 @@ class Engine:
             need(self.coordination.revoked() is False, 'legacy_authority_closed_unclassified')
         need(scope_window(p, self.clock(), 90 if effect else 0), 'policy_expired_or_completion_margin')
         need(p.get('maximum_deploys_per_24h') == 4 and p.get('minimum_deploy_spacing_seconds') == 60
-             and p.get('maximum_plan_age_seconds') == 900, 'policy_limits_changed')
+             and type(p.get('maximum_plan_age_seconds')) is int
+             and p['maximum_plan_age_seconds'] in (900, 3600), 'policy_limits_changed')
         return digest(p)
 
     def _plan(self, operation_id):
@@ -694,6 +695,7 @@ class Engine:
             receipt = self.journal.read(operation_id, 'receipt.json')
             need(original and receipt and original['action'] == 'apply'
                  and receipt.get('state') == 'applied', 'own_applied_result_required')
+            need(original['policy_sha256'] == digest(self.policy), 'prepared_policy_changed')
             current = snapshot(self.transport.fetch())
             need(current['rev'] == receipt['after_revision']
                  and digest(current['flows']) == original['after_sha256'], 'foreign_change_blocks_rollback')
@@ -719,7 +721,7 @@ class Engine:
             now = self.clock()
             plan = {**copy.deepcopy(original), 'operation_id': rollback_operation_id,
                     'action': 'rollback', 'parent_operation_id': operation_id,
-                    'created_at': now, 'expires_at': now + 900,
+                    'created_at': now, 'expires_at': now + self.policy['maximum_plan_age_seconds'],
                     'before_revision': current['rev'], 'before_sha256': original['after_sha256'],
                     'after_sha256': digest(restore), 'before_flows': current['flows'],
                     'after_flows': restore, 'diff': diff,

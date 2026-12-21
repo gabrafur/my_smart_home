@@ -13,10 +13,11 @@ import os
 from pathlib import Path
 import stat
 import secrets
+import socket
 import sys
 import time
 
-from engine import OP, SHA, digest, exact, need, raw, finite_scope_deadline, valid_id
+from engine import Journal, OP, SHA, digest, exact, need, raw, finite_scope_deadline, valid_id
 
 ROOT = Path('/usr/local/lib/raspberry-nodered-admin')
 STATE = Path('/var/lib/raspberry-nodered-admin')
@@ -114,6 +115,118 @@ def atomic_create(path, value):
         os.fsync(directory)
     finally:
         os.close(directory)
+
+
+NOTICE_TABS = frozenset({
+    'monitoramento_zigbee_tab', 'global_flow_observer_tab', 'notification_hub_mobile_tab',
+    'notification_hub_alexa_tab', 'notification_hub_persistent_tab'
+})
+
+
+def owner_profile(policy):
+    """Only the installed Root policy can delegate a pre-reviewed transition."""
+    profile = policy.get('owner_confirmation_v1')
+    exact(profile, ('responder_uid', 'approved_copy_transitions'), 'owner_policy_invalid')
+    pairs = profile['approved_copy_transitions']
+    need(type(profile['responder_uid']) is int and profile['responder_uid'] > 0 and profile['responder_uid'] != 985 and
+         type(pairs) is list and len(pairs) <= 128 and all(
+             type(pair) is list and len(pair) == 2 and all(valid_id(h, SHA) for h in pair)
+             for pair in pairs), 'owner_policy_invalid')
+    return profile
+
+
+def local_risk(plan, profile):
+    """Compare canonical JSON, including field presence, types and array order."""
+    old, new = plan['before_flows'], plan['after_flows']
+    pair = [digest(old), digest(new)]
+    need(pair == [plan['before_sha256'], plan['after_sha256']], 'owner_graph_changed')
+    if plan['action'] != 'apply' or plan['deleted_logically'] or plan['hard_delete_enabled']:
+        return 'high'
+    by_id = {n['id']: n for n in old}
+    if [n['id'] for n in new[:len(old)]] != [n['id'] for n in old]:
+        return 'high'
+    approved = pair in profile['approved_copy_transitions']
+    comments_only = True
+    for node in new:
+        prior = by_id.get(node['id'])
+        if prior is not None and raw(prior) == raw(node):
+            continue
+        if (prior and node['type'] == prior['type'] == 'comment' and
+                raw({k: v for k, v in node.items() if k not in ('name', 'info')}) ==
+                raw({k: v for k, v in prior.items() if k not in ('name', 'info')})):
+            continue
+        comments_only = False
+        if node.get('z') not in NOTICE_TABS or node['type'] not in (
+                'group', 'function', 'change', 'switch', 'link in', 'link out', 'link call', 'inject'):
+            return 'high'
+        if prior and (prior.get('z') != node['z'] or prior['type'] != node['type']):
+            return 'high'
+        if any(n.get(k) for n in (node, prior or {}) for k in
+               ('once', 'repeat', 'crontab', 'initialize', 'finalize', 'libs', 'server', 'broker')):
+            return 'high'
+        # Function edits are never assumed to be presentation-only from their name.
+        if not prior or node['type'] != 'function' or raw({**prior, 'func': node.get('func')}) != raw(node):
+            approved = False
+    return 'low' if comments_only or approved else 'medium'
+
+
+OWNER_SOCKET = '/run/raspberry-nodered-owner.sock'
+OWNER_STATE = Path('/var/lib/raspberry-nodered-owner')
+
+
+def owner_identities():
+    # Enrolled by the operator independently of the responder's writable state.
+    identities = sealed_json(Path('/etc/raspberry-nodered-owner/identities.json'))
+    exact(identities, ('ha', 'terminal'), 'owner_policy_invalid')
+    need(all(valid_id(value, SHA) for value in identities.values()) and
+         identities['ha'] != identities['terminal'], 'owner_policy_invalid')
+    return identities
+
+
+def read_owner_decision(request, uid, now):
+    # Dedicated service is the only writer. Root never imports any of its files.
+    directory = os.open(OWNER_STATE, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        meta = os.fstat(directory)
+        need(meta.st_uid == uid and stat.S_IMODE(meta.st_mode) == 0o700, 'owner_channel_unconfirmed')
+        try:
+            fd = os.open(request['operation_id'] + '.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         dir_fd=directory)
+        except FileNotFoundError:
+            return 'pending'
+        try:
+            meta = os.fstat(fd)
+            need(meta.st_uid == uid and stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and
+                 stat.S_IMODE(meta.st_mode) == 0o600 and 0 < meta.st_size <= 2048, 'owner_channel_unconfirmed')
+            result = decode(os.read(fd, 2049))
+        finally:
+            os.close(fd)
+    finally:
+        os.close(directory)
+    exact(result, ('request_sha256', 'decision', 'answered_at', 'channel', 'identity_sha256',
+                   'steps', 'events'), 'owner_response_invalid')
+    channel, steps, events = result['channel'], result['steps'], result['events']
+    need(channel in ('ha', 'terminal') and result['identity_sha256'] == owner_identities()[channel]
+         and type(steps) is int and steps in (1, 2) and type(events) is list and len(events) == steps
+         and all(valid_id(item, SHA) for item in events) and len(set(events)) == steps
+         and (steps == 1 if request['level'] == 'medium' else
+              steps == 2 or result['decision'] == 'declined'), 'owner_response_invalid')
+    need(result['request_sha256'] == digest(request) and result['decision'] in ('approved', 'declined', 'failed')
+         and type(result['answered_at']) in (int, float)
+         and request['issued_at'] <= result['answered_at'] <= now < request['expires_at'],
+         'owner_response_invalid')
+    return result['decision']
+
+
+def ask_owner(request):
+    # Never wait for a human with the shared house locks held.
+    info = os.lstat(OWNER_SOCKET)
+    need(stat.S_ISSOCK(info.st_mode) and info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o600,
+         'owner_channel_unconfirmed')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(1)
+        client.connect(OWNER_SOCKET)
+        client.sendall(raw(request) + b'\n')
 
 
 class RootCoordinator:
@@ -275,6 +388,7 @@ class RootCoordinator:
         need(type(seen) in (int, float) and type(expiry) in (int, float)
              and math.isfinite(seen) and math.isfinite(expiry)
              and 0 <= now - seen <= maximum_age and now < expiry
+             and (name not in ('validation.json', 'admission.json') or expiry <= seen + maximum_age)
              and finite_scope_deadline(self.engine_policy, expiry, seen, maximum_age),
              'attestation_expired_or_unknown_clock')
         need(value.get('root_policy_sha256') == self.root_policy_sha256
@@ -312,16 +426,97 @@ class RootCoordinator:
                  'specific_owner_effect_confirmation_unconfirmed')
         return True
 
-    def admit(self, binding, approval_id):
-        need(valid_id(approval_id), 'approval_reference_required')
+    def _review(self, binding):
         value = self._proof(binding['operation_id'], 'admission.json', 900)
-        need(value.get('approval_id') == approval_id and
-             all(value.get(k) == v for k, v in binding.items()) and
+        need(valid_id(value.get('approval_id')) and all(value.get(k) == v for k, v in binding.items()) and
              value.get('policy_activation_confirmed') is True and
              value.get('interface_confirmation_preserved') is True and
              value.get('reviewed_startup_and_sensitive_effects') is True,
              'exact_operation_admission_missing')
-        self.check_effect_review(binding,value)
+        return value
+
+    def owner_gate(self, operation_id, *, notify=False, binding=None):
+        """Runs under the normal shared locks, both at request time and before every write."""
+        profile = owner_profile(self.engine_policy)
+        journal = Journal(JOURNAL)
+        plan = journal.read(operation_id, 'plan.json')
+        now = self.clock()
+        lifetime = self.engine_policy.get('maximum_plan_age_seconds')
+        need(type(lifetime) is int and lifetime in (900, 3600), 'policy_limits_changed')
+        need(self.locked and not self.revoked() and plan and plan['operation_id'] == operation_id
+             and self.engine_policy.get('activation_confirmed') is True and self.engine_policy.get('enabled') is True
+             and plan['policy_sha256'] == digest(self.engine_policy) and plan['created_at'] <= now
+             and now + 90 < plan['expires_at'] <= plan['created_at'] + lifetime
+             and not journal.read(operation_id, 'intent.json'), 'owner_plan_inactive')
+        bound = {k: plan[k] for k in ('operation_id', 'policy_sha256', 'action', 'deploy_type',
+                                     'before_revision', 'before_sha256', 'after_sha256')}
+        bound.update(plan_sha256=digest(plan), risk_sha256=digest(plan['risk']))
+        need(binding is None or raw(binding) == raw(bound), 'owner_graph_changed')
+        local = journal.read(operation_id, 'validation.json')
+        need(local and local['plan_sha256'] == bound['plan_sha256'], 'validation_required')
+        self.validate(plan)
+        proof = self._proof(operation_id, 'validation.json', 900)
+        level = local_risk(plan, profile)
+        expiry = min(plan['expires_at'], proof['expires_at'])
+        need(now + 90 < expiry, 'owner_plan_inactive')
+        review = self._review(bound)
+        if binding is not None:
+            self.check_effect_review(bound, review)
+        # The independent sink binds both reviewer sessions to the author profile.
+        author = review.get('author_profile')
+        exact(author, ('model', 'effort'), 'review_profile_unconfirmed')
+        need(type(author['model']) is str and author['model'].strip() and
+             author['effort'] in ('none','minimal','low','medium','high','xhigh','max') and
+             review.get('reviewer_profiles') == {'flows': author, 'controls': author},
+             'review_profile_unconfirmed')
+        expiry = min(expiry, review['expires_at'])
+        need(now + 90 < expiry, 'owner_plan_inactive')
+        if level == 'low':
+            # Exact prior consent is in the protected policy. No client assertion of safety.
+            need(review.get('effect_review') == {'device_tests': [], 'startup_effects': [], 'sensitive_effects': []}, 'exact_effect_review_required')
+            return {'risk_level': level, 'decision': 'preauthorized', 'approval_id': review['approval_id'],
+                    'expires_at': expiry}
+        effects = review.get('effect_review')
+        exact(effects, ('device_tests', 'startup_effects', 'sensitive_effects'), 'exact_effect_review_required')
+        need(all(type(v) is list and len(v) <= 128 for v in effects.values()) and not effects['device_tests'],
+             'device_testing_not_in_administration_scope')
+        if effects['sensitive_effects'] or effects['startup_effects'] or review.get('notification_only') is not True:
+            level = 'high'
+        summary = review.get('owner_summary')
+        exact(summary, ('pt-BR', 'en'), 'owner_summary_required')
+        need(all(type(v) is str and 1 <= len(v.strip()) <= len(v) <= 240 and v.isprintable()
+                 for v in summary.values()), 'owner_summary_required')
+        request = {'operation_id': operation_id, 'level': level, 'summary': summary,
+                   'issued_at': review['observed_at'], 'expires_at': expiry - 90,
+                   'binding_sha256': digest([bound, review, proof, self.root_policy_sha256, owner_identities()])}
+        decision = read_owner_decision(request, profile['responder_uid'], now)
+        if notify and decision == 'pending':
+            # Persist before attempting push. Repeated validation only reads the same claim.
+            target = JOURNAL.parent / 'owner-requests' / (operation_id + '.json')
+            record = {'uid': profile['responder_uid'], 'request': request}
+            if not os.path.lexists(target):
+                atomic_create(target, record)
+                try:
+                    ask_owner(request)
+                except (OSError, ValueError):
+                    decision = 'terminal_required'
+            else:
+                need(sealed_json(target) == record, 'owner_response_invalid')
+        result = {'risk_level': level, 'decision': decision, 'expires_at': expiry,
+                  'respond_before': request['expires_at']}
+        if decision == 'approved':
+            result['approval_id'] = review['approval_id']
+        return result
+
+    def admit(self, binding, approval_id):
+        need(valid_id(approval_id), 'approval_reference_required')
+        if 'owner_confirmation_v1' in self.engine_policy:
+            value = self.owner_gate(binding['operation_id'], binding=binding)
+            need(value['decision'] in ('approved', 'preauthorized'), 'owner_confirmation_missing')
+        else:
+            value = self._review(binding)
+            self.check_effect_review(binding, value)
+        need(value.get('approval_id') == approval_id, 'exact_operation_admission_missing')
         need(not self.revoked() and self.engine_policy.get('enabled') is True
              and self.engine_policy.get('activation_confirmed') is True, 'administrative_policy_closed')
         # Resource verdicts are current local observations, not client booleans.

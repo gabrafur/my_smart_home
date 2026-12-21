@@ -57,6 +57,7 @@ export async function replay(factory=isolated) {
     await r.bridge(353385,"online",true);
     await r.tick(413385);
     expect(r,lost);
+    assert.doesNotMatch(r.notices()[0].notification.message, /coordenador/);
     assert.equal(r.state().last_outage_at,null);
     await r.sample(419000,true);
     await r.sample(420000);
@@ -99,6 +100,10 @@ export async function replay(factory=isolated) {
     await r.tick(86730000);
     await r.tick(86730001);
     expect(r,lost,down,down,"lembrete de "+down);
+    const reminder = r.notices().at(-1).notification;
+    assert.match(reminder.message, /energia e conexão do coordenador/);
+    assert.doesNotMatch(reminder.message, /verifique o Zigbee2MQTT e o MQTT/);
+    assert.match(reminder.translations.en.message, /coordinator power and connection/);
     assert.notEqual(r.state().restoration.session,r.state().bridge_down.session);
 
     r=await start();

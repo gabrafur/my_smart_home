@@ -629,6 +629,7 @@ function migrateInfrastructureCaller(flows, id) {
   ];
   const sourceName = z === "monitoramento_vpn_tab" ? "monitoramento_vpn" : z === "monitoramento_cofre_tab" ? "monitoramento_cofre" : z === "monitoramento_internet_tab" ? "monitoramento_internet" : z === "monitoramento_zigbee_tab" ? "monitoramento_zigbee" : "monitoramento_tuya";
   const mobileNodes = channelAdapter("mobile_prepare", "Preparar celular principal", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_primary"],"profile":"simple","title":_notification_hub_shared.title,"translations":_notification_hub_shared.translations,"severity":_notification_hub_shared.severity}`, 600, -150, "mobile_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente principal");
+  if (id === "zigbee_notify_effect" && existing.has("zigbee_mobile_receipt")) mobileNodes[1].wires = [["zigbee_mobile_receipt"]];
   const mobileSecondaryNodes = channelAdapter("mobile_secondary_prepare", "Preparar celular secundário", "_notification_hub_shared.message", `{"source":"${sourceName}","recipients":["resident_secondary"],"profile":"simple","title":_notification_hub_shared.title,"translations":_notification_hub_shared.translations,"severity":_notification_hub_shared.severity}`, 600, -90, "mobile_secondary_call", NOTIFICATION_HUBS.mobile.input, "Hub móvel → residente secundário");
   const alexaNodes = channelAdapter("alexa_prepare", "Preparar anúncio Alexa", '"" & _notification_hub_shared.title & ". " & _notification_hub_shared.message', `{"source":"${sourceName}","targets":["voice_assistant_primary"],"mode":"announce"}`, 600, -30, "alexa_call", NOTIFICATION_HUBS.alexa.input, "Hub Alexa → target atual");
   const persistentNodes = channelAdapter("persistent_prepare", "Preparar alerta persistente", "_notification_hub_shared.message", `{"source":"${sourceName}","operation":"create","delivery":"queued","notification_id":_notification_hub_shared.id,"title":_notification_hub_shared.title,"translations":_notification_hub_shared.translations,"severity":_notification_hub_shared.severity}`, 600, 30, "persistent_call", NOTIFICATION_HUBS.persistent.input, "Hub HA → criar/atualizar");
@@ -1070,7 +1071,10 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
   const reconciled = reconcileGeneratedFlows(flows, migrated, { isOwned: owned, shouldUpdate: (node) => owned(node) || changedIds.has(node.id), preserveLayout: true });
   for (const node of reconciled) {
     if (node.type === "link call" && Object.values(NOTIFICATION_HUBS).some(hub => node.links?.includes(hub.input))) {
-      node.timeout = node.links.includes(NOTIFICATION_HUBS.mobile.input) ? "180" : "30";
+      // install-alarm-house-flow owns the longer timeout for both persistent calls.
+      const alarmPersistent = node.links.includes(NOTIFICATION_HUBS.persistent.input) &&
+        ["alarm_alert_create_call", "alarm_alert_dismiss_call"].includes(node.id);
+      node.timeout = alarmPersistent || node.links.includes(NOTIFICATION_HUBS.mobile.input) ? "180" : "30";
     }
     if (startupIds.has(node.id) && node.g) {
       const owner = reconciled.find((candidate) => candidate.id === node.g);

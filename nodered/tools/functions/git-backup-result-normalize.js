@@ -9,7 +9,12 @@ const reason = text.match(/\breason=([a-z0-9_]+)\b/)?.[1] ?? "unknown";
 const finishedAt = text.match(/\bfinished_at=([^ ]+)\b/)?.[1] ?? null;
 const requestId = text.match(/\brequest_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)\b/)?.[1] ?? null;
 const origin = ["scheduled", "manual"].includes(msg.topic) ? msg.topic : "unknown";
-const result = { status, reason, finished_at: finishedAt, request_id: requestId, origin };
+const codes = [...text.matchAll(/\bexit_code=([^ ]+)/g)];
+const exit_code = codes.length === 1 && codes[0][1] === "75" ? 75 : null;
+// The mounted bridge projects status and reason only. The worker checks the original 75 again.
+const bridge_deferred = status === "deferred" && (exit_code === 75 ||
+    /^git-backup status=deferred reason=(validation_busy|maintenance_busy) request_id=[0-9]{8}T[0-9]{6}Z-[0-9]+ finished_at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(text));
+const result = { status, reason, exit_code, bridge_deferred, finished_at: finishedAt, request_id: requestId, origin };
 if (testMode) flow.set("git_backup_last_result_v1__test", result);
 else {
     const previous = flow.get("git_backup_last_result_v1", "persistent");

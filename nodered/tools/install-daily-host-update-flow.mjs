@@ -24,34 +24,41 @@ const functionNode = (id, group, name, func, outputs, x, y, wires) => ({
   timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x, y, wires,
 });
 
-const prepareOffsiteBackupRequest = `const TEST_MODE = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
-if (!TEST_MODE && (msg.payload?.event !== "git_backup_completed" || msg.payload?.status !== "success")) {
-    node.warn("offsite_backup_ignored_without_successful_git_backup");
-    return null;
-}
-if (!TEST_MODE) {
-    const p = msg.payload;
-    const finished = Date.parse(p.finished_at);
-    if (p.origin !== "scheduled" || p.reason !== "none" || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(p.request_id)
-        || !Number.isFinite(finished) || finished > Date.now() || Date.now()-finished > 90000) {
-        node.warn("offsite_backup_invalid_git_receipt");
-        return null;
+const prepareOffsiteBackupRequest = String.raw`const test = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
+const p = msg.payload || {}, now = Date.now();
+const normal = p.event === "git_backup_completed" && p.status === "success" && p.reason === "none" && msg.copy_only === false;
+const copy = p.event === "git_backup_deferred_copy" && p.status === "deferred" &&
+    p.reason === "validation_busy" && p.bridge_deferred === true && msg.copy_only === true;
+if (!test) {
+    if ((!normal && !copy) || p.origin !== "scheduled" || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(p.request_id) ||
+        !Number.isSafeInteger(msg.git_deadline) || now >= msg.git_deadline || msg.git_deadline-now > 90000) {
+        node.warn("offsite_invalid_git_intent"); return null;
     }
-    msg.git_receipt_id = p.request_id;
+    const day = new Date(now).toISOString().slice(0,10);
+    const previous = flow.get("offsite_intent_v2","persistent");
+    if (previous && previous.day >= day) return null;
+    msg.offsite_git = p.request_id;
+    flow.set("offsite_intent_v2",{day,git:p.request_id,mode:normal?"normal":"copy",phase:"pending",at:now,used:false},"persistent");
 }
-msg._offsite_backup_test = TEST_MODE;
-msg.payload = {
-    version: 1,
-    event: "offsite_backup_requested",
-    source: TEST_MODE ? "manual_test" : "git_backup",
-    git_backup_finished_at: msg.payload?.finished_at ?? null,
-    test_mode: TEST_MODE
-};
-node.status({ fill: TEST_MODE ? "blue" : "green", shape: "dot", text: TEST_MODE ? "TESTE preparado" : "backup externo solicitado" });
+msg._offsite_backup_test = test;
+msg.payload = {version:1,event:"offsite_backup_requested",source:test?"manual_test":copy?"git_deferred":"git_backup",
+    git_backup_finished_at:p.finished_at,test_mode:test};
+node.status({fill:"blue",shape:"dot",text:copy?"Só cópia · Git adiado":"Aguardar aceite"});
 return msg;`;
 
-const parseOffsiteBackupResult = `const receipt = msg.payload;
-const TEST_MODE = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
+const offsiteAck = String.raw`const key="offsite_intent_v2", state=flow.get(key,"persistent");
+if (!state || state.phase !== "pending" || msg.offsite_git !== state.git || msg._offsite_backup_test) return null;
+const ack=/^host-update-request stage=offsite-backup status=accepted request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)$/.exec(String(msg.payload).trim());
+if (!ack || Date.now()-state.at > 30000 || state.id) {
+    flow.set(key,{...state,phase:"blocked"},"persistent");
+    node.error("offsite_acceptance_unconfirmed",msg); return null;
+}
+flow.set(key,{...state,id:ack[1],phase:state.rc?"accepted":"pending"},"persistent");
+node.status({fill:"blue",shape:"dot",text:"Aceito · conferir ID"});
+return null;`;
+const parseOffsiteBackupResult = `const TEST_MODE = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
+const originalLine = String(msg.payload ?? "").trim();
+const rawSize = originalLine.length;
 const text = String(msg.payload ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0, 700);
 if (!text) return [null, null];
 const status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];
@@ -74,6 +81,8 @@ const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
 if (!TEST_MODE && previous?.signature === signature) return [null, null];
 const result = {
     version: 1, signature, status: normalizedStatus, request_id: requestId,
+    started_at:text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
+    finished_at:text.match(/\\bfinished_at=([0-9T:.Z-]+)(?= |$)/)?.[1] ?? null,
     components: Number.isFinite(components) ? components : null,
     capture_verified: captureVerified, remote_verified: remoteVerified,
     protected: protectedBackup, mqtt_coordination: mqttCoordination, test_mode: TEST_MODE, observed_at: Date.now()
@@ -81,29 +90,65 @@ const result = {
 if (TEST_MODE) flow.set(key, result); else flow.set(key, result, "persistent");
 msg.payload = result;
 node.status({
-    fill: validSuccess ? "green" : normalizedStatus === "running" ? "blue" : "red",
+    fill: validSuccess ? "green" : normalizedStatus === "running" ? "blue" : normalizedStatus === "deferred" ? "yellow" : "red",
     shape: validSuccess || normalizedStatus === "running" ? "dot" : "ring",
     text: validSuccess ? "backup externo verificado" : normalizedStatus
 });
 if (TEST_MODE) return [msg, null];
 if (validSuccess) {
-    msg.stage_line = receipt;
-    msg.payload = {
-        version: 1, event: "offsite_backup_completed", status: "success",
-        finished_at: new Date().toISOString(), mqtt_coordination: mqttCoordination, test_mode: false
-    };
-    return [null, msg];
+    const state=flow.get("offsite_intent_v2","persistent");
+    const fields = Object.create(null);
+    let exact = text.startsWith("host-update ") && rawSize <= 700;
+    for (const part of text.split(" ").slice(1)) {
+        const i=part.indexOf("="), k=part.slice(0,i), v=part.slice(i+1);
+        if (i<1 || (k in fields && !(k==="stage" && v===fields[k]))) exact=false;
+        fields[k]=v;
+    }
+    const start=Date.parse(fields.started_at), end=Date.parse(fields.finished_at), now=Date.now();
+    const bound = exact && state?.phase==="accepted" && state.rc===true && state.id===requestId &&
+        fields.request_id===requestId && fields.git_request===state.git && fields.status==="success" &&
+        fields.stage==="offsite-backup" && fields.stage_exit==="0" && fields.reason==="completed" &&
+        fields.mode==="production" && fields.readiness==="ok" && !("success_receipt_error" in fields) &&
+        fields.components==="13" && fields.capture_verified==="true" && fields.remote_verified==="true" &&
+        fields.recorder_included==="true" && fields.protected==="true" && fields.mqtt_coordination===mqttCoordination &&
+        start>=state.at-999 && start<=end && end<=now && state.day===new Date(now).toISOString().slice(0,10);
+    if (!bound || !((state.mode==="normal" && fields.git_status==="success") ||
+                    (state.mode==="copy" && fields.git_status==="deferred"))) {
+        node.status({fill:"yellow",shape:"ring",text:"Sem vínculo · sem updates"});
+        if (state?.id===requestId && state.phase==="accepted") {
+            flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
+            node.error("offsite_receipt_unbound",msg);
+        }
+        return [null,null];
+    }
+    msg.stage_line = originalLine;
+    msg.offsite_release = state.mode==="normal";
+    flow.set("offsite_intent_v2",{...state,phase:msg.offsite_release?"verified":"copy_done"},"persistent");
+    msg.payload={version:1,event:msg.offsite_release?"offsite_backup_completed":"offsite_copy_only",
+        request_id:requestId,git_request:state.git,status:"success",finished_at:fields.finished_at,
+        mqtt_coordination:mqttCoordination,test_mode:false};
+    return [null,msg];
 }
 if (normalizedStatus !== "running") {
+    const state=flow.get("offsite_intent_v2","persistent");
+    if (state?.id===requestId && ["pending","accepted"].includes(state.phase))
+        flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
+    if (normalizedStatus === "deferred") return [null,null];
     node.error("offsite_backup_blocked_updates status=" + normalizedStatus + " request_id=" + requestId, msg);
 }
 return [null, null];`;
 
 const prepareRequest = `const TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;
-const event = msg.payload?.event ?? "offsite_backup_completed";
+const event = msg.payload?.event;
 if (!TEST_MODE && (event !== "offsite_backup_completed" || msg.payload?.status !== "success")) {
     node.warn("daily_update_ignored_without_verified_offsite_backup");
     return null;
+}
+if (!TEST_MODE) {
+    const state=flow.get("offsite_intent_v2","persistent");
+    if (state?.phase!=="verified" || state.used!==true || state.mode!=="normal" || state.rc!==true || msg.offsite_release!==true ||
+        state.id!==msg.payload.request_id || state.git!==msg.payload.git_request) return null;
+    flow.set("offsite_intent_v2",{...state,phase:"released"},"persistent");
 }
 msg._daily_update_test = TEST_MODE;
 msg.payload = {
@@ -142,6 +187,17 @@ if (code !== 0 || signal !== "none") {
     if (msg._daily_update_test !== true && msg.payload?.test_mode !== true) node.error("daily_update_bridge_exit_failed code=" + String(code) + " reason=" + reason + " signal=" + signal, { _msgid: msg._msgid });
 }
 return null;`;
+
+const offsiteError = `const state=flow.get("offsite_intent_v2","persistent");
+if (state && msg.offsite_git===state.git && !msg._offsite_backup_test && ["pending","accepted"].includes(state.phase))
+    flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
+` + recordExecError;
+const offsiteCompletion = `const state = flow.get("offsite_intent_v2","persistent");
+if (state?.phase === "pending" && !msg._offsite_backup_test && msg.offsite_git === state.git) {
+    const ok=(msg.payload?.code ?? msg.payload) === 0 && !msg.payload?.signal && Date.now()-state.at <= 30000;
+    flow.set("offsite_intent_v2",{...state,rc:ok,phase:!ok?"blocked":state.id?"accepted":"pending"},"persistent");
+}
+` + recordCompletion;
 
 const normalizeRepositoryDependencyAudit = `const TEST_MODE = msg._repository_dependency_test === true;
 let report = msg.payload;
@@ -201,6 +257,8 @@ const reason = [...text.matchAll(/\\breason=(nodered_dependency_validation_faile
 const rollback = [...text.matchAll(/\\brollback=(verified|unconfirmed|not_required)(?= |$)/g)].at(-1)?.[1] ?? null;
 const result = {
     version: 1, status, package: packageName, request_id: requestId, reason, rollback,
+    started_at: text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
+    finished_at: text.split(" ").find(t=>t.startsWith("finished_at="))?.slice(12) ?? null,
     from: text.match(/\\bfrom=([^ ]+)\\b/)?.[1] ?? null,
     to: text.match(/\\bto=([^ ]+)\\b/)?.[1] ?? null,
     test_mode: TEST_MODE, observed_at: Date.now()
@@ -220,10 +278,36 @@ if (status === "failed") {
     return [null, null, null];
 }
 if (status === "success") return [null, msg, null];
-if (status === "deferred" && !["residential_heavy_work_deferred","backup_prerequisites_missing"].includes(reason)) return [null, null, msg];
+if (status === "deferred" && reason) {
+    node.status({fill:"yellow",shape:"ring",text:reason});
+    return [null,null,null];
+}
+if (status === "deferred") return [null, null, msg];
 return [null, null, null];`;
 
 const recordRepositoryDependencyBlocked = `const candidate = msg.payload ?? {};
+if (msg.reset === true && msg._repository_dependency_test === true) {
+    flow.set("dependency_hold_test",undefined,"memoryOnly");
+    node.status({fill:"grey",shape:"ring",text:"simulação limpa"});
+    return null;
+}
+if (candidate.fix_available === true && candidate.managed_surface === "override" &&
+    msg.dependency_policy?.severities?.includes(candidate.severity) && msg.dependency_policy?.auto_apply === false &&
+    /^[a-z0-9][a-z0-9._-]{0,79}$/.test(candidate.package || "")) {
+    const test = msg._repository_dependency_test === true;
+    const key = test ? "dependency_hold_test" : "dependency_hold";
+    const store = test ? "memoryOnly" : "persistent";
+    const held = flow.get(key,store) || {};
+    const name = "package_"+candidate.package;
+    if (held[name] && held[name].signature === candidate.signature) return null;
+    const item = {status:"deferred",reason:"residential_heavy_work_deferred",package:candidate.package,
+        signature:candidate.signature,at:Date.now(),test_mode:test};
+    held[name] = item;
+    flow.set(key,held,store);
+    node.status({fill:"yellow",shape:"ring",text:candidate.package+" · adiado no Raspberry"});
+    msg.payload = item;
+    return test ? msg : null;
+}
 node.status({ fill: "yellow", shape: "ring", text: String(candidate.package ?? "candidato") + " bloqueado pela política" });
 if (msg._repository_dependency_test) {
     msg.payload = { version: 1, status: "policy_blocked", package: candidate.package ?? null, test_mode: true };
@@ -245,6 +329,13 @@ msg.payload = {
 node.status({ fill: TEST_MODE ? "blue" : "green", shape: "dot", text: TEST_MODE ? "TESTE preparado" : "${stage} solicitado" });
 return msg;`;
 
+const evidenceKeys = {
+  containers: ["image_portainer","image_mosquitto","image_matter_server","image_zigbee2mqtt","image_appdaemon","image_nodered"],
+  "home-assistant-core": ["image_homeassistant"],
+  dietpi: ["pkg_dropbear","pkg_dropbear_bin","pkg_bluez","pkg_libtomcrypt1","pkg_docker_ce","pkg_docker_ce_cli","pkg_docker_ce_rootless_extras","pkg_containerd_io","pkg_docker_compose_plugin","pkg_docker_buildx_plugin","pkg_docker_model_plugin"]
+};
+const confirmComponents = (stage) => (evidenceKeys[stage] ?? []).map(name =>
+  name + "=" + (name.startsWith("pkg_") ? "unchanged" : "current")).join(" ");
 const parseHostStageResult = (expectedStage, label, hasNext, gateRelease = false) => `const receipt = msg.payload;
 const TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;
 const text = String(msg.payload ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0, 700);
@@ -269,6 +360,18 @@ if (!TEST_MODE && previous?.signature === signature) return [null, null];
 const result = {
     version: 1, signature, stage, request_id: requestId, status,
     stage_exit: Number.isFinite(stageExit) ? stageExit : null,
+    mode: text.split(" ").includes("mode=production") ? "production" : null,
+    started_at: text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
+    from: text.split(" ").find(t=>t.startsWith("from="))?.slice(5) ?? null,
+    to: text.split(" ").find(t=>t.startsWith("to="))?.slice(3) ?? null,
+    action: text.split(" ").find(t=>t.startsWith("action="))?.slice(7) ?? null,
+    publication: text.split(" ").includes("publication=deferred") ? "deferred" : null,
+    finished_at: text.match(/\\bfinished_at=([0-9T:.Z-]+)(?= |$)/)?.[1] ?? null,
+    components: Object.fromEntries(${JSON.stringify(evidenceKeys[expectedStage] ?? [])}.map(k => {
+        const fields = text.split(" ").filter(t=>t.startsWith(k+"="));
+        const v = fields.length === 1 ? fields[0].slice(k.length+1) : "";
+        return [k, ["held","converged","current","changed","changed_held","unchanged"].includes(v) ? v : "unknown"];
+    })),
     failure_stage: failureStage,
     reason,
     readiness,
@@ -293,8 +396,7 @@ if (failed) {
     msg.observer_alert = {
         // Services confirmed ready: not urgent, the phone push may wait for the morning.
         push_timing: readiness === "ok" ? "morning" : "now",
-        // Audience rule: only the assistant tooling stage, with services ready, is Eva's to fix.
-        audience: "${expectedStage}" === "codex-cli" && readiness === "ok" ? "eva" : "owner",
+        audience: "owner",
         copy_kind: "host_update_stage",
         copy_facts: { stage, status, failureStage, reason, readiness },
         title: "Atualização noturna: etapa ${label} falhou",
@@ -385,7 +487,8 @@ if (!status) {
     if (!TEST_MODE) node.error("alexa_media_update_result_unrecognized", msg);
     return [null, null];
 }
-const result = { version: 1, status, target, request_id: requestId, test_mode: TEST_MODE, observed_at: Date.now() };
+const result = { version: 1, status, target, request_id: requestId,
+    checked_at: text.split(" ").find(t=>t.startsWith("checked_at="))?.slice(11) ?? null, test_mode: TEST_MODE, observed_at: Date.now() };
 const signature = [status, target, requestId].join(":");
 const key = TEST_MODE ? "alexa_media_update_last_result_v1__test" : "alexa_media_update_last_result_v1";
 const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
@@ -607,17 +710,39 @@ const updates = states
     .map((entity) => {
         const state = String(entity.state ?? "unknown").toLowerCase();
         const friendlyName = String(entity.attributes?.friendly_name ?? entity.entity_id).slice(0, 160);
+        const id=entity.entity_id.toLowerCase();
+        const label=id+" "+friendlyName.toLowerCase();
+        const coordinator=/slzb|smlight|coordinator|coordenador/.test(label);
+        const tuya=/tuya/.test(label);
+        const managed=/local[ _]?tuya|tuya[ _]?(local|vacuum[ _]?maps)|moni_mobile|hacs/.test(label);
+        const features=entity.attributes?.supported_features;
+        const physical=entity.attributes?.device_class==="firmware" && Number.isSafeInteger(features) && features>0 && (features&1)===1;
+        const reported=typeof entity.last_reported==="string" && entity.last_reported.includes("T") &&
+            /(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(entity.last_reported) ? Date.parse(entity.last_reported) : NaN;
+        const fresh=Number.isFinite(reported) && reported<=observedAt && observedAt-reported<=86400000;
+        const attrs=entity.attributes??{};
+        const same=typeof attrs.installed_version==="string" && attrs.installed_version.length>0 &&
+            attrs.installed_version===attrs.latest_version && !attrs.skipped_version;
         const item = {
             version: 1,
             entity_id: entity.entity_id,
             friendly_name: friendlyName,
             state,
-            state_class: state === "on" ? "pending" : state === "off" ? "current" : "unavailable",
+            state_class: state === "on" ? (fresh && !attrs.skipped_version ? "pending" : "unknown") : state === "off" ? (same && fresh ? "current" : "unknown") : "unavailable",
             installed_version: entity.attributes?.installed_version ?? null,
             latest_version: entity.attributes?.latest_version ?? null,
             device_class: entity.attributes?.device_class ?? null,
             in_progress: entity.attributes?.in_progress === true || typeof entity.attributes?.in_progress === "number",
-            search_key: (entity.entity_id + " " + friendlyName + (entity.attributes?.device_class === "firmware" ? " firmware" : "")).toLowerCase(),
+            // Only a real device firmware class may opt a Tuya device into the physical path.
+            // A label alone must never send a managed integration to update.install.
+            install_supported: physical && fresh && attrs.in_progress === false,
+            reported_at: fresh ? reported : null,
+            report_class: [coordinator?"slzb":"",coordinator&&/core/.test(label)?"core":"",
+                coordinator&&/zigbee|radio|rádio/.test(label)?"radio":"",tuya?"tuya":""].join(" "),
+            search_key: /alexa_media/.test(id) ? "alexa_media_player_update" :
+                /kia_uvo/.test(id) ? "kia_uvo" : managed ? "hacs" :
+                coordinator ? "slzb firmware" : tuya ? (physical ? "tuya firmware" : "tuya integration") :
+                label + (entity.attributes?.device_class === "firmware" ? " firmware" : ""),
             observed_at: observedAt,
             test_mode: TEST_MODE
         };
@@ -636,6 +761,7 @@ const messages = updates.map((payload) => ({
 }));
 const summary = {
     version: 1,
+    offers: updates.map(u=>({id:u.entity_id+" "+u.report_class,installed:u.installed_version,available:u.latest_version,state:u.in_progress ? "running" : u.state_class})),
     total: updates.length,
     pending: updates.filter((item) => item.state_class === "pending").length,
     unavailable: updates.filter((item) => item.state_class === "unavailable").length,
@@ -643,12 +769,21 @@ const summary = {
     test_mode: TEST_MODE,
     apply_authorized: msg._update_apply_authorized === true
 };
-return [messages.length ? messages : null, { payload: summary, _ha_updates_test: TEST_MODE }];`;
+return [messages.length ? messages : null, { payload: summary, _ha_updates_test: TEST_MODE, install_window_started_at: msg.install_window_started_at }];`;
 
 const recordUpdateInventory = `const summary = msg.payload;
 const key = summary.test_mode ? "daily_update_inventory_last_v1__test" : "daily_update_inventory_last_v1";
 if (summary.test_mode) flow.set(key, summary);
 else flow.set(key, summary, "persistent");
+const start = msg.install_window_started_at, end = Date.now();
+if (!summary.test_mode && !msg._ha_updates_test && summary.apply_authorized === true &&
+    Number.isSafeInteger(start) && start > 0 && start <= end) {
+    const log = "daily_inventory_window_runs_v1", previous = flow.get(log,"persistent");
+    const runs = Array.isArray(previous) ? previous.slice(-31) : [];
+    runs.push({started_at:start,finished_at:end,duration_ms:end-start,scope:"inventory_only",
+        total:summary.total,pending:summary.pending,unavailable:summary.unavailable});
+    flow.set(log,runs,"persistent");
+}
 node.status({
     fill: summary.unavailable > 0 ? "yellow" : summary.pending > 0 ? "blue" : "green",
     shape: summary.unavailable > 0 ? "ring" : "dot",
@@ -911,7 +1046,7 @@ const nodes = [
   },
   {
     id: containersGroup, type: "group", z: TAB,
-    name: "4. SUBFLUXO demais containers: reconciliar imagens sem o Core",
+    name: "4. Docker · Node-RED, AppDaemon, Portainer, Mosquitto, Matter e Zigbee2MQTT · respeitar retenções",
     style: { label: true, color: "#3f9d93" },
     nodes: [
       "daily_update_containers_architecture", "daily_update_containers_request_in", "daily_update_containers_test_request_in",
@@ -1306,7 +1441,7 @@ const nodes = [
   {
     id: "daily_update_inventory_test", type: "inject", z: TAB, g: inventoryGroup,
     name: "TESTE: todas as classes", props: [
-      { p: "payload", v: '[{"entity_id":"update.synthetic_kia_uvo","state":"on","attributes":{"friendly_name":"Kia UVO Hyundai Bluelink Update","installed_version":"v3.12.0","latest_version":"v3.13.0"}},{"entity_id":"update.synthetic_slzb_firmware","state":"on","attributes":{"friendly_name":"SLZB firmware","installed_version":"1","latest_version":"2"}},{"entity_id":"update.synthetic_home_assistant_core","state":"on","attributes":{"friendly_name":"Home Assistant Core Update","installed_version":"1","latest_version":"2"}},{"entity_id":"update.alexa_media_player_update","state":"on","attributes":{"friendly_name":"Alexa Media Player Update","installed_version":"v5.16.0","latest_version":"v5.16.1"}},{"entity_id":"update.synthetic_hacs","state":"on","attributes":{"friendly_name":"HACS Update","installed_version":"1","latest_version":"2"}},{"entity_id":"update.synthetic_unknown","state":"on","attributes":{"friendly_name":"Unknown Update","installed_version":"1","latest_version":"2"}},{"entity_id":"update.synthetic_unavailable","state":"unavailable","attributes":{"friendly_name":"Unknown unavailable"}}]', vt: "json" },
+      { p: "payload", v: '[{"entity_id":"update.synthetic_kia_uvo","state":"on","last_reported":$now(),"attributes":{"friendly_name":"Kia UVO Hyundai Bluelink Update","installed_version":"v3.12.0","latest_version":"v3.13.0"}},{"entity_id":"update.synthetic_slzb_firmware","state":"on","last_reported":$now(),"attributes":{"friendly_name":"SLZB firmware","installed_version":"1","latest_version":"2"}},{"entity_id":"update.synthetic_home_assistant_core","state":"on","last_reported":$now(),"attributes":{"friendly_name":"Home Assistant Core Update","installed_version":"1","latest_version":"2"}},{"entity_id":"update.alexa_media_player_update","state":"on","last_reported":$now(),"attributes":{"friendly_name":"Alexa Media Player Update","installed_version":"v5.16.0","latest_version":"v5.16.1"}},{"entity_id":"update.synthetic_hacs","state":"on","last_reported":$now(),"attributes":{"friendly_name":"HACS Update","installed_version":"1","latest_version":"2"}},{"entity_id":"update.synthetic_unknown","state":"on","last_reported":$now(),"attributes":{"friendly_name":"Unknown Update","installed_version":"1","latest_version":"2"}},{"entity_id":"update.synthetic_unavailable","state":"unavailable","attributes":{"friendly_name":"Unknown unavailable"}}]', vt: "jsonata" },
       { p: "_ha_updates_test", v: "true", vt: "bool" },
       { p: "_update_apply_authorized", v: "true", vt: "bool" },
     ], repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "",
@@ -1322,6 +1457,9 @@ const nodes = [
     name: "PARÂMETROS visuais de updates", info: "Coordenador: fatos do host frescos por 300 s (30–600); inventário estável por 40 min (30–120). Valores inválidos preservam a última política válida.", rules: [{
       t: "set", p: "update_policy", pt: "msg",
       to: '{"version":1,"scan_interval_minutes":30,"device_firmware_auto":true,"versioned_hacs_auto_apply":true,"kia_uvo_auto_apply":true,"manual_candidate_max_age_minutes":40,"coordinator_facts_max_age_seconds":300,"coordinator_inventory_max_age_minutes":40}', tot: "json",
+    }, {
+      t: "set", p: "install_window_started_at", pt: "msg", tot: "jsonata",
+      to: 'payload.source = "daily_install_window" and _update_apply_authorized = true and $not($exists(_ha_updates_test)) ? $millis() : null',
     }], action: "", property: "", from: "", to: "", reg: false,
     x: 500, y: 2440, wires: [["daily_update_inventory_validate_policy"]],
   },
@@ -1387,7 +1525,7 @@ const nodes = [
   {
     id: "daily_update_inventory_state", type: "switch", z: TAB, g: inventoryGroup,
     name: "ESTADO: pendente / indisponível / atual", property: "payload.state_class", propertyType: "msg",
-    rules: [{ t: "eq", v: "pending", vt: "str" }, { t: "eq", v: "unavailable", vt: "str" }, { t: "else" }],
+    rules: [{ t: "eq", v: "pending", vt: "str" }, { t: "eq", v: "unavailable", vt: "str" }, { t: "eq", v: "current", vt: "str" }],
     checkall: "true", repair: false, outputs: 3, x: 720, y: 2580,
     wires: [["daily_update_inventory_classify"], ["daily_update_inventory_unavailable"], ["daily_update_inventory_current"]],
   },
@@ -1399,7 +1537,7 @@ const nodes = [
       { t: "regex", v: "firmware|slzb", vt: "str", case: false },
       { t: "regex", v: "home_assistant_core|home assistant core", vt: "str", case: false },
       { t: "regex", v: "alexa_media_player_update|alexa media player update", vt: "str", case: false },
-      { t: "regex", v: "\\bhacs\\b|local_tuya|local tuya|moni_mobile|moni mobile|tuya_vacuum_maps|tuya vacuum maps", vt: "str", case: false },
+      { t: "regex", v: "\\bhacs\\b|tuya|moni_mobile|moni mobile|tuya_vacuum_maps|tuya vacuum maps", vt: "str", case: false },
       { t: "else" },
     ], checkall: "false", repair: false, outputs: 6, x: 1040, y: 2580,
     wires: [["daily_update_inventory_kia_out"], ["daily_update_inventory_firmware_out"], ["daily_update_inventory_core_out"], ["daily_update_inventory_alexa_out"], ["daily_update_inventory_hacs_out"], ["daily_update_inventory_unknown_out"]],
@@ -1425,7 +1563,7 @@ const nodes = [
   ].map(([id, name, target, x, y]) => ({ id, type: "link out", z: TAB, g: inventoryGroup, name, mode: "link", links: [target], x, y, wires: [] })),
   {
     id: hacsGroup, type: "group", z: TAB,
-    name: "8. SUBFLUXO HACS versionado: detectar e exigir auditoria upstream",
+    name: "8. HACS e Tuya · detectar e exigir auditoria upstream",
     style: { label: true, color: "#b68c3a" },
     nodes: ["daily_update_hacs_in", "daily_update_hacs_state", "daily_update_hacs_test_gate", "daily_update_hacs_rbe", "daily_update_hacs_pending", "daily_update_hacs_current", "daily_update_hacs_unavailable", "daily_update_hacs_test_out"],
     x: 44, y: 2820, w: 882, h: 302,
@@ -1621,7 +1759,7 @@ const nodes = [
   },
   {
     id: "daily_update_firmware_architecture", type: "comment", z: TAB, g: firmwareGroup,
-    name: "Firmware pode interromper Zigbee/Z-Wave; padrão auto=false. Botão consome candidato visto há no máximo 40 min",
+    name: "Firmware pode interromper Zigbee/Z-Wave; automático com proteção. Botão consome candidato visto há no máximo 40 min",
     info: "O inventário gerencia e deduplica firmware, mas não confunde equipamento físico com update de software. A automação está habilitada no parâmetro visual. Produção e TESTE compartilham frescor, versão e dedupe; o gate final bloqueia efeitos do TESTE.",
     x: 800, y: 3220, wires: [],
   },
@@ -1667,14 +1805,14 @@ const nodes = [
   functionNode("daily_update_firmware_take_candidate", firmwareGroup, "Consumir próximo candidato uma vez", takeFirmwareCandidate, 1, 540, 3580, [["daily_update_firmware_fresh"]]),
   {
     id: "daily_update_firmware_fresh", type: "switch", z: TAB, g: firmwareGroup,
-    name: "Firmware comum, recente e disponível?", info: "Coordenadores SLZB/SMLIGHT ficam fora do update.install genérico: exigem backup validado e parada coordenada para preservar a rede.", property: "$exists(payload.entity_id) and $contains(payload.entity_id, /^update\\.[a-z0-9_]+$/) and payload.state_class = 'pending' and $type(payload.latest_version) = 'string' and payload.latest_version != '' and payload.latest_version != 'unknown' and payload.latest_version != 'unavailable' and payload.latest_version != payload.installed_version and payload.in_progress = false and $not($contains(payload.search_key, /slzb|smlight|coordinator|coordenador/)) and $number(payload.observed_at) <= $millis() and $number(payload.observed_at) >= $millis() - (update_policy.manual_candidate_max_age_minutes * 60000)", propertyType: "jsonata",
+    name: "Firmware comum, recente e disponível?", info: "Coordenadores SLZB/SMLIGHT ficam fora do update.install genérico: exigem backup validado e parada coordenada para preservar a rede.", property: "$exists(payload.entity_id) and $contains(payload.entity_id, /^update\\.[a-z0-9_]+$/) and payload.install_supported = true and payload.device_class = 'firmware' and payload.state_class = 'pending' and $type(payload.latest_version) = 'string' and payload.latest_version != '' and payload.latest_version != 'unknown' and payload.latest_version != 'unavailable' and payload.latest_version != payload.installed_version and payload.in_progress = false and $not($contains(payload.search_key, /slzb|smlight|coordinator|coordenador|hacs|tuya integration/)) and $not($contains($lowercase(payload.entity_id), /slzb|smlight|coordinator|coordenador|local_?tuya|tuya_?(local|vacuum_maps)|moni_mobile|hacs|alexa_media|kia_uvo/)) and $type(payload.reported_at) = 'number' and payload.reported_at <= $millis() and payload.reported_at >= $millis() - (update_policy.manual_candidate_max_age_minutes * 60000) and $number(payload.observed_at) <= $millis() and $number(payload.observed_at) >= $millis() - (update_policy.manual_candidate_max_age_minutes * 60000)", propertyType: "jsonata",
     rules: [{ t: "true" }, { t: "else" }], checkall: "true", repair: false, outputs: 2,
     x: 850, y: 3580, wires: [["daily_update_firmware_manual_effect_out"], ["daily_update_firmware_invalid"]],
   },
   {
     id: "daily_update_firmware_test_auto", type: "inject", z: TAB, g: firmwareGroup,
     name: "TESTE: auto chega ao gate final", props: [
-      { p: "payload", v: '[{"entity_id":"update.synthetic_device_firmware","state":"on","attributes":{"device_class":"firmware","installed_version":"1","latest_version":"2","in_progress":false}}]', vt: "json" },
+      { p: "payload", v: '[{"entity_id":"update.synthetic_device_firmware","last_reported":$now(),"state":"on","attributes":{"device_class":"firmware","supported_features":1,"installed_version":"1","latest_version":"2","in_progress":false}}]', vt: "jsonata" },
       { p: "_ha_updates_test", v: "true", vt: "bool" },
     ], repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
     x: 260, y: 3640, wires: [["daily_update_firmware_test_effect_out"]],
@@ -2080,7 +2218,7 @@ const nodes = [
   {
     id: "daily_update_dependency_architecture", type: "comment", z: TAB, g: dependencyGroup,
     name: "Raspberry · auditar e adiar",
-    info: "O npm audit é apenas o produtor. Switches visuais autorizam somente overrides exatos com correção disponível. O worker mantém a mesma major, atualiza lock, revalida audit e flows, instala no runtime e reinicia somente o Node-RED com rollback. Sucesso solicita o backup Git canônico.",
+    info: "A auditoria permanece ativa. Parâmetro auto_apply=false mantém o pedido por pacote em contexto persistente sem executar instalação. Reset TESTE limpa só a simulação.",
     x: 970, y: 5490, wires: [],
   },
   {
@@ -2120,7 +2258,11 @@ const nodes = [
   functionNode("daily_update_dependency_scan_error", dependencyGroup, "Falha do produtor audit", recordExecError, 0, 1350, 5500, []),
   functionNode("daily_update_dependency_scan_complete", dependencyGroup, "Código do npm audit", `const code=Number(msg.payload?.code ?? msg.payload ?? -1); if (![0,1].includes(code)) node.status({fill:"red",shape:"ring",text:"audit código "+code}); return null;`, 0, 1350, 5610, []),
   functionNode("daily_update_dependency_normalize", dependencyGroup, "Normalizar contrato do audit", normalizeRepositoryDependencyAudit, 2, 1250, 5690, [["daily_update_dependency_candidate_out"], ["daily_update_dependency_summary"]]),
-  functionNode("daily_update_dependency_summary", dependencyGroup, "Registrar inventário npm", `const summary=msg.payload; node.status({fill:summary.candidate_count?"yellow":"green",shape:"dot",text:summary.candidate_count+" candidato(s)"}); return summary.test_mode ? msg : null;`, 1, 1540, 5550, [["daily_update_dependency_summary_test_out"]]),
+  functionNode("daily_update_dependency_summary", dependencyGroup, "Registrar inventário npm", `const summary=msg.payload;
+if (!summary.test_mode && !msg._daily_update_test && !msg._repository_dependency_test && Number.isSafeInteger(summary.candidate_count)) {
+    flow.set("daily_dependency_scan_v1",{count:summary.candidate_count,observed_at:Date.now()},"persistent");
+}
+node.status({fill:summary.candidate_count?"yellow":"green",shape:"dot",text:summary.candidate_count+" candidato(s)"}); return summary.test_mode ? msg : null;`, 1, 1540, 5550, [["daily_update_dependency_summary_test_out"]]),
   {
     id: "daily_update_dependency_summary_test_out", type: "link out", z: TAB, g: dependencyGroup,
     name: "Resumo TESTE → dry-run", mode: "link", links: ["daily_update_dry_run_in"], x: 1810, y: 5550, wires: [],
@@ -2155,7 +2297,7 @@ const nodes = [
   },
   {
     id: "daily_update_dependency_auto_gate", type: "switch", z: TAB, g: dependencyGroup,
-    name: "Auto apply habilitado?", property: "dependency_policy.auto_apply", propertyType: "msg",
+    name: "Instalar ou adiar?", property: "dependency_policy.auto_apply", propertyType: "msg",
     rules: [{ t: "true" }, { t: "else" }], checkall: "true", repair: false, outputs: 2,
     x: 1040, y: 5790, wires: [["daily_update_dependency_dedupe"], ["daily_update_dependency_blocked_from_auto"]],
   },
@@ -2208,7 +2350,7 @@ const nodes = [
       "daily_update_dependency_blocked_from_severity", "daily_update_dependency_blocked_from_auto",
     ], x: 850, y: 5910, wires: [["daily_update_dependency_blocked"]],
   },
-  functionNode("daily_update_dependency_blocked", dependencyGroup, "Bloquear candidato fora da política", recordRepositoryDependencyBlocked, 1, 1080, 5910, [["daily_update_dependency_blocked_test_out"]]),
+  functionNode("daily_update_dependency_blocked", dependencyGroup, "Reter por pacote · sem retry", recordRepositoryDependencyBlocked, 1, 1080, 5910, [["daily_update_dependency_blocked_test_out"]]),
   {
     id: "daily_update_dependency_blocked_test_out", type: "link out", z: TAB, g: dependencyGroup,
     name: "Bloqueio TESTE → dry-run", mode: "link", links: ["daily_update_dry_run_in"], x: 1295, y: 5870, wires: [],
@@ -2259,7 +2401,7 @@ const nodes = [
   {
     id: "daily_update_dependency_test_reset_in", type: "link in", z: TAB, g: dependencyGroup,
     name: "Receber reset TESTE", links: ["daily_update_dependency_test_reset_out"], x: 1130, y: 5730,
-    wires: [["daily_update_dependency_dedupe"]],
+    wires: [["daily_update_dependency_blocked"]],
   },
   {
     id: "daily_update_dependency_backup_out", type: "link out", z: TAB, g: dependencyGroup,
@@ -2286,7 +2428,7 @@ const nodes = [
   },
   {
     id: "daily_update_dependency_test_reset", type: "inject", z: TAB, g: dependencyTestGroup,
-    name: "TESTE 1: reset do dedupe", props: [{ p: "reset", v: "true", vt: "bool" }], repeat: "", crontab: "",
+    name: "TESTE 1: reset do dedupe", props: [{ p: "reset", v: "true", vt: "bool" },{p:"_repository_dependency_test",v:"true",vt:"bool"}], repeat: "", crontab: "",
     once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date", x: 220, y: 6330,
     wires: [["daily_update_dependency_test_reset_out"]],
   },
@@ -2336,7 +2478,7 @@ const nodes = [
       "daily_update_offsite_request_ack", "daily_update_offsite_request_error", "daily_update_offsite_request_complete",
       "daily_update_offsite_request_test_out", "daily_update_offsite_result_startup", "daily_update_offsite_result_poll",
       "daily_update_offsite_read_result", "daily_update_offsite_read_error", "daily_update_offsite_read_complete",
-      "daily_update_offsite_parse_result", "daily_update_offsite_result_test_out", "daily_update_offsite_success_out",
+      "daily_update_offsite_parse_result", "daily_update_offsite_result_test_out", "daily_update_offsite_success_out", "daily_update_offsite_release", "daily_update_offsite_copy_done",
       "daily_update_offsite_test_success", "daily_update_offsite_test_failure", "daily_update_offsite_test_deferred",
     ],
     x: 104, y: 8520, w: 1392, h: 542,
@@ -2344,12 +2486,12 @@ const nodes = [
   {
     id: "daily_update_offsite_architecture", type: "comment", z: TAB, g: offsiteBackupGroup,
     name: "Backup Git → snapshot consistente → OneDrive protegido → updates",
-    info: "Produção falha fechada. O worker do host confirma 13 componentes, checksums, proteção, presença remota e mqtt_coordination. Sem observador instalado, o estado é not_installed. Com ele instalado, o plano Root fixo e limitado para MQTT → drena ACKs → para Node-RED → captura → retoma Node-RED → confirma checkpoint novo → retoma MQTT → confirma a nova origem, sem depender do Node-RED durante sua parada. Somente verified ou not_installed liberam updates; estado ausente, falha ou adiamento bloqueiam. O perfil Root precisa preservar o orçamento de indisponibilidade aprovado. TESTE 0A solicita; depois use sucesso ou falha e confira o terminal dry-run compartilhado. Nenhum teste aciona serviços residenciais.",
+    info: "Git adiado permite apenas cópia. Só o ciclo normal com aceite explícito, código zero e recibo correspondente libera atualizações. O worker do host confirma 13 componentes, checksums, proteção, presença remota e mqtt_coordination. Sem observador instalado, o estado é not_installed. Com ele instalado, o plano Root fixo e limitado para MQTT → drena ACKs → para Node-RED → captura → retoma Node-RED → confirma checkpoint novo → retoma MQTT → confirma a nova origem, sem depender do Node-RED durante sua parada. Somente verified ou not_installed liberam updates; estado ausente, falha ou adiamento bloqueiam. O perfil Root precisa preservar o orçamento de indisponibilidade aprovado. TESTE 0A solicita; depois use sucesso ou falha e confira o terminal dry-run compartilhado. Nenhum teste aciona serviços residenciais.",
     x: 690, y: 8560, wires: [],
   },
   {
     id: "daily_update_offsite_git_in", type: "link in", z: TAB, g: offsiteBackupGroup,
-    name: "Receber sucesso do backup Git", links: ["git_backup_daily_update_out"],
+    name: "Git normal ou só cópia", links: ["git_backup_daily_update_out","git_backup_copy_out"],
     x: 145, y: 8640, wires: [["daily_update_offsite_prepare"]],
   },
   {
@@ -2360,7 +2502,7 @@ const nodes = [
     ], repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
     x: 220, y: 8760, wires: [["daily_update_offsite_prepare"]],
   },
-  functionNode("daily_update_offsite_prepare", offsiteBackupGroup, "Validar backup Git e preparar snapshot", prepareOffsiteBackupRequest, 1, 450, 8670, [["daily_update_offsite_route_test"]]),
+  functionNode("daily_update_offsite_prepare", offsiteBackupGroup, "Reservar normal ou só cópia", prepareOffsiteBackupRequest, 1, 450, 8670, [["daily_update_offsite_route_test"]]),
   {
     id: "daily_update_offsite_route_test", type: "switch", z: TAB, g: offsiteBackupGroup,
     name: "Backup externo: produção ou TESTE?", property: "_offsite_backup_test", propertyType: "msg",
@@ -2374,9 +2516,9 @@ const nodes = [
     x: 1040, y: 8700,
     wires: [["daily_update_offsite_request_ack"], ["daily_update_offsite_request_error"], ["daily_update_offsite_request_complete"]],
   },
-  functionNode("daily_update_offsite_request_ack", offsiteBackupGroup, "Registrar solicitação", recordRequest, 0, 1320, 8620, []),
-  functionNode("daily_update_offsite_request_error", offsiteBackupGroup, "Falha segura da ponte", recordExecError, 0, 1320, 8680, []),
-  functionNode("daily_update_offsite_request_complete", offsiteBackupGroup, "Registrar código", recordCompletion, 0, 1320, 8740, []),
+  functionNode("daily_update_offsite_request_ack", offsiteBackupGroup, "Exigir aceite e guardar ID", offsiteAck, 0, 1320, 8620, []),
+  functionNode("daily_update_offsite_request_error", offsiteBackupGroup, "Falha segura da ponte", offsiteError, 0, 1320, 8680, []),
+  functionNode("daily_update_offsite_request_complete", offsiteBackupGroup, "Confirmar retorno da ponte", offsiteCompletion, 0, 1320, 8740, []),
   {
     id: "daily_update_offsite_request_test_out", type: "link out", z: TAB, g: offsiteBackupGroup,
     name: "Pedido TESTE → dry-run", mode: "link", links: ["daily_update_dry_run_in"],
@@ -2403,7 +2545,12 @@ const nodes = [
   },
   functionNode("daily_update_offsite_read_error", offsiteBackupGroup, "Falha ao ler resultado", recordExecError, 0, 790, 8790, []),
   functionNode("daily_update_offsite_read_complete", offsiteBackupGroup, "Código da leitura", recordCompletion, 0, 790, 8910, []),
-  functionNode("daily_update_offsite_parse_result", offsiteBackupGroup, "Exigir recibo verificável", parseOffsiteBackupResult, 2, 850, 8850, [["daily_update_offsite_result_test_out"], ["daily_update_offsite_success_out"]]),
+  functionNode("daily_update_offsite_parse_result", offsiteBackupGroup, "Conferir Git, aceite e recibo", parseOffsiteBackupResult, 2, 850, 8850, [["daily_update_offsite_result_test_out"], ["daily_update_offsite_release"]]),
+  {id:"daily_update_offsite_release",type:"switch",z:TAB,g:offsiteBackupGroup,name:"Git normal e IDs válidos?",
+   property:"offsite_release",propertyType:"msg",rules:[{t:"true"},{t:"false"}],checkall:"true",repair:false,outputs:2,
+   x:1140,y:8880,wires:[["daily_update_offsite_success_out"],["daily_update_offsite_copy_done"]]},
+  functionNode("daily_update_offsite_copy_done",offsiteBackupGroup,"Só cópia · Git adiado",
+    'node.status({fill:"yellow",shape:"dot",text:"Cópia verificada · sem updates"}); return null;',0,1370,8950,[]),
   {
     id: "daily_update_offsite_result_test_out", type: "link out", z: TAB, g: offsiteBackupGroup,
     name: "Resultado TESTE → dry-run", mode: "link", links: ["daily_update_dry_run_in"],
@@ -2412,12 +2559,12 @@ const nodes = [
   {
     id: "daily_update_offsite_success_out", type: "link out", z: TAB, g: offsiteBackupGroup,
     name: "Backup externo verificado → DietPi", mode: "link", links: ["daily_update_after_backup_in"],
-    x: 1165, y: 8880, wires: [],
+    x: 1390, y: 8880, wires: [],
   },
   {
     id: "daily_update_offsite_test_success", type: "inject", z: TAB, g: offsiteBackupGroup,
     name: "TESTE 0B: sucesso verificável", props: [
-      { p: "payload", v: "offsite-backup status=success request_id=test-success components=13 capture_verified=true remote_verified=true protected=true mqtt_coordination=verified", vt: "str" },
+      { p: "payload", v: "offsite-backup status=success request_id=test-success components=13 recorder_included=true capture_verified=true remote_verified=true protected=true mqtt_coordination=verified", vt: "str" },
       { p: "_offsite_backup_test", v: "true", vt: "bool" },
     ], repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
     x: 230, y: 8970, wires: [["daily_update_offsite_parse_result"]],
@@ -2425,7 +2572,7 @@ const nodes = [
   {
     id: "daily_update_offsite_test_failure", type: "inject", z: TAB, g: offsiteBackupGroup,
     name: "TESTE 0C: falha bloqueia", props: [
-      { p: "payload", v: "offsite-backup status=failed request_id=test-failed components=13 capture_verified=true remote_verified=false protected=true mqtt_coordination=failed", vt: "str" },
+      { p: "payload", v: "offsite-backup status=failed request_id=test-failed components=13 recorder_included=true capture_verified=true remote_verified=false protected=true mqtt_coordination=failed", vt: "str" },
       { p: "_offsite_backup_test", v: "true", vt: "bool" },
     ], repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
     x: 500, y: 8970, wires: [["daily_update_offsite_parse_result"]],
@@ -2494,7 +2641,7 @@ const dailyNode = (suffix) => nodes.find(n => n.id === "daily_update_" + suffix)
 for (const [i, [slug, stage, from, to, label]] of handoffs.entries()) {
   const prefix = slug === "dietpi" ? "" : slug + "_";
   const base = "daily_update_check_" + slug + "_";
-  const key = "daily_receipt_" + slug + "_v1";
+  const key = slug === "offsite" ? "offsite_intent_v2" : "daily_receipt_" + slug + "_v1";
   const group = base + "group";
   const top = 15240 + i * 320;
   const members = [];
@@ -2511,7 +2658,7 @@ for (const [i, [slug, stage, from, to, label]] of handoffs.entries()) {
   target.links = [base + "out"];
   dailyNode("dry_run_in").links.push(base + "dry");
   const ack = dailyNode(prefix + "request_ack");
-  ack.func = String.raw`const reply = String(msg.payload ?? "").trim();
+  if (slug !== "offsite") ack.func = String.raw`const reply = String(msg.payload ?? "").trim();
 const match = /^host-update-request stage=${stage} status=accepted request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)$/.exec(reply);
 if (msg.rc?.code !== 0 || msg.rc.signal || !match || msg._daily_update_test || msg._offsite_backup_test) {
     node.status({fill:"yellow",shape:"ring",text:"sem aceite exclusivo"});
@@ -2553,10 +2700,33 @@ const gate = fields.stage === "home-assistant-core" && fields.status === "failed
 const ready = fields.stage === "codex-cli" || fields.readiness === "ok";
 const copy = fields.stage !== "offsite-backup" ||
     (/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack?.git) && fields.reason === "completed" &&
+     fields.git_status === "success" && fields.git_request === ack.git &&
+     ack.phase === "verified" && ack.mode === "normal" && ack.rc === true &&
      fields.components === "13" && fields.capture_verified === "true" && fields.remote_verified === "true" &&
-     fields.protected === "true" && !("success_receipt_error" in fields) &&
+     fields.recorder_included === "true" && fields.protected === "true" && !("success_receipt_error" in fields) &&
      ["verified","not_installed"].includes(fields.mqtt_coordination));
-msg.release = bound && ready && copy && (success || gate);
+const keys = ${JSON.stringify(evidenceKeys[stage] ?? [])};
+const cli = fields.stage !== "codex-cli" || (() => {
+    const version = v => typeof v==="string" && /^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$/.test(v);
+    const same = fields.from === fields.to;
+    if (!version(fields.to) || !(version(fields.from) || fields.from==="missing")) return false;
+    const restart = fields.action!=="current";
+    if (restart ? fields.action!==(same?"restarted":"updated") : !same) return false;
+    return raw === "host-update stage=codex-cli status=success request_id="+fields.request_id+
+      " started_at="+fields.started_at+" finished_at="+fields.finished_at+
+      " stage=codex-cli stage_exit=0 codex-cli-update status=success action="+fields.action+
+      " from="+fields.from+" to="+fields.to+(restart?" remote_restart=completed":"")+" mode=production";
+})();
+const complete = cli && keys.every(k => (k.startsWith("pkg_") ? ["held","changed","unchanged"] :
+    ["held","converged","current"]).includes(fields[k]));
+msg.release = bound && ready && copy && ((success && complete) || gate);
+if (!test && bound && success && !complete) {
+    msg.observer_alert={audience:"owner",severity:"warning",
+        title:"Atualizações: recibo incompleto",
+        message:"A etapa ${stage} não confirmou todos os componentes. A sequência parou. O que fazer: confira o recibo no fluxo atualizacoes_diarias antes de repetir.",
+        translations:{en:{title:"Updates: incomplete receipt",message:"Stage ${stage} did not confirm every component. The sequence stopped. What to do: check the receipt in atualizacoes_diarias before retrying."}}};
+    node.error("daily_update_component_receipt_missing stage=${stage}",msg);
+}
 if (msg.release) flow.set(key,{...ack,used:true,finished:end},store);
 node.status({fill:msg.release?"green":"yellow",shape:msg.release?"dot":"ring",
     text:(test?"TESTE · ":"")+(msg.release?"confirmado":"sem autorização")});
@@ -2583,15 +2753,160 @@ return null;`,[base+"hold_dry"]);
 const key = "${key}__test";
 if (msg.payload === "reset") {flow.set(key,undefined,"memoryOnly");node.status({});return null;}
 const id="20000101T000000Z-1", now=Date.now(), stamp=new Date(now).toISOString();
-if (!flow.get(key,"memoryOnly")) flow.set(key,{id,at:now,git:id,used:false},"memoryOnly");
+if (!flow.get(key,"memoryOnly")) flow.set(key,{id,at:now,git:id,used:false,phase:"verified",mode:"normal",rc:true},"memoryOnly");
 msg.rc={code:0};
 msg.stage_line="host-update stage=${stage} status=success request_id="+(msg.payload==="valid"?id:id+"2")+
-    " started_at="+stamp+" finished_at="+stamp+" stage_exit=0 mode=production readiness=ok"+
-    " reason=completed components=13 capture_verified=true remote_verified=true protected=true mqtt_coordination=verified";
+    " started_at="+stamp+" finished_at="+stamp+" stage_exit=0 mode=production readiness=ok${evidenceKeys[stage] ? " "+confirmComponents(stage) : ""}"+
+    " git_request="+id+" git_status=success reason=completed components=13 recorder_included=true capture_verified=true remote_verified=true protected=true mqtt_coordination=verified";
+if ("${stage}"==="codex-cli") msg.stage_line=msg.stage_line.split(" stage_exit=")[0]+
+    " stage=codex-cli stage_exit=0 codex-cli-update status=success action=current from=1.0.0 to=1.0.0 mode=production";
 return msg;`,[base+"check"]);
   add("help","comment","Reset → válido → repetição bloqueada · Reset → ID errado",925,235,{wires:[]});
   nodes.push({id:group,type:"group",z:TAB,name:"Confirmação " + (i+1) + " · " + label,
     style:{label:true,stroke:"#92a9bd",fill:"#f7fafc"},nodes:members,x:64,y:top,w:1160,h:280});
+}
+
+// Existing batch bridge is the only executor. The component check is shared by
+// normal and simulated receipts and only releases Codex after host readiness.
+{
+  const p="daily_update_report_", g=p+"group", ids=[];
+  const add=(key,type,name,x,y,wires,fields={})=>{
+    const id=p+key;
+    ids.push(id);
+    nodes.push({id,z:TAB,g,type,name,x,y:16900+y,wires:wires.map(w=>w.map(t=>p+t)),...fields});
+  };
+  const fn=(key,name,x,y,body,target)=>add(key,"function",name,x,y,target?[[target]]:[],{
+    func:body,outputs:target?1:0,timeout:0,noerr:0,initialize:"",finalize:"",libs:[]
+  });
+  const sources = {
+    offsite:"offsite_backup_last_result_v1",npm:"repository_dependency_last_result_v1",
+    alexa:"alexa_media_update_last_result_v1",kia:"kia_uvo_update_last_result_v1",
+    kia_merge:"kia_uvo_codex_merge_last_result_v1",kia_promotion:"kia_uvo_promotion_last_result_v1"
+  };
+  for(const [key,stage] of Object.entries({dietpi:"dietpi",core:"home-assistant-core",containers:"containers",
+    codex:"codex-cli",models:"codex-models",eva:"eva-exposure",tailscale:"tailscale",vault:"vault"})){
+    sources[key]="host_update_"+stage+"_last_result_v1";
+  }
+  const haClasses={system:".",slzb:"slzb|smlight",slzb_core:"slzb.*core",slzb_radio:"slzb.*(radio|zigbee)",
+    tuya:"tuya",alexa_system:"alexa_media",kia_system:"kia_uvo",other_system:"^(?!.*(?:slzb|tuya|alexa_media|kia_uvo))"};
+  const sample={sampleClock:true,daily_receipt_containers_v1:{id:"sample",used:true,finished:Date.parse("2000-01-01T00:00:00Z")},host_update_containers_last_result_v1:{request_id:"sample",status:"success",stage_exit:0,mode:"production",
+    readiness:"ok",finished_at:"2000-01-01T00:00:00Z",components:{image_nodered:"held",image_portainer:"converged"}}};
+  for(const [key,name,y,facts] of [["tick","MCP · 2 min",80,null],["good","TESTE · retenção",150,sample],
+    ["bad","TESTE · falha",210,{sampleClock:true,host_update_containers_last_result_v1:{status:"failed"}}],["reset","TESTE · sem dados",270,{}]]){
+    add(key,"inject",name,205,y,[["catalog"]],{props:facts?[{p:"_daily_update_test",v:"true",vt:"bool"},
+      {p:"fixture",v:JSON.stringify(facts),vt:"json"}]:[{p:"payload"}],
+      repeat:facts?"":"120",crontab:"",once:false,onceDelay:0.1,payload:"",payloadType:"date",topic:""});
+  }
+  add("catalog","change","Etapas, imagens e Sistema",485,150,[["collect"]],{
+    action:"",property:"",from:"",to:"",reg:false,
+    rules:Object.entries({sources,componentKeys:evidenceKeys,haClasses}).map(([k,v])=>({t:"set",p:k,pt:"msg",to:JSON.stringify(v),tot:"json"}))});
+  fn("collect","Conferir resultados",760,150,String.raw`// Project receipts only. No entity names, identifiers or free text leave this node.
+const test = msg._daily_update_test === true;
+if (test && msg.fixture?.sampleClock === true) {
+    const now=Date.now();
+    msg.fixture.host_update_containers_last_result_v1.finished_at=new Date(now).toISOString();
+    if (msg.fixture.daily_receipt_containers_v1) msg.fixture.daily_receipt_containers_v1.finished=now;
+}
+const get = key => test ? msg.fixture?.[key] : flow.get(key,"persistent");
+const host = stage => get("host_update_"+stage+"_last_result_v1");
+const rows = [];
+const allowed = new Set(["success","failed","deferred","unavailable","running","current","compatible","conflict","applied","rollback","blocked","updated","unchanged","held","changed","converged","changed_held","applying","runtime_applied","applied_pending_git","main_published","pending","not_needed","completed","not_exposed","incomplete"]);
+function row(service,status,when,kind="receipt",r={}){
+    const time = typeof when==="string" ? Date.parse(when) : when;
+    const valid = Number.isSafeInteger(time) && time>0 && time<=Date.now();
+    const start=typeof r?.started_at==="string" ? Date.parse(r.started_at) : NaN;
+    const measured=kind==="receipt" && status!=="running" && valid && Number.isFinite(start) && start<=time;
+    const version=v=>typeof v==="string" && /^v?[0-9][A-Za-z0-9._+-]{0,48}$/.test(v)?v:null;
+    const stamp=valid?new Date(time).toISOString():null;
+    const fresh=valid && Date.now()-time<=93600000;
+    const clock = {eva:"06:50",models:"06:55",tailscale:"05:30",vault:"05:45"}[service] ??
+        (kind==="inventory" ? "03:00" : null);
+    const planned = clock ? Date.parse(new Date(Date.now()-10800000).toISOString().slice(0,10)+"T"+clock+":00-03:00") : null;
+    const reason=/^[a-z][a-z0-9_]{0,63}$/.test(r?.reason??"")?r.reason:null;
+    const target=version(r?.to ?? r?.cli_to);
+    rows.push({service,status:!fresh?"unknown":allowed.has(status)?status:"unknown",at:stamp,kind,
+      installed:version(r?.installed) ?? (fresh && ["current","updated","success"].includes(status) ? target : null),
+      available:version(r?.available) ?? target,
+      started_at:status==="running" && valid?stamp:measured?r.started_at:null,finished_at:valid && status!=="running" && kind==="receipt"?stamp:null,duration_ms:measured?time-start:null,
+      reason:!valid?"source_time_unknown":!fresh?"stale":reason,
+      error:fresh && status==="failed" ? (reason && reason!=="none" ? reason : "unclassified") : null,
+      publication:r?.publication==="deferred"?"deferred":null,
+      scheduled_at:planned ? new Date(planned).toISOString() : null,
+      next_scheduled_at:planned ? new Date(planned+(planned<=Date.now()?86400000:0)).toISOString() : null,
+      next_attempt:null,proof:fresh && allowed.has(status) && status!=="incomplete"?kind:"unknown"});
+
+}
+for (const [id,key] of Object.entries(msg.sources)) {
+    const r=get(key);
+    let state=r?.maintenance==="refused" && r?.status==="success" ? "deferred" : r?.status ?? r?.state;
+    if (id==="offsite" && state==="success"){
+        const intent=get("offsite_intent_v2");
+        if(!intent || intent.id!==r.request_id || !["verified","released","copy_done"].includes(intent.phase))state="incomplete";
+    }
+    if (state==="success" && ["core","containers","dietpi","codex"].includes(id)) {
+        const ack=get("daily_receipt_"+(id==="codex"?"codex_cli":id)+"_v1");
+        if(!ack?.used || ack.id!==r.request_id || ack.finished!==Date.parse(r.finished_at)) state="incomplete";
+    }
+    if (state==="success" && ["models","vault","tailscale","eva"].includes(id) &&
+        (!r.production || r.stage_exit!==0 || !r.finished_at)) state="incomplete";
+    if (state==="success" && ["vault","tailscale","codex"].includes(id) &&
+        ["current","updated"].includes(r.action ?? r.outcome)) state=r.action ?? r.outcome;
+    const observed = state==="running" ? r?.started_at : r?.checked_at ?? r?.updated_at;
+    row(id,state,r?.finished_at ?? observed,r?.finished_at ? "receipt" : "observed",r);
+}
+for (const [stage,keys] of Object.entries(msg.componentKeys)) {
+    const r=host(stage);
+    for (const k of keys) {
+        const ack=get("daily_receipt_"+(stage==="home-assistant-core"?"core":stage)+"_v1");
+        const verified=ack?.used===true && ack.id===r?.request_id && ack.finished===Date.parse(r?.finished_at);
+        const outcome = verified && r?.status==="success" && r.stage_exit===0 && r.readiness==="ok" && r.finished_at && r.mode==="production"
+            ? r.components?.[k] : r?.status==="deferred" ? "deferred" : r?.status==="running" ? "running" : "unknown";
+        row(k,outcome,outcome==="running"?r?.started_at:r?.finished_at,outcome==="running"?"observed":"receipt",{started_at:r?.started_at,reason:r?.reason,publication:r?.publication});
+    }
+}
+const scan=get("daily_dependency_scan_v1");
+row("npm_scan",scan?.count===0?"current":scan?.count>0?"pending":"unknown",scan?.observed_at,"observed");
+const ha=get("daily_update_inventory_last_v1");
+const offers=ha?.offers;
+for (const [service,pattern] of Object.entries(msg.haClasses)) {
+    const hits=Array.isArray(offers)?offers.filter(o=>new RegExp(pattern).test(o.id)):[];
+    const status=!Array.isArray(offers)?"unknown":hits.length===0?"not_exposed":
+        ["unavailable","running","pending"].find(s=>hits.some(o=>o.state===s)) ??
+        (hits.every(o=>o.state==="current")?"current":"unknown");
+    row(service,status,ha?.observed_at,"inventory",hits.length===1?hits[0]:{});
+}
+const radio=get("daily_radio_receipt_v1");
+row("slzb_operation",radio?.status,radio?.at);
+msg.payload=rows;
+return msg;`,"encode");
+  fn("encode","Sensores para o MCP",1020,150,String.raw`const test = msg._daily_update_test === true;
+const now=Date.now();
+const last=test ? 0 : context.get("discovery","memoryOnly");
+const discovery=!last || now-last>=3600000 || now<last;
+const messages=[];
+for(const r of msg.payload) {
+    if (!/^[a-z0-9_]{2,60}$/.test(r.service)) throw Error("invalid daily sensor");
+    const id="atualizacao_"+r.service;
+    const topic="smart_home/updates/"+r.service+"/state";
+    if(discovery) messages.push({topic:"homeassistant/sensor/"+id+"/config",retain:true,
+        payload:JSON.stringify({name:id,unique_id:"daily_v1_"+id,default_entity_id:"sensor."+id,
+          state_topic:topic,value_template:"{{ value_json.status }}",json_attributes_topic:topic,expire_after:360,icon:"mdi:update"})});
+    // Never retain a healthy state across an outage. Preserve the time of the source.
+    messages.push({topic,retain:false,payload:JSON.stringify(r)});
+}
+if (discovery && !test) context.set("discovery",now,"memoryOnly");
+node.status({fill:test?"blue":"green",shape:"dot",text:msg.payload.length+" estados preparados"});
+return [messages.map(m=>({...m,_daily_update_test:test}))];`,"route");
+  add("route","switch","Teste?",1230,150,[["dry"],["publish"]],{property:"_daily_update_test",propertyType:"msg",
+    rules:[{t:"true"},{t:"false"}],checkall:"false",repair:false,outputs:2});
+  fn("dry","Simular sem publicar",1470,90,'msg.simulated=true;msg.dispatched=false;node.status({fill:"blue",shape:"ring",text:"TESTE sem MQTT"});return null;',null);
+  const mqtt=flows.find(n=>n.id==="storage_mqtt_state");
+  if(!mqtt?.broker)throw Error("missing residential MQTT");
+  add("publish","mqtt out","HA → Eva / MCP",1470,210,[],{broker:mqtt.broker,topic:"",qos:"1",retain:"",
+    respTopic:"",contentType:"",userProps:"",correl:"",expiry:""});
+  add("guide","comment","Retenção → falha → sem dados · teste sem gravação nem MQTT",729,272,[]);
+  nodes.push({id:g,type:"group",z:TAB,name:"Resultados → sensores HA → MCP · Node-RED, Docker, host, SLZB, Tuya e demais update.*",
+    style:{label:true,stroke:"#497690",fill:"#eaf5ff"},nodes:ids,x:64,y:16900,w:1570,h:330});
 }
 
 const replacements = new Map(nodes.map((node) => [node.id, node]));

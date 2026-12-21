@@ -41,7 +41,7 @@
     "diff_fragment_bytes": 8192,
     "deploys_per_24h_including_rollback": 4,
     "minimum_deploy_spacing_seconds": 60,
-    "plan_lifetime_seconds": 900,
+    "plan_lifetime_seconds": 3600,
     "operations_retained": 64,
     "journal_bytes": 268435456,
     "automatic_purge": false,

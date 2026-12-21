@@ -2458,7 +2458,11 @@
           "y": 580
         },
         "storage_visual_history_seed": {
-          "x": 960,
+          "x": 810,
+          "y": 700
+        },
+        "storage_visual_history_receipt": {
+          "x": 1010,
           "y": 700
         },
         "storage_visual_history_seed_out": {
@@ -2734,11 +2738,15 @@
           "y": 700
         },
         "storage_visual_history_fetch": {
-          "x": 660,
+          "x": 608,
           "y": 700
         },
         "storage_visual_history_seed": {
-          "x": 960,
+          "x": 810,
+          "y": 700
+        },
+        "storage_visual_history_receipt": {
+          "x": 1010,
           "y": 700
         },
         "storage_visual_history_seed_out": {
@@ -7353,8 +7361,8 @@
           "y": 7290
         },
         "daily_update_dependency_test_reset_in": {
-          "x": 1210,
-          "y": 6880
+          "x": 1455,
+          "y": 7100
         },
         "daily_update_dependency_test_reset_out": {
           "x": 550,
@@ -7611,6 +7619,26 @@
         "daily_update_kia_promotion_test_completed_out": {
           "x": 1980,
           "y": 5980
+        },
+        "daily_update_offsite_success_out": {
+          "x": 1390,
+          "y": 8880
+        },
+        "notification_hub_wire_in_c6752d21a654": {
+          "x": 650,
+          "y": 8790
+        },
+        "daily_update_offsite_read_error": {
+          "x": 965,
+          "y": 8780
+        },
+        "daily_update_offsite_read_complete": {
+          "x": 1000,
+          "y": 8950
+        },
+        "daily_update_offsite_test_deferred": {
+          "x": 755,
+          "y": 9010
         }
       },
       "geometry_final": true
@@ -9649,11 +9677,11 @@
         },
         "git_backup_success_origin": {
           "x": 1746,
-          "y": 140
+          "y": 202
         },
         "git_backup_success_gate": {
-          "x": 2055,
-          "y": 123
+          "x": 2070,
+          "y": 145
         },
         "git_backup_manual_success": {
           "x": 2055,
@@ -9669,7 +9697,7 @@
         },
         "git_backup_notification_out": {
           "x": 2110,
-          "y": 303
+          "y": 255
         },
         "git_backup_failure_gate": {
           "x": 1946,
@@ -9825,11 +9853,11 @@
         },
         "git_backup_success_origin": {
           "x": 1746,
-          "y": 140
+          "y": 202
         },
         "git_backup_success_gate": {
-          "x": 2055,
-          "y": 123
+          "x": 2070,
+          "y": 145
         },
         "git_backup_mark_daily_success": {
           "x": 2305,
@@ -9861,7 +9889,7 @@
         },
         "git_backup_notification_out": {
           "x": 2110,
-          "y": 303
+          "y": 255
         },
         "git_backup_retry_effect_out": {
           "x": 1900,
@@ -10022,6 +10050,42 @@
         "notification_hub_wire_in_3a0e38c6f0ed": {
           "x": 2360,
           "y": 780
+        },
+        "git_backup_failure_clear": {
+          "x": 1615,
+          "y": 110
+        },
+        "git_backup_failure_clear__hub_call": {
+          "x": 1830,
+          "y": 110
+        },
+        "git_backup_normal_out": {
+          "x": 1900,
+          "y": 238
+        },
+        "git_backup_confirm_in": {
+          "x": 1910,
+          "y": 149
+        },
+        "notification_hub_wire_out_e8b646d9c5f3": {
+          "x": 1900,
+          "y": 463
+        },
+        "git_backup_hold_out": {
+          "x": 1550,
+          "y": 330
+        },
+        "git_backup_other_in": {
+          "x": 1580,
+          "y": 379
+        },
+        "notification_hub_wire_in_e8b646d9c5f3": {
+          "x": 2110,
+          "y": 425
+        },
+        "notification_hub_wire_out_7b0d29c68a9f": {
+          "x": 1900,
+          "y": 420
         }
       },
       "geometry_final": true,

@@ -27,12 +27,14 @@ const imageChannels = [
 // Services listed in scripts/docker-update-holds.json keep their pinned image until the hold is removed
 // (the file records why). Used when an update would break something sealed that cannot follow it yet.
 export function heldServices(file = path.join(path.dirname(fileURLToPath(import.meta.url)), "docker-update-holds.json")) {
-  try {
-    const value = JSON.parse(fs.readFileSync(file, "utf8"));
-    return new Set((value.holds ?? []).map((hold) => hold.service));
-  } catch {
-    return new Set();
+  const value = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!Array.isArray(value?.holds) || value.holds.some(h =>
+    !imageChannels.some(c => c.service === h?.service) || !h.reason?.trim() || !h.release_when?.trim())) {
+    throw new Error("Invalid Docker update holds");
   }
+  const names = new Set(value.holds.map(h => h.service));
+  if (names.size !== value.holds.length) throw new Error("Duplicate Docker update hold");
+  return names;
 }
 
 export function imageChannelsForMode(selectedMode, held = heldServices()) {
@@ -312,6 +314,16 @@ function validateAfterComposeEdit() {
   runInDir("npm", ["run", "flows:validate"], path.join(repoRoot, "nodered"));
 }
 
+// The process outside Node-RED survives its recreation. Emit only the measured
+// image identity outcome on the dedicated descriptor after readiness succeeds.
+export function imageEvidence(scope, selected, changed, mismatches) {
+  if (mismatches.length) throw new Error("Image identity did not converge");
+  const allowed = new Set(selected.map(c => c.service));
+  return imageChannelsForMode(scope, new Set()).map(({service}) =>
+    "image_" + service + "=" + (!allowed.has(service) ? "held" :
+      changed.includes(service) ? "converged" : "current")).join(" ");
+}
+
 async function reconcileImages(channels, options = {}) {
   let completed = false;
   try {
@@ -373,7 +385,21 @@ async function reconcileImages(channels, options = {}) {
         finishWindow(window,returned);
       }
       run("docker", ["compose", "ps"]);
-      run("bash", ["scripts/git-backup.sh"], { mutates: true });
+
+    }
+    if (!dryRun && process.env.DAILY_IMAGE_RECEIPT === "fd3") {
+      const missing = servicesNeedingRecreate(plan.desiredImages,
+        image => run("docker", ["image", "inspect", image, "--format", "{{.Id}}"], {capture:true,timeout:10000}),
+        service => run("docker", ["inspect", service, "--format", "{{.Image}}"], {capture:true,timeout:10000}));
+      fs.writeSync(3, imageEvidence(mode, channels, changedServices, missing) + "\n");
+    }
+    if (changedServices.length > 0) {
+      try {
+        run("bash", ["scripts/git-backup.sh"], {mutates:true});
+      } catch (error) {
+        if (error.status !== 75 || process.env.DAILY_IMAGE_RECEIPT !== "fd3") throw error;
+        fs.writeSync(3, "publication=deferred\n");
+      }
     }
     completed = true;
   } finally {

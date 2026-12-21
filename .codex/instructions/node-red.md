@@ -23,8 +23,24 @@ Use the independent delegated executor for ordinary admission when available.
 An agent's message cannot serve as a sealed admission. Preserve mandatory
 interface confirmations and specific authorization for new sensitive effects.
 
-Before designating threads, verify the review service is administered
-independently of the author. Pin the two role keys, read-only mounts and grant
+For technical review threads, each independent Codex reviewer must use the
+same resolved model and reasoning effort as the development thread. Verify
+both from the protected session before review. Never substitute a different
+profile or infer one from the prompt. Under the enrolled risk policy, low
+risk is automatic after technical review. Medium and high risk additionally
+require the owner's decision in Home Assistant or the authenticated terminal
+fallback for the same plan. High risk requires a second confirmation.
+Decline, timeout or incomplete evidence blocks execution. Neither the author
+nor a reviewer may answer for the owner.
+
+Use `workstation_primary` as the trusted review host. Administrative maintenance on
+that PC is allowed. Run authoring and reviewing sessions without access to
+the signing keys or authority to modify the broker, grants or each other.
+The owner's personal Home Assistant account may send and answer requests.
+Keep its dedicated transport token outside agent access. Require an authenticated
+mobile action with the owner ID and fresh challenge, or a personally signed
+terminal decision. Sending a request never proves consent.
+Pin the two role keys, read-only mounts and grant
 expiry outside the author account. Require direct final turns, exact evidence,
 a single-use challenge and a fresh revocation check at admission. Preserve the
 claim on interruption. Reconcile the same ID before any new attempt.
@@ -281,8 +297,25 @@ Uma mensagem de agente não vale como admissão protegida. Preserve as
 confirmações obrigatórias da interface e a autorização específica de novos
 efeitos sensíveis.
 
-Antes de designar threads, verifique se a administração do serviço de revisão
-é independente da autoria. Fixe as duas chaves de função, os volumes somente
+Nas threads de revisão técnica, cada agente independente do Codex deve usar
+o mesmo modelo efetivo e esforço de raciocínio da thread de desenvolvimento.
+Confira ambos na sessão protegida antes da revisão. Nunca substitua o perfil
+nem o deduza pelo prompt. Com a política de risco cadastrada, baixo risco
+segue automaticamente após a revisão técnica. Médio e alto risco também
+exigem decisão do proprietário no Home Assistant ou pelo terminal autenticado
+de reserva para o mesmo plano. Alto risco exige segunda confirmação.
+Recusa, prazo vencido ou evidência incompleta impedem a execução. Nem a
+autoria nem os revisores podem responder pelo proprietário.
+
+Use o `workstation_primary` como servidor de confiança da revisão. A manutenção
+administrativa nesse PC é permitida. As sessões de autoria e revisão não
+podem acessar chaves de assinatura nem modificar o intermediário, concessões
+ou outras sessões. A conta pessoal do proprietário no Home Assistant pode
+enviar e responder aos pedidos. Mantenha o token exclusivo do transporte fora
+do alcance dos agentes. Exija ação autenticada no celular com ID do proprietário
+e desafio novo ou decisão assinada pessoalmente pelo terminal. O envio de um
+pedido nunca comprova consentimento.
+Fixe as duas chaves de função, os volumes somente
 leitura e a validade da concessão fora da conta autora. Exija turnos finais
 diretos, evidências exatas, desafio de uso único e nova consulta de revogação
 na admissão. Preserve a reserva na interrupção e reconcilie o mesmo ID antes

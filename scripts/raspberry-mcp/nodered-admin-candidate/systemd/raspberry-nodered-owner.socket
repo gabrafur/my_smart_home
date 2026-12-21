@@ -1,0 +1,11 @@
+[Unit]
+Description=Receive protected Node-RED review prompts
+[Socket]
+ListenStream=/run/raspberry-nodered-owner.sock
+SocketMode=0600
+SocketUser=root
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

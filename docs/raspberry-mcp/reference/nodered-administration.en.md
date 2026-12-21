@@ -33,7 +33,9 @@ Recheck the active revision before assuming a historical refusal still applies.
 ### Before preparing a plan
 
 The versioned engine bounds the request and resulting diff independently
-at 128 entries and 1 MiB each. Plan lifetime is at most 900 seconds. Check
+at 128 entries and 1 MiB each. The sealed policy selects 900 or 3600 seconds for new plans and rollbacks.
+Changing the policy invalidates previous plans. Proofs and personal challenges
+retain their own shorter deadlines and the 90-second execution margin. Check
 the installed policy, the diff including links and groups, and the independent
 proof producer before starting the clock. Test coupled changes with unmodified
 worker receipts, including duplicate and deferred outcomes. If the change
@@ -91,6 +93,63 @@ source reconciliation. Admission adds the review of initialization and
 sensitive effects. That admission's identifier references this metadata; the
 confirmation required by the client happens in the MCP apply call.
 
+### Owner confirmation by risk
+
+The optional `owner_confirmation_v1` engine policy takes effect only after
+protected enrollment. The existing approval route remains in place without it.
+The independent flow and control reviewers each use the author's resolved
+model and reasoning effort from a protected snapshot. The supervisor passes
+that profile to `startReviewer` and the sink checks both signatures, scope
+and current grants under lock before sealing the reviewed fields. Every
+level still requires validation, technical review and the interface gates.
+
+* Low risk covers comment text and exact pairs of graph hashes enrolled for
+  reviewed notification copy, with no startup or sensitive effects. It
+  requires no additional owner prompt.
+* Medium risk requires reviewed notification-only scope and eligible nodes.
+  Choose Approve or Decline on the enrolled phone.
+* High risk includes rollbacks, startup and sensitive effects, and other
+  changes outside that scope. Review the specific effect and confirm again.
+
+After enrollment, run `sudo /usr/local/sbin/aprovar-nodered` from the owner
+terminal if the phone is unavailable. Select the request if several are
+pending. Enter SIM or RECUSAR. High risk adds a displayed code. Enter alone
+leaves it pending. The first decision wins across channels. The response
+window closes 90 seconds before the earliest proof or plan deadline.
+Repeat validation of the same operation to read the decision. It never deploys.
+
+Installation requires an independent administrator. Reconcile the installed
+executor against its actual baseline and re-pin the reviewed changes without
+replacing host-specific guards. See the [operator checklist](#owner-enrollment).
+
+### Owner enrollment
+
+1. Pin the separate no-login responder UID in `engine.owner_confirmation_v1.responder_uid`.
+   Start `approved_copy_transitions` as an empty array. Only enroll reviewed
+   [before, after] SHA-256 pairs. Install the reviewed service, socket and
+   tmpfiles templates in their respective systemd directories. Create both
+   protected directories with tmpfiles before socket activation.
+2. Install root-owned `owner_mobile.py` in `/usr/local/lib/raspberry-nodered-owner`
+   and the fixed wrapper in `/usr/local/sbin`. Restrict sudo to the owner alone.
+   Require Python with aiohttp and local HA on loopback. Provision root-only
+   `/etc/raspberry-nodered-owner/mobile.json` with token, owner (HA user ID),
+   service (mobile_app name without domain), language (pt-BR or en) and mode.
+   Use personal for the owner's account with a dedicated token and separate for
+   a distinct transport account. Protect the token from agents. Verify the phone
+   sends remote events with the expected user and a unique action per step.
+   Install only the owner's dedicated Ed25519 public key as root-owned
+   `terminal.pub` in the same directory. Use `assinar.py` with the private key
+   on the owner's trusted terminal and paste back only the signed answer.
+   Set the directory to root:root mode 0700 and both files to root:root mode
+   0600. For personal mode, run the reviewed owner-install helper
+   `vincular-identidades.py` as root to create or verify `identities.json`.
+   For separate mode, the administrator must independently provision and
+   verify both identity pins before activation. The helper only supports
+   personal mode.
+3. Require the independent sink to bind reviewFields to the signed scope.
+   Check the policy flag, synthetic rejection cases and both channels before
+   enabling effects. Revoke the grant before rollback. Keep all receipts.
+
 ### Independent review before the plan
 
 One reviewer checks the generated graph, isolated tests, scheduling, startup,
@@ -119,7 +178,9 @@ The reference library `scripts/raspberry-mcp/delegated-review.mjs` is inactive
 without a separately operated producer. It has no grant installer, deploy tool
 or admission key. The owner enrolls two different Ed25519 verification keys
 for the flow and control roles with policy, expiry and revocation records.
-The author must have no administrative access to that environment. Never
+`workstation_primary` is the trusted review host. Its administrative maintenance is
+separate from the author and reviewer sessions. Keep signing keys, grants
+and broker controls outside those sessions. Never
 enroll keys from the proposal. Pin the authenticated channel to the enrolled
 key and keep signing outside the model sandbox. Disable tools that allow
 network access, steering or delegation. Provide only sanitized, immutable
@@ -407,7 +468,7 @@ The repair does not include running test injects in production.
 
 The proposed scope lasts 48 hours from activation, limited by the existing
 administrative deadline, without automatic renewal. Limits: four deploys per 24
-hours including rollbacks, a 60-second interval, a plan of up to 15 minutes, up
+hours including rollbacks, a 60-second interval, a plan of up to 60 minutes, up
 to 128 nodes/1 MiB per change, 64 operations and 256 MiB of journal. There is no
 automatic purge of beforeimages or receipts. Native proofs have an additional
 64 MiB ceiling, up to 32 lock generations per operation; the authentication

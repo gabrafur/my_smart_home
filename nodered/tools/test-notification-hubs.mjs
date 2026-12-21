@@ -401,6 +401,10 @@ for (const internetState of ["online", "unknown", "checking"]) {
   const actionableFailure = executeFunction("notification-hub-failure.js", hubFailure, {
     startup_readiness_v1: { internet_state: internetState },
   });
+  const notice = actionableFailure.result[1];
+  assert.match(notice.alert.message, /não foi confirmado/);
+  assert.match(notice.alert.translations.en.message, /not confirmed/);
+  assert.equal(notice.observer_alert.audience, "owner");
   assert.ok(actionableFailure.result[1],
     `internet ${internetState} não pode ser tratada como queda confirmada`);
 }

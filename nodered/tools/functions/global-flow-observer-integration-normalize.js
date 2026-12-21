@@ -48,8 +48,63 @@ if (normalized.length === 0) {
 delete msg.config_entries;
 msg.payload = { test_mode: TEST_MODE };
 msg._global_observer_integration_test = TEST_MODE;
+
+const suppliedNow = Number(msg.observer_now);
+const now = Number.isFinite(suppliedNow) && suppliedNow > 0
+    ? suppliedNow
+    : Date.now();
+const failureStates = new Set([
+    "setup_error",
+    "setup_retry",
+    "migration_error",
+    "failed_unload"
+]);
+// A service acceptance covers only the matching outage. Keep the HA record in all cases.
+const bridge = TEST_MODE ? msg._test_bridge : global.get("zigbee_bridge_coverage_v1", "memoryOnly");
+const receipt = TEST_MODE ? msg._test_receipt : global.get("zigbee_mobile_receipt_v1", "persistent");
+const singleCoordinator = normalized.filter(e => !e.disabled && e.domain === "smlight").length === 1;
+const covered =
+    singleCoordinator && bridge?.id && bridge.id === receipt?.id &&
+    Number.isFinite(bridge.since) && bridge.since === receipt.since &&
+    Number.isFinite(receipt.accepted) && bridge.issued === receipt.issued && bridge.since <= bridge.issued && bridge.issued <= receipt.accepted && receipt.accepted <= now &&
+    bridge.checked <= now && now < bridge.expires && now < bridge.reminder;
+const optionalPrinter = (entry) => entry.domain === "ipp" &&
+    entry.state === "setup_retry" &&
+    entry.availability_reason === "optional_printer_unreachable";
+
+const activeEntries = normalized.filter((entry) => !entry.disabled).length;
+const failingEntries = normalized.filter(
+    (entry) => !entry.disabled && failureStates.has(entry.state) && !optionalPrinter(entry)
+).length;
+const optionalUnavailable = normalized.filter(
+    (entry) => !entry.disabled && optionalPrinter(entry)
+).length;
+const formatInteger = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+const status = failingEntries > 0
+    ? {
+        fill: "red",
+        shape: "ring",
+        text: `${formatInteger.format(failingEntries)} integração(ões) em falha`
+    }
+    : optionalUnavailable > 0
+    ? {
+        fill: "yellow", shape: "ring",
+        text: `${formatInteger.format(optionalUnavailable)} impressora(s) indisponível(is)`
+    }
+    : {
+        fill: "green",
+        shape: "dot",
+        text: `${formatInteger.format(activeEntries)} entradas; nenhuma falha`
+    };
+
+for (const entry of normalized) {
+    entry.failing = failureStates.has(entry.state);
+    entry.optional = optionalPrinter(entry);
+    if (covered && entry.domain === "smlight" && entry.state === "setup_retry") {
+        entry.coverage = { since: bridge.since, until: Math.min(bridge.expires, bridge.reminder) };
+    }
+}
 msg._integration_monitor_snapshot = {
-    version: 1,
-    entries: normalized
+    version: 2, entries: normalized, status, activeEntries, failingEntries, optionalUnavailable
 };
 return msg;

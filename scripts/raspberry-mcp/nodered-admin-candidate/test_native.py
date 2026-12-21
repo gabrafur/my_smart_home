@@ -232,12 +232,12 @@ class NativeTests(unittest.TestCase):
         coordinator.clock = lambda: 1000
         coordinator._unchanged = lambda: None
         value = {'root_policy_sha256': SHA, 'operation_id': OP, 'producer': 'sealed_nodered_admin_validator',
-                 'observed_at': 999, 'expires_at': 1100}
+                 'observed_at': 999, 'expires_at': 1004}
         old = C.sealed_json
         C.sealed_json = lambda path: value
         try:
             self.assertEqual(coordinator._proof(OP, 'validation.json', 5), value)
-            for key, bad in (('root_policy_sha256', 'b' * 64), ('expires_at', 999),
+            for key, bad in (('root_policy_sha256', 'b' * 64), ('expires_at', 999), ('expires_at', 1005),
                              ('observed_at', 900), ('producer', 'client_assertion')):
                 original = value[key]
                 value[key] = bad

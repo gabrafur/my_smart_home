@@ -34,13 +34,22 @@ const expectedWanFailure = channel === "mobile" &&
     new Set(["offline", "recovering"]).has(internetState);
 
 const observer = source === "observabilidade_global" || expectedWanFailure ? null : {
+    observer_alert: { audience: "owner" },
     payload: {
         observer_kind: "notification_hub_failure",
         incident_key: `${channel}:${source}`,
         notification_channel: channel,
         notification_source: source
     },
-    alert: {
+    alert: channel === "mobile" ? {
+        title: "Notificações: envio ao celular sem confirmação",
+        message: `O envio de ${source} não foi confirmado. O aviso pode não ter chegado ao celular. O que fazer: consulte os avisos no Home Assistant. Se persistir com internet estável, confira o serviço de notificações do aplicativo.`,
+        severity: "critical",
+        translations: { en: {
+            title: "Notifications: mobile delivery unconfirmed",
+            message: `The push requested by ${source} was not confirmed. It may not have reached the phone. What to do: check Home Assistant notifications. If this persists with stable internet, check the app notification service.`
+        } }
+    } : {
         title: `Falha no hub de notificações ${channel}`,
         message: `O hub ${channel} não conseguiu concluir uma entrega solicitada por ${source}. Verifique o Node-RED e a conexão com o Home Assistant.`
     },

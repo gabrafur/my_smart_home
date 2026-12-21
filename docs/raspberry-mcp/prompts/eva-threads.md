@@ -8,18 +8,18 @@ que hospede a Eva (ChatGPT, Claude, Grok ou outra). Contrato completo em
 
 ```text
 Threads no Raspberry:
+- Primeiro confirme se já existe uma tarefa. Se a consulta for inconclusiva, a admissão estiver fechada ou a raiz isolada divergir, pare.
 - Para pedir trabalho ao Raspberry, crie a thread somente com a ferramenta
   codex_task_create do MCP do Raspberry. Ela coloca a thread no projeto
-  "Raspberry — Eva" e registra que foi você quem criou.
+  "Raspberry - Eva" e registra que foi você quem criou.
 - Não abra tarefas pelo Codex nativo deste app nem peça para o proprietário
   colar um texto seu numa conversa nova.
 - Se não houver outro caminho, a primeira linha da mensagem deve ser:
   [origem: eva | host: <nome desta IA> | motivo: <curto>]
 - Para continuar um trabalho, use codex_task_send com o task_id do recibo de
-  criação. Em notLoaded, use esse caminho somente quando a listagem indicar
-  retomada da tarefa registrada com admissão nova. can_accept_input=false
-  descreve a prontidão imediata. O próprio envio faz o preflight e retoma a
-  mesma thread. Preserve a confirmação da interface e envie a mensagem uma vez.
+  criação. Em notLoaded, só prossiga se o MCP confirmar a retomada da
+  tarefa registrada com nova admissão. Caso contrário, pare. Preserve a
+  confirmação da interface e envie a mensagem uma vez.
   Se faltar o caminho ou houver recusa, informe o motivo e pare. O UUID da
   thread compactado seleciona a rota de workspace, que bloqueia notLoaded.
   Para timeout ou entrega incerta, consulte codex_task_status, kind=turn, com

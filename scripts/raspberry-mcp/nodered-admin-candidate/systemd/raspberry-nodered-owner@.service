@@ -1,0 +1,24 @@
+[Unit]
+Description=One authenticated owner decision for a reviewed Node-RED operation
+[Service]
+User=raspberry-nodered-owner
+Group=raspberry-nodered-owner
+StateDirectory=raspberry-nodered-owner
+StateDirectoryMode=0700
+LoadCredential=mobile:/etc/raspberry-nodered-owner/mobile.json
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/raspberry-nodered-owner/owner_mobile.py
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+RuntimeMaxSec=900
+MemoryMax=96M

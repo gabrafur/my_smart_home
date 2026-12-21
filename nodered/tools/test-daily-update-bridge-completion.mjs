@@ -5,7 +5,25 @@ const flows = JSON.parse(fs.readFileSync(new URL('../flows.json', import.meta.ur
 const completion = flows.filter(n => n.z === 'daily_host_updates_tab' && n.func?.includes('daily_update_bridge_exit_failed'));
 assert(completion.length > 10, 'exercise every generated completion handler');
 for (const n of completion) {
-  const run = new Function('msg', 'node', n.func);
+  const handler = new Function('msg', 'node', 'flow', n.func);
+  function run(msg, node) {
+    let state = {git:'git-request', id:'accepted-request', at:Date.now(), phase:'pending'};
+    const flow = {
+      get: () => state,
+      set(key, value, store) {
+        assert.equal(key, 'offsite_intent_v2');
+        assert.equal(store, 'persistent');
+        state = value;
+      },
+    };
+    const dry = msg._daily_update_test === true;
+    const result = handler({...msg, offsite_git: dry ? undefined : state.git}, node, flow);
+    const ok = (msg.payload?.code ?? msg.payload) === 0 && !msg.payload?.signal;
+    const expected = n.id === 'daily_update_offsite_request_complete' && !dry
+      ? (ok ? 'accepted' : 'blocked') : 'pending';
+    assert.equal(state.phase, expected, n.id);
+    return result;
+  }
   for (const payload of [0, {code: 0}]) {
     run({payload}, {status: () => {}, error: () => assert.fail('successful command must be silent')});
   }

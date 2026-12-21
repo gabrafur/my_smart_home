@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import test from "node:test";
 import vm from "node:vm";
 import crypto from "node:crypto";
@@ -9,7 +10,7 @@ import { EventEmitter } from "node:events";
 import { spawnSync } from "node:child_process";
 
 import {
-  heldServices,
+  heldServices, imageEvidence,
   imageChannelsForMode,
   replaceServiceImage,
   waitForHealthyService,
@@ -156,7 +157,24 @@ test("a held service is never selected, in any mode", () => {
 
 test("the committed hold file keeps Node-RED on its sealed image", () => {
   assert.ok(heldServices().has("nodered"));
-  assert.ok(!heldServices("/nonexistent-holds.json").has("nodered"));
+  assert.throws(() => heldServices("/nonexistent-holds.json"), /ENOENT/);
+  const directory = fs.mkdtempSync(os.tmpdir()+"/holds-check-");
+  const file = directory+"/holds.json";
+  try {
+    const h = {service:"nodered",reason:"runtime",release_when:"qualified"};
+    for (const value of [{},{holds:[h,h]},{holds:[{...h,service:"typo"}]},{holds:[{service:"nodered"}]}]) {
+      fs.writeFileSync(file,JSON.stringify(value));
+      assert.throws(()=>heldServices(file));
+    }
+  } finally { fs.rmSync(directory,{recursive:true,force:true}); }
+  const normal = imageChannelsForMode("containers",new Set(["nodered","appdaemon"]));
+  const facts = imageEvidence("containers",normal,["portainer"],[]);
+  assert.match(facts,/image_portainer=converged/);
+  assert.match(facts,/image_nodered=held/);
+  assert.match(facts,/image_mosquitto=current/);
+  assert.doesNotMatch(facts,/homeassistant/);
+  assert.throws(() => imageEvidence("containers",normal,[],["mosquitto"]), /converge/);
+  assert.match(imageEvidence("containers",imageChannelsForMode("containers",new Set()),["nodered"],[]),/image_nodered=converged/);
 });
 
 test("keeps Home Assistant Core separate from all other container images", () => {

@@ -16,6 +16,9 @@ const exit = text.match(/\bstage_exit=(\d+)\b/)?.[1];
 const requestId = text.match(/\brequest_id=([^ ]+)/)?.[1] ?? "unknown";
 const result = {
     version: 1, stage, request_id: requestId, status,
+    started_at: text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
+    finished_at: text.split(" ").find(t=>t.startsWith("finished_at="))?.slice(12) ?? null,
+    production: text.split(" ").includes("mode=production"),
     stage_exit: exit === undefined ? null : Number(exit),
     outcome: code("vault"),
     node_from: version("node_from"),

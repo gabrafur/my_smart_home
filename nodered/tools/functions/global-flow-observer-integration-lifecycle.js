@@ -2,16 +2,12 @@ const TEST_MODE =
     msg._global_observer_test === true ||
     msg._global_observer_integration_test === true ||
     msg.payload?.test_mode === true;
-const STORE = TEST_MODE ? undefined : "persistent";
 const STATE_KEY = TEST_MODE
     ? "global_flow_observer_integrations_v1__test"
     : "global_flow_observer_integrations_v1";
-const getState = () => STORE
-    ? flow.get(STATE_KEY, STORE)
-    : flow.get(STATE_KEY);
-const setState = (value) => STORE
-    ? flow.set(STATE_KEY, value, STORE)
-    : flow.set(STATE_KEY, value);
+const store = TEST_MODE ? [] : ["persistent"];
+const getState = () => flow.get(STATE_KEY, ...store);
+const setState = value => flow.set(STATE_KEY, value, ...store);
 
 if (msg._global_observer_integration_reset === true) {
     if (!TEST_MODE) {
@@ -30,7 +26,7 @@ if (policy?.version !== 1 || policy?.complete !== true) {
 }
 
 const snapshot = msg._integration_monitor_snapshot;
-if (snapshot?.version !== 1 || !Array.isArray(snapshot.entries)) {
+if (snapshot?.version !== 2 || !Array.isArray(snapshot.entries)) {
     node.error("INTEGRATION_MONITOR_INVALID_NORMALIZED_SNAPSHOT", msg);
     return null;
 }
@@ -49,15 +45,7 @@ if (
     return null;
 }
 
-const failureStates = new Set([
-    "setup_error",
-    "setup_retry",
-    "migration_error",
-    "failed_unload"
-]);
-const current = new Map(
-    snapshot.entries.map((entry) => [entry.entry_id, entry])
-);
+const current = new Set(snapshot.entries.map(entry => entry.entry_id));
 const previous = getState();
 const state = previous?.version === 1
     ? previous
@@ -66,9 +54,7 @@ if (!state.incidents || typeof state.incidents !== "object") {
     state.incidents = {};
 }
 
-const formatInteger = new Intl.NumberFormat("pt-BR", {
-    maximumFractionDigits: 0
-});
+const minutes = new Intl.NumberFormat("pt-BR");
 const safeIncident = (entryId) =>
     `config_entry_${entryId}`.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 120);
 const knownDomainLabels = {
@@ -84,18 +70,17 @@ const domainLabel = (domain) => knownDomainLabels[domain] ?? domain
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
+const prefix = TEST_MODE ? "TESTE — " : "";
 const output = [];
-const optionalPrinter = (entry) => entry.domain === "ipp" &&
-    entry.state === "setup_retry" &&
-    entry.availability_reason === "optional_printer_unreachable";
-
+const testFlags = { _global_observer_test: TEST_MODE, _global_observer_integration_test: TEST_MODE };
+const iso = time => new Date(time).toISOString();
+const decidedAt = iso(now);
 const recoveryMessage = (incident, resolution, mobileNotification) => ({
-    _global_observer_test: TEST_MODE,
-    _global_observer_integration_test: TEST_MODE,
+    ...testFlags,
     payload: {
         test_mode: TEST_MODE,
         observer_kind: "integration_recovery",
-        first_detected_at: new Date(now).toISOString(), policy_decided_at: new Date(now).toISOString(),
+        first_detected_at: decidedAt, policy_decided_at: decidedAt,
         incident_key: safeIncident(incident.entry_id),
         integration_domain: incident.domain,
         persistent_incident_kind: "integration_failure",
@@ -104,7 +89,7 @@ const recoveryMessage = (incident, resolution, mobileNotification) => ({
         resolution
     },
     alert: {
-        title: `${TEST_MODE ? "TESTE — " : ""}Integração ${domainLabel(incident.domain)} recuperada`,
+        title: `${prefix}Integração ${domainLabel(incident.domain)} recuperada`,
         message:
             `A integração ${domainLabel(incident.domain)} voltou ao estado loaded. ` +
             "O incidente anterior foi encerrado."
@@ -122,8 +107,8 @@ for (const entry of snapshot.entries) {
         continue;
     }
 
-    if (failureStates.has(entry.state)) {
-        const optionalPrinterUnreachable = optionalPrinter(entry);
+    if (entry.failing) {
+        const optional = entry.optional;
 
         const active = incident ?? {
             entry_id: entry.entry_id,
@@ -132,78 +117,88 @@ for (const entry of snapshot.entries) {
             notified_at: null
         };
         const classificationChanged = active.notified_at !== null &&
-            (active.availability_reason ?? null) !== (optionalPrinterUnreachable ? "optional_printer_unreachable" : null);
-        active.availability_reason = optionalPrinterUnreachable ? "optional_printer_unreachable" : null;
+            (active.availability_reason ?? null) !== entry.availability_reason;
+        active.availability_reason = entry.availability_reason;
         active.domain = entry.domain;
         active.state = entry.state;
         active.last_seen_at = now;
         state.incidents[entry.entry_id] = active;
 
-        const confirmed = now - Number(active.first_seen_at) >= confirmMs;
+        const covered = Boolean(entry.coverage && entry.coverage.since <= active.first_seen_at && now < entry.coverage.until);
+        const uncovered = active.mobile_deferred === true && !covered;
+        const confirmed = now - active.first_seen_at >= confirmMs;
         const reminderDue =
-            classificationChanged || active.notified_at === null ||
-            now - Number(active.notified_at) >= reminderMs;
+            uncovered || classificationChanged || active.notified_at === null ||
+            now - active.notified_at >= reminderMs;
         if (!confirmed || !reminderDue) continue;
 
-        const durationMinutes = Math.max(
-            1,
-            Math.round((now - Number(active.first_seen_at)) / 60000)
-        );
-        const reminder = active.notified_at !== null;
+        const durationMinutes = Math.max(1, Math.round((now - active.first_seen_at) / 60000));
+        const reminder = active.notified_at !== null && !uncovered;
+        // Before mobile deferral existed, every notified SMLIGHT retry requested a push.
+        if (entry.domain === "smlight" && active.notified_at != null &&
+            active.mobile_deferred === undefined && active.mobile_requested === undefined) {
+            active.mobile_requested = true;
+        }
+        active.mobile_deferred = covered;
+        if (!covered && !optional) active.mobile_requested = true;
         active.notified_at = now;
-        const failureTitle = optionalPrinterUnreachable
+        const label = domainLabel(entry.domain);
+        const failureTitle = optional
             ? "Impressora IPP indisponível"
             : reminder
-            ? `Falha persiste na integração ${domainLabel(entry.domain)}`
-            : `Falha na integração ${domainLabel(entry.domain)}`;
+            ? `Falha persiste na integração ${label}`
+            : `Falha na integração ${label}`;
+        const coordinatorRetry = entry.domain === "smlight" && entry.state === "setup_retry";
         output.push({
-            _global_observer_test: TEST_MODE,
-            _global_observer_integration_test: TEST_MODE,
+            observer_alert: { audience: "owner" },
+            ...testFlags,
             payload: {
                 test_mode: TEST_MODE,
-                observer_kind: optionalPrinterUnreachable ? "integration_optional_unavailable" : "integration_failure",
+                observer_kind: optional ? "integration_optional_unavailable" : "integration_failure",
                 persistent_incident_kind: "integration_failure",
-                first_detected_at: new Date(active.first_seen_at).toISOString(),
-                policy_decided_at: new Date(now).toISOString(),
+                first_detected_at: iso(active.first_seen_at),
+                policy_decided_at: decidedAt,
                 incident_key: safeIncident(entry.entry_id),
                 integration_domain: entry.domain,
                 integration_state: entry.state,
                 integration_reminder: reminder,
-                availability_classification: optionalPrinterUnreachable
+                availability_classification: optional
                     ? "unknown" : "integration_failure",
-                availability_reason: optionalPrinterUnreachable
-                    ? "optional_printer_unreachable" : null,
+                availability_reason: entry.availability_reason,
                 persistent_notification_operation: "create",
-                mobile_notification: !optionalPrinterUnreachable
+                mobile_notification: !optional && !covered
             },
-            alert: {
-                title: TEST_MODE
-                    ? `TESTE — ${failureTitle}`
-                    : failureTitle,
-                message: optionalPrinterUnreachable
+            alert: coordinatorRetry ? {
+                title: prefix + "Zigbee: SMLIGHT aguardando conexão",
+                message: `O Home Assistant tenta conectar ao SMLIGHT há ${minutes.format(durationMinutes)} min. A telemetria do coordenador está indisponível. O que fazer: se ele está desligado, aguarde a religação. Se a falha persistir depois, confira a rede local e a integração SMLIGHT.`,
+                severity: "critical",
+                translations: { en: {
+                    title: prefix + "Zigbee: waiting for SMLIGHT",
+                    message: `Home Assistant has been retrying SMLIGHT for ${durationMinutes} min. Coordinator telemetry is unavailable. What to do: if it is off, wait until it is back on. If the issue persists, check the local network and the SMLIGHT integration.`
+                } }
+            } : {
+                title: prefix + failureTitle,
+                message: optional
                     ? "Não foi possível comunicar com a impressora IPP. " +
                       "Ela pode estar desligada; o Home Assistant continuará tentando conectar. " +
                       "Se estiver ligada e você precisar usá-la, verifique a conexão de rede. " +
                       `Estado de diagnóstico: ${entry.state}.`
-                    : `A integração ${domainLabel(entry.domain)} permanece em ` +
-                    `${entry.state} há ${formatInteger.format(durationMinutes)} min. ` +
+                    : `A integração ${label} permanece em ` +
+                    `${entry.state} há ${minutes.format(durationMinutes)} min. ` +
                     "Abra Configurações → Dispositivos e serviços no Home Assistant " +
                     "para consultar ou reautenticar a entrada."
             }
         });
-        const logIncident = optionalPrinterUnreachable
-            ? (message) => node.log(message)
-            : (message) => node.warn(message);
-        logIncident(
-            (optionalPrinterUnreachable ? "HOME_ASSISTANT_OPTIONAL_DEVICE_UNAVAILABLE " : "HOME_ASSISTANT_INTEGRATION_FAILURE ") +
-            `domain=${entry.domain} state=${entry.state} reminder=${reminder}`
-        );
+        const detail = `domain=${entry.domain} state=${entry.state} reminder=${reminder}`;
+        if (optional) node.log("HOME_ASSISTANT_OPTIONAL_DEVICE_UNAVAILABLE " + detail);
+        else node.warn("HOME_ASSISTANT_INTEGRATION_FAILURE " + detail);
         continue;
     }
 
     if (entry.state === "loaded") {
         if (incident?.notified_at) {
-            output.push(recoveryMessage(incident, "loaded", incident.availability_reason !== "optional_printer_unreachable"));
+            output.push(recoveryMessage(incident, "loaded", incident.availability_reason !== "optional_printer_unreachable" &&
+                (!incident.mobile_deferred || incident.mobile_requested === true)));
             node.log(
                 "HOME_ASSISTANT_INTEGRATION_RECOVERED " +
                 `domain=${incident.domain}`
@@ -224,34 +219,11 @@ for (const [entryId, incident] of Object.entries(state.incidents)) {
     delete state.incidents[entryId];
 }
 
-const activeEntries = snapshot.entries.filter((entry) => !entry.disabled).length;
-const failingEntries = snapshot.entries.filter(
-    (entry) => !entry.disabled && failureStates.has(entry.state) && !optionalPrinter(entry)
-).length;
-const optionalUnavailable = snapshot.entries.filter(
-    (entry) => !entry.disabled && optionalPrinter(entry)
-).length;
-state.optional_unavailable_entries = optionalUnavailable;
+state.optional_unavailable_entries = snapshot.optionalUnavailable;
 state.last_scan_at = now;
-state.active_entries = activeEntries;
-state.failing_entries = failingEntries;
+state.active_entries = snapshot.activeEntries;
+state.failing_entries = snapshot.failingEntries;
 setState(state);
-
-node.status(failingEntries > 0
-    ? {
-        fill: "red",
-        shape: "ring",
-        text: `${formatInteger.format(failingEntries)} integração(ões) em falha`
-    }
-    : optionalUnavailable > 0
-    ? {
-        fill: "yellow", shape: "ring",
-        text: `${formatInteger.format(optionalUnavailable)} impressora(s) indisponível(is)`
-    }
-    : {
-        fill: "green",
-        shape: "dot",
-        text: `${formatInteger.format(activeEntries)} entradas; nenhuma falha`
-    });
+node.status(snapshot.status);
 
 return output.length ? [output] : null;

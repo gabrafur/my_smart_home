@@ -152,6 +152,39 @@ class CandidateTests(unittest.TestCase):
         plan = plan or self.approved(operation)
         return self.engine.apply(operation, plan['plan_sha256'], APPROVAL)
 
+    def test_extended_plan_lifetime_requires_sealed_policy(self):
+        for seconds in (True, 900.0, 901, 3601):
+            self.engine.policy['maximum_plan_age_seconds'] = seconds
+            with self.assertRaisesRegex(ValueError, 'policy_limits_changed'):
+                self.prepare()
+        self.engine.policy['maximum_plan_age_seconds'] = 3600
+        plan = self.prepare()
+        self.assertEqual(plan['expires_at'], self.now + 3600)
+        self.now += 1200
+        self.engine.validate(OP)
+        self.apply(plan=plan)
+        self.now += 61
+        reverse = self.engine.rollback(OP, ROLLBACK)
+        self.assertEqual(reverse['expires_at'], self.now + 3600)
+        self.now += 3600
+        with self.assertRaisesRegex(ValueError, 'prepared_plan_expired'):
+            self.apply(ROLLBACK, reverse)
+
+    def test_rollback_cannot_mix_previous_policy_and_new_lifetime(self):
+        self.apply()
+        self.now += 61
+        self.engine.policy['maximum_plan_age_seconds'] = 3600
+        with self.assertRaisesRegex(ValueError, 'prepared_policy_changed'):
+            self.engine.rollback(OP, ROLLBACK)
+        self.assertIsNone(self.engine.journal.read(ROLLBACK, 'plan.json'))
+
+    def test_policy_change_never_extends_existing_plan(self):
+        plan = self.approved()
+        self.assertEqual(plan['expires_at'], self.now + 900)
+        self.engine.policy['maximum_plan_age_seconds'] = 3600
+        with self.assertRaisesRegex(ValueError, 'prepared_policy_changed'):
+            self.apply(plan=plan)
+
     def test_opaque_revision_success_and_unaffected_fields_preserved(self):
         plan = self.approved()
         self.assertEqual(plan['before_revision'], 'opaque revision:1/not-a-hash')

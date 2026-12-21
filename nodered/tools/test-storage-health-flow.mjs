@@ -142,7 +142,10 @@ assert.equal(result[3].payload.reason, "accelerated-growth");
 flow = configured();
 const originalNow = Date.now;
 Date.now = () => NOW;
-call(f.seed, { payload: [
+assert.deepEqual(byId.get("storage_visual_history_seed_tick").props, [{p:"payload"}]);
+assert.equal(byId.get("storage_visual_history_seed_tick").payloadType,"date");
+assert.equal(byId.get("storage_visual_history_fetch").outputLocation,"history_rows");
+const seededRun = call(f.seed, { payload: NOW-250, history_rows: [
   { state: "50", last_updated: new Date(NOW - 604800000).toISOString() },
   { state: "55", last_updated: new Date(NOW - 86400000).toISOString() },
   { state: null, last_updated: new Date(NOW - 172800000).toISOString() },
@@ -359,6 +362,32 @@ assert.equal(call(f.load,{},flow).policy.notification_cooldown_h,24);assert.equa
 // Execute the actual JSONata reminder rules, rather than only the JS test model.
 const { createRequire } = await import("node:module");
 const jsonata = createRequire(import.meta.url)("jsonata");
+{
+  const rule = byId.get("storage_visual_history_receipt").rules[0];
+  assert.equal(rule.p,"#:(persistent)::storage_history_runs_v1");
+  assert.deepEqual(logicalWireTargets("storage_visual_history_seed"),["storage_visual_history_receipt"]);
+  assert.deepEqual(logicalWireTargets("storage_visual_history_receipt"),["storage_visual_history_seed_out"]);
+  const expression=jsonata(rule.to);
+  let rows=[];
+  expression.registerFunction("flowContext",(key,store)=>{
+    assert.equal(store,"persistent");
+    assert.equal(key,"storage_history_runs_v1");
+    return rows;
+  });
+  assert.equal(seededRun.payload,NOW-250);
+  assert.ok(Array.isArray(seededRun.history_rows));
+  assert.deepEqual(byId.get("storage_visual_history_receipt").rules[1],{t:"move",p:"history_rows",pt:"msg",to:"payload",tot:"msg"});
+  const sample={...seededRun,payload:Date.now()-250};
+  for(let i=0;i<34;i++) rows=await expression.evaluate(sample);
+  assert.equal(rows.length,32);
+  assert.equal(rows[0].status,"processed");
+  assert.equal(rows[0].valid_rows,2);
+  assert.deepEqual(await expression.evaluate({...sample,payload:Date.now()+60000}),rows);
+  assert.equal((await expression.evaluate({...sample,history_rows:null})).at(-1).status,"invalid");
+  assert.ok(rows[0].duration_ms>=250);
+  assert.deepEqual(await expression.evaluate({...sample,test_mode:true}),rows);
+  assert.equal((await expression.evaluate({...sample,storage_history_seeded:{imported:0,points:2}})).at(-1).status,"no_valid_rows");
+}
 const facts = byId.get("storage_visual_facts").rules;
 const reviewRule = jsonata(facts.find(({ p }) => p === "storage.external_review_due").to);
 for (const severity of ["normal", "warning", "high", "critical"]) {

@@ -34,7 +34,7 @@ for (const node of next) {
   for (const field of ["nodes", "scope", "links"]) {
     if (Array.isArray(node[field])) node[field] = node[field].filter((id) =>
       !removed.has(id) ||
-      (field === "links" && node.id === "daily_update_offsite_git_in" && id === "git_backup_daily_update_out") ||
+      (field === "links" && node.id === "daily_update_offsite_git_in" && ["git_backup_daily_update_out","git_backup_copy_out"].includes(id)) ||
       (field === "links" && node.id === "daily_update_dependency_backup_out" && id === "git_backup_request_in") ||
       (field === "links" && node.id === "daily_update_alexa_media_backup_out" && id === "git_backup_request_in")
     );
@@ -126,10 +126,10 @@ add({ id: TAB, type: "tab", label: "backup_git", disabled: false, info: "Node-RE
 grouped(groups.input, {
   id: "git_backup_architecture", type: "comment", z: TAB, g: groups.input,
   name: "01:00 no fuso TZ do Node-RED. Worker e credenciais ficam fora do Node-RED.",
-  info: "O retry de cinco minutos apenas observa a solicitação pendente. Backup manual não inicia atualizações diárias.", x: 350, y: 60, wires: [],
+  info: "Uma nova tentativa após cinco minutos só é permitida se a trava impediu a execução. Backup manual não inicia atualizações diárias.", x: 350, y: 60, wires: [],
 });
 inject("git_backup_schedule", groups.input, "Agenda: diariamente 01:00 (TZ do Node-RED)", [
-  { p: "payload" }, { p: "topic", v: "scheduled", vt: "str" },
+  { p: "payload" }, { p: "topic", v: "scheduled", vt: "str" }, {p:"git_slot",vt:"date"},
 ], 250, 130, [["notification_hub_wire_out_14efb6fdc717"]], { crontab: "0 1 * * *" });
 inject("git_backup_manual", groups.input, "Pedido manual: executar backup agora", [
   { p: "payload" }, { p: "topic", v: "manual", vt: "str" },
@@ -149,7 +149,7 @@ linkOut("git_backup_health_out", groups.decision, "Resultado → registro saniti
 sw("git_backup_status_switch", groups.decision, "Resultado: sucesso, falha ou adiado?", "git_backup_status", "msg", [
   { t: "eq", v: "success", vt: "str" }, { t: "eq", v: "failed", vt: "str" },
   { t: "eq", v: "deferred", vt: "str" }, { t: "else" },
-], 1350, 280, [["git_backup_success_origin", "git_backup_failure_clear"], ["git_backup_alert_build"], ["git_backup_deferred_gate"], ["git_backup_invalid_gate"]]);
+], 1350, 280, [["git_backup_success_origin", "git_backup_failure_clear"], ["git_backup_alert_build"], ["git_backup_hold_out"], ["git_backup_invalid_gate"]]);
 // A successful backup resolves an earlier failure: remove its persistent notice.
 grouped(groups.decision, {
   id: "git_backup_failure_clear", type: "api-call-service", z: TAB, g: groups.decision,
@@ -160,7 +160,7 @@ grouped(groups.decision, {
 });
 sw("git_backup_success_origin", groups.decision, "Sucesso veio da agenda diária?", "topic", "msg", [
   { t: "eq", v: "scheduled", vt: "str" }, { t: "else" },
-], 1430, 140, [["git_backup_success_gate"], ["git_backup_manual_success"]]);
+], 1430, 140, [["git_backup_normal_out"], ["git_backup_manual_success"]]);
 sw("git_backup_success_gate", groups.decision, "Atualização posterior é TESTE?", "_git_backup_test", "msg", [
   { t: "true" }, { t: "else" },
 ], 1640, 90, [["git_backup_dry_out"], ["git_backup_mark_daily_success"]]);
@@ -255,8 +255,8 @@ inject("git_backup_test_request", groups.test, "TESTE 2: pedido ao worker", [
 linkOut("git_backup_test_request_out", groups.test, "Pedido TESTE → gate real", "git_backup_test_request_in", 480, 730);
 linkIn("git_backup_test_request_in", groups.decision, "Receber pedido TESTE", "git_backup_test_request_out", "git_backup_request_gate", 770, 150);
 const testResult = (id, name, status, topic, x, y) => inject(id, groups.test, name, [
-  { p: "payload", v: `git-backup status=${status} request_id=test finished_at=synthetic`, vt: "str" },
-  { p: "_git_backup_test", v: "true", vt: "bool" }, { p: "topic", v: topic, vt: "str" },
+  { p: "payload", v: `git-backup status=${status} reason=${status==="deferred"?"maintenance_busy":"none"} exit_code=${status==="success"?0:status==="deferred"?75:1} request_id=20260101T040000Z-41 finished_at=synthetic`, vt: "str" },
+  { p: "_git_backup_test", v: "true", vt: "bool" }, { p: "topic", v: topic, vt: "str" },{p:"git_slot",vt:"date"},
 ], x, y, [["git_backup_test_result_out"]]);
 testResult("git_backup_test_success", "TESTE 3A: sucesso agendado", "success", "scheduled", 200, 840);
 testResult("git_backup_test_failure", "TESTE 3B: falha", "failed", "manual", 200, 900);
@@ -268,11 +268,94 @@ linkOut("git_backup_test_result_out", groups.test, "Resultado TESTE → parser r
 linkIn("git_backup_dry_in", groups.test, "Receber efeito TESTE", ["git_backup_dry_out", "git_backup_request_dry_out"], "git_backup_dry_run_terminal", 1060, 730);
 fn("git_backup_dry_run_terminal", groups.test, "TESTE FINAL: nenhum efeito enviado", "git-backup-dry-run.js", 0, 1340, 730, []);
 
+const continuityStart = nodes.length;
+const limitsGroup = group("git_backup_parameter_group","6. Parâmetros de admissão · limites máximos em ms",64,1960,1140,170,"#2563eb","#dbeafe");
+const copy = group("git_backup_continuity_group", "5. Cópia externa independente · sem publicação ou updates", 64, 1380, 2520, 520, "#0f766e", "#ccfbf1");
+linkOut("git_backup_hold_out", groups.decision, "Adiado → classificar", "git_backup_hold_in", 1550, 330);
+linkIn("git_backup_other_in", groups.decision, "Outros adiamentos", "git_backup_other_out", "git_backup_deferred_gate", 1580, 379);
+linkOut("git_backup_normal_out", groups.decision, "Sucesso → reserva", "git_backup_normal_in", 1900, 238);
+linkIn("git_backup_confirm_in", groups.decision, "Reserva normal", "git_backup_confirm_out", "git_backup_success_gate", 1910, 149);
+linkIn("git_backup_hold_in", copy, "Adiamento Git", "git_backup_hold_out", "git_backup_busy", 115, 1450);
+sw("git_backup_busy", copy, "Validação ocupada?", "payload.reason", "msg",
+  [{t:"eq",v:"validation_busy",vt:"str"},{t:"else"}], 290,1450,[["git_backup_code"],["git_backup_retry_limit"]]);
+grouped(copy,{id:"git_backup_retry_limit",type:"function",z:TAB,g:copy,name:"Só trava · uma tentativa",outputs:1,
+  x:295,y:1540,wires:[["git_backup_other_out"]],timeout:0,noerr:0,initialize:"",finalize:"",libs:[],func:`if (msg.payload.reason !== "maintenance_busy" || msg.payload.bridge_deferred !== true || msg.git_retried) {
+    node.status({fill:"yellow",shape:"ring",text:"Reconciliar Git · sem repetição"});
+    if (!msg._git_backup_test) node.error("git_backup_deferred_unresolved",msg);
+    return null;
+}
+msg.git_retried = true;
+return msg;`});
+linkOut("git_backup_other_out",copy,"Trava → aguardar","git_backup_other_in",475,1540);
+sw("git_backup_code",copy,"Adiamento válido?","payload.bridge_deferred","msg",[{t:"true"},{t:"else"}],
+  535,1450,[["git_backup_scheduled_only"],["git_backup_reject"]]);
+sw("git_backup_scheduled_only",copy,"Origem agendada?","payload.origin","msg",[{t:"eq",v:"scheduled",vt:"str"},{t:"else"}],
+  755,1450,[["git_backup_limits_out"],["git_backup_reject"]]);
+terminal("git_backup_reject",copy,"Sem autorização de cópia",{fill:"yellow",shape:"ring",text:"Git adiado"},735,1510);
+linkIn("git_backup_normal_in",copy,"Sucesso agendado","git_backup_normal_out","git_backup_limits_out",915,1510);
+linkOut("git_backup_limits_out",copy,"Consultar limites","git_backup_params_in",970,1450);
+linkIn("git_backup_params_in",limitsGroup,"Pedido","git_backup_limits_out","git_backup_limits",135,2040);
+linkOut("git_backup_params_out",limitsGroup,"Validar ciclo","git_backup_limits_in",570,2040);
+linkIn("git_backup_limits_in",copy,"Limites","git_backup_params_out","git_backup_cycle",1115,1450);
+grouped(limitsGroup,{id:"git_backup_limits",type:"change",z:TAB,g:limitsGroup,name:"Janela 20 min · recibo 90 s",
+  rules:[{t:"set",p:"copy_limits",pt:"msg",to:'{"window":1200000,"fresh":90000}',tot:"json"}],
+  x:355,y:2040,wires:[["git_backup_params_out"]]});
+grouped(copy,{id:"git_backup_cycle",type:"function",z:TAB,g:copy,name:"Validar ciclo e reservar uma vez",outputs:1,
+  x:1360,y:1450,timeout:0,noerr:0,initialize:"",finalize:"",libs:[],wires:[["git_backup_copy_only"]],
+  func:String.raw`const test = msg._git_backup_test === true;
+const p = msg.payload, now = Date.now(), slot = Number(msg.git_slot);
+const date = new Date(slot);
+const start = new Date(slot).setMinutes(0,0,0);
+const scheduled = test || (date.getHours() === 1 && date.getMinutes() === 0 && now-start < msg.copy_limits.window);
+const stamp = test ? now : Date.parse(p.finished_at);
+const limits = msg.copy_limits;
+const valid = Number.isInteger(limits.window) && limits.window > 0 && limits.window <= 1200000 &&
+    Number.isInteger(limits.fresh) && limits.fresh > 0 && limits.fresh <= 90000;
+if (!scheduled || !valid || !Number.isFinite(slot) || !Number.isFinite(stamp) || slot > now ||
+    now-slot >= limits.window || stamp < slot-999 || stamp > now || now-stamp > limits.fresh ||
+    p.origin !== "scheduled" || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(p.request_id) ||
+    !(p.status === "success" || (p.status === "deferred" && p.reason === "validation_busy" && p.bridge_deferred === true))) {
+    node.status({fill:"yellow",shape:"ring",text:"origem, prazo ou ID inválido"});
+    if (!test) node.error("git_backup_invalid_cycle",msg);
+    return null;
+}
+const day = new Date(slot).toISOString().slice(0,10);
+const key = test ? "copy_cycle_test" : "copy_cycle";
+const store = test ? "memoryOnly" : "persistent";
+const previous = flow.get(key,store);
+if (previous && previous.day >= day) {
+    node.status({fill:"yellow",shape:"ring",text:"ciclo já reservado"}); return null;
+}
+msg.copy_only = p.status === "deferred";
+msg.git_deadline = Math.min(start+limits.window,stamp+limits.fresh);
+flow.set(key,{day,at:now,window:limits.window,request_id:p.request_id,copy_only:msg.copy_only},store);
+node.status({fill:"blue",shape:"dot",text:day});
+return msg;`});
+sw("git_backup_copy_only",copy,"Somente cópia?","copy_only","msg",[{t:"true"},{t:"false"}],
+  1630,1450,[["git_backup_copy_test"],["git_backup_confirm_out"]]);
+linkOut("git_backup_confirm_out",copy,"Normal → atualização","git_backup_confirm_in",1790,1510);
+sw("git_backup_copy_test",copy,"TESTE sem efeito?","_git_backup_test","msg",[{t:"true"},{t:"else"}],
+  1870,1450,[["git_backup_copy_dry"],["git_backup_copy_id"]]);
+linkOut("git_backup_copy_dry",copy,"Simulação → terminal","git_backup_dry_in",2020,1510);
+nodes.find(n=>n.id==="git_backup_dry_in").links.push("git_backup_copy_dry");
+grouped(copy,{id:"git_backup_copy_id",type:"change",z:TAB,g:copy,name:"Git adiado · só cópia",
+  rules:[{t:"set",p:"payload.event",pt:"msg",to:"git_backup_deferred_copy",tot:"str"}],
+  x:2110,y:1450,wires:[["git_backup_copy_out"]]});
+linkOut("git_backup_copy_out",copy,"Somente cópia → ponte diária","daily_update_offsite_git_in",2320,1450);
+inject("git_backup_copy_replay",copy,"TESTE 4 · 75 agendado",[
+  {p:"payload",v:"git-backup status=deferred reason=validation_busy exit_code=75 request_id=20260101T040000Z-42 finished_at=synthetic",vt:"str"},
+  {p:"topic",v:"scheduled",vt:"str"},{p:"git_slot",vt:"date"},{p:"_git_backup_test",v:"true",vt:"bool"}
+],260,1800,[["git_backup_copy_replay_out"]]);
+linkOut("git_backup_copy_replay_out",copy,"TESTE → parser","git_backup_result_in",460,1800);
+nodes.find(n=>n.id==="git_backup_result_in").links.push("git_backup_copy_replay_out");
+grouped(copy,{id:"git_backup_copy_help",type:"comment",z:TAB,g:copy,name:"Reset 1 → TESTE 4 duas vezes",
+  info:"Primeira execução termina no dry-run. A repetição para na reserva. Reset limpa só a simulação. A cópia nunca dispara updates.",x:720,y:1800,wires:[]});
 next.push(...nodes);
 const dailyUpdateInput = next.find((node) => node.id === "daily_update_offsite_git_in");
 if (dailyUpdateInput && Array.isArray(dailyUpdateInput.links) && !dailyUpdateInput.links.includes("git_backup_daily_update_out")) {
   dailyUpdateInput.links.push("git_backup_daily_update_out");
 }
+if (dailyUpdateInput && !dailyUpdateInput.links.includes("git_backup_copy_out")) dailyUpdateInput.links.push("git_backup_copy_out");
 const dependencyBackupOutput = next.find((node) => node.id === "daily_update_dependency_backup_out");
 if (dependencyBackupOutput && Array.isArray(dependencyBackupOutput.links) && !dependencyBackupOutput.links.includes("git_backup_request_in")) {
   dependencyBackupOutput.links.push("git_backup_request_in");
@@ -281,7 +364,10 @@ const alexaMediaBackupOutput = next.find((node) => node.id === "daily_update_ale
 if (alexaMediaBackupOutput && Array.isArray(alexaMediaBackupOutput.links) && !alexaMediaBackupOutput.links.includes("git_backup_request_in")) {
   alexaMediaBackupOutput.links.push("git_backup_request_in");
 }
-const desired = routeLikeApproved(originalFlows, installNotificationHubs(next, { routeWires: false }));
+const positions = new Map(nodes.slice(continuityStart).map(({id,x,y,w,h})=>[id,w ? {x,y,w,h} : {x,y}]));
+const expanded = installNotificationHubs(next, {routeWires:false});
+for (const node of expanded) if (positions.has(node.id)) Object.assign(node, positions.get(node.id));
+const desired = routeLikeApproved(originalFlows, expanded);
 const desiredById = new Map(desired.map((node) => [node.id, node]));
 // Insert into the approved effect lane after the hubs expand the legacy layout.
 const bridgeNotice = alertCatalog("git_backup_bridge_notice", groups.effect, "Ponte · PT / EN", buildBridgeFailure, 2740, 700, "git_backup_notification_direct");

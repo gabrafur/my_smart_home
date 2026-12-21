@@ -659,6 +659,92 @@ assert.equal(
   "nodered_observabilidade_global_integration_failure_config_entry_test_icloud",
 );
 
+for (const [domain, state, expected] of [
+  ["smlight", "setup_retry", true],
+  ["smlight", "setup_error", false],
+  ["icloud", "setup_retry", false],
+]) {
+  const isolated = memory();
+  ensurePolicy(isolated);
+  const entries = [{ entry_id: "fixture", domain, state, disabled_by: null }];
+  assert.equal(runIntegrationSnapshot(entries, 1000000, isolated), null);
+  const notice = runIntegrationSnapshot(entries, 1061000, isolated)[0][0];
+  assert.equal(notice.payload.mobile_notification, true);
+  assert.equal(notice.observer_alert.audience, "owner");
+  assert.equal(notice.alert.message.includes("aguarde a religação"), expected);
+  if (expected) {
+    assert.match(notice.alert.translations.en.message, /if it is off/);
+    assert.doesNotMatch(notice.alert.message, /reautenticar/);
+    assert.equal(runIntegrationSnapshot(entries, 1062000, isolated), null);
+    const recovered = runIntegrationSnapshot([{...entries[0], state:"loaded"}], 1063000, isolated)[0][0];
+    assert.equal(recovered.payload.persistent_notification_operation, "dismiss");
+    assert.equal(recovered.payload.incident_key, notice.payload.incident_key);
+  }
+}
+
+// Use the actual manual inputs through normalization and the final dry-run boundary.
+{
+  const fixture = step => Object.fromEntries(byId.get("global_observer_test_integration_" + step).props
+    .map(({p, v, vt}) => [p, vt === "json" ? JSON.parse(v) : vt === "num" ? Number(v) : v === "true"]));
+  const run = (store, msg) => {
+    ensurePolicy(store);
+    return execute(code.integrationLifecycle, execute(code.integrationNormalize, structuredClone(msg), store), store)?.[0];
+  };
+  for (const mode of ["accepted", "missing", "delayed", "stale", "other", "unknown", "restart", "earlier", "multiple", "expired"]) {
+    const store = memory();
+    assert.equal(run(store, fixture("failure")), undefined);
+    const input = fixture("confirm");
+    if (mode === "missing") delete input._test_receipt;
+    if (mode === "delayed") input._test_receipt.issued--;
+    if (mode === "stale") input._test_bridge.expires = input.observer_now;
+    if (mode === "other") input._test_receipt.id = "old";
+    if (mode === "unknown" || mode === "restart") delete input._test_bridge;
+    if (mode === "earlier") input._test_bridge.since = input._test_receipt.since = 1001000;
+    if (mode === "multiple") input.config_entries.push({domain:"smlight", entry_id:"other", state:"loaded"});
+    if (mode === "expired") input._test_bridge.reminder = input.observer_now;
+    const [cloud, retry] = run(store, input);
+    assert.equal(cloud.payload.mobile_notification, true);
+    assert.equal(retry.payload.mobile_notification, mode !== "accepted", mode);
+    assert.equal(retry.payload.persistent_notification_operation, "create");
+    const dry = execute(code.guard, retry, store)[2];
+    execute(code.dryRun, dry, store);
+    const record = store.get("global_flow_observer_last_dry_run_v1");
+    assert.equal(record.dispatched, false);
+    assert.equal(record.mobile_requested, mode !== "accepted");
+    assert.equal(run(store, input), undefined);
+    const [, recovery] = run(store, fixture("recovery"));
+    assert.equal(recovery.payload.mobile_notification, mode !== "accepted");
+    assert.equal(recovery.payload.persistent_notification_operation, "dismiss");
+  }
+  const legacy = memory();
+  run(legacy, fixture("failure"));
+  const initial = fixture("confirm");
+  delete initial._test_receipt;
+  assert.equal(run(legacy, initial)[1].payload.mobile_notification, true);
+  const prior = Object.values(legacy.get("global_flow_observer_integrations_v1__test").incidents)
+    .find(item => item.domain === "smlight");
+  delete prior.mobile_requested;
+  delete prior.mobile_deferred;
+  const later = fixture("confirm");
+  const elapsed = legacy.get("global_observer_policy_v1", "persistent").reminder_hours * 3600000;
+  later.observer_now += elapsed;
+  later._test_bridge.checked = later.observer_now;
+  later._test_bridge.expires = later._test_bridge.reminder = later.observer_now + 30000;
+  assert.equal(run(legacy, later)[1].payload.mobile_notification, false);
+  const restored = fixture("recovery");
+  restored.observer_now = later.observer_now + 1000;
+  assert.equal(run(legacy, restored)[1].payload.mobile_notification, true);
+
+  const store = memory();
+  run(store, fixture("failure"));
+  run(store, fixture("confirm"));
+  const independent = fixture("confirm");
+  delete independent._test_bridge;
+  independent.observer_now++;
+  assert.equal(run(store, independent)[0].payload.mobile_notification, true);
+  assert.equal(run(store, independent), undefined);
+}
+
 const integrationStore = memory();
 ensurePolicy(integrationStore);
 execute(code.integrationLifecycle, {
@@ -992,21 +1078,24 @@ for (const recover of [true, false]) {
     error: { message: "TypeError: cannot read properties of undefined", source: { id: "parse_" + flowId, type: "function", name: "Normalizar" } },
     ...extra,
   });
-  const eva = runIngest(codeFault("daily_host_updates_tab"), audienceStore);
+  const eva = runIngest(codeFault("weekly_docs_review_tab"), audienceStore);
   assert.equal(eva.payload.notification_audience, "eva_private");
   assert.equal(eva.payload.incident_key, "nodered_technical_fault");
   assert.equal(eva.payload.shadow_fallback, false);
   assert.equal(eva.payload.mobile_notification, false);
   assert.equal(eva.payload.persistent_notification_operation, "create");
   assert.equal(eva._eva_policy.delivery_mode, "exclusive");
-  assert.match(eva.alert.message, /Para a Eva corrigir pelo MCP: aba daily_host_updates_tab, nó parse_daily_host_updates_tab/);
+  assert.match(eva.alert.message, /Para a Eva corrigir pelo MCP: aba weekly_docs_review_tab, nó parse_weekly_docs_review_tab/);
   const live = (m) => { const c = structuredClone(m); delete c._global_observer_test; c.payload.test_mode = false; return c; };
+  const updateFault = runIngest(codeFault("daily_host_updates_tab"), memory());
+  const [phone, panel, , privateUpdate] = execute(code.guard, live(updateFault), memory());
+  assert.ok(phone && panel && !privateUpdate, "daily update failures reach the owner and HA");
   const [mobile, persistent, , privateOut] = execute(code.guard, live(eva), memory());
   assert.equal(mobile, null, "Eva-only fault never reaches the phone");
   assert.equal(persistent, null, "Eva-only fault never reaches the HA panel");
   assert.equal(privateOut.payload.incident_key, "nodered_technical_fault");
 
-  const later = codeFault("daily_host_updates_tab", { observer_now: 1_000_000 + 24 * 3600000 });
+  const later = codeFault("weekly_docs_review_tab", { observer_now: 1_000_000 + 24 * 3600000 });
   const escalated = runIngest(later, audienceStore);
   assert.equal(escalated.payload.notification_audience, undefined, "still failing after 24 h reaches the owner");
   assert.equal(escalated.payload.audience_escalated, true);

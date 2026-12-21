@@ -13,10 +13,20 @@ const radioBody=(domain='Radio Browser',state='setup_retry',age='2')=>
 
 test('exact public Radio Browser notice pair preserves setup_retry without an authentication claim',()=>{
  const producer=fs.readFileSync(new URL('../../../../nodered/tools/functions/global-flow-observer-integration-lifecycle.js',import.meta.url),'utf8');
- assert(producer.includes('Falha na integração ${domainLabel(entry.domain)}'));
- assert(producer.includes('Falha persiste na integração ${domainLabel(entry.domain)}'));
- assert(producer.includes('A integração ${domainLabel(entry.domain)} permanece em '));
- assert(producer.includes('para consultar ou reautenticar a entrada.'));
+ // Exercise the producer rather than depending on its choice of local variable names.
+ const run=new Function('msg','flow','node',producer);
+ const state=new Map([['global_observer_policy_v1',{version:1,complete:true,status_confirm_seconds:60,reminder_hours:1}]]);
+ const invoke=observer_now=>run({observer_now,_integration_monitor_snapshot:{version:2,entries:[
+  {entry_id:'fixture',domain:'radio_browser',state:'setup_retry',failing:true,optional:false,availability_reason:null}
+ ]}},state,{status(){},warn(){},error(reason){assert.fail(reason)}});
+ assert.equal(invoke(1000000),null);
+ for(const [now,title,age] of [[1120000,'Falha na integração Radio Browser','2'],
+                               [4720000,'Falha persiste na integração Radio Browser','62']]){
+  const {alert}=invoke(now)[0][0];
+  assert.equal(alert.title,title);
+  assert.equal(alert.message,radioBody('Radio Browser','setup_retry',age));
+  assert.deepEqual(sanitizeContent(alert.title,alert.message).reason_codes,['setup_retry']);
+ }
  for(const title of ['Falha na integração Radio Browser','Falha persiste na integração Radio Browser','TESTE — Falha na integração Radio Browser']){
   for(const age of ['2','1.234']){
    const result=sanitizeContent(title,radioBody('Radio Browser','setup_retry',age));

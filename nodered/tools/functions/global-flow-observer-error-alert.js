@@ -30,7 +30,7 @@ if (msg.payload.producer_diagnosis) {
 // A producer decides with observer_alert.audience ("eva" | "owner"); without it a
 // diagnosed alert belongs to the owner, and an undiagnosed code fault is Eva's only
 // inside the technical tabs below. Still failing 24 h later, it reaches the owner.
-const EVA_TECHNICAL_TABS = new Set(["daily_host_updates_tab", "host_memory_guardian_tab",
+const EVA_TECHNICAL_TABS = new Set(["host_memory_guardian_tab",
     "local_ai_rtx_recovery_tab", "weekly_docs_review_tab", "codex_alertas_tab",
     "storage_health_tab", "recorder_retention_tab", "git_backup_tab"]);
 // Interruptions and unavailability keep their maintenance-aware owner route.

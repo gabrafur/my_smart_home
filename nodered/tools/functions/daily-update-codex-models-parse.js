@@ -15,6 +15,9 @@ const exit = text.match(/\bstage_exit=(\d+)\b/)?.[1];
 const requestId = text.match(/\brequest_id=([^ ]+)/)?.[1] ?? "unknown";
 const result = {
     version: 1, stage, request_id: requestId, status,
+    started_at: text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
+    finished_at: text.split(" ").find(t=>t.startsWith("finished_at="))?.slice(12) ?? null,
+    production: text.split(" ").includes("mode=production"),
     stage_exit: exit === undefined ? null : Number(exit),
     newest: { luna: slug("luna"), terra: slug("terra"), sol: slug("sol"), astra: slug("astra") },
     config: code("config"),
@@ -45,8 +48,7 @@ msg.payload = result;
 if (TEST_MODE) return msg;
 if (failed) {
     msg.observer_alert = {
-        // Audience rule: assistant tooling with the models in use unchanged; Eva fixes it via the MCP.
-        audience: "eva",
+        audience: "owner",
         copy_kind: "codex_models_update",
         copy_facts: { reason: result.reason },
         title: "Atualização noturna: modelos do Codex falharam",

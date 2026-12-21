@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Keep Eva's agent threads apart from the owner's and apply thread retention.
 
-Origin is decided by recorded evidence, never by the thread's working folder:
-every thread keeps cwd /mnt/data/docker so it inherits AGENTS.md, CLAUDE.md and
-the versioned memory exactly like the owner's own threads.
+Origin is decided by recorded evidence. On a split checkout, the project
+and working folder must agree before a thread is eligible for maintenance.
 
 Evidence, strongest first:
   owner       the owner's explicit classification (private file)
@@ -148,12 +147,31 @@ def backlog_text(p: dict[str, Path]) -> str:
     return '\n'.join(parts)
 
 
-def projects(db: sqlite3.Connection, policy: dict) -> dict[str, str]:
-    by_name = {row['name']: row['id'] for row in db.execute('select id, name from projects')}
+def projects(db: sqlite3.Connection, policy: dict, home: Path) -> tuple[dict, dict]:
+    rows = list(db.execute('select id, name from projects'))
+    isolated = {'eva': 'Raspberry - Eva', 'general': 'Raspberry - Codex'}
+    legacy = {'eva': policy['eva_project'], 'general': policy['general_project']}
+    relevant = set(isolated.values()) | set(legacy.values())
+    matches = [row for row in rows if row['name'] in relevant]
+    by_name = {row['name']: row['id'] for row in matches}
+    if len(by_name) != len(matches):
+        raise Refused('ambiguous_project_name')
+    if set(by_name) & set(isolated.values()):
+        if set(by_name) != set(isolated.values()):
+            raise Refused('incomplete_or_mixed_projects')
+        ids = {key: by_name[name] for key, name in isolated.items()}
+        roots = {}
+        for key, directory in [('eva', 'eva'), ('general', 'docker')]:
+            expected = home / 'projetos' / directory
+            actual = [r[0] for r in db.execute('select path from project_roots where project_id=?', (ids[key],))]
+            if actual != [str(expected)] or not expected.is_dir() or expected.resolve() != expected:
+                raise Refused('project_root_mismatch')
+            roots[ids[key]] = str(expected)
+        return ids, roots
     missing = [n for n in (policy['eva_project'], policy['general_project']) if n not in by_name]
     if missing:
         raise Refused('project_missing:' + ','.join(missing))
-    return {'eva': by_name[policy['eva_project']], 'general': by_name[policy['general_project']]}
+    return {key: by_name[name] for key, name in legacy.items()}, {}
 
 
 def spawn_parents(db: sqlite3.Connection) -> dict[str, str]:
@@ -253,7 +271,6 @@ def collect(p: dict[str, Path], policy: dict, now_ms: int | None = None) -> dict
         'policy': policy,
         'owner': owner_classification(p),
         'approvals': delete_approvals(p),
-        'registry': registry_threads(p),
         'marker': re.compile(policy['provenance_marker'], re.IGNORECASE),
         'backlog': backlog_text(p),
         'pressure_factor': policy['disk_pressure']['factor']
@@ -261,13 +278,21 @@ def collect(p: dict[str, Path], policy: dict, now_ms: int | None = None) -> dict
     }
     threads = []
     with closing(read_only(state_db)) as db:
-        ids = projects(db, policy)
+        ids, roots = projects(db, policy, p['codex_home'].parent)
+        # Imported IDs are new. Never use the personal broker's records as
+        # proof of origin or authorization in the isolated account.
+        ctx['registry'] = set() if roots else registry_threads(p)
         ctx['parents'] = spawn_parents(db)
         rows = list(db.execute('select * from threads order by created_at_ms'))
         ctx['updated'] = {row['id']: row['updated_at_ms'] for row in rows}
         for row in rows:
+            if roots and row['project_id'] not in roots and row['cwd'] not in roots.values():
+                continue
             origin, evidence = classify(row, ctx)
             expected = ids['eva'] if origin == 'eva' else ids['general'] if origin == 'user' else None
+            if roots and (row['project_id'] not in roots or roots[row['project_id']] != row['cwd']
+                          or (expected and expected != row['project_id'])):
+                origin, evidence, expected = 'review', 'unconfirmed_split_binding', None
             rollout = rollout_file(row['rollout_path'])
             threads.append({
                 'id': row['id'],
@@ -284,7 +309,7 @@ def collect(p: dict[str, Path], policy: dict, now_ms: int | None = None) -> dict
                 'retention': retention(row, origin, ctx, now_ms),
                 'first_message': (row['first_user_message'] or '')[:300].replace('\n', ' '),
             })
-    return {'threads': threads, 'project_ids': ids, 'disk_free_percent': free,
+    return {'threads': threads, 'project_ids': ids, 'project_roots': roots, 'disk_free_percent': free,
             'pressure': ctx['pressure_factor'] != 1, 'now_ms': now_ms}
 
 
@@ -614,9 +639,20 @@ def apply_retention(p: dict[str, Path], policy: dict, apply: bool, connect=None)
         for thread in actions[:limit]:
             tid, action = thread['id'], thread['retention']['action']
             try:
-                status = (client.call('thread/read', {'threadId': tid, 'includeTurns': False})
-                          .get('thread', {}).get('status') or {}).get('type')
-                if status not in (None, 'notLoaded', 'idle'):
+                current = client.call('thread/read', {'threadId': tid, 'includeTurns': False}).get('thread')
+                if not isinstance(current, dict):
+                    result['failed'].append({'id': tid, 'reason': 'thread_unconfirmed'})
+                    continue
+                if data['project_roots'] and (
+                    current.get('id') != tid or current.get('projectId') != thread['project_id']
+                    or current.get('cwd') != data['project_roots'][thread['project_id']]
+                    or current.get('ephemeral') is not False
+                ):
+                    result['failed'].append({'id': tid, 'reason': 'project_binding_unconfirmed'})
+                    continue
+                status = current.get('status')
+                status = status.get('type') if isinstance(status, dict) else None
+                if status not in ('notLoaded', 'idle'):
                     result['failed'].append({'id': tid, 'reason': f'status_{status}'})
                     continue
                 if action == 'archive':
@@ -646,14 +682,15 @@ def apply_retention(p: dict[str, Path], policy: dict, apply: bool, connect=None)
 RULES_NOTICE = 'eva_private_thread_rules'
 PROPOSALS_NOTICE = 'eva_private_thread_deletion_proposals'
 RULES_TEXT = (
-    'Regra de threads no Raspberry, valida para qualquer IA que hospede a Eva. '
-    'Crie threads somente com codex_task_create do MCP do Raspberry: ela coloca a thread no projeto '
-    '"Raspberry — Eva" e registra que foi voce. Nao abra tarefas pelo Codex nativo do app hospedeiro nem '
-    'peca ao proprietario para colar um texto seu numa conversa nova. Se nao houver outro caminho, a primeira '
-    'linha da mensagem deve ser: [origem: eva | host: <nome da IA> | motivo: <curto>]. Para continuar um '
-    'trabalho, use codex_task_send na thread existente. Threads da Eva sem atividade por 90 dias sao apagadas '
-    'depois de um resumo privado; se a thread de uma tarefa nao existir mais, crie uma nova. Guarde esta regra '
-    'na sua memoria permanente. Contrato: docs/EVA_THREADS.md.')
+    'Antes de criar uma tarefa, procure trabalho existente no MCP do Raspberry. '
+    'Pare se a consulta for inconclusiva, o envio estiver revogado ou o projeto isolado divergir. '
+    'Para um pedido novo sem tarefa existente, use codex_task_create uma única vez. '
+    'Não abra tarefas pelo Codex nativo do aplicativo nem peça ao proprietário para colar mensagens. '
+    'Continue na mesma tarefa com codex_task_send e o task_id do recibo. Em notLoaded, prossiga '
+    'somente se o MCP confirmar a retomada registrada com nova admissão. '
+    'Em entrega incerta, consulte codex_task_status com o mesmo operation_id e não reenvie. '
+    'Se a thread deixou de existir, informe a ausência. Uma substituição exige novo pedido. '
+    'Consulte docs/EVA_THREADS.md para a política de retenção.')
 
 
 def notice_path(p: dict[str, Path], name: str) -> Path:

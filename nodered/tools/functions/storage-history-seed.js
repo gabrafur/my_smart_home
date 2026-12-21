@@ -3,10 +3,11 @@ const policy = flow.get("storage_health_config_v1", "persistent");
 const age = Number(policy?.historyRetentionMs);
 const step = Number(policy?.sampleIntervalMs) > 0 ? Number(policy.sampleIntervalMs) : 900000;
 const retention = age >= 172800000 && age <= 2592000000 ? age : 691200000;
-// Keeps stored samples of any disk; imports only the current disk's rows, never over a sample.
+// Preserve samples across disk epochs.
 const epoch = flow.get("storage_health_disk_v1", "persistent");
 const cutoff = now - retention;
-const rows = Array.isArray(msg.payload) ? msg.payload.flat(2) : [];
+const input = msg.history_rows ?? msg.payload;
+const rows = Array.isArray(input) ? input.flat(2) : [];
 let history = flow.get("storage_health_history_v1", "persistent");
 if (!Array.isArray(history)) history = [];
 const valid = (point, from) => point?.source === "production" && Number.isFinite(point.ts) &&

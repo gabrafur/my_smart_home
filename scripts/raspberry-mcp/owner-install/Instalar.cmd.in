@@ -1,0 +1,94 @@
+@echo off
+setlocal DisableDelayedExpansion
+pushd "%~dp0" || exit /b 1
+echo Preparacao administrativa. Nao ativa politica, servicos ou fluxos.
+echo Use o alias SSH do Raspberry com a conta administrativa configurada.
+set "NRDEST="
+set /p "NRDEST=Alias SSH administrativo: "
+set NRDEST | %SystemRoot%\System32\findstr.exe /r /x "NRDEST=[a-zA-Z0-9][a-zA-Z0-9._-]*" >nul || goto fail
+set "SSH=%SystemRoot%\System32\OpenSSH\ssh.exe"
+set "WSL=%SystemRoot%\System32\wsl.exe"
+set "NRDIST="
+set "NRMULTI="
+for /f "delims=" %%D in ('%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command "foreach ($d in (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss\*' -ErrorAction SilentlyContinue)) { if ($d.DistributionName -match '^Ubuntu[-A-Za-z0-9._]*$') { $d.DistributionName } }"') do (
+    if defined NRDIST set "NRMULTI=1"
+    set "NRDIST=%%D"
+)
+if defined NRMULTI set "NRDIST="
+if defined NRDIST goto validate
+:choose
+set "NRDIST="
+echo Escolha o Ubuntu do PC principal.
+"%WSL%" --list --quiet || goto wslfail
+set /p "NRDIST=Nome exato da distribuicao WSL: "
+:validate
+set NRDIST | %SystemRoot%\System32\findstr.exe /r /x "NRDIST=[a-zA-Z0-9][a-zA-Z0-9._-]*" >nul || goto wslfail
+:selected
+echo Distribuicao WSL escolhida: %NRDIST%
+set "RUN=import sys,base64;exec(base64.b64decode(sys.argv[1]))"
+set "CODE=@BOOT@"
+set "PIN=@HASH@"
+set "REMOTE=.nr-owner-%RANDOM%-%RANDOM%-%RANDOM%.pyz"
+"%WSL%" -d %NRDIST% --exec /usr/bin/python3 -ISB -c "%RUN%" %CODE% package.pyz %PIN% wsl diagnose
+if "%errorlevel%"=="20" goto missing
+if not "%errorlevel%"=="0" goto wslfail
+goto menu
+:missing
+echo Confira se este e o Ubuntu correto antes de criar contas locais sem login.
+echo As contas criadas permanecem apos retirar as copias. Nenhuma chave sera criada.
+"%SystemRoot%\System32\choice.exe" /c SR /m "S sair, R criar somente as contas ausentes no WSL"
+if not "%errorlevel%"=="2" goto wslfail
+call :wslstep repair || goto wslfail
+:menu
+"%SystemRoot%\System32\choice.exe" /c VIP /m "V verificar, I instalar copia privada, P preservar e retirar copia"
+if errorlevel 4 goto fail
+if errorlevel 3 (set "ACTION=undo") else if errorlevel 2 (set "ACTION=install") else if errorlevel 1 (set "ACTION=check") else goto fail
+"%WSL%" -d %NRDIST% --exec /usr/bin/python3 -ISB -c "%RUN%" %CODE% package.pyz %PIN% test check || goto fail
+"%SSH%" -o StrictHostKeyChecking=yes "%NRDEST%" "umask 077 && set -C && cat > %REMOTE%" < package.pyz || goto fail
+call :wslstep check || goto cleanupfail
+call :pistep check || goto cleanupfail
+if "%ACTION%"=="check" goto done
+if "%ACTION%"=="undo" goto undo
+call :wslstep install
+if errorlevel 11 goto cleanupfail
+if errorlevel 10 goto already
+if errorlevel 1 goto cleanupfail
+call :pistep install && goto done
+echo Falha no Raspberry. Revertendo a nova copia WSL.
+call :wslstep undo || echo Reversao WSL incompleta. Verifique com V.
+goto cleanupfail
+:already
+call :pistep install || goto cleanupfail
+goto done
+:undo
+call :pistep undo || goto cleanupfail
+call :wslstep undo || goto cleanupfail
+:done
+call :clean || goto fail
+echo Concluido. Aprovacoes INATIVAS. Consulte LEIA-ME.txt.
+popd
+pause
+exit /b 0
+:wslfail
+echo Preparacao interrompida no WSL. Confira o resultado acima.
+"%WSL%" --list --verbose
+echo Nenhuma conexao SSH foi iniciada.
+popd
+pause
+exit /b 1
+:cleanupfail
+call :clean
+:fail
+echo Falha ou cancelamento. Use V para conferir as duas maquinas.
+popd
+pause
+exit /b 1
+:clean
+"%SSH%" -o StrictHostKeyChecking=yes "%NRDEST%" "rm -f -- %REMOTE%"
+exit /b %errorlevel%
+:wslstep
+"%WSL%" -d %NRDIST% --exec /usr/bin/sudo /usr/bin/python3 -ISB -c "%RUN%" %CODE% package.pyz %PIN% wsl %1
+exit /b %errorlevel%
+:pistep
+"%SSH%" -tt -o StrictHostKeyChecking=yes "%NRDEST%" "sudo /usr/bin/python3 -ISB -c '%RUN%' %CODE% %REMOTE% %PIN% pi %1"
+exit /b %errorlevel%

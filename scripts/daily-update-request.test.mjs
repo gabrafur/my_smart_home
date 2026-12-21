@@ -351,7 +351,8 @@ test("Node-RED Alexa Media requests preserve the exact target and sanitize the r
   assert.equal(read.status, 0, read.stderr);
   assert.match(read.stdout, /status=success target=v5\.16\.1/);
   assert.match(read.stdout, /request_id=/);
-  assert.doesNotMatch(read.stdout, /private|patch_state|checked_at/);
+  assert.doesNotMatch(read.stdout, /private|patch_state/);
+  assert.ok(read.stdout.endsWith(" checked_at=2026-09-14T13:30:04.072Z\n"));
   fs.rmSync(fixture, { recursive: true, force: true });
 });
 
@@ -493,7 +494,13 @@ test("each host stage invokes only its own updater", () => {
   fs.chmodSync(evaHelper, 0o755);
   fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
   fs.writeFileSync(helper, `#!/bin/sh\nprintf 'dietpi\\n' >> "${calls}"\n`);
-  fs.writeFileSync(node, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${calls}"\n`);
+  fs.writeFileSync(node, `#!/bin/sh
+printf '%s\\n' "$*" >> "${calls}"
+case "$2" in
+  home-assistant-core) echo 'image_homeassistant=current' >&3 ;;
+  containers) echo 'image_portainer=converged image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=current' >&3 ;;
+esac
+`);
   fs.writeFileSync(codexUpdater, `#!/bin/sh\nprintf 'codex-cli\\n' >> "${calls}"\necho 'codex-cli-update status=success action=current from=1.0.0 to=1.0.0'\n`);
   fs.writeFileSync(dockerUpdater, "fixture\n");
   fs.writeFileSync(offsiteBackup, "fixture\n");
@@ -708,7 +715,7 @@ test("heavy stages wait for memory and the DietPi stage reports restarted contai
   fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
   // The helper "restarts" one of two containers, as an engine upgrade without live-restore would.
   fs.writeFileSync(helper, `#!/bin/sh\nprintf 'dietpi\\n' >> "${calls}"\nprintf 'a 2026-11-17T01:00:00Z\\nb 2026-11-17T04:04:07Z\\n' > "${starts}"\n`);
-  fs.writeFileSync(node, `#!/bin/sh\ncase "$1" in *readiness*) echo 'readiness=degraded:zigbee2mqtt' ;; *) printf 'node %s\\n' "$2" >> "${calls}" ;; esac\n`);
+  fs.writeFileSync(node, `#!/bin/sh\ncase "$1" in *readiness*) echo 'readiness=degraded:zigbee2mqtt' ;; *) printf 'node %s\\n' "$2" >> "${calls}"; echo 'image_portainer=converged image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=current' >&3 ;; esac\n`);
   fs.writeFileSync(docker, `#!/bin/sh\ncase "$1" in ps) printf 'a\\nb\\n' ;; inspect) cat "${starts}" ;; esac\n`);
   fs.writeFileSync(starts, "a 2026-11-17T01:00:00Z\nb 2026-11-17T01:00:00Z\n");
   for (const file of [sudo, helper, node, docker]) fs.chmodSync(file, 0o755);
@@ -723,11 +730,39 @@ test("heavy stages wait for memory and the DietPi stage reports restarted contai
   }
   assert.equal(fs.existsSync(calls), false);
   fs.writeFileSync(meminfo, "MemTotal: 8000000 kB\nMemAvailable: 4194304 kB\n");
+  const dpkg = path.join(fixture,"dpkg-query");
+  fs.writeFileSync(dpkg,`#!/bin/sh
+case "$2" in
+ *Status-Want*) pass=after ;;
+ *) pass=before ;;
+esac
+shift 2
+for pkg in "$@"; do
+ if [ "$pass" = before ]; then echo "$pkg=1=installed"
+ else
+   case "$pkg" in
+    dropbear) echo "$pkg=1=hold installed" ;;
+    dropbear-bin) echo "$pkg=2=hold installed" ;;
+    bluez) echo "$pkg=2=install installed" ;;
+    *) echo "$pkg=1=install installed" ;;
+   esac
+ fi
+done
+`,{mode:0o755});
+  env.PATH=fixture+":"+process.env.PATH;
   const ok = spawnSync(runScript, ["dietpi"], {encoding: "utf8", env});
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(fs.readFileSync(detail, "utf8"), /^stage=dietpi stage_exit=0 failure_stage=unknown containers_restarted=1 readiness=degraded:zigbee2mqtt mode=production$/m);
+  assert.match(fs.readFileSync(detail, "utf8"), /^stage=dietpi stage_exit=0 failure_stage=unknown containers_restarted=1 readiness=degraded:zigbee2mqtt pkg_dropbear=held pkg_dropbear_bin=changed_held pkg_bluez=changed pkg_libtomcrypt1=unchanged pkg_docker_ce=[a-z_]+ pkg_docker_ce_cli=[a-z_]+ pkg_docker_ce_rootless_extras=[a-z_]+ pkg_containerd_io=[a-z_]+ pkg_docker_compose_plugin=[a-z_]+ pkg_docker_buildx_plugin=[a-z_]+ pkg_docker_model_plugin=[a-z_]+ mode=production$/m);
+  const envelope="host-update stage=dietpi status=success request_id=20261218T040000Z-1234567 started_at=2026-12-18T04:00:00Z finished_at=2026-12-18T04:05:00Z ";
+  assert.ok((envelope+fs.readFileSync(detail,"utf8").trim()).length<=700);
   assert.equal(spawnSync(runScript, ["containers"], {encoding: "utf8", env}).status, 0);
   assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), ["dietpi", "node containers"]);
+  assert.match(fs.readFileSync(detail,"utf8"),/image_nodered=held/);
+  for (const line of ["", "image_nodered=held", "image_portainer=converged image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=current image_nodered=current"]) {
+    fs.writeFileSync(node, "#!/bin/sh\nif [ \"$2\" = containers ]; then echo '"+line+"' >&3; fi\n");
+    assert.equal(spawnSync(runScript, ["containers"], {encoding:"utf8",env}).status,70);
+    assert.match(fs.readFileSync(detail,"utf8"),/reason=image_receipt_invalid/);
+  }
   fs.rmSync(fixture, { recursive: true, force: true });
 });
 

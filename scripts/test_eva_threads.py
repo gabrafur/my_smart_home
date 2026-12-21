@@ -336,6 +336,8 @@ class EvaThreadsTest(unittest.TestCase):
         rule = json.loads((spool / 'eva_private_thread_rules.json').read_text())
         self.assertEqual(sorted(rule), ['created_at', 'message', 'notification_id', 'schema_version', 'title'])
         self.assertIn('codex_task_create', rule['message'])
+        self.assertIn('codex_task_status', rule['message'])
+        self.assertNotIn('crie uma nova', rule['message'])
         self.assertLessEqual(len(rule['message']), 6000)
         self.assertEqual(os.stat(spool / 'eva_private_thread_rules.json').st_mode & 0o777, 0o640)
         proposal = json.loads((spool / 'eva_private_thread_deletion_proposals.json').read_text())
@@ -348,6 +350,54 @@ class EvaThreadsTest(unittest.TestCase):
         result = et.sync_notices(et.paths(), self.policy, et.collect(et.paths(), self.policy, later))
         self.assertEqual(result, {'rules': 'retired', 'proposals': 'retired'})
         self.assertEqual(list(spool.iterdir()), [], 'a resolved notice is removed, never left behind')
+
+    def split_projects(self):
+        roots = {EVA: self.f.root / 'projetos/eva', GERAL: self.f.root / 'projetos/docker'}
+        with sqlite3.connect(self.f.codex / 'state_5.sqlite') as db:
+            db.execute('create table project_roots(project_id text, path text)')
+            for key, name in [(EVA, 'Raspberry - Eva'), (GERAL, 'Raspberry - Codex')]:
+                roots[key].mkdir(parents=True)
+                db.execute('update projects set name=? where id=?', (name, key))
+                db.execute('insert into project_roots values (?,?)', (key, str(roots[key])))
+        return roots
+
+    def test_split_retention_rechecks_target_before_acting(self):
+        roots = self.split_projects()
+        self.f.thread(1, cwd=str(roots[EVA]), project_id=EVA, updated_at_ms=NOW - 100 * DAY,
+                      first_user_message='[origem: eva]')
+        self.f.thread(2, cwd=str(roots[GERAL]), updated_at_ms=NOW - 40 * DAY)
+        client = FakeClient()
+        def read(method, params):
+            self.assertEqual(method, 'thread/read')
+            tid_now = params['threadId']
+            return {'thread': {'id': tid_now, 'projectId': GERAL, 'cwd': str(roots[GERAL]),
+                               'ephemeral': False, 'status': {'type': 'idle'} if tid_now == tid(1) else {}}}
+        client.call = read
+        with mock.patch.object(et.time, 'time', return_value=NOW / 1000):
+            result = et.apply_retention(et.paths(), self.policy, True, connect=lambda: client)
+        self.assertEqual(len(result['failed']), 2)
+        self.assertEqual(result['deleted'] + result['archived'], [])
+
+    def test_split_projects_require_matching_roots_and_independent_origin(self):
+        roots = self.split_projects()
+        self.f.thread(1, cwd=str(roots[EVA]), project_id=EVA, first_user_message='[origem: eva]')
+        self.f.thread(2, cwd=str(roots[EVA]), project_id=EVA, updated_at_ms=NOW-200*DAY)
+        self.f.thread(3, cwd=str(roots[GERAL]), project_id=EVA, updated_at_ms=NOW-200*DAY)
+        self.f.thread(4, cwd=str(roots[GERAL]))
+        self.f.thread(5, project_id='other')
+        with mock.patch.object(et, 'registry_threads', side_effect=AssertionError('personal registry')):
+            data = et.collect(et.paths(), self.policy, NOW)
+        rows = self.by_id(data)
+        self.assertEqual(rows[tid(1)]['origin'], 'eva')
+        for n in (2, 3):
+            self.assertEqual(rows[tid(n)]['origin'], 'review')
+            self.assertIsNone(rows[tid(n)]['retention'])
+        self.assertEqual(rows[tid(4)]['origin'], 'user')
+        self.assertNotIn(tid(5), rows)
+        with sqlite3.connect(self.f.codex / 'state_5.sqlite') as db:
+            db.execute('update project_roots set path=?', (str(roots[GERAL]),))
+        with self.assertRaisesRegex(et.Refused, 'project_root_mismatch'):
+            et.collect(et.paths(), self.policy, NOW)
 
     def test_missing_project_is_refused(self):
         db = sqlite3.connect(self.f.codex / 'state_5.sqlite')

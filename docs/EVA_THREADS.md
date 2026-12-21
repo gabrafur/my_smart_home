@@ -9,6 +9,25 @@ mantêm acesso à memória do projeto e quanto tempo cada thread é guardada.
 
 ## Onde cada thread fica
 
+A conta isolada usa duas cópias separadas. Raspberry - Eva usa
+`~/projetos/eva` e Raspberry - Codex usa `~/projetos/docker`. Cada cópia
+tem suas instruções de projeto. A pasta de produção e o projeto compartilhado
+anterior ficam fora do escopo das tarefas.
+
+Confira o ID registrado do projeto, a raiz única, a pasta de trabalho e a
+prova de origem antes de agir. Nome duplicado, instalações misturadas ou
+divergência exigem revisão. Não associe registros antigos pela contagem.
+O vínculo local sozinho não concede comunicação.
+
+Procure trabalho existente primeiro. Continue por codex_task_send apenas
+com admissão e prontidão confirmadas. Crie uma única vez por codex_task_create
+somente após confirmar ausência. Pare em caso de revogação ou metadados
+incompletos. Em `notLoaded`, exija que o MCP confirme a retomada registrada
+com nova admissão. Use o ID da tarefa, sem substituí-lo pelo ID da thread. Reconcilie entregas incertas antes de repetir.
+Consulte as [instruções da IA hospedeira](raspberry-mcp/prompts/eva-threads.md).
+
+## Configuração compartilhada anterior (desativada, não aplicar)
+
 O Codex tem dois projetos com a mesma raiz, `/mnt/data/docker`:
 
 | Projeto | Conteúdo |
@@ -60,7 +79,7 @@ do proprietário e as ainda em revisão em **Raspberry — Geral**. Em 17/12/202
 as 27 threads ativas sem atribuição receberam a atribuição correspondente, com
 o app fechado e backup prévio do estado local.
 
-## Regra para a Eva, em qualquer IA hospedeira
+### Regra para a Eva, em qualquer IA hospedeira
 
 - Criar threads somente por `codex_task_create` do MCP do Raspberry. Não abrir
   tarefas pelo Codex nativo do app que a hospeda.
@@ -69,7 +88,7 @@ o app fechado e backup prévio do estado local.
 - O texto pronto para colar nas instruções da IA hospedeira está em
   [prompts/eva-threads.md](raspberry-mcp/prompts/eva-threads.md).
 
-## Memória: por que não há subpasta
+### Memória: por que não há subpasta
 
 Toda thread, da Eva ou do proprietário, roda em `/mnt/data/docker`. Assim ela
 herda `AGENTS.md`, `CLAUDE.md`, a memória versionada em `.codex/memories/` e o
@@ -79,6 +98,14 @@ Code é guardada por diretório de trabalho, então a Eva perderia essa memória
 a política aprovada do broker fixa o diretório `/mnt/data/docker`.
 
 ## Organizador
+
+Nos projetos isolados, a classificação usa o registro do proprietário,
+a marca de origem ou o nome gerado pelo broker com a origem esperada.
+O organizador ignora IDs do registro anterior. Vínculos conflitantes vão
+para revisão sem mover, arquivar ou apagar a thread. Antes de arquivar ou
+apagar, ele confere novamente o ID, o projeto, a pasta, a persistência e
+o estado da thread no servidor. O procedimento de mudança de projeto
+abaixo só se aplica à instalação compartilhada.
 
 `scripts/eva-threads.py` lê o estado do Codex e o registro do broker em modo
 somente leitura e age pelo app-server do Codex:
@@ -91,7 +118,7 @@ somente leitura e age pelo app-server do Codex:
 | `reconcile --apply` | Move para o projeto Eva só threads com prova de origem e tira dele as threads classificadas pelo proprietário como dele |
 | `retention --apply` | Arquiva e apaga conforme a política (sem `--apply`, só simula) |
 | `approve-deletions` | Aprova apagar as threads do proprietário hoje propostas |
-| `maintain` | Tudo acima em sequência, mais os avisos à Eva (cron diário 05:47) |
+| `maintain` | Reconciliação, retenção, relatório e avisos. A aprovação do proprietário continua separada |
 
 O Codex não expõe método público para trocar o projeto de uma thread. O
 `reconcile --apply` grava o projeto no banco de estado do Codex com

@@ -9,6 +9,25 @@ the project memory and how long each thread is kept.
 
 ## Where each thread lives
 
+The isolated account has two separate checkouts. Raspberry - Eva uses
+`~/projetos/eva` and Raspberry - Codex uses `~/projetos/docker`. Each checkout
+provides its own project instructions. The production directory and the
+former shared project are outside the task scope.
+
+Check the registered project ID, its single root, the working directory and
+origin evidence before any action. A duplicate name, mixed installations
+or a mismatch requires review. Never map legacy broker records by count.
+A local project association alone does not grant communication.
+
+Look up existing work first. Continue through codex_task_send only when
+admitted and ready. Create once through codex_task_create only when absence
+is confirmed. Stop on revocation or incomplete metadata. For
+`notLoaded`, require the MCP to confirm the registered resume path with
+fresh admission. A workspace thread ID cannot substitute for the task ID. Reconcile
+uncertain delivery before any retry. See [the host instructions](raspberry-mcp/prompts/eva-threads.en.md).
+
+## Historical shared setup (retired, do not apply)
+
 Codex has two projects with the same root, `/mnt/data/docker`:
 
 | Project | Content |
@@ -62,7 +81,7 @@ in **Raspberry — Eva**, the owner's and those still under review in
 assignment got the matching one, with the app closed and a backup of the local
 state taken first.
 
-## Rule for Eva, in any host AI
+### Rule for Eva, in any host AI
 
 - Create threads only through the Raspberry MCP's `codex_task_create`. Do not
   open tasks through the native Codex of the app hosting it.
@@ -71,7 +90,7 @@ state taken first.
 - The text ready to paste into the host AI's instructions is in
   [prompts/eva-threads.en.md](raspberry-mcp/prompts/eva-threads.en.md).
 
-## Memory: why there is no subfolder
+### Memory: why there is no subfolder
 
 Every thread, Eva's or the owner's, runs in `/mnt/data/docker`. That way it
 inherits `AGENTS.md`, `CLAUDE.md`, the versioned memory in `.codex/memories/`
@@ -81,6 +100,13 @@ per working directory, so Eva would lose that memory, and the broker's approved
 policy pins the directory `/mnt/data/docker`.
 
 ## Organizer
+
+For isolated projects, classification uses the owner's explicit record,
+the origin marker or a broker-generated name with the expected source.
+The organizer ignores legacy broker IDs. Conflicting bindings go to review
+without a move or retention action. Before archiving or deleting, it checks
+the live thread ID, project, path, persistence and status again. The legacy
+move procedure below applies only to shared installations.
 
 `scripts/eva-threads.py` reads the Codex state and the broker record in
 read-only mode and acts through the Codex app-server:
@@ -93,7 +119,7 @@ read-only mode and acts through the Codex app-server:
 | `reconcile --apply` | Moves to the Eva project only threads with a proof of origin, and out of it the threads the owner classified as theirs |
 | `retention --apply` | Archives and deletes according to the policy (without `--apply`, only simulates) |
 | `approve-deletions` | Approves deleting the owner's threads proposed today |
-| `maintain` | Everything above in sequence, plus the notices to Eva (daily cron 05:47) |
+| `maintain` | Reconciliation, retention, report and notices. No automatic owner approval |
 
 Codex exposes no public method to change a thread's project. `reconcile --apply`
 writes the project in the Codex state database with a comparison of the previous

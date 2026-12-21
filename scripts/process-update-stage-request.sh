@@ -57,10 +57,12 @@ unresolved() {
   exit 70
 }
 case "$stage:$resuming" in
-  codex-cli:true|raspberry-vault:true)
+  offsite-backup:true|dietpi:true|home-assistant-core:true|containers:true|codex-cli:true|raspberry-vault:true)
     # A crash after the atomic result rename can leave a stale claim.
     previous=$(sed -n '1p' "$result_file" 2>/dev/null || true)
     case "$previous" in
+      "host-update stage=$stage status=deferred request_id=$request_id started_at="*" exit_code=75 "*)
+        rm -f -- "$processing_file"; exit 0 ;;
       "host-update stage=$stage status=success request_id=$request_id started_at="*|"host-update stage=$stage status=failed request_id=$request_id started_at="*)
         rm -f -- "$processing_file"
         exit 0 ;;
@@ -73,12 +75,15 @@ case "$stage" in
   *) trap 'restore_request; exit 75' HUP INT TERM ;;
 esac
 
+if [ "$stage" = dietpi ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
+  /usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" reserve-update || unresolved
+fi
+git_binding=""
 # A late Git success cannot start a second capture after a standalone
 # admission, including an interrupted one. Both workers hold the daily lock.
 if [ "$stage" = offsite-backup ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
-  day=$(TZ=America/Sao_Paulo date +%F)
-  if [ -d "$repo_root/.local-state/offsite-backup-evidence/git-deferred-$day" ]; then
-    publish_result "host-update stage=$stage status=failed request_id=$request_id finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) reason=standalone_already_admitted readiness=unknown"
+  if ! git_binding=$(/usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" admit); then
+    publish_result "host-update stage=$stage status=failed request_id=$request_id finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) reason=offsite_admission_refused readiness=unknown"
     held=$(mktemp "$trigger_dir/$stage-held-$request_id.XXXXXX")
     mv "$processing_file" "$held"
     exit 70
@@ -153,30 +158,23 @@ case "$stage:$status:$detail" in
       *) status=70; detail="reason=maintenance_return_unconfirmed $detail" ;;
     esac ;;
 esac
-if [ "$status" -eq 75 ]; then
+if [ "$status" -eq 75 ] && { [ "$trigger_dir" != "$repo_root/homeassistant/.daily-update-trigger" ] ||
+    { [ "$stage" != offsite-backup ] && [ "$stage" != dietpi ]; }; }; then
   restore_request
   trap - HUP INT TERM
   exit 75
 fi
 
-if [ "$output" != "$detail_file" ]; then
-  # Keep the claim until the terminal result is visible. On interruption
-  # the next invocation reconciles it without starting another CLI update.
-  trap - HUP INT TERM
-  outcome=success
-  suffix=""
-  if [ "$status" -ne 0 ]; then outcome=failed; suffix=" exit_code=$status"; fi
-  publish_result "host-update stage=$stage status=$outcome request_id=$request_id started_at=$started_at finished_at=$finished_at$suffix $detail"
-  rm -f -- "$processing_file"
-  exit "$status"
-fi
-
-rm -f -- "$processing_file"
+# A reserved operation is terminal even on deferral. An interrupted
+# publication keeps its claim for reconciliation by the same ID.
 trap - HUP INT TERM
-if [ "$status" -eq 0 ]; then
-  publish_result "host-update stage=$stage status=success request_id=$request_id started_at=$started_at finished_at=$finished_at $detail"
-  exit 0
-fi
-
-publish_result "host-update stage=$stage status=failed request_id=$request_id started_at=$started_at finished_at=$finished_at exit_code=$status $detail"
+outcome=success
+suffix=""
+case "$status" in
+  0) ;;
+  75) outcome=deferred; suffix=" exit_code=75" ;;
+  *) outcome=failed; suffix=" exit_code=$status" ;;
+esac
+publish_result "host-update stage=$stage status=$outcome request_id=$request_id started_at=$started_at finished_at=$finished_at$suffix ${git_binding:+$git_binding }$detail"
+rm -f -- "$processing_file"
 exit "$status"

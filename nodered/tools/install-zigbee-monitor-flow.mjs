@@ -286,7 +286,9 @@ change("zigbee_route_recovery_failed", groups.component, "Registrar falha e cool
 terminal("zigbee_route_response_invalid", groups.component, "Ignorar resposta não correlacionada", { fill: "grey", shape: "ring", text: "resposta ignorada" }, 2570, 1890);
 
 linkIn("zigbee_network_effect_in", groups.effect, "Receber estado da rede", "zigbee_network_effect_out", "zigbee_phase_switch", 5190, 250);
-nodes.find(n => n.id === "zigbee_network_effect_in").wires[0].push("zigbee_network_event_switch", "zigbee_publications_expand");
+nodes.find(n => n.id === "zigbee_network_effect_in").wires[0].push("zigbee_network_event_switch", "zigbee_publications_expand", "zigbee_bridge_coverage");
+fn("zigbee_bridge_coverage", groups.effect, "Queda atual para SMLIGHT", "zigbee-bridge-coverage.js", 0, 460, 2950, []);
+fn("zigbee_mobile_receipt", groups.effect, "Aceite do alerta da ponte", "zigbee-mobile-receipt.js", 0, 2700, 2720, []);
 sw("zigbee_phase_switch", groups.effect, "Estado canônico: online, offline ou transição?", "zigbee_state.phase", "msg", [{ t: "eq", v: "online", vt: "str" }, { t: "eq", v: "offline", vt: "str" }, { t: "else" }], 5430, 120, [["zigbee_status_online"], ["zigbee_status_offline"], ["zigbee_status_transition"]]);
 terminal("zigbee_status_online", groups.effect, "OBSERVAR: rede online", { fill: "green", shape: "dot", text: "Zigbee online" }, 5690, 70);
 terminal("zigbee_status_offline", groups.effect, "OBSERVAR: rede offline", { fill: "red", shape: "ring", text: "Zigbee offline" }, 5690, 120);

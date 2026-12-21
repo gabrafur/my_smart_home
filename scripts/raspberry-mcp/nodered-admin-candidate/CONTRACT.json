@@ -8,7 +8,7 @@
     "expires_at": "exact admitted expiry supplied by sealed parent",
     "maximum_deploys_per_24h": 4,
     "minimum_deploy_spacing_seconds": 60,
-    "maximum_plan_age_seconds": 900
+    "maximum_plan_age_seconds": 3600
   },
   "transport_contract": {
     "fetch": "returns exact {rev: opaque nonempty string, flows: bounded full private node array}",

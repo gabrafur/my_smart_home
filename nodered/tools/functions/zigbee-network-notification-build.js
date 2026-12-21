@@ -7,16 +7,16 @@ const bridge = state.kind === "bridge";
 const stamp = " " + msg.zigbee_now_iso + " · " + state.incident_id;
 const sec = msg.policy.recovery_confirmation_s;
 const [sub, fact, subEn, factEn] = done ? bridge ? [
-    "ponte disponível", "Online direto estável por " + sec + " s. Ponte disponível. O que fazer: nenhuma ação.",
-    "bridge available", "Direct online stable for " + sec + " s. The outage ended. What to do: no action needed."
+    "ponte disponível", "Ponte estável há " + sec + " s. O que fazer: nenhuma ação.",
+    "bridge available", "Bridge stable for " + sec + " s. What to do: no action needed."
 ] : [
     "observação restabelecida", "Amostra nova e " + sec + " s estáveis. Coleta normal. O que fazer: nenhuma ação.",
     "observation restored", "New sample and " + sec + " s stable. Monitoring resumed. What to do: no action needed."
 ] : bridge ? [
-    "ponte indisponível", (msg.collection_restored ? "Observação restabelecida. " : state.loss ? "Perda de observação. " : "") +
-        "Offline direto. Os comandos podem falhar. O que fazer: verifique o Zigbee2MQTT e o MQTT.",
+    "ponte indisponível", (msg.collection_restored ? "Observação restabelecida. " : state.loss ? "Sem dados recentes. " : "") +
+        "A ponte caiu. Comandos podem falhar. O que fazer: se a parada foi planejada, aguarde. Senão, confira energia e conexão do coordenador.",
     "bridge unavailable", (msg.collection_restored ? "Observation restored. " : state.loss ? "Observation lost. " : "") +
-        "Bridge reported offline. Commands may fail. What to do: check Zigbee2MQTT and MQTT."
+        "Bridge reported offline. Commands may fail. What to do: if planned, wait. Otherwise check coordinator power and connection."
 ] : [
     "perda de observação", "Sem coleta. Ponte em estado incerto. O que fazer: verifique o MQTT.",
     "observation lost", "No sample. Bridge status unknown. What to do: check MQTT."

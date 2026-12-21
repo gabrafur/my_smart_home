@@ -42,11 +42,11 @@ function fixture() {
       if (id.startsWith('operations_daily_')) {
         assert.fail(`normal automatic firmware must not ask for approval: ${id}`);
       }
-      if (id === 'daily_update_inventory_kia_out') { protectedRoutes.push(id); continue; }
+      if (['daily_update_inventory_kia_out','daily_update_inventory_alexa_out','daily_update_inventory_hacs_out'].includes(id)) { protectedRoutes.push(id); continue; }
       if (id === 'daily_update_inventory_record') continue;
       if (n.type === 'inject') {
         for (const p of n.props) {
-          const value = p.vt === 'json' ? JSON.parse(p.v) : p.vt === 'bool' ? p.v === 'true' : p.v;
+          const value = p.vt === 'jsonata' ? await jsonata(p.v).evaluate(msg) : p.vt === 'json' ? JSON.parse(p.v) : p.vt === 'bool' ? p.v === 'true' : p.v;
           set(msg, p.p, value);
         }
         send(0, msg);
@@ -82,9 +82,26 @@ function fixture() {
   return { run, effects, dry, alerts, protectedRoutes, refreshes, scans, store };
 }
 const fact = (attrs = {}, entity_id = 'update.synthetic_controller') => ({
-  entity_id, state: 'on', attributes: { device_class: 'firmware', friendly_name: 'Synthetic controller', installed_version: '1', latest_version: '2', in_progress: false, ...attrs },
+  entity_id, last_reported:new Date().toISOString(), state: 'on', attributes: { device_class: 'firmware', supported_features:1, friendly_name: 'Synthetic controller', installed_version: '1', latest_version: '2', in_progress: false, ...attrs },
 });
 const message = (entity, extra = {}) => ({ payload: [entity], update_policy: policy, ...extra });
+for (const [entity,name,features,target] of [
+    ["update.tuya_switch","Tuya",1,"ordinary"],["update.tuya_switch","Tuya",0,"hacs"],
+    ["update.localtuya_firmware","Firmware",1,"hacs"],["update.tuya_vacuum_maps_firmware","Firmware",1,"hacs"],
+    ["update.alexa_media_player_update","Tuya firmware",1,"alexa"],["update.kia_uvo_update","Firmware",1,"kia"],
+    ["update.slzb_radio","Tuya",1,"radio"],["update.tuya_bridge","SMLIGHT",1,"radio"]
+]) {
+    const branch=fixture();
+    await branch.run("daily_update_inventory_normalize",message(fact({friendly_name:name,supported_features:features},entity)));
+    assert.equal(branch.effects.length,target==="ordinary"?1:0,entity+" cannot cross the wrong physical boundary");
+    if (["hacs","alexa","kia"].includes(target)) assert.deepEqual(branch.protectedRoutes,["daily_update_inventory_"+target+"_out"]);
+    if (target==="radio") assert.equal(branch.protectedRoutes.length,0);
+}
+for(const attrs of [{device_class:"software"},{supported_features:0},{supported_features:"1"},{supported_features:undefined}]){
+  const noPermission=fixture();
+  await noPermission.run("daily_update_inventory_normalize",message(fact({friendly_name:"Firmware",...attrs})));
+  assert.equal(noPermission.effects.length,0,"a label alone cannot authorize firmware");
+}
 const current = fixture();
 await current.run('daily_update_inventory_normalize', message(fact()));
 assert.equal(current.effects.length, 1, 'new firmware installs automatically without daily/manual authorization');
@@ -98,13 +115,18 @@ await current.run('daily_update_inventory_normalize', message(fact(), { _ha_upda
 assert.equal(current.effects.length, 3, 'dry-run never dispatches an installation');
 assert.equal(current.dry.length, 1, 'test and production have separate dedupe state');
 assert.ok(current.alerts.length > 0);
-for (const attrs of [{ in_progress: true }, { in_progress: 0 }, { latest_version: null }, { latest_version: '' }, { latest_version: 'unknown' }, { latest_version: 'unavailable' }, { latest_version: '1' }]) {
+for (const attrs of [{ in_progress: undefined }, { in_progress: null }, { in_progress: true }, { in_progress: 0 }, { latest_version: null }, { latest_version: '' }, { latest_version: 'unknown' }, { latest_version: 'unavailable' }, { latest_version: '1' }]) {
   const f = fixture(); await f.run('daily_update_inventory_normalize', message(fact(attrs)));
   assert.equal(f.effects.length, 0, JSON.stringify(attrs));
 }
 for (const age of [-10000, 41 * 60000]) {
   const f = fixture(); await f.run('daily_update_inventory_normalize', message(fact(), { update_observed_at: Date.now() - age }));
   assert.equal(f.effects.length, 0, 'future and stale snapshots cannot install');
+}
+for(const last_reported of [undefined,null,"invalid",new Date(Date.now()+60000).toISOString(),new Date(Date.now()-41*60000).toISOString(),new Date(1000).toISOString()]){
+  const f=fixture();
+  await f.run("daily_update_inventory_normalize",message({...fact({friendly_name:"Tuya"},"update.tuya_switch"),last_reported}));
+  assert.equal(f.effects.length,0,"stale or missing source time must block physical updates");
 }
 const shared = fixture(); await shared.run('daily_update_firmware_test_auto', {});
 assert.equal(shared.effects.length, 0); assert.equal(shared.dry.length, 1,

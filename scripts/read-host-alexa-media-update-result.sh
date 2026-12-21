@@ -15,4 +15,12 @@ request_id=$(printf '%s' "$line" | sed -n 's/.* request_id=\([A-Za-z0-9_.:-]*\).
 [ -n "$status" ] || { echo "Alexa Media update result is invalid" >&2; exit 65; }
 [ -n "$target" ] || target=unknown
 [ -n "$request_id" ] || request_id=unknown
-printf 'alexa-media-update status=%s target=%s request_id=%s\n' "$status" "$target" "$request_id"
+# Forward a single canonical UTC clock. Do not echo diagnostic text.
+stamp=$(printf '%s\n' "$line" | LC_ALL=C awk '
+  {for(i=1;i<=NF;i++) if($i ~ /^checked_at=/) {n++; t=substr($i,12)}}
+  END {if(n==1) print t}')
+suffix=""
+if printf '%s\n' "$stamp" | LC_ALL=C grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{3})?Z$'; then
+  suffix=" checked_at=$stamp"
+fi
+printf 'alexa-media-update status=%s target=%s request_id=%s%s\n' "$status" "$target" "$request_id" "$suffix"
