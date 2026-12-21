@@ -138,13 +138,18 @@ O monitor aplica a regra em `global_observer_error_alert`:
 2. Sem declaração, um alerta com diagnóstico do produtor (`title` e
    `message`) é do proprietário.
 3. Sem diagnóstico, um erro de execução de código (classe `erro de execução`)
-   numa aba técnica é da Eva. Abas técnicas: `daily_host_updates_tab`,
+   numa aba técnica é da Eva. As abas técnicas são
    `host_memory_guardian_tab`, `local_ai_rtx_recovery_tab`,
    `weekly_docs_review_tab`, `codex_alertas_tab`, `storage_health_tab`,
    `recorder_retention_tab` e `git_backup_tab`. Interrupção, timeout e
    indisponibilidade seguem o caminho do proprietário, que já conhece a
    janela de manutenção.
-4. O resto é do proprietário.
+4. O restante é do proprietário. Em particular, um erro de execução sem
+   diagnóstico em `daily_host_updates_tab` segue para o celular do proprietário
+   e o painel do Home Assistant, respeitando as regras de manutenção. Confira
+   a função de alerta implantada antes de contar com essa rota. Versões
+   anteriores incluem a aba de atualizações na lista privada da Eva. Revise
+   essa mudança separadamente ao implantar o monitoramento de câmeras.
 
 Um alerta da Eva usa o papel privado `nodered_technical_fault`: sem push, sem
 notificação persistente e com aba, nó, classe e início no texto. Cada lembrete
