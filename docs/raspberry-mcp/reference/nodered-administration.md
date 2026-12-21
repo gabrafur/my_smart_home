@@ -190,6 +190,8 @@ somente arquivos sanitizados e imutáveis chamados patch, candidate, tests,
 manifest e effects. Confira a montagem somente leitura e o hash de cada
 arquivo na designação e novamente no consumo.
 
+Antes de abrir um plano com prazo ou renovar credenciais de revisão, teste a leitura isolada nos dois papéis com a CLI, os executáveis auxiliares, as permissões, a pasta de trabalho e as montagens de leitura reais. Cada revisor deve usar suas ferramentas para ler cinco arquivos de teste inofensivos e devolver os hashes para conferência independente. Confira a conclusão das ferramentas, a resposta final e a releitura dos itens. A conexão RPC e um parecer simulado são insuficientes para comprovar o acesso aos arquivos. Se faltar um auxiliar, corrija o ambiente primeiro. Preserve qualquer recusa e reconcilie a operação. Nunca use um teste como admissão.
+
 Use `designate` com adaptadores protegidos antes de preparar um plano.
 Exija threads novas e exclusivas, registro privado durável e relógio confiável
 em milissegundos. A cada leitura, o adaptador deve chamar o inspetor protegido

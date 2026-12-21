@@ -187,6 +187,8 @@ network access, steering or delegation. Provide only sanitized, immutable
 files named patch, candidate, tests, manifest and effects. Verify the actual
 read-only mount and hash each file at assignment and again at consumption.
 
+Before opening a timed plan or renewing reviewer credentials, run an isolated read test for both roles using the actual CLI, helper executables, permissions, working directory and read-only mounts. Have each reviewer use its own tools to read five harmless fixture files and return their independently checked hashes. Check tool completion, the final answer and item readback. A successful RPC handshake or a mock verdict alone cannot establish file access. If a helper is missing, fix the runtime first. Preserve any rejection and reconcile its operation. Never convert a test into an admission.
+
 Use `designate` with protected adapters before preparing a plan. Require
 fresh dedicated threads, a private durable journal and a trusted clock in
 milliseconds. The plan adapter must call the sealed inspector for each read
