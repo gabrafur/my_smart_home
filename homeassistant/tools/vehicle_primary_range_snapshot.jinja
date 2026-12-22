@@ -3,7 +3,10 @@
    km_per_l|start_odo|end_odo|start_report|end_report|count|refill|km_day|days|target #}
 {%- set old = (this.state | default('') | string).split('|') -%}
 {%- set saved = old | length == 21 and old[0] == 'v1' and is_number(old[4]) -%}
-{%- set previous = old[2] | float(0) if saved else 0 -%}
+{# A confirmed refill retires the previous tank even before consumption is measurable.
+   v1|refilled|start carries no estimate or forecast. #}
+{%- set waiting = old | length == 3 and old[:2] == ['v1','refilled'] and is_number(old[2]) -%}
+{%- set previous = old[2] | float(0) if saved or waiting else 0 -%}
 {%- set w = 'sensor.vehicle_primary_bluelink_window' -%}
 {%- set c = 'sensor.vehicle_primary_refresh_coordinator' -%}
 {%- set fresh = state_attr(c,'data_freshness') -%}
@@ -16,16 +19,17 @@
 {%- set drop = state_attr(w,'drop_percent') | float(none) -%}
 {%- set distance = state_attr(w,'distance_km') | float(none) -%}
 {%- set first = state_attr(w,'start_percent') | float(none) -%}
-{%- set ready = states(w) == 'ready' and fresh == 'healthy'
+{%- set coherent = fresh == 'healthy'
     and observed is not none and provider is not none and start is not none
-    and observed > start > 0 and (observed - provider) | abs <= 1
+    and observed >= start > 0 and (observed - provider) | abs <= 1
     and -60 <= clock - observed <= limit and observed > previous
     and level is not none and 0 <= level <= 100
     and level == states('sensor.vehicle_primary_fuel_level_checked') | float(none)
+    and is_number(state_attr(w,'start_odometer')) and is_number(state_attr(w,'end_odometer')) -%}
+{%- set ready = coherent and states(w) == 'ready' and observed > start and (not waiting or start >= previous)
     and drop is not none and 10 <= drop <= 100 - level and first is not none and (first - level - drop)|abs < 0.00001
     and distance is not none and distance > 0
     and 3 <= distance / (50 * drop / 100) <= 20
-    and is_number(state_attr(w,'start_odometer')) and is_number(state_attr(w,'end_odometer'))
     and state_attr(w,'observations') | int(0) >= 5 -%}
 {%- if ready -%}
   {%- set used = 50 * drop / 100 -%}
@@ -38,6 +42,14 @@
       state_attr(w,'observations'),state_attr(w,'refill_time')|int(''),
       state_attr(w,'km_per_day')|float(''),state_attr(w,'usage_days')|float(''),
       state_attr(w,'refill_percent')|float('')] | join('|') -}}
+{%- elif coherent and states(w) == 'insufficient' and start > previous
+    and first is not none and 10 <= first <= 100
+    and distance is not none and distance >= 0
+    and (state_attr(w,'end_odometer')|float - states('sensor.vehicle_primary_odometer_checked')|float(-1))|abs <= 0.051 -%}
+  {# SQL reports thousandths of a km and the checked odometer reports tenths. #}
+  {{- ['v1','refilled',start|int] | join('|') -}}
+{%- elif waiting -%}
+  {{- old | join('|') -}}
 {%- elif saved -%}
   {# Expiry belongs to the retained observation. A coordinator recovering its
      context or a stale SQL row is a sync issue. The coordinator's minimum

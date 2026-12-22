@@ -65,9 +65,11 @@ sensor attributes.
 
 - The range card of the car dashboard (fuel, Bluelink range and odometer) and
   the fuel chart in the history, in pt and en.
-- The PBEV reference and the calculated range snapshot: the snapshot accepts a
-  new window only when its level equals the checked fuel and its consumption
-  is between 3 and 20 km/L.
+- The range snapshot checks the fuel level before accepting a measurement
+  between 3 and 20 km/L. If SQL reports `insufficient` after a new refill,
+  check the provider time, checked fuel and checked odometer. Once they agree,
+  `refilled` keeps the new date and clears the previous estimate and forecast.
+  Wait for five distinct readings, positive distance and a ten-point drop.
 - The `quilometragem_carro` flow: its live reading comes from the checked
   odometer.
 

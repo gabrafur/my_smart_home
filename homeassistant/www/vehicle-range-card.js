@@ -53,17 +53,19 @@ class VehicleRangeCard extends HTMLElement {
       <strong>${label} · ${fmt(km,3)} km · ${fmt(pct)}%</strong>
       <div class="hint">Bluelink ${stamp(observed)} · HA ${stamp(reported)}</div></div>`;
     const expanded = this.shadowRoot.querySelector("details")?.open;
-    // Both dates belong to the same retained Bluelink window.
+    const refilled = version === "v1" && quality === "refilled" && parts.length === 3;
     const refillDate = value => {
-      if (!valid(estimate.state) || !valid(value) || Number(value) <= 0) return null;
+      if (!valid(value) || Number(value) <= 0) return null;
       const day = new Date(Number(value) * 1000);
       if (!Number.isFinite(day.getTime())) return null;
       return day.toLocaleDateString(en ? "en-GB" : "pt-BR",
         {day:"numeric", month:"short", year:"numeric", timeZone:hass.config.time_zone}).replaceAll(" de ", " ");
     };
-    const lastRefill = refillDate(a.start_time);
-    const forecast = refillDate(a.refill_time);
-    const unavailable = t("Sem estimativa válida","No valid estimate");
+    const lastRefill = refilled ? refillDate(parts[2]) : valid(estimate.state) ? refillDate(a.start_time) : null;
+    const forecast = valid(estimate.state) ? refillDate(a.refill_time) : null;
+    const unavailable = refilled
+      ? t("Aguardando consumo após o abastecimento","Waiting for fuel use after refill")
+      : t("Sem estimativa válida","No valid estimate");
     const label = {
       fresh: t("Estimativa atual","Current estimate"),
       stale: t("Desatualizada · última estimativa válida","Outdated · last valid estimate"),

@@ -1,6 +1,8 @@
 {# MCP scalar. BL is vehicle time, calc is first computation. HA supplies reported_at. #}
 {%- set p = states('sensor.vehicle_primary_range_snapshot').split('|') -%}
-{%- if p | length != 21 or p[0] != 'v1' -%}
+{%- if p | length == 3 and p[:2] == ['v1','refilled'] and is_number(p[2]) -%}
+refilled {{ p[2]|int|timestamp_custom('%d/%m %H:%M') }} aguardando consumo
+{%- elif p | length != 21 or p[0] != 'v1' -%}
 Sem estimativa válida
 {%- elif not is_number(p[2]) or p[2]|int <= 0 or p[2]|int > as_timestamp(now())+60 -%}
 no_time {{ p[4] }}km

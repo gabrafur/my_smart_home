@@ -66,9 +66,12 @@ sensores.
 
 - Card de autonomia do painel do carro (combustível, autonomia do Bluelink e
   hodômetro) e o gráfico de combustível do histórico, em pt e en.
-- Referência PBEV e snapshot da autonomia calculada: o snapshot só aceita uma
-  janela nova quando o nível dela é igual ao combustível conferido e o consumo
-  fica entre 3 e 20 km/L.
+- O registro de autonomia confere o nível de combustível antes de aceitar uma
+  medição entre 3 e 20 km/L. Se o SQL indicar `insufficient` após abastecer,
+  confira o horário do provedor, o nível e o hodômetro validados. Quando os dados
+  coincidem, `refilled` mantém a nova data e limpa a autonomia e a previsão
+  anteriores. Aguarde cinco leituras distintas, distância positiva e queda de
+  dez pontos percentuais.
 - Fluxo `quilometragem_carro`: a leitura ao vivo vem do hodômetro conferido.
 
 O que não passa pelo portão aplica a mesma regra aos próprios dados:

@@ -31,7 +31,7 @@ lovelace:
   resources:
     - url: /local/codex-chat-card-v2.js?v=9abb539b80c1
       type: module
-    - url: /local/vehicle-range-card.js?v=3ecbacae89e6
+    - url: /local/vehicle-range-card.js?v=68bba71b1e87
       type: module
   dashboards:
     chat-assistants:

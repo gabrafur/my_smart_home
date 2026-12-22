@@ -253,6 +253,38 @@ class BluelinkWindow(unittest.TestCase):
         self.assertNotEqual(value, km)
         self.assertNotEqual(audit, inputs)
 
+        # The tank went from 8% to full before a new efficiency could be measured.
+        self.db.execute("DELETE FROM states")
+        self.add(8, 1400, 300)
+        self.add(100, 1400.898, 240)
+        row.update(self.result())
+        self.assertEqual(row["status"], "insufficient")
+        values[sql] = row["status"]
+        values["sensor.vehicle_primary_last_updated_at"] = t-240
+        values["sensor.vehicle_primary_odometer_checked"] = "1400.9"
+        prior = first.split("|")
+        prior[2], prior[7], prior[17] = str(t-300), "8", str(t)
+        prior = "|".join(prior)
+        self.assertEqual(replay(prior, t)[1], km)  # fuel still held
+        values["sensor.vehicle_primary_fuel_level_checked"] = "100"
+        waiting, number, audit, summary = replay(prior, t)
+        self.assertEqual(waiting, f"v1|refilled|{t-240}")
+        self.assertEqual((number, audit), ("unavailable", "unavailable"))
+        self.assertTrue(summary.startswith("refilled "))
+        self.assertEqual(replay("empty", t)[0], waiting)
+        values[sql] = "unavailable"
+        self.assertEqual(replay(waiting, t+4000)[0], waiting)
+        for i, pct in enumerate([99, 97, 94, 90], 1):
+            self.add(pct, 1400.898 + 10*i, 240-60*i)
+        row.update(self.result())
+        values[sql] = row["status"]
+        values["sensor.vehicle_primary_last_updated_at"] = t
+        values["sensor.vehicle_primary_fuel_level_checked"] = "90"
+        values["sensor.vehicle_primary_odometer_checked"] = "1440.9"
+        resumed, number, _, _ = replay(waiting, t)
+        self.assertEqual(float(number), 360)
+        self.assertEqual(resumed.split("|")[5], str(t-240))
+
     def test_missing_and_stale(self):
         self.assertEqual(self.result()["status"], "missing")
         self.populate(4000)
@@ -282,8 +314,8 @@ class BluelinkWindow(unittest.TestCase):
         pin = hashlib.sha256(card).hexdigest()[:12]
         self.assertIn("vehicle-range-card.js?v=" + pin, (HA / "configuration.yaml").read_text())
         self.assertNotIn("50 *", card.decode())
-        self.assertIn("const lastRefill = refillDate(a.start_time)", card.decode())
-        self.assertIn("const forecast = refillDate(a.refill_time)", card.decode())
+        self.assertIn("refilled ? refillDate(parts[2]) : valid(estimate.state) ? refillDate(a.start_time)", card.decode())
+        self.assertIn("const forecast = valid(estimate.state) ? refillDate(a.refill_time) : null", card.decode())
         self.assertIn("r.observed AS start_time", QUERY)
         self.assertIn("timeZone:hass.config.time_zone", card.decode())
         summary = card.decode().split('<div class="summary">')[1].split("<details")[0]
