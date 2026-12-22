@@ -45,7 +45,8 @@ NODE_ARCH = 'linux-arm64'
 NODE_LINE = 'v22.'
 CLI_PACKAGE = '@bitwarden/cli'
 CLI_REGISTRY = 'https://registry.npmjs.org/@bitwarden%2fcli'
-CLI_DEPENDENCY_FLOORS = {'node-forge': '1.4.4', 'multer': '2.5.0', 'tmp': '0.2.7', 'semver': '7.8.6'}
+CLI_DEPENDENCY_FLOORS = {'node-forge': '1.4.4', 'multer': '2.5.0', 'tmp': '0.2.7', 'semver': '7.8.6',
+                         'papaparse': '5.7.2', 'parse5': '8.1.1', 'koa': '3.3.1'}
 MIN_AGE_DAYS = 7
 MAX_DOWNLOAD = 80 * 1024 * 1024
 NODE_VERSION = re.compile(r'^v22\.[0-9]{1,3}\.[0-9]{1,3}$')
