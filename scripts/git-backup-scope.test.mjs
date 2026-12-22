@@ -306,3 +306,41 @@ test("preserve an executable tool only while the original mode also matches", ()
     assert.equal(f.backup().status,1);
   } finally {f.cleanup();}
 });
+
+test("backup keeps published vehicle resources pending without accepting other web assets or drift", () => {
+  const f = fixture();
+  try {
+    const config = "homeassistant/configuration.yaml";
+    const card = "homeassistant/www/vehicle-range-card.js";
+    const other = "homeassistant/www/unrelated.js";
+    const files = [config, card, other];
+    fs.mkdirSync(path.dirname(path.join(f.repo, card)), {recursive:true});
+    for (const file of files) f.write(file, "previous\n");
+    assert.equal(f.git("add", ...files).status, 0);
+    assert.equal(f.git("commit", "-qm", "test: original vehicle resources").status, 0);
+    const base = f.git("rev-parse", "HEAD").stdout.trim();
+    for (const file of files) f.write(file, "published\n");
+    assert.equal(f.git("commit", "-qam", "test: publish vehicle resources").status, 0);
+    assert.equal(f.git("push", "-q").status, 0);
+    const target = f.git("rev-parse", "HEAD").stdout.trim();
+    const hold = (...names) => f.write(".git/backup-release-hold", [base+" "+target, ...names, ""].join("\n"));
+    hold(config, card);
+    for (const file of [config, card]) f.write(file, "previous\n");
+    f.write(releaseFile, "active: changed\n");
+    const result = f.backup();
+    assert.equal(result.status, 0, result.stdout+result.stderr);
+    assert.deepEqual(f.committed(), [releaseFile]);
+    for (const file of [config, card]) {
+      assert.equal(f.git("show", "origin/main:"+file).stdout, "published\n");
+      assert.equal(f.read(file), "previous\n");
+      f.write(file, "unreviewed\n");
+      assert.match(f.backup().stdout, /git-backup-reason=backup_release_hold_drift/);
+      f.write(file, "previous\n");
+    }
+    hold(config, card, other);
+    assert.match(f.backup().stdout, /git-backup-reason=backup_release_hold_drift/);
+    hold(config, card);
+    for (const file of [config, card]) f.write(file, "published\n");
+    assert.equal(f.backup().status, 0);
+  } finally { f.cleanup(); }
+});

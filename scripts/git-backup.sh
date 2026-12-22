@@ -167,6 +167,7 @@ pending_release_paths() {
     while IFS= read -r file || [[ -n "$file" ]]; do
       [[ "$file" != *..* && "$file" != *//* && ! -L "$file" ]] || return 1
       case "$file" in
+        homeassistant/configuration.yaml|homeassistant/www/vehicle-range-card.js) ;;
         nodered/flows.json|nodered/package.json|homeassistant/dashboards/i18n/en.json|homeassistant/dashboards/seguranca.yaml|homeassistant/dashboards/en/seguranca.yaml) ;;
         *) [[ "$file" =~ ^homeassistant/(custom_templates|packages|tools)/[A-Za-z0-9_./-]+$ ]] || return 1 ;;
       esac
