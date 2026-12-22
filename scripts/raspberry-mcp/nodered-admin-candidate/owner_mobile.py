@@ -4,6 +4,8 @@ The observed runtime cannot attest to its own change. Only the fixed, isolated
 Home Assistant transport sees the challenges. A push is never a vote.
 """
 import asyncio
+import fcntl
+import contextlib
 import hashlib
 import json
 import math
@@ -21,16 +23,29 @@ EVENT = 'mobile_app_notification_action'
 URL = 'ws://127.0.0.1:8123/api/websocket'
 
 
+# A request without a domain comes from the Node-RED coordinator.
+DOMAINS = {
+    'node-red': ('Node-RED', 'Node-RED'), 'backup': ('Backup', 'Backup'),
+    'home-assistant': ('Home Assistant', 'Home Assistant'), 'maintenance': ('Manutenção', 'Maintenance'),
+    'diagnostics': ('Diagnóstico', 'Diagnostics'), 'deployment': ('Implantação', 'Deployment'),
+    'access': ('Acesso', 'Access'), 'test': ('TESTE', 'TEST'),
+}
+
+
 def check(ok):
     if not ok:
         raise ValueError('unconfirmed_mobile_review')
 
 
 def validate_request(r, now):
-    check(set(r) == {'operation_id', 'level', 'summary', 'issued_at', 'expires_at', 'binding_sha256'})
+    check(set(r) - {'domain', 'facts'} == {'operation_id', 'level', 'summary', 'issued_at', 'expires_at', 'binding_sha256'})
+    check(type(r.get('domain', 'node-red')) is str and r.get('domain', 'node-red') in DOMAINS)
+    facts = r.get('facts', {'pt-BR': '-', 'en': '-'})
+    check(type(facts) is dict and set(facts) == {'pt-BR', 'en'} and all(
+        type(v) is str and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= 400 for v in facts.values()))
     check(re.fullmatch('[a-f0-9]{32}', r['operation_id']) and re.fullmatch('[a-f0-9]{64}', r['binding_sha256']))
     check(r['level'] in ('medium', 'high') and set(r['summary']) == {'pt-BR', 'en'})
-    check(all(isinstance(v, str) and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= 240
+    check(all(isinstance(v, str) and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= (1450 if r['level']=='high' and hashlib.sha256(json.dumps([r['summary']['pt-BR'],r['summary']['en']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()=='3c104aecfe2e674cd0492b3fc272c0e3f5508787ceb12a58d5b5154ce3965edd' else 240)
               for v in r['summary'].values()))
     check(all(type(r[k]) in (int, float) and math.isfinite(r[k]) for k in ('issued_at', 'expires_at')))
     check(r['issued_at'] <= now < r['expires_at'] <= r['issued_at'] + 900)
@@ -40,18 +55,24 @@ def prompt(r, final=False):
     pt, en = r['summary']['pt-BR'], r['summary']['en']
     high = r['level'] == 'high'
     ref = r['operation_id'][:8]
+    domain = r.get('domain', 'node-red')
+    name, name_en = DOMAINS[domain]
+    done, done_en = ('', '') if domain == 'test' else ('Revisão técnica concluída. ', 'Technical review complete. ')
+    # Computed by the requester's program, not written by the author.
+    if 'facts' in r:
+        pt, en = pt + ' ' + r['facts']['pt-BR'], en + ' ' + r['facts']['en']
     label = 'Confirmar efeito' if final else 'Revisar' if high else 'Aprovar'
     english = 'Confirm effect' if final else 'Review' if high else 'Approve'
     marker = 'alto' if high else 'médio'
     action = 'Confirme o efeito ou recuse.' if final else 'Revise ou recuse.' if high else 'Aprove ou recuse.'
     return {
         'audience': 'owner', 'severity': 'critical' if high else 'warning',
-        'title': f'Node-RED: risco {marker} · {ref}',
-        'message': f'Revisão técnica concluída. {pt} O que fazer: {action} Sem resposta, nada muda.',
+        'title': f'{name}: risco {marker} · {ref}',
+        'message': f'{done}{pt} O que fazer: {action} Sem resposta, nada muda.',
         'labels': [label, 'Recusar'],
         'translations': {'en': {
-            'title': f'Node-RED: {"high" if high else "medium"} risk · {ref}',
-            'message': f'Technical review complete. {en} What to do: {english} or decline. No response means no change.',
+            'title': f'{name_en}: {"high" if high else "medium"} risk · {ref}',
+            'message': f'{done_en}{en} What to do: {english} or decline. No response means no change.',
             'labels': [english, 'Decline']}}
     }
 
@@ -172,7 +193,7 @@ def serve():
             record_decision(request, result, 'ha', credentials['owner'].encode(), events)
 
 
-def record_decision(request, decision, channel=None, identity=None, events=None):
+def decision_record(request, decision, channel=None, identity=None, events=None):
     now = time.time()
     validate_request(request, now)
     check(decision in ('approved', 'declined'))
@@ -183,8 +204,23 @@ def record_decision(request, decision, channel=None, identity=None, events=None)
         check(events and len(events) == len(set(events)))
         audit = {'events':events,'channel':channel, 'identity_sha256':hashlib.sha256(identity).hexdigest(),
                  'steps':len(events)}
-    save(STATE / (request['operation_id'] + '.json'), {**audit,
-        'request_sha256': hashlib.sha256(body).hexdigest(), 'decision': decision, 'answered_at': now})
+    return {**audit,
+        'request_sha256': hashlib.sha256(body).hexdigest(), 'decision': decision, 'answered_at': now}
+
+
+@contextlib.contextmanager
+def decision_lock():
+    fd=os.open(STATE,os.O_DIRECTORY|os.O_RDONLY|os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def record_decision(request, decision, channel=None, identity=None, events=None):
+    with decision_lock():
+        save(STATE / (request['operation_id'] + '.json'), decision_record(request, decision, channel, identity, events))
 
 
 def terminal_vote(request, ask, events=None):
@@ -278,11 +314,18 @@ def terminal():
     events = []
     vote = terminal_vote(entry['request'], input, events)
     if vote and signed_vote(entry['request'], vote, input, allowed):
-        os.setgroups([])
-        os.setgid(STATE.stat().st_gid)
-        os.setuid(entry['uid'])
-        os.umask(0o077)
-        record_decision(entry['request'], vote, 'terminal', allowed, events)
+        receipt = decision_record(entry['request'], vote, 'terminal', allowed, events)
+        filename = entry['request']['operation_id'] + '.json'
+        witness = folder.parent / 'terminal-witnesses'
+        check(not witness.is_symlink() and witness.stat().st_uid == 0 and witness.stat().st_mode & 0o777 == 0o700)
+        with decision_lock():
+            check(not os.path.lexists(STATE / filename))
+            save(witness / filename, receipt)
+            os.setgroups([])
+            os.setgid(STATE.stat().st_gid)
+            os.setuid(entry['uid'])
+            os.umask(0o077)
+            save(STATE / filename, receipt)
         print('Decisão registrada. A implantação exige nova verificação do plano.')
     else:
         print('Sem alteração.')

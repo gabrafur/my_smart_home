@@ -1,0 +1,114 @@
+# Aprovação administrativa pelo celular
+
+[English](admin-approval.en.md)
+
+Mudanças revisadas fora dos fluxos do Node-RED usam o mesmo canal protegido que
+já envia os pedidos do Node-RED ao celular do proprietário. O programa
+`raspberry-admin-approval` guarda o plano, pergunta, espera e aplica. Ele não
+tem comando para aprovar. Fluxos do Node-RED continuam na
+[administração estruturada](nodered-administration.md), com os dois revisores.
+
+## Domínios
+
+O título do aviso identifica o assunto: `backup`, `home-assistant`,
+`maintenance`, `diagnostics`, `deployment` ou `access`. O programa recusa um
+domínio que não combina com os caminhos: arquivos do sistema não podem aparecer
+como backup ou Home Assistant, e o próprio controle de aprovação só muda como
+`access`. Pedidos sem domínio são do coordenador do Node-RED e mantêm o texto
+anterior. `test` é reservado ao teste do canal.
+
+## Como funciona
+
+1. `prepare PASTA` valida `plan.json`, confere os arquivos de `source/`,
+   inclusive o relatório da revisão, e guarda uma cópia privada. Nada muda na
+   casa.
+2. `run ID` confere o estado atual, envia o aviso, espera até 15 minutos e
+   aplica apenas se o proprietário aprovar.
+3. `status ID` mostra `prepared`, `waiting_owner`, `declined`, `applying`,
+   `applied`, `rolled_back`, `needs_person` ou `uncertain`.
+4. `rollback ID` devolve o conteúdo anterior, se ninguém alterou os arquivos
+   depois. Após 24 horas de uma mudança aplicada, é preciso um plano novo.
+5. `test medium` ou `test high` envia um pedido identificado como teste, sem
+   nenhum plano associado.
+
+O aviso traz a frase do autor e o alcance calculado pelo programa: quantidade e
+nomes de arquivos, remoções, execução de programa como administrador e mudança
+no controle de aprovação.
+
+## Garantias
+
+- A aprovação vale para o conteúdo exato do plano, inclusive permissões,
+  scripts, relatório, texto do aviso e versão do programa.
+- Risco médio, com uma confirmação, só existe para texto: `.yaml` em painéis e
+  `.md` em `docs`, sem remoção nem troca de permissão, fora dos domínios `access`
+  e `deployment`. Todo o resto é alto e pede duas confirmações.
+- Somente a conta cadastrada do proprietário decide, com desbloqueio do celular.
+  Sem resposta ou com prazo vencido, nada muda. Uma recusa encerra o plano e
+  bloqueia por 24 horas outro com o mesmo efeito.
+- Há um pedido sem resposta por vez em todo o canal, no máximo três por dia para cada
+  plano e doze no total. Uma aprovação é usada uma única vez.
+- A aplicação usa a trava diária da casa. Cada troca confere o que saiu do lugar;
+  se era a mudança de outra pessoa, ela volta e a aplicação para.
+- Falha na aplicação ou na conferência restaura o estado anterior. Se isso não
+  for possível, o estado é `needs_person`.
+- Uma interrupção deixa o estado `uncertain`. O programa nunca repete sozinho.
+- Scripts rodam em unidade própria, com limite de CPU, memória, tarefas, E/S e
+  tempo. Antes de reverter, o programa confirma que ela parou. O final da saída
+  fica no registro privado do plano.
+
+## Limites
+
+- Travas, segredos, gatilhos, bancos, estado do Zigbee2MQTT, `.git`, `.storage`
+  e fluxos do Node-RED são recusados como destino. Arquivos com ACL ou atributos
+  estendidos também.
+- Um arquivo montado sozinho em um contêiner exige `apply` e `check`, porque o
+  contêiner continua lendo a versão antiga até ser recriado.
+- Um script não pode usar a trava da casa, pois ela já está em uso.
+- O script `rollback` pode rodar mais de uma vez e após uma aplicação parcial.
+  Escreva-o para tolerar isso.
+- Um painel pode conter ações, como desligar um equipamento. Nesse caso, declare
+  o plano como `high`.
+- Uma queda durante a troca pode deixar `.<arquivo>.admin-approval-<código>` na
+  pasta. O `rollback` o remove quando o conteúdo é o de antes ou o de depois.
+- Não deixe processo em segundo plano com a saída aberta: o script esperaria até
+  o limite de tempo e falharia.
+
+Se o envio ao celular falhar, o pedido continua aberto.
+`sudo /usr/local/sbin/aprovar-nodered` o mostra no terminal autenticado do
+proprietário.
+
+## Plano
+
+```json
+{
+  "schema": 1,
+  "domain": "backup",
+  "risk": "high",
+  "reason": "motivo da mudança",
+  "baseline": "revisão publicada e estado conferido",
+  "summary": {"pt-BR": "até 240 caracteres", "en": "up to 240 characters"},
+  "review": {"verdict": "approved", "reviewer": "revisor", "source": "review.md", "sha256": "…"},
+  "files": [{
+    "path": "/mnt/data/docker/scripts/exemplo.sh",
+    "before": ["sha256", 493, 1000, 1000],
+    "after": ["sha256", 493, 1000, 1000],
+    "source": "exemplo.sh"
+  }],
+  "scripts": {"check": {"source": "check.sh", "sha256": "…"}}
+}
+```
+
+`before` e `after` trazem hash, permissões, dono e grupo em números decimais.
+`null` indica arquivo ausente. Um script `apply` exige também `check` e
+`rollback`.
+
+## Instalação
+
+A instalação é uma mudança de acesso, de alto risco. Ela troca
+`/usr/local/lib/raspberry-nodered-owner/owner_mobile.py`, instala
+`/usr/local/lib/raspberry-admin-approval/admin_approval.py` e o comando
+`/usr/local/sbin/raspberry-admin-approval`, e cria
+`/var/lib/raspberry-admin-approval` com permissão `0700`. Todos pertencem ao
+root. Instale o transporte antes do programa, pois a versão anterior recusa
+pedidos com domínio. Credenciais, cadastro do proprietário e unidades systemd
+não mudam. Para reverter, espere os pedidos abertos vencerem, restaure o `owner_mobile.py` anterior e remova os dois arquivos novos.

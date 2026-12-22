@@ -73,6 +73,10 @@ separates the graph, the effect review and the deploy admission. The candidate
 code stays closed and not installed until a specific confirmation; it does not
 widen the protected `observacao_host` profile or authorize tests with equipment.
 
+[Administrative approval on the phone](reference/admin-approval.en.md) brings
+reviewed backup, Home Assistant, maintenance, diagnostics, deployment and access
+changes to the owner, and applies only the approved plan.
+
 The [protected per-component core](reference/component-repair.en.md#protected-core-installed-with-the-hosts-initial-profile)
 already exposes real admission through the MCP for the initial `observacao_host`
 profile, using the existing task tools. Other profiles, recurrence, complete

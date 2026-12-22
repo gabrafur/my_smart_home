@@ -71,6 +71,10 @@ separa o grafo, a revisão de efeitos e a admissão de deploy. O código candida
 permanece fechado e não instalado até confirmação específica; não amplia o
 perfil protegido `observacao_host` nem autoriza testes com equipamentos.
 
+A [aprovação administrativa pelo celular](reference/admin-approval.md) leva ao
+proprietário mudanças revisadas de backup, Home Assistant, manutenção,
+diagnóstico, implantação e acesso, e aplica somente o plano aprovado.
+
 O [núcleo protegido por componente](reference/component-repair.md#núcleo-protegido-instalado-com-perfil-inicial-do-host)
 já expõe admissão real pelo MCP para o perfil inicial `observacao_host`, usando
 as ferramentas de tarefas existentes. Outros perfis, recorrência, replay nativo
