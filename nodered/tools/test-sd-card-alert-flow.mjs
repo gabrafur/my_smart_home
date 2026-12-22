@@ -111,7 +111,7 @@ assert.equal(stallStep("00:01", 157, 0), null);
 const stalled = stallStep("04:02", 1352, 0);
 assert.equal(stalled?.notification.operation, "create", "leitura lenta depois do buraco avisa na hora");
 // Lines without storage_device are from the guardian before 10/12/2026, which measured the SD card.
-assert.match(stalled.payload, /^O disco do sistema \(cartão SD mmcblk0\) travou: o guardião ficou 4 min sem conseguir medir e voltou com o disco lento \(escrita média de até 1352 ms/);
+assert.match(stalled.payload, /^O disco do sistema \(cartão SD mmcblk0\) travou: o guardião ficou 4 minutos sem conseguir medir e voltou com o disco lento \(escrita média de até 1352 ms/);
 assert.doesNotMatch(stalled.payload, /memória/i, "aviso do SD não fala de memória");
 // A gap followed by a normal reading is not an SD verdict.
 const quietFlow = makeFlow();

@@ -190,7 +190,7 @@ assert.deepEqual(fire("test_nvr_online"), [], "recovery waits for its window");
 alert = one(fire("test_nvr_recovery"), "cctv_nvr_offline", "dismiss");
 assert.equal(alert.alert.severity, "resolved");
 assert.equal(alert.payload.mobile_notification, true, "recovery notice reaches the phone");
-assert.match(alert.alert.message, /Ficou 15 min sem resposta/);
+assert.match(alert.alert.message, /Ficou 15 minutos sem resposta/);
 assert.deepEqual(fire("test_channel_offline"), []);
 alert = one(fire("test_channel_confirm"), "cctv_channels_offline", "create");
 assert.equal(alert.alert.severity, "warning");

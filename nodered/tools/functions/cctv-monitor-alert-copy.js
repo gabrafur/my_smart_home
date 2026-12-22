@@ -1,3 +1,9 @@
+const elapsedText = (total, locale) => {
+    const parts = [["day", Math.floor(total / 1440)], ["hour", Math.floor(total / 60) % 24], ["minute", total % 60]]
+        .filter(([unit, value]) => value > 0 || (total === 0 && unit === "minute"))
+        .map(([unit, value]) => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value));
+    return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
+};
 // Presentation only: bilingual text and the domain-alert contract for the
 // decided event. Times stay ISO for the hub to localize. Audience is the
 // owner: a camera outage needs a person on site, Eva cannot fix it.
@@ -16,8 +22,8 @@ const copy = {
         ["CCTV: recorder not responding", `The camera recorder (NVR) has not responded on the network since ${iso(first)}. The Security dashboard has no live video and recording may have stopped. What to do: check that the NVR is powered on and its network cable is connected.`]],
     "nvr:closed": () => {
         const minutes = Math.max(1, Math.round((a.recovered_at - first) / 60000));
-        return [["CFTV: gravador voltou a responder", `O gravador das câmeras (NVR) responde de novo. Ficou ${minutes} min sem resposta, a partir de ${iso(first)}. O painel Segurança volta a mostrar as câmeras.`],
-            ["CCTV: recorder responding again", `The camera recorder (NVR) is responding again. It went ${minutes} min without response, starting ${iso(first)}. The Security dashboard shows the cameras again.`]];
+        return [["CFTV: gravador voltou a responder", `O gravador das câmeras (NVR) responde de novo. Ficou ${elapsedText(minutes, "pt-BR")} sem resposta, a partir de ${iso(first)}. O painel Segurança volta a mostrar as câmeras.`],
+            ["CCTV: recorder responding again", `The camera recorder (NVR) is responding again. It went ${elapsedText(minutes, "en")} without response, starting ${iso(first)}. The Security dashboard shows the cameras again.`]];
     },
     "channels:open": () => [[many ? `CFTV: ${ids.length} câmeras sem resposta` : "CFTV: câmera sem resposta",
         `Sem resposta desde ${iso(first)}: ${join(cams("câmera"), "e")}. O gravador segue respondendo, mas ${many ? "esses canais ficam" : "esse canal fica"} sem imagem ao vivo e ${many ? "podem" : "pode"} não estar gravando. O que fazer: confira a alimentação e o cabo de rede ${many ? "das câmeras" : "da câmera"}.`],

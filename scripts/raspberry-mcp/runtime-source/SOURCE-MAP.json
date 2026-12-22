@@ -434,9 +434,10 @@
     "ha-notices/content_sanitizer.cjs": {
       "source": "/usr/local/lib/raspberry-ha-notices/content_sanitizer.cjs",
       "source_sha256": "452070af08fa74a0b8c6ad0eb3771668813833b9f633ed4473bae527e9b80466",
-      "export_sha256": "fa310405a48c491b0ca4b38d5e4ee199d5361c59247a2c8e01e34f168e6a43b7",
+      "export_sha256": "06daea0c5a85c21543b14d14ac06542ad94a07c311d7f717b889bb199e822b32",
       "normalizations": [
-        "reference_update_zigbee_route_unconfirmed_wording;not_original_captured_runtime_bytes"
+        "reference_update_zigbee_route_unconfirmed_wording;not_original_captured_runtime_bytes",
+        "reference_update_radio_browser_elapsed_units;not_original_captured_runtime_bytes"
       ]
     },
     "ha-notices/content_reader.py": {

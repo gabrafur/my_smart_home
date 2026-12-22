@@ -23,12 +23,11 @@ function redactions(text,field){
  if(/[^\s@]{1,128}@[^\s@]{1,128}\.[^\s@]{1,32}|\b(?:pessoa|person|owner|nome|name)\s*[:=]/i.test(text))add('personal_data');
  return out;
 }
-// The public integration lifecycle producer supplies this exact title/body pair.
-// Its generic reauthentication guidance is not evidence of an authentication error.
+// Radio Browser guidance alone does not prove an authentication failure.
 function radioBrowserTemplate(title,message){
  if(typeof title!=='string'||typeof message!=='string')return null;
  const t=title.slice(0,20000).match(/^(?:TESTE — )?Falha(?: persiste)? na integração Radio Browser(?=$|[\s.,:;!?—–-])/);
- const m=message.slice(0,20000).match(/^A integração Radio Browser permanece em setup_retry há (?:0|[1-9]\d{0,2}(?:\.\d{3})*) min\. Abra Configurações → Dispositivos e serviços no Home Assistant para consultar ou reautenticar a entrada\./);
+ const m=message.slice(0,20000).match(/^A integração Radio Browser permanece em setup_retry há (?:(?:0|[1-9]\d{0,2}(?:\.\d{3})*) min|[1-9]\d{0,2}(?:\.\d{3})* dias?(?:, \d\d? horas? e \d\d? minutos?| e \d\d? (?:horas?|minutos?))?|\d\d? horas?(?: e \d\d? minutos?)?|\d\d? minutos?)\. Abra Configurações → Dispositivos e serviços no Home Assistant para consultar ou reautenticar a entrada\./);
  return t&&m?{titleLength:t[0].length,messageLength:m[0].length}:null;
 }
 // Match only paired, versioned Zigbee producer clauses. Private subjects/clocks never survive.

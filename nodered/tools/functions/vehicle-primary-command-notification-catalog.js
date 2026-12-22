@@ -1,3 +1,9 @@
+const elapsedText = (total, locale) => {
+    const parts = [["day", Math.floor(total / 1440)], ["hour", Math.floor(total / 60) % 24], ["minute", total % 60]]
+        .filter(([unit, value]) => value > 0 || (total === 0 && unit === "minute"))
+        .map(([unit, value]) => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value));
+    return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
+};
 const { command, climate, confirmed, reason, failureStage, blockers, telemetryAgeMinutes } = msg.vehicle_command_notice;
 const test = msg._vehicle_primary_remote_command_test === true;
 const prefix = test ? "TESTE — " : "";
@@ -47,10 +53,8 @@ if (blockers.length) {
     pt += " Possível causa detectada na última telemetria: " + blockers.map((key) => conditions[key][0]).join(", ") + ".";
     en += " Possible cause: " + blockers.map((key) => conditions[key][1]).join(", ") + ".";
     if (telemetryAgeMinutes > 5) {
-        const ptMinutes = new Intl.NumberFormat("pt-BR").format(telemetryAgeMinutes);
-        const enMinutes = new Intl.NumberFormat("en").format(telemetryAgeMinutes);
-        pt += ` Essa leitura do veículo tinha ${ptMinutes} min quando a falha foi recebida; confirme fisicamente ou atualize os dados antes de repetir.`;
-        en += ` The reading was ${enMinutes} minutes old. What to do: check the vehicle or refresh its data before retrying.`;
+        pt += ` Essa leitura do veículo tinha ${elapsedText(telemetryAgeMinutes, "pt-BR")} quando a falha foi recebida; confirme fisicamente ou atualize os dados antes de repetir.`;
+        en += ` The reading was ${elapsedText(telemetryAgeMinutes, "en")} old. What to do: check the vehicle or refresh its data before retrying.`;
     }
 }
 if (!blockers.length || (climate && reason)) {
