@@ -233,11 +233,11 @@ function nodeError(flow, now, message, observerAlert) {
   assert.ok(deliver(flow, lighting, at(500)).outputs[0]);
   const unclassified = nodeError(flow, at(500), "TypeError: cannot read properties of undefined");
   assert.equal(unclassified.payload.failure_class, "erro de execução");
-  // The daily updates tab explicitly requires both owner channels even for code faults.
+  // Undiagnosed code faults remain private to Eva during maintenance.
   const routed = deliver(flow, unclassified, at(500)).outputs;
-  assert.ok(routed[0], "falha de atualização alcança o celular");
-  assert.ok(routed[1], "falha de atualização alcança a central do HA");
-  assert.equal(routed[3], undefined, "a fila privada não substitui o aviso ao morador");
+  assert.equal(routed[0], null);
+  assert.equal(routed[1], null);
+  assert.equal(routed[3].payload.incident_key, "nodered_technical_fault");
   // Light daytime stages are not read at all.
   assert.doesNotMatch(node("global_observer_maintenance_read").func, /"tailscale"|"codex-models"|"eva-exposure"/);
 }

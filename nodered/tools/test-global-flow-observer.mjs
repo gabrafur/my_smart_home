@@ -1186,9 +1186,16 @@ for (const recover of [true, false]) {
   assert.equal(eva._eva_policy.delivery_mode, "exclusive");
   assert.match(eva.alert.message, /Para a Eva corrigir pelo MCP: aba weekly_docs_review_tab, nó parse_weekly_docs_review_tab/);
   const live = (m) => { const c = structuredClone(m); delete c._global_observer_test; c.payload.test_mode = false; return c; };
-  const updateFault = runIngest(codeFault("daily_host_updates_tab"), memory());
+  const dailyStore = memory();
+  const updateFault = runIngest(codeFault("daily_host_updates_tab"), dailyStore);
   const [phone, panel, , privateUpdate] = execute(code.guard, live(updateFault), memory());
-  assert.ok(phone && panel && !privateUpdate, "daily update failures reach the owner and HA");
+  assert.equal(phone, null);
+  assert.equal(panel, null);
+  assert.equal(privateUpdate.payload.incident_key, "nodered_technical_fault");
+  const dailyLate = runIngest(codeFault("daily_host_updates_tab", { observer_now: 1_000_000 + 24 * 3600000 }), dailyStore);
+  assert.equal(dailyLate.payload.audience_escalated, true);
+  const [latePhone, latePanel, , latePrivate] = execute(code.guard, live(dailyLate), memory());
+  assert.ok(latePhone && latePanel && !latePrivate, "escalate persistent technical faults after 24 hours");
   const [mobile, persistent, , privateOut] = execute(code.guard, live(eva), memory());
   assert.equal(mobile, null, "Eva-only fault never reaches the phone");
   assert.equal(persistent, null, "Eva-only fault never reaches the HA panel");
