@@ -165,15 +165,39 @@ pending_release_paths() {
     git merge-base --is-ancestor "$base" "$release" &&
       git merge-base --is-ancestor "$release" "$REMOTE/$BRANCH" || return 1
     while IFS= read -r file || [[ -n "$file" ]]; do
-      [[ "$file" =~ ^homeassistant/(custom_templates|packages|tools)/[A-Za-z0-9_./-]+$ && "$file" != *..* ]] || return 1
-      [[ -z "${seen[$file]:-}" && -f "$file" && ! -L "$file" ]] || return 1
+      [[ "$file" != *..* && "$file" != *//* && ! -L "$file" ]] || return 1
+      case "$file" in
+        nodered/flows.json|nodered/package.json|homeassistant/dashboards/i18n/en.json|homeassistant/dashboards/seguranca.yaml|homeassistant/dashboards/en/seguranca.yaml) ;;
+        *) [[ "$file" =~ ^homeassistant/(custom_templates|packages|tools)/[A-Za-z0-9_./-]+$ ]] || return 1 ;;
+      esac
+      [[ -z "${seen[$file]:-}" ]] || return 1
       seen["$file"]=1
-      resolved=$(realpath -e -- "$file") && [[ "$resolved" == "$REPO_DIR/$file" ]] || return 1
-      before=$(git rev-parse --verify "$base:$file") || return 1
-      published=$(git rev-parse --verify "$release:$file") || return 1
-      tracked=$(git rev-parse --verify "HEAD:$file") || return 1
-      [[ "$before" != "$published" && "$tracked" == "$published" ]] || return 1
+      resolved=$(realpath -m -- "$file") && [[ "$resolved" == "$REPO_DIR/$file" ]] || return 1
+      published=$(git ls-tree "$release" -- "$file") || return 1
+      tracked=$(git ls-tree HEAD -- "$file") || return 1
+      [[ "$tracked" == "$published" ]] || return 1
+      if [[ "$published" != "100644 blob "* ]]; then
+        [[ "$file" == homeassistant/tools/* && "$published" == "100755 blob "* && -x "$file" ]] || return 1
+      fi
       git diff --cached --quiet -- "$file" || return 1
+      before=$(git ls-tree "$base" -- "$file") || return 1
+      if [[ -z "$before" ]]; then
+        case "$file" in
+          homeassistant/dashboards/seguranca.yaml|homeassistant/dashboards/en/seguranca.yaml) ;;
+          *) return 1 ;;
+        esac
+        if [[ ! -e "$file" ]]; then
+          [[ -d "$(dirname "$file")" && -x "$(dirname "$file")" ]] || return 1
+          held+=("$file")
+          continue
+        fi
+        before=absent
+      else
+        [[ "${before%% *}" == "${published%% *}" ]] || return 1
+        before=$(git rev-parse --verify "$base:$file") || return 1
+      fi
+      published=$(git rev-parse --verify "$release:$file") || return 1
+      [[ "$before" != "$published" && -f "$file" ]] || return 1
       current=$(git hash-object --no-filters -- "$file") || return 1
       mode_changes=$(git diff --summary -- "$file") && [[ -z "$mode_changes" ]] || return 1
       case "$current" in

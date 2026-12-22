@@ -246,3 +246,63 @@ test("resource guard shares a read-only lock without truncation and rejects cont
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("published dashboard additions and pending Node-RED bytes survive backup", () => {
+  const f = fixture();
+  try {
+    const prior = f.git("rev-parse", "HEAD").stdout.trim();
+    const dash = "homeassistant/dashboards/seguranca.yaml";
+    const flow = "nodered/flows.json";
+    fs.mkdirSync(path.dirname(path.join(f.repo, dash)), {recursive:true});
+    f.write(dash, "views: []\n");
+    f.write(flow, "[1]\n");
+    assert.equal(f.git("add", dash, flow).status, 0);
+    assert.equal(f.git("commit", "-qm", "test: publish future files").status, 0);
+    assert.equal(f.git("push", "-q").status, 0);
+    const release = f.git("rev-parse", "HEAD").stdout.trim();
+    f.write(".git/backup-release-hold", [prior+" "+release, dash, flow, ""].join("\n"));
+    fs.unlinkSync(path.join(f.repo, dash));
+    f.write(flow, "[]\n");
+    f.write(releaseFile, "active: local\n");
+    const r=f.backup();
+    assert.equal(r.status, 0, r.stdout+r.stderr);
+    assert.deepEqual(f.committed(), [releaseFile]);
+    assert.equal(f.git("show", "origin/main:"+flow).stdout, "[1]\n");
+    assert.equal(f.git("show", "origin/main:"+dash).stdout, "views: []\n");
+    assert.equal(fs.existsSync(path.join(f.repo, dash)), false);
+    f.write(flow, "[2]\n");
+    assert.equal(f.backup().status, 1);
+    f.write(flow, "[]\n");
+    f.write(dash, "unreviewed\n");
+    assert.equal(f.backup().status, 1);
+    fs.unlinkSync(path.join(f.repo, dash));
+    fs.symlinkSync("missing",path.join(f.repo,dash));
+    assert.equal(f.backup().status, 1);
+  } finally { f.cleanup(); }
+});
+
+test("preserve an executable tool only while the original mode also matches", () => {
+  const f=fixture();
+  try {
+    const tool="homeassistant/tools/check.sh";
+    const file=path.join(f.repo,tool);
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    f.git("config","core.filemode","true");
+    f.write(tool,"echo previous\n");
+    fs.chmodSync(file,0o755);
+    f.git("add",tool);
+    assert.equal(f.git("commit","-qm","test: add tool").status,0);
+    const base=f.git("rev-parse","HEAD").stdout.trim();
+    f.write(tool,"echo published\n");
+    assert.equal(f.git("commit","-qam","test: change tool").status,0);
+    assert.equal(f.git("push","-q").status,0);
+    const next=f.git("rev-parse","HEAD").stdout.trim();
+    f.write(".git/backup-release-hold",[base+" "+next,tool,""].join("\n"));
+    f.write(tool,"echo previous\n");
+    f.write(releaseFile,"active: local\n");
+    assert.equal(f.backup().status,0);
+    assert.deepEqual(f.committed(),[releaseFile]);
+    fs.chmodSync(file,0o644);
+    assert.equal(f.backup().status,1);
+  } finally {f.cleanup();}
+});
