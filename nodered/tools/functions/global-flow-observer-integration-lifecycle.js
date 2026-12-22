@@ -2,11 +2,9 @@ const TEST_MODE =
     msg._global_observer_test === true ||
     msg._global_observer_integration_test === true ||
     msg.payload?.test_mode === true;
-const STATE_KEY = TEST_MODE
-    ? "global_flow_observer_integrations_v1__test"
-    : "global_flow_observer_integrations_v1";
+const STATE_KEY = "global_flow_observer_integrations_v1" + (TEST_MODE ? "__test" : "");
 const store = TEST_MODE ? [] : ["persistent"];
-const getState = () => flow.get(STATE_KEY, ...store);
+const proofKey = STATE_KEY + "_proof";
 const setState = value => flow.set(STATE_KEY, value, ...store);
 
 if (msg._global_observer_integration_reset === true) {
@@ -31,10 +29,8 @@ if (snapshot?.version !== 2 || !Array.isArray(snapshot.entries)) {
     return null;
 }
 
-const suppliedNow = Number(msg.observer_now);
-const now = Number.isFinite(suppliedNow) && suppliedNow > 0
-    ? suppliedNow
-    : Date.now();
+const clock = Number(msg.observer_now);
+const now = Number.isFinite(clock) && clock > 0 ? clock : Date.now();
 const confirmMs = Number(policy.status_confirm_seconds) * 1000;
 const reminderMs = Number(policy.reminder_hours) * 60 * 60 * 1000;
 if (
@@ -46,7 +42,7 @@ if (
 }
 
 const current = new Set(snapshot.entries.map(entry => entry.entry_id));
-const previous = getState();
+const previous = flow.get(STATE_KEY, ...store);
 const state = previous?.version === 1
     ? previous
     : { version: 1, incidents: {}, last_scan_at: null };
@@ -98,6 +94,7 @@ const recoveryMessage = (incident, resolution, mobileNotification) => ({
 
 for (const entry of snapshot.entries) {
     const incident = state.incidents[entry.entry_id];
+    const proof = entry.coverage?.proof;
 
     if (entry.disabled) {
         if (incident?.notified_at) {
@@ -140,6 +137,7 @@ for (const entry of snapshot.entries) {
             active.mobile_requested = true;
         }
         active.mobile_deferred = covered;
+        if (covered) flow.set(proofKey, proof, "memoryOnly");
         if (!covered && !optional) active.mobile_requested = true;
         active.notified_at = now;
         const label = domainLabel(entry.domain);
@@ -198,11 +196,9 @@ for (const entry of snapshot.entries) {
     if (entry.state === "loaded") {
         if (incident?.notified_at) {
             output.push(recoveryMessage(incident, "loaded", incident.availability_reason !== "optional_printer_unreachable" &&
-                (!incident.mobile_deferred || incident.mobile_requested === true)));
-            node.log(
-                "HOME_ASSISTANT_INTEGRATION_RECOVERED " +
-                `domain=${incident.domain}`
-            );
+                (!incident.mobile_deferred || incident.mobile_requested || !proof ||
+                 proof !== flow.get(proofKey, "memoryOnly") || now >= entry.coverage.until)));
+            node.log("HOME_ASSISTANT_INTEGRATION_RECOVERED domain=" + incident.domain);
         }
         delete state.incidents[entry.entry_id];
     } else if (incident) {

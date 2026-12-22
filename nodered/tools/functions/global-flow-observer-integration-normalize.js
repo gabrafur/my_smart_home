@@ -63,7 +63,8 @@ const failureStates = new Set([
 const bridge = TEST_MODE ? msg._test_bridge : global.get("zigbee_bridge_coverage_v1", "memoryOnly");
 const receipt = TEST_MODE ? msg._test_receipt : global.get("zigbee_mobile_receipt_v1", "memoryOnly");
 const singleCoordinator = normalized.filter(e => !e.disabled && e.domain === "smlight").length === 1;
-const covered =
+const binding = TEST_MODE ? bridge?.entry : global.get("publicBindings")?.roles?.zigbee_bridge?.smlight_entry_id;
+const covered = binding === bridge?.entry &&
     singleCoordinator && typeof bridge?.entry === "string" && bridge.entry && bridge.entry === receipt?.entry &&
     bridge.id && bridge.id === receipt?.id &&
     Number.isFinite(bridge.since) && bridge.since === receipt.since &&
@@ -101,8 +102,11 @@ const status = failingEntries > 0
 for (const entry of normalized) {
     entry.failing = failureStates.has(entry.state);
     entry.optional = optionalPrinter(entry);
-    if (covered && !entry.disabled && entry.entry_id === bridge.entry && entry.domain === "smlight" && entry.state === "setup_retry") {
-        entry.coverage = { since: bridge.since, until: Math.min(bridge.expires, bridge.reminder) };
+    if (covered && !entry.disabled && entry.entry_id === bridge.entry && entry.domain === "smlight" && ["setup_retry", "loaded"].includes(entry.state)) {
+        entry.coverage = {
+            since: bridge.since, until: Math.min(bridge.expires, bridge.reminder),
+            proof: JSON.stringify([bridge.id, bridge.since, bridge.issued, receipt.accepted])
+        };
     }
 }
 msg._integration_monitor_snapshot = {

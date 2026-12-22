@@ -791,9 +791,29 @@ for (const [domain, state, expected] of [
     assert.equal(record.dispatched, false);
     assert.equal(record.mobile_requested, mode !== "accepted");
     assert.equal(run(store, input), undefined);
-    const [, recovery] = run(store, fixture("recovery"));
+    const restored = fixture("recovery");
+    if (mode === "accepted") Object.assign(restored, {_test_bridge:input._test_bridge, _test_receipt:input._test_receipt});
+    const [, recovery] = run(store, restored);
     assert.equal(recovery.payload.mobile_notification, mode !== "accepted");
     assert.equal(recovery.payload.persistent_notification_operation, "dismiss");
+  }
+  // The first scan after a restart can already be healthy. Never infer a receipt from durable state.
+  for (const mode of ["restart", "lost-receipt", "lost-proof", "expired", "different-incident", "new-issuance"]) {
+    const state = memory();
+    run(state, fixture("failure"));
+    const { _test_bridge: bridge, _test_receipt: receipt } = fixture("confirm");
+    assert.equal(run(state, fixture("confirm"))[1].payload.mobile_notification, false);
+    const restored = fixture("recovery");
+    if (mode !== "restart") restored._test_bridge = bridge;
+    if (!["restart", "lost-receipt"].includes(mode)) restored._test_receipt = receipt;
+    if (mode === "expired") bridge.expires = restored.observer_now;
+    if (mode === "different-incident") bridge.id = receipt.id = "new";
+    if (mode === "new-issuance") bridge.issued = receipt.issued = receipt.issued + 1;
+    if (mode === "lost-proof") state.set("global_flow_observer_integrations_v1__test_proof", undefined, "memoryOnly");
+    const recovered = run(state, restored)[1].payload;
+    assert.equal(recovered.mobile_notification, true, mode);
+    assert.equal(recovered.persistent_notification_operation, "dismiss");
+    assert.equal(run(state, restored), undefined);
   }
   const legacy = memory();
   run(legacy, fixture("failure"));

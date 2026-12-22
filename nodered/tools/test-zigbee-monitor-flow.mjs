@@ -181,7 +181,39 @@ assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_
   receipt({...call, notification_delivery:{...delivery, status:"failed"}}, unknownFlow, nodeMock, sharedState);
   assert.equal(coverage(), undefined);
   receipt({...call, notification_delivery:{...delivery, status:"accepted"}}, unknownFlow, nodeMock, sharedState);
-  assert.deepEqual(coverage(), {since:now + 200000, until:now + 260000});
+  const proof = JSON.stringify([bridge.id,bridge.since,bridge.issued,delivery.accepted_at]);
+  assert.deepEqual(coverage(), {since:now + 200000, until:now + 260000, proof});
+  // Real normalization and lifecycle. The first scan after the gap is already healthy.
+  const normalize = getFunction("global_observer_integration_normalize");
+  const lifecycle = getFunction("global_observer_integration_lifecycle");
+  for (const mode of ["matched","removed","changed","restart","restart-removed","restart-changed","receipt-lost","replacement"]) {
+    const globals = context({memoryOnly:Object.fromEntries(structuredClone(sharedState.stores.memoryOnly))});
+    setBinding(globals, fixtureEntry);
+    const monitor = context({persistent:{global_observer_policy_v1:{version:1,complete:true,status_confirm_seconds:20,reminder_hours:6}}});
+    const scan = (state, time) => {
+      const input = {observer_now:now+time,config_entries:[{domain:"smlight",entry_id:fixtureEntry,state}]};
+      const normalized = normalize(input, monitor, nodeMock, globals);
+      return lifecycle(normalized,monitor,{...nodeMock,log(){}},globals)?.[0]?.[0];
+    };
+    assert.equal(scan("setup_retry",210000),undefined);
+    const opened = scan("setup_retry",231000);
+    assert.equal(opened.payload.mobile_notification,false);
+    if (mode.startsWith("restart")) {
+      globals.stores.memoryOnly.clear();
+      monitor.stores.memoryOnly.clear();
+    }
+    if (mode.endsWith("removed")) setBinding(globals,undefined);
+    if (mode.endsWith("changed")) setBinding(globals,"b".repeat(32));
+    if (mode==="receipt-lost") globals.stores.memoryOnly.delete("zigbee_mobile_receipt_v1");
+    if (mode==="replacement") for (const key of ["zigbee_mobile_receipt_v1","zigbee_bridge_coverage_v1"]) {
+      globals.get(key,"memoryOnly").id = "replacement";
+    }
+    const closed = scan("loaded",232000);
+    assert.equal(closed.payload.mobile_notification,mode!=="matched",mode);
+    assert.equal(closed.payload.persistent_notification_operation,"dismiss");
+    assert.equal(closed.payload.incident_key,opened.payload.incident_key);
+    assert.equal(scan("loaded",233000),undefined);
+  }
   assert.equal(bridge.issued, now + 230000);
   assert.equal(bridge.entry, fixtureEntry);
   for (const alternative of [undefined,"bad","b".repeat(32),fixtureEntry]) {
