@@ -34,7 +34,7 @@ function context(initial = {}) {
   };
 }
 const nodeMock = { status() {}, warn() {}, error(error) { throw new Error(String(error)); } };
-const globalMock = { get() { return undefined; } };
+const globalMock = context();
 
 assert.equal(byId.get(TAB)?.label, "monitoramento_zigbee");
 assert.ok(tabNodes.length >= 100);
@@ -104,7 +104,7 @@ assert.deepEqual(load({}, flow, nodeMock, globalMock).policy, { version: 2, ...d
 let now = Date.UTC(2026, 0, 1, 0, 0, 0);
 function observe(targetFlow, state, at = now, testMode = false) {
   if (!testMode && !targetFlow.get("zigbee_bridge_observation", "memoryOnly")?.connected) {
-    storeObservation(normalizeObservation({ status: { text: "connected", fill: "green" }, monitor_now: at }, targetFlow), targetFlow);
+    storeObservation(normalizeObservation({ status: { text: "connected", fill: "green" }, monitor_now: at }, targetFlow), targetFlow, nodeMock, globalMock);
   }
   let current = normalizeObservation({ ...(!testMode ? { topic: "zigbee2mqtt/bridge/state", retain: false } : {}), payload: state, monitor_now: at, _zigbee_test: testMode }, targetFlow, nodeMock, globalMock);
   assert.equal(current.zigbee_observation_valid, true);
@@ -267,6 +267,64 @@ assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_
     track({...outage,zigbee_event:"none",zigbee_now:now+230500}, unknownFlow, nodeMock, sharedState);
     assert.equal(coverage(),undefined,"a changed binding must not inherit an old receipt");
   }
+}
+// Exercise actual MQTT normalization, storage, dispatch, acceptance and both decisions.
+for (const phase of ["setup_retry","loaded"]) for (const mode of [
+  "before","exact","after","tick","unbounded","repeated","disconnected","online","missing","session","gap"
+]) {
+  const radio = context({persistent:{zigbee_monitor_policy_v2:{version:2,...defaults}}});
+  const globals = context();
+  setBinding(globals, fixtureEntry);
+  const inject = (at, fields) => storeObservation(normalizeObservation({
+    monitor_now:now+at,topic:"zigbee2mqtt/bridge/state",retain:false,...fields
+  },radio,nodeMock,globals),radio,nodeMock,globals);
+  inject(0,{payload:{state:"offline",...(mode === "unbounded" ? {} : {expires_at:now+35000})}});
+  const down = networkCycle(radio,now+30000);
+  const call = networkNotification(down,radio,nodeMock,globals);
+  track(down,radio,nodeMock,globals);
+  const current = () => globals.get("zigbee_bridge_coverage_v1","memoryOnly");
+  const deadline = now + (mode === "unbounded" ? 60000 : 35000);
+  assert.equal(current().expires,deadline);
+  setBinding(globals,"b".repeat(32));
+  const delivery = {status:"accepted",source:"monitoramento_zigbee",channel:"mobile",recipient:"resident_primary"};
+  receipt({...call,notification_delivery:{...delivery,accepted_at:now+30050}},radio,nodeMock,globals);
+  setBinding(globals,fixtureEntry);
+  receipt({...call,notification_delivery:{...delivery,accepted_at:deadline}},radio,nodeMock,globals);
+  assert.equal(globals.get("zigbee_mobile_receipt_v1","memoryOnly"),undefined);
+  receipt({...call,notification_delivery:{status:"accepted",source:"monitoramento_zigbee",
+    channel:"mobile",recipient:"resident_primary",accepted_at:now+30050}},radio,nodeMock,globals);
+  const monitor = context({persistent:{global_observer_policy_v1:{version:1,complete:true,status_confirm_seconds:20,reminder_hours:6}}});
+  const scan = (state,time,change) => {
+    const msg = getFunction("global_observer_integration_normalize")({
+      config_entries:[{entry_id:fixtureEntry,domain:"smlight",state}]
+    },monitor,nodeMock,globals,time);
+    if (change) {
+      const obs = radio.get("zigbee_bridge_observation","memoryOnly");
+      if (mode === "tick" || mode === "unbounded") {
+        track(networkCycle(radio,time),radio,nodeMock,globals);
+        assert.equal(current().expires,deadline);
+      }
+      if (mode === "disconnected") inject(33000,{status:{text:"disconnected"}});
+      if (mode === "online") inject(33000,{payload:"online"});
+      if (mode === "repeated") inject(33000,{payload:"offline"});
+      if (mode === "missing") delete obs.direct;
+      if (mode === "session") obs.session = "another";
+      if (mode === "gap") obs.changed_at++;
+      if (["missing","session","gap","online","disconnected","repeated"].includes(mode)) {
+        assert.equal(["missing","session","gap"].includes(mode) || !current(),true);
+        track(down,radio,nodeMock,globals);
+        assert.equal(current(),undefined,mode);
+      }
+      time = deadline + (mode === "before" ? -1 : mode === "after" ? 1 : 0);
+      if (["missing","session","gap","online","disconnected","repeated"].includes(mode)) time = now+34000;
+    }
+    return getFunction("global_observer_integration_lifecycle")(msg,monitor,{...nodeMock,log(){}},globals,time)?.[0]?.[0];
+  };
+  assert.equal(scan("setup_retry",now+5000),undefined);
+  if (phase === "loaded") assert.equal(scan("setup_retry",now+31000).payload.mobile_notification,false);
+  const {payload} = scan(phase,now+32000,true);
+  assert.equal(payload.mobile_notification,mode !== "before",phase + " " + mode);
+  assert.equal(payload.persistent_notification_operation,phase === "loaded" ? "dismiss" : "create");
 }
 track(result, flow, nodeMock, shared);
 const evidence = shared.get("zigbee_bridge_coverage_v1","memoryOnly");

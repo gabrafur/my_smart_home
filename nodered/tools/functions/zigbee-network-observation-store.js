@@ -31,5 +31,7 @@ if (transport) {
         first_sample: old.first_sample ?? fact, lost_at: null };
 }
 next.received_at = now;
+// Invalidate before the next monitor tick, even if a delayed effect arrives later.
+if (!test) global.set("zigbee_bridge_coverage_v1", undefined, "memoryOnly");
 flow.set(key, next, memory);
 return msg;
