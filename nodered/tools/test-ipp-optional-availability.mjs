@@ -30,7 +30,10 @@ const runCase = (domain, state, failureReason) => {
       assert.match(rendered.alert.translations.en.title, /^TESTE — Printer:/);
       assert.match(rendered.alert.translations.en.message, /What to do:/);
       assert.doesNotMatch(JSON.stringify(rendered.alert), /reautenticar|reauthenticate/i);
-      if (before.integration_reminder) assert.match(rendered.alert.message, /3\.141 min/);
+      if (before.integration_reminder) {
+        assert.match(rendered.alert.message, /2 dias, 4 horas e 21 minutos/);
+        assert.match(rendered.alert.translations.en.message, /2 days, 4 hours, and 21 minutes/);
+      }
       const live = structuredClone(notice);
       live.alert.title = live.alert.title.replace(/^TESTE — /, '');
       assert.match(copy(live, flow, node).alert.title, /^Impressora:/);
@@ -69,3 +72,27 @@ assert.equal(replaced.payload.persistent_notification_operation,'create');
 assert.equal(scan(1_063_000,reason),null);
 assert.equal(scan(1_064_000,'Authentication failed')[0][0].payload.mobile_notification,true);
 console.log('PASS: existing notice reclassification and real-failure transition');
+
+for (const [elapsed, pt, en] of [
+  [1, '1 minuto', '1 minute'],
+  [59, '59 minutos', '59 minutes'],
+  [60, '1 hora', '1 hour'],
+  [61, '1 hora e 1 minuto', '1 hour and 1 minute'],
+  [1440, '1 dia', '1 day'],
+  [1501, '1 dia, 1 hora e 1 minuto', '1 day, 1 hour, and 1 minute'],
+  [3862, '2 dias, 16 horas e 22 minutos', '2 days, 16 hours, and 22 minutes']
+]) {
+  for (const [state, reasonText] of [['setup_retry', reason], ['setup_retry', undefined], ['setup_error', reason]]) {
+    const data = new Map([['global_observer_policy_v1', {version:1, complete:true, status_confirm_seconds:60, reminder_hours:12}]]);
+    const flow = {get:key=>data.get(key), set:(key,value)=>data.set(key,value)};
+    const run = now => lifecycle(normalize({_global_observer_test:true, observer_now:now,
+      config_entries:[{entry_id:'synthetic-printer', domain:'ipp', state, reason:reasonText, disabled_by:null}]}, flow, node), flow, node);
+    assert.equal(run(1_000_000), null);
+    const notice = run(1_000_000 + elapsed * 60000)[0][0];
+    const rendered = copy(structuredClone(notice), flow, node);
+    assert.ok(rendered.alert.message.includes('há ' + pt + '.'));
+    assert.ok(rendered.alert.translations.en.message.includes('for ' + en));
+    assert.deepEqual(rendered.payload, notice.payload);
+  }
+}
+console.log('IPP duration PT/EN OK');

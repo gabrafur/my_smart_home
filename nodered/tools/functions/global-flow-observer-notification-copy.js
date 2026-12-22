@@ -24,6 +24,20 @@ const facts = alert.copy_facts ?? (typeof domain === "string" ? {
     minutes: Math.max(1, Math.round((Date.parse(payload.policy_decided_at) - Date.parse(payload.first_detected_at)) / 60000)),
     reminder: payload.integration_reminder === true
 } : null);
+const ippDuration = (total, locale) => {
+    const parts = [["day", Math.floor(total / 1440)], ["hour", Math.floor(total / 60) % 24], ["minute", total % 60]]
+        .filter(([, value]) => value > 0)
+        .map(([unit, value]) => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value));
+    return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
+};
+if (domain === "ipp" && Number.isFinite(facts.minutes)) {
+    const duration = ippDuration(facts.minutes, "pt-BR");
+    if (kind === "integration_optional_unavailable") {
+        alert.message = alert.message.replace("impressora IPP.", `impressora IPP há ${duration}.`);
+    } else if (kind === "integration_failure") {
+        alert.message = alert.message.replace(/há [0-9.]+ min\./, `há ${duration}.`);
+    }
+}
 const classifications = {
     "autenticação": "an authentication error", timeout: "a timeout",
     "interrupção": "an interruption", "indisponibilidade": "an unavailable dependency",
@@ -45,14 +59,14 @@ const nodeUnavailable = (f) => unavailable[f.kind] ?? ["warning", "Node-RED: nod
     `The “${f.node}” node in “${f.flow}” has been failing for at least ${f.confirmSeconds} seconds.`];
 const integration = (f) => ["critical",
     f.reminder ? `Home Assistant: ${f.domain} still failing` : `Home Assistant: ${f.domain} failed`,
-    `The ${f.domain} integration has been in the “${f.state}” state for ${f.minutes} min. ` +
+    `The ${f.domain} integration has been in the “${f.state}” state for ${domain === "ipp" ? ippDuration(f.minutes, "en") : f.minutes + " min"}. ` +
     "What to do: open Settings → Devices & services in Home Assistant to inspect or reauthenticate the integration."];
 const templates = {
     node_error: error,
     node_unavailable: nodeUnavailable,
     integration_failure: integration,
     integration_optional_unavailable: (f) => ["warning", "IPP printer: unavailable",
-        "Home Assistant could not reach the IPP printer and will keep trying. " +
+        `Home Assistant has been unable to reach the IPP printer for ${ippDuration(f.minutes, "en")} and will keep trying. ` +
         `The printer may be off. What to do: if it is on and you need it, check the network connection. Diagnostic state: ${f.state}.`],
     integration_recovery: (f) => ["resolved", `Home Assistant: ${f.domain} recovered`,
         `The ${f.domain} integration returned to the “loaded” state. The previous incident was closed.`]
@@ -66,13 +80,13 @@ if (!en && kind === "integration_failure" && domain === "ipp" &&
     payload.integration_state === "setup_retry" && Number.isFinite(facts.minutes)) {
     const prefix = alert.title.startsWith("TESTE — ") ? "TESTE — " : "";
     alert.title = prefix + "Impressora: conexão IPP pendente";
-    alert.message = `O Home Assistant tenta conectar à impressora há ${facts.minutes.toLocaleString("pt-BR")} min. ` +
+    alert.message = `O Home Assistant tenta conectar à impressora há ${ippDuration(facts.minutes, "pt-BR")}. ` +
         "O estado da impressora pode estar desatualizado. O que fazer: confira se ela está ligada e na rede. " +
         "Se a falha persistir, consulte a integração IPP em Configurações → Dispositivos e serviços.";
     severity = "critical";
     en = {
         title: "Printer: IPP connection pending",
-        message: `Home Assistant has been trying to connect to the printer for ${facts.minutes} min. ` +
+        message: `Home Assistant has been trying to connect to the printer for ${ippDuration(facts.minutes, "en")}. ` +
             "The printer status may be outdated. What to do: check printer power and network access. " +
             "If the issue persists, check IPP under Settings → Devices & services."
     };
