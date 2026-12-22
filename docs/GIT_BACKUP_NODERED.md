@@ -12,14 +12,14 @@ de habilitar a ponte do host. A instalação residencial carregou esse fluxo em
 observada. Clonar o repositório não instala a ponte nem
 autoriza o Git a publicar mudanças automaticamente.
 
-Antes de publicar uma nova `main` deste projeto, coordene a atualização do
-checkout residencial. O helper Git faz `fetch`, mas não faz `pull`: quando o
-remoto avança, ele recusa o backup por divergência até o checkout ser
-atualizado. Para esta migração, copie e confira a política antiga em
-`.local-secrets/` **antes da publicação**, seguindo o
-[contrato de restore](RESTORE_CONTRACT.md); então publique e atualize o
-checkout antes do próximo backup agendado. Se não houver janela para concluir
-as duas etapas, adie a publicação.
+Publicar uma nova `main` não exige atualizar o checkout residencial à mão. O
+helper Git faz `fetch`, nunca `pull`: quando o remoto avança, ele adota o
+histórico publicado sem tocar nos arquivos ativos, como descrito em
+[Release publicada aguardando ativação](#release-publicada-aguardando-ativação).
+A ativação na casa continua sendo uma etapa separada e aprovada. Uma migração
+que altere a política em `.local-secrets/` ainda exige copiar e conferir a
+política antiga **antes da publicação**, seguindo o
+[contrato de restore](RESTORE_CONTRACT.md).
 
 O canvas separa visualmente entradas, decisões, efeitos e replay. A resposta
 textual do helper é somente normalizada por um adaptador pequeno; nós `switch`
@@ -124,26 +124,67 @@ solicitação nos minutos seguintes. Uma execução sem novas mudanças também
 publica commits locais ainda à frente do remoto; isso evita perder um push
 adiado e depois bloquear o backup quando `origin/main` avançar.
 
-## Revisão publicada do Home Assistant à espera de ativação
+## Release publicada aguardando ativação
 
-Um script do Home Assistant em `/config` pode rodar assim que seu arquivo no
-checkout muda. O YAML e os templates podem continuar carregados da revisão
-anterior. Quando a revisão já chegou ao remoto e a ativação exige autorização
-separada, reconcilie o histórico Git mantendo os bytes anteriores em produção.
-Use a trava de manutenção residencial e preserve as alterações concorrentes.
+Uma publicação feita em outra máquina não exige realinhar o checkout
+residencial. Quando o remoto está à frente, `scripts/git-backup.sh` adota o
+histórico publicado: move somente a referência da branch e as entradas do índice
+que a release alterou. Nunca grava, remove ou ativa um arquivo na casa.
 
-O arquivo ignorado `.git/backup-release-hold` contém os SHAs
-completos dos commits anterior e publicado na primeira linha, separados por
-um espaço, seguidos dos caminhos exatos, um por linha. O escopo é de arquivos
-rastreados em `homeassistant/packages/`, `homeassistant/custom_templates/`
-e `homeassistant/tools/`. Antes do stage, o worker verifica as duas revisões
-no histórico publicado, compara os blobs publicados ao `HEAD` e confere se
-os arquivos locais correspondem a uma das revisões. Ele exclui apenas os
-arquivos cujos bytes ainda correspondem à revisão anterior. Esses bytes
-já constam no histórico Git, e a cópia privada captura os arquivos ativos.
-Divergências interrompem o backup com `backup_release_hold_drift`. Após uma
-ativação autorizada, verifique a produção e remova o arquivo local sob a mesma
-trava.
+Todo caminho alterado pela release entra em `.git/backup-release-pending`,
+registro privado com o modo e o blob anteriores à release. A cada execução:
+
+- `awaiting_activation`: o arquivo ativo tem o conteúdo anterior, inclusive
+  quando uma ativação foi desfeita;
+- `live_differs`: o arquivo ativo não tem o conteúdo anterior nem o publicado,
+  por exemplo durante a ativação parcial de `nodered/flows.json`;
+- ativado: o arquivo ativo ficou igual ao publicado, e as mudanças posteriores
+  voltam a entrar no backup. O registro só é apagado quando a release inteira
+  está ativa.
+
+Caminhos nos dois primeiros estados ficam fora do stage e são listados em
+`.git-backup.log`. Assim o backup não reverte uma release nem publica uma
+ativação parcial, e o restante continua. As regras publicadas de `.gitignore`,
+do scanner e do escopo já valem junto com as ativas, mesmo antes da ativação. Um
+arquivo que a release tirou do Git e passou a ignorar continua na casa e não
+volta ao GitHub. Um `.gitignore` em subpasta só passa a valer quando ativado.
+
+Um arquivo em `live_differs` não chega ao GitHub. O backup guarda o histórico
+dele em `refs/backup/live`, referência local que nunca é enviada. A cópia externa
+também não inclui `nodered/flows.json`, `docker-compose.yml` nem outros arquivos
+públicos: nesse período, o conteúdo existe apenas no disco do Raspberry. Após
+três dias, a revisão proativa abre um achado P1. Publique o conteúdo ativo ou
+conclua a ativação para liberar o caminho.
+
+Capturas automáticas ainda não publicadas são refeitas sobre a release a partir
+dos arquivos em disco. O commit anterior continua acessível em
+`refs/backup/superseded/<commit>`. Uma adoção interrompida é refeita pela
+execução seguinte. O arquivo manual anterior, `.git/backup-release-hold`, é
+convertido automaticamente e guardado com o sufixo `.converted`.
+
+Para voltar à versão anterior do script, recoloque também esse arquivo e aponte
+a `main` local para o commit anterior sem tocar nos arquivos. Sem isso, o script
+antigo publicaria o conteúdo ainda não ativado sobre a release.
+
+Estes casos ainda param o backup e exigem uma pessoa:
+
+- `git_operation_in_progress`: há merge, rebase ou outra operação Git aberta;
+- `remote_diverged`: o remoto está à frente e há um commit local que não é
+  captura automática, ou que já tinha sido retirado do remoto;
+- `backup_release_hold_drift`: o registro é inválido ou sumiu. Não apague o
+  registro para contornar, pois ele é o que impede a reversão da release. Se ele
+  sumiu, confira com `git status` que nenhum arquivo está atrás da release e só
+  então remova `refs/backup/release-pending`. O recovery com árvore aprovada
+  também para com esse motivo enquanto houver algo a ativar.
+
+Sem publicação nova no remoto, um commit local de outra pessoa é publicado
+normalmente, como antes.
+
+Enquanto houver arquivos pendentes, `git status` mostra diferenças no checkout.
+O promotor do Kia, a atualização de dependências, a evidência de publicação e o
+`recovery-capture` exigem árvore limpa e adiam. O pacote externo registra a
+revisão publicada, que pode estar à frente dos arquivos ativos. Num restore,
+confira esse registro antes de tratar a revisão como a que a casa executava.
 
 ## Três resultados no painel Sistema
 

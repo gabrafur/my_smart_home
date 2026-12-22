@@ -311,10 +311,18 @@ export const SOURCES = [
       const { text, truncated } = boundedTail(path.join(ctx.repoRoot, ".git-backup.log"), ctx.policy.budget.max_source_bytes);
       const since = ctx.now - 7 * 86400000;
       const failures = [];
+      let pendingLive = null;
       let lastSuccessAt = null;
+      let liveOnly = null;
       for (const line of text.split("\n")) {
         const match = line.match(/^\[(\d{4}-\d\d-\d\dT[\d:+-]+)\] (.*)$/);
         if (!match) continue;
+        // Only the latest run that reached the release check tells what is held now.
+        if (/^backup (finished|deferred)/.test(match[2])) liveOnly = pendingLive;
+        if (match[2] === "backup started") pendingLive = null;
+        const held = match[2].match(/^backup kept (\d+) live file\(s\) only on this disk oldest_days=(\d+)/);
+        if (/^backup could not retain /.test(match[2])) pendingLive = { files: 0, oldest_days: 0, retention_failed: true };
+        if (held) pendingLive = { ...pendingLive, files: Number(held[1]), oldest_days: Number(held[2]) };
         const at = Date.parse(match[1]);
         if (!Number.isFinite(at)) continue;
         if (/^backup (failed|aborted)/.test(match[2]) && at >= since) {
@@ -327,7 +335,7 @@ export const SOURCES = [
       const reasons = {};
       for (const failure of failures) reasons[failure.reason] = (reasons[failure.reason] ?? 0) + 1;
       return { window_days: 7, failures_7d: failures.length, reasons, last_failure_at: failures.at(-1)?.at ?? null,
-        last_worker_success_at: lastSuccessAt, tail_truncated: truncated };
+        last_worker_success_at: lastSuccessAt, live_only: liveOnly, tail_truncated: truncated };
     },
   },
   {
@@ -827,6 +835,17 @@ export function evaluate(evidence, policy) {
       benefit: "Elimina a causa recorrente em vez de tratar cada noite isoladamente.",
       proposed_action: "Agrupar as falhas por motivo e corrigir a origem comum; trabalho interativo em andamento no checkout é a causa mais frequente.",
       bucket: Object.keys(history.reasons).sort().join(","), evidence: ["backup.git_history"], detail: history.reasons,
+    });
+  }
+
+  if (history?.live_only?.oldest_days >= 3 || history?.live_only?.retention_failed) {
+    add({
+      key: "backup.live_files_unpublished", priority: "P1", risk: "médio",
+      title: history.live_only.retention_failed ? "O backup não conseguiu guardar arquivos ativos diferentes da versão publicada"
+        : `${history.live_only.files} arquivo(s) ativo(s) diferente(s) da versão publicada há ${history.live_only.oldest_days} dias`,
+      benefit: "O conteúdo ativo desses arquivos existe apenas no disco do Raspberry; uma falha do disco o perderia.",
+      proposed_action: "Publicar o conteúdo ativo ou concluir a ativação da versão publicada, conforme os caminhos live_differs do log. Não publique um arquivo que a versão publicada tirou do Git.",
+      evidence: ["backup.git_history"], detail: history.live_only,
     });
   }
 

@@ -12,14 +12,14 @@ on 14/10/2026; the first automatic run in this new window still needs to be
 observed. Cloning the repository neither installs the bridge nor authorizes Git
 to publish changes automatically.
 
-Before publishing a new `main` of this project, coordinate the update of the
-residential checkout. The Git helper runs `fetch`, but not `pull`: when the
-remote moves ahead, it refuses the backup because of divergence until the
-checkout is updated. For this migration, copy and check the old policy in
-`.local-secrets/` **before publishing**, following the
-[restore contract](RESTORE_CONTRACT.en.md); then publish and update the checkout
-before the next scheduled backup. If there is no window to finish both steps,
-postpone the publication.
+Publishing a new `main` does not require updating the residential checkout by
+hand. The Git helper runs `fetch`, never `pull`: when the remote moves ahead, it
+adopts the published history without touching the live files, as described in
+[Published release awaiting activation](#published-release-awaiting-activation).
+Activation in the house remains a separate, approved step. A migration that
+changes the policy in `.local-secrets/` still requires copying and checking the
+old policy **before publishing**, following the
+[restore contract](RESTORE_CONTRACT.en.md).
 
 The canvas visually separates inputs, decisions, effects and replay. The
 helper's text answer is only normalized by a small adapter; distinct `switch`
@@ -125,26 +125,69 @@ the following minutes. A run without new changes also publishes local commits
 still ahead of the remote; this avoids losing a postponed push and then blocking
 the backup when `origin/main` moves ahead.
 
-## Published Home Assistant release awaiting activation
+## Published release awaiting activation
 
-A Home Assistant script under `/config` may run as soon as its worktree file
-changes. Its YAML and templates may still be loaded from the previous
-revision. When a release has already reached the remote and activation
-requires separate authorization, reconcile the Git history while keeping the
-exact previous runtime bytes in place. Use the residential maintenance lock
-and preserve concurrent changes.
+A publication from another machine does not require realigning the residential
+checkout. When the remote is ahead, `scripts/git-backup.sh` adopts the published
+history: it moves only the branch reference and the index entries the release
+changed. It never writes, removes or activates a file in the house.
 
-The ignored file `.git/backup-release-hold` has the previous
-and published full commit SHAs on its first line, separated by a space,
-followed by the exact paths, one per line. It is scoped to tracked files under
-`homeassistant/packages/`, `homeassistant/custom_templates/` and
-`homeassistant/tools/`. Before staging, the worker verifies that both revisions
-are in the published history, that the published blobs still match `HEAD`
-and that the worktree files match either revision. It excludes only files
-whose bytes still match the previous revision. The Git history already
-contains those bytes and the private backup captures the live files.
-Drift stops the backup with `backup_release_hold_drift`. After an authorized
-activation, verify the runtime and remove the local file under the same lock.
+Every path the release changed goes to `.git/backup-release-pending`, a private
+ledger with the mode and blob it had before the release. At each run:
+
+- `awaiting_activation`: the live file has the earlier content, also when an
+  activation was undone;
+- `live_differs`: the live file has neither the earlier nor the published
+  content, for example during a partial activation of `nodered/flows.json`;
+- activated: the live file became equal to the published one, and its later
+  changes are backed up again. The ledger is removed only when the whole release
+  is active.
+
+Paths in the first two states stay out of staging and are listed in
+`.git-backup.log`. The backup therefore neither reverts a release nor publishes
+a partial activation, and everything else continues. The published rules in
+`.gitignore`, the scanner and the scope already apply together with the live
+ones, even before activation. A file that the release took out of Git and now
+ignores stays in the house and does not return to GitHub.
+A `.gitignore` in a subfolder only applies once activated.
+
+A `live_differs` file does not reach GitHub. The backup keeps its history in
+`refs/backup/live`, a local reference that is never pushed. The external copy
+does not include `nodered/flows.json`, `docker-compose.yml` or other public files
+either: in that period the content exists only on the Raspberry disk. After three
+days the proactive review opens a P1 finding. Publish the live content or finish
+the activation to clear the path.
+
+Automatic snapshots that were not published yet are recreated on top of the
+release from the files on disk. The previous commit stays reachable under
+`refs/backup/superseded/<commit>`. An interrupted adoption is repeated by the next
+run. The earlier operator file, `.git/backup-release-hold`, is converted
+automatically and kept with the `.converted` suffix.
+
+To return to the previous version of the script, also put that file back and
+point the local `main` at the earlier commit without touching the files.
+Otherwise the old script would publish the content not yet activated over the
+release.
+
+These cases still stop the backup and need a person:
+
+- `git_operation_in_progress`: a merge, rebase or another Git operation is open;
+- `remote_diverged`: the remote is ahead and there is a local commit that is not
+  an automatic snapshot, or that had already been withdrawn from the remote;
+- `backup_release_hold_drift`: the ledger is invalid or missing. Do not delete
+  the ledger as a workaround, because it is what prevents reverting the release.
+  If it is gone, check with `git status` that no file is behind the release and
+  only then remove `refs/backup/release-pending`. The approved-tree recovery also
+  stops for this reason while something waits for activation.
+
+Without a new publication on the remote, somebody's local commit is published as
+usual, as before.
+
+While files are pending, `git status` shows differences in the checkout. The Kia
+promoter, the dependency update, the publication evidence and `recovery-capture`
+require a clean tree and defer. The external package records the published
+revision, which can be ahead of the live files. In a restore, check that ledger
+before treating the revision as the one the house was running.
 
 ## Three results on the System panel
 

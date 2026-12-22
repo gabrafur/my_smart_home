@@ -145,6 +145,24 @@ test("each finding carries benefit, priority, risk, action and evidence identity
   assert.equal(byKey["logs.oversized:.git-backup.log"].auto_action, null, "backup evidence log is recommendation-only");
 });
 
+test("live files that no backup covers are reported after three days", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "review-live-"));
+  try {
+    const source = SOURCES.find((item) => item.id === "backup.git_history");
+    const collect = (lines) => {
+      fs.writeFileSync(path.join(root, ".git-backup.log"), lines.map((line) => `[${new Date(NOW).toISOString().slice(0, 19)}+00:00] ${line}\n`).join(""));
+      return source.collect({ repoRoot: root, policy: policy(), now: NOW });
+    };
+    const held = "backup kept 2 live file(s) only on this disk oldest_days=4 reason=live_differs";
+    const keys = (history) => evaluate(replace(healthy(), "backup.git_history", history), policy()).map((f) => f.key);
+    assert.deepEqual(keys(collect(["backup started", held, "backup deferred: x"])), ["backup.live_files_unpublished"]);
+    assert.deepEqual(keys(collect(["backup started", held.replace("=4", "=2"), "backup finished: no changes"])), []);
+    assert.deepEqual(keys(collect(["backup started", "backup could not retain 1 live file(s) reason=live_retention_failed", "backup finished: x"])),
+      ["backup.live_files_unpublished"]);
+    assert.deepEqual(keys(collect(["backup started", held, "backup finished: x", "backup started", "backup finished: x"])), []);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a one-shot container that exited cleanly is not degraded", () => {
   const evidence = replace(healthy(), "containers.state", { total: 2, containers: [
     { name: "helper", state: "exited", unhealthy: false, restarting: false, exit_code: 0 },

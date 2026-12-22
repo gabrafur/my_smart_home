@@ -15,7 +15,7 @@ ROOT=Path('/mnt/data/docker')
 STAGES=('offsite-backup','dietpi','home-assistant-core','containers','codex-cli')
 REASONS={'none','maintenance_busy','validation_busy','unknown_failure','remote_diverged',
  'network_unavailable','authentication_or_access','validation_node_red_layout','validation_failed',
- 'remote_operation_failed','security_scan_failed','completed','daily-offsite-backup-not-active',
+ 'remote_operation_failed','security_scan_failed','git_operation_in_progress','backup_release_hold_drift','completed','daily-offsite-backup-not-active',
  'metadata_coordination_unconfirmed','house_restored_metadata_disabled','backup_receipt_missing_after_failure'}
 OFFSITE_STAGES = {
     'not_started', 'readiness', 'preflight_services', 'capture_with_services_stopped',

@@ -193,18 +193,19 @@ test("backup preserves exact prior release bytes and still publishes other runti
   } finally { f.cleanup(); }
 });
 
-test("backup refuses unrelated edits to a release path before staging anything", () => {
+test("a live edit over a release path is held and reported while the rest is backed up", () => {
   const f = fixture();
   try {
-    const release = publishPendingRelease(f);
+    publishPendingRelease(f);
     f.write(releaseFile, "active: unrelated\n");
     f.write("nodered/flows.json", "[1]\n");
     const result = f.backup();
-    assert.equal(result.status, 1);
-    assert.match(result.stdout, /git-backup-reason=backup_release_hold_drift/);
-    assert.equal(f.git("rev-parse", "HEAD").stdout.trim(), release);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(f.committed(), ["nodered/flows.json"]);
+    assert.equal(f.git("show", `origin/main:${releaseFile}`).stdout, "active: published\n");
     assert.equal(f.git("diff", "--cached", "--name-only").stdout, "");
     assert.equal(f.read(releaseFile), "active: unrelated\n");
+    assert.match(f.log(), new RegExp("pending=live_differs " + releaseFile));
   } finally { f.cleanup(); }
 });
 
@@ -270,14 +271,19 @@ test("published dashboard additions and pending Node-RED bytes survive backup", 
     assert.equal(f.git("show", "origin/main:"+flow).stdout, "[1]\n");
     assert.equal(f.git("show", "origin/main:"+dash).stdout, "views: []\n");
     assert.equal(fs.existsSync(path.join(f.repo, dash)), false);
+    const head = f.git("rev-parse", "HEAD").stdout;
+    const untouched = () => {
+      assert.equal(f.backup().status, 0);
+      assert.equal(f.git("rev-parse", "HEAD").stdout, head);
+    };
     f.write(flow, "[2]\n");
-    assert.equal(f.backup().status, 1);
+    untouched();
     f.write(flow, "[]\n");
     f.write(dash, "unreviewed\n");
-    assert.equal(f.backup().status, 1);
+    untouched();
     fs.unlinkSync(path.join(f.repo, dash));
     fs.symlinkSync("missing",path.join(f.repo,dash));
-    assert.equal(f.backup().status, 1);
+    untouched();
   } finally { f.cleanup(); }
 });
 
@@ -302,12 +308,15 @@ test("preserve an executable tool only while the original mode also matches", ()
     f.write(releaseFile,"active: local\n");
     assert.equal(f.backup().status,0);
     assert.deepEqual(f.committed(),[releaseFile]);
+    const head=f.git("rev-parse","HEAD").stdout;
     fs.chmodSync(file,0o644);
-    assert.equal(f.backup().status,1);
+    assert.equal(f.backup().status,0);
+    assert.equal(f.git("rev-parse","HEAD").stdout,head);
+    assert.match(f.log(),/pending=live_differs homeassistant\/tools\/check\.sh/);
   } finally {f.cleanup();}
 });
 
-test("backup keeps published vehicle resources pending without accepting other web assets or drift", () => {
+test("backup keeps published vehicle resources pending and never publishes a live difference", () => {
   const f = fixture();
   try {
     const config = "homeassistant/configuration.yaml";
@@ -334,13 +343,445 @@ test("backup keeps published vehicle resources pending without accepting other w
       assert.equal(f.git("show", "origin/main:"+file).stdout, "published\n");
       assert.equal(f.read(file), "previous\n");
       f.write(file, "unreviewed\n");
-      assert.match(f.backup().stdout, /git-backup-reason=backup_release_hold_drift/);
+      assert.equal(f.backup().status, 0);
+      assert.equal(f.git("show", "origin/main:"+file).stdout, "published\n");
       f.write(file, "previous\n");
     }
-    hold(config, card, other);
-    assert.match(f.backup().stdout, /git-backup-reason=backup_release_hold_drift/);
-    hold(config, card);
     for (const file of [config, card]) f.write(file, "published\n");
     assert.equal(f.backup().status, 0);
+  } finally { f.cleanup(); }
+});
+
+// A publication that reaches the remote from another machine, as the PC does.
+function publishElsewhere(f, change, message = "feat: publish from another machine") {
+  const clone = path.join(path.dirname(f.repo), "pc");
+  const env = { PATH: process.env.PATH, HOME: path.dirname(f.repo), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_ALLOW_PROTOCOL: "file" };
+  const git = (...args) => spawnSync("git", ["-c", "user.name=PC", "-c", "user.email=pc@example.invalid", ...args], { env, cwd: clone, encoding: "utf8" });
+  fs.rmSync(clone, { recursive: true, force: true });
+  assert.equal(spawnSync("git", ["clone", "-q", "-b", "main", path.join(path.dirname(f.repo), "remote.git"), clone], { env }).status, 0);
+  change(clone);
+  assert.equal(git("add", "-A").status, 0);
+  const commit = git("commit", "--allow-empty", "-qm", message);
+  assert.equal(commit.status, 0, commit.stdout + commit.stderr);
+  assert.equal(git("push", "-q").status, 0);
+  return git("rev-parse", "HEAD").stdout.trim();
+}
+const put = (root, name, body) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), body); };
+const remoteFile = (f, name) => f.git("show", "origin/main:" + name).stdout;
+const ledger = (f) => path.join(f.repo, ".git", "backup-release-pending");
+function liveSnapshot(f) {
+  const out = {};
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(path.join(f.repo, dir), { withFileTypes: true })) {
+      const name = path.join(dir, entry.name);
+      if (name === ".git" || name.startsWith(".git-backup.")) continue;
+      if (entry.isDirectory()) walk(name);
+      else { const s = fs.lstatSync(path.join(f.repo, name)); out[name] = [s.ino, s.mode, s.mtimeMs, fs.readFileSync(path.join(f.repo, name), "utf8")]; }
+    }
+  };
+  walk("");
+  return out;
+}
+
+test("publications from another machine no longer block the next backups or touch the house", () => {
+  const f = fixture();
+  try {
+    publishElsewhere(f, (c) => { put(c, releaseFile, "active: one\n"); put(c, "homeassistant/www/new.js", "new\n"); put(c, "docs/guide.md", "new guide\n"); fs.unlinkSync(path.join(c, "docs/old-name.md")); });
+    f.write("nodered/flows.json", "[1]\n");
+    const before = liveSnapshot(f);
+    const first = f.backup();
+    assert.equal(first.status, 0, first.stdout + first.stderr);
+    assert.deepEqual(liveSnapshot(f), before, "no live file was written");
+    assert.deepEqual(f.committed(), ["nodered/flows.json"]);
+    assert.equal(remoteFile(f, releaseFile), "active: one\n");
+    assert.equal(remoteFile(f, "homeassistant/www/new.js"), "new\n", "a published addition is not deleted");
+    assert.notEqual(f.git("cat-file", "-e", "origin/main:docs/old-name.md").status, 0, "a published removal is not undone");
+    assert.match(f.log(), /reason=release_adopted/);
+
+    // A second release over the same path before the first is activated.
+    publishElsewhere(f, (c) => put(c, releaseFile, "active: two\n"));
+    assert.equal(f.backup().status, 0);
+    assert.equal(remoteFile(f, releaseFile), "active: two\n");
+    assert.match(fs.readFileSync(ledger(f), "utf8"), new RegExp(releaseFile));
+
+    // Partial activation: neither the old nor the published content.
+    f.write(releaseFile, "active: partial\n");
+    f.write("docs/guide.md", "draft of the author\n");
+    assert.equal(f.backup().status, 0);
+    assert.equal(f.git("show", "refs/backup/live:docs/guide.md").stdout, "new guide\n", "authoring work is not house state");
+    assert.equal(remoteFile(f, releaseFile), "active: two\n");
+    assert.match(f.log(), new RegExp("pending=live_differs " + releaseFile));
+
+    assert.match(f.log(), /backup kept 1 live file\(s\) only on this disk oldest_days=0 reason=live_differs/);
+    assert.equal(f.git("show", "refs/backup/live:" + releaseFile).stdout, "active: partial\n");
+    const kept = f.git("rev-parse", "refs/backup/live").stdout;
+    assert.equal(f.backup().status, 0);
+    assert.equal(f.git("rev-parse", "refs/backup/live").stdout, kept, "no new version without a change");
+    assert.equal(f.git("ls-remote", "origin").stdout.includes("refs/backup"), false, "local references are never pushed");
+
+    // Complete activation releases the path; later live changes are backed up.
+    f.write(releaseFile, "active: two\n");
+    assert.equal(f.backup().status, 0);
+    assert.match(fs.readFileSync(ledger(f), "utf8"), new RegExp("active\t.*" + releaseFile));
+    f.write(releaseFile, "active: changed by the service\n");
+    assert.equal(f.backup().status, 0);
+    assert.equal(remoteFile(f, releaseFile), "active: changed by the service\n");
+
+    // Undoing the activation does not undo the release.
+    f.write(releaseFile, "active: previous\n");
+    assert.equal(f.backup().status, 0);
+    assert.equal(remoteFile(f, releaseFile), "active: changed by the service\n");
+
+    // The whole release is active: nothing is held and the ledger is gone.
+    f.write(releaseFile, "active: changed by the service\n");
+    f.write("docs/guide.md", "new guide\n");
+    put(f.repo, "homeassistant/www/new.js", "new\n");
+    fs.unlinkSync(path.join(f.repo, "docs/old-name.md"));
+    assert.equal(f.backup().status, 0);
+    assert.equal(fs.existsSync(ledger(f)), false);
+    assert.equal(f.git("status", "--porcelain").stdout, "");
+  } finally { f.cleanup(); }
+});
+
+test("an unpublished automatic snapshot is recreated on top of a publication and kept as a reference", () => {
+  const f = fixture();
+  try {
+    const guard = path.join(f.repo, "scripts", "run-resource-safe.sh");
+    const allow = fs.readFileSync(guard, "utf8");
+    fs.writeFileSync(guard, "#!/bin/sh\nexit 75\n");
+    f.write("nodered/flows.json", "[1]\n");
+    f.write(releaseFile, "active: service\n");
+    assert.equal(f.backup().status, 75);
+    const snapshot = f.git("rev-parse", "HEAD").stdout.trim();
+    const published = publishElsewhere(f, (c) => put(c, releaseFile, "active: published\n"));
+    fs.writeFileSync(guard, allow);
+    const result = f.backup();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(f.git("rev-parse", "HEAD^").stdout.trim(), published);
+    assert.deepEqual(f.committed(), ["nodered/flows.json"]);
+    assert.equal(remoteFile(f, releaseFile), "active: published\n", "the release is not reverted");
+    assert.equal(f.read(releaseFile), "active: service\n");
+    assert.equal(f.git("rev-parse", "refs/backup/superseded/" + snapshot).stdout.trim(), snapshot);
+  } finally { f.cleanup(); }
+});
+
+test("somebody else's local commit, a merge in progress or a damaged ledger still needs a person", () => {
+  const cases = {
+    unnamed: (f) => { f.write("docs/guide.md", "author\n"); assert.equal(f.git("commit", "-qa", "--allow-empty-message", "-m", "").status, 0); },
+    withdrawn: (f) => {
+      f.write("nodered/flows.json", "[0]\n");
+      assert.equal(f.backup().status, 0);
+      const bare = path.join(path.dirname(f.repo), "remote.git");
+      assert.equal(f.git("--git-dir=" + bare, "update-ref", "refs/heads/main", "refs/heads/main^").status, 0);
+    },
+    commit: (f) => { f.write("docs/guide.md", "author\n"); assert.equal(f.git("commit", "-qam", "docs: author work").status, 0); },
+    merge: (f) => f.write(".git/MERGE_HEAD", f.git("rev-parse", "HEAD").stdout),
+    ledger: (f) => f.write(".git/backup-release-pending", "release-pending v1\npending\t100644 short\tdocs/guide.md\n"),
+    escape: (f) => f.write(".git/backup-release-pending", "release-pending v1\npending\tabsent\t../outside\n"),
+    link: (f) => fs.symlinkSync("elsewhere", ledger(f)),
+  };
+  for (const [name, prepare] of Object.entries(cases)) {
+    const f = fixture();
+    try {
+      prepare(f);
+      const head = f.git("rev-parse", "HEAD").stdout;
+      publishElsewhere(f, (c) => put(c, releaseFile, "active: published\n"));
+      f.write("nodered/flows.json", "[1]\n");
+      const result = f.backup();
+      assert.equal(result.status, 1, name);
+      assert.match(result.stdout, name === "merge" ? /reason=git_operation_in_progress/ : /reason=remote_diverged/, name);
+      assert.equal(f.git("rev-parse", "HEAD").stdout, head, name);
+      assert.equal(f.read("nodered/flows.json"), "[1]\n", name);
+    } finally { f.cleanup(); }
+  }
+});
+
+test("an adoption interrupted at any step is completed by the next backup", () => {
+  for (const step of ["before-reference", "before-index"]) {
+    const f = fixture();
+    try {
+      publishElsewhere(f, (c) => { put(c, releaseFile, "active: published\n"); put(c, "homeassistant/www/new.js", "new\n"); });
+      const old = f.git("rev-parse", "HEAD").stdout.trim();
+      // Stop the real script at the chosen point.
+      const script = path.join(f.repo, "scripts", "git-backup.sh");
+      const original = fs.readFileSync(script, "utf8");
+      const marker = step === "before-reference" ? "  git update-ref -m \"backup: adopt" : "  log \"backup adopted";
+      assert.equal(original.split(marker).length, 2, step);
+      fs.writeFileSync(script, original.replace(marker, () => "  kill -9 $$\n" + marker), { mode: 0o755 });
+      f.write("nodered/flows.json", "[1]\n");
+      assert.equal(f.backup().signal, "SIGKILL", step);
+      assert.equal(f.git("rev-parse", "HEAD").stdout.trim() === old, step === "before-reference", step);
+      fs.writeFileSync(script, original, { mode: 0o755 });
+      const result = f.backup();
+      assert.equal(result.status, 0, step + result.stdout + result.stderr);
+      assert.deepEqual(f.committed(), ["nodered/flows.json"], step);
+      assert.equal(remoteFile(f, releaseFile), "active: published\n", step);
+      assert.equal(remoteFile(f, "homeassistant/www/new.js"), "new\n", step);
+      assert.equal(f.read(releaseFile), "active: previous\n", step);
+    } finally { f.cleanup(); }
+  }
+});
+
+test("the rules of a release already apply before its files are activated", () => {
+  const f = fixture();
+  try {
+    const flag = "#!/bin/sh\ngit diff --cached --name-only | grep -qx homeassistant/www/token.js || exit 0\n" +
+      "echo 'rule=x file=homeassistant/www/token.js line=1 category=y'\nexit 1\n";
+    publishElsewhere(f, (c) => {
+      fs.appendFileSync(path.join(c, ".gitignore"), "homeassistant/state.json\n");
+      put(c, "scripts/security-scan.sh", flag);
+      fs.appendFileSync(path.join(c, "scripts/git-backup-scope.conf"), "defer homeassistant/draft\n");
+    });
+    put(f.repo, "homeassistant/state.json", "private\n");
+    put(f.repo, "homeassistant/www/token.js", "flagged\n");
+    put(f.repo, "homeassistant/draft/a.yaml", "draft\n");
+    put(f.repo, "homeassistant/www/ok.js", "ok\n");
+    const result = f.backup();
+    assert.equal(result.status, 0, result.stdout + result.stderr + f.log());
+    assert.deepEqual(f.committed(), ["homeassistant/www/ok.js"]);
+  } finally { f.cleanup(); }
+});
+
+test("what a person staged survives, with or without a publication", () => {
+  for (const published of [false, true]) {
+    const f = fixture();
+    try {
+      f.git("rm", "-q", "--cached", "homeassistant/packages/host-health.yaml");
+      fs.appendFileSync(path.join(f.repo, ".gitignore"), "homeassistant/packages/host-health.yaml\n");
+      f.write("homeassistant/packages/host-health.yaml", "private\n");
+      if (published) publishElsewhere(f, (c) => put(c, "homeassistant/www/new.js", "new\n"));
+      assert.equal(f.backup().status, 0);
+      assert.notEqual(f.git("cat-file", "-e", "origin/main:homeassistant/packages/host-health.yaml").status, 0);
+      if (published) assert.equal(remoteFile(f, "homeassistant/www/new.js"), "new\n");
+    } finally { f.cleanup(); }
+  }
+});
+
+test("an open merge is never committed or discarded, even without a publication", () => {
+  const f = fixture();
+  try {
+    f.git("checkout", "-qb", "side"); f.write("README.md", "side\n"); f.git("commit", "-qam", "side");
+    f.git("checkout", "-q", "main"); f.write("README.md", "main\n"); f.git("commit", "-qam", "main");
+    assert.notEqual(f.git("merge", "side").status, 0);
+    const before = f.git("status", "--porcelain").stdout + f.git("rev-parse", "HEAD", "MERGE_HEAD").stdout;
+    const result = f.backup();
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /reason=git_operation_in_progress/);
+    assert.equal(f.git("status", "--porcelain").stdout + f.git("rev-parse", "HEAD", "MERGE_HEAD").stdout, before);
+  } finally { f.cleanup(); }
+});
+
+test("a lost ledger stops the backup instead of reverting the release", () => {
+  const f = fixture();
+  try {
+    publishElsewhere(f, (c) => put(c, releaseFile, "active: published\n"));
+    assert.equal(f.backup().status, 0);
+    fs.unlinkSync(ledger(f));
+    const result = f.backup();
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /reason=backup_release_hold_drift/);
+    assert.equal(remoteFile(f, releaseFile), "active: published\n");
+  } finally { f.cleanup(); }
+});
+
+test("unusual names and permissions are held and released exactly", () => {
+  const f = fixture();
+  const names = ["homeassistant/a b ção'\".yaml", "homeassistant/[x]$(id)`*.yaml", "homeassistant/-n]\\.yaml"];
+  try {
+    publishElsewhere(f, (c) => { for (const n of names) put(c, n, "new\n"); fs.chmodSync(path.join(c, "README.md"), 0o755); });
+    assert.equal(f.backup().status, 0);
+    for (const n of names) { assert.equal(remoteFile(f, n), "new\n", n); put(f.repo, n, "new\n"); }
+    fs.chmodSync(path.join(f.repo, "README.md"), 0o744);
+    assert.equal(f.backup().status, 0);
+    assert.equal(fs.existsSync(ledger(f)), false, f.log());
+  } finally { f.cleanup(); }
+});
+
+test("a private file never leaves the house through a pending release", () => {
+  const heldFile = "homeassistant/www/tok.json";
+  const ignore = (c) => fs.appendFileSync(path.join(c, ".gitignore"), heldFile + "\n");
+  const absent = (f) => assert.notEqual(f.git("cat-file", "-e", "origin/main:" + heldFile).status, 0);
+  // Captured locally before the published rule existed.
+  let f = fixture();
+  try {
+    const guard = path.join(f.repo, "scripts", "run-resource-safe.sh");
+    const allow = fs.readFileSync(guard, "utf8");
+    fs.writeFileSync(guard, "#!/bin/sh\nexit 75\n");
+    put(f.repo, heldFile, "PRIVATE\n");
+    assert.equal(f.backup().status, 75);
+    publishElsewhere(f, ignore);
+    fs.writeFileSync(guard, allow);
+    f.write("nodered/flows.json", "[1]\n");
+    assert.equal(f.backup().status, 0);
+    absent(f);
+    assert.deepEqual(f.committed(), ["nodered/flows.json"]);
+    assert.equal(f.read(heldFile), "PRIVATE\n");
+  } finally { f.cleanup(); }
+  // Taken out of Git by the release, unchanged or changed in the house.
+  f = fixture();
+  try {
+    put(f.repo, heldFile, "one\n");
+    assert.equal(f.backup().status, 0);
+    publishElsewhere(f, (c) => { ignore(c); fs.unlinkSync(path.join(c, heldFile)); });
+    for (const body of ["one\n", "two\n"]) {
+      put(f.repo, heldFile, body);
+      f.write("nodered/flows.json", JSON.stringify([body]) + "\n");
+      const result = f.backup();
+      assert.equal(result.status, 0, result.stdout + result.stderr + f.log());
+      absent(f);
+      assert.equal(remoteFile(f, "nodered/flows.json"), JSON.stringify([body]) + "\n");
+      assert.notEqual(f.git("rev-parse", "--verify", "-q", "refs/backup/live").status, 0);
+    }
+  } finally { f.cleanup(); }
+  // An exception that the release removed no longer counts.
+  f = fixture();
+  try {
+    f.write(".gitignore", "*.log\nhomeassistant/www/*.json\n!" + heldFile + "\n.git-backup.lock\n");
+    assert.equal(f.backup().status, 0);
+    publishElsewhere(f, (c) => put(c, ".gitignore", "*.log\nhomeassistant/www/*.json\n.git-backup.lock\n"));
+    put(f.repo, heldFile, "PRIVATE\n");
+    assert.equal(f.backup().status, 0);
+    absent(f);
+  } finally { f.cleanup(); }
+  // Unstaged by a person after its activation, with the ledger still open.
+  f = fixture();
+  try {
+    publishElsewhere(f, (c) => { put(c, releaseFile, "published\n"); put(c, "homeassistant/www/new.js", "new\n"); });
+    f.write(releaseFile, "published\n");
+    assert.equal(f.backup().status, 0);
+    f.git("rm", "-q", "--cached", releaseFile);
+    fs.appendFileSync(path.join(f.repo, ".gitignore"), releaseFile + "\n");
+    f.write(releaseFile, "PRIVATE\n");
+    assert.equal(f.backup().status, 0);
+    assert.equal(remoteFile(f, releaseFile), "");
+  } finally { f.cleanup(); }
+});
+
+test("files, folders and links that change kind do not stop the backup", () => {
+  const f = fixture();
+  try {
+    put(f.repo, "homeassistant/kind/a.yaml", "a\n");
+    put(f.repo, "homeassistant/plain.yaml", "plain\n");
+    assert.equal(f.backup().status, 0);
+    publishElsewhere(f, (c) => {
+      fs.rmSync(path.join(c, "homeassistant/kind"), { recursive: true });
+      fs.symlinkSync("plain.yaml", path.join(c, "homeassistant/kind"));
+      fs.unlinkSync(path.join(c, "homeassistant/plain.yaml"));
+      put(c, "homeassistant/plain.yaml/b.yaml", "b\n");
+    });
+    put(f.repo, "homeassistant/kind/new.yaml", "new\n");
+    f.write("homeassistant/plain.yaml", "edited\n");
+    for (const body of ["[1]\n", "[2]\n"]) {
+      f.write("nodered/flows.json", body);
+      const result = f.backup();
+      assert.equal(result.status, 0, result.stdout + result.stderr + f.log());
+      assert.equal(remoteFile(f, "nodered/flows.json"), body);
+      assert.equal(remoteFile(f, "homeassistant/plain.yaml/b.yaml"), "b\n");
+      assert.equal(f.git("ls-tree", "origin/main", "homeassistant/kind").stdout.slice(0, 6), "120000");
+    }
+  } finally { f.cleanup(); }
+});
+
+test("both scanners report, the hook gets a clean environment and an unreadable file hides nothing", () => {
+  const f = fixture();
+  try {
+    const flag = (name) => "#!/bin/sh\ngit diff --cached --name-only | grep -qx homeassistant/www/" + name + " || exit 0\n" +
+      "echo 'rule=x file=homeassistant/www/" + name + " line=1 category=y'\nexit 1\n";
+    f.write("scripts/security-scan.sh", flag("a.js"));
+    f.git("commit", "-qam", "test: scanner"); f.git("push", "-q");
+    publishElsewhere(f, (c) => {
+      put(c, "scripts/security-scan.sh", flag("b.js")); fs.appendFileSync(path.join(c, ".gitignore"), "x\n");
+      put(c, releaseFile, "published\n"); put(c, "README.md", "published\n");
+    });
+    for (const n of ["a.js", "b.js", "ok.js"]) put(f.repo, "homeassistant/www/" + n, "x\n");
+    f.write(releaseFile, "edited\n");
+    f.write("README.md", "edited\n");
+    fs.unlinkSync(path.join(f.repo, "README.md")); fs.mkdirSync(path.join(f.repo, "README.md"));
+    fs.writeFileSync(path.join(f.repo, ".git/hooks/pre-push"), "#!/bin/sh\nenv | grep GIT_CONFIG_COUNT > ../hook-env\nexit 0\n", { mode: 0o755 });
+    const result = f.backup();
+    assert.equal(result.status, 0, result.stdout + result.stderr + f.log());
+    assert.deepEqual(f.committed(), ["homeassistant/www/ok.js"]);
+    assert.equal(fs.readFileSync(path.join(f.repo, "../hook-env"), "utf8"), "");
+    assert.equal(f.git("show", "refs/backup/live:" + releaseFile).stdout, "edited\n");
+    assert.match(f.log(), /backup kept \d live file/);
+  } finally { f.cleanup(); }
+});
+
+test("a file unstaged by a person stays private through empty and pending adoptions", () => {
+  const heldFile = "homeassistant/www/held.json";
+  for (const captured of [false, true]) {
+    const f = fixture();
+    try {
+      const guard = path.join(f.repo, "scripts", "run-resource-safe.sh");
+      const allow = fs.readFileSync(guard, "utf8");
+      put(f.repo, heldFile, "one\n");
+      assert.equal(f.backup().status, 0);
+      if (captured) {
+        put(f.repo, heldFile, "two\n");
+        fs.writeFileSync(guard, "#!/bin/sh\nexit 75\n");
+        assert.equal(f.backup().status, 75);
+        fs.writeFileSync(guard, allow);
+      }
+      f.git("rm", "-q", "--cached", heldFile);
+      fs.appendFileSync(path.join(f.repo, ".gitignore"), heldFile + "\n");
+      put(f.repo, heldFile, "PRIVATE\n");
+      publishElsewhere(f, (c) => { if (captured) put(c, releaseFile, "published\n"); }, !captured);
+      for (const body of ["[1]\n", "[2]\n"]) {
+        f.write("nodered/flows.json", body);
+        const result = f.backup();
+        assert.equal(result.status, 0, result.stdout + result.stderr + f.log());
+        assert.equal(remoteFile(f, "nodered/flows.json"), body);
+        assert.notEqual(f.git("cat-file", "-e", "origin/main:" + heldFile).status, 0);
+      }
+    } finally { f.cleanup(); }
+  }
+});
+
+test("local ignore rules, large ignored folders and unusual names do not stop the backup", () => {
+  const f = fixture();
+  try {
+    put(f.repo, "homeassistant/www/local.json", "one\n");
+    assert.equal(f.backup().status, 0);
+    publishElsewhere(f, (c) => {
+      fs.unlinkSync(path.join(c, "homeassistant/www/local.json"));
+      fs.appendFileSync(path.join(c, ".gitignore"), "homeassistant/bulk/\n");
+    });
+    fs.appendFileSync(path.join(f.repo, ".git/info/exclude"), "homeassistant/www/local.json\n");
+    const bulk = path.join(f.repo, "homeassistant/bulk", "x".repeat(150));
+    fs.mkdirSync(bulk, { recursive: true });
+    for (let i = 0; i < 15000; i++) fs.writeFileSync(path.join(bulk, "y".repeat(40) + i), "");
+    fs.writeFileSync(path.join(f.repo, ":(odd"), "x\n");
+    f.write("nodered/flows.json", "[1]\n");
+    const result = f.backup();
+    assert.equal(result.status, 0, result.stdout + result.stderr + f.log());
+    assert.equal(remoteFile(f, "nodered/flows.json"), "[1]\n");
+    assert.equal(f.git("ls-tree", "-r", "--name-only", "origin/main", "homeassistant/bulk", "homeassistant/www/local.json").stdout, "");
+  } finally { f.cleanup(); }
+});
+
+test("the recovery job never publishes over a release still to be activated", () => {
+  const recovery = (f) => spawnSync("bash", ["scripts/git-backup.sh"], {
+    cwd: f.repo, encoding: "utf8", env: { ...process.env, GIT_BACKUP_RECOVERY_JOB: "job" },
+  });
+  const held = /reason=backup_release_hold_drift/;
+  const f = fixture();
+  try {
+    f.write(releaseFile, "previous\n");
+    assert.equal(f.backup().status, 0);
+    const release = publishElsewhere(f, (c) => put(c, releaseFile, "published\n"));
+    assert.equal(f.backup().status, 0);
+    assert.equal(recovery(f).status, 1);
+    assert.match(f.log(), held);
+    assert.equal(f.git("ls-remote", "origin", "refs/heads/main").stdout.slice(0, 40), release);
+    // Activated: only the protected guard, absent here, still decides.
+    f.write(releaseFile, "published\n");
+    assert.equal(f.backup().status, 0);
+    const before = f.log().match(new RegExp(held, "g")).length;
+    assert.equal(recovery(f).status, 1);
+    assert.equal(f.log().match(new RegExp(held, "g")).length, before);
+    // The earlier operator file counts too.
+    fs.writeFileSync(path.join(f.repo, ".git/backup-release-hold"), release + "\n" + releaseFile + "\n");
+    assert.equal(recovery(f).status, 1);
+    assert.equal(f.log().match(new RegExp(held, "g")).length, before + 1);
   } finally { f.cleanup(); }
 });
