@@ -27,7 +27,9 @@ class OwnerTests(unittest.TestCase):
 
     def mobile(self, answers):
         sent = []
+        self.notices = []
         async def send(msg):
+            self.notices.append(msg['data'])
             sent.append(msg['data']['actions'])
         async def receive():
             index, identity = answers.pop(0)
@@ -47,9 +49,19 @@ class OwnerTests(unittest.TestCase):
         result, sent = self.mobile([(0,self.owner),(0,self.owner),(3,self.owner)])
         self.assertEqual(result, 'declined')
         self.assertNotEqual(sent[0][0]['action'], sent[1][0]['action'])
+        # The same tag would replace the notice being dismissed.
+        self.assertNotEqual(self.notices[0]['tag'], self.notices[1]['tag'])
+        self.assertTrue(all(n['push'] == {'interruption-level': 'time-sensitive'} for n in self.notices))
         self.assertEqual(self.mobile([(0,self.owner),(2,self.owner)])[0], 'approved')
         self.assertIsNone(mobile.terminal_vote(self.r, lambda _: 'sim'))
         self.assertEqual(mobile.terminal_vote(self.r, lambda s: s.split()[-1] if 'digitando' in s else 'sim'), 'approved')
+
+    def test_first_notice_still_declines_but_never_confirms(self):
+        self.r['level'] = 'high'
+        result, _ = self.mobile([(0,self.owner),(1,self.owner)])
+        self.assertEqual(result, 'declined')
+        result, sent = self.mobile([(0,self.owner),(0,self.owner),(1,self.owner)])
+        self.assertEqual((result, len(sent)), ('declined', 2))
 
     def test_first_response_wins(self):
         with patch.object(mobile, 'STATE', self.folder), patch.object(c, 'OWNER_STATE', self.folder):

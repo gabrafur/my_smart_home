@@ -80,12 +80,18 @@ def prompt(r, final=False):
 async def decide(r, owner, language, send, receive, clock=time.time, events=None):
     validate_request(r, clock())
     check(re.fullmatch('[a-f0-9]{32}', owner) and language in ('pt-BR', 'en'))
+    refusals = set()
     for final in ([False, True] if r['level'] == 'high' else [False]):
         validate_request(r, clock())
         buttons = ['NR_' + secrets.token_hex(16) for _ in range(2)]
+        # Declining works on either notice: the first may still be on the screen.
+        refusals.add(buttons[1])
         notice = prompt(r, final)
         copy = notice if language == 'pt-BR' else notice['translations']['en']
-        data = {'tag': 'nr-' + r['operation_id'], 'ttl': max(1, int(r['expires_at'] - clock())),
+        # The second notice is a new one: with the same tag it would replace the
+        # notice just answered, which the phone is dismissing, and could be lost.
+        data = {'tag': 'nr-' + r['operation_id'] + ('-2' if final else ''),
+                'push': {'interruption-level': 'time-sensitive'}, 'ttl': max(1, int(r['expires_at'] - clock())),
                 'actions': [{'action': key, 'title': text, 'authenticationRequired': True,
                              'destructive': final and not i}
                             for i, (key, text) in enumerate(zip(buttons, copy['labels']))]}
@@ -97,9 +103,9 @@ async def decide(r, owner, language, send, receive, clock=time.time, events=None
                     (event.get('context') or {}).get('user_id') != owner):
                 continue
             action = (event.get('data') or {}).get('action')
-            if action in buttons and events is not None:
+            if (action in buttons or action in refusals) and events is not None:
                 events.append(hashlib.sha256(action.encode()).hexdigest())
-            if action == buttons[1]:
+            if action in refusals:
                 return 'declined'
             if action == buttons[0]:
                 break

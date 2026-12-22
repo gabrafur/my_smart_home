@@ -41,7 +41,7 @@ changes to the approval control.
   report, notice text and program version.
 - Medium risk, with one confirmation, exists only for text: `.yaml` in dashboards
   and `.md` in `docs`, with no removal or permission change, outside the `access`
-  and `deployment` domains. Everything else is high and needs two confirmations.
+  and `deployment` domains. Everything else is high and needs two confirmations, in two separate notices. "Decline" works on either one.
 - Only the owner's enrolled account decides, with the phone unlocked. No answer
   or an expired request means no change. A refusal closes the plan and blocks
   another one with the same effect for 24 hours.

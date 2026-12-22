@@ -41,7 +41,7 @@ no controle de aprovação.
   scripts, relatório, texto do aviso e versão do programa.
 - Risco médio, com uma confirmação, só existe para texto: `.yaml` em painéis e
   `.md` em `docs`, sem remoção nem troca de permissão, fora dos domínios `access`
-  e `deployment`. Todo o resto é alto e pede duas confirmações.
+  e `deployment`. Todo o resto é alto e pede duas confirmações, em dois avisos separados. "Recusar" vale em qualquer um deles.
 - Somente a conta cadastrada do proprietário decide, com desbloqueio do celular.
   Sem resposta ou com prazo vencido, nada muda. Uma recusa encerra o plano e
   bloqueia por 24 horas outro com o mesmo efeito.
