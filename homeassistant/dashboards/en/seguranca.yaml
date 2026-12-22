@@ -118,7 +118,7 @@ views:
             grid_options:
               columns: full
           - type: grid
-            columns: 4
+            columns: 5
             square: false
             grid_options:
               columns: full
@@ -178,6 +178,19 @@ views:
                 hold_action:
                   action: more-info
                   entity: camera.cftv_07_hd
+              - type: picture-glance
+                title: 08 Área Gourmet
+                camera_image: camera.cftv_08
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /seguranca-en/camera-08
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_08_hd
           - type: grid
             columns: 2
             square: false
@@ -239,6 +252,19 @@ views:
                 hold_action:
                   action: more-info
                   entity: camera.cftv_07_hd
+              - type: picture-glance
+                title: 08 Área Gourmet
+                camera_image: camera.cftv_08
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /seguranca-en/camera-08
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_08_hd
   - title: Street side
     path: externa
     icon: mdi:road-variant
@@ -412,7 +438,7 @@ views:
             grid_options:
               columns: full
           - type: grid
-            columns: 2
+            columns: 3
             square: false
             grid_options:
               columns: full
@@ -472,8 +498,21 @@ views:
                 hold_action:
                   action: more-info
                   entity: camera.cftv_07_hd
+              - type: picture-glance
+                title: 08 Área Gourmet
+                camera_image: camera.cftv_08
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /seguranca-en/camera-08
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_08_hd
           - type: grid
-            columns: 4
+            columns: 5
             square: false
             grid_options:
               columns: full
@@ -533,6 +572,19 @@ views:
                 hold_action:
                   action: more-info
                   entity: camera.cftv_07_hd
+              - type: picture-glance
+                title: 08 Área Gourmet
+                camera_image: camera.cftv_08
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /seguranca-en/camera-08
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_08_hd
           - type: grid
             columns: 1
             square: false
@@ -594,6 +646,19 @@ views:
                 hold_action:
                   action: more-info
                   entity: camera.cftv_07_hd
+              - type: picture-glance
+                title: 08 Área Gourmet
+                camera_image: camera.cftv_08
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /seguranca-en/camera-08
+                hold_action:
+                  action: more-info
+                  entity: camera.cftv_08_hd
   - title: Recordings
     path: gravacoes
     icon: mdi:history
@@ -826,6 +891,26 @@ views:
                       action: more-info
                     hold_action:
                       action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 08 Área Gourmet
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "16:9"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
           - type: conditional
             conditions:
               - condition: screen
@@ -972,6 +1057,26 @@ views:
                     - condition: state
                       entity: input_select.cftv_reproducao_camera
                       state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "2:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 08 Área Gourmet
                   card:
                     type: picture-entity
                     entity: camera.cftv_reproducao
@@ -1142,6 +1247,26 @@ views:
                       action: more-info
                     hold_action:
                       action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 08 Área Gourmet
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "9:4"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
           - type: conditional
             conditions:
               - condition: screen
@@ -1288,6 +1413,26 @@ views:
                     - condition: state
                       entity: input_select.cftv_reproducao_camera
                       state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "3:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 08 Área Gourmet
                   card:
                     type: picture-entity
                     entity: camera.cftv_reproducao
@@ -1458,6 +1603,26 @@ views:
                       action: more-info
                     hold_action:
                       action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 08 Área Gourmet
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "7:2"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
           - type: conditional
             conditions:
               - condition: screen
@@ -1604,6 +1769,26 @@ views:
                     - condition: state
                       entity: input_select.cftv_reproducao_camera
                       state: 07 Garagem
+                  card:
+                    type: picture-entity
+                    entity: camera.cftv_reproducao
+                    camera_view: live
+                    show_name: false
+                    show_state: false
+                    aspect_ratio: "4:1"
+                    fit_mode: contain
+                    tap_action:
+                      action: more-info
+                    hold_action:
+                      action: more-info
+                - type: conditional
+                  conditions:
+                    - condition: state
+                      entity: input_boolean.cftv_reproducao_assistir
+                      state: "on"
+                    - condition: state
+                      entity: input_select.cftv_reproducao_camera
+                      state: 08 Área Gourmet
                   card:
                     type: picture-entity
                     entity: camera.cftv_reproducao
@@ -2223,6 +2408,94 @@ views:
             card:
               type: picture-entity
               entity: camera.cftv_07_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "8:3"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+  - title: 08 Área Gourmet
+    path: camera-08
+    subview: true
+    back_path: /seguranca-en/cameras
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_08_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "16:9"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_08_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "2:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_08_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "5:2"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_08_hd
+              camera_view: live
+              show_name: false
+              show_state: false
+              aspect_ratio: "3:1"
+              fit_mode: contain
+              tap_action:
+                action: more-info
+              hold_action:
+                action: more-info
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: "(min-width: 600px) and (max-height: 500px)"
+            card:
+              type: picture-entity
+              entity: camera.cftv_08_hd
               camera_view: live
               show_name: false
               show_state: false

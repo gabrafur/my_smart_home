@@ -54,24 +54,26 @@ câmeras ──(ONVIF/RTSP, inalterado)──► NVR ──RTSP──► go2rtc 
 
 As abas de mosaico seguem o desenho dos painéis Casa e Sistema: vista em
 seções, título de seção com ícone e cartões com o mesmo espaçamento.
-Medida no navegador do PC (viewport CSS), cópia em inglês, mesma estrutura:
+Medida no navegador do PC (viewport CSS). Câmeras, Área interna e vista
+individual foram medidas no painel em português com 8 câmeras (22/12/2026);
+Área externa e Gravações, que não mudaram com a câmera 08, na cópia em inglês:
 
 | Tela | Câmeras | Área externa | Área interna | Vista individual | Gravações |
 |---|---|---|---|---|---|
-| 1366×768 | 3 + 4 por fileira, termina em 492 px | 2 colunas, 706 px | 2×2, 706 px | 16:9, 681 px | 2:1, 709 px |
-| 1440×900 | 3 + 4, 516 px | 2 colunas, 747 px | 2×2, 747 px | 16:9, 722 px | 16:9, 820 px |
-| 1920×960 | 3 + 4, 662 px | 3 colunas, 404 px | 4 colunas, 330 px | 2:1, 888 px | 9:4, 893 px |
-| monitor largo 2048×684 | 3 + 4 | 3 colunas | 4 colunas | 3:1, 653 px | 7:2, 666 px |
+| 1366×768 | 3 + 5 por fileira, termina em 463 px | 2 colunas, 706 px | 3 + 2, 508 px | 16:9, 681 px | 2:1, 709 px |
+| 1440×900 | 3 + 5, 485 px | 2 colunas, 747 px | 3 + 2, 536 px | 16:9, 722 px | 16:9, 820 px |
+| 1920×960 | 3 + 5, 618 px | 3 colunas, 404 px | 5 colunas, 286 px | 2:1, 888 px | 9:4, 893 px |
+| monitor largo 2048×684 | 3 + 5, 617 px | 3 colunas | 5 colunas | 3:1, 653 px | 7:2, 666 px |
 
 Nenhuma aba rola nessas telas.
 
 - **Câmeras:** título "Área externa" (`mdi:road-variant`) com 01–03 numa
-  fileira de 3 e título "Área interna" (`mdi:home-outline`) com 04–07 numa
-  fileira de 4. No celular em pé, 1 e 2 colunas.
+  fileira de 3 e título "Área interna" (`mdi:home-outline`) com 04–08 numa
+  fileira de 5. No celular em pé, 1 e 2 colunas.
 - **Área externa** e **Área interna:** a mesma seção com mais espaço por
-  câmera. Em telas comuns, 2 colunas (a externa em 2 + 1, a interna em
-  2×2); a partir de 1,9:1 ou com altura até 500 px, uma fileira de 3 ou 4;
-  uma coluna no celular em pé.
+  câmera. Em telas comuns, a externa em 2 colunas (2 + 1) e a interna em 3
+  (3 + 2); a partir de 1,9:1 ou com altura até 500 px, uma fileira de 3 ou
+  5; uma coluna no celular em pé.
 - A seção ocupa no máximo três colunas de seção (cerca de 1.560 px), como
   nos outros painéis. As grades usam `visibility` com media query: a grade
   oculta não é desenhada e não abre vídeo.
@@ -296,15 +298,21 @@ fora, entrada e saída de canais e o ciclo de produção.
 Nenhuma configuração do NVR, das câmeras, da rede ou da gravação foi
 alterada, então não há nada a restaurar nelas.
 
-## Câmera 08 e expansão até 15
+## Câmeras novas e expansão até 15
 
-Para cada canal novo:
+A câmera 08, Área Gourmet, entrou na área interna em 22/12/2026. Para cada
+canal novo:
 1. Crie as entradas Generic Camera do fluxo secundário (`subtype=1`) e do
    principal (`subtype=0`), com a mesma conta.
 2. Renomeie para `camera.cftv_NN` e `camera.cftv_NN_hd`.
 3. Acrescente o cartão do canal à grade da área dele, a vista individual e
    a opção em `input_select.cftv_reproducao_camera` com o cartão de
-   reprodução correspondente.
+   reprodução correspondente. Edite o YAML em português (âncora da grade,
+   vista individual e cartão de reprodução) e regenere a cópia em inglês com
+   `node scripts/dashboard-i18n.mjs`; os testes conferem nomes, grades e
+   vistas.
+4. Confirme na conta do HA no NVR a visualização ao vivo e a reprodução no
+   canal novo.
 
 Com 9 a 15 canais, o mosaico passa a 4 colunas no computador, 4×4 = 16
 espaços.

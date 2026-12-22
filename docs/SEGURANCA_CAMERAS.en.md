@@ -53,24 +53,27 @@ cameras ──(ONVIF/RTSP, unchanged)──► NVR ──RTSP──► go2rtc bu
 
 The mosaic tabs follow the design of the Casa and Sistema dashboards: a
 sections view, section headings with icons and cards with the same spacing.
-Measured in the PC browser (CSS viewport), English copy, same structure:
+Measured in the PC browser (CSS viewport). Cameras, Inside the lot and the
+single view were measured on the Portuguese dashboard with 8 cameras
+(22/12/2026); Street side and Recordings, unchanged by camera 08, on the
+English copy:
 
 | Screen | Cameras | Street side | Inside the lot | Single view | Recordings |
 |---|---|---|---|---|---|
-| 1366×768 | 3 + 4 per row, ends at 492 px | 2 columns, 706 px | 2×2, 706 px | 16:9, 681 px | 2:1, 709 px |
-| 1440×900 | 3 + 4, 516 px | 2 columns, 747 px | 2×2, 747 px | 16:9, 722 px | 16:9, 820 px |
-| 1920×960 | 3 + 4, 662 px | 3 columns, 404 px | 4 columns, 330 px | 2:1, 888 px | 9:4, 893 px |
-| wide monitor 2048×684 | 3 + 4 | 3 columns | 4 columns | 3:1, 653 px | 7:2, 666 px |
+| 1366×768 | 3 + 5 per row, ends at 463 px | 2 columns, 706 px | 3 + 2, 508 px | 16:9, 681 px | 2:1, 709 px |
+| 1440×900 | 3 + 5, 485 px | 2 columns, 747 px | 3 + 2, 536 px | 16:9, 722 px | 16:9, 820 px |
+| 1920×960 | 3 + 5, 618 px | 3 columns, 404 px | 5 columns, 286 px | 2:1, 888 px | 9:4, 893 px |
+| wide monitor 2048×684 | 3 + 5, 617 px | 3 columns | 5 columns | 3:1, 653 px | 7:2, 666 px |
 
 No tab scrolls on these screens.
 
 - **Cameras:** heading "Street side" (`mdi:road-variant`) with 01–03 in a row
-  of 3, and heading "Inside the lot" (`mdi:home-outline`) with 04–07 in a row
-  of 4. On a phone held upright, 1 and 2 columns.
+  of 3, and heading "Inside the lot" (`mdi:home-outline`) with 04–08 in a row
+  of 5. On a phone held upright, 1 and 2 columns.
 - **Street side** and **Inside the lot:** the same section with more room per
-  camera. On common screens, 2 columns (street as 2 + 1, lot as 2×2); from
-  1.9:1 or with a height up to 500 px, one row of 3 or 4; one column on a
-  phone held upright.
+  camera. On common screens, the street side in 2 columns (2 + 1) and the
+  lot in 3 (3 + 2); from 1.9:1 or with a height up to 500 px, one row of 3
+  or 5; one column on a phone held upright.
 - The section spans at most three section columns (about 1,560 px), as in
   the other dashboards. Grids use `visibility` with a media query: the
   hidden grid is not drawn and opens no video.
@@ -295,14 +298,20 @@ NVR is down, channels joining and leaving and the production lifecycle.
 No NVR, camera, network or recording setting was changed, so there is nothing
 to restore there.
 
-## Camera 08 and growth to 15
+## New cameras and growth to 15
 
-For each new channel:
+Camera 08, Área Gourmet, joined the lot area on 22/12/2026. For each new
+channel:
 1. Create the Generic Camera entries for the sub stream (`subtype=1`) and the
    main stream (`subtype=0`) with the same account.
 2. Rename them to `camera.cftv_NN` and `camera.cftv_NN_hd`.
 3. Add the channel's card to its area grid, its single view, and the option
    in `input_select.cftv_reproducao_camera` with the matching playback card.
+   Edit the Portuguese YAML (grid anchor, single view and playback card) and
+   regenerate the English copy with `node scripts/dashboard-i18n.mjs`; the
+   tests check names, grids and views.
+4. Confirm live view and playback on the new channel for the HA account on
+   the NVR.
 
 With 9 to 15 channels, the mosaic moves to 4 columns on a computer, 4×4 = 16
 slots.

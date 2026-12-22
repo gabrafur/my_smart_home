@@ -13,10 +13,11 @@ const SOURCES = {
   pt: { text: read('../dashboards/seguranca.yaml'), base: '/painel-seguranca' },
   en: { text: read('../dashboards/en/seguranca.yaml'), base: '/seguranca-en' },
 };
-const CHANNELS = ['01', '02', '03', '04', '05', '06', '07'];
+const CHANNELS = ['01', '02', '03', '04', '05', '06', '07', '08'];
 const NAMES = {
   '01': 'Portões Frontais', '02': 'Rua Visão Esquerda', '03': 'Rua Visão Direita',
   '04': 'Fachada Interna', '05': 'Lateral Interna', '06': 'Fundos', '07': 'Garagem',
+  '08': 'Área Gourmet',
 };
 
 function cards(node, out = []) {
@@ -42,7 +43,7 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
   const QD = '(min-width: 600px)';
   const QP = '(max-width: 599px)';
   const OUTSIDE = ['01', '02', '03'].map((ch) => `camera.cftv_${ch}`);
-  const INSIDE = ['04', '05', '06', '07'].map((ch) => `camera.cftv_${ch}`);
+  const INSIDE = ['04', '05', '06', '07', '08'].map((ch) => `camera.cftv_${ch}`);
   // Mosaic tabs follow the Casa and Sistema style: a sections view with one
   // full-width section, heading cards with icons and grids chosen by screen.
   const sectionOf = (view) => {
@@ -67,14 +68,14 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
     }
   });
 
-  test(`${language}: the mosaic shows all seven channels, split by area`, () => {
+  test(`${language}: the mosaic shows all eight channels, split by area`, () => {
     const mosaic = byPath.get('cameras');
     assert.equal(headingsOf(mosaic).length, 2);
     assert.deepEqual(headingsOf(mosaic).map(([, icon]) => icon), ['mdi:road-variant', 'mdi:home-outline']);
     assert.deepEqual(gridsOf(mosaic), [
       { query: QD, columns: 3, square: false, channels: OUTSIDE },
       { query: QP, columns: 1, square: false, channels: OUTSIDE },
-      { query: QD, columns: 4, square: false, channels: INSIDE },
+      { query: QD, columns: 5, square: false, channels: INSIDE },
       { query: QP, columns: 2, square: false, channels: INSIDE },
     ]);
   });
@@ -123,7 +124,7 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
     assert.deepEqual(headingsOf(outside).map(([, icon]) => icon), ['mdi:road-variant']);
     assert.deepEqual(headingsOf(inside).map(([, icon]) => icon), ['mdi:home-outline']);
     assert.deepEqual(gridsOf(outside).map((g) => [g.query, g.columns]), [[Q3, 2], [Q4, 3], [QP, 1]]);
-    assert.deepEqual(gridsOf(inside).map((g) => [g.query, g.columns]), [[Q3, 2], [Q4, 4], [QP, 1]]);
+    assert.deepEqual(gridsOf(inside).map((g) => [g.query, g.columns]), [[Q3, 3], [Q4, 5], [QP, 1]]);
     for (const grid of gridsOf(outside)) assert.deepEqual(grid.channels, OUTSIDE);
     for (const grid of gridsOf(inside)) assert.deepEqual(grid.channels, INSIDE);
   });
