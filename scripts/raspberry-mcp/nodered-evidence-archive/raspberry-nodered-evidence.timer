@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily archive of closed Node-RED administration records
+
+[Timer]
+OnCalendar=*-*-* 04:20:35 America/Sao_Paulo
+OnCalendar=*-*-* 12:20:35 America/Sao_Paulo
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

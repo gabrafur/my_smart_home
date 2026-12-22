@@ -479,6 +479,10 @@ automatic purge of beforeimages or receipts. Native proofs have an additional
 journal admits up to 1,023 sessions per grant, without deleting receipts to free
 quota.
 
+The [record archive](evidence-archive.en.md) moves plans never attempted, settled
+sessions and uncited proofs out of the active folders. This frees the active quota
+and keeps every record.
+
 Before installation, the operator must close the manifest with exact hashes,
 native identities, resources, public sources, policy, new files and the
 frontend's reconnection. The owner confirms that delta. Installation does not

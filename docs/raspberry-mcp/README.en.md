@@ -73,6 +73,9 @@ separates the graph, the effect review and the deploy admission. The candidate
 code stays closed and not installed until a specific confirmation; it does not
 widen the protected `observacao_host` profile or authorize tests with equipment.
 
+The [Node-RED record archive](reference/evidence-archive.en.md) keeps the
+administrative records within their limits without deleting evidence.
+
 [Administrative approval on the phone](reference/admin-approval.en.md) brings
 reviewed backup, Home Assistant, maintenance, diagnostics, deployment and access
 changes to the owner, and applies only the approved plan.

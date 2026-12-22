@@ -74,6 +74,7 @@
     { "id": "raspberry-mcp-reference-read-only-base", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/read-only-base.md", "en": "docs/raspberry-mcp/reference/read-only-base.en.md" },
     { "id": "raspberry-mcp-reference-task-control", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/task-control.md", "en": "docs/raspberry-mcp/reference/task-control.en.md" },
     { "id": "raspberry-mcp-reference-admin-approval", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/admin-approval.md", "en": "docs/raspberry-mcp/reference/admin-approval.en.md" },
+    { "id": "raspberry-mcp-reference-evidence-archive", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/evidence-archive.md", "en": "docs/raspberry-mcp/reference/evidence-archive.en.md" },
     { "id": "raspberry-mcp-reference-nodered-administration", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/nodered-administration.md", "en": "docs/raspberry-mcp/reference/nodered-administration.en.md" },
     { "id": "raspberry-mcp-reference-incident-chain", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/incident-chain.md", "en": "docs/raspberry-mcp/reference/incident-chain.en.md" },
     { "id": "raspberry-mcp-reference-audit-resilience", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/audit-resilience.md", "en": "docs/raspberry-mcp/reference/audit-resilience.en.md" },

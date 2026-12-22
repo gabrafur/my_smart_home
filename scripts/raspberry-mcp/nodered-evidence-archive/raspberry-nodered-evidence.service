@@ -1,0 +1,20 @@
+[Unit]
+Description=Archive closed Node-RED administration records (moves, never deletes)
+ConditionPathExists=/var/lib/raspberry-nodered-admin/operations
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-nodered-evidence/evidence_archive.py archive
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=30%
+MemoryMax=192M
+MemorySwapMax=0
+TasksMax=8
+TimeoutStartSec=300
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib

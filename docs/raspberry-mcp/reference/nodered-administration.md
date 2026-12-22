@@ -477,6 +477,8 @@ por 24 horas incluindo reversões, intervalo de 60 segundos, plano de até
 60 minutos, até 128 nós/1 MiB por mudança, 64 operações e 256 MiB de journal.
 Não há purge automático de beforeimages ou recibos. Provas nativas têm teto adicional de 64 MiB, até 32 gerações de locks por operação; o journal de autenticação admite até 1.023 sessões por concessão, sem apagar recibos para liberar cota.
 
+O [arquivo de registros](evidence-archive.md) move para fora dos diretórios ativos os planos nunca tentados, as sessões encerradas e as provas não citadas. Isso libera a cota ativa e preserva todos os registros.
+
 Antes da instalação, o operador deve fechar o manifesto com hashes exatos,
 identidades nativas, recursos, fontes públicas, política, arquivos novos e
 reconexão do frontend. O proprietário confirma esse delta. A instalação não
