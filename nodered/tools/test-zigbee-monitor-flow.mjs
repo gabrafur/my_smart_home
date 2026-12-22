@@ -17,7 +17,9 @@ const setBinding = (shared, id) => shared.set("publicBindings", {
 const getFunction = (id) => {
   const node = byId.get(id);
   assert.equal(node?.type, "function", `function ausente: ${id}`);
-  return new Function("msg", "flow", "node", "global", node.func);
+  const run = new Function("msg", "flow", "node", "global", "Date", node.func);
+  return (msg, flow, node, global, time = msg.observer_now) =>
+    run(msg, flow, node, global, time == null ? Date : class extends Date { static now() { return time; } });
 };
 function context(initial = {}) {
   const stores = {
@@ -213,6 +215,50 @@ assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_
     assert.equal(closed.payload.persistent_notification_operation,"dismiss");
     assert.equal(closed.payload.incident_key,opened.payload.incident_key);
     assert.equal(scan("loaded",233000),undefined);
+  }
+  // Change live evidence after normalization. The message clock stays frozen.
+  for (const phase of ["setup_retry","loaded"]) for (const change of [
+    "intact","unbound","rebound","bridge","receipt","entry","incident","since",
+    "issued","accepted","checked","expires","reminder","timeout","rollback","lost-proof"
+  ]) {
+    if (phase === "setup_retry" && change === "lost-proof") continue;
+    const globals = context({memoryOnly:Object.fromEntries(structuredClone(sharedState.stores.memoryOnly))});
+    setBinding(globals, fixtureEntry);
+    const monitor = context({persistent:{global_observer_policy_v1:{version:1,complete:true,status_confirm_seconds:20,reminder_hours:6}}});
+    const scan = (state, time, mutate = false) => {
+      let wall = now + time;
+      const input = {observer_now:now + 1000000,config_entries:[{domain:"smlight",entry_id:fixtureEntry,state}]};
+      const normalized = normalize(input,monitor,nodeMock,globals,wall);
+      normalized.observer_now = now + time;
+      if (mutate) {
+        assert.ok(normalized._integration_monitor_snapshot.entries[0].coverage);
+        const mem = globals.stores.memoryOnly;
+        const b = mem.get("zigbee_bridge_coverage_v1"), r = mem.get("zigbee_mobile_receipt_v1");
+        switch (change) {
+          case "unbound": setBinding(globals,undefined); break;
+          case "rebound": setBinding(globals,"b".repeat(32)); break;
+          case "bridge": mem.delete("zigbee_bridge_coverage_v1"); break;
+          case "receipt": mem.delete("zigbee_mobile_receipt_v1"); break;
+          case "entry": r.entry = "b".repeat(32); break;
+          case "incident": b.id = r.id = "replacement"; break;
+          case "since": b.since = --r.since; break;
+          case "issued": b.issued = ++r.issued; break;
+          case "accepted": r.accepted++; break;
+          case "checked": b.checked = wall + 1; break;
+          case "expires": b.expires = wall; break;
+          case "reminder": b.reminder = wall; break;
+          case "timeout": wall = b.expires; break;
+          case "rollback": wall--; break;
+          case "lost-proof": monitor.stores.memoryOnly.clear(); break;
+        }
+      }
+      return lifecycle(normalized,monitor,{...nodeMock,log(){}},globals,wall)?.[0]?.[0];
+    };
+    assert.equal(scan("setup_retry",210000),undefined);
+    if (phase === "loaded") assert.equal(scan("setup_retry",231000).payload.mobile_notification,false);
+    const {payload} = scan(phase,232000,true);
+    assert.equal(payload.mobile_notification,change !== "intact",phase + " " + change);
+    assert.equal(payload.persistent_notification_operation,phase === "loaded" ? "dismiss" : "create");
   }
   assert.equal(bridge.issued, now + 230000);
   assert.equal(bridge.entry, fixtureEntry);

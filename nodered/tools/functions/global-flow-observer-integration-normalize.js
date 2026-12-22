@@ -50,7 +50,7 @@ msg.payload = { test_mode: TEST_MODE };
 msg._global_observer_integration_test = TEST_MODE;
 
 const suppliedNow = Number(msg.observer_now);
-const now = Number.isFinite(suppliedNow) && suppliedNow > 0
+const now = TEST_MODE && Number.isFinite(suppliedNow) && suppliedNow > 0
     ? suppliedNow
     : Date.now();
 const failureStates = new Set([
@@ -110,6 +110,6 @@ for (const entry of normalized) {
     }
 }
 msg._integration_monitor_snapshot = {
-    version: 2, entries: normalized, status, activeEntries, failingEntries, optionalUnavailable
+    version: 2, observed: now, entries: normalized, status, activeEntries, failingEntries, optionalUnavailable
 };
 return msg;
