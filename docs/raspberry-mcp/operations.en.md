@@ -57,22 +57,22 @@ Keep the house running and the gate enabled while restoring the bridge.
 
 ### Executor binding after a reboot
 
-Executor enrollment pins its executable, owner, role, and initiating unit.
-The attester runs once a minute and renews the boot proof automatically when
-those values match. If the executor starts from another origin, such as an
-interactive session, the attester withholds proof. Policy remains valid, but
-creation, dispatch, and metadata reads are blocked. The list then shows
-`closed_expired` with a null `expires_at`. That label includes unconfirmed
-peers, so expiry and revocation require separate evidence.
+Eva requests are accepted only when the process serving the Codex socket runs
+the accepted executable. `raspberry-eva-tasks-peer.timer` checks this every five
+minutes. After a Codex update, the check accepts the new executable only if it
+is identical to the one published on npm for the installed version. In doubt it
+keeps the previous one and Eva requests stay refused.
 
-For diagnosis, compare the current process unit with the enrollment and read
-the attester journal. For recovery, let the enrolled origin start the executor
-or prepare, review, and apply an origin change as one reversible transaction
-updating the engine, adapter, policy, enrollment, and proof. Confirm through
-the attester and `codex_task_list`. The
+For diagnosis, read `systemctl status raspberry-eva-tasks-peer.timer` and
+`journalctl -u raspberry-eva-tasks-peer.service`. `current` and `reenrolled`
+mean that the executor is accepted. `refused`, `failed`, and `backoff` carry the
+reason. A network failure clears in a later check. If the executable differs
+from the published one, never edit the accepted hash: find where the binary came
+from and prepare the fix for administrative review. The
 [proactive review](reference/proactive-review.en.md) source
-`executor.peer_binding` opens a P1 recommendation when the binding no longer
-matches the process.
+`executor.peer_binding` opens a P1 recommendation when the check refuses the
+current executor or has not run for over an hour. The earlier attester
+(`raspberry-task-peer-attest`) is disabled and cannot restore this binding.
 
 ### Shared-lock identity after a reboot
 

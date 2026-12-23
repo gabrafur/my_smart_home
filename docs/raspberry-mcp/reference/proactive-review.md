@@ -56,7 +56,7 @@ ao executor que registre o acompanhamento com `ack`.
 | `updates.workers` | Atividade e última falha dos workers de atualização |
 | `repo.state` | Alterações locais, arquivos novos e commits não publicados |
 | `logs.sizes` | Tamanho dos logs de workers |
-| `executor.peer_binding` | Vínculo do executor de tarefas com o boot e o processo atuais |
+| `executor.peer_binding` | Última conferência do executor aceito para as tarefas da Eva |
 | `workers.stale_markers` | Pedidos presos em processamento |
 | `nodered_admin.chain_drift` | Status do verificador da cadeia administrativa do Node-RED |
 | `ai.codex_account` | Uso da conta ChatGPT/Codex: liberado, limite atingido e horário de reset |

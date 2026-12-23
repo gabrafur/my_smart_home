@@ -407,23 +407,18 @@ export const SOURCES = [
   },
   {
     id: "executor.peer_binding",
-    origin: "task executor peer proof compared with the current boot and socket",
+    origin: "result of the periodic check of the Codex executable accepted for Eva task requests",
     collect(ctx) {
-      const proof = JSON.parse(boundedTail(ctx.resolvePath(ctx.policy.paths.peer_proof), 8192).text);
-      const bootId = fs.readFileSync(ctx.procPath("sys/kernel/random/boot_id"), "utf8").trim();
-      let socket = null;
-      try {
-        const stat = fs.statSync(ctx.resolvePath(ctx.policy.paths.executor_socket));
-        socket = [Number(stat.dev), Number(stat.ino)];
-      } catch { socket = null; }
-      let cgroup = null;
-      try { cgroup = fs.readFileSync(ctx.procPath(`${proof.peer_pid}/cgroup`), "utf8").trim(); } catch { cgroup = null; }
+      // The status is root-only; it holds hashes and a state, never a credential.
+      const status = JSON.parse(runCommand(ctx, "/usr/bin/sudo", ["-n", "/usr/bin/cat", ctx.policy.paths.eva_peer_status]));
+      const checkedAt = Date.parse(status.at);
+      if (!Number.isFinite(checkedAt)) throw new Error("eva_peer_status_invalid");
       return {
-        boot_matches: proof.boot_id === bootId,
-        peer_process_alive: cgroup !== null,
-        cgroup_matches: cgroup === null ? null : cgroup === proof.daemon_cgroup,
-        socket_matches: socket === null ? null : JSON.stringify(socket) === JSON.stringify(proof.socket_identity),
-        proof_revision: sha256(JSON.stringify(proof)).slice(0, 16),
+        accepted: ["current", "reenrolled"].includes(status.state),
+        state: String(status.state).slice(0, 40),
+        reason: status.reason ? String(status.reason).slice(0, 80) : null,
+        // The check runs every five minutes and may take fifteen to download a release.
+        recent: ctx.now - checkedAt <= 3600000,
       };
     },
   },
@@ -925,13 +920,13 @@ export function evaluate(evidence, policy) {
   }
 
   const peer = data("executor.peer_binding");
-  if (peer && (!peer.boot_matches || !peer.peer_process_alive || peer.cgroup_matches === false || peer.socket_matches === false)) {
+  if (peer && (!peer.accepted || !peer.recent)) {
     add({
       key: "executor.peer_binding_stale", priority: "P1", risk: "médio",
-      title: "Vínculo do executor de tarefas não corresponde ao processo atual",
-      benefit: "Sem o vínculo, criação e envio de tarefas ficam fechados embora a política continue válida.",
-      proposed_action: "Aguardar um ciclo do atestador; se persistir, comparar a origem de inicialização do executor com a inscrição e seguir a recuperação documentada.",
-      bucket: [peer.boot_matches, peer.peer_process_alive, peer.cgroup_matches, peer.socket_matches].join(","),
+      title: peer.accepted ? "Conferência do executor de tarefas da Eva parou de rodar" : "Executor de tarefas da Eva não foi aceito pela última conferência",
+      benefit: "Sem o vínculo, criação e envio de tarefas pela Eva ficam recusados.",
+      proposed_action: "Aguardar um ciclo de raspberry-eva-tasks-peer.timer; se persistir, ler o journal do serviço de mesmo nome e seguir a recuperação documentada.",
+      bucket: [peer.state, peer.recent].join(","),
       evidence: ["executor.peer_binding"],
     });
   }

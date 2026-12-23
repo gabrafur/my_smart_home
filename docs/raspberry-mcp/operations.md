@@ -53,21 +53,22 @@ renova a lease. Não reiniciar a casa nem desativar o gate para reativar a ponte
 
 ### Vínculo do executor após reinício
 
-A inscrição do executor fixa executável, dono, papel e a unidade que o iniciou.
-O atestador roda a cada minuto e renova sozinho a prova de boot quando esses
-dados coincidem. Se o executor for iniciado por outra origem (por exemplo, por
-uma sessão interativa em vez do worker de recuperação), a prova não é emitida:
-a política continua válida, mas criação, envio e leitura de metadados ficam
-fechados. A listagem mostra então `closed_expired` com `expires_at` nulo; esse
-rótulo agrega peer não confirmado e não prova expiração nem revogação.
+Os pedidos da Eva só são aceitos quando o processo que atende o socket do Codex
+usa o executável aceito. `raspberry-eva-tasks-peer.timer` confere isso a cada
+cinco minutos. Depois de uma atualização do Codex, a conferência aceita o novo
+executável só se ele for idêntico ao publicado no npm para a versão instalada.
+Na dúvida, mantém o anterior e os pedidos da Eva continuam recusados.
 
-Para diagnosticar, compare a unidade do processo atual com a inscrição e leia o
-journal do atestador. Para recuperar, deixe o executor ser iniciado pela origem
-inscrita ou prepare, revise e aplique a troca da origem inscrita como uma única
-transação com reversão própria, que atualiza motor, adaptador, política,
-inscrição e prova. Depois confirme pelo atestador e por `codex_task_list`. A
-fonte `executor.peer_binding` da [revisão proativa](reference/proactive-review.md)
-abre uma recomendação P1 quando o vínculo deixa de corresponder ao processo.
+Para diagnosticar, leia `systemctl status raspberry-eva-tasks-peer.timer` e
+`journalctl -u raspberry-eva-tasks-peer.service`. `current` e `reenrolled`
+indicam executor aceito. `refused`, `failed` e `backoff` trazem o motivo. Uma
+falha de rede se resolve numa conferência seguinte. Se o executável divergir do
+publicado, não edite o hash aceito: descubra a origem do binário e prepare a
+correção para revisão administrativa. A fonte `executor.peer_binding` da
+[revisão proativa](reference/proactive-review.md) abre uma recomendação P1
+quando a conferência recusa o executor atual ou deixa de rodar por mais de uma
+hora. O atestador anterior (`raspberry-task-peer-attest`) está desativado e não
+serve para recuperar esse vínculo.
 
 ### Identidade das travas compartilhadas após reinício
 

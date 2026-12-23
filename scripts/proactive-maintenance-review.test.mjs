@@ -36,7 +36,7 @@ const healthy = () => [
   source("updates.workers", { workers: { core: { age_hours: 3, last_run_failed: false } } }),
   source("repo.state", { ahead_of_origin_main: 0, modified: 0, untracked: 0, oldest_change_hours: null, sample_paths: [] }),
   source("logs.sizes", { total_bytes: 10, largest: [] }),
-  source("executor.peer_binding", { boot_matches: true, peer_process_alive: true, cgroup_matches: true, socket_matches: true }),
+  source("executor.peer_binding", { accepted: true, state: "current", reason: null, recent: true }),
   source("workers.stale_markers", { markers: [] }),
   source("nodered_admin.chain_drift", { state: "aligned", drifted: [], age_hours: 0.5 }),
   source("ai.codex_account", { reason: "codex_usage_available", plan: "pro", usage_allowed: true, limit_reached_type: null, paid_credits_available: false, resets_at: null }),
@@ -128,7 +128,7 @@ test("healthy evidence produces no recommendation", () => {
 test("each finding carries benefit, priority, risk, action and evidence identity", () => {
   let evidence = replace(healthy(), "backup.git_result", { status: "failed", reason: "security_scan_failed", request_id: "r", finished_at: "x", age_hours: 1 });
   evidence = replace(evidence, "host.resources", { disk_used_percent: 91, memory_available_kb: 100 });
-  evidence = replace(evidence, "executor.peer_binding", { boot_matches: false, peer_process_alive: false, cgroup_matches: null, socket_matches: null });
+  evidence = replace(evidence, "executor.peer_binding", { accepted: false, state: "refused", reason: "live_binary_differs_from_registry", recent: true });
   evidence = replace(evidence, "logs.sizes", { total_bytes: 1, largest: [
     { name: ".vpn-health-publisher.cron.log", bytes: 9e6, regular: true }, { name: ".git-backup.log", bytes: 9e6, regular: true }] });
   const findings = evaluate(evidence, policy());
@@ -941,4 +941,23 @@ test("a published flow that production has not received is reported until it is 
   assert.equal(find({ ...gap, pending: 9, changed: 8 })[0].bucket, finding.bucket, "a different count alone is not news");
   assert.deepEqual(find({ ...gap, pending: 0, tabs: [] }), [], "layout-only differences are not a missing deployment");
   assert.deepEqual(find(null), []);
+});
+
+test("the Eva executor check follows the current connector and reports refusal or silence", () => {
+  const source = SOURCES.find((s) => s.id === "executor.peer_binding");
+  const now = Date.parse("2026-12-23T12:30:00Z");
+  const collect = (status) => source.collect({
+    now, policy: policy(), repoRoot: "/",
+    run: (command, args) => {
+      assert.deepEqual([command, ...args], ["/usr/bin/sudo", "-n", "/usr/bin/cat", "/var/lib/raspberry-eva-tasks-peer/status.json"]);
+      return { status: 0, stdout: JSON.stringify(status) };
+    },
+  });
+  const keys = (status) => evaluate(replace(healthy(), "executor.peer_binding", collect(status)), policy()).map((f) => f.key);
+  const at = "2026-12-23T12:26:02+00:00";
+  assert.deepEqual(keys({ at, state: "current" }), []);
+  assert.deepEqual(keys({ at, state: "reenrolled" }), []);
+  for (const state of ["refused", "failed", "backoff"]) assert.deepEqual(keys({ at, state, reason: "x" }), ["executor.peer_binding_stale"]);
+  assert.deepEqual(keys({ at: "2026-12-23T11:00:00+00:00", state: "current" }), ["executor.peer_binding_stale"]);
+  assert.throws(() => collect({ state: "current" }), /eva_peer_status_invalid/);
 });

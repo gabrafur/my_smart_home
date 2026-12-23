@@ -56,7 +56,7 @@ asks the executor to record the follow-up with `ack`.
 | `updates.workers` | Activity and last failure of the update workers |
 | `repo.state` | Local changes, new files and unpublished commits |
 | `logs.sizes` | Size of the worker logs |
-| `executor.peer_binding` | Binding of the task executor to the current boot and process |
+| `executor.peer_binding` | Latest check of the executor accepted for Eva tasks |
 | `workers.stale_markers` | Requests stuck in processing |
 | `nodered_admin.chain_drift` | Status of the Node-RED administrative chain checker |
 | `ai.codex_account` | ChatGPT/Codex account usage: available, limit reached and reset time |
