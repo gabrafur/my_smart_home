@@ -39,7 +39,10 @@ def handle(service, request, key, now):
     period = int(now) // 600
     binding = values
     if request["name"] == "backlog_update":
-        binding = [request["name"], values, b.digest(b.encode(service.reviewed))]
+        b.require(hasattr(b, "PRIORITIES"), "update_contract_unavailable")
+        # Invalidate previews issued before priority materialization changed the diff.
+        binding = ["structured-priority-v2", request["name"], values,
+                   b.digest(b.encode(service.reviewed))]
     if proof:
         b.require(any(hmac.compare_digest(proof, challenge(key, binding, i))
                       for i in (period, period-1)), "preview_expired_or_changed")
