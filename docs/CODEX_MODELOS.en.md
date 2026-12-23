@@ -55,6 +55,38 @@ pin before each explicit `turn/start`. Check the matching turn metadata to
 prove execution. Preserve legacy resumes and reconcile uncertain outcomes
 without replaying them.
 
+## Local development batches
+
+Both local launchers use [BatchLauncher](../scripts/codex_batch.py). The
+trusted local adapter supplies the authenticated RPC method and project root.
+Keep the socket, credentials and session receipts private. When rebuilding
+a launcher, install the reviewed module beside the adapter, verify its hash
+against the published commit and retain the existing connection checks.
+Publishing a commit alone does not update a private installation.
+
+| Choice at creation | Work | Family and effort |
+| --- | --- | --- |
+| `simple`, `verify` | Small task or bounded check | Luna / low |
+| `batch` (default), `review` | Engineering or ordinary review | Terra / medium |
+| `complex` | High complexity or risk | Sol / high |
+| `--match AUTHOR_ID` | Protected parity | Exact author model and effort |
+
+Pass the name and options to `BatchLauncher(call, cwd).start(name, options)`.
+The launcher checks every catalog page, chooses the newest compatible visible
+model and verifies the creation reply and thread readback. Save the returned
+ID, path, model and effort. On an uncertain start, reconcile the ID before
+retrying. Use `turn(thread_id, text)` to verify the bound profile on resume and
+send both settings explicitly. A mismatch stops the turn.
+
+For protected work, choose the common profile before starting the author.
+Create a separate review thread with `--match`. Keep the required read-only
+controls, reviewers and approvals. The flag only matches the profile.
+Reserve `--keep-protected` (`keep_protected=True`) for continuing the same
+protected work already bound to Astra. A new batch gets a fresh selection.
+To diagnose unexpected Astra use, check the actual launcher, creation receipt
+and turn metadata. A client can override the project default. Run
+`node --test scripts/codex-batch.test.mjs` to exercise the contract offline.
+
 ## Nightly `codex-models` stage
 
 At 06:55 the canvas requests the stage through the host update bridge. The host runs

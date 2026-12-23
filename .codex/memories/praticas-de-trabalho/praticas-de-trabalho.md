@@ -123,8 +123,10 @@ Use the isolated publication queue for authorized commits on clean main. A trans
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"explicit-agent-model-routing","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"0699076240a4eccd5c5e7bdf1fe1a96596b0e2ba994a4b25eeaabbfb4c70f9b9"}]} -->
+<!-- memory-record {"id":"explicit-agent-model-routing","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"81ee2dac31b7537bbae9d17db5daa4dc0cae45cf8bacb3e1e4a2967e36babf80"}]} -->
 ## Choose proportional agent profiles
+
+Local development launchers share `scripts/codex_batch.py`. Check the launch receipt and turn metadata when a project default appears ineffective. Choose simple or verify for Luna/low, batch or review for Terra/medium and complex for Sol/high. Use `--match` for protected parity and reserve `--keep-protected` for existing protected Astra work. Reinstall the reviewed module when rebuilding a private launcher.
 
 Validation can run in Codex or Claude Code. Record which client ran which checks and preserve the required independent review, profile parity and approval channels.
 
@@ -230,8 +232,10 @@ Use a fila de publicação isolada para commits autorizados na main limpa. O tes
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"explicit-agent-model-routing-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"0699076240a4eccd5c5e7bdf1fe1a96596b0e2ba994a4b25eeaabbfb4c70f9b9"}]} -->
+<!-- memory-record {"id":"explicit-agent-model-routing-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"81ee2dac31b7537bbae9d17db5daa4dc0cae45cf8bacb3e1e4a2967e36babf80"}]} -->
 ## Escolher perfis proporcionais de agentes
+
+Os lançadores locais de desenvolvimento compartilham `scripts/codex_batch.py`. Confira o recibo de criação e os metadados do turno se o padrão do projeto parecer ineficaz. Escolha simple ou verify para Luna/low, batch ou review para Terra/medium e complex para Sol/high. Use `--match` para paridade protegida e reserve `--keep-protected` para trabalho protegido já vinculado ao Astra. Reinstale o módulo revisado ao recriar um lançador privado.
 
 A validação pode ocorrer no Codex ou no Claude Code. Registre qual cliente executou cada verificação e preserve a revisão independente obrigatória, a paridade de perfis e os canais de aprovação.
 

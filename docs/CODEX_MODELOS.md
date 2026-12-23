@@ -57,6 +57,39 @@ fixado antes de cada `turn/start` explícito. Confira os metadados do turno
 correspondente para provar execução. Preserve retomadas anteriores e reconcilie
 resultados incertos sem repetir operações.
 
+## Lotes locais de desenvolvimento
+
+Os dois lançadores locais usam [BatchLauncher](../scripts/codex_batch.py).
+O adaptador local confiável fornece o método RPC autenticado e a raiz do projeto.
+Mantenha o socket, as credenciais e os recibos de sessão em ambiente privado.
+Ao recriar um lançador, instale o módulo revisado ao lado do adaptador, confira
+o hash com o commit publicado e preserve as verificações de conexão existentes.
+Publicar o commit por si só não atualiza uma instalação privada.
+
+| Escolha na criação | Trabalho | Família e esforço |
+| --- | --- | --- |
+| `simple`, `verify` | Tarefa pequena ou verificação delimitada | Luna / low |
+| `batch` (padrão), `review` | Engenharia ou revisão comum | Terra / medium |
+| `complex` | Complexidade ou risco alto | Sol / high |
+| `--match AUTHOR_ID` | Paridade protegida | Modelo e esforço exatos da autoria |
+
+Passe o nome e as opções para `BatchLauncher(call, cwd).start(name, options)`.
+O lançador consulta todas as páginas do catálogo, escolhe o modelo visível
+compatível mais recente, confere a resposta de criação e relê a thread. Guarde
+o ID, caminho, modelo e esforço retornados. Se a abertura for incerta, reconcilie
+o ID antes de repetir. Use `turn(thread_id, text)` para verificar o perfil
+vinculado na retomada e enviar explicitamente os dois valores. Uma divergência
+impede o envio do turno.
+
+Em trabalho protegido, escolha o perfil comum antes de iniciar a autoria.
+Crie outra thread para revisão com `--match`. Preserve os controles de somente
+leitura, os revisores e as aprovações exigidas. A opção só iguala o perfil.
+Reserve `--keep-protected` (`keep_protected=True`) para continuar o mesmo
+trabalho protegido já vinculado ao Astra. Um lote novo exige nova seleção.
+Para investigar uso inesperado do Astra, confira o lançador de origem, o recibo
+de criação e os metadados do turno. O cliente pode sobrepor o padrão do projeto.
+Execute `node --test scripts/codex-batch.test.mjs` para testar o contrato offline.
+
 ## Etapa noturna `codex-models`
 
 Às 06:55 o canvas pede a etapa ao host pela ponte de atualizações. O host roda
