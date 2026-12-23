@@ -52,6 +52,7 @@ assert.equal(h.dry.length,publicationStart+3,'all canonical internet publication
 for(const tab of new Set([STARTUP_TAB,'monitoramento_internet_tab',...STARTUP_GUARDS.map(([id])=>h.by.get(id).z)])) {
   const before=h.dry.length;
   await h.run('global_observer_coverage__'+tab+'__annotate',{_global_observer_test:true,observer_now:t,error:{message:'synthetic startup replay',source:{id:'synthetic',type:'function',name:'Replay'}}});
-  assert.equal(h.dry.length,before+1,'functional tab failure reaches shared dry-run: '+tab);
+  // The owner chose (2026-12-23) that a daily update fault reaches Eva and also the HA panel.
+  assert.equal(h.dry.length,before+(tab==='daily_host_updates_tab'?2:1),'functional tab failure reaches shared dry-run: '+tab);
 }
 console.log('Startup readiness: online/offline/unknown, retained, exact boundaries, flap, stale, restart, policy, queue and dry-run passed.');
