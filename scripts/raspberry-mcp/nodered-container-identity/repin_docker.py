@@ -47,6 +47,9 @@ LOCKS = (
     Path('/var/lib/raspberry-mcp-operations/task-control/coordinator.lock'),
     Path('/run/raspberry-task-peer-attest.lock'),
 )
+# Only the retired task-peer attestor creates this /run lock, so it disappears at
+# boot once its timer is disabled. A present lock is still taken and verified.
+OPTIONAL_LOCKS = frozenset({Path('/run/raspberry-task-peer-attest.lock')})
 ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C'}
 DOCKER_PIN = re.compile(rb"^DOCKER_SHA='([0-9a-f]{64})'$", re.MULTILINE)
 
@@ -117,7 +120,11 @@ def replace(path, body, mode):
 
 def locked(stack):
     for path in LOCKS:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            require(path in OPTIONAL_LOCKS, 'shared_lock_missing')
+            continue
         stack.callback(os.close, fd)
         info = os.fstat(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_uid in (0, 1001)

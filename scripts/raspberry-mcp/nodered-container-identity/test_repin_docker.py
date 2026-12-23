@@ -1,6 +1,7 @@
 """Exercise the Docker CLI repin using temporary files and a simulated reader."""
 
 import base64
+import fcntl
 import io
 import json
 from pathlib import Path
@@ -112,6 +113,46 @@ class DockerRepin(unittest.TestCase):
         self.assertEqual(repin_docker.current_files(), self.after)
         self.assertEqual(self.reader_observations, [self.after])
         self.assertEqual(list(self.state.glob('change-*')), [applied.parent])
+
+    def lock_fixtures(self):
+        shared, retired = self.root / 'shared.lock', self.root / 'retired.lock'
+        shared.touch(mode=0o600)
+        real_fstat = repin_docker.os.fstat
+
+        def fstat(fd):
+            info = real_fstat(fd)
+            return SimpleNamespace(st_mode=info.st_mode, st_uid=0, st_dev=info.st_dev, st_ino=info.st_ino)
+
+        self.enterContext(mock.patch.object(repin_docker.os, 'fstat', fstat))
+        self.enterContext(mock.patch.multiple(repin_docker, LOCKS=(shared, retired),
+                                              OPTIONAL_LOCKS=frozenset({retired})))
+        return shared, retired
+
+    def test_only_the_retired_attestor_lock_may_be_absent(self):
+        self.assertEqual(repin_docker.OPTIONAL_LOCKS, {Path('/run/raspberry-task-peer-attest.lock')})
+
+    def test_repins_when_the_retired_attestor_lock_is_absent(self):
+        _, retired = self.lock_fixtures()
+        self.assertEqual(repin_docker.reconcile(), 'repinned')
+        self.assertFalse(retired.exists())
+
+    def test_a_missing_required_lock_changes_nothing(self):
+        shared, _ = self.lock_fixtures()
+        shared.unlink()
+        with self.assertRaisesRegex(ValueError, '^shared_lock_missing$'):
+            repin_docker.reconcile()
+        self.assertEqual(repin_docker.current_files(), self.before)
+        self.command.assert_not_called()
+
+    def test_a_present_optional_lock_is_still_respected(self):
+        _, retired = self.lock_fixtures()
+        retired.touch(mode=0o600)
+        with retired.open() as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            with self.assertRaises(BlockingIOError):
+                repin_docker.reconcile()
+        self.assertEqual(repin_docker.current_files(), self.before)
+        self.command.assert_not_called()
 
     def test_invalid_reader_metadata_restores_all_six_files_and_records_rollback(self):
         self.observed_container = 'f' * 64

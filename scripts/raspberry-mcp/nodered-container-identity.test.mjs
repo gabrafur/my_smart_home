@@ -8,5 +8,5 @@ test("Node-RED container identity derivation and Docker CLI repin pass synthetic
   const cwd = fileURLToPath(new URL("./nodered-container-identity/", import.meta.url));
   const result = spawnSync("python3", ["-B", "-m", "unittest", "test_derive", "test_repin_docker"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Ran 12 tests/);
+  assert.match(result.stderr, /Ran 16 tests/);
 });
