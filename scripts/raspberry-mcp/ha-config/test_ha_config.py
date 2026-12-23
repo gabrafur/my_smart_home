@@ -1,0 +1,73 @@
+"""The allowed list and the baseline check, without Home Assistant."""
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('ha_config', Path(__file__).with_name('ha_config.py'))
+h = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(h)
+
+SCHEMA = [{'name': 'state', 'description': {'suggested_value': 'old'}},
+          {'name': 'unit_of_measurement'},
+          {'name': 'additional_options', 'type': 'expandable', 'schema': [{'name': 'device_id'}]}]
+
+
+class Allowed(unittest.TestCase):
+    def test_devices_and_other_paths_never_leave_the_program(self):
+        with patch.object(h.OPENER, 'open', side_effect=AssertionError('left the program')):
+            for method, path in (('POST', '/api/services/button/press'), ('POST', '/api/services/mqtt/publish'),
+                                 ('POST', '/api/services/cover/open_cover'), ('POST', '/api/services/lock/unlock'),
+                                 ('POST', '/api/services/script/turn_on'), ('POST', '/api/events/any'),
+                                 ('POST', '/api/services/lovelace/reload_resources/../../lock/unlock'),
+                                 ('POST', '/api/services/lovelace/reload_resources?x=1'), ('POST', '/api/template'),
+                                 ('GET', '/api/states/lock.door'), ('GET', '/api/states/sensor.a\n'),
+                                 ('GET', '/api/config/config_entries/entry'), ('POST', '/api/states/sensor.a'),
+                                 ('POST', '/api/config/config_entries/options/flow/a/../b')):
+                with self.assertRaisesRegex(ValueError, 'action_not_allowed'):
+                    h.call(method, path, {}, 'token')
+
+
+class Template(unittest.TestCase):
+    def run_change(self, before, stored='old', final='create_entry'):
+        calls, state = [], {'value': stored}
+
+        def call(method, path, body=None, token=None, form=False):
+            calls.append((method, path))
+            if path.endswith('domain=template'):
+                return [{'title': 'Helper', 'entry_id': 'e', 'state': 'loaded', 'supports_options': True}]
+            if path == h.FLOW:
+                schema = json.loads(json.dumps(SCHEMA))
+                schema[0]['description']['suggested_value'] = state['value']
+                return {'type': 'form', 'step_id': 'sensor', 'flow_id': 'f', 'data_schema': schema}
+            if method == 'POST':
+                self.assertEqual(body, {'state': 'new', 'additional_options': {}})
+                if final == 'create_entry':
+                    state['value'] = body['state']
+                return {'type': final}
+        with tempfile.TemporaryDirectory() as folder, patch.object(h, 'call', call), \
+                patch.object(h, 'session', lambda: 't'):
+            source = Path(folder) / 'model'
+            source.write_text('new\n')
+            try:
+                return h.set_template('Helper', before, str(source)), calls, state['value']
+            except ValueError as error:
+                return str(error), calls, state['value']
+
+    def test_changes_only_the_reviewed_model(self):
+        result, _, value = self.run_change(h.sha('old'))
+        self.assertEqual((result, value), (h.sha('new'), 'new'))
+
+    def test_another_baseline_is_left_alone_and_the_form_is_closed(self):
+        result, calls, value = self.run_change(h.sha('other'))
+        self.assertEqual((result, value, calls[-1][0]), ('baseline_changed', 'old', 'DELETE'))
+
+    def test_a_refused_model_is_reported(self):
+        result, calls, value = self.run_change(h.sha('old'), final='form')
+        self.assertEqual((result, value, calls[-1][0]), ('model_refused', 'old', 'DELETE'))
+
+
+if __name__ == '__main__':
+    unittest.main()

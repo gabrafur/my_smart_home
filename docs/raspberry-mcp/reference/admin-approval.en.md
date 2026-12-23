@@ -74,6 +74,9 @@ changes to the approval control.
 - Do not leave a background process with the output open: the script would wait
   until the time limit and fail.
 
+A plan that changes Home Assistant sensor templates or reloads dashboard
+resources uses the [service account](home-assistant-config.en.md) in its scripts.
+
 If sending to the phone fails, the request stays open.
 `sudo /usr/local/sbin/aprovar-nodered` shows it on the owner's authenticated
 terminal.

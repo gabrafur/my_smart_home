@@ -49,7 +49,8 @@ smallest operation Node-RED cannot perform. Document why it is necessary.
 - Use the canonical target and `scripts/run-resource-safe.sh`, without bypassing
   the lowered CPU and I/O priority.
 - Targeted checks first; at most one broad validation per cycle. Repetitions
-  and clean-room runs go to CI or an isolated machine.
+  and clean-room runs go to CI or an isolated machine, whose own limits apply
+  there.
 - Stop the agent's load and reduce or end subagents if SSH, the dashboard or
   services degrade. Never restart the host or the stack to finish work.
 - Do not use `make -j` or test concurrency on this host.
@@ -87,6 +88,12 @@ before it triggers. Access to an administrator session grants no approval.
   and verify the rollback procedure. Recheck the plan before applying once.
   Read back the result and verify service health, resource use and effects.
   Stop on degradation and follow the reviewed recovery procedure.
+- Outside Node-RED flows, use `docs/raspberry-mcp/reference/admin-approval.en.md`.
+  `raspberry-ha-config set-template` and `reload-resources` run only through a
+  plan approved there; write in its `reason` which AI acted, because the account
+  is shared. See `docs/raspberry-mcp/reference/home-assistant-config.en.md`.
+- Never use or suggest the "Actions" screen of Home Assistant, not even for a
+  test: a wrong selection there acts on the house at once.
 - A missing approval channel, rejection, expiration or changed plan stops
   the deployment. Keep development staged and resolve the cause. Never
   switch accounts, formats or tools to evade a control.
@@ -115,7 +122,8 @@ Documente por que ele é necessário.
 - Use o alvo canônico e `scripts/run-resource-safe.sh`, sem contornar a redução
   de prioridade de CPU e I/O.
 - Checks direcionados primeiro; no máximo uma validação ampla por ciclo.
-  Repetições e clean-room vão para CI ou máquina isolada.
+  Repetições e clean-room vão para CI ou máquina isolada, onde valem os limites
+  dela.
 - Pare a carga do agente e reduza ou encerre subagentes se SSH, dashboard ou
   serviços degradarem. Nunca reinicie host ou stack para concluir trabalho.
 - Não use `make -j` nem concorrência de testes neste host.
@@ -154,6 +162,12 @@ regra antes do disparo. Acesso a uma sessão administrativa não dá aprovação
   e verifique o procedimento de reversão. Reconfira o plano antes de aplicar
   uma vez. Releia o resultado e confira saúde, consumo de recursos e efeitos.
   Em caso de degradação, pare e siga o procedimento de recuperação revisado.
+- Fora dos fluxos do Node-RED, use `docs/raspberry-mcp/reference/admin-approval.md`.
+  `raspberry-ha-config set-template` e `reload-resources` só por plano aprovado
+  ali; escreva no `reason` qual IA agiu, porque a conta usada é
+  compartilhada. Veja `docs/raspberry-mcp/reference/home-assistant-config.md`.
+- Nunca use nem indique a tela "Ações" do Home Assistant, nem para teste: uma
+  seleção errada ali age na casa na hora.
 - Canal de aprovação ausente, recusa, expiração ou plano alterado impedem a
   implantação. Preserve o trabalho preparado e resolva a causa. Nunca troque
   conta, formato ou ferramenta para contornar um controle.

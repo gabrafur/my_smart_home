@@ -73,6 +73,9 @@ no controle de aprovação.
 - Não deixe processo em segundo plano com a saída aberta: o script esperaria até
   o limite de tempo e falharia.
 
+Um plano que altera modelos de sensores ou recarrega recursos de painel do Home
+Assistant usa a [conta de serviço](home-assistant-config.md) em seus scripts.
+
 Se o envio ao celular falhar, o pedido continua aberto.
 `sudo /usr/local/sbin/aprovar-nodered` o mostra no terminal autenticado do
 proprietário.

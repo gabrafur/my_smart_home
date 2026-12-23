@@ -135,8 +135,9 @@ and the reset), with static codes and no private data.
 
 ## Branches
 
-In interactive tasks, work and publish directly on `main`, without pull
-requests.
+In interactive tasks, publish directly on `main`, without pull requests. When
+another session may share the checkout, develop on your own local branch or
+worktree and bring only the finished commits to a clean `main`.
 
 Publish with `python3 scripts/git-publication-evidence.py publish`, then
 `observe` without pushing again; a red CI on `main` is fixed before publishing.
@@ -152,8 +153,8 @@ before proceeding. Verify remote main and CI independently. Never delegate
 personal approval or infer deployment from Git publication.
 
 Before the commit, run `node scripts/affected-tests.mjs --run`: it runs, one at
-a time, the tests of every area that reads the changed files (on 05/12 two
-pushes were refused by tests of another area that read `AGENTS.md`).
+a time, the tests of every area that reads the changed files, because a test of
+another area can refuse the push.
 
 ## Commit message policy
 
@@ -369,7 +370,9 @@ Respostas MCP e notificações citam a causa concreta (ex.: créditos de IA esgo
 
 ## Branch
 
-Em tarefas interativas, trabalhe e publique direto na `main`, sem pull requests.
+Em tarefas interativas, publique direto na `main`, sem pull requests. Quando
+outra sessão puder usar o mesmo checkout, desenvolva em ramo local ou worktree
+próprio e leve só os commits prontos a uma `main` limpa.
 
 Publique via `python3 scripts/git-publication-evidence.py publish`, depois
 `observe` sem reenviar; CI vermelho em `main` se corrige antes de publicar.
@@ -385,8 +388,8 @@ recibos antes de prosseguir. Verifique main remota e CI separadamente.
 Preserve a aprovação pessoal e confirme a implantação separadamente do Git.
 
 Antes do commit, rode `node scripts/affected-tests.mjs --run`: executa, um por
-vez, os testes de qualquer área que leem os arquivos alterados (em 05/12 dois
-pushes foram recusados por testes de outra área que liam `AGENTS.md`).
+vez, os testes de qualquer área que leem os arquivos alterados, porque um teste de
+outra área pode recusar o push.
 
 ## Política de mensagens de commit
 
