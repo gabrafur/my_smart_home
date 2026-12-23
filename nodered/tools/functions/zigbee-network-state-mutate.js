@@ -17,7 +17,7 @@ if (state.incident_open) {
     state.phase = action === "mark_recovering" ? "recovering" :
         state.bridge_down ? "offline" : "observation_lost";
     if (due || msg.zigbee_event === "network_down") state.last_notification_at = msg.zigbee_now_iso;
-    if (due) state.next_reminder_at = new Date(now + interval).toISOString();
+    state.next_reminder_at = new Date(due ? now + interval : msg.zigbee_next_reminder_ms).toISOString();
     if (action === "recover_online") {
         state.incident_open = false;
         state.phase = proof.direct ? "online" : "observing";

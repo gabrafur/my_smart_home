@@ -356,6 +356,20 @@ das falhas permanecem no produtor canônico; os números de horário não mudam
 confirmação, dedupe, lifecycle ou escolha do efeito. Nenhum incidente artificial
 ou notificação real é necessário para validar a instrumentação.
 
+## SMLIGHT durante a queda da ponte Zigbee
+
+Quando o Home Assistant já aceitou enviar ao celular do proprietário o aviso da
+queda da ponte, a falha do mesmo coordenador fica só no Home Assistant, sem um
+segundo push. O aceite não confirma a chegada ao aparelho. O silêncio dura
+apenas enquanto a evidência daquela queda está válida; depois, uma falha ainda
+ativa alerta. Vale só para `setup_retry` com a causa estruturada `smlight` /
+`cannot_connect_device`: autenticação, outra causa ou causa ausente alertam.
+O episódio termina quando o coordenador volta, é desativado ou some. Uma falha
+posterior na mesma queda é um episódio novo e também alerta. Só há
+silêncio se o coordenador esteve ativo em todas as leituras feitas desde antes
+da queda; histórico perdido ou inválido alerta. A causa bruta não é guardada nem
+publicada.
+
 ## Impressora IPP opcional indisponível
 
 `ipp` em `setup_retry` com a razão exata de falha de comunicação recebe

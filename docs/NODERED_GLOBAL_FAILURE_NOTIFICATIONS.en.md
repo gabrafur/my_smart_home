@@ -359,6 +359,20 @@ classification and gates stay in the canonical producer; the time values do
 not change confirmation, dedupe, lifecycle, or effect selection. No artificial
 incident or real notification is needed to validate the instrumentation.
 
+## SMLIGHT during a Zigbee bridge outage
+
+When Home Assistant has already accepted sending the bridge outage alert to the
+owner's phone, a failure of the same coordinator stays in Home Assistant only,
+without a second push. Acceptance does not confirm arrival on the phone. The
+silence lasts only while the evidence of that outage is valid; afterwards, a
+failure that is still active alerts. It applies only to `setup_retry` with the
+structured cause `smlight` / `cannot_connect_device`: authentication, any other
+cause or a missing cause alerts. The episode ends when the coordinator loads,
+is disabled or disappears. A later failure in the same outage is a new episode
+and also alerts. There is silence only if the coordinator was active in every
+scan made since before the outage; lost or invalid history alerts. The raw cause
+is neither stored nor published.
+
 ## Optional IPP printer unavailable
 
 `ipp` in `setup_retry` with the exact communication-failure reason becomes

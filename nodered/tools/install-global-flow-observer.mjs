@@ -1342,7 +1342,7 @@ const observerNodes = [
     props: [
       {
         p: "config_entries",
-        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"setup_retry"}]',
+        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"setup_retry","error_reason_translation_domain":"smlight","error_reason_translation_key":"cannot_connect_device"}]',
         vt: "json",
       },
       { p: "_global_observer_test", v: "true", vt: "bool" },
@@ -1364,11 +1364,11 @@ const observerNodes = [
     g: testGroup,
     name: "TESTE 8: confirmar após 1 min",
     props: [
-      { p: "_test_bridge", v: '{"id":"fixture","entry":"test_bridge","since":990000,"issued":1020000,"checked":1060000,"expires":1090000,"reminder":87420000}', vt: "json" },
-      { p: "_test_receipt", v: '{"id":"fixture","entry":"test_bridge","since":990000,"issued":1020000,"accepted":1021000}', vt: "json" },
+      { p: "_test_bridge", v: '{"id":"fixture","entry":"test_bridge","since":1000000,"issued":1020000,"checked":1060000,"expires":1090000,"reminder":87420000}', vt: "json" },
+      { p: "_test_receipt", v: '{"id":"fixture","entry":"test_bridge","since":1000000,"issued":1020000,"accepted":1021000}', vt: "json" },
       {
         p: "config_entries",
-        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"setup_retry"}]',
+        v: '[{"entry_id":"test_icloud","domain":"icloud","state":"setup_error","disabled_by":null},{"entry_id":"test_bridge","domain":"smlight","state":"setup_retry","error_reason_translation_domain":"smlight","error_reason_translation_key":"cannot_connect_device"}]',
         vt: "json",
       },
       { p: "_global_observer_test", v: "true", vt: "bool" },

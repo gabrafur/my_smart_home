@@ -805,6 +805,147 @@ for (const [domain, state, expected] of [
     assert.equal(recovery.payload.mobile_notification, mode !== "accepted");
     assert.equal(recovery.payload.persistent_notification_operation, "dismiss");
   }
+  // Only Home Assistant's own "cannot connect" cause belongs to the bridge outage.
+  for (const change of [
+    { error_reason_translation_key: "invalid_auth" }, { error_reason_translation_key: null },
+    { error_reason_translation_key: undefined }, { error_reason_translation_domain: "homeassistant" },
+    { error_reason_translation_domain: undefined }, { state: "setup_error" },
+  ]) {
+    const store = memory();
+    const withCause = input => { Object.assign(input.config_entries[1], change); return input; };
+    assert.equal(run(store, withCause(fixture("failure"))), undefined);
+    const notice = run(store, withCause(fixture("confirm")))[1].payload;
+    assert.equal(notice.mobile_notification, true, JSON.stringify(change));
+    assert.equal(notice.persistent_notification_operation, "create");
+  }
+  // The cause changes while the outage is covered: the next scan announces it once.
+  {
+    const store = memory();
+    run(store, fixture("failure"));
+    assert.equal(run(store, fixture("confirm"))[1].payload.mobile_notification, false);
+    const other = fixture("confirm");
+    other.observer_now++;
+    other.config_entries[1].error_reason_translation_key = "invalid_auth";
+    assert.equal(run(store, other)[0].payload.mobile_notification, true);
+    other.observer_now++;
+    assert.equal(run(store, other), undefined);
+  }
+  // Recovered and failed again during the same outage: a new episode, announced even with the same receipt.
+  for (const confirmedBefore of [true, false]) {
+    const store = memory();
+    const at = (step, time) => {
+      const { _test_bridge, _test_receipt } = fixture("confirm");
+      const input = { ...fixture(step), _test_bridge, _test_receipt, observer_now: time };
+      Object.assign(_test_bridge, { checked: time, expires: time + 30000 });
+      input.config_entries = input.config_entries.filter(entry => entry.domain === "smlight");
+      return run(store, input);
+    };
+    assert.equal(at("recovery", 1000000), undefined);
+    assert.equal(at("failure", 1030000), undefined);
+    if (confirmedBefore) assert.equal(at("confirm", 1091000)[0].payload.mobile_notification, false);
+    const closed = at("recovery", 1092000);
+    if (confirmedBefore) assert.equal(closed[0].payload.mobile_notification, false);
+    else assert.equal(closed, undefined);
+    assert.equal(at("failure", 1093000), undefined);
+    const again = at("confirm", 1154000);
+    assert.equal(again[0].payload.mobile_notification, true, "new failure after loaded");
+    assert.equal(again[0].payload.persistent_notification_operation, "create");
+    assert.equal(at("confirm", 1155000), undefined, "announced once");
+    assert.equal(at("recovery", 1156000)[0].payload.mobile_notification, true);
+  }
+  // The end of an episode survives removal, disabling and the history of another coordinator.
+  const live = (store, time, coordinators) => {
+    const { _test_bridge, _test_receipt } = fixture("confirm");
+    Object.assign(_test_bridge, { checked: time, expires: time + 30000 });
+    const cause = { error_reason_translation_domain: "smlight", error_reason_translation_key: "cannot_connect_device" };
+    return run(store, { _global_observer_test: true, _test_bridge, _test_receipt, observer_now: time,
+      config_entries: [{ domain: "hue", entry_id: "steady", state: "loaded" },
+        ...coordinators.map(entry => ({ domain: "smlight", ...(entry.state === "setup_retry" ? cause : {}), ...entry }))] });
+  };
+  const A = "test_bridge", down = "setup_retry", up = "loaded";
+  for (const [name, gap] of Object.entries({
+    direct: [[{ entry_id: A, state: up }]],
+    removed: [[], [{ entry_id: A, state: up }]],
+    "removed and failing": [[]],
+    disabled: [[{ entry_id: A, state: up, disabled_by: "user" }], [{ entry_id: A, state: up }]],
+    "other coordinator": [[{ entry_id: A, state: up }], [{ entry_id: A, state: up }, { entry_id: "B", state: down }],
+      [{ entry_id: A, state: up }, { entry_id: "B", state: up }], [{ entry_id: A, state: up }]],
+    "reloading first": [[{ entry_id: A, state: "setup_in_progress" }], [{ entry_id: A, state: up }]],
+  })) {
+    const store = memory();
+    let time = 1030000;
+    const next = list => live(store, time += 61000, list);
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    assert.equal(next([{ entry_id: A, state: down }]), undefined);
+    assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, false, name);
+    for (const list of gap) next(list);
+    assert.equal(next([{ entry_id: A, state: down }]), undefined, name);
+    assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, true, name);
+    assert.equal(next([{ entry_id: A, state: down }]), undefined, name + ": announced once");
+  }
+  // Without trustworthy history there is no silence, whenever it is lost.
+  const historyKey = "global_flow_observer_smlight_episodes_v1__test";
+  for (const [name, broken] of Object.entries({
+    missing: undefined, empty: {}, "invalid end": { [A]: { since: 1, ended: "x", open: true } },
+    "end before start": { [A]: { since: 900000, ended: 800000, open: true } }, "zero start": { [A]: { since: 0, ended: null, open: true } },
+    "end in the future": { [A]: { since: 1, ended: 9e15, open: true } }, "no start": { [A]: { ended: null, open: true } },
+    "not an object": { [A]: null },
+  })) for (const recoveredBefore of [true, false]) for (const lostAt of ["before failure", "before confirmation"]) {
+    const store = memory();
+    let time = 1030000;
+    const next = list => live(store, time += 61000, list);
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    if (recoveredBefore) {
+      next([{ entry_id: A, state: down }]);
+      assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+      next([{ entry_id: A, state: up }]);
+    }
+    if (lostAt === "before failure") store.set(historyKey, structuredClone(broken));
+    assert.equal(next([{ entry_id: A, state: down }]), undefined);
+    if (lostAt === "before confirmation") store.set(historyKey, structuredClone(broken));
+    assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, true, `${name}, ${lostAt}`);
+    assert.equal(next([{ entry_id: A, state: down }]), undefined, "announced once");
+  }
+  // Absent or disabled when the bridge failed: nobody followed it, even without an open incident.
+  for (const away of [[], [{ entry_id: A, state: up, disabled_by: "user" }]]) {
+    const store = memory();
+    live(store, 900000, [{ entry_id: A, state: up }]);
+    live(store, 960000, away);
+    live(store, 1021000, away);
+    assert.equal(live(store, 1082000, [{ entry_id: A, state: down }]), undefined);
+    assert.equal(live(store, 1143000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, true);
+    assert.equal(live(store, 1204000, [{ entry_id: A, state: down }]), undefined, "announced once");
+    assert.equal(live(store, 1265000, [{ entry_id: A, state: up }])[0].payload.mobile_notification, true);
+  }
+  // Many other coordinators cannot turn a new episode into silence, and the record stays bounded.
+  {
+    const store = memory();
+    let time = 1030000;
+    const next = list => live(store, time += 61000, list);
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    next([{ entry_id: A, state: down }]);
+    assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    next([{ entry_id: A, state: up }]);
+    next(Array.from({ length: 80 }, (_, i) => ({ entry_id: "other" + i, state: down })));
+    assert.equal(Object.keys(store.get(historyKey)).length, 50);
+    assert.equal(next([{ entry_id: A, state: down }]), undefined);
+    assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, true);
+  }
+  // A reload attempt alone does not end the episode, and a new outage may be covered again.
+  {
+    const store = memory();
+    let time = 1030000;
+    const next = list => live(store, time += 61000, list);
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    next([{ entry_id: A, state: down }]);
+    assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    assert.equal(next([{ entry_id: A, state: "setup_in_progress" }]), undefined);
+    assert.equal(next([{ entry_id: A, state: down }]), undefined, "same episode stays silent");
+    const older = memory();
+    older.set("global_flow_observer_smlight_episodes_v1__test", { [A]: { since: 1, ended: 999999, open: false } });
+    live(older, 1030000, [{ entry_id: A, state: down }]);
+    assert.equal(live(older, 1091000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+  }
   // The first scan after a restart can already be healthy. Never infer a receipt from durable state.
   for (const mode of ["restart", "lost-receipt", "lost-proof", "expired", "different-incident", "new-issuance"]) {
     const state = memory();

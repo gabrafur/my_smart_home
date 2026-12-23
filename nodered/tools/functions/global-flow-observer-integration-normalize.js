@@ -2,8 +2,11 @@ const TEST_MODE =
     msg._global_observer_test === true ||
     msg._global_observer_integration_test === true ||
     msg.payload?.test_mode === true;
+const EPISODES_KEY = "global_flow_observer_smlight_episodes_v1" + (TEST_MODE ? "__test" : "");
+const store = TEST_MODE ? [] : ["persistent"];
 
 if (msg._global_observer_integration_reset === true) {
+    if (TEST_MODE) flow.set(EPISODES_KEY, undefined);
     msg._global_observer_integration_test = TEST_MODE;
     return msg;
 }
@@ -33,6 +36,10 @@ const normalized = entries
             entry.reason === "Invalid response from API: Error occurred while communicating with IPP server."
             ? "optional_printer_unreachable"
             : null,
+        // Home Assistant's structured cause. Any other or missing cause stays uncertain.
+        unreachable: entry.domain === "smlight" && entry.state === "setup_retry" &&
+            entry.error_reason_translation_domain === "smlight" &&
+            entry.error_reason_translation_key === "cannot_connect_device",
         disabled: entry.disabled_by !== null && entry.disabled_by !== undefined
     }))
     .filter((entry) => entry.entry_id && entry.domain);
@@ -70,6 +77,24 @@ const covered = binding === bridge?.entry &&
     Number.isFinite(bridge.since) && bridge.since === receipt.since &&
     Number.isFinite(receipt.accepted) && bridge.issued === receipt.issued && bridge.since <= bridge.issued && bridge.issued <= receipt.accepted && receipt.accepted <= now &&
     bridge.checked <= now && now < bridge.expires && now < bridge.reminder;
+// Silence needs proof: this coordinator was active in every scan since before the outage and no
+// episode ended in it. An absent or disabled coordinator, and lost, invalid or evicted history,
+// starts over at its next active scan, so the phone is told.
+const history = flow.get(EPISODES_KEY, ...store) ?? {};
+const valid = r => r?.since > 0 && r.since <= now && typeof r.open === "boolean" &&
+    (r.ended === null || (r.ended >= r.since && r.ended <= now));
+const episodes = {};
+for (const { entry_id: id, state } of normalized.filter(e => !e.disabled && e.domain === "smlight")) {
+    const past = valid(history[id]) ? history[id] : { since: now, ended: null, open: false };
+    if (failureStates.has(state)) episodes[id] = { ...past, open: true };
+    else if (past.open && state === "loaded") episodes[id] = { ...past, ended: now, open: false };
+    else episodes[id] = past;
+}
+const kept = Object.fromEntries(Object.entries(episodes)
+    .sort(([a, x], [b, y]) => (b === binding) - (a === binding) || y.open - x.open || y.since - x.since).slice(0, 50));
+if (JSON.stringify(kept) !== JSON.stringify(history)) flow.set(EPISODES_KEY, kept, ...store);
+const followed = episodes[bridge?.entry];
+const sameEpisode = followed?.since <= bridge?.since && !(followed.ended !== null && followed.ended >= bridge.since);
 const optionalPrinter = (entry) => entry.domain === "ipp" &&
     entry.state === "setup_retry" &&
     entry.availability_reason === "optional_printer_unreachable";
@@ -102,7 +127,8 @@ const status = failingEntries > 0
 for (const entry of normalized) {
     entry.failing = failureStates.has(entry.state);
     entry.optional = optionalPrinter(entry);
-    if (covered && !entry.disabled && entry.entry_id === bridge.entry && entry.domain === "smlight" && ["setup_retry", "loaded"].includes(entry.state)) {
+    if (covered && !entry.disabled && entry.entry_id === bridge.entry && entry.domain === "smlight" &&
+        ((entry.unreachable && sameEpisode) || entry.state === "loaded")) {
         entry.coverage = {
             since: bridge.since, until: Math.min(bridge.expires, bridge.reminder),
             proof: JSON.stringify([bridge.id, bridge.since, bridge.issued, receipt.accepted])
