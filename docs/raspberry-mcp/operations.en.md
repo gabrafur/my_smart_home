@@ -64,9 +64,10 @@ is identical to the one published on npm for the installed version. In doubt it
 keeps the previous one and Eva requests stay refused.
 
 For diagnosis, read `systemctl status raspberry-eva-tasks-peer.timer` and
-`journalctl -u raspberry-eva-tasks-peer.service`. `current` and `reenrolled`
-mean that the executor is accepted. `refused`, `failed`, and `backoff` carry the
-reason. A network failure clears in a later check. If the executable differs
+`sudo journalctl -u raspberry-eva-tasks-peer.service`. `current` and `reenrolled`
+mean that the executor is accepted. `refused` and `failed` carry the reason. For
+`backoff`, the reason is in `last_attempt`, in
+`/var/lib/raspberry-eva-tasks-peer/status.json`. A network failure clears in a later check. If the executable differs
 from the published one, never edit the accepted hash: find where the binary came
 from and prepare the fix for administrative review. The
 [proactive review](reference/proactive-review.en.md) source

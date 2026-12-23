@@ -60,8 +60,9 @@ executável só se ele for idêntico ao publicado no npm para a versão instalad
 Na dúvida, mantém o anterior e os pedidos da Eva continuam recusados.
 
 Para diagnosticar, leia `systemctl status raspberry-eva-tasks-peer.timer` e
-`journalctl -u raspberry-eva-tasks-peer.service`. `current` e `reenrolled`
-indicam executor aceito. `refused`, `failed` e `backoff` trazem o motivo. Uma
+`sudo journalctl -u raspberry-eva-tasks-peer.service`. `current` e `reenrolled`
+indicam executor aceito. `refused` e `failed` trazem o motivo. Em `backoff`, o
+motivo está em `last_attempt`, em `/var/lib/raspberry-eva-tasks-peer/status.json`. Uma
 falha de rede se resolve numa conferência seguinte. Se o executável divergir do
 publicado, não edite o hash aceito: descubra a origem do binário e prepare a
 correção para revisão administrativa. A fonte `executor.peer_binding` da

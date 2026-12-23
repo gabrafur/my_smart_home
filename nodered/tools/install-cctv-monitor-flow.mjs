@@ -20,7 +20,7 @@ export const PROBE_PATTERN = "^binary_sensor\\.cftv_(nvr|0[1-9]|1[0-5])_online$"
 export const PROBE_ENTITIES = ["nvr", ...Array.from({ length: 15 }, (_, i) => String(i + 1).padStart(2, "0"))]
   .map((key) => `binary_sensor.cftv_${key}_online`);
 // Channel labels are the names the NVR burns into the image, already public
-// in homeassistant/dashboards/seguranca.yaml. Channel 08 is not installed yet.
+// in homeassistant/dashboards/seguranca.yaml.
 export const POLICY_DEFAULTS = {
   nvr_offline_confirm_s: 180,
   channel_offline_confirm_s: 300,
