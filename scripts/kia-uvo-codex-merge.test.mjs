@@ -5,6 +5,7 @@ import test from "node:test";
 
 import {
   classifyAgentFailure,
+  commitEmail,
   isAllowedMergePath,
   normalizeTarget,
   refreshCodexAuth,
@@ -68,6 +69,23 @@ test("classifies only closed Codex failure categories", () => {
   assert.deepEqual(classifyAgentFailure("unrecognized private failure"), {
     reason_code: "codex_execution_failed", failure_stage: "codex_execution",
   });
+});
+
+test("candidate commits use the checkout's email and refuse a missing one", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kia-commit-email-"));
+  const previous = { global: process.env.GIT_CONFIG_GLOBAL, system: process.env.GIT_CONFIG_NOSYSTEM };
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    for (const [name, value] of [["GIT_CONFIG_GLOBAL", previous.global], ["GIT_CONFIG_NOSYSTEM", previous.system]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  });
+  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  execFileSync("git", ["init", "-q", root]);
+  assert.throws(() => commitEmail(root), /commit_email_missing/);
+  execFileSync("git", ["config", "user.email", "fixture@example.invalid"], { cwd: root });
+  assert.equal(commitEmail(root), "fixture@example.invalid");
 });
 
 test("a reviewed patch requires a remote reply and publication reconciles a lost acknowledgement", (t) => {
@@ -163,6 +181,8 @@ if (args[1] === 'https://github.com/Hyundai-Kia-Connect/kia_uvo.git') {
   assert.equal(fs.readFileSync(pushes, "utf8"), "one\n");
   const live = JSON.parse(fs.readFileSync(status, "utf8"));
   assert.equal(live.preflight.remote_acceptance, "accepted");
+  assert.equal(git("--git-dir", remote, "log", "-1", "--format=%ae %ce", live.commit),
+    "fixture@example.invalid fixture@example.invalid");
   assert.equal(live.reviewed_receipt_sha256, digest(receipt));
   assert.equal(reviewedAcknowledged({ ok: true }, "ACK", "I cannot return ACK"), false);
   assert.equal(reviewedAcknowledged({ ok: false }, "ACK", "ACK"), false);

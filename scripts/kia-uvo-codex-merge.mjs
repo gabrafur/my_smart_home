@@ -52,6 +52,16 @@ function run(command, args, cwd = repoRoot, options = {}) {
   return (result.stdout || "").trim();
 }
 function git(args, cwd = repoRoot, options = {}) { return run("git", args, cwd, options); }
+// Temporary clones do not inherit the checkout's identity. Published candidates
+// must carry the owner's email, so a missing setting stops the worker.
+export function commitEmail(cwd = repoRoot) {
+  const result = spawnSync("git", ["config", "--get", "user.email"], { cwd, encoding: "utf8" });
+  const email = (result.stdout || "").trim();
+  if (result.status !== 0 || !/^[^\s@<>]+@[^\s@<>]+$/.test(email)) {
+    throw new Error("commit_email_missing");
+  }
+  return email;
+}
 function updateStatus(patch) {
   const next = { schema_version: 1, ...patch, updated_at: new Date().toISOString() };
   fs.mkdirSync(path.dirname(statusPath), { recursive: true });
@@ -274,6 +284,7 @@ function releaseReviewed(rawTarget, operation, expectedPatch, expectedReceipt) {
     throw new Error("reviewed_receipt_mismatch");
   }
   reviewedPrevious(receipt.previous_sha256, target);
+  const email = commitEmail();
   if (git(["rev-parse", "HEAD"]) !== receipt.baseline || officialCommit(target) !== receipt.upstream) {
     throw new Error("reviewed_release_source_changed");
   }
@@ -290,7 +301,7 @@ function releaseReviewed(rawTarget, operation, expectedPatch, expectedReceipt) {
     const ref = `refs/heads/${branch}`;
     const subject = `fix(kia-uvo): merge upstream ${target}`;
     run("node", ["scripts/commit-message-check.mjs", "--subject", subject], worktree);
-    git(["-c", "user.name=Kia UVO merge worker", "-c", "user.email=kia-uvo-merge@localhost", "commit", "-m", subject],
+    git(["-c", "user.name=Kia UVO merge worker", "-c", `user.email=${email}`, "commit", "-m", subject],
       worktree, { env: { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } });
     const commit = git(["rev-parse", "HEAD"], worktree);
     if (git(["rev-parse", "HEAD^{tree}"], worktree) !== receipt.tree) throw new Error("reviewed_tree_changed");
@@ -356,6 +367,7 @@ export async function runMerge(rawTarget) {
   let preflight;
   updateStatus({ state: "running", target, baseline: baseline.slice(0, 12), started_at: new Date().toISOString() });
   try {
+    const email = commitEmail();
     git(["clone", "--no-hardlinks", repoRoot, worktree]);
     git(["remote", "set-url", "origin", remote], worktree);
     const prompt = `${fs.readFileSync(promptPath, "utf8")}\n\n## Alvo desta execução\n\n- versão: \`${target}\`\n- commit oficial da tag: \`${upstreamCommit}\`\n`;
@@ -384,7 +396,7 @@ export async function runMerge(rawTarget) {
     git(["add", "--", ...changed], worktree);
     const subject = `fix(kia-uvo): merge upstream ${target}`;
     run("node", ["scripts/commit-message-check.mjs", "--subject", subject], worktree);
-    git(["-c", "user.name=Kia UVO merge worker", "-c", "user.email=kia-uvo-merge@localhost", "commit", "-m", subject], worktree);
+    git(["-c", "user.name=Kia UVO merge worker", "-c", `user.email=${email}`, "commit", "-m", subject], worktree);
     const commit = git(["rev-parse", "HEAD"], worktree);
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "z").toLowerCase();
     const branch = `codex/kia-uvo-${target.slice(1).toLowerCase()}-${stamp}`;
