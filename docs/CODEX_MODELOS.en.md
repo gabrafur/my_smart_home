@@ -6,6 +6,26 @@ Codex models are chosen by **category** (Luna, Terra, Sol, Astra), never by a fi
 always use the newest model of the chosen category. A nightly stage in `atualizacoes_diarias`
 keeps that current without intervention.
 
+## Explicit selection for tasks and reviews
+
+The canonical policy in [codex-general.md](../.codex/instructions/codex-general.md)
+applies to Codex and Claude Code. Before initial inference, choose the least
+expensive model and proportional effort for the role (task, author, review or
+verification), using the catalog and supported client controls. Do not inherit
+the last UI selection automatically; Astra and Claude's highest-cost tier are
+exceptional. Record the requested profile and verify the effective one.
+Ordinary independent reviews use their own profile, except where the protected
+contract requires parity: select a suitable common profile up front and retain
+sealed verification.
+
+In the versioned Raspberry MCP runtime export, the task-creation path does
+not supply model or effort to `thread/start`; effective selection is
+**unproven** by the inspected code. Changing
+effective selection in that executor requires a reviewed and approved release,
+with bounded internal parameters, recording and readback; do not edit the
+runtime export or bypass admission controls. A repository rule is not itself
+proof of the model selected by the client.
+
 ## Nightly `codex-models` stage
 
 At 06:55 the canvas requests the stage through the host update bridge. The host runs

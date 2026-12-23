@@ -57,6 +57,14 @@ smallest operation Node-RED cannot perform. Document why it is necessary.
 
 Persistence and full validation do not authorize sacrificing the house.
 
+## Agent model and effort
+
+For Codex and Claude Code, read `.codex/instructions/codex-general.md` before
+launching a new task, author, reviewer or operational verification session.
+Explicitly choose proportional model and effort; do not inherit the last UI
+selection or default automatically. Keep protected profile and admission
+requirements intact.
+
 ## Deployments to the home
 
 Classify every agent change to live configuration or code by its effects,
@@ -66,8 +74,10 @@ remain separate. A push that triggers deployment must satisfy this rule
 before it triggers. Access to an administrator session grants no approval.
 
 - Record the target, exact diff, baseline, risk and reason. Obtain independent
-  read-only review in another thread with the same model and effort. Keep
-  the existing service controls, including both Node-RED reviewers.
+  read-only review in another thread with the same resolved model and effort.
+  Follow the routing policy to choose this proportional common profile before
+  authoring and verify the protected sessions. Preserve all service controls,
+  including both Node-RED reviewers.
 - Low risk (e.g. reversible wording only) proceeds automatically after review.
   Medium risk (e.g. new live video streams) also requires owner approval in
   Home Assistant. High risk (e.g. access changes or possible service loss)
@@ -113,6 +123,14 @@ Documente por que ele é necessário.
 
 Persistência e validação completa não autorizam sacrificar a casa.
 
+## Modelo e esforço dos agentes
+
+No Codex e no Claude Code, leia `.codex/instructions/codex-general.md` antes
+de abrir uma sessão de tarefa, autoria, revisão ou verificação operacional.
+Escolha explicitamente modelo e esforço proporcionais; não herde o último
+modelo da interface ou o padrão automaticamente. Preserve os requisitos de
+perfil protegido e admissão.
+
 ## Implantações na casa
 
 Classifique pelos efeitos toda alteração de agente em configuração ou código
@@ -122,9 +140,10 @@ apenas no Git seguem separados. Se o push dispara implantação, aplique esta
 regra antes do disparo. Acesso a uma sessão administrativa não dá aprovação.
 
 - Registre destino, diferença exata, base, risco e motivo. Obtenha revisão
-  independente somente de leitura em outra thread com o mesmo modelo e
-  esforço. Preserve os controles de cada serviço, inclusive os dois revisores
-  do Node-RED.
+  independente somente de leitura em outra thread com o mesmo modelo efetivo
+  e esforço. Siga o roteamento para escolher esse perfil comum proporcional
+  antes da autoria e confira as sessões protegidas. Preserve todos os controles,
+  inclusive os dois revisores do Node-RED.
 - Baixo risco (como texto reversível) segue automaticamente após revisão.
   Médio risco (como novas transmissões de vídeo ao vivo) exige também
   aprovação do proprietário no Home Assistant. Alto risco (como mudança de

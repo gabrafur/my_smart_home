@@ -116,10 +116,17 @@ discuss maintenance decisions directly with them.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"publicacao-por-commit","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-21","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1a4002c69045d1e5beaa4e61f05f88321c072bd69003ae10fb5450b05be8de52"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+<!-- memory-record {"id":"publicacao-por-commit","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"a33537a69bfb2417e76a2775089392b24fbb476c572ae7431cf03d11ae0c3428"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
 ## Publish an explicit commit from one conversation
 
 Use the isolated publication queue for authorized commits on clean main. A transport check never pushes. A claim only confirms collection. Check the receipt, remote main and CI before reporting success. Resolve uncertain delivery before requesting more work. Keep personal deployment decisions separate.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"explicit-agent-model-routing","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"a33537a69bfb2417e76a2775089392b24fbb476c572ae7431cf03d11ae0c3428"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"8c58a66c92be7b3bdcd159b945e5d0fb78cef99770ca5d95485d656eaa1d3b3b"}]} -->
+## Choose proportional agent profiles
+
+Codex and Claude Code share the canonical routing policy in AGENTS.md and `.codex/instructions/codex-general.md`. Choose the model and effort per task or reviewer before launch rather than inheriting the last selection. A protected parity contract remains binding and requires the common profile to be resolved before authoring. An unsupported launcher or missing effective readback is a limitation, not proof of routing. The Raspberry MCP creation route needs a reviewed runtime release to make the choice effective.
 
 <!-- /memory-record -->
 
@@ -214,9 +221,16 @@ O proprietário do my_smart_home é o mantenedor do projeto e usa o Codex e o Cl
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"publicacao-por-commit-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-21","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1a4002c69045d1e5beaa4e61f05f88321c072bd69003ae10fb5450b05be8de52"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+<!-- memory-record {"id":"publicacao-por-commit-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"a33537a69bfb2417e76a2775089392b24fbb476c572ae7431cf03d11ae0c3428"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
 ## Publicar um commit explícito em uma conversa
 
 Use a fila de publicação isolada para commits autorizados na main limpa. O teste de transporte não faz push. A reserva confirma apenas a coleta. Confira o recibo, a main remota e a CI antes de informar sucesso. Resolva entregas incertas antes de solicitar novo trabalho. Preserve as decisões pessoais de implantação.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"explicit-agent-model-routing-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"a33537a69bfb2417e76a2775089392b24fbb476c572ae7431cf03d11ae0c3428"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"8c58a66c92be7b3bdcd159b945e5d0fb78cef99770ca5d95485d656eaa1d3b3b"}]} -->
+## Escolher perfis proporcionais de agentes
+
+Codex e Claude Code compartilham a política canônica de roteamento em AGENTS.md e `.codex/instructions/codex-general.md`. Escolha modelo e esforço por tarefa ou revisor antes de iniciar, sem herdar a última seleção. O contrato de paridade protegida continua obrigatório e exige escolher o perfil comum antes da autoria. Um lançador sem suporte ou a falta de leitura efetiva são limitações, não provas de roteamento. A criação de tarefas pelo MCP Raspberry exige uma versão revisada do runtime para tornar a escolha efetiva.
 
 <!-- /memory-record -->

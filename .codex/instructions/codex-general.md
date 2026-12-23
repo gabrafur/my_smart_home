@@ -32,6 +32,26 @@ Newest model per category: `docs/CODEX_MODELOS.md`.
 
 Use the cheapest option with a high probability of completing the task correctly, considering deterministic tools, local scripts and local AI/Ollama before model escalation.
 
+This policy applies to Codex (including ChatGPT-launched tasks) and Claude
+Code. Before starting any task, authoring, independent review or operational
+verification thread, choose its model and reasoning effort deliberately from
+the current provider catalog, considering evidence scope, complexity, ambiguity
+and effects. Use the controls actually supported by the client. In Claude
+Code, map the capability tiers below to the available models and supported
+effort settings; do not send Codex category names as Claude model IDs.
+An explicit user choice takes precedence when compatible with a protected
+contract. Never treat the UI's last model, parent's model or a server default
+as a routing decision. Astra (or the provider's highest-cost tier) is reserved
+for exceptional tasks with a concrete reason.
+
+Resolve both values before the initial inference where supported; record the
+role, selected model, effort and concise rationale in the task handoff. Check
+the effective values when the client exposes them. If explicit selection or
+readback is unavailable, report the limitation and distinguish requested from
+effective values; stop when a protected contract requires proof. Do not
+invent configuration fields, change a pinned profile on resume/retry, or
+bypass independent reviewer, approval or admission controls.
+
 ### Luna
 
 Use for clear, small or localized changes, mechanical or easily validated
@@ -52,6 +72,12 @@ Use for materially difficult or ambiguous work, unresolved complex debugging,
 broad analysis, high-risk migrations, security-sensitive reasoning, complex
 architecture, multi-system RCA or demonstrated Terra limitations. Effort:
 `medium` if clear, `high` complex, `xhigh` very difficult, `max` exceptional.
+
+### Astra
+
+Use only when an exceptionally difficult task warrants this provider tier
+and the lower tiers are demonstrably insufficient or clearly inadequate.
+Choose the least supported reasoning effort adequate for the specific task.
 
 Do not select a stronger model merely because a task involves code, a long
 prompt, a large repository or many files.
@@ -78,6 +104,13 @@ the exact changes, scope and evidence. Resolve objections and return changed
 artifacts for review. Use authorized automation first. Involve a person only
 for a required decision, trust setup or confirmation that cannot be delegated.
 Do not routinely ask the owner to act as reviewer.
+
+For ordinary independent reviews outside deployment and protected admission,
+resolve the reviewer profile separately using the routing policy above. When a
+protected contract requires model and effort parity (including live deployments),
+deliberately select a suitable common profile before starting
+the authoring thread, verify the protected sessions and retain exact parity.
+Do not silently inherit an arbitrary author profile or weaken the contract.
 
 Separate threads provide independent analysis. For a protected admission,
 verify a distinct authenticated reviewer identity and its grant before
@@ -233,6 +266,27 @@ Modelo mais novo por categoria: `docs/CODEX_MODELOS.md`.
 
 Use a opção mais barata com alta probabilidade de concluir a tarefa corretamente, considerando ferramentas determinísticas, scripts locais e IA local/Ollama antes de escalar o modelo.
 
+Esta política vale para o Codex (inclusive tarefas abertas pelo ChatGPT) e o
+Claude Code. Antes de iniciar cada thread de tarefa, autoria, revisão
+independente ou verificação operacional, escolha deliberadamente o modelo e
+o esforço de raciocínio no catálogo atual do provedor, considerando escopo
+das evidências, complexidade, ambiguidade e efeitos. Use os controles de fato
+suportados pelo cliente. No Claude Code, associe as categorias de capacidade
+abaixo aos modelos e esforços disponíveis; não envie nomes de categorias do
+Codex como IDs de modelo do Claude. Uma escolha explícita do usuário prevalece
+quando compatível com o contrato protegido. Nunca trate o último modelo da
+interface, o modelo da thread pai ou o padrão do servidor como decisão de
+roteamento. Reserve Astra (ou a categoria de maior custo do provedor) para
+casos excepcionais com motivo concreto.
+
+Resolva os dois valores antes da primeira inferência quando houver suporte;
+registre o papel, modelo, esforço e motivo conciso no encaminhamento da tarefa.
+Confira os valores efetivos quando o cliente os expuser. Se não houver seleção
+explícita ou leitura de retorno, informe a limitação e diferencie valores
+solicitados de efetivos; pare quando o contrato protegido exigir prova. Não
+invente campos, não mude perfil fixado ao retomar ou repetir e não contorne
+controles de revisão independente, aprovação ou admissão.
+
 ### Luna
 
 Use para mudanças claras, pequenas ou localizadas, transformações mecânicas ou
@@ -255,6 +309,12 @@ resolvida, análise ampla, migrações de alto risco, raciocínio sensível à
 segurança, arquitetura complexa, RCA de vários sistemas ou limitações
 demonstradas do Terra. Esforço: `medium` se claro, `high` complexo, `xhigh`
 muito difícil, `max` excepcional.
+
+### Astra
+
+Use somente quando uma tarefa excepcionalmente difícil justificar essa
+categoria e as inferiores forem comprovadamente insuficientes ou claramente
+inadequadas. Escolha o menor esforço suportado e adequado à tarefa específica.
 
 Não escolha um modelo mais forte só porque a tarefa envolve código, um prompt
 longo, um repositório grande ou muitos arquivos.
@@ -282,6 +342,13 @@ devolva os artefatos alterados para revisão. Priorize a automação autorizada.
 Envolva uma pessoa apenas para decisão, configuração de confiança ou
 confirmação obrigatória que não possa ser delegada. Evite recorrer ao
 proprietário como revisor de rotina.
+
+Nas revisões independentes comuns fora de implantação e admissão protegida,
+resolva o perfil do revisor separadamente pela política acima. Quando um contrato
+protegido exigir paridade de modelo e esforço (inclusive em implantações na casa),
+escolha deliberadamente um perfil comum adequado antes de iniciar
+a thread de autoria, confira as sessões protegidas e mantenha paridade exata.
+Não herde silenciosamente um perfil arbitrário nem enfraqueça o contrato.
 
 Threads separadas permitem análise independente. Para admissão protegida,
 verifique a identidade autenticada e distinta do revisor e sua autorização

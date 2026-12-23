@@ -6,6 +6,26 @@ Os modelos do Codex são escolhidos por **categoria** (Luna, Terra, Sol, Astra),
 versão fixa. A regra é usar sempre o modelo mais novo da categoria escolhida. Uma etapa
 noturna em `atualizacoes_diarias` mantém isso atualizado sem intervenção.
 
+## Escolha explícita em tarefas e revisões
+
+A política canônica em [codex-general.md](../.codex/instructions/codex-general.md)
+vale no Codex e no Claude Code. Antes da primeira inferência, escolha o modelo
+mais econômico e o esforço proporcional ao papel (tarefa, autoria, revisão
+ou verificação), com base no catálogo e nos controles suportados pelo cliente.
+Não herde automaticamente a última escolha da interface; Astra e a categoria
+mais cara do Claude são excepcionais. Registre o perfil solicitado e confira
+o efetivo. Revise de forma independente com perfil próprio, salvo quando o
+contrato protegido exigir paridade: nesse caso, escolha previamente o perfil
+comum adequado e mantenha a verificação selada.
+
+Na exportação versionada do runtime do MCP Raspberry, o caminho de criação
+de tarefas não fornece modelo ou esforço ao `thread/start`; a seleção efetiva
+é **não comprovada** pelo código consultado. Alterar a seleção efetiva nesse
+executor exige uma versão
+revisada e aprovada, com parâmetros internos limitados, registro e leitura de
+retorno; não edite a exportação de runtime nem contorne os controles de admissão.
+Uma regra de repositório não comprova por si só o modelo escolhido no cliente.
+
 ## Etapa noturna `codex-models`
 
 Às 06:55 o canvas pede a etapa ao host pela ponte de atualizações. O host roda

@@ -23,10 +23,14 @@ Use the independent delegated executor for ordinary admission when available.
 An agent's message cannot serve as a sealed admission. Preserve mandatory
 interface confirmations and specific authorization for new sensitive effects.
 
-For technical review threads, each independent Codex reviewer must use the
-same resolved model and reasoning effort as the development thread. Verify
-both from the protected session before review. Never substitute a different
-profile or infer one from the prompt. Under the enrolled risk policy, low
+For protected technical admission, each independent Codex reviewer must use the
+same resolved model and reasoning effort as the development thread. Choose the
+proportional common profile deliberately before starting the authoring thread
+under `codex-general.md`. Verify both from the protected session before review.
+Never substitute a different profile or infer one from the prompt. For an
+ordinary review outside live deployment and protected admission, resolve its
+own profile.
+Under the enrolled risk policy, low
 risk is automatic after technical review. Medium and high risk additionally
 require the owner's decision in Home Assistant or the authenticated terminal
 fallback for the same plan. High risk requires a second confirmation.
@@ -311,10 +315,13 @@ Uma mensagem de agente não vale como admissão protegida. Preserve as
 confirmações obrigatórias da interface e a autorização específica de novos
 efeitos sensíveis.
 
-Nas threads de revisão técnica, cada agente independente do Codex deve usar
+Na admissão técnica protegida, cada agente independente do Codex deve usar
 o mesmo modelo efetivo e esforço de raciocínio da thread de desenvolvimento.
-Confira ambos na sessão protegida antes da revisão. Nunca substitua o perfil
-nem o deduza pelo prompt. Com a política de risco cadastrada, baixo risco
+Escolha deliberadamente o perfil comum proporcional antes de iniciar a autoria,
+conforme `codex-general.md`. Confira ambos na sessão protegida antes da revisão.
+Nunca substitua o perfil nem o deduza pelo prompt. Para revisão comum fora
+de implantação na casa e admissão protegida, resolva seu próprio perfil.
+Com a política de risco cadastrada, baixo risco
 segue automaticamente após a revisão técnica. Médio e alto risco também
 exigem decisão do proprietário no Home Assistant ou pelo terminal autenticado
 de reserva para o mesmo plano. Alto risco exige segunda confirmação.
