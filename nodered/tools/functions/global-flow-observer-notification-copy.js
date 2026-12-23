@@ -79,21 +79,6 @@ if (en && kind === "integration_failure" && domain === "smlight" && Number.isFin
     en = { ...en, message: en.message.replace(/for [0-9]+ min\./, `for ${elapsedText(facts.minutes, "en")}.`) };
 }
 let severity = alert.severity;
-if (!en && kind === "integration_failure" && domain === "ipp" &&
-    payload.integration_state === "setup_retry" && Number.isFinite(facts.minutes)) {
-    const prefix = alert.title.startsWith("TESTE — ") ? "TESTE — " : "";
-    alert.title = prefix + "Impressora: conexão IPP pendente";
-    alert.message = `O Home Assistant tenta conectar à impressora há ${elapsedText(facts.minutes, "pt-BR")}. ` +
-        "O estado da impressora pode estar desatualizado. O que fazer: confira se ela está ligada e na rede. " +
-        "Se a falha persistir, consulte a integração IPP em Configurações → Dispositivos e serviços.";
-    severity ??= "critical";
-    en = {
-        title: "Printer: IPP connection pending",
-        message: `Home Assistant has been trying to connect to the printer for ${elapsedText(facts.minutes, "en")}. ` +
-            "The printer status may be outdated. What to do: check printer power and network access. " +
-            "If the issue persists, check IPP under Settings → Devices & services."
-    };
-}
 if (!en && kind === "notification_hub_failure") {
     const channel = { mobile: "mobile", alexa: "Alexa", persistent: "persistent" }[payload.notification_channel] ?? "notification";
     en = {
@@ -114,7 +99,19 @@ if (!en && kind === "notification_hub_failure") {
     };
     severity = recovered ? "resolved" : "warning";
 } else if (!en && facts && !alert.copy_kind && Object.hasOwn(templates, kind)) {
-    const [level, title, message] = templates[kind](facts);
+    const ippPending = kind === "integration_failure" && domain === "ipp" &&
+        payload.integration_state === "setup_retry" && Number.isFinite(facts.minutes);
+    if (ippPending) {
+        const prefix = alert.title.startsWith("TESTE — ") ? "TESTE — " : "";
+        alert.title = prefix + "Impressora: conexão IPP pendente";
+        alert.message = `O Home Assistant tenta conectar à impressora há ${elapsedText(facts.minutes, "pt-BR")}. ` +
+            "O estado da impressora pode estar desatualizado. O que fazer: confira se ela está ligada e na rede. " +
+            "Se a falha persistir, consulte a integração IPP em Configurações → Dispositivos e serviços.";
+    }
+    const [level, title, message] = ippPending ? ["critical", "Printer: IPP connection pending",
+        `Home Assistant has been trying to connect to the printer for ${elapsedText(facts.minutes, "en")}. ` +
+        "The printer status may be outdated. What to do: check printer power and network access. " +
+        "If the issue persists, check IPP under Settings → Devices & services."] : templates[kind](facts);
     severity ??= level;
     en = { title, message };
 }

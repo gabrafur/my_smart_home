@@ -83,6 +83,24 @@ for (const severity of [undefined, "warning", "critical"]) {
     assert.ok(out.alert.translations.en.message.includes("30 minutes"));
     assert.equal(out.alert.severity, severity ?? "critical");
 }
+// The printer text never decides for another producer: its alert keeps its own
+// severity (absent included), its languages and the copy chosen for its incident.
+const catalog = (alert, payload = {}) => vm.runInNewContext(`(() => {${flows.find(n => n.id === "global_observer_notification_copy").func}\n})()`,
+    {node: {warn() {}, error() {}, status() {}}, msg: {payload: {observer_kind: "integration_failure", integration_domain: "ipp",
+        integration_state: "setup_retry", incident_key: "config_entry_synthetic", first_detected_at: new Date(START).toISOString(),
+        policy_decided_at: new Date(START + 30 * 60000).toISOString(), ...payload}, alert: {title: "Falha", message: "x", ...alert}}}).alert;
+const plain = value => JSON.parse(JSON.stringify(value));
+for (const severity of [undefined, "info", "warning", "critical", "resolved"]) {
+    const own = severity ? {severity} : {};
+    for (const translations of [undefined, {es: {title: "Z", message: "z"}}]) {
+        const foreign = {copy_kind: "foreign", ...own, ...(translations ? {translations} : {})};
+        assert.deepEqual(plain(catalog(foreign)), {title: "Falha", message: "x", ...foreign});
+    }
+    const unconfirmed = catalog(own, {incident_key: "eva_private_transport_unconfirmed"});
+    assert.equal(unconfirmed.severity, "warning");
+    assert.equal(unconfirmed.title, "Falha");
+    assert.equal(unconfirmed.translations.en.title, "Eva: private delivery unconfirmed");
+}
 // Manual vehicle refresh held by its cooldown: the wait can reach hours.
 const held = jsonata(flows.find(n => n.id === "vehicle_visual_blocked_notification_catalog").rules[0].to);
 for (const [seconds, pt, en] of [[45, "45 segundos", "45 seconds"], [61, "2 minutos", "2 minutes"], [3660, "1 hora e 1 minuto", "1 hour and 1 minute"],
