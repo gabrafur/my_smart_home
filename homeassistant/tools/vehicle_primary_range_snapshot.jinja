@@ -3,8 +3,7 @@
    km_per_l|start_odo|end_odo|start_report|end_report|count|refill|km_day|days|target #}
 {%- set old = (this.state | default('') | string).split('|') -%}
 {%- set saved = old | length == 21 and old[0] == 'v1' and is_number(old[4]) -%}
-{# A confirmed refill retires the previous tank even before consumption is measurable.
-   v1|refilled|start carries no estimate or forecast. #}
+{# v1|refilled|start keeps the refill date while there is no estimate. #}
 {%- set waiting = old | length == 3 and old[:2] == ['v1','refilled'] and is_number(old[2]) -%}
 {%- set previous = old[2] | float(0) if saved or waiting else 0 -%}
 {%- set w = 'sensor.vehicle_primary_bluelink_window' -%}
@@ -26,28 +25,42 @@
     and level is not none and 0 <= level <= 100
     and level == states('sensor.vehicle_primary_fuel_level_checked') | float(none)
     and is_number(state_attr(w,'start_odometer')) and is_number(state_attr(w,'end_odometer')) -%}
-{%- set ready = coherent and states(w) == 'ready' and observed > start and (not waiting or start >= previous)
-    and drop is not none and 10 <= drop <= 100 - level and first is not none and (first - level - drop)|abs < 0.00001
-    and distance is not none and distance > 0
-    and 3 <= distance / (50 * drop / 100) <= 20
-    and state_attr(w,'observations') | int(0) >= 5 -%}
+{# A new tank starts from the consumption of the previous ones, which counts as
+   30 L of evidence. Its own km and liters weigh in from the first reading, so
+   there is no minimum drop: alone, a few gauge points can be off by half.
+   Undoing the blend with the stored values gives the consumption brought in. #}
+{%- set weight = 30 -%}
+{%- set typical = 7.5 -%}
+{# The gauge can still climb a few points after the first reading of a tank. #}
+{%- set used = 50 * [0, drop]|max / 100 if drop is not none else none -%}
+{%- set ready = coherent and observed >= start
+    and (states(w) == 'ready' or (states(w) == 'insufficient'
+      and (state_attr(w,'end_odometer')|float - states('sensor.vehicle_primary_odometer_checked')|float(-1))|abs <= 0.051))
+    and first is not none and 10 <= first <= 100
+    and drop is not none and drop <= 100 - level and (first - level - drop)|abs < 0.00001
+    and distance is not none and distance >= 0
+    and 3 * (used - 5) <= distance <= 20 * (used + 5) -%}
 {%- if ready -%}
-  {%- set used = 50 * drop / 100 -%}
+  {%- set prior = old[11]|float(typical) if saved else typical -%}
+  {%- if saved and start == old[5]|float(none) -%}
+    {%- set prior = (prior * (weight + old[9]|float(0)) - old[8]|float(0)) / weight -%}
+  {%- endif -%}
+  {%- set prior = [3, [20, prior]|min]|max -%}
   {%- set remaining = 50 * level / 100 -%}
-  {%- set efficiency = distance / used -%}
+  {%- set efficiency = (weight * prior + distance) / (weight + used) -%}
+  {%- set per_day = state_attr(w,'km_per_day')|float(0) -%}
+  {%- set target = state_attr(w,'refill_percent')|float(none) -%}
+  {# SQL gives no forecast after an odometer reset, which also inflates km/day. #}
+  {%- set forecast = (observed + 86400 * [0, level - target]|max / 2 * efficiency / per_day)|int
+      if target is not none and 0 < per_day <= 500 and state_attr(w,'usage_days')|float(0) >= 7
+      and (states(w) != 'ready' or state_attr(w,'refill_time') is not none) else '' -%}
   {{- ['v1','fresh',observed|int,clock,(remaining * efficiency)|round(2),start|int,
-      first|int if first == first|int else first,level|int if level == level|int else level,distance,used,remaining,efficiency|round(2),
+      first|int if first == first|int else first,level|int if level == level|int else level,distance,used,remaining,efficiency|round(4),
       state_attr(w,'start_odometer'),state_attr(w,'end_odometer'),
       state_attr(w,'start_reported')|int(''),state_attr(w,'end_reported')|int(''),
-      state_attr(w,'observations'),state_attr(w,'refill_time')|int(''),
+      state_attr(w,'observations'),forecast,
       state_attr(w,'km_per_day')|float(''),state_attr(w,'usage_days')|float(''),
       state_attr(w,'refill_percent')|float('')] | join('|') -}}
-{%- elif coherent and states(w) == 'insufficient' and start > previous
-    and first is not none and 10 <= first <= 100
-    and distance is not none and distance >= 0
-    and (state_attr(w,'end_odometer')|float - states('sensor.vehicle_primary_odometer_checked')|float(-1))|abs <= 0.051 -%}
-  {# SQL reports thousandths of a km and the checked odometer reports tenths. #}
-  {{- ['v1','refilled',start|int] | join('|') -}}
 {%- elif waiting -%}
   {{- old | join('|') -}}
 {%- elif saved -%}
@@ -62,7 +75,7 @@
   {%- elif provider is none or observed is none -%}
     {%- set quality = 'no_time' -%}
   {%- elif observed != previous or (provider - previous)|abs > 1
-      or states(w) != 'ready' or fresh != 'healthy'
+      or states(w) not in ['ready','insufficient'] or fresh != 'healthy'
       or start != old[5]|float(none) or first != old[6]|float(none)
       or level != old[7]|float(none) or distance != old[8]|float(none)
       or state_attr(w,'start_odometer')|float(none) != old[12]|float(none)
@@ -73,6 +86,10 @@
     {%- set quality = 'fresh' -%}
   {%- endif -%}
   {{- (['v1',quality] + old[2:]) | join('|') -}}
+{%- elif start is not none and 0 < start <= clock -%}
+  {# Reloading this helper loses its record. Recover the date from the history
+     and estimate at the next reading, which may take hours with the car parked. #}
+  {{- ['v1','refilled',start|int] | join('|') -}}
 {%- else -%}
   empty
 {%- endif -%}

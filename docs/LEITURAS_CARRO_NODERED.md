@@ -66,12 +66,14 @@ sensores.
 
 - Card de autonomia do painel do carro (combustível, autonomia do Bluelink e
   hodômetro) e o gráfico de combustível do histórico, em pt e en.
-- O registro de autonomia confere o nível de combustível antes de aceitar uma
-  medição entre 3 e 20 km/L. Se o SQL indicar `insufficient` após abastecer,
-  confira o horário do provedor, o nível e o hodômetro validados. Quando os dados
-  coincidem, `refilled` mantém a nova data e limpa a autonomia e a previsão
-  anteriores. Aguarde cinco leituras distintas, distância positiva e queda de
-  dez pontos percentuais.
+- O registro de autonomia confere o nível, o horário do provedor e, enquanto o
+  SQL indica `insufficient`, o hodômetro. Logo após abastecer, estima com o
+  consumo dos tanques anteriores, que vale 30 L. A distância e os litros do
+  tanque novo entram desde a primeira leitura, sem queda mínima. Recusa leitura
+  fora de 3 a 20 km/L com tolerância de 5 L. Se você trocar de combustível, a
+  estimativa se ajusta aos poucos ao longo do tanque. Editar ou recarregar o
+  sensor perde o consumo aprendido: a conta recomeça em 7,5 km/L, e a data do
+  abastecimento fica no registro até a próxima leitura do carro.
 - Fluxo `quilometragem_carro`: a leitura ao vivo vem do hodômetro conferido.
 
 O que não passa pelo portão aplica a mesma regra aos próprios dados:

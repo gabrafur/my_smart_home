@@ -164,11 +164,21 @@ class BluelinkWindow(unittest.TestCase):
             return record, number, inputs, status
 
         values["sensor.vehicle_primary_last_updated_at"] = None
-        self.assertEqual(replay("unknown", t), ("empty", "unavailable", "unavailable", "Sem estimativa válida"))
+        # A reload loses the record: the refill date comes back from the history.
+        lost = f"v1|refilled|{t-600}"
+        for state in ("unknown", "unavailable", "empty"):
+            self.assertEqual(replay(state, t)[:3], (lost, "unavailable", "unavailable"))
+        for start in (None, 0, t+60):
+            row["start_time"] = start
+            self.assertEqual(replay("unknown", t), ("empty", "unavailable", "unavailable", "Sem estimativa válida"))
+        row["start_time"] = t-600
+        values["sensor.vehicle_primary_last_updated_at"] = t
+        self.assertEqual(replay("unavailable", t+7200)[0], lost)  # car parked
+        self.assertEqual(replay(lost, t+12)[1], "280.77")
         values["sensor.vehicle_primary_last_updated_at"] = t
         first, km, inputs, status = replay("empty", t+12)
-        self.assertEqual(km, "323.4")
-        self.assertIn("145.297km/15.5L x 34.5L", inputs)
+        self.assertEqual(km, "280.77")  # (30 L x 7.5 + 145.297 km) / 45.5 L x 34.5 L
+        self.assertIn("145.297km/15.5L 8.14km/L", inputs)
         self.assertTrue(status.startswith("fresh "))
         self.assertIn(" 12s ", status)
         self.assertEqual(replay(first, t+400)[0], first)
@@ -229,7 +239,7 @@ class BluelinkWindow(unittest.TestCase):
         self.assertTrue(replay(pending, t+600)[3].startswith("no_time "))
         row["end_time"] = values["sensor.vehicle_primary_last_updated_at"] = t
         stale, same, audit, status = replay(pending, t+1860)
-        self.assertTrue(status.startswith("stale 323.4km 31min"))
+        self.assertTrue(status.startswith("stale 280.77km 31min"))
         self.assertEqual((same, audit), (km, inputs))
         self.assertEqual(stale.split("|")[2:], first.split("|")[2:])
         # A restored state must survive startup without SQL and repeated reports.
@@ -267,23 +277,85 @@ class BluelinkWindow(unittest.TestCase):
         prior = "|".join(prior)
         self.assertEqual(replay(prior, t)[1], km)  # fuel still held
         values["sensor.vehicle_primary_fuel_level_checked"] = "100"
-        waiting, number, audit, summary = replay(prior, t)
-        self.assertEqual(waiting, f"v1|refilled|{t-240}")
-        self.assertEqual((number, audit), ("unavailable", "unavailable"))
-        self.assertTrue(summary.startswith("refilled "))
-        self.assertEqual(replay("empty", t)[0], waiting)
+        filled, number, audit, summary = replay(prior, t)
+        # The new tank starts at once from the consumption of the previous one.
+        self.assertEqual(filled.split("|")[5], str(t-240))
+        self.assertAlmostEqual(float(number), 50 * 8.1384, delta=.01)
+        self.assertTrue(summary.startswith("fresh "))
+        self.assertIn("0.0km/0.0L 8.14km/L", audit)
+        # A date-only record of an earlier version, or none, starts from 7.5 km/L.
+        for empty in (f"v1|refilled|{t-250}", "empty"):
+            self.assertAlmostEqual(float(replay(empty, t)[1]), 50 * 7.5, delta=.01)
+        values["sensor.vehicle_primary_odometer_checked"] = "1405"
+        self.assertEqual(replay(f"v1|refilled|{t-250}", t)[0], f"v1|refilled|{t-250}")
+        values["sensor.vehicle_primary_odometer_checked"] = "1400.9"
         values[sql] = "unavailable"
-        self.assertEqual(replay(waiting, t+4000)[0], waiting)
+        self.assertEqual(replay(filled, t+4000)[0].split("|")[2:], filled.split("|")[2:])
+        # The gauge climbs from 91% to 100% while the car is parked: no liters appear.
+        values[sql] = "insufficient"
+        kept = dict(row)
+        row.update(start_percent=91, drop_percent=-9, distance_km=0)
+        # An older observation, so that each case below is computed again.
+        aged = "|".join(filled.split("|")[:2] + [str(t-2000)] + filled.split("|")[3:])
+        climbed, number, audit, _ = replay(aged, t)
+        self.assertEqual(climbed.split("|")[2], str(int(row["end_time"])))
+        self.assertAlmostEqual(float(number), 50 * 8.1384, delta=.01)
+        self.assertIn("km/0.0L", audit)
+        row.update(kept)
+        # Refused: bounds with a 5 L tolerance, reset odometer, low first reading.
+        base = {"start_percent": 100, "fuel_percent": 80, "drop_percent": 20}
+        values["sensor.vehicle_primary_fuel_level_checked"] = "80"
+        for km, change, accepted in ((15, {}, True), (14.9, {}, False), (300, {}, True), (300.1, {}, False),
+                                     (100, {"drop_percent": 19}, False),
+                                     (100, {"start_odometer": None}, False)):
+            row.update(base, distance_km=km, **change)
+            self.assertEqual(replay("empty", t)[0].startswith("v1|fresh|"), accepted, (km, change))
+            row.update(kept)
+        for drop, km, accepted in ((0, 0, True), (0, -1, False)):
+            row.update(start_percent=80, fuel_percent=80, drop_percent=drop, distance_km=km)
+            self.assertEqual(replay("empty", t)[0].startswith("v1|fresh|"), accepted, (drop, km))
+        for level, accepted in ((10, True), (9, False)):
+            row.update(start_percent=level, fuel_percent=level, drop_percent=0, distance_km=0)
+            values["sensor.vehicle_primary_fuel_level_checked"] = str(level)
+            self.assertEqual(replay("empty", t)[0].startswith("v1|fresh|"), accepted, level)
+        row.update(kept)
+        values["sensor.vehicle_primary_fuel_level_checked"] = "100"
+        # An absurd stored consumption never leaves 3 to 20 km/L.
+        for stored, used in ((500, 20), (0.1, 3)):
+            odd = aged.split("|")
+            odd[5], odd[11] = str(t-900), str(stored)
+            self.assertAlmostEqual(float(replay("|".join(odd), t)[1]), 50 * used, delta=.01)
+        # Below the usual refill level the forecast is now, never in the past.
+        row.update(km_per_day=50, usage_days=10, refill_percent=110, refill_time=t)
+        self.assertEqual(replay(aged, t)[0].split("|")[17], str(int(row["end_time"])))
+        row.update(kept)
+        # Every reading counts. The result does not depend on how many arrived.
+        held, seen = filled, []
         for i, pct in enumerate([99, 97, 94, 90], 1):
             self.add(pct, 1400.898 + 10*i, 240-60*i)
-        row.update(self.result())
-        values[sql] = row["status"]
-        values["sensor.vehicle_primary_last_updated_at"] = t
-        values["sensor.vehicle_primary_fuel_level_checked"] = "90"
-        values["sensor.vehicle_primary_odometer_checked"] = "1440.9"
-        resumed, number, _, _ = replay(waiting, t)
-        self.assertEqual(float(number), 360)
-        self.assertEqual(resumed.split("|")[5], str(t-240))
+            row.update(self.result())
+            values[sql] = row["status"]
+            values["sensor.vehicle_primary_last_updated_at"] = row["end_time"]
+            values["sensor.vehicle_primary_fuel_level_checked"] = str(pct)
+            values["sensor.vehicle_primary_odometer_checked"] = str(round(1400.898 + 10*i, 1))
+            held, number, _, summary = replay(held, row["end_time"])
+            self.assertTrue(summary.startswith("fresh "), summary)
+            seen.append(float(number))
+        self.assertEqual(values[sql], "ready")
+        self.assertAlmostEqual(seen[-1], 45 * (30*8.1384 + 40) / 35, delta=.6)
+        self.assertAlmostEqual(seen[-1], float(replay(filled, t)[1]), delta=.05)
+        # The range falls with the fuel, without a jump when a tank starts or fills.
+        for before, after in zip([50 * 8.1384] + seen, seen):
+            self.assertLess(abs(after / before - 1), .1)
+        # Forecast: 45% above a typical 20% at 50 km a day.
+        row.update(km_per_day=50, usage_days=10, refill_percent=20, refill_time=t)
+        record = replay(filled, t)[0].split("|")
+        self.assertAlmostEqual(int(record[17]), t + 86400 * 35 * float(record[11]) / 50, delta=60)
+        for change in ({"refill_time": None}, {"usage_days": 6}, {"km_per_day": 1700}, {"refill_percent": None}):
+            kept = dict(row)
+            row.update(change)
+            self.assertEqual(replay(filled, t)[0].split("|")[17], "", change)
+            row.update(kept)
 
     def test_missing_and_stale(self):
         self.assertEqual(self.result()["status"], "missing")
@@ -331,6 +403,10 @@ class BluelinkWindow(unittest.TestCase):
             self.assertIn(label, panel)
         self.assertNotIn("/ a.km_per_day", card.decode())
         self.assertIn("AS refill_time", QUERY)
+        self.assertNotIn("12.5", card.decode())
+        for text in ("Consumo habitual ajustado por", "Typical consumption adjusted by",
+                     "Aguardando leitura recente do carro", "Waiting for a recent car reading"):
+            self.assertIn(text, card.decode())
         for item in ("trip_average", "callService", "after_refuel"):
             self.assertNotIn(item, card.decode() + TEMPLATE)
         self.assertNotIn("DTE", QUERY)

@@ -1,7 +1,7 @@
 {# Never join the live SQL window to an older calculated value. #}
 {%- set p = states('sensor.vehicle_primary_range_snapshot').split('|') -%}
 {%- if p | length == 21 and p[0] == 'v1' and is_number(p[2]) and is_number(p[5]) -%}
-{{ p[5] | int | timestamp_custom('%d/%m %H:%M') }} {{ p[6] }}% - {{ p[2] | int | timestamp_custom('%d/%m %H:%M') }} {{ p[7] }}% {{ p[8] }}km/{{ p[9] }}L x {{ p[10] }}L
+{{ p[5] | int | timestamp_custom('%d/%m %H:%M') }} {{ p[6] }}% - {{ p[2] | int | timestamp_custom('%d/%m %H:%M') }} {{ p[7] }}% {{ p[8] }}km/{{ p[9] }}L {{ p[11]|float(0)|round(2) }}km/L
 {%- else -%}
 unavailable
 {%- endif -%}

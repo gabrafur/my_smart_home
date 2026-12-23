@@ -502,7 +502,7 @@ Show the same observation on the Sistema dashboard and in the MCP storage read. 
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"home-assistant-sidebar-title-override","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-23","evidence":[{"file":"homeassistant/configuration.yaml","sha256":"e1c8c2ae8e38b3560e48a1de1252455667f8a62cd0d93e5b12ed3315c2fdbb5d"},{"file":"docs/DASHBOARDS.en.md","sha256":"142475bb390a1af6ebdc6cc98b8ac78ea6e43c01afb117660a7c4784a0002841"}]} -->
+<!-- memory-record {"id":"home-assistant-sidebar-title-override","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-23","evidence":[{"file":"homeassistant/configuration.yaml","sha256":"5a2f87e66f5ecbc9ef2fbfa13da81541a90314e45e1950d32cb7234709221ae2"},{"file":"docs/DASHBOARDS.en.md","sha256":"142475bb390a1af6ebdc6cc98b8ac78ea6e43c01afb117660a7c4784a0002841"}]} -->
 ## Home Assistant sidebar title override
 
 YAML dashboard registration supplies the sidebar title at startup. An administrator can apply the matching live title through [the frontend panel API](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/frontend/__init__.py#L878-L915) with `frontend/update_panel`, supplying only `url_path` and `title`. The override persists and takes precedence over the registered name. Read back the effective title with `get_panels`. After the updated YAML has been loaded, sending `title: null` removes just the title override and restores the registered default.
@@ -1045,7 +1045,7 @@ Mostre a mesma observação no painel Sistema e na leitura de armazenamento do M
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"home-assistant-sidebar-title-override-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-23","evidence":[{"file":"homeassistant/configuration.yaml","sha256":"e1c8c2ae8e38b3560e48a1de1252455667f8a62cd0d93e5b12ed3315c2fdbb5d"},{"file":"docs/DASHBOARDS.en.md","sha256":"142475bb390a1af6ebdc6cc98b8ac78ea6e43c01afb117660a7c4784a0002841"}]} -->
+<!-- memory-record {"id":"home-assistant-sidebar-title-override-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-23","evidence":[{"file":"homeassistant/configuration.yaml","sha256":"5a2f87e66f5ecbc9ef2fbfa13da81541a90314e45e1950d32cb7234709221ae2"},{"file":"docs/DASHBOARDS.en.md","sha256":"142475bb390a1af6ebdc6cc98b8ac78ea6e43c01afb117660a7c4784a0002841"}]} -->
 ## Sobrescrita de título da barra lateral do Home Assistant
 
 O registro do painel em YAML fornece o título da barra lateral na inicialização. Um administrador pode aplicar o título correspondente em tempo de execução pela [API de painéis do frontend](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/frontend/__init__.py#L878-L915), usando `frontend/update_panel` com apenas `url_path` e `title`. A sobrescrita persiste e tem precedência sobre o nome registrado. Confirme o título efetivo com `get_panels`. Depois que o YAML atualizado for carregado, enviar `title: null` remove somente a sobrescrita do título e restaura o padrão registrado.

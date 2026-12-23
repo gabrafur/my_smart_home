@@ -65,11 +65,14 @@ sensor attributes.
 
 - The range card of the car dashboard (fuel, Bluelink range and odometer) and
   the fuel chart in the history, in pt and en.
-- The range snapshot checks the fuel level before accepting a measurement
-  between 3 and 20 km/L. If SQL reports `insufficient` after a new refill,
-  check the provider time, checked fuel and checked odometer. Once they agree,
-  `refilled` keeps the new date and clears the previous estimate and forecast.
-  Wait for five distinct readings, positive distance and a ten-point drop.
+- The range snapshot checks the fuel level, the provider time and, while SQL
+  reports `insufficient`, the odometer. Right after a refill it estimates with
+  the consumption of the previous tanks, which counts as 30 L. The distance and
+  liters of the new tank weigh in from the first reading, with no minimum drop.
+  It refuses a reading outside 3 to 20 km/L with a 5 L tolerance. If you change
+  fuel, the estimate adapts gradually along the tank. Editing or reloading the
+  sensor loses the learned consumption: it restarts from 7.5 km/L, and the
+  record keeps the refill date until the next car reading.
 - The `quilometragem_carro` flow: its live reading comes from the checked
   odometer.
 

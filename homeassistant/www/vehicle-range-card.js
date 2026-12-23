@@ -64,7 +64,7 @@ class VehicleRangeCard extends HTMLElement {
     const lastRefill = refilled ? refillDate(parts[2]) : valid(estimate.state) ? refillDate(a.start_time) : null;
     const forecast = valid(estimate.state) ? refillDate(a.refill_time) : null;
     const unavailable = refilled
-      ? t("Aguardando consumo após o abastecimento","Waiting for fuel use after refill")
+      ? t("Aguardando leitura recente do carro","Waiting for a recent car reading")
       : t("Sem estimativa válida","No valid estimate");
     const label = {
       fresh: t("Estimativa atual","Current estimate"),
@@ -151,7 +151,8 @@ class VehicleRangeCard extends HTMLElement {
           <summary>${t("Ver cálculo","Show calculation")} · ${fmt(a.observations)} ${t("leituras","readings")}</summary>
           ${endpoint(t("Abastecimento","Refill"),a.start_time,a.start_reported,a.start_odometer,a.start_percent)}
           ${endpoint(t("Última leitura","Latest"),a.end_time,a.end_reported,a.end_odometer,a.fuel_percent)}
-          <div>${fmt(a.distance_km,3)} km ÷ ${fmt(a.used_liters,2)} L × ${fmt(a.remaining_liters,2)} L ≈ ${fmt(estimate.state,1)} km</div>
+          <div>${fmt(a.km_per_l,2)} km/L × ${fmt(a.remaining_liters,2)} L ≈ ${fmt(estimate.state,1)} km</div>
+          <div class="hint">${t("Consumo habitual ajustado por","Typical consumption adjusted by")} ${fmt(a.distance_km,1)} km ${t("e","and")} ${fmt(a.used_liters,1)} L ${t("deste tanque","from this tank")}.</div>
           <div class="hint">${t("Cálculo pelo odômetro e nível do tanque do Bluelink. Litros estimados para um tanque de 50 L.","Based on Bluelink odometer and fuel level. Liters estimated for a 50 L tank.")}</div>
         </details>` : ""}
         <div class="forecast">
