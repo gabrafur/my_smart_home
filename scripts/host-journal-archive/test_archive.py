@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +52,34 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(archive.archive(self.root), 'skipped_archive_at_capacity')
             export.assert_not_called()
         self.assertEqual(archive.checkpoint(self.root / '000000000001' / 'cursor'), 'cursor-1')
+
+    def test_used_space_is_counted_once_and_recounted_when_in_doubt(self):
+        for number in (1, 2):
+            with self.capture(f'cursor-{number}'), patch.object(archive, 'retained', return_value=True):
+                archive.archive(self.root)
+        status = archive.load_status(self.root)
+        self.assertEqual((status['sequence'], status['state'], status['limit']), (2, 'captured', archive.ARCHIVE_LIMIT))
+        captures = ['000000000001', '000000000002']
+        measured = sum(archive.size(self.root / name) for name in captures)
+        self.assertEqual(status['captures_bytes'], measured)
+        with patch.object(archive, 'size', side_effect=AssertionError):
+            self.assertEqual(archive.occupied(self.root, captures, status), measured)
+        older = dict(status, sequence=1, captures_bytes=archive.size(self.root / captures[0]))
+        self.assertEqual(archive.occupied(self.root, captures, older), measured)
+        for doubtful in ({}, dict(status, sequence=9), dict(status, captures_bytes='1'), dict(status, captures_bytes=-1)):
+            self.assertEqual(archive.occupied(self.root, captures, doubtful), measured)
+        for damaged in ('', '[]', '{'):
+            (self.root / 'status.json').write_text(damaged, encoding='ascii')
+            self.assertEqual(archive.load_status(self.root), {})
+
+    def test_full_archive_reports_it_and_keeps_the_last_capture_time(self):
+        with self.capture('cursor-1'), patch.object(archive.time, 'time', return_value=1000):
+            archive.archive(self.root)
+        with patch.object(archive, 'ARCHIVE_LIMIT', archive.SPACE_RESERVE), patch.object(archive.time, 'time', return_value=2000):
+            archive.archive(self.root)
+        status = json.loads((self.root / 'status.json').read_text())
+        self.assertEqual((status['state'], status['at'], status['captured_at'], status['sequence']),
+                         ('skipped_archive_at_capacity', 2000, 1000, 1))
 
 
 if __name__ == '__main__':

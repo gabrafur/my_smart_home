@@ -65,6 +65,23 @@ export function mobilePayload(notice) {
       englishMessage = replaced ? "The monitor found a different SQLite file and reset the growth baseline. What to do: confirm whether the file replacement was planned." : "The monitor could not measure archive capacity in two checks. What to do: check SQLite access and the monitoring service.";
       break;
     }
+    case "journal_capacity": {
+      const full = notice.severity === "critical";
+      const gib = (value) => value / 2 ** 30;
+      title = full ? "Registros do sistema: cópia parou por falta de espaço" : "Registros do sistema: cópia perto do limite";
+      englishTitle = full ? "System records: copy stopped, no space left" : "System records: copy nearing its limit";
+      message = `A cópia permanente usa ${pt(gib(facts.used))} de ${pt(gib(facts.limit))} GB. ${full ? "Registros novos não estão sendo guardados e se perdem em poucas horas." : "Ao encher, ela para de guardar registros novos."} A casa e os backups não são afetados. O que fazer: pedir o aumento do limite ou a retirada dos registros mais antigos.`;
+      englishMessage = `The permanent copy uses ${en(gib(facts.used))} of ${en(gib(facts.limit))} GB. ${full ? "New records are not being kept and are lost within hours." : "Once full, it stops keeping new records."} The house and the backups are not affected. What to do: ask for a higher limit or for the oldest records to be removed.`;
+      break;
+    }
+    case "journal_stall": {
+      const known = Number.isFinite(facts.idle_seconds);
+      title = known ? "Registros do sistema: cópia não avança" : "Registros do sistema: situação da cópia desconhecida";
+      englishTitle = known ? "System records: copy is not advancing" : "System records: copy status unknown";
+      message = `${known ? `A última cópia dos registros do Raspberry foi há ${pt(facts.idle_seconds / 3600)} h.` : "Não foi possível confirmar a última cópia dos registros do Raspberry."} Registros novos podem se perder em poucas horas. O que fazer: verificar o serviço raspberry-journal-archive.`;
+      englishMessage = `${known ? `The last copy of the Raspberry records was ${en(facts.idle_seconds / 3600)} h ago.` : "The last copy of the Raspberry records could not be confirmed."} New records may be lost within hours. What to do: check the raspberry-journal-archive service.`;
+      break;
+    }
     default:
       throw new Error("archive_notice_kind_refused");
   }

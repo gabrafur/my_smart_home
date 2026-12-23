@@ -41,6 +41,15 @@ conexão independente não confirma o limite da conexão do escritor.
   preserva incidentes abertos e invalida candidatos ainda em confirmação. Uma
   execução acima do orçamento falha sem alterar o SQLite.
 
+## Cópia dos registros do sistema
+
+O mesmo monitor lê o `status.json` da
+[cópia dos registros do sistema](../../host-journal-archive/README.md), que termina
+com sucesso mesmo quando não guarda nada. Ele avisa com 80% de uso, alerta como
+crítico quando a cópia para por falta de espaço e avisa, após duas leituras, se
+ela passa mais de uma hora sem avançar ou se a situação não puder ser lida. A
+troca do SQLite de Eventos não apaga nem repete esses avisos.
+
 ## Operação
 
 O timer e o serviço `raspberry-events-archive-watch` têm estado próprio, em

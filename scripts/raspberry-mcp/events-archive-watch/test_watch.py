@@ -158,6 +158,57 @@ class ArchiveWatchTest(unittest.TestCase):
             self.assertEqual((actual['row_limit'], actual['page_limit']), (1000, 2000))
             self.assertEqual(hashlib.sha256(db_path.read_bytes()).digest(), before)
 
+    def test_journal_copy_warns_before_full_when_full_and_when_stalled(self):
+        def journal(**overrides):
+            return dict(state='captured', used=100, limit=1000, captured_at=NOW) | overrides
+        def fresh():
+            state = watch.default_state()
+            watch.evaluate(state, NOW, sample())
+            return state
+        state = fresh()
+        watch.evaluate_journal(state, NOW, journal())
+        self.assertEqual(state['pending'], {})
+        watch.evaluate_journal(state, NOW, journal(used=800))
+        self.assertEqual(state['pending']['journal_capacity']['severity'], 'warning')
+        watch.evaluate_journal(state, NOW + 7200, journal(used=990, state='skipped_archive_at_capacity'))
+        self.assertEqual(state['pending']['journal_capacity']['severity'], 'critical')
+        self.assertEqual(state['observation']['signals']['journal_capacity'], 2)
+        self.assertNotIn('journal_stall', state['pending'])
+        for offset in (8100, 9000):
+            watch.evaluate_journal(state, NOW + offset, journal(used=500, captured_at=NOW + offset))
+        self.assertNotIn('journal_capacity', state['pending'])
+        for status in (journal(captured_at=NOW - 3601), None):
+            state = fresh()
+            watch.evaluate_journal(state, NOW, status)
+            self.assertNotIn('journal_stall', state['pending'])
+            watch.evaluate_journal(state, NOW + 900, status)
+            self.assertEqual(state['pending']['journal_stall']['severity'], 'warning')
+
+    def test_events_changes_do_not_repeat_or_drop_the_journal_notice(self):
+        state = watch.default_state()
+        full = dict(state='skipped_archive_at_capacity', used=990, limit=1000, captured_at=NOW)
+        watch.evaluate(state, NOW, sample())
+        watch.evaluate_journal(state, NOW, full)
+        notice = state['pending']['journal_capacity']
+        watch.evaluate(state, NOW + 900, sample(NOW + 900, database=[1, 3]))
+        watch.evaluate_journal(state, NOW + 900, full)
+        watch.evaluate(state, NOW + 1800, error='archive_measurement_unavailable')
+        watch.evaluate_journal(state, NOW + 1800, full)
+        self.assertIs(state['pending']['journal_capacity'], notice)
+        self.assertEqual(state['observation']['signals'], {'measurement': 1, 'journal_capacity': 2, 'journal_stall': 0})
+
+    def test_journal_status_is_validated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'status.json'
+            good = dict(state='captured', used=1, limit=2, captured_at=None)
+            path.write_text(json.dumps(good))
+            path.chmod(0o600)
+            self.assertEqual(watch.journal_status(path, os.getuid()), good)
+            for bad in ('', '{', '[]', json.dumps(good | dict(used='1')), json.dumps(good | dict(limit=0)), 'x' * 5000):
+                path.write_text(bad)
+                with self.assertRaises(ValueError):
+                    watch.journal_status(path, os.getuid())
+
 
 if __name__ == '__main__':
     unittest.main()

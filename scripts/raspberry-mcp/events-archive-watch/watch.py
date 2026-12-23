@@ -1,4 +1,4 @@
-"""Bounded, independent monitoring of the native Events SQLite archive."""
+"""Bounded, independent monitoring of the native Events SQLite archive and of the journal copy."""
 
 import ast
 from contextlib import closing
@@ -20,6 +20,7 @@ STATE = Path('/var/lib/raspberry-events-archive-watch')
 DAY = 86_400
 INTERVAL = 900
 MAX_STATE_BYTES = 256 * 1024
+JOURNAL = Path('/var/lib/raspberry-journal-archive/status.json')
 KINDS = ('capacity', 'growth', 'slow_growth', 'stall', 'regression', 'measurement')
 
 
@@ -190,7 +191,7 @@ def evaluate(state, now, sample=None, error=None):
         raise ValueError('archive_watch_clock_regressed')
     if sample is None:
         for name, entry in state['incidents'].items():
-            if name != 'measurement':
+            if name in KINDS and name != 'measurement':
                 entry.update(candidate=None, since=now)
         state['observation'] = dict(at=now, state='unknown', reason=error, signals={'measurement': 1})
         update_incident(state, 'measurement', 1, False, INTERVAL, now, {})
@@ -200,8 +201,9 @@ def evaluate(state, now, sample=None, error=None):
         # Incidents and queued notices describe the retired database identity.
         state['history'] = []
         state['row_peak'] = None
-        state['incidents'].clear()
-        state['pending'].clear()
+        for name in KINDS:
+            state['incidents'].pop(name, None)
+            state['pending'].pop(name, None)
     state['database'] = sample['database']
     facts, decisions = conditions(state, sample)
     if identity_changed:
@@ -216,6 +218,37 @@ def evaluate(state, now, sample=None, error=None):
                                 **{k: sample[k] for k in ('page_size', 'archive_last')})
 
 
+def journal_status(path, owner=0):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_nlink != 1
+            or info.st_mode & 0o022 or not 0 < info.st_size <= 4096):
+        raise ValueError('journal_status_unavailable')
+    value = json.loads(path.read_bytes())
+    if (type(value) is not dict or type(value.get('state')) is not str
+            or any(type(value.get(key)) is not int or value[key] < 0 for key in ('used', 'limit')) or not value['limit']
+            or type(value.get('captured_at')) not in (int, type(None))):
+        raise ValueError('journal_status_unavailable')
+    return value
+
+
+def evaluate_journal(state, now, status):
+    # The copy finishes with success even when it keeps nothing, so systemd shows no failure.
+    if status is None:
+        facts, capacity, clear, stall = dict(used=None, limit=None, idle_seconds=None), 0, False, True
+    else:
+        captured_at = status['captured_at']
+        full = status['state'] == 'skipped_archive_at_capacity'
+        ratio = status['used'] / status['limit']
+        capacity, clear = 2 if full else 1 if ratio >= 0.8 else 0, not full and ratio <= 0.7
+        stall = not full and (captured_at is None or now - captured_at > 3600)
+        facts = dict(used=status['used'], limit=status['limit'],
+                     idle_seconds=None if captured_at is None else max(0, now - captured_at))
+    update_incident(state, 'journal_capacity', capacity, clear, 0, now, facts)
+    update_incident(state, 'journal_stall', int(stall), not stall, INTERVAL, now, facts)
+    state['observation']['signals'].update(journal_capacity=capacity, journal_stall=int(stall))
+    state['observation']['journal'] = facts
+
+
 def run():
     path = STATE / 'state.json'
     with (STATE / 'watch.lock').open('ab') as lock:
@@ -228,6 +261,11 @@ def run():
             evaluate(state, now, error='archive_measurement_unavailable')
         else:
             evaluate(state, now, sample)
+        try:
+            journal = journal_status(JOURNAL)
+        except (OSError, ValueError):
+            journal = None
+        evaluate_journal(state, now, journal)
         store_state(path, state)
         if os.environ.get('ARCHIVE_WATCH_DELIVERY') == 'enabled':
             dispatch(path, state)
