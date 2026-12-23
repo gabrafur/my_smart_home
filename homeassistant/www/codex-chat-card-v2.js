@@ -1,12 +1,13 @@
 const CARD_TAG = 'codex-chat-card-v2';
 const MODELS = {
-  'gpt-5.6-luna': ['low', 'medium', 'high', 'xhigh', 'max'],
-  'gpt-5.6-terra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-  'gpt-5.6-sol': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  'auto': ['auto'],
+  'luna': ['low', 'medium', 'high', 'xhigh', 'max'],
+  'terra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  'sol': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
 };
 
-const REASONING_LABELS = { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Extra alto', max: 'Máximo', ultra: 'Ultra' };
-const REASONING_LABELS_EN = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum', ultra: 'Ultra' };
+const REASONING_LABELS = { auto: 'Automático', low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Extra alto', max: 'Máximo', ultra: 'Ultra' };
+const REASONING_LABELS_EN = { auto: 'Automatic', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum', ultra: 'Ultra' };
 // Interface text follows the viewer's Home Assistant profile language:
 // Portuguese for pt*, English for every other language.
 const STRINGS = {
@@ -18,7 +19,7 @@ const STRINGS = {
     clearTitle: 'Apagar histórico, rascunho e escolhas desta conversa', clear: 'Limpar conversa', clearing: 'Limpando…',
     scope: 'Escopo: somente este servidor e o que está instalado nele', preserved: 'Histórico preservado', model: 'Modelo',
     modelLabel: 'Modelo Codex', reasoningLabel: 'Nível de reasoning',
-    note: 'Luna com reasoning baixo é o padrão. As escolhas e o rascunho permanecem nesta conversa até a limpeza explícita.',
+    note: 'O modo automático escolhe o perfil por tarefa. A escolha manual vale para um envio.',
     feed: 'Mensagens da conversa', composer: 'Mensagem para o Codex', placeholder: 'Digite sua mensagem…', send: 'Enviar mensagem',
   },
   en: {
@@ -29,14 +30,14 @@ const STRINGS = {
     clearTitle: 'Delete history, draft and choices of this conversation', clear: 'Clear conversation', clearing: 'Clearing…',
     scope: 'Scope: this server and what is installed on it only', preserved: 'History preserved', model: 'Model',
     modelLabel: 'Codex model', reasoningLabel: 'Reasoning level',
-    note: 'Luna with low reasoning is the default. Choices and the draft stay in this conversation until you clear it.',
+    note: 'Automatic mode selects a profile for each task. A manual choice applies to one message.',
     feed: 'Conversation messages', composer: 'Message to Codex', placeholder: 'Type your message…', send: 'Send message',
   },
 };
 const STORAGE_VERSION = 1;
 const STORAGE_PREFIX = `codex-chat-card-state:v${STORAGE_VERSION}`;
 const DRAFT_DEBOUNCE_MS = 300;
-const DEFAULT_SETTINGS = Object.freeze({ model: 'gpt-5.6-luna', reasoning: 'low' });
+const DEFAULT_SETTINGS = Object.freeze({ model: 'auto', reasoning: 'auto' });
 const CHAT_STATES = new Map();
 const ACTIVE_CARDS = new Set();
 
@@ -156,7 +157,7 @@ class CodexChatCard extends HTMLElement {
       if (!raw) return { settings: defaultSettings(), draft: '', needsRepair: false };
       const parsed = JSON.parse(raw);
       if (!parsed || parsed.version !== STORAGE_VERSION) return { settings: defaultSettings(), draft: '', needsRepair: true };
-      const settings = normalizeSettings({ model: parsed.model, reasoning: parsed.reasoning });
+      const settings = defaultSettings();
       const draft = typeof parsed.draft === 'string' ? parsed.draft : '';
       const needsRepair = settings.model !== parsed.model || settings.reasoning !== parsed.reasoning || typeof parsed.draft !== 'string';
       return { settings, draft, needsRepair };
@@ -295,9 +296,7 @@ class CodexChatCard extends HTMLElement {
       state.requestPromise = this._hass.callWS(payload);
       const result = await state.requestPromise;
       state.messages.push({ role: 'assistant', text: result.reply });
-      if (MODELS[result.model]?.includes(result.reasoning_effort)) {
-        state.settings = { model: result.model, reasoning: result.reasoning_effort };
-      }
+      state.settings = defaultSettings();
       if (state.draft === sentDraft) state.draft = '';
       this.persistState();
     } catch (error) {
@@ -429,7 +428,7 @@ class CodexChatCard extends HTMLElement {
   option(value, label, selected) { return `<option value="${this.escape(value)}"${selected ? ' selected' : ''}>${this.escape(label)}</option>`; }
 
   modelOptions() {
-    return Object.keys(MODELS).map((model) => this.option(model, model, this.state.settings.model === model)).join('');
+    return Object.keys(MODELS).map((model) => this.option(model, model === 'auto' ? (this.lang() === 'pt' ? 'Automático' : 'Automatic') : model, this.state.settings.model === model)).join('');
   }
 
   reasoningOptions() {

@@ -18,13 +18,32 @@ Ordinary independent reviews use their own profile, except where the protected
 contract requires parity: select a suitable common profile up front and retain
 sealed verification.
 
-In the versioned Raspberry MCP runtime export, the task-creation path does
-not supply model or effort to `thread/start`; effective selection is
-**unproven** by the inspected code. Changing
-effective selection in that executor requires a reviewed and approved release,
-with bounded internal parameters, recording and readback; do not edit the
-runtime export or bypass admission controls. A repository rule is not itself
-proof of the model selected by the client.
+The Home Assistant card starts in automatic mode. Manual category and effort
+apply to one successful send. Reloading restores the draft only. The bridge
+uses the visible Codex catalog and selects the newest compatible family member.
+It passes Claude Code its native Haiku or Sonnet alias, effort and canonical
+instructions. The response separates requested and observed values. Missing
+telemetry stays null. Session keys separate profiles. The rules in
+`ia-bridge/model-routing.js` use task wording as a heuristic. They confer no
+authority and cannot select Astra or Opus. Exceptional work requires a separate
+deliberate choice with a technical reason in a supported client.
+
+For the isolated Eva executor, run
+`python3 scripts/raspberry-mcp/eva-routing/build.py BASE OUTPUT` on an isolated
+PC with the exact reviewed offline source pair and a new output directory.
+The generator checks both input hashes. Leave the historical runtime export
+untouched. Review all three output files independently and use administrative
+approval with a recoverable baseline, two owner confirmations and readback.
+Publishing Git alone does not install the executor or rebuild the bridge.
+
+At creation preflight the executor reads `model/list` and assesses the objective
+and acceptance criteria. It records the decision in the audit log before
+`thread/start`. Compare `requested_profile` and `start_profile_verified` on the
+same operation. Opening a thread runs no inference. An unverified start remains
+distinct from a verified project binding. The registered resume must match the
+pin before each explicit `turn/start`. Check the matching turn metadata to
+prove execution. Preserve legacy resumes and reconcile uncertain outcomes
+without replaying them.
 
 ## Nightly `codex-models` stage
 

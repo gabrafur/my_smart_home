@@ -75,19 +75,19 @@ function expectedKey(userId) {
   return `codex-chat-card-state:v1:user:${encodeURIComponent(userId)}:assistant:codex:chat:${encodeURIComponent(conversationId)}`;
 }
 
-test('persists validated settings and draft per user and conversation across a module reload', () => {
+test('restores only the draft and resets profile selection per user and conversation across a module reload', () => {
   const storage = memoryStorage();
   const firstRuntime = createRuntime(storage);
   const firstCard = attachCard(firstRuntime, 'resident-a');
   firstCard.updateDraft('rascunho privado\ncom duas linhas');
-  firstCard.updateModel('gpt-5.6-terra');
+  firstCard.updateModel('terra');
   firstCard.updateReasoning('ultra');
   firstCard.flushDraft();
 
   const stored = JSON.parse(storage.getItem(expectedKey('resident-a')));
   assert.deepEqual(stored, {
     version: 1,
-    model: 'gpt-5.6-terra',
+    model: 'terra',
     reasoning: 'ultra',
     draft: 'rascunho privado\ncom duas linhas',
   });
@@ -95,24 +95,24 @@ test('persists validated settings and draft per user and conversation across a m
   const reloadedRuntime = createRuntime(storage);
   const restored = attachCard(reloadedRuntime, 'resident-a');
   assert.equal(restored.state.draft, 'rascunho privado\ncom duas linhas');
-  assert.deepEqual({ ...restored.state.settings }, { model: 'gpt-5.6-terra', reasoning: 'ultra' });
+  assert.deepEqual({ ...restored.state.settings }, { model: 'auto', reasoning: 'auto' });
 
   const otherChat = attachCard(reloadedRuntime, 'resident-b');
   assert.equal(otherChat.state.draft, '');
-  assert.deepEqual({ ...otherChat.state.settings }, { model: 'gpt-5.6-luna', reasoning: 'low' });
+  assert.deepEqual({ ...otherChat.state.settings }, { model: 'auto', reasoning: 'auto' });
 });
 
 test('repairs missing models, incompatible reasoning, and corrupt storage deterministically', () => {
   const storage = memoryStorage();
   storage.setItem(expectedKey('removed-model'), JSON.stringify({
     version: 1,
-    model: 'gpt-removed',
+    model: 'gpt-6.3-astra',
     reasoning: 'high',
     draft: 'preservar',
   }));
   storage.setItem(expectedKey('bad-reasoning'), JSON.stringify({
     version: 1,
-    model: 'gpt-5.6-luna',
+    model: 'luna',
     reasoning: 'ultra',
     draft: '',
   }));
@@ -120,16 +120,16 @@ test('repairs missing models, incompatible reasoning, and corrupt storage determ
   const runtime = createRuntime(storage);
 
   const removed = attachCard(runtime, 'removed-model');
-  assert.deepEqual({ ...removed.state.settings }, { model: 'gpt-5.6-luna', reasoning: 'high' });
+  assert.deepEqual({ ...removed.state.settings }, { model: 'auto', reasoning: 'auto' });
   assert.equal(removed.state.draft, 'preservar');
-  assert.equal(JSON.parse(storage.getItem(expectedKey('removed-model'))).model, 'gpt-5.6-luna');
+  assert.equal(JSON.parse(storage.getItem(expectedKey('removed-model'))).model, 'auto');
 
   const incompatible = attachCard(runtime, 'bad-reasoning');
-  assert.deepEqual({ ...incompatible.state.settings }, { model: 'gpt-5.6-luna', reasoning: 'low' });
+  assert.deepEqual({ ...incompatible.state.settings }, { model: 'auto', reasoning: 'auto' });
   assert.equal(storage.getItem(expectedKey('bad-reasoning')), null);
 
   const corrupt = attachCard(runtime, 'corrupt');
-  assert.deepEqual({ ...corrupt.state.settings }, { model: 'gpt-5.6-luna', reasoning: 'low' });
+  assert.deepEqual({ ...corrupt.state.settings }, { model: 'auto', reasoning: 'auto' });
   assert.equal(storage.getItem(expectedKey('corrupt')), null);
 });
 
@@ -142,7 +142,7 @@ test('uses displayed settings in the request and keeps the draft after failure',
     if (shouldFail) throw new Error('synthetic backend failure');
     return { reply: 'ok', model: payload.model, reasoning_effort: payload.reasoning_effort };
   });
-  card.updateModel('gpt-5.6-terra');
+  card.updateModel('terra');
   card.updateReasoning('ultra');
   card.updateDraft('  tente novamente  ');
 
@@ -151,13 +151,13 @@ test('uses displayed settings in the request and keeps the draft after failure',
   assert.equal(card.state.loading, false);
   assert.deepEqual(
     { text: payloads[0].text, model: payloads[0].model, reasoning: payloads[0].reasoning_effort },
-    { text: 'tente novamente', model: 'gpt-5.6-terra', reasoning: 'ultra' },
+    { text: 'tente novamente', model: 'terra', reasoning: 'ultra' },
   );
 
   shouldFail = false;
   await card.send();
   assert.equal(card.state.draft, '');
-  assert.deepEqual({ ...card.state.settings }, { model: 'gpt-5.6-terra', reasoning: 'ultra' });
+  assert.deepEqual({ ...card.state.settings }, { model: 'auto', reasoning: 'auto' });
   card.flushDraft();
 });
 
@@ -173,7 +173,7 @@ test('does not erase a newer draft when an older in-flight send finishes after r
   assert.equal(remounted.state, first.state);
   assert.equal(remounted.state.loading, true);
   remounted.updateDraft('rascunho mais recente');
-  accept({ reply: 'aceita', model: 'gpt-5.6-luna', reasoning_effort: 'low' });
+  accept({ reply: 'aceita', model: 'luna', reasoning_effort: 'low' });
   await pending;
 
   assert.equal(remounted.state.draft, 'rascunho mais recente');
@@ -186,7 +186,7 @@ test('renders shared state when the Home Assistant user arrives after mount', ()
   const first = attachCard(runtime, 'late-user');
   first.state.messages.push({ role: 'assistant', text: 'histórico preservado' });
   first.updateDraft('rascunho preservado');
-  first.updateModel('gpt-5.6-terra');
+  first.updateModel('terra');
   first.updateReasoning('ultra');
   first.flushDraft();
 
@@ -205,7 +205,7 @@ test('renders shared state when the Home Assistant user arrives after mount', ()
   assert.equal(remounted.state, first.state);
   assert.deepEqual(snapshots.at(-1), {
     draft: 'rascunho preservado',
-    model: 'gpt-5.6-terra',
+    model: 'terra',
     reasoning: 'ultra',
     messages: 1,
   });
@@ -233,14 +233,14 @@ test('model compatibility and explicit clear reset only the current chat', async
   const other = attachCard(runtime, 'keep-other');
   other.updateDraft('não remover');
   other.flushDraft();
-  card.updateModel('gpt-5.6-terra');
+  card.updateModel('terra');
   card.updateReasoning('ultra');
   card.updateDraft('remover');
   card.state.messages.push({ role: 'user', text: 'histórico' });
   card.flushDraft();
 
-  card.updateModel('gpt-5.6-luna');
-  assert.deepEqual({ ...card.state.settings }, { model: 'gpt-5.6-luna', reasoning: 'low' });
+  card.updateModel('luna');
+  assert.deepEqual({ ...card.state.settings }, { model: 'luna', reasoning: 'low' });
   assert.equal(card.state.draft, 'remover');
   await card.clearChat();
 
@@ -248,7 +248,7 @@ test('model compatibility and explicit clear reset only the current chat', async
   assert.equal(calls[0].type, 'claude_code_chat/clear');
   assert.equal(card.state.messages.length, 0);
   assert.equal(card.state.draft, '');
-  assert.deepEqual({ ...card.state.settings }, { model: 'gpt-5.6-luna', reasoning: 'low' });
+  assert.deepEqual({ ...card.state.settings }, { model: 'auto', reasoning: 'auto' });
   assert.equal(storage.getItem(expectedKey('clear-current')), null);
   assert.equal(JSON.parse(storage.getItem(expectedKey('keep-other'))).draft, 'não remover');
 });
@@ -257,10 +257,10 @@ test('keeps working in memory when persistent storage is unavailable', () => {
   const runtime = createRuntime(undefined, { storageThrows: true });
   const card = attachCard(runtime, 'storage-blocked');
   card.updateDraft('somente em memória');
-  card.updateModel('gpt-5.6-sol');
+  card.updateModel('sol');
   card.updateReasoning('max');
   assert.equal(card.state.draft, 'somente em memória');
-  assert.deepEqual({ ...card.state.settings }, { model: 'gpt-5.6-sol', reasoning: 'max' });
+  assert.deepEqual({ ...card.state.settings }, { model: 'sol', reasoning: 'max' });
   assert.doesNotThrow(() => card.flushDraft());
 });
 

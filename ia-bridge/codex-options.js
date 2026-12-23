@@ -1,36 +1,22 @@
-const CODEX_MODELS = Object.freeze({
-  'gpt-5.6-luna': Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']),
-  'gpt-5.6-terra': Object.freeze(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
-  'gpt-5.6-sol': Object.freeze(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
-});
+const {catalog, select} = require('./model-routing');
 
-const DEFAULT_REASONING_EFFORTS = Object.freeze([
-  'low', 'medium', 'high', 'xhigh', 'max', 'ultra',
-]);
-const DEFAULT_CODEX_OPTIONS = Object.freeze({
-  model: 'gpt-5.6-luna',
-  reasoningEffort: 'low',
-});
-
-function normalizeOptional(value) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+function resolveCodex(rows, decision, {model, reasoning_effort: effort}) {
+  const tier = ['luna', 'terra', 'sol'].includes(model) ? model : null;
+  const request = {...decision};
+  if (tier) request.tier = tier;
+  if (effort) request.effort = effort;
+  if (model || effort) request.reason = 'explicit';
+  if (model != null && typeof model !== 'string') throw Error('invalid model');
+  const route = select(catalog(rows), request, tier ? undefined : model);
+  return {...route, tier: route.model.split('-').at(-1), reasoningEffort: route.effort};
 }
 
-function validateCodexOptions({ model, reasoningEffort } = {}) {
-  const normalizedModel = normalizeOptional(model) || DEFAULT_CODEX_OPTIONS.model;
-  const normalizedReasoningEffort = normalizeOptional(reasoningEffort)
-    || DEFAULT_CODEX_OPTIONS.reasoningEffort;
-
-  if (normalizedModel && !Object.hasOwn(CODEX_MODELS, normalizedModel)) {
-    throw new Error('unsupported Codex model');
-  }
-
-  const allowedEfforts = CODEX_MODELS[normalizedModel] || DEFAULT_REASONING_EFFORTS;
-  if (normalizedReasoningEffort && !allowedEfforts.includes(normalizedReasoningEffort)) {
-    throw new Error('unsupported reasoning effort for selected model');
-  }
-
-  return { model: normalizedModel, reasoningEffort: normalizedReasoningEffort };
+function validateCodexOptions({model, reasoningEffort}) {
+  if (typeof model !== 'string' || !/^gpt-[1-9]\d{0,2}(?:\.\d{1,3})?-(luna|terra|sol)$/.test(model))
+    throw Error('unsupported Codex model');
+  if (!['low','medium','high','xhigh','max','ultra'].includes(reasoningEffort) ||
+      (model.endsWith('-luna') && reasoningEffort === 'ultra')) throw Error('unsupported reasoning effort');
+  return {model, reasoningEffort};
 }
 
 function codexSessionKey(conversationId, options) {
@@ -56,14 +42,12 @@ function codexExecArgs(message, sessionId, options, workdir = '/workspace') {
     workdir,
   ];
   return sessionId
-    ? ['exec', ...common, 'resume', sessionId, message]
-    : ['exec', ...common, message];
+    ? ['exec', ...common, 'resume', sessionId, '--', message]
+    : ['exec', ...common, '--', message];
 }
 
 module.exports = {
-  CODEX_MODELS,
-  DEFAULT_REASONING_EFFORTS,
-  DEFAULT_CODEX_OPTIONS,
+  resolveCodex,
   validateCodexOptions,
   codexSessionKey,
   codexExecArgs,

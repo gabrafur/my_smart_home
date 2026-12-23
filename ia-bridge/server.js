@@ -1,4 +1,5 @@
 const { repairProxy } = require('./local-ai-proxy-repair');
+const routing = require('./model-routing');
 const http = require('http');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -11,7 +12,7 @@ const { runLocalAiMcpStatus } = require('./local-ai-mcp-health');
 const {
   codexExecArgs,
   codexSessionKey,
-  validateCodexOptions,
+  resolveCodex,
 } = require('./codex-options');
 const {
   publicAgentError,
@@ -237,14 +238,12 @@ function killCli(child) {
   }
 }
 
-function runClaude(message, sessionId) {
+function runClaude(message, sessionId, route) {
   return new Promise((resolve, reject) => {
-    const args = ['-p', '--output-format', 'json', '--dangerously-skip-permissions'];
-    if (sessionId) {
-      args.push('--resume', sessionId);
-    }
-    args.push(message);
-
+    const instructions = ['AGENTS.md', '.codex/instructions/codex-general.md']
+      .map(file => fs.readFileSync(path.join(WORKDIR, file), 'utf8')).join('\n');
+    const args = routing.claudeArgs(route, sessionId, message, instructions);
+    args.splice(1, 0, '--dangerously-skip-permissions');
     const child = spawnCli('claude', args);
 
     let stdout = '';
@@ -284,6 +283,7 @@ function runClaude(message, sessionId) {
 function parseCodexJsonLines(stdout) {
   let sessionId = null;
   let reply = null;
+  const effective = {model: null, effort: null};
 
   for (const line of stdout.split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -295,6 +295,10 @@ function parseCodexJsonLines(stdout) {
       continue;
     }
 
+    if (['thread.started', 'turn.started', 'turn.completed'].includes(event.type)) {
+      effective.model = event.model ?? effective.model;
+      effective.effort = event.reasoning_effort ?? event.reasoningEffort ?? effective.effort;
+    }
     if (event.type === 'thread.started' && event.thread_id) {
       sessionId = event.thread_id;
     }
@@ -307,7 +311,7 @@ function parseCodexJsonLines(stdout) {
     }
   }
 
-  return { sessionId, reply };
+  return { sessionId, reply, effective };
 }
 
 function runCodex(message, sessionId, options) {
@@ -344,7 +348,12 @@ function runCodex(message, sessionId, options) {
         reject(new Error(`failed to parse codex output:\n${stdout.slice(-2000)}`));
         return;
       }
-      resolve({ result: parsed.reply, session_id: parsed.sessionId || sessionId });
+      if ((parsed.effective.model && parsed.effective.model !== options.model) ||
+          (parsed.effective.effort && parsed.effective.effort !== options.effort)) {
+        reject(new Error('effective profile changed'));
+        return;
+      }
+      resolve({ result: parsed.reply, session_id: parsed.sessionId || sessionId, effective: parsed.effective });
     });
   });
 }
@@ -550,23 +559,20 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    let codexOptions = {};
-    if (agent === 'codex') {
-      try {
-        codexOptions = validateCodexOptions({
-          model: payload.model,
-          reasoningEffort: payload.reasoning_effort,
-        });
-      } catch (err) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: err.message }));
-        return;
-      }
+    const decision = routing.assess(typeof historyPrompt === 'string' ? historyPrompt : message);
+    let route;
+    try {
+      route = agent === 'codex'
+        ? resolveCodex(await codexRateLimits.models(), decision, payload)
+        : routing.claudeProfile(decision);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'model or effort unavailable' }));
+      return;
     }
-
     const sessionKey = agent === 'codex'
-      ? codexSessionKey(conversationId, codexOptions)
-      : (conversationId ? `${agent}:${conversationId}` : null);
+      ? codexSessionKey(conversationId, route)
+      : (conversationId ? `claude:${conversationId}:model=${route.model}:reasoning=${route.effort}` : null);
     const pendingTurn = recordTurn({
       agent,
       conversationId,
@@ -581,9 +587,13 @@ const server = http.createServer((req, res) => {
         try {
           const result = await retryTransientNetwork(() => (
             agent === 'codex'
-              ? runCodex(message, priorSessionId, codexOptions)
-              : runClaude(message, priorSessionId)
+              ? runCodex(message, priorSessionId, route)
+              : runClaude(message, priorSessionId, route)
           ));
+          if (agent === 'claude') {
+            if (result.is_error) throw Error('Claude execution failed');
+            result.effective = routing.observedClaude(result, route);
+          }
           if (sessionKey && result.session_id) saveSession(sessionKey, result.session_id);
           return { result, priorSessionId };
         } catch (err) {
@@ -598,7 +608,7 @@ const server = http.createServer((req, res) => {
           history.deleteSession(sessionKey);
           priorSessionId = null;
           const result = await retryTransientNetwork(
-            () => runCodex(message, null, codexOptions),
+            () => runCodex(message, null, route),
           );
           if (sessionKey && result.session_id) saveSession(sessionKey, result.session_id);
           return { result, priorSessionId };
@@ -617,10 +627,8 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         reply,
-        ...(agent === 'codex' ? {
-          model: codexOptions.model || null,
-          reasoning_effort: codexOptions.reasoningEffort || null,
-        } : {}),
+        model: route.model, reasoning_effort: route.effort,
+        role: route.role, reason: route.reason, effective: result.effective,
       }));
     } catch (err) {
       const agentName = agent === 'codex' ? 'Codex' : 'Claude Code';

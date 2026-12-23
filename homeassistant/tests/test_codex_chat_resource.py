@@ -84,7 +84,8 @@ class CodexChatResourceTest(unittest.TestCase):
         self.assertIn("-webkit-touch-callout:default", card)
         self.assertIn("loadingMessage()", card)
         self.assertIn("Ainda trabalhando", card)
-        self.assertIn("gpt-5.6-luna", card)
+        self.assertIn("'luna':", card)
+        self.assertIn('if model != "auto":', COMPONENT.read_text(encoding="utf-8"))
 
     def test_mobile_layout_uses_available_dynamic_viewport_and_one_scroll_owner(self):
         card = CARD.read_text(encoding="utf-8")

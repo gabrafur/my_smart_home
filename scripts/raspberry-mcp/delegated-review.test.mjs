@@ -179,3 +179,17 @@ for (const mode of ["legacy", "hour"]) test("issuer checks protected readback, r
   await assert.rejects(run());
   assert.equal(delivered, 1);
 });
+
+test('protected reviewer uses the chosen common profile even when the server defaults to Astra', async () => {
+  const common = {model: 'gpt-8-terra', effort: 'medium'};
+  const rpc = async (method, params) => {
+    assert.equal(method, 'thread/start');
+    return {model: params.model ?? 'gpt-9-astra', reasoningEffort: params.config.model_reasoning_effort ?? 'max',
+      thread: {id:'reviewer-test'}, activePermissionProfile:{id:'nr-review'}, cwd:params.cwd,
+      approvalPolicy:'never', modelProvider:'openai', sandbox:{type:'readOnly',networkAccess:false}};
+  };
+  const reviewer = await startReviewer(rpc, '/review', common);
+  assert.equal(reviewer.model, common.model);
+  assert.equal(reviewer.effort, common.effort);
+  await assert.rejects(startReviewer(rpc, '/review', {}), /independent_review_unconfirmed/);
+});

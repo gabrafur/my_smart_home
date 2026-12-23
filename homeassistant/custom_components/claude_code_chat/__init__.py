@@ -26,13 +26,14 @@ from .permissions import is_user_authorized, normalize_allowed_user_ids
 
 PLATFORMS = (Platform.CONVERSATION,)
 CODEX_MODELS = {
-    "gpt-5.6-luna": {"low", "medium", "high", "xhigh", "max"},
-    "gpt-5.6-terra": {"low", "medium", "high", "xhigh", "max", "ultra"},
-    "gpt-5.6-sol": {"low", "medium", "high", "xhigh", "max", "ultra"},
+    "auto": {"auto"},
+    "luna": {"low", "medium", "high", "xhigh", "max"},
+    "terra": {"low", "medium", "high", "xhigh", "max", "ultra"},
+    "sol": {"low", "medium", "high", "xhigh", "max", "ultra"},
 }
 CODEX_REASONING_EFFORTS = set().union(*CODEX_MODELS.values())
-DEFAULT_CODEX_MODEL = "gpt-5.6-luna"
-DEFAULT_CODEX_REASONING_EFFORT = "low"
+DEFAULT_CODEX_MODEL = "auto"
+DEFAULT_CODEX_REASONING_EFFORT = "auto"
 
 
 @dataclass
@@ -149,8 +150,9 @@ async def websocket_process(hass: HomeAssistant, connection: websocket_api.Activ
         "conversation_id": f"home-assistant:codex:{connection.user.id}",
         "agent": "codex",
     }
-    payload["model"] = model
-    payload["reasoning_effort"] = reasoning_effort
+    if model != "auto":
+        payload["model"] = model
+        payload["reasoning_effort"] = reasoning_effort
     try:
         async with async_get_clientsession(hass).post(data.bridge_url, json=payload, headers={"Authorization": f"Bearer {data.bridge_token}"}, timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_SECONDS)) as response:
             response.raise_for_status()
@@ -163,6 +165,7 @@ async def websocket_process(hass: HomeAssistant, connection: websocket_api.Activ
         {
             "reply": result.get("reply", "Sem resposta."),
             "model": result.get("model"),
+            "effective": result.get("effective"),
             "reasoning_effort": result.get("reasoning_effort"),
         },
     )

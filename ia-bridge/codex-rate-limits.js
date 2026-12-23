@@ -185,7 +185,7 @@ class CodexRateLimitsPoller {
     this.timer.unref();
   }
 
-  async readFromPersistentServer() {
+  async getClient() {
     // Recycle periodically so a Codex CLI update or a slow leak is picked up;
     // the clean close checkpoints the server's SQLite databases.
     if (this.client && this.client.alive && Date.now() - this.client.startedAt >= this.maxLifetimeMs) {
@@ -194,7 +194,17 @@ class CodexRateLimitsPoller {
     if (!this.client || !this.client.alive) {
       this.client = this.clientFactory({ cwd: this.cwd, env: this.env });
     }
-    return readRateLimits(this.client);
+    return this.client;
+  }
+
+  async readFromPersistentServer() {
+    return readRateLimits(await this.getClient());
+  }
+
+  async models() {
+    const page = await (await this.getClient()).request('model/list', {limit: 100, includeHidden: false});
+    if (page.nextCursor) throw Error('incomplete catalog');
+    return page.data;
   }
 
   async stop() {

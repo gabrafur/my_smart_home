@@ -4,7 +4,7 @@ const {
   codexExecArgs,
   codexExecOptions,
   codexSessionKey,
-  validateCodexOptions,
+  validateCodexOptions, resolveCodex,
 } = require('./codex-options');
 
 test('pins new and resumed Codex sessions to the workspace for project hooks', () => {
@@ -14,10 +14,10 @@ test('pins new and resumed Codex sessions to the workspace for project hooks', (
     '--config', 'model_reasoning_effort="low"', '--json',
     '--dangerously-bypass-approvals-and-sandbox', '-C', '/workspace',
   ];
-  assert.deepEqual(codexExecArgs('new prompt', null, options), [...expectedPrefix, 'new prompt']);
+  assert.deepEqual(codexExecArgs('new prompt', null, options), [...expectedPrefix, '--', 'new prompt']);
   assert.deepEqual(
     codexExecArgs('next prompt', 'session-123', options),
-    [...expectedPrefix, 'resume', 'session-123', 'next prompt'],
+    [...expectedPrefix, 'resume', 'session-123', '--', 'next prompt'],
   );
 });
 
@@ -34,12 +34,13 @@ test('accepts supported GPT-5.6 model and reasoning combinations', () => {
 
 test('uses Luna Low by default and separates selected configurations', () => {
   assert.deepEqual(
-    validateCodexOptions({}),
+    validateCodexOptions(resolveCodex([{model:'gpt-5.6-luna', hidden:false,
+      supportedReasoningEfforts:[{reasoningEffort:'low'}]}], {tier:'luna',effort:'low'}, {})),
     { model: 'gpt-5.6-luna', reasoningEffort: 'low' },
   );
   assert.equal(
-    codexSessionKey('home-assistant:codex:user', {}),
-    'codex:home-assistant:codex:user:model=gpt-5.6-luna:reasoning=low',
+    codexSessionKey('home-assistant:codex:user', {model:'gpt-6-luna',reasoningEffort:'low'}),
+    'codex:home-assistant:codex:user:model=gpt-6-luna:reasoning=low',
   );
   assert.equal(
     codexSessionKey('home-assistant:codex:user', { model: 'gpt-5.6-luna', reasoningEffort: 'low' }),

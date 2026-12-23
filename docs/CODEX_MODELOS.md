@@ -18,13 +18,33 @@ o efetivo. Revise de forma independente com perfil próprio, salvo quando o
 contrato protegido exigir paridade: nesse caso, escolha previamente o perfil
 comum adequado e mantenha a verificação selada.
 
-Na exportação versionada do runtime do MCP Raspberry, o caminho de criação
-de tarefas não fornece modelo ou esforço ao `thread/start`; a seleção efetiva
-é **não comprovada** pelo código consultado. Alterar a seleção efetiva nesse
-executor exige uma versão
-revisada e aprovada, com parâmetros internos limitados, registro e leitura de
-retorno; não edite a exportação de runtime nem contorne os controles de admissão.
-Uma regra de repositório não comprova por si só o modelo escolhido no cliente.
+O cartão do Home Assistant começa no modo automático. A categoria e o esforço
+manuais valem para um envio bem-sucedido. Recarregar restaura só o rascunho.
+A ponte consulta o catálogo visível do Codex e escolhe a versão compatível mais
+recente da família. Para o Claude Code, envia o alias nativo Haiku ou Sonnet,
+o esforço e as instruções canônicas. A resposta separa o pedido dos valores
+observados. Dados ausentes ficam nulos. As chaves de sessão separam perfis.
+As regras em `ia-bridge/model-routing.js` estimam a complexidade pelo texto.
+Não concedem autoridade nem selecionam Astra ou Opus. Casos excepcionais
+exigem escolha deliberada com motivo técnico em um cliente compatível.
+
+Para o executor isolado da Eva, rode
+`python3 scripts/raspberry-mcp/eva-routing/build.py BASE OUTPUT` em um PC
+isolado, com o par exato de fontes revisadas em cópia offline e um novo
+diretório de saída. O gerador confere os dois hashes de entrada. Preserve a
+exportação histórica do runtime. Submeta os três arquivos a revisão independente
+e use a aprovação administrativa com base recuperável, duas confirmações do
+proprietário e leitura de retorno. Publicar no Git não instala o executor nem
+reconstrói a ponte.
+
+Antes da criação, o executor consulta `model/list` e avalia objetivo e critérios
+de aceite. Grava a escolha na auditoria antes de `thread/start`. Compare
+`requested_profile` e `start_profile_verified` na mesma operação. Abrir a thread
+não executa inferência. O vínculo de projeto pode estar confirmado mesmo sem
+confirmação do perfil. A retomada registrada precisa corresponder ao perfil
+fixado antes de cada `turn/start` explícito. Confira os metadados do turno
+correspondente para provar execução. Preserve retomadas anteriores e reconcilie
+resultados incertos sem repetir operações.
 
 ## Etapa noturna `codex-models`
 
