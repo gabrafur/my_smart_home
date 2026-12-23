@@ -209,8 +209,8 @@
     },
     "native-events/registry.py": {
       "source": "/usr/local/lib/raspberry-mcp-events/registry.py",
-      "source_sha256": "75458531b1b3f123c8847609f1e196e7f4b96fb8f4f5490b7d604e25017f734e",
-      "export_sha256": "75458531b1b3f123c8847609f1e196e7f4b96fb8f4f5490b7d604e25017f734e",
+      "source_sha256": "00bef211313ac87c52dcf4a2463ba420afeb7a4a5427865e056e50cb583841fa",
+      "export_sha256": "00bef211313ac87c52dcf4a2463ba420afeb7a4a5427865e056e50cb583841fa",
       "normalizations": [],
       "source_observed_at": "2026-12-11T22:45:02Z",
       "source_observation_coverage": [

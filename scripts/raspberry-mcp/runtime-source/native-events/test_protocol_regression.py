@@ -83,6 +83,35 @@ class Events(unittest.TestCase):
         p={k:v for k,v in self.params.items() if k in ['name','arguments','delivery']};p['delivery']={k:v for k,v in p['delivery'].items() if k!='secret'}
         self.assertEqual(self.reg.unsubscribe(p),{});self.assertEqual(self.reg.unsubscribe(p),{})
         self.assertEqual(self.reg.dispatch_one()['state'],'idle')
+    def test_lease_follows_the_request(self):
+        year=365*86400
+        for asked,granted in ((None,None),(86400000,86400),(0,0),(30*86400000,30*86400),(10**400,year),('omitted',year)):
+            with self.subTest(asked=asked):
+                self.params.pop('ttlMs',None)
+                if asked!='omitted':self.params['ttlMs']=asked
+                answer=self.reg.subscribe(self.params)['refreshBefore']
+                self.assertEqual(answer,None if granted is None else r.iso(self.t+granted))
+        for wrong in (-1,1.5,True,'60000'):
+            self.params['ttlMs']=wrong
+            with self.assertRaisesRegex(w.Refused,'invalid_ttl'):self.reg.subscribe(self.params)
+    def test_no_expiry_outlives_years_until_ended(self):
+        self.params['ttlMs']=None;self.reg.subscribe(self.params)
+        self.t+=10*365*86400;self.add();self.reg.prune()
+        self.assertEqual(self.reg.dispatch_one()['state'],'webhook_accepted')
+        status=self.reg.status()
+        self.assertEqual(status['subscription_lease']['state'],'active')
+        self.assertEqual(status['subscription_lease']['expires_at'],'9999-12-31T23:59:59+00:00')
+        self.assertFalse(status['delivery_opportunity']['requires_subscription_renewal'])
+        self.t+=601;self.add(2);self.reg.sender=lambda *a:(410,b'')
+        self.assertEqual(self.reg.dispatch_one()['state'],'delivery_refused')
+        self.assertEqual(self.reg.status()['active_subscriptions'],0)
+    def test_no_expiry_can_be_cancelled_or_made_finite(self):
+        self.params['ttlMs']=None;self.reg.subscribe(self.params)
+        self.params['ttlMs']=60000;self.reg.subscribe(self.params);self.t+=61
+        self.assertEqual(self.reg.status()['active_subscriptions'],0)
+        self.params['ttlMs']=None;self.reg.subscribe(self.params)
+        self.reg.unsubscribe({'name':r.NAME,'arguments':self.params['arguments'],'delivery':{'mode':'webhook','url':self.params['delivery']['url']}})
+        self.assertEqual(self.reg.status()['active_subscriptions'],0)
     def test_seventh_attempt_permitted_after_six_without_losing_spacing(self):
         self.reg.subscribe(self.params)
         for index in range(6):

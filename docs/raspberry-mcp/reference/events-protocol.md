@@ -34,6 +34,12 @@ do cache de outro cliente, entrega do webhook ou execução do assistente. Um
 cliente novo deve redescobrir Events; não criar assinatura adicional nem trocar
 IDs ou chave para tentar resolver cache. Preservar a assinatura existente.
 
+O prazo da assinatura segue o pedido do cliente: `ttlMs: null` recebe
+`refreshBefore: null` e vale até ser cancelada; um valor finito é respeitado; sem
+o campo, o prazo é de um ano, renovado pelo cliente. Em todos os casos ela
+termina com `events/unsubscribe` ou se o destino responder 401, 403 ou 410. No
+estado, uma assinatura sem vencimento aparece com a data 9999-12-31.
+
 Quando o catálogo ou `payloadSchema` mudar, execute **Rescan** do servidor na
 página do plugin no ChatGPT e confira o evento anunciado. Reconectar o frontend
 carrega seus módulos locais; isso não comprova que o catálogo remoto foi

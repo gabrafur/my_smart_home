@@ -36,6 +36,12 @@ another client's cache, webhook delivery or assistant execution. A new client
 must rediscover Events; do not create an additional subscription nor swap IDs
 or key to try to fix a cache. Keep the existing subscription.
 
+The lease follows the client's request: `ttlMs: null` receives
+`refreshBefore: null` and lasts until cancelled; a finite value is respected;
+without the field the lease is one year, renewed by the client. It always ends
+with `events/unsubscribe` or when the destination answers 401, 403 or 410. In the
+status, a subscription with no expiry shows the date 9999-12-31.
+
 When the catalog or `payloadSchema` changes, run **Rescan** of the server on
 the plugin page in ChatGPT and check the announced event. Reconnecting the
 frontend loads its local modules; that does not prove the remote catalog was

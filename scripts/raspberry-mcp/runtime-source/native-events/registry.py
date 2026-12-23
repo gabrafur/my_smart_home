@@ -33,6 +33,10 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
 
 
+LEASE_MS = 365*86400*1000
+NO_EXPIRY = 253402300799  # 9999-12-31T23:59:59Z keeps every stored comparison and status date valid
+
+
 def iso(timestamp):
     return datetime.datetime.fromtimestamp(timestamp, datetime.timezone.utc).isoformat()
 
@@ -312,13 +316,13 @@ class Registry:
         if set(delivery) != {'mode','url','secret'} or params.get('cursor') is not None:
             raise Refused('invalid_delivery_or_cursor')
         key_bytes(delivery['secret'])
-        ttl = params.get('ttlMs', 86400000)
-        if ttl is None:
-            ttl = 86400000
-        if not protocol_integer(ttl):
+        # null asks for no expiry. A finite request is never exceeded; without one,
+        # the lease is long and the client renews it. All end on unsubscribe or 401/403/410.
+        ttl = params.get('ttlMs', LEASE_MS)
+        if ttl is not None and not protocol_integer(ttl):
             raise Refused('invalid_ttl')
         now = self.now()
-        expires = now + min(ttl, 86400000) / 1000
+        expires = NO_EXPIRY if ttl is None else now + min(ttl, LEASE_MS) / 1000
         old = self.db.execute('SELECT * FROM subscriptions WHERE id=?', (sid,)).fetchone()
         active = self.db.execute('SELECT * FROM subscriptions WHERE active=1 AND expires>? AND id!=?',(now,sid)).fetchall()
         predecessor = None
@@ -397,7 +401,7 @@ class Registry:
                         (sid,self.principal,canonical(args),delivery['url'],delivery['secret'],old_key,
                          rotated_at,expires,verified,started))
         self.note_subscription('stored', 0)
-        return {'id':sid,'refreshBefore':iso(expires),'cursor':None,'truncated':False}
+        return {'id':sid,'refreshBefore':None if expires==NO_EXPIRY else iso(expires),'cursor':None,'truncated':False}
 
     def unsubscribe(self, params):
         required = {'name','arguments','delivery'}
