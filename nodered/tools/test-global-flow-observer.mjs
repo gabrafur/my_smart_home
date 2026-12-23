@@ -773,9 +773,10 @@ for (const [domain, state, expected] of [
     ensurePolicy(store);
     return execute(code.integrationLifecycle, execute(code.integrationNormalize, structuredClone(msg), store), store)?.[0];
   };
+  const historyKey = "smlight_history_v1__test";
   for (const mode of ["accepted", "missing", "delayed", "stale", "other", "unknown", "restart", "earlier", "multiple", "expired", "unbound", "unrelated", "replaced", "old_receipt"]) {
     const store = memory();
-    assert.equal(run(store, fixture("failure")), undefined);
+    assert.equal(run(store, { ...fixture("failure"), ...(mode === "earlier" ? { _test_asked: "-" } : {}) }), undefined);
     const input = fixture("confirm");
     if (mode === "unbound") { delete input._test_bridge.entry; delete input._test_receipt.entry; }
     if (mode === "unrelated") input._test_bridge.entry = input._test_receipt.entry = "another";
@@ -786,7 +787,6 @@ for (const [domain, state, expected] of [
     if (mode === "stale") input._test_bridge.expires = input.observer_now;
     if (mode === "other") input._test_receipt.id = "old";
     if (mode === "unknown" || mode === "restart") delete input._test_bridge;
-    if (mode === "earlier") input._test_bridge.since = input._test_receipt.since = 1001000;
     if (mode === "multiple") input.config_entries.push({domain:"smlight", entry_id:"other", state:"loaded"});
     if (mode === "expired") input._test_bridge.reminder = input.observer_now;
     const [cloud, retry] = run(store, input);
@@ -854,11 +854,12 @@ for (const [domain, state, expected] of [
     assert.equal(at("recovery", 1156000)[0].payload.mobile_notification, true);
   }
   // The end of an episode survives removal, disabling and the history of another coordinator.
-  const live = (store, time, coordinators) => {
+  const live = (store, time, coordinators, asked = time > 1000000 ? "o1" : "-") => {
     const { _test_bridge, _test_receipt } = fixture("confirm");
-    Object.assign(_test_bridge, { checked: time, expires: time + 30000 });
+    // The bridge fails at 1000000, right after that scan was requested.
+    Object.assign(_test_bridge, { checked: time, expires: time + 30000, outage: time > 1000000 ? "o1" : "-" });
     const cause = { error_reason_translation_domain: "smlight", error_reason_translation_key: "cannot_connect_device" };
-    return run(store, { _global_observer_test: true, _test_bridge, _test_receipt, observer_now: time,
+    return run(store, { _global_observer_test: true, _test_asked: asked, _test_bridge, _test_receipt, observer_now: time,
       config_entries: [{ domain: "hue", entry_id: "steady", state: "loaded" },
         ...coordinators.map(entry => ({ domain: "smlight", ...(entry.state === "setup_retry" ? cause : {}), ...entry }))] });
   };
@@ -873,7 +874,7 @@ for (const [domain, state, expected] of [
     "reloading first": [[{ entry_id: A, state: "setup_in_progress" }], [{ entry_id: A, state: up }]],
   })) {
     const store = memory();
-    let time = 1030000;
+    let time = 1000000;
     const next = list => live(store, time += 61000, list);
     live(store, 1000000, [{ entry_id: A, state: up }]);
     assert.equal(next([{ entry_id: A, state: down }]), undefined);
@@ -884,15 +885,14 @@ for (const [domain, state, expected] of [
     assert.equal(next([{ entry_id: A, state: down }]), undefined, name + ": announced once");
   }
   // Without trustworthy history there is no silence, whenever it is lost.
-  const historyKey = "global_flow_observer_smlight_episodes_v1__test";
   for (const [name, broken] of Object.entries({
-    missing: undefined, empty: {}, "invalid end": { [A]: { since: 1, ended: "x", open: true } },
-    "end before start": { [A]: { since: 900000, ended: 800000, open: true } }, "zero start": { [A]: { since: 0, ended: null, open: true } },
-    "end in the future": { [A]: { since: 1, ended: 9e15, open: true } }, "no start": { [A]: { ended: null, open: true } },
-    "not an object": { [A]: null },
+    missing: () => undefined, empty: () => ({}), "no start": r => ({ ...r, born: undefined }),
+    "no failure mark": r => ({ ...r, began: undefined }), "no recovery mark": r => ({ ...r, spent: undefined }),
+    "invalid mark": r => ({ ...r, spent: null }), "another coordinator": r => ({ ...r, id: "B" }),
+    "no time": r => ({ ...r, at: undefined }), "not an object": () => "x",
   })) for (const recoveredBefore of [true, false]) for (const lostAt of ["before failure", "before confirmation"]) {
     const store = memory();
-    let time = 1030000;
+    let time = 1000000;
     const next = list => live(store, time += 61000, list);
     live(store, 1000000, [{ entry_id: A, state: up }]);
     if (recoveredBefore) {
@@ -900,9 +900,9 @@ for (const [domain, state, expected] of [
       assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
       next([{ entry_id: A, state: up }]);
     }
-    if (lostAt === "before failure") store.set(historyKey, structuredClone(broken));
+    if (lostAt === "before failure") store.set(historyKey, broken(store.get(historyKey)));
     assert.equal(next([{ entry_id: A, state: down }]), undefined);
-    if (lostAt === "before confirmation") store.set(historyKey, structuredClone(broken));
+    if (lostAt === "before confirmation") store.set(historyKey, broken(store.get(historyKey)));
     assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, true, `${name}, ${lostAt}`);
     assert.equal(next([{ entry_id: A, state: down }]), undefined, "announced once");
   }
@@ -917,24 +917,119 @@ for (const [domain, state, expected] of [
     assert.equal(live(store, 1204000, [{ entry_id: A, state: down }]), undefined, "announced once");
     assert.equal(live(store, 1265000, [{ entry_id: A, state: up }])[0].payload.mobile_notification, true);
   }
+  // One missed scan (restart, rollback and reapplication) ends the silence, for a failure and for a recovery.
+  for (const [step, silent] of [[60000, true], [90000, true], [90001, false], [120000, false], [-1, false]]) {
+    const seen = memory(), closing = memory();
+    if (step > 0) {
+      live(seen, 1000000, [{ entry_id: A, state: up }]);
+      live(seen, 1060000, [{ entry_id: A, state: down }]);
+      assert.equal(live(seen, 1060000 + step, [{ entry_id: A, state: down }])[0].payload.mobile_notification, !silent);
+    }
+    live(closing, 1000000, [{ entry_id: A, state: up }]);
+    live(closing, 1060000, [{ entry_id: A, state: down }]);
+    assert.equal(live(closing, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    if (step < 0) closing.get(historyKey).at = 1120002;
+    assert.equal(live(closing, 1120000 + Math.abs(step), [{ entry_id: A, state: up }])[0].payload.mobile_notification, !silent);
+  }
+  // Rolled back and applied again in one outage: the previous version saw the recovery, this one did not.
+  for (const seenRecovery of [true, false]) for (const back of [1121000, 1180000, 1240000]) {
+    const store = memory();
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    live(store, 1060000, [{ entry_id: A, state: down }]);
+    assert.equal(live(store, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    const state = store.get("global_flow_observer_integrations_v1__test");
+    state.last_scan_at = back - 500;
+    if (seenRecovery) state.incidents = {};
+    const pushes = [back, back + 60000, back + 120000].flatMap(at => live(store, at, [{ entry_id: A, state: down }]) ?? [])
+      .filter(item => item.payload.mobile_notification);
+    assert.equal(pushes.length, 1, "announced once");
+  }
+  // The clock goes back during the swap, even to the exact time of the last scan, or while a new failure is confirmed.
+  for (const back of [0, 30000, 900000]) {
+    const store = memory();
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    live(store, 1060000, [{ entry_id: A, state: down }]);
+    assert.equal(live(store, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    const state = store.get("global_flow_observer_integrations_v1__test");
+    state.last_scan_at = 1120000 - back;
+    state.incidents = {};
+    const pushes = [30000, 90000, 150000].flatMap(at => live(store, 1120000 - back + at, [{ entry_id: A, state: down }]) ?? []);
+    assert.deepEqual(pushes.map(item => item.payload.mobile_notification), [true], "announced once after the swap, back " + back);
+    const plain = memory();
+    live(plain, 9000000, [{ entry_id: A, state: down }]);
+    assert.equal(live(plain, 9000000 - back + 1, [{ entry_id: A, state: down }]), undefined);
+    assert.equal(live(plain, 9000000 - back + 60001, [{ entry_id: A, state: down }])[0].payload.mobile_notification, true);
+  }
+  // A notice kept off the phone was already confirmed. A clock that goes back does not start the wait again,
+  // and a version without this rule finds the reminder overdue and tells the phone by itself.
+  {
+    const store = memory();
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    live(store, 1060000, [{ entry_id: A, state: down }]);
+    assert.equal(live(store, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    const { notified_at } = store.get("global_flow_observer_integrations_v1__test").incidents[A];
+    assert.equal(notified_at, 1);
+    assert.equal(live(store, 900000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, true);
+    assert.equal(live(store, 960000, [{ entry_id: A, state: down }]), undefined, "announced once");
+  }
+  // An answer requested before the outage, or by another version, cannot place a failure inside it.
+  {
+    const late = memory(), swapped = memory();
+    live(late, 1000000, [{ entry_id: A, state: up }]);
+    live(late, 1060000, [{ entry_id: A, state: down }], "-");
+    assert.equal(live(late, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, true);
+    live(swapped, 1000000, [{ entry_id: A, state: up }]);
+    live(swapped, 1060000, [{ entry_id: A, state: down }]);
+    assert.equal(live(swapped, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    live(swapped, 1180000, [{ entry_id: A, state: up }], null);
+    live(swapped, 1240000, [{ entry_id: A, state: down }]);
+    assert.equal(live(swapped, 1300000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, true);
+  }
+  // The reminder goes out even if the bridge stays down and covered the whole time.
+  {
+    const store = memory();
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    const pushes = [];
+    const hours = store.get("global_observer_policy_v1", "persistent").reminder_hours;
+    for (let at = 1060000; at <= 1060000 + hours * 3600000 + 60000; at += 60000)
+      for (const { payload } of live(store, at, [{ entry_id: A, state: down }]) ?? []) pushes.push([at, payload.mobile_notification]);
+    assert.deepEqual(pushes, [[1120000, false], [1060000 + hours * 3600000, true]]);
+  }
+  // A reminder sent by a version without this rule is not repeated, and its deadline stays.
+  for (const step of [-60000, 0, 60000]) {
+    const store = memory();
+    live(store, 1000000, [{ entry_id: A, state: up }]);
+    live(store, 1060000, [{ entry_id: A, state: down }]);
+    assert.equal(live(store, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
+    const state = store.get("global_flow_observer_integrations_v1__test"), incident = state.incidents[A];
+    const reminder = store.get("global_observer_policy_v1", "persistent").reminder_hours * 3600000;
+    const back = 1120000 + reminder + step;
+    state.last_scan_at = back;
+    if (step >= 0) incident.notified_at = back;
+    const pushes = [60000, 120000, reminder].flatMap(at => live(store, back + at, [{ entry_id: A, state: down }]) ?? [])
+      .filter(item => item.payload.mobile_notification);
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0].payload.integration_reminder, step >= 0);
+    assert.equal(live(store, back + reminder + 60000, [{ entry_id: A, state: up }])[0].payload.mobile_notification, true);
+  }
   // Many other coordinators cannot turn a new episode into silence, and the record stays bounded.
   {
     const store = memory();
-    let time = 1030000;
+    let time = 1000000;
     const next = list => live(store, time += 61000, list);
     live(store, 1000000, [{ entry_id: A, state: up }]);
     next([{ entry_id: A, state: down }]);
     assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
     next([{ entry_id: A, state: up }]);
     next(Array.from({ length: 80 }, (_, i) => ({ entry_id: "other" + i, state: down })));
-    assert.equal(Object.keys(store.get(historyKey)).length, 50);
+    assert.deepEqual(Object.keys(store.get(historyKey)).sort(), ["at", "began", "born", "id", "open", "spent"]);
     assert.equal(next([{ entry_id: A, state: down }]), undefined);
     assert.equal(next([{ entry_id: A, state: down }])[0].payload.mobile_notification, true);
   }
   // A reload attempt alone does not end the episode, and a new outage may be covered again.
   {
     const store = memory();
-    let time = 1030000;
+    let time = 1000000;
     const next = list => live(store, time += 61000, list);
     live(store, 1000000, [{ entry_id: A, state: up }]);
     next([{ entry_id: A, state: down }]);
@@ -942,7 +1037,7 @@ for (const [domain, state, expected] of [
     assert.equal(next([{ entry_id: A, state: "setup_in_progress" }]), undefined);
     assert.equal(next([{ entry_id: A, state: down }]), undefined, "same episode stays silent");
     const older = memory();
-    older.set("global_flow_observer_smlight_episodes_v1__test", { [A]: { since: 1, ended: 999999, open: false } });
+    older.set(historyKey, { id: A, at: 1000000, open: false, born: "o0", began: "o0", spent: "o0" });
     live(older, 1030000, [{ entry_id: A, state: down }]);
     assert.equal(live(older, 1091000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
   }
@@ -971,14 +1066,14 @@ for (const [domain, state, expected] of [
   assert.equal(run(legacy, initial)[1].payload.mobile_notification, true);
   const prior = Object.values(legacy.get("global_flow_observer_integrations_v1__test").incidents)
     .find(item => item.domain === "smlight");
-  delete prior.mobile_requested;
-  delete prior.mobile_deferred;
+  assert.ok(prior.notified_at > 1);
   const later = fixture("confirm");
   const elapsed = legacy.get("global_observer_policy_v1", "persistent").reminder_hours * 3600000;
   later.observer_now += elapsed;
   later._test_bridge.checked = later.observer_now;
   later._test_bridge.expires = later._test_bridge.reminder = later.observer_now + 30000;
-  assert.equal(run(legacy, later)[1].payload.mobile_notification, false);
+  legacy.set(historyKey, { id: "test_bridge", at: later.observer_now - 60000, open: true, born: "-", began: "test", spent: "-" });
+  assert.equal(run(legacy, later)[1].payload.mobile_notification, true, "reminders always go");
   const restored = fixture("recovery");
   restored.observer_now = later.observer_now + 1000;
   assert.equal(run(legacy, restored)[1].payload.mobile_notification, true);

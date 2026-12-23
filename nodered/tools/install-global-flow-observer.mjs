@@ -1013,7 +1013,8 @@ const observerNodes = [
     z: OBSERVER_TAB,
     g: integrationGroup,
     name: "Ler integrações a cada 60 s",
-    props: [{ p: "payload" }],
+    // The request carries its time and the bridge outage known then, so a late answer is not taken as newer.
+    props: [{ p: "payload" }, { p: "bridge_outage", v: "#:(memoryOnly)::zigbee_bridge_outage_v1", vt: "global" }],
     repeat: "60",
     crontab: "",
     once: true,

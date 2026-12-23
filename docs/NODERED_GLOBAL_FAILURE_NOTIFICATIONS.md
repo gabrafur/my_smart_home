@@ -367,8 +367,16 @@ ativa alerta. Vale só para `setup_retry` com a causa estruturada `smlight` /
 O episódio termina quando o coordenador volta, é desativado ou some. Uma falha
 posterior na mesma queda é um episódio novo e também alerta. Só há
 silêncio se o coordenador esteve ativo em todas as leituras feitas desde antes
-da queda; histórico perdido ou inválido alerta. A causa bruta não é guardada nem
-publicada.
+da queda; reinício, mais de 90 s sem ler, leitura feita por outra versão (volta e
+reaplicação), relógio que volta ou histórico inválido alerta. A ordem entre a
+queda e a falha vem da marca da queda que cada pedido de leitura leva, não do
+horário nem da ordem de chegada. Só o primeiro aviso pode ficar fora do celular:
+lembretes sempre saem. Se uma versão anterior voltar, ela avisa na leitura seguinte. A causa bruta não é
+guardada nem publicada.
+
+O Node-RED grava o contexto em disco a cada 120 s. Uma queda de energia logo
+depois de um push pode repeti-lo na volta; vale para qualquer aviso. Aqui o
+aviso repetido é preferível à falta dele.
 
 ## Impressora IPP opcional indisponível
 

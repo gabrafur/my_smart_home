@@ -6,7 +6,7 @@ if (manual && !msg.status && !flow.get("zigbee_bridge_observation__test")) {
 let value = msg.payload;
 let source = msg.topic;
 let at = now;
-let state, expires;
+let state, expires, stamp;
 if (msg.status) {
     source = "mqtt.status";
     const text = String(msg.status.text || "").toLowerCase();
@@ -14,23 +14,25 @@ if (msg.status) {
     else if (/connected$/.test(text) && msg.status.fill === "green") state = "connected";
     else return null;
 } else {
-    if (!manual && (source !== "zigbee2mqtt/bridge/state" || msg.retain !== false || msg.dup)) return null;
-    if (manual) source = "manual";
     if (Buffer.isBuffer(value)) value = value.toString("utf8");
     if (typeof value === "string") {
         try { value = JSON.parse(value); } catch { /* Plain MQTT state. */ }
     }
     state = value?.state ?? value;
+    // Any "online" ends the outage for SMLIGHT, even if dropped below.
+    if (state === "online" && !msg._zigbee_test) global.set("zigbee_bridge_outage_v1", "-", "memoryOnly");
+    if (!manual && (source !== "zigbee2mqtt/bridge/state" || msg.retain !== false || msg.dup)) return null;
+    if (manual) source = "manual";
     if (state !== "online" && state !== "offline") return null;
-    const stamp = value?.timestamp ?? value?.observed_at;
+    stamp = value?.timestamp ?? value?.observed_at;
     const parse = v => typeof v === "number" ? v : Date.parse(v);
     if (stamp != null) at = parse(stamp);
-    expires = parse(value?.expires_at ?? value?.fresh_until);
-    if ((value?.expires_at != null || value?.fresh_until != null) && !(expires > now)) return null;
+    const until = value?.expires_at ?? value?.fresh_until;
+    expires = parse(until);
+    if (until != null && !(expires > now)) return null;
     if (msg.properties?.messageExpiryInterval === 0 || !Number.isFinite(at) || at > now) return null;
 }
 msg.zigbee_observation_valid = true;
-msg.zigbee_fact = { source, state, at, expires: Number.isFinite(expires) ? expires : null, received_at: now, clock: value?.timestamp != null ||
-    value?.observed_at != null ? "source" : "mqtt_rx" };
+msg.zigbee_fact = { source, state, at, expires: Number.isFinite(expires) ? expires : null, received_at: now, clock: stamp != null ? "source" : "mqtt_rx" };
 msg.zigbee_now = now;
 return msg;

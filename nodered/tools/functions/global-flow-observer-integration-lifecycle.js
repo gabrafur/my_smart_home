@@ -5,6 +5,7 @@ const TEST_MODE =
 const STATE_KEY = "global_flow_observer_integrations_v1" + (TEST_MODE ? "__test" : "");
 const store = TEST_MODE ? [] : ["persistent"];
 const proofKey = STATE_KEY + "_proof";
+const QUIET = 1;
 const setState = value => flow.set(STATE_KEY, value, ...store);
 
 if (msg._global_observer_integration_reset === true) {
@@ -12,7 +13,7 @@ if (msg._global_observer_integration_reset === true) {
     node.error("INTEGRATION_MONITOR_RESET_REFUSED production_state", msg);
     return null;
   }
-  setState({ version: 1, incidents: {}, last_scan_at: null });
+  setState({ version: 1, incidents: {} });
   node.status({ fill: "blue", shape: "dot", text: "TESTE integrações resetado" });
   return null;
 }
@@ -45,21 +46,14 @@ const current = new Set(snapshot.entries.map(entry => entry.entry_id));
 const previous = flow.get(STATE_KEY, ...store);
 const state = previous?.version === 1
   ? previous
-  : { version: 1, incidents: {}, last_scan_at: null };
-if (!state.incidents || typeof state.incidents !== "object") {
-  state.incidents = {};
-}
+  : { version: 1, incidents: {} };
+if (!state.incidents || typeof state.incidents !== "object") state.incidents = {};
 
 const minutes = new Intl.NumberFormat("pt-BR");
 const safeIncident = (entryId) =>
   `config_entry_${entryId}`.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 120);
 const knownDomainLabels = {
-  hacs: "HACS",
-  homekit: "HomeKit",
-  icloud: "iCloud",
-  mqtt: "MQTT",
-  ipp: "IPP",
-  tuya: "Tuya"
+  hacs: "HACS", homekit: "HomeKit", icloud: "iCloud", mqtt: "MQTT", ipp: "IPP", tuya: "Tuya"
 };
 const domainLabel = (domain) => knownDomainLabels[domain] ?? domain
   .split("_")
@@ -99,17 +93,19 @@ function liveProof(entry) {
   const b = TEST_MODE ? msg._test_bridge : global.get("zigbee_bridge_coverage_v1", "memoryOnly");
   const r = TEST_MODE ? msg._test_receipt : global.get("zigbee_mobile_receipt_v1", "memoryOnly");
   const id = TEST_MODE ? b?.entry : global.get("publicBindings")?.roles?.zigbee_bridge?.smlight_entry_id;
+  const mark = TEST_MODE ? b?.outage ?? "test" : global.get("zigbee_bridge_outage_v1", "memoryOnly");
   const t = TEST_MODE ? now : Date.now();
   if (id === entry.entry_id && b?.entry === id && r?.entry === id &&
       b.id === r.id && b.since === r.since && b.issued === r.issued &&
       b.checked <= t && r.accepted <= t && snapshot.observed <= t &&
       t < Math.min(c.until, b.expires, b.reminder) &&
-      c.proof === JSON.stringify([b.id, b.since, b.issued, r.accepted])) return c.proof;
+      c.proof === JSON.stringify([b.id, b.since, b.issued, r.accepted, mark])) return c.proof;
 }
 
 for (const entry of snapshot.entries) {
   const incident = state.incidents[entry.entry_id];
-
+  // A silent notice keeps the oldest time: a version without this rule finds it overdue and tells the phone.
+  const quiet = incident?.notified_at === QUIET;
 
   if (entry.disabled) {
     if (incident?.notified_at) {
@@ -134,28 +130,23 @@ for (const entry of snapshot.entries) {
     active.domain = entry.domain;
     active.state = entry.state;
     active.last_seen_at = now;
+    active.first_seen_at = Math.min(active.first_seen_at, now);
     state.incidents[entry.entry_id] = active;
 
-    const proof = liveProof(entry);
-  const covered = Boolean(proof && entry.coverage.since <= active.first_seen_at);
-    const uncovered = active.mobile_deferred === true && !covered;
-    const confirmed = now - active.first_seen_at >= confirmMs;
-    const reminderDue =
-      uncovered || classificationChanged || active.notified_at === null ||
+    // Only the first notice can be silent, until its reminder is due.
+    const proof = (quiet || active.notified_at === null) && now - active.first_seen_at < reminderMs
+      ? liveProof(entry) : undefined;
+    const covered = Boolean(proof);
+    const confirmed = quiet || now - active.first_seen_at >= confirmMs;
+    const reminderDue = quiet ? !covered :
+      classificationChanged || active.notified_at === null ||
       now - active.notified_at >= reminderMs;
     if (!confirmed || !reminderDue) continue;
 
     const durationMinutes = Math.max(1, Math.round((now - active.first_seen_at) / 60000));
-    const reminder = active.notified_at !== null && !uncovered;
-    // Before mobile deferral existed, every notified SMLIGHT retry requested a push.
-    if (entry.domain === "smlight" && active.notified_at != null &&
-      active.mobile_deferred === undefined && active.mobile_requested === undefined) {
-      active.mobile_requested = true;
-    }
-    active.mobile_deferred = covered;
+    const reminder = active.notified_at !== null && !quiet;
     if (covered) flow.set(proofKey, proof, "memoryOnly");
-    if (!covered && !optional) active.mobile_requested = true;
-    active.notified_at = now;
+    active.notified_at = covered ? QUIET : now;
     const label = domainLabel(entry.domain);
     const failureTitle = optional
       ? "Impressora IPP indisponível"
@@ -213,7 +204,7 @@ for (const entry of snapshot.entries) {
     if (incident?.notified_at) {
       const proof = liveProof(entry);
       output.push(recoveryMessage(incident, "loaded", incident.availability_reason !== "optional_printer_unreachable" &&
-        (!incident.mobile_deferred || incident.mobile_requested || !proof ||
+        (!quiet || !proof ||
         proof !== flow.get(proofKey, "memoryOnly"))));
       node.log("HOME_ASSISTANT_INTEGRATION_RECOVERED domain=" + incident.domain);
     }
@@ -233,7 +224,7 @@ for (const [entryId, incident] of Object.entries(state.incidents)) {
 }
 
 state.optional_unavailable_entries = snapshot.optionalUnavailable;
-state.last_scan_at = now;
+delete state.last_scan_at;
 state.active_entries = snapshot.activeEntries;
 state.failing_entries = snapshot.failingEntries;
 setState(state);

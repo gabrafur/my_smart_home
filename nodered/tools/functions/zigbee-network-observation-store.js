@@ -1,9 +1,10 @@
 const test = msg._zigbee_test === true;
 const key = "zigbee_bridge_observation" + (test ? "__test" : "");
-const memory = test ? undefined : "memoryOnly";
-const old = flow.get(key, memory) || {};
-const fact = msg.zigbee_fact;
-const now = fact.received_at;
+const mem = test ? undefined : "memoryOnly";
+const old = flow.get(key, mem) || {};
+const fact = msg.zigbee_fact, { at, state, received_at: now } = fact;
+const cover = "zigbee_bridge_coverage_v1";
+const put = (k, v) => test || global.set(k, v, mem);
 if (now < old.received_at) return null;
 const transport = fact.source === "mqtt.status";
 if (!transport && old.connected == null) {
@@ -13,28 +14,25 @@ if (!transport && old.connected == null) {
 }
 let next;
 if (transport) {
-  const up = fact.state === "connected";
+  const up = state === "connected";
   if (old.connected === up) return null;
-  fact.session = up ? String(now) + "-" + (msg._msgid || "mqtt") : old.session || "startup";
+  fact.session = up ? now + "-" + (msg._msgid || "mqtt") : old.session || "startup";
   next = { tick_at: old.tick_at, state: "unknown", changed_at: now, session: fact.session, connected: up,
     transport: fact, lost_at: old.lost_at ?? now, watermark: old.watermark };
 } else {
-  const policy = flow.get("zigbee_monitor_policy_v2", "persistent");
-  const limit = Number(policy?.failure_confirmation_s) * 1000;
-  if (old.connected !== true || !(now - fact.at <= limit) || fact.at < old.transport.at ||
-    fact.at <= old.watermark || fact.at < old.lost_at) return null;
+  if (old.connected !== true || at < old.transport.at || at <= old.watermark || at < old.lost_at ||
+    !(now - at <= flow.get("zigbee_monitor_policy_v2", "persistent")?.failure_confirmation_s * 1000)) return null;
   fact.session = old.session;
-  const stored = flow.get("zigbee_network_monitor_state_v1" + (test ? "__test" : ""), test ? undefined : "persistent");
-  if (stored?.incident_open && fact.at <= stored.bridge_down?.at) return null;
-  next = { ...old, state: fact.state, watermark: fact.at, direct: fact,
-    changed_at: old.state === fact.state && !(old.direct?.expires && old.direct.expires <= now) ? old.changed_at : now,
-    first_sample: old.first_sample ?? fact, lost_at: null };
+  const s = flow.get("zigbee_network_monitor_state_v1" + (test ? "__test" : ""), test ? undefined : "persistent");
+  if (s?.incident_open && at <= s.bridge_down?.at) return null;
+  next = { ...old, state, watermark: at, direct: fact, first_sample: old.first_sample ?? fact, lost_at: null };
+  if (old.state !== state || (old.direct?.expires || Infinity) <= now) {
+    next.changed_at = now;
+    if (state === "offline") put("zigbee_bridge_outage_v1", "" + Math.random());
+  }
 }
 next.received_at = now;
-if (!test) {
-  const k = "zigbee_bridge_coverage_v1";
-  flow.set(k, fact.state === "offline" ? global.get(k, memory) ?? flow.get(k, memory) : undefined, memory);
-  global.set(k, undefined, memory);
-}
-flow.set(key, next, memory);
+if (!test) flow.set(cover, state === "offline" ? global.get(cover, mem) ?? flow.get(cover, mem) : undefined, mem);
+put(cover);
+flow.set(key, next, mem);
 return msg;
