@@ -42,11 +42,17 @@ function confirmProfile(reply, route) {
   if (reply?.model !== route.model || reply.reasoningEffort !== route.effort) throw Error('thread_profile_changed');
 }
 
-function claudeProfile(decision) {
-  // Native aliases resolve against the installed provider. Never fall back
-  // to an inherited/default model when an alias or effort is unavailable.
-  const model = decision.tier === 'luna' ? 'haiku' : 'sonnet';
-  return {...decision, model};
+function claudeProfile(decision, rows) {
+  const family = decision.tier === 'luna' ? 'haiku' : 'sonnet';
+  const candidates = rows.filter(row => row.value === family && !row.hidden && !row.deprecated);
+  const [row] = candidates;
+  if (candidates.length !== 1 || typeof row.resolvedModel !== 'string' ||
+      !/^claude-(haiku|sonnet)-[a-z0-9._@-]+(?:\[1m\])?$/.test(row.resolvedModel) ||
+      !row.resolvedModel.startsWith('claude-' + family + '-') || row.supportsEffort !== true ||
+      !Array.isArray(row.supportedEffortLevels) || !row.supportedEffortLevels.includes(decision.effort))
+    throw Error('unsupported Claude model or effort');
+  // Pin the resolved ID for execution, resume, retries and session isolation.
+  return {...decision, model: row.resolvedModel};
 }
 
 function claudeArgs(route, sessionId, message, instructions) {
@@ -58,9 +64,13 @@ function claudeArgs(route, sessionId, message, instructions) {
 
 function observedClaude(result, route) {
   const models = Object.keys(result.modelUsage || {});
-  const model = result.model || models.find(name => name.split('-').includes(route.model)) || models[0];
+  // Usage can also contain auxiliary Haiku calls. Do not mistake one for the main turn.
+  const base = name => name.replace(/\[1m\]$/, '');
+  const matches = name => base(name) === base(route.model);
+  const model = result.model || models.find(matches) || (models.length === 1 ? models[0] : null);
+  if (!model && models.length) throw Error('ambiguous Claude model usage');
   const effort = result.effort ?? result.reasoning_effort;
-  if ((model && !model.split('-').includes(route.model)) || (effort && effort !== route.effort))
+  if ((model && !matches(model)) || (effort && effort !== route.effort))
     throw Error('effective profile changed');
   return {model: model ?? null, effort: effort ?? null};
 }

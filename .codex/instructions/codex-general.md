@@ -44,6 +44,13 @@ contract. Never treat the UI's last model, parent's model or a server default
 as a routing decision. Astra (or the provider's highest-cost tier) is reserved
 for exceptional tasks with a concrete reason.
 
+Either Codex or Claude Code may validate changes, run the required tests and
+perform an independent review in a separate read-only thread. Choose based on
+access, evidence, cost and risk. Record the commands, results and limitations.
+Keep all required checks, approvals and reviewers. Where author and reviewer
+must match, select the same model and effort before authoring. A second
+provider can supplement that review but cannot replace it.
+
 Resolve both values before the initial inference where supported; record the
 role, selected model, effort and concise rationale in the task handoff. Check
 the effective values when the client exposes them. If explicit selection or
@@ -279,6 +286,14 @@ quando compatível com o contrato protegido. Nunca trate o último modelo da
 interface, o modelo da thread pai ou o padrão do servidor como decisão de
 roteamento. Reserve Astra (ou a categoria de maior custo do provedor) para
 casos excepcionais com motivo concreto.
+
+Tanto o Codex quanto o Claude Code podem validar mudanças, executar os testes
+obrigatórios e fazer revisão independente em outra thread somente de leitura.
+Escolha conforme acesso, evidências, custo e risco. Registre comandos,
+resultados e limitações. Preserve verificações, aprovações e revisores
+obrigatórios. Quando houver paridade, escolha o mesmo modelo e esforço para
+autoria e revisão antes de iniciar a autoria. Outro provedor pode complementar
+essa revisão sem substituí-la.
 
 Resolva os dois valores antes da primeira inferência quando houver suporte;
 registre o papel, modelo, esforço e motivo conciso no encaminhamento da tarefa.

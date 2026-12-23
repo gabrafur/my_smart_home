@@ -18,11 +18,21 @@ Ordinary independent reviews use their own profile, except where the protected
 contract requires parity: select a suitable common profile up front and retain
 sealed verification.
 
+Either Codex or Claude Code may validate changes, run the required tests and
+perform an independent review in a separate read-only thread. Choose based on
+access, evidence, cost and risk. Record the commands, results and limitations.
+Keep all required checks, approvals and reviewers. Where author and reviewer
+must match, select the same model and effort before authoring. A second
+provider can supplement that review but cannot replace it.
+
 The Home Assistant card starts in automatic mode. Manual category and effort
 apply to one successful send. Reloading restores the draft only. The bridge
 uses the visible Codex catalog and selects the newest compatible family member.
-It passes Claude Code its native Haiku or Sonnet alias, effort and canonical
-instructions. The response separates requested and observed values. Missing
+Before sending a task to Claude Code, the bridge queries its catalog and resolves
+Haiku for simple tasks (low) or Sonnet for engineering and review (medium)
+and high risk (high). If the profile is unavailable, the bridge stops the
+request. The resolved version and effort stay fixed for the session.
+The response separates requested and observed values. Missing
 telemetry stays null. Session keys separate profiles. The rules in
 `ia-bridge/model-routing.js` use task wording as a heuristic. They confer no
 authority and cannot select Astra or Opus. Exceptional work requires a separate

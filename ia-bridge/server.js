@@ -1,4 +1,5 @@
 const { repairProxy } = require('./local-ai-proxy-repair');
+const {claudeCatalog} = require('./claude-catalog');
 const routing = require('./model-routing');
 const http = require('http');
 const { spawn } = require('child_process');
@@ -564,7 +565,7 @@ const server = http.createServer((req, res) => {
     try {
       route = agent === 'codex'
         ? resolveCodex(await codexRateLimits.models(), decision, payload)
-        : routing.claudeProfile(decision);
+        : routing.claudeProfile(decision, await claudeCatalog(WORKDIR));
     } catch {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'model or effort unavailable' }));

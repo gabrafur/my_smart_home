@@ -13,7 +13,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g \
-    @anthropic-ai/claude-code@2.1.197 \
+    @anthropic-ai/claude-code@2.1.353 \
     @openai/codex@0.179.0
 
 # --dangerously-skip-permissions refuses to run as root/sudo, so run as the
@@ -23,7 +23,7 @@ RUN mkdir -p /home/node/.claude /home/node/.codex && \
     chown -R node:node /home/node/.claude /home/node/.codex
 
 WORKDIR /app
-COPY server.js model-routing.js history.js usage.js codex-options.js codex-rate-limits.js agent-errors.js local-ai-mcp-health.js local-ai-proxy-repair.js \
+COPY server.js claude-catalog.js model-routing.js history.js usage.js codex-options.js codex-rate-limits.js agent-errors.js local-ai-mcp-health.js local-ai-proxy-repair.js \
   configure-git-workspace.js configure-local-ai-mcp.js bootstrap.js package.json ./
 RUN chown -R node:node /app
 

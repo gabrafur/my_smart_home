@@ -43,12 +43,17 @@ test('absent capability, hidden model or unsupported override cannot select a de
   assert.equal(resolveCodex(rows, decision, {model:'terra',reasoning_effort:'medium'}).model,'gpt-8.10-terra');
 });
 
-test('Claude receives native aliases, effort and canonical guidance on start and resume', () => {
+const claudeRows = ['haiku','sonnet'].map(value => ({
+  value, resolvedModel: 'claude-' + value + '-future', supportsEffort: true,
+  supportedEffortLevels: ['low','medium','high'],
+}));
+
+test('Claude receives resolved models, effort and canonical guidance on start and resume', () => {
   for (const [text, model, effort] of [['status','haiku','low'],['review','sonnet','medium'],['security','sonnet','high']]) {
-    const route = routing.claudeProfile(routing.assess(text));
+    const route = routing.claudeProfile(routing.assess(text), claudeRows);
     for (const session of [null, 'prior']) {
       const args = routing.claudeArgs(route, session, text, 'instructions');
-      assert.equal(args[args.indexOf('--model') + 1], model);
+      assert.equal(args[args.indexOf('--model') + 1], 'claude-' + model + '-future');
       assert.equal(args[args.indexOf('--effort') + 1], effort);
       assert.equal(args[args.indexOf('--append-system-prompt') + 1], 'instructions');
       assert.equal(args.includes('--resume'), Boolean(session));
@@ -59,4 +64,44 @@ test('Claude receives native aliases, effort and canonical guidance on start and
     assert.throws(() => routing.observedClaude({model:'claude-opus'}, route));
     assert.throws(() => routing.observedClaude({effort:'max'}, route));
   }
+});
+
+test('Claude rejects missing effort, ambiguous aliases and model drift', () => {
+  const d = routing.assess('status');
+  const [h] = claudeRows;
+  for (const rows of [[], [h,h], [{...h, supportsEffort: false}], [{...h, hidden: true}],
+    [{...h, supportedEffortLevels:['high']}], [{...h, resolvedModel:'claude-opus-9'}]]) {
+    assert.throws(() => routing.claudeProfile(d, rows));
+  }
+  const long = routing.claudeProfile(d, [{...h, resolvedModel: h.resolvedModel + '[1m]'}]);
+  assert.equal(routing.observedClaude({modelUsage:{[h.resolvedModel]:{}}},long).model,h.resolvedModel);
+  const review = routing.claudeProfile(routing.assess('review'),claudeRows);
+  assert.equal(routing.observedClaude({modelUsage:{[h.resolvedModel]:{},[review.model]:{}}},review).model,review.model);
+  const route = routing.claudeProfile(d, [{value:'default',resolvedModel:'claude-opus-9'},h]);
+  assert.throws(() => routing.observedClaude({model:'claude-haiku-old'}, route));
+  assert.deepEqual(routing.observedClaude({modelUsage:{'claude-haiku-future':{}},effort:'low'}, route),
+    {model:'claude-haiku-future', effort:'low'});
+});
+
+test('Claude catalog uses only initialize, shares concurrent probes and refreshes after errors', async () => {
+  const {claudeCatalog} = require('./claude-catalog');
+  const {Writable} = require('node:stream');
+  let calls = 0;
+  function execute(command, args, options, done) {
+    calls++;
+    assert.equal(command,'claude');
+    assert.ok(args.includes('--no-session-persistence'));
+    return {stdin:new Writable({write(chunk, encoding, cb) {
+      const req = JSON.parse(chunk);
+      assert.deepEqual(req.request,{subtype:'initialize'});
+      done(null, calls === 1 ? '{}' : JSON.stringify({type:'control_response',response:{
+        request_id:req.request_id, subtype:'success', response:{models:claudeRows}}}));
+      cb();
+    }})};
+  }
+  const a = claudeCatalog('.',execute);
+  assert.equal(a,claudeCatalog('.',execute));
+  await assert.rejects(a,/unavailable/);
+  assert.deepEqual(await claudeCatalog('.',execute),claudeRows);
+  assert.equal(calls,2);
 });

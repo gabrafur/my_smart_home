@@ -18,11 +18,22 @@ o efetivo. Revise de forma independente com perfil próprio, salvo quando o
 contrato protegido exigir paridade: nesse caso, escolha previamente o perfil
 comum adequado e mantenha a verificação selada.
 
+Tanto o Codex quanto o Claude Code podem validar mudanças, executar os testes
+obrigatórios e fazer revisão independente em outra thread somente de leitura.
+Escolha conforme acesso, evidências, custo e risco. Registre comandos,
+resultados e limitações. Preserve verificações, aprovações e revisores
+obrigatórios. Quando houver paridade, escolha o mesmo modelo e esforço para
+autoria e revisão antes de iniciar a autoria. Outro provedor pode complementar
+essa revisão sem substituí-la.
+
 O cartão do Home Assistant começa no modo automático. A categoria e o esforço
 manuais valem para um envio bem-sucedido. Recarregar restaura só o rascunho.
 A ponte consulta o catálogo visível do Codex e escolhe a versão compatível mais
-recente da família. Para o Claude Code, envia o alias nativo Haiku ou Sonnet,
-o esforço e as instruções canônicas. A resposta separa o pedido dos valores
+recente da família. Antes de enviar ao Claude Code, consulta o catálogo do
+cliente e resolve Haiku para tarefas simples (low) ou Sonnet para engenharia
+e revisão (medium) e alto risco (high). Se o perfil não estiver disponível,
+a ponte interrompe o envio. A versão resolvida e o esforço ficam fixos na
+sessão. A resposta separa o pedido dos valores
 observados. Dados ausentes ficam nulos. As chaves de sessão separam perfis.
 As regras em `ia-bridge/model-routing.js` estimam a complexidade pelo texto.
 Não concedem autoridade nem selecionam Astra ou Opus. Casos excepcionais
