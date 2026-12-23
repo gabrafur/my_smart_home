@@ -31,7 +31,7 @@ HOUSE = Path('/mnt/data/docker')
 HOUSE_LOCK = HOUSE / '.daily-maintenance.lock'
 DOMAINS = ('backup', 'home-assistant', 'maintenance', 'diagnostics', 'deployment', 'access')
 WAIT = 900
-PLAN_DAILY, CHANNEL_DAILY, DAY = 3, 12, 86400
+PLAN_DAILY, CHANNEL_DAILY, DAY = 3, 40, 86400
 ROOTS = (HOUSE, Path('/usr/local/lib'), Path('/usr/local/sbin'), Path('/etc/systemd/system'))
 # Flows have their own API and reviewers. HA storage only changes through HA.
 # The rest is credentials, locks, triggers or state written by live services.

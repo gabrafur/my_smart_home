@@ -46,7 +46,7 @@ changes to the approval control.
   or an expired request means no change. A refusal closes the plan and blocks
   another one with the same effect for 24 hours.
 - There is one unanswered request at a time in the whole channel, at most three per
-  day for each plan and twelve in total. An approval is used once.
+  day for each plan and forty in total. An approval is used once.
 - Applying takes the house's daily lock. Each swap checks what came out; if it
   was somebody else's change, it goes back and the change stops.
 - A failure while applying or checking restores the previous state. When that is

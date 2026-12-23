@@ -46,7 +46,7 @@ no controle de aprovação.
   Sem resposta ou com prazo vencido, nada muda. Uma recusa encerra o plano e
   bloqueia por 24 horas outro com o mesmo efeito.
 - Há um pedido sem resposta por vez em todo o canal, no máximo três por dia para cada
-  plano e doze no total. Uma aprovação é usada uma única vez.
+  plano e quarenta no total. Uma aprovação é usada uma única vez.
 - A aplicação usa a trava diária da casa. Cada troca confere o que saiu do lugar;
   se era a mudança de outra pessoa, ela volta e a aplicação para.
 - Falha na aplicação ou na conferência restaura o estado anterior. Se isso não
