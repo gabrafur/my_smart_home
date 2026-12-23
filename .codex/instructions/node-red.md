@@ -54,6 +54,20 @@ a refusal as `INVALID_ARGUMENT`. Reconcile a timeout before resubmission.
 Never create a replacement ID to evade a gate or issue your own approval.
 See `docs/raspberry-mcp/reference/nodered-administration.en.md`.
 
+## Published is not deployed
+
+A commit on GitHub, green in CI, changes nothing at home. Close a flow change
+only after comparing the active nodes with the published ones, with
+`node scripts/flow-delivery-gap.mjs`, and checking the final message or effect.
+Report one of these states: developed, tested, published, reviewed, approved,
+deployed, validated in operation, waiting for a real event, or blocked. Never
+report a later state without proof of the earlier ones. A text correction must
+not wait for unrelated deployments: send it in its own batch.
+
+Notices show accumulated time in days, hours and minutes, without zero units.
+Test the text that reaches Home Assistant and the phone, in both languages,
+because a later node may rewrite it.
+
 ## Mandatory organization of Node-RED canvases
 
 Before a Node-RED deploy, commit or push, organize groups and reading
@@ -330,6 +344,20 @@ cliente pode mascarar uma recusa com `INVALID_ARGUMENT`. Reconcilie um tempo
 esgotado antes de reenviar. Nunca troque o ID para contornar o controle nem
 emita a própria aprovação. Consulte
 `docs/raspberry-mcp/reference/nodered-administration.md`.
+
+## Publicado não é implantado
+
+Um commit no GitHub, com CI verde, não muda nada na casa. Só encerre uma
+mudança de fluxo depois de comparar os nós ativos com os publicados, com
+`node scripts/flow-delivery-gap.mjs`, e conferir a mensagem ou o efeito final.
+Informe um destes estados: desenvolvido, testado, publicado, revisado,
+aprovado, implantado, validado em funcionamento, aguardando evento real ou
+bloqueado. Nunca informe um estado posterior sem prova dos anteriores. Correção
+de texto não espera implantações sem relação: envie em lote próprio.
+
+Avisos mostram tempo acumulado em dias, horas e minutos, sem unidades zeradas.
+Teste o texto que chega ao Home Assistant e ao celular, nos dois idiomas,
+porque um nó posterior pode reescrevê-lo.
 
 ## Organização obrigatória dos canvases Node-RED
 

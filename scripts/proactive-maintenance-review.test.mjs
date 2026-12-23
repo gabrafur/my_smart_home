@@ -928,3 +928,17 @@ test("weekly digest goes out once on Sunday morning with open items and near mis
     assert.equal(again.weekly_digest.state, "not_due", "only once per Sunday");
   } finally { fixture.cleanup(); }
 });
+
+test("a published flow that production has not received is reported until it is deployed", () => {
+  const gap = { pending: 7, missing: 1, changed: 6, extra: 0, layout_only: 2, commit: "abcdef12",
+    tabs: [{ name: "observabilidade_global", nodes: 6 }, { name: "monitoramento_cftv", nodes: 1 }] };
+  const find = (data) => evaluate(replace(healthy(), "nodered.published_gap", data), policy()).filter((f) => f.key === "nodered.published_not_deployed");
+  const [finding] = find(gap);
+  assert.equal(finding.priority, "P2");
+  assert.match(finding.title, /ainda não implantado no Node-RED: 7 nó/);
+  assert.match(finding.proposed_action, /observabilidade_global \(6\), monitoramento_cftv \(1\)/);
+  assert.equal(finding.auto_action, null, "a gap never deploys anything by itself");
+  assert.equal(find({ ...gap, pending: 9, changed: 8 })[0].bucket, finding.bucket, "a different count alone is not news");
+  assert.deepEqual(find({ ...gap, pending: 0, tabs: [] }), [], "layout-only differences are not a missing deployment");
+  assert.deepEqual(find(null), []);
+});

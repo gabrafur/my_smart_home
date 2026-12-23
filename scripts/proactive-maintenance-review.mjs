@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { resolveSystemDisk, storageIdentity, storagePeriodKey, STORAGE_BASELINE_MAX_MS } from "./host-memory-guardian.mjs";
+import { readGap, summarizeGap } from "./flow-delivery-gap.mjs";
 import { measureHeadroom } from "./limits-headroom.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -697,6 +698,17 @@ export const SOURCES = [
     },
   },
   {
+    id: "nodered.published_gap",
+    origin: "published nodered/flows.json (origin/main) compared with the flows Node-RED has active",
+    collect(ctx) {
+      // 22/12/2026: corrected notification texts were on GitHub, green in CI, while production
+      // kept sending the old ones. Only tab names and counts leave this source.
+      const { commit, gap } = readGap({ repoRoot: ctx.repoRoot, run: ctx.run, timeout: ctx.policy.budget.command_timeout_ms });
+      const summary = summarizeGap(gap);
+      return { ...summary, commit: commit.slice(0, 8), tabs: summary.tabs.slice(0, 40) };
+    },
+  },
+  {
     id: "repo.limits_headroom",
     origin: "size of the files bounded by publication checks (AGENTS.md, Node-RED functions of size-limited tabs)",
     collect(ctx) {
@@ -1183,6 +1195,21 @@ export function evaluate(evidence, policy) {
         evidence: ["zigbee.link_quality"],
       });
     }
+  }
+
+  const gap = data("nodered.published_gap");
+  if (gap?.pending > 0) {
+    const names = gap.tabs.slice(0, 5).map((tab) => `${tab.name} (${tab.nodes})`).join(", ");
+    const more = gap.tabs.length > 5 ? ` e mais ${gap.tabs.length - 5} aba(s)` : "";
+    add({
+      key: "nodered.published_not_deployed", priority: "P2", risk: "médio",
+      title: `Publicado e ainda não implantado no Node-RED: ${gap.pending} nó(s)`,
+      benefit: "Evita dar por concluída uma correção que a casa ainda não recebeu.",
+      proposed_action: `Encaminhar pela rota oficial de implantação: ${names}${more}. ` +
+        "Detalhe com node scripts/flow-delivery-gap.mjs. Publicação no GitHub não conclui a implantação.",
+      // A new tab in the gap is worth announcing again; a different count is not.
+      bucket: gap.tabs.map((tab) => tab.name).sort().join("|").slice(0, 400), evidence: ["nodered.published_gap"],
+    });
   }
 
   const headroom = (data("repo.limits_headroom")?.items ?? []).filter((item) => item.percent >= t.headroom_warn_percent);

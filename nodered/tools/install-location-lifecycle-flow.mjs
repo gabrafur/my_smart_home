@@ -667,12 +667,25 @@ blockedNotice.wires = [["vehicle_visual_blocked_notification_catalog"]];
 grouped(executionGroup.id, {
   id: "vehicle_visual_blocked_notification_catalog", type: "change", z: VEHICLE_TAB, g: executionGroup.id,
   name: "Texto pt-BR/en", x: 765, y: 900, wires: [["vehicle_primary_manual_refresh_blocked_notification_v1"]],
-  rules: [{ t: "set", p: "notification", pt: "msg", tot: "jsonata", to: `{
+  rules: [{ t: "set", p: "notification", pt: "msg", tot: "jsonata", to: `(
+  /* Presentation only: the wait itself stays in seconds. */
+  $wait := vehicle_notification_wait_s;
+  $phrase := function($seconds, $names, $and) {(
+    $n := $seconds < 60 ? $ceil($seconds) : $ceil($seconds / 60) * 60;
+    $values := [$floor($n / 86400), $floor($n % 86400 / 3600), $floor($n % 3600 / 60), $n % 60];
+    $parts := [$map($values, function($v, $i) { $v > 0 ? $string($v) & " " & $names[$i] & ($v = 1 ? "" : "s") })];
+    $count($parts) < 2 ? $parts[0] : $join($parts[[0..$count($parts) - 2]], ", ") & $and & $parts[-1]
+  )};
+  $known := $type($wait) = "number" and $wait > 0;
+  {
     "id":notification.id,"severity":"info","title":"Atualização do vehicle_primary não enviada",
-    "message":"Já existe uma tentativa dentro da janela de proteção. Nenhuma nova consulta foi enviada; reavaliar em " & vehicle_notification_wait_s & " s.",
+    "message":"Já existe uma tentativa dentro da janela de proteção. Nenhuma nova consulta foi enviada" &
+      ($known ? "; reavaliar em " & $phrase($wait, ["dia","hora","minuto","segundo"], " e ") : "") & ".",
     "translations":{"en":{"title":"Vehicle: refresh request held",
-      "message":"A recent refresh attempt is still within its cooldown window. No new request was sent. Check again in " & vehicle_notification_wait_s & " seconds."}}
-  }` }],
+      "message":"A recent refresh attempt is still within its cooldown window. No new request was sent." &
+        ($known ? " Check again in " & $phrase($wait, ["day","hour","minute","second"], " and ") & "." : "")}}
+  }
+)` }],
 });
 
 const remoteMonitor = required("vehicle_primary_remote_command_monitor_v1");

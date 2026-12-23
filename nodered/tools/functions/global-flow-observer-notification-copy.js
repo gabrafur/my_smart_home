@@ -86,7 +86,7 @@ if (!en && kind === "integration_failure" && domain === "ipp" &&
     alert.message = `O Home Assistant tenta conectar à impressora há ${elapsedText(facts.minutes, "pt-BR")}. ` +
         "O estado da impressora pode estar desatualizado. O que fazer: confira se ela está ligada e na rede. " +
         "Se a falha persistir, consulte a integração IPP em Configurações → Dispositivos e serviços.";
-    severity = "critical";
+    severity ??= "critical";
     en = {
         title: "Printer: IPP connection pending",
         message: `Home Assistant has been trying to connect to the printer for ${elapsedText(facts.minutes, "en")}. ` +

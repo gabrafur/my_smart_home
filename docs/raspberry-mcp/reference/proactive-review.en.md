@@ -68,6 +68,7 @@ asks the executor to record the follow-up with `ack`.
 | `zigbee.devices_offline` | Time without contact of each Zigbee module (names and ages; never keys or addresses) |
 | `docker.update_recovery` | Existence and state of the private Docker recovery record (never its content) |
 | `ci.public` | Latest runs of the public validation on `main` (GitHub Actions) |
+| `nodered.published_gap` | Flows published on `origin/main` that Node-RED does not have active yet (tabs and counts only) |
 
 Per-connection instances (`Accept=yes`) of the admin executor and of the private
 notice reader use `CollectMode=inactive-or-failed`
@@ -155,6 +156,11 @@ had been negotiating only 900 mA for weeks without anyone knowing):
   `zigbee_weak_lqi` or a module without a route on the map, leaving out the ones
   already in `zigbee.devices_offline`, and P3 `zigbee.route_map_stale` when the
   map is older than `zigbee_map_max_age_hours`.
+- `nodered.published_gap` uses `scripts/flow-delivery-gap.mjs`, which compares
+  the published `nodered/flows.json` with the active one node by node. It opens
+  P2 `nodered.published_not_deployed` while they differ and announces it again
+  when a new tab joins the list. Layout-only differences do not count. It
+  deploys nothing. The published side is the last `origin/main` fetched here.
 - `repo.limits_headroom` uses `scripts/limits-headroom.mjs`, which measures
   `AGENTS.md` (32 KiB) and the largest function of each Node-RED tab with a size
   ceiling in the tests. It opens P3 `repo.limits_headroom` from
