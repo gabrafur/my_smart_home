@@ -105,3 +105,15 @@ test('Claude catalog uses only initialize, shares concurrent probes and refreshe
   assert.deepEqual(await claudeCatalog('.',execute),claudeRows);
   assert.equal(calls,2);
 });
+
+test('Claude process environment cannot override the selected profile', () => {
+  const {claudeEnvironment} = require('./claude-catalog');
+  const parent = Object.freeze({CLAUDE_CONFIG_DIR:'/personal', ANTHROPIC_MODEL:'claude-opus',
+    CLAUDE_CODE_EFFORT_LEVEL:'max', ANTHROPIC_DEFAULT_HAIKU_MODEL:'claude-opus'});
+  assert.deepEqual(claudeEnvironment(parent), {CLAUDE_CONFIG_DIR:'/personal'});
+  for (const text of ['status','review','security']) {
+    const profile = routing.claudeProfile(routing.assess(text),claudeRows);
+    assert.deepEqual(claudeEnvironment(parent,profile), {CLAUDE_CONFIG_DIR:'/personal',
+      ANTHROPIC_MODEL:profile.model, CLAUDE_CODE_EFFORT_LEVEL:profile.effort});
+  }
+});

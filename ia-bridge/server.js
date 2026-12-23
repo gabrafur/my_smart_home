@@ -1,5 +1,5 @@
 const { repairProxy } = require('./local-ai-proxy-repair');
-const {claudeCatalog} = require('./claude-catalog');
+const {claudeCatalog, claudeEnvironment} = require('./claude-catalog');
 const routing = require('./model-routing');
 const http = require('http');
 const { spawn } = require('child_process');
@@ -128,10 +128,10 @@ function ensureClaudeWorkspaceTrust() {
   }
 }
 
-function spawnCli(command, args) {
+function spawnCli(command, args, env = process.env) {
   const child = spawn(command, args, {
     cwd: WORKDIR,
-    env: process.env,
+    env,
     detached: true,
   });
 
@@ -245,7 +245,7 @@ function runClaude(message, sessionId, route) {
       .map(file => fs.readFileSync(path.join(WORKDIR, file), 'utf8')).join('\n');
     const args = routing.claudeArgs(route, sessionId, message, instructions);
     args.splice(1, 0, '--dangerously-skip-permissions');
-    const child = spawnCli('claude', args);
+    const child = spawnCli('claude', args, claudeEnvironment(process.env, route));
 
     let stdout = '';
     let stderr = '';
