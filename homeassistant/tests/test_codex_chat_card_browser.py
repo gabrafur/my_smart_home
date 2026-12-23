@@ -99,7 +99,7 @@ window.addEventListener('unhandledrejection',(event)=>pageErrors.push(String(eve
   input.value='rascunho no navegador';
   input.dispatchEvent(new InputEvent('input',{{bubbles:true,inputType:'insertText',data:'r'}}));
   let model=card.shadowRoot.querySelector('[data-setting="model"]');
-  model.value='gpt-5.6-terra';
+  model.value='terra';
   model.dispatchEvent(new Event('change',{{bubbles:true}}));
   let reasoning=card.shadowRoot.querySelector('[data-setting="reasoning"]');
   reasoning.value='ultra';
@@ -276,7 +276,7 @@ window.addEventListener('unhandledrejection',(event)=>pageErrors.push(String(eve
                 self.assertGreaterEqual(result["composerPaddingBottom"], 10)
                 self.assertEqual(result["historyCalls"], 1)
                 self.assertEqual(result["restoredDraft"], "rascunho no navegador")
-                self.assertEqual(result["restoredModel"], "gpt-5.6-terra")
+                self.assertEqual(result["restoredModel"], "terra")
                 self.assertEqual(result["restoredReasoning"], "ultra")
                 self.assertEqual(result["persistedBeforeRemount"]["draft"], "rascunho no navegador")
                 self.assertEqual(result["pageErrors"], [])
