@@ -32,7 +32,7 @@ route, and socket:
 
 | Target | Action | What Home Assistant runs | Confirmation |
 | --- | --- | --- | --- |
-| `ar_condicionado_escritorio` | `on` / `off` | `switch.turn_on/off` on `switch.ar_condicionado_escritorio_power` | state read back |
+| `ar_condicionado_escritorio` | `on` / `off` | `switch.turn_on/off` on `switch.ar_condicionado_escritorio_power` | HA state, physical application unconfirmed |
 | `workstation_primary` | `poweroff` | `script.turn_on` on `script.pc_desligar` | only that the script ran; the PC is not read |
 | `portao_garagem` | `pulse` | `button.press` on `button.acionar_portao_da_garagem` | only that the button registered the pulse |
 
@@ -126,13 +126,15 @@ Two tools, on the same broker:
   value is not valid, never the query time). On `climate.*`, `current_temperature_measured_at`
   is always `null` because the integration gives the attribute no time of its own, and
   `current_temperature_value_since` says since when the value has been the same, from the
-  24 h recorder history; a mode or fan change does not reset it. Since 2026-12-02 every
-  `climate.*` row carries `current_temperature_link`, which separates `stable_value`,
-  `stale_link` and `unknown` with `certainty`, `basis`, `quiet_seconds` and the recorder
-  cadence (`observed_cadence`): only an unavailable entity proves `stale_link`; no reported
-  temperature is `unknown`; a write in the last hour is high-certainty `stable_value`; quiet
-  within the largest observed gap is medium, up to twice that gap is low, and beyond it stays
-  `unknown`, because the recorder writes only on change and never proves the device link. `ha_lights_read` has the same
+  24 h recorder history; a mode or fan change does not reset it.
+  Climate rows leave `measured_at`, `age_seconds` and `current_temperature_age_seconds`
+  null. `current_temperature_value_age_seconds` describes observed value duration
+  and `temperature_value_since` tracks the HA target separately. The first row
+  in the window provides only a lower bound. Recorder cadence includes changes
+  to other attributes. Consequently `current_temperature_link` remains `unknown`
+  with low confidence even after a recent write. `stale_link` indicates that
+  HA reports the entity unavailable.
+  `ha_lights_read` has the same
   freshness fields, and `ha_actions_read` separates `observed_state`, `available`,
   `command_allowed_now` (with the blocking reason), `position_known` (false for the gate pulse)
   and `effect_readback`.
@@ -174,12 +176,44 @@ Since v5 (2026-11-26) the state is read back (`confirmed`/`unconfirmed`) wheneve
 the outcome is predictable: on/off for lights, `switch`, `fan`, `input_boolean`,
 and the TV (`media_player`: on is `on`, `idle`, `playing`, `paused`, or
 `buffering`; off is `off` or `standby`), play/pause/stop, `lock`, opening and
-closing a `cover`, `climate.turn_off`, `climate.set_hvac_mode` (against the
-requested mode), vacuum start/pause/return to base, and arming or disarming the
+closing a `cover`, vacuum start/pause/return to base, and arming or disarming the
 alarm. The TV gets a 20 s window because it wakes over the network. The vacuum,
 covers, and alarm get 15 s, and the air conditioner 10 s. The Moni panel always
 reports `unknown`, so alarm commands come back `unconfirmed`, which is the honest
-result. Volume, source, temperature, and the rest return `accepted` when Home
+result. Volume, source and other services without readback return `accepted` when Home
 Assistant accepted the service. To undo the wide scope, remove `generic` from
 the policy (the tools answer `generic_control_not_installed`) or return to v3
 with `ha-lights-r4/deploy.py rollback`.
+
+
+## Climate target verification
+
+The previous readback discarded `temperature`. The mode could match even with
+a different target. An LG ThinQ event can update the mode without providing a
+room sample time. The helper value in `last_set_temperature` can also survive
+power-off.
+
+For `climate.set_temperature`, the assistant compares numeric targets before
+and after one attempt. Only reads repeat during the 10 s observation window.
+`command_sent` indicates an attempt at `command_attempted_at`. `service_call`
+records HA acceptance or uncertainty. `reported_at` identifies the HA report
+and `readback_at` marks the query. `temperature_comparison` distinguishes four cases.
+
+- `changed_to_requested_in_ha` means the HA target changed to the requested value with an update after the attempt.
+- `matches_without_change_proof` means a match without time evidence of a change.
+- `reported_different` means the observed target differs.
+- `unknown` indicates missing valid numeric evidence.
+
+For all climate commands and the associated power switch, explicitly report
+**physical application unconfirmed** when `physical_confirmation=not_confirmed`.
+The state API supplies no independent device receipt. The result remains
+`unconfirmed` or `uncertain` if the service response was lost. Never retry automatically.
+
+Synthetic example after a read-only query
+
+> Room temperature reported as 26 °C, unchanged for two hours. Sample age
+> unknown. HA shows a target of 23 °C since 14:05. Physical application
+> unconfirmed.
+
+Run `node --test scripts/raspberry-mcp/ha-lights.test.mjs` to check cache,
+mismatch, invalid times, lost responses and single dispatch in simulation.

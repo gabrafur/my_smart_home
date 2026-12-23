@@ -30,7 +30,7 @@ broker, rota e socket:
 
 | Alvo | Ação | O que o Home Assistant executa | Confirmação |
 | --- | --- | --- | --- |
-| `ar_condicionado_escritorio` | `on` / `off` | `switch.turn_on/off` em `switch.ar_condicionado_escritorio_power` | estado lido de volta |
+| `ar_condicionado_escritorio` | `on` / `off` | `switch.turn_on/off` em `switch.ar_condicionado_escritorio_power` | estado do HA, aplicação física não confirmada |
 | `workstation_primary` | `poweroff` | `script.turn_on` em `script.pc_desligar` | só que o script rodou; o PC não é lido |
 | `portao_garagem` | `pulse` | `button.press` em `button.acionar_portao_da_garagem` | só que o botão registrou o pulso |
 
@@ -118,13 +118,15 @@ porque só ele e quem mora na casa têm acesso a ela. Duas ferramentas, no mesmo
   válido, nunca a hora da consulta). Nos `climate.*`, `current_temperature_measured_at` é
   sempre `null`, porque a integração não dá horário ao atributo. `current_temperature_value_since`
   diz desde quando o valor é o mesmo, pelo histórico do recorder de 24 h; trocar o modo ou o
-  ventilador não o zera. Desde 02/12/2026 cada `climate.*` traz `current_temperature_link`, que
-  separa `stable_value`, `stale_link` e `unknown` com `certainty`, `basis`, `quiet_seconds` e a
-  cadência observada no recorder (`observed_cadence`): só a entidade indisponível prova
-  `stale_link`; sem temperatura informada é `unknown`; gravação na última hora é `stable_value`
-  alto; silêncio dentro do maior intervalo já visto é médio, até o dobro é baixo, e acima disso
-  fica `unknown`, porque o recorder só grava quando algo muda e não prova o enlace com o
-  aparelho. `ha_lights_read` ganhou os mesmos campos de frescor, e `ha_actions_read`
+  ventilador não o zera.
+  Em climatização, `measured_at`, `age_seconds` e `current_temperature_age_seconds`
+  ficam nulos. `current_temperature_value_age_seconds` indica a duração observada
+  do valor e `temperature_value_since` acompanha separadamente o ajuste no HA.
+  O primeiro registro da janela só fornece um limite inferior. A cadência do
+  Recorder inclui mudanças de outros atributos. Assim, `current_temperature_link`
+  indica `unknown` com confiança baixa mesmo após uma gravação recente.
+  `stale_link` indica indisponibilidade reportada pelo HA.
+  `ha_lights_read` ganhou os mesmos campos de frescor, e `ha_actions_read`
   separa `observed_state`, `available`, `command_allowed_now` (com o motivo do bloqueio),
   `position_known` (falso no pulso do portão) e `effect_readback`.
   Para cada `climate.*` (todos os termostatos e ar-condicionados) a linha traz sempre a
@@ -169,12 +171,45 @@ por hora e 10 s. Cada comando é gravado antes do envio e nunca é reenviado.
 Desde a v5 (26/11/2026), o estado é lido de volta (`confirmed`/`unconfirmed`) sempre que o
 resultado é previsível: ligar e desligar de luzes, `switch`, `fan`, `input_boolean` e TV
 (`media_player`: ligada é `on`, `idle`, `playing`, `paused` ou `buffering`; desligada é `off`
-ou `standby`), play/pause/stop, `lock`, abrir e fechar `cover`, `climate.turn_off`,
-`climate.set_hvac_mode` (contra o modo pedido), início, pausa e volta à base do aspirador e
+ou `standby`), play/pause/stop, `lock`, abrir e fechar `cover`, início, pausa e volta à base do aspirador e
 armar ou desarmar o alarme. A TV tem 20 s de janela, porque acorda pela rede. Aspirador,
 cortina e alarme têm 15 s, e o ar-condicionado 10 s. O painel da Moni sempre informa
 `unknown`, então os comandos de alarme voltam `unconfirmed`, que é o resultado honesto.
-Volume, fonte, temperatura e o resto retornam `accepted` quando o Home Assistant aceitou o
+Volume, fonte e os demais serviços sem verificação posterior retornam `accepted` quando o Home Assistant aceitou o
 serviço. Para desfazer o alcance
 amplo, remova `generic` da política (as ferramentas respondem `generic_control_not_installed`)
 ou volte à v3 com `ha-lights-r4/deploy.py rollback`.
+
+
+## Verificação do ajuste de climatização
+
+A leitura anterior descartava o atributo `temperature`. O modo podia coincidir
+mesmo com ajuste divergente. No LG ThinQ, um evento da integração pode atualizar
+o modo sem informar a hora da amostra ambiente. O histórico do auxiliar
+`last_set_temperature` também pode sobreviver ao desligamento.
+
+Para `climate.set_temperature`, o assistente compara o ajuste numérico antes
+e depois de uma única tentativa. Durante até 10 s só repete consultas de leitura.
+`command_sent` indica tentativa em `command_attempted_at`. `service_call` registra
+o aceite do HA ou a incerteza. `reported_at` indica o relato do HA e
+`readback_at` marca a consulta. `temperature_comparison` distingue quatro casos.
+
+- `changed_to_requested_in_ha` indica mudança para o valor pedido no HA com atualização posterior à tentativa.
+- `matches_without_change_proof` indica coincidência sem evidência temporal de mudança.
+- `reported_different` indica divergência no estado consultado.
+- `unknown` indica que faltam dados numéricos válidos.
+
+Em todos os comandos de climatização e no interruptor de energia associado,
+informe explicitamente **aplicação física não confirmada** quando
+`physical_confirmation=not_confirmed`. A API de estados não fornece recibo
+independente do dispositivo. O resultado fica `unconfirmed` ou `uncertain`
+se a resposta do serviço se perder. Nunca reenvie automaticamente.
+
+Exemplo sintético de resposta após uma consulta de leitura
+
+> Ambiente reportado de 26 °C, mesmo valor há duas horas. Idade da medição
+> desconhecida. O HA registra ajuste de 23 °C desde 14h05. Aplicação física
+> não confirmada.
+
+Execute `node --test scripts/raspberry-mcp/ha-lights.test.mjs` para verificar
+cache, divergência, horários inválidos, perda da resposta e envio único em simulação.

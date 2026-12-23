@@ -129,3 +129,19 @@ console.log('lights route: whole-house control passed');
  }finally{server.close();fs.rmSync(dir,{recursive:true,force:true});}
  console.log('lights route: large entity page passed');
 }
+
+// Preserve separate acceptance, HA comparison and physical evidence in both MCP projections.
+{
+ const evidence={state:'unconfirmed',command_sent:true,service_call:'accepted',
+  requested_temperature:22.5,observed_temperature:22.5,temperature_comparison:'changed_to_requested_in_ha',
+  physical_confirmation:'not_confirmed',automatic_retry:false,collection_error:null};
+ const calls=[];
+ const climate=makeLightsRoute(prior,async req=>{calls.push(req);return evidence;});
+ const args={host:'raspberry',domain:'climate',entity_id:'climate.example',service:'set_temperature',data:{temperature:22.5}};
+ const reply=await climate({jsonrpc:'2.0',id:35,method:'tools/call',params:{name:'ha_service_call',arguments:args}});
+ assert.deepEqual(calls,[{name:'ha_service_call',arguments:args}]);
+ assert.deepEqual(reply.result.structuredContent,evidence);
+ assert.deepEqual(JSON.parse(reply.result.content[0].text),evidence);
+ for(const name of ['ha_entities_read','ha_service_call','ha_action_run'])
+  assert.match(list.result.tools.find(t=>t.name===name).description,/physical_confirmation/);
+}

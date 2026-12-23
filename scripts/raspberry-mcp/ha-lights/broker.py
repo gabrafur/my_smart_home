@@ -10,6 +10,7 @@ readback of the real Home Assistant state. A lost response is reported as
 import datetime
 import fcntl
 import json
+import math
 import os
 import re
 import sys
@@ -146,8 +147,10 @@ class HomeAssistant:
             if error.code == 404:
                 return {'state': 'missing', 'last_changed': None}
             raise
-        return {'state': row.get('state'), 'last_changed': row.get('last_changed'), 'last_updated': row.get('last_updated'),
-                'last_reported': row.get('last_reported')}
+        result = {key: row.get(key) for key in ('state', 'last_changed', 'last_updated', 'last_reported')}
+        if entity_id.startswith('climate.'):
+            result['temperature'] = temperature((row.get('attributes') or {}).get('temperature'))
+        return result
 
     def switch(self, entity_id, on):
         domain = entity_id.split('.', 1)[0]
@@ -326,6 +329,8 @@ def describe_action(policy, key, ha, ledger_rows=(), now=None):
            'state': observed['state'] if kind == 'power' else ('ready' if usable else observed['state']),
            'observed_state': observed['state'], 'collection_error': error}
     out.update(freshness(observed, now))
+    if kind == 'power':
+        out.update(DEVICE_EVIDENCE)
     out.update(available=usable, command_allowed_now=bool(usable and enabled and fits),
                command_blocked_reason=None if usable and enabled and fits else
                ('control_disabled' if not enabled else 'device_unavailable' if not usable else why),
@@ -335,7 +340,22 @@ def describe_action(policy, key, ha, ledger_rows=(), now=None):
     return out
 
 
-# current_temperature is measured; temperature (or the low/high pair) is what the owner set.
+def temperature(value):
+    return value if type(value) is int or (type(value) is float and math.isfinite(value)) else None
+
+
+def is_power_switch(policy, entity):
+    return any(action['kind'] == 'power' and action['entity_id'] == entity
+               for action in policy.get('actions', {}).values())
+
+
+def setpoint(row):
+    return temperature(row.get('temperature')) if row.get('state') not in UNAVAILABLE else None
+
+
+# These fields describe HA reports. No physical receipt is available through the state API.
+DEVICE_EVIDENCE = {'physical_confirmation': 'not_confirmed', 'confirmation_reason': 'no_device_receipt'}
+
 CLIMATE_READINGS = ('current_temperature', 'temperature', 'target_temp_low', 'target_temp_high', 'current_humidity',
                     'hvac_action', 'fan_mode', 'swing_mode', 'preset_mode', 'temperature_unit', 'unit_of_measurement')
 
@@ -345,6 +365,10 @@ def climate_readings(attributes):
     out = {'current_temperature': None, 'temperature': None}  # always present: null means not reported
     for key in CLIMATE_READINGS:
         value = attributes.get(key)
+        if key in ('temperature', 'current_temperature', 'target_temp_low', 'target_temp_high'):
+            if key in attributes:
+                out[key] = temperature(value)
+            continue
         if type(value) is bool or value is None:
             continue
         if type(value) in (int, float):
@@ -373,7 +397,7 @@ def last_set_readings(rows):
             if type(entity) is not str or not entity.startswith('climate.') or type(entry) is not dict:
                 continue
             value, stamp = entry.get('temperature'), entry.get('set_at')
-            if type(value) in (int, float) and type(value) is not bool:
+            if temperature(value) is not None:
                 out[entity] = (value, stamp if type(stamp) is str and STAMP.fullmatch(stamp) else None)
         return out
     return {}
@@ -387,58 +411,51 @@ def climate_history(ha, entity_id, now):
         return None
 
 
-RECENT_REPORT_SECONDS = 3600
 LINK_COVERAGE = ['recorder_writes_only_on_change', 'no_integration_poll_time', 'not_device_link_proof']
 
 
-def temperature_link(rows, available, now, value=0):
-    """stable_value x stale_link x unknown for current_temperature (B4, 02/12/2026).
-
-    Home Assistant writes a climate row only when something changes, so a quiet value may be a stable room or a
-    silent integration. Only an unavailable entity proves a broken link. A recent write proves the integration
-    delivered data; a quiet period is judged against the gaps this entity itself showed in the window."""
+def temperature_link(rows, available, now, value):
+    """Recorder writes include unrelated changes. Cadence cannot establish sample freshness."""
     if not available:
         return {'classification': 'stale_link', 'certainty': 'high', 'basis': 'home_assistant_reports_entity_unavailable',
                 'quiet_seconds': None, 'observed_cadence': None, 'coverage': LINK_COVERAGE}
     if value is None:
-        return {'classification': 'unknown', 'certainty': 'high', 'basis': 'device_reports_no_current_temperature',
+        return {'classification': 'unknown', 'certainty': 'low', 'basis': 'no_current_temperature',
                 'quiet_seconds': None, 'observed_cadence': None, 'coverage': LINK_COVERAGE}
     if rows is None:
         return {'classification': 'unknown', 'certainty': 'low', 'basis': 'history_unavailable', 'quiet_seconds': None,
                 'observed_cadence': None, 'coverage': LINK_COVERAGE}
     times = sorted(t for t in (stamp((r.get('last_updated') or r.get('last_changed'))) for r in rows if type(r) is dict)
-                   if t is not None)
+                   if t is not None and t <= now)
     quiet = max(0, round(now - times[-1])) if times else None
     gaps = [b - a for a, b in zip(times, times[1:])]
     cadence = {'records_in_window': len(times), 'window_hours': HISTORY_HOURS,
                'median_interval_seconds': round(sorted(gaps)[len(gaps) // 2]) if gaps else None,
                'max_interval_seconds': round(max(gaps)) if gaps else None}
     out = {'quiet_seconds': quiet, 'observed_cadence': cadence, 'coverage': LINK_COVERAGE}
-    if quiet is not None and quiet <= RECENT_REPORT_SECONDS:
-        return dict(out, classification='stable_value', certainty='high', basis='recorder_write_within_last_hour')
-    if len(gaps) < 2:
-        return dict(out, classification='unknown', certainty='low', basis='insufficient_recorder_history')
-    if quiet <= cadence['max_interval_seconds']:
-        return dict(out, classification='stable_value', certainty='medium', basis='quiet_within_largest_observed_gap')
-    if quiet <= 2 * cadence['max_interval_seconds']:
-        return dict(out, classification='stable_value', certainty='low', basis='quiet_up_to_twice_largest_observed_gap')
-    return dict(out, classification='unknown', certainty='low', basis='quiet_beyond_observed_cadence_link_unconfirmed')
+    return dict(out, classification='unknown', certainty='low', basis='no_sample_timestamp')
 
 
-def temperature_since(rows, value):
-    """When the current_temperature VALUE last changed, from the recorder (a mode or fan change does not reset it).
-    The integration gives no time of its own for the attribute, so this is a lower bound, never a measurement time."""
+def temperature_since(rows, value, now, key='current_temperature'):
+    """Start of the contiguous recorded value, bounded by history coverage."""
     if value is None:
         return None, 'no_value'
     if rows is None:
         return None, 'history_unavailable'
-    since = None
+    since = previous = None
     for raw in rows:
-        current = (raw.get('attributes') or {}).get('current_temperature') if type(raw) is dict else None
-        if current != value:
+        if not isinstance(raw, dict):
+            return None, 'invalid_history'
+        when = raw.get('last_updated') or raw.get('last_changed')
+        ts = stamp(when)
+        if ts is None or ts > now or (previous is not None and ts < previous):
+            return None, 'invalid_history'
+        previous = ts
+        current = temperature((raw.get('attributes') or {}).get(key))
+        if current != value or raw.get('state') in UNAVAILABLE:
             since = None
         elif since is None:
-            since = raw.get('last_updated') or raw.get('last_changed')
+            since = when
     if since is None:
         return None, 'history_without_this_value'
     first = rows[0] if rows and type(rows[0]) is dict else {}
@@ -472,8 +489,12 @@ def entities_read(args, policy, ha, base):
                 'device_class': device_class if type(device_class) is str and DEVICE_CLASS.fullmatch(device_class) else None,
                 'services': generic['domains'][domain]}
         item.update(freshness(row, base['observed_at']))
+        if is_power_switch(policy, entity):
+            item.update(DEVICE_EVIDENCE)
         if domain == 'climate':
-            item.update(climate_readings(attributes))
+            item.update(climate_readings(attributes if item['available'] else {}))
+            item.update(DEVICE_EVIDENCE, measured_at=None, age_seconds=None, age_basis='no_sample_timestamp',
+                        current_temperature_age_seconds=None, last_set_basis='remembered_ha_target')
             remembered, set_at = last_set.get(entity, (None, None))
             item.update(last_set_temperature=remembered, last_set_at=set_at)  # always present: null means unknown
         out.append(item)
@@ -483,7 +504,11 @@ def entities_read(args, policy, ha, base):
     for item in page:
         if item['entity_id'].startswith('climate.'):
             rows = climate_history(ha, item['entity_id'], base['observed_at'])
-            since, basis = temperature_since(rows, item.get('current_temperature'))
+            now = base['observed_at']
+            since, basis = temperature_since(rows, item['current_temperature'], now)
+            target_since, target_basis = temperature_since(rows, item['temperature'], now, 'temperature')
+            item.update(temperature_value_since=target_since, temperature_value_since_basis=target_basis,
+                        current_temperature_value_age_seconds=round(now - stamp(since)) if since else None)
             item['current_temperature_link'] = temperature_link(rows, item['available'], base['observed_at'], item.get('current_temperature'))
             # The attribute has no measurement time of its own: never the entity report or the query time.
             item.update(current_temperature_measured_at=None, current_temperature_age_basis='integration_reports_no_attribute_time',
@@ -492,6 +517,30 @@ def entities_read(args, policy, ha, base):
     return dict(base, state='observed', entities=page, total=len(out), truncated=end < len(out), offset=offset,
                 page_size=size, next_offset=end if end < len(out) else None,
                 control_enabled=policy['enabled'] and not policy['revoked'], collection_error=None)
+
+
+def climate_readback(before, observed, data, sent_at, now):
+    """Compare HA snapshots only. A matching cache or mode change never proves application."""
+    prior, actual = setpoint(before), setpoint(observed)
+    requested = temperature(data.get('temperature'))
+    updated, previous = stamp(observed.get('last_updated')), stamp(before.get('last_updated'))
+    fresh = (previous is not None and updated is not None and previous <= sent_at < updated <= now)
+    comparison = 'unknown'
+    if requested is not None and actual is not None:
+        if actual != requested:
+            comparison = 'reported_different'
+        elif fresh and prior is not None and prior != actual:
+            comparison = 'changed_to_requested_in_ha'
+        else:
+            comparison = 'matches_without_change_proof'
+    mode = data.get('hvac_mode')
+    return dict(DEVICE_EVIDENCE, requested_temperature=requested, before_temperature=prior,
+                observed_temperature=actual, temperature_comparison=comparison,
+                requested_mode_matches=(observed['state'] == mode if mode and observed['state'] not in UNAVAILABLE else None),
+                command_attempted_at=datetime.datetime.fromtimestamp(sent_at, datetime.timezone.utc).isoformat(),
+                readback_at=datetime.datetime.fromtimestamp(now, datetime.timezone.utc).isoformat(),
+                reported_at=freshness(observed, now)['reported_at'],
+                ha_updated_at=observed.get('last_updated') if updated is not None else None)
 
 
 def service_call(args, policy, ha, ledger, clock, sleep, base):
@@ -507,6 +556,7 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
     if before['state'] in ('missing', 'unavailable'):
         return dict(base, state='refused', reason='device_unavailable' if before['state'] == 'unavailable' else 'entity_not_found',
                     entity_id=entity, command_sent=False, collection_error=None)
+    power_switch = is_power_switch(policy, entity)
     per_hour, spacing = STRICT_DOMAINS.get(domain, (generic['per_hour'], generic['spacing_seconds']))
     with ledger as book:
         recent = [r for r in book.rows if r.get('scope') == 'generic' and r.get('strict') == (domain in STRICT_DOMAINS)
@@ -519,6 +569,7 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
                  'service': domain + '.' + service, 'before': before['state'], 'outcome': 'intent_recorded'}
         book.rows.append(entry)
         book.save(now)
+        sent_at = clock()
         try:
             ha.call(domain, service, entity, data)
             sent = 'accepted'
@@ -526,7 +577,9 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
             sent = 'uncertain'
         expect = generic_expect(domain, service, data)
         window = max(policy['limits']['readback_seconds'], READBACK_SECONDS.get(domain, 0))
-        deadline = clock() + (window if expect else 2)
+        check_target = domain == 'climate' and service == 'set_temperature'
+        deadline = clock() + (window if expect or check_target else 2)
+        evidence = DEVICE_EVIDENCE if power_switch else {}
         observed = before
         while True:
             try:
@@ -534,16 +587,23 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
             except Exception:
                 observed = {'state': 'unknown', 'last_changed': None}
             done = observed['state'] in expect if expect else clock() >= deadline
+            if domain == 'climate':
+                evidence = climate_readback(before, observed, data, sent_at, clock())
+                if check_target:
+                    done = (evidence['temperature_comparison'] == 'changed_to_requested_in_ha'
+                            and (not data.get('hvac_mode') or evidence['requested_mode_matches'] is True))
             if done or clock() >= deadline:
                 break
             sleep(0.5)
-        if expect:
+        if domain == 'climate' or power_switch:
+            outcome = 'uncertain' if sent == 'uncertain' else 'unconfirmed'
+        elif expect:
             outcome = 'confirmed' if observed['state'] in expect else ('uncertain' if sent == 'uncertain' else 'unconfirmed')
         else:
             outcome = 'accepted' if sent == 'accepted' else 'uncertain'
         entry['outcome'], entry['observed'], entry['service_call'] = outcome, observed['state'], sent
         book.save(clock())
-    return dict(base, state=outcome, entity_id=entity, service=domain + '.' + service, before_state=before['state'],
+    return dict(base, **evidence, state=outcome, entity_id=entity, service=domain + '.' + service, before_state=before['state'],
                 observed_state=observed['state'], command_sent=True, service_call=sent, collection_error=None,
                 note=None if outcome in ('confirmed', 'accepted') else 'observe with ha_entities_read; the command is never resent automatically')
 
@@ -563,7 +623,7 @@ def run_action(request, policy, ha, ledger, clock, sleep, base):
         return dict(base, state='refused', reason='home_assistant_unreachable', target=key, command_sent=False,
                     collection_error=None)
     if row['kind'] == 'power' and before['state'] == verb:
-        return dict(base, state='confirmed', target=key, label=row['label'], requested=verb, observed_state=before['state'],
+        return dict(base, **DEVICE_EVIDENCE, state='unconfirmed', target=key, label=row['label'], requested=verb, observed_state=before['state'],
                     command_sent=False, reason='already_in_requested_state', collection_error=None)
     if before['state'] in ('unavailable', 'missing') or (row['kind'] == 'power' and before['state'] not in ('on', 'off')):
         return dict(base, state='refused', target=key, reason='device_unavailable', observed_state=before['state'],
@@ -601,7 +661,7 @@ def run_action(request, policy, ha, ledger, clock, sleep, base):
             if reached or clock() >= deadline:
                 break
             sleep(0.5)
-        if reached:
+        if reached and row['kind'] != 'power':
             outcome = 'confirmed'
         else:
             outcome = 'uncertain' if sent == 'uncertain' else 'unconfirmed'
@@ -610,6 +670,8 @@ def run_action(request, policy, ha, ledger, clock, sleep, base):
     result = dict(base, state=outcome, target=key, label=row['label'], requested=verb, before_state=before['state'],
                   observed_state=observed['state'], command_sent=True, service_call=sent, collection_error=None,
                   note=None if outcome == 'confirmed' else 'observe with ha_actions_read; the command is never resent automatically')
+    if row['kind'] == 'power':
+        result.update(DEVICE_EVIDENCE)
     if row['kind'] == 'pulse':
         result['position_unknown'] = 'one pulse runs the next step of the gate cycle (open, stop, close); there is no position sensor'
     if row['kind'] == 'poweroff':

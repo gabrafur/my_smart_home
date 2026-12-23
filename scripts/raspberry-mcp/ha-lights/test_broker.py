@@ -139,13 +139,15 @@ class ActionTests(unittest.TestCase):
     def run_req(self, req, ha, policy=POLICY):
         return b.handle(req, policy, ha, self.ledger, self.clock, self.clock.sleep)
 
-    def test_air_conditioner_off_confirmed_and_on_sends_service(self):
+    def test_air_conditioner_switch_only_reports_ha_state(self):
         ha = FakeHA({'switch.ar_condicionado_escritorio_power': 'on'})
         r = self.run_req(actreq('ar_condicionado_escritorio', 'off'), ha)
-        self.assertEqual((r['state'], r['observed_state']), ('confirmed', 'off'))
+        self.assertEqual((r['state'], r['observed_state']), ('unconfirmed', 'off'))
+        self.assertEqual(r['physical_confirmation'], 'not_confirmed')
         self.assertEqual(ha.calls, [('switch', 'turn_off', 'switch.ar_condicionado_escritorio_power')])
         again = self.run_req(actreq('ar_condicionado_escritorio', 'off'), ha)
-        self.assertEqual((again['command_sent'], again['state']), (False, 'confirmed'))
+        self.assertEqual((again['command_sent'], again['state']), (False, 'unconfirmed'))
+        self.assertEqual(again['physical_confirmation'], 'not_confirmed')
 
     def test_pc_poweroff_runs_only_the_registered_script_once(self):
         ha = FakeHA({'script.pc_desligar': 'off'})
@@ -258,10 +260,76 @@ class HouseTests(unittest.TestCase):
         self.assertGreaterEqual(self.clock.t - started, 20, 'a TV waking over the network gets 20 s')
         self.assertEqual(len(self.ha.calls), 3, 'never resent')
 
-    def test_climate_mode_is_confirmed_against_the_requested_mode(self):
+    def test_climate_mode_match_is_not_physical_confirmation(self):
         self.ha.states['climate.escritorio'] = 'off'
         r = self.run_req(hreq('climate', 'set_hvac_mode', 'climate.escritorio', {'hvac_mode': 'cool'}))
-        self.assertEqual((r['state'], r['observed_state']), ('confirmed', 'cool'))
+        self.assertEqual((r['state'], r['observed_state']), ('unconfirmed', 'cool'))
+        self.assertTrue(r['requested_mode_matches'])
+        self.assertEqual(r['physical_confirmation'], 'not_confirmed')
+
+    def test_setpoint_readback_with_no_physical_receipt(self):
+        # Exercise the real state projection and service wrapper without a network connection.
+        entity = 'climate.example'
+        for prior, after, offset, expected in (
+            (24, 22.5, 1, 'changed_to_requested_in_ha'),
+            (22.5, 22.5, 1, 'matches_without_change_proof'),
+            (None, 22.5, 1, 'matches_without_change_proof'),
+            (24, 22.5, 0, 'matches_without_change_proof'),
+            (24, 22.5, 60, 'matches_without_change_proof'),
+            (24, 22.5, None, 'matches_without_change_proof'),
+            (24, 22, 1, 'reported_different'),
+            (24, None, 1, 'unknown'),
+            (24, '22.5', 1, 'unknown'),
+            (24, True, 1, 'unknown'),
+        ):
+            with self.subTest(prior=prior, after=after, offset=offset):
+                self.clock.t += 60
+                start = self.clock()
+                calls = []
+
+                def request(method, path, body=None):
+                    if method == 'POST':
+                        calls.append(body)
+                        return []
+                    changed = self.clock() >= start + 1
+                    updated = offset if changed else -10
+                    return {'state': 'cool', 'last_updated': b.iso(start + updated) if updated is not None else None,
+                            'last_reported': b.iso(self.clock()),
+                            'attributes': {'temperature': after if changed else prior, 'current_temperature': 29}}
+
+                self.ha = b.HomeAssistant('unused')
+                self.ha._request = request
+                data = {'temperature': 22.5, 'hvac_mode': 'cool'}
+                r = self.run_req(hreq('climate', 'set_temperature', entity, data))
+                self.assertEqual(calls, [dict(data, entity_id=entity)])
+                self.assertEqual((r['service_call'], r['state']), ('accepted', 'unconfirmed'))
+                self.assertEqual(r['temperature_comparison'], expected)
+                self.assertEqual(r['physical_confirmation'], 'not_confirmed')
+                self.assertFalse(r['automatic_retry'])
+                self.assertTrue(r['command_sent'])
+                self.assertEqual(self.clock() - start, 1 if expected == 'changed_to_requested_in_ha' else 10)
+
+    def test_failed_service_and_missing_readback_never_resend(self):
+        entity = 'climate.example'
+        self.ha.states[entity] = 'cool'
+
+        def lost(*args):
+            self.ha.calls.append(args)
+            self.ha.fail_read = True
+            raise TimeoutError()
+
+        self.ha.call = lost
+        r = self.run_req(hreq('climate', 'set_temperature', entity, {'temperature': 22.5}))
+        self.assertEqual(len(self.ha.calls), 1)
+        self.assertEqual((r['state'], r['service_call']), ('uncertain', 'uncertain'))
+        self.assertEqual((r['temperature_comparison'], r['physical_confirmation']), ('unknown', 'not_confirmed'))
+        self.assertIsNone(r['observed_temperature'])
+
+    def test_generic_switch_cannot_confirm_physical_power(self):
+        entity = 'switch.ar_condicionado_escritorio_power'
+        self.ha.states[entity] = 'off'
+        r = self.run_req(hreq('switch', 'turn_on', entity))
+        self.assertEqual((r['observed_state'], r['state'], r['physical_confirmation']), ('on', 'unconfirmed', 'not_confirmed'))
 
     def test_denied_entities_unknown_services_domains_and_data_refused(self):
         for req in (hreq('switch', 'turn_on', 'switch.rele_acionador_portao'), hreq('script', 'turn_on', 'script.raspberry_desligar'),
@@ -384,7 +452,34 @@ class FreshnessV8Tests(unittest.TestCase):
         self.assertEqual(row0['current_temperature_age_basis'], 'integration_reports_no_attribute_time')
         self.assertEqual(row0['current_temperature_value_since'], at(3600))  # not the 60 s mode change
         self.assertEqual(row0['current_temperature_value_since_basis'], 'recorder_value_change')
-        self.assertEqual((row0['reported_at'], row0['age_seconds']), (at(30), 30))
+        self.assertEqual((row0['reported_at'], row0['report_age_seconds']), (at(30), 30))
+        self.assertEqual(row0['current_temperature_value_age_seconds'], 3600)
+        self.assertEqual(row0['physical_confirmation'], 'not_confirmed')
+        for key in ('measured_at', 'age_seconds', 'current_temperature_age_seconds'):
+            self.assertIsNone(row0[key])
+
+    def test_independent_target_and_ambient_history(self):
+        entity = 'climate.example'
+
+        def row(age, target, room):
+            return {'state': 'cool', 'last_updated': at(age),
+                    'attributes': {'current_temperature': room, 'temperature': target}}
+
+        hist = [row(32000, 24, 28), row(29000, 24, 29), row(330, 22.5, 29)]
+        ha = TimedHA({entity: hist[-1]}, {entity: hist})
+        item = self.read(ha, domain='climate')['entities'][0]
+        self.assertEqual(item['temperature_value_since'], at(330))
+        self.assertEqual(item['current_temperature_value_age_seconds'], 29000)
+        self.assertIsNone(item['current_temperature_age_seconds'])
+        self.assertEqual(item['current_temperature_link']['certainty'], 'low')
+        hist.append(row(-10, 22.5, 29))
+        item = self.read(ha, domain='climate')['entities'][0]
+        self.assertIsNone(item['current_temperature_value_age_seconds'])
+        self.assertEqual(item['temperature_value_since_basis'], 'invalid_history')
+        ha.rows[entity] = dict(hist[2], state='unavailable')
+        item = self.read(ha, domain='climate')['entities'][0]
+        self.assertIsNone(item['temperature'])
+        self.assertIsNone(item['current_temperature'])
 
     def test_value_older_than_history_window_and_missing_history(self):
         flat = [{'state': 'cool', 'last_updated': at(80000), 'attributes': {'current_temperature': 25}}]
@@ -397,7 +492,7 @@ class FreshnessV8Tests(unittest.TestCase):
         self.assertEqual((row0['current_temperature_value_since'], row0['current_temperature_value_since_basis']),
                          (None, 'history_without_this_value'))
 
-    def test_temperature_link_separates_stable_value_stale_link_and_unknown(self):
+    def test_temperature_link_never_infers_freshness_from_recorder_cadence(self):
         def row(ago, temp):
             return {'state': 'cool', 'last_updated': at(ago), 'attributes': {'current_temperature': temp}}
         live = {'state': 'cool', 'last_updated': at(5400), 'attributes': {'current_temperature': 27}}
@@ -405,23 +500,23 @@ class FreshnessV8Tests(unittest.TestCase):
         hist = [row(30000, 24), row(28200, 24.5), row(21000, 25), row(19200, 25.5), row(17400, 26), row(5400, 27)]
         link = self.read(TimedHA({'climate.escritorio': live}, {'climate.escritorio': hist}), domain='climate')['entities'][0]['current_temperature_link']
         self.assertEqual((link['classification'], link['certainty'], link['basis']),
-                         ('stable_value', 'medium', 'quiet_within_largest_observed_gap'))
+                         ('unknown', 'low', 'no_sample_timestamp'))
         self.assertEqual((link['quiet_seconds'], link['observed_cadence']['max_interval_seconds'], link['observed_cadence']['records_in_window']),
                          (5400, 12000, 6))
         recent = dict(live, last_updated=at(600))
         link = self.read(TimedHA({'climate.escritorio': recent}, {'climate.escritorio': hist + [row(600, 27)]}), domain='climate')['entities'][0]['current_temperature_link']
-        self.assertEqual((link['classification'], link['certainty']), ('stable_value', 'high'))
+        self.assertEqual((link['classification'], link['certainty']), ('unknown', 'low'))
         quiet = [row(80000, 24), row(79000, 24.5), row(78000, 25)]
         link = self.read(TimedHA({'climate.escritorio': dict(live, last_updated=at(78000))}, {'climate.escritorio': quiet}), domain='climate')['entities'][0]['current_temperature_link']
-        self.assertEqual((link['classification'], link['basis']), ('unknown', 'quiet_beyond_observed_cadence_link_unconfirmed'))
+        self.assertEqual((link['classification'], link['basis']), ('unknown', 'no_sample_timestamp'))
         down = {'state': 'unavailable', 'last_updated': at(100), 'attributes': {}}
         link = self.read(TimedHA({'climate.escritorio': down}, {'climate.escritorio': hist}), domain='climate')['entities'][0]['current_temperature_link']
         self.assertEqual((link['classification'], link['certainty']), ('stale_link', 'high'))
         link = self.read(TimedHA({'climate.escritorio': live}, {}), domain='climate')['entities'][0]['current_temperature_link']
-        self.assertEqual((link['classification'], link['basis']), ('unknown', 'insufficient_recorder_history'))
+        self.assertEqual((link['classification'], link['basis']), ('unknown', 'no_sample_timestamp'))
         silent = {'state': 'off', 'last_updated': at(600), 'attributes': {'current_temperature': None}}
         link = self.read(TimedHA({'climate.escritorio': silent}, {'climate.escritorio': hist + [row(600, None)]}), domain='climate')['entities'][0]['current_temperature_link']
-        self.assertEqual((link['classification'], link['basis']), ('unknown', 'device_reports_no_current_temperature'))
+        self.assertEqual((link['classification'], link['basis']), ('unknown', 'no_current_temperature'))
 
     def test_unavailable_entity_has_report_time_but_no_measurement_age(self):
         ha = TimedHA({'light.sala': {'state': 'unavailable', 'last_updated': at(120), 'last_reported': at(100)},

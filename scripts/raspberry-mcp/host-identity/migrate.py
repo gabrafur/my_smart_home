@@ -73,7 +73,7 @@ FILES = {
     APP / 'lights-route.mjs': (
         'ha-lights', 'ha-lights/lights-route.mjs',
         'f2974842dd6efb20456b6585c87979229d5fa4b2c4aed05349e6e6a4cdc9ca29',
-        '774dc4f68fedb2d7c337c86b487d515ce6ed5e25f2b38420c07ff6474a4559ee', 'route'),
+        '0a20555b0f315acb974d246bd7cd21eef34a6105ac5846745d6ca5bb7a5eab90', 'route'),
 }
 # Components that may legitimately be absent (never installed) are skipped, not created.
 OPTIONAL = {'codex-peer-reenroll'}
