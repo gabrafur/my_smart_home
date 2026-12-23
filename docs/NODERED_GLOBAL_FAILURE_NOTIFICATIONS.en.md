@@ -145,17 +145,19 @@ The monitor applies the rule in `global_observer_error_alert`:
    (`title` and `message`) belongs to the owner.
 3. Without a diagnosis, a code execution error (class `erro de execução`) in a
    technical tab belongs to Eva. The technical tabs are
-   `host_memory_guardian_tab`, `local_ai_rtx_recovery_tab`,
+   `daily_host_updates_tab`, `host_memory_guardian_tab`, `local_ai_rtx_recovery_tab`,
    `weekly_docs_review_tab`, `codex_alertas_tab`, `storage_health_tab`,
    `recorder_retention_tab`, and `git_backup_tab`. Interruptions, timeouts,
    and unavailability keep the owner path, which already knows the
    maintenance window.
-4. Everything else belongs to the owner. In particular, an undiagnosed
-   execution error in `daily_host_updates_tab` goes to the owner's phone
-   and the Home Assistant panel, subject to the maintenance rules. Check
-   the deployed alert function before relying on this route. Older versions
-   include the update tab in Eva's private list. Review this routing change
-   separately when deploying camera monitoring.
+4. Exception chosen by the owner on 2026-12-23: an undiagnosed execution
+   error in `daily_host_updates_tab` goes to Eva and also creates a Home
+   Assistant panel notice, with no phone push. The “Atualização diária: erro
+   técnico” notice comes in pt-BR and en, without internal IDs, and is not
+   held during the maintenance window. If the error still occurs 24 h later,
+   the normal escalation applies, with push and panel. Check the deployed
+   alert function before relying on this route.
+5. Everything else belongs to the owner.
 
 An Eva alert uses the private role `nodered_technical_fault`: no push, no
 persistent notification, and the tab, node, class, and start time in the text.

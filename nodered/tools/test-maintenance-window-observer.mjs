@@ -231,13 +231,17 @@ function nodeError(flow, now, message, observerAlert) {
   tick(flow, at(500), [stage("dietpi", "running", at(500))]);
   const lighting = { payload: { observer_kind: "external_lighting_confirmation", incident_key: "l" }, alert: { title: "t", message: "m" } };
   assert.ok(deliver(flow, lighting, at(500)).outputs[0]);
-  const unclassified = nodeError(flow, at(500), "TypeError: cannot read properties of undefined");
+  // A daily update code fault reaches Eva and, by the owner's choice, the HA panel without push.
+  const [unclassified, ownerPanel] = [nodeError(flow, at(500), "TypeError: cannot read properties of undefined")[0]].flat();
   assert.equal(unclassified.payload.failure_class, "erro de execução");
-  // Undiagnosed code faults remain private to Eva during maintenance.
   const routed = deliver(flow, unclassified, at(500)).outputs;
   assert.equal(routed[0], null);
   assert.equal(routed[1], null);
   assert.equal(routed[3].payload.incident_key, "nodered_technical_fault");
+  const shown = deliver(flow, ownerPanel, at(500));
+  assert.equal(shown.gated.payload.maintenance_deferred, undefined, "an HA-only notice is not held");
+  assert.equal(shown.outputs[0], null, "no push during maintenance either");
+  assert.equal(shown.outputs[1].alert.title, "Atualização diária: erro técnico");
   // Light daytime stages are not read at all.
   assert.doesNotMatch(node("global_observer_maintenance_read").func, /"tailscale"|"codex-models"|"eva-exposure"/);
 }

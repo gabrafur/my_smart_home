@@ -162,9 +162,13 @@ function runIngest(msg, flow) {
     const mutated = execute(code.errorMutate, normalized, flow);
     if (!mutated?._observer_event?.notification_due) return null;
     // The second output, when present, renews Eva's notice straight in her durable queue.
-    const [alert, renewal] = [execute(code.errorAlert, mutated, flow)].flat();
-    flow.renewal = renewal;
-    return alert;
+    // A daily update fault sends Eva's notice and an HA-only owner copy together on output 0.
+    const out = execute(code.errorAlert, mutated, flow);
+    const [alert, renewal] = Array.isArray(out) ? out : [out];
+    const [first, panel] = [alert].flat();
+    flow.renewal = renewal ?? undefined;
+    flow.panel = panel;
+    return first;
   }
   if (data.kind === "status") {
     if (!data.monitored) execute(code.statusUnmonitored, normalized, flow);
@@ -1369,6 +1373,7 @@ for (const recover of [true, false]) {
     ...extra,
   });
   const eva = runIngest(codeFault("weekly_docs_review_tab"), audienceStore);
+  assert.equal(audienceStore.panel, undefined, "other technical tabs stay Eva-only");
   assert.equal(eva.payload.notification_audience, "eva_private");
   assert.equal(eva.payload.incident_key, "nodered_technical_fault");
   assert.equal(eva.payload.shadow_fallback, false);
@@ -1383,10 +1388,27 @@ for (const recover of [true, false]) {
   assert.equal(phone, null);
   assert.equal(panel, null);
   assert.equal(privateUpdate.payload.incident_key, "nodered_technical_fault");
+  assert.match(updateFault.alert.message, /O proprietário vê só o aviso do Home Assistant, sem push, até 24 h\.$/);
+  // Owner's choice: the same fault also shows in the HA panel, never as a push, before 24 h.
+  const ownerCopy = dailyStore.panel;
+  assert.ok(ownerCopy, "a daily update fault also creates the owner's HA notice");
+  assert.equal(ownerCopy.payload.notification_audience, undefined);
+  assert.equal(ownerCopy.payload.mobile_notification, false);
+  assert.equal(ownerCopy.payload.flow_id, "daily_host_updates_tab");
+  assert.equal(ownerCopy.alert.title, "TESTE — Atualização diária: erro técnico");
+  assert.match(ownerCopy.alert.message, /A Eva já recebeu o erro para corrigir\. Sem push no celular/);
+  assert.match(ownerCopy.alert.translations.en.message, /Eva has already received it to fix\. No phone push/);
+  assert.doesNotMatch(ownerCopy.alert.message, /parse_daily_host_updates_tab|MCP/, "no internal ids in the owner's notice");
+  const [copyPhone, copyPanel, , copyPrivate] = execute(code.guard, live(ownerCopy), memory());
+  assert.equal(copyPhone, null, "no phone push before 24 h");
+  assert.ok(copyPanel, "HA panel notice");
+  assert.equal(copyPrivate, undefined, "the owner copy does not enter Eva's queue twice");
+  assert.equal(execute(code.guard, structuredClone(ownerCopy), memory()).filter(Boolean).length, 1, "TESTE goes to the dry run only");
   const dailyLate = runIngest(codeFault("daily_host_updates_tab", { observer_now: 1_000_000 + 24 * 3600000 }), dailyStore);
   assert.equal(dailyLate.payload.audience_escalated, true);
   const [latePhone, latePanel, , latePrivate] = execute(code.guard, live(dailyLate), memory());
   assert.ok(latePhone && latePanel && !latePrivate, "escalate persistent technical faults after 24 hours");
+  assert.equal(dailyStore.panel, undefined, "after escalation the owner alert itself carries push and panel");
   const [mobile, persistent, , privateOut] = execute(code.guard, live(eva), memory());
   assert.equal(mobile, null, "Eva-only fault never reaches the phone");
   assert.equal(persistent, null, "Eva-only fault never reaches the HA panel");

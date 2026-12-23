@@ -85,9 +85,23 @@ if (evaFixable) {
         msg.alert.message = (msg.alert.message + ` A Eva recebe este erro desde ${since} e ele continua.`).slice(0, 700);
         msg.alert.audience_escalated_since = since;
     } else {
+        // Owner's choice (2026-12-23): a daily update fault also shows in the HA panel, no push.
+        const h = data.policy.reminder_hours, node = data.source_name, t = data.test_mode ? "TESTE — " : "";
+        const panel = tailored.audience === undefined && data.flow_id === "daily_host_updates_tab" ? {
+            payload: { ...msg.payload, mobile_notification: false },
+            alert: { severity: "warning", title: t + "Atualização diária: erro técnico",
+                message: `O passo “${node}” da atualização diária terminou com erro de execução. A Eva já recebeu o erro para corrigir. ` +
+                    `Sem push no celular; se ainda ocorrer em 24 h, o aviso chega também ao celular. O que fazer: nada por enquanto. ` +
+                    `O mesmo erro só será avisado de novo daqui a ${h} horas.`,
+                translations: { en: { title: t + "Daily update: technical error",
+                    message: `The “${node}” step of the daily update ended with an execution error. Eva has already received it to fix. ` +
+                        `No phone push; if it still occurs after 24 h, the notice also reaches your phone. What to do: nothing for now. ` +
+                        `This error will only be reported again after ${h} hours.` } } } } : null;
         Object.assign(msg.payload, evaRoute);
         msg._eva_policy = evaPolicy;
-        msg.alert = forEva("Sem aviso ao proprietário enquanto não passar de 24 h.");
+        msg.alert = forEva(panel ? "O proprietário vê só o aviso do Home Assistant, sem push, até 24 h."
+            : "Sem aviso ao proprietário enquanto não passar de 24 h.");
+        if (panel) return [[msg, panel], null];
     }
 }
 return evaCopy ? [msg, evaCopy] : msg;
