@@ -34,27 +34,60 @@ export function workerPreflight(model, run = spawnSync) {
   return {cli,model,local_catalog:"present",account:"logged_in",remote_acceptance:"unverified"};
 }
 
-// Refusal persists across token refreshes and worker restarts. No credentials in receipts.
+// One numbered receipt per attempt for each CLI, model and account: file.1, file.2...
+// Creating the next number is the exclusive reservation; the outcome replaces that same
+// receipt in one rename. No receipt is ever removed, so an interruption leaves either an
+// attempt of unknown result, which blocks, or its outcome. The last one decides:
+//   pending            unknown result, never repeated by itself
+//   model refused      persists across token refreshes and worker restarts
+//   login refused      blocks while the same login file is in use. A revoked login cannot
+//                      refresh itself, so changed bytes mean a new sign-in
+//   anything else      the next attempt is free
+// A receipt keeps a digest of the login file, never credentials.
 export function attemptFile(dir,check,account) {
   if(!account) blocked("account_unidentified","worker_preflight");
   const key=createHash("sha256").update(JSON.stringify([check.cli,check.model,account])).digest("hex");
   return path.join(dir,"model-"+key+".json");
 }
-export function reserve(file) {
-  try {fs.writeFileSync(file,JSON.stringify({state:"pending"}),{mode:0o600,flag:"wx",flush:true});}
-  catch(error) {
-    if(error.code!=="EEXIST")throw error;
-    const state=JSON.parse(fs.readFileSync(file,"utf8")).state;
-    blocked(state==="refused"?"model_refusal_unchanged":"prior_attempt_unresolved","model_compatibility");
-  }
+function lastAttempt(file) {
+  const base=path.basename(file)+".";
+  const number=Math.max(0,...fs.readdirSync(path.dirname(file)).filter(name=>name.startsWith(base))
+    .map(name=>name.slice(base.length)).filter(suffix=>/^[1-9][0-9]*$/.test(suffix)).map(Number));
+  // Before the numbers there was a single file, with no digest of the refused login.
+  try {return {number,...JSON.parse(fs.readFileSync(number?`${file}.${number}`:file,"utf8"))};}
+  catch(error) {if(error.code==="ENOENT" && !number)return {number,state:"none"};throw error;}
 }
-export function settle(file,agent) {
-  if(agent.ok){fs.unlinkSync(file);return;}
-  if(agent.reason_code==="model_incompatible" || agent.reason_code==="codex_authentication_failed"){
-    fs.writeFileSync(file+".tmp",JSON.stringify({state:"refused",reason:agent.reason_code}),
-      {mode:0o600,flag:"wx",flush:true});
-    fs.renameSync(file+".tmp",file);
-  } else if(agent.code!==null && agent.code!==undefined) fs.unlinkSync(file);
+export function reserve(file,login) {
+  const last=lastAttempt(file);
+  if(last.state==="refused" && last.reason==="codex_authentication_failed") {
+    if(!login || last.login===login) blocked("codex_authentication_failed","codex_authentication");
+  } else if(last.state==="refused") blocked("model_refusal_unchanged","model_compatibility");
+  else if(!["none","finished"].includes(last.state)) blocked("prior_attempt_unresolved","model_compatibility");
+  const ticket=`${file}.${last.number+1}`,whole=`${ticket}.${randomUUID()}.tmp`;
+  // Linking the finished file is as exclusive as creating it, and never leaves half a receipt.
+  try {
+    fs.writeFileSync(whole,JSON.stringify({state:"pending"}),{mode:0o600,flag:"wx",flush:true});
+    fs.linkSync(whole,ticket);
+  } catch(error) {
+    if(error.code==="EEXIST") blocked("prior_attempt_unresolved","model_compatibility");
+    throw error;
+  } finally {
+    // A leftover is never read. Failing to remove it must not abandon a valid reservation.
+    try {fs.rmSync(whole,{force:true});} catch {}
+  }
+  return ticket;
+}
+export function settle(ticket,agent,login) {
+  let outcome={state:"finished"};
+  if(!agent.ok) {
+    // A process that was never created has a known result; one that was interrupted does not,
+    // whatever it had written until then.
+    if(agent.started!==false && !Number.isInteger(agent.code)) return;
+    if(agent.reason_code==="model_incompatible") outcome={state:"refused",reason:agent.reason_code};
+    else if(agent.reason_code==="codex_authentication_failed") outcome={state:"refused",reason:agent.reason_code,login};
+  }
+  fs.writeFileSync(ticket+".tmp",JSON.stringify(outcome),{mode:0o600,flush:true});
+  fs.renameSync(ticket+".tmp",ticket);
 }
 
 export function verifyBackup(active,backup,marketplace) {

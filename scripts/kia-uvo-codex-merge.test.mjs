@@ -52,8 +52,11 @@ test("refreshes the protected Codex auth copy atomically", (t) => {
   fs.mkdirSync(destinationRoot, { mode: 0o700 });
   fs.writeFileSync(source, '{"token":"fresh-fixture"}\n', { mode: 0o600 });
   fs.writeFileSync(destination, '{"token":"stale-fixture"}\n', { mode: 0o600 });
-  refreshCodexAuth(source, destination);
+  const digest = refreshCodexAuth(source, destination);
   assert.equal(fs.readFileSync(destination, "utf8"), '{"token":"fresh-fixture"}\n');
+  // A sign-in that lands after the copy must not be blamed for the copied login's refusal.
+  fs.writeFileSync(source, '{"token":"later-fixture"}\n');
+  assert.equal(digest, createHash("sha256").update(fs.readFileSync(destination)).digest("hex"));
   assert.equal(fs.statSync(destination).mode & 0o777, 0o600);
   assert.equal(fs.readdirSync(destinationRoot).length, 1);
 });

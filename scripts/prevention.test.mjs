@@ -1,4 +1,5 @@
-import {spawnSync} from "node:child_process";
+import {spawn,spawnSync} from "node:child_process";
+import {EventEmitter} from "node:events";
 import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {workerPreflight,reserve,settle,isolatedLoader,verifyBackup} from "./kia-uvo-preflight.mjs";
-import {classifyAgentFailure} from "./kia-uvo-codex-merge.mjs";
+import {classifyAgentFailure,runAgent} from "./kia-uvo-codex-merge.mjs";
 import {applyDelta} from "./kia-uvo-safe-update.mjs";
 import {recoveryCoverage} from "./offsite-backup.mjs";
 import {beginWindow,finishWindow,verdict} from "./maintenance-evidence.mjs";
@@ -26,11 +27,150 @@ test("catalog, remote refusal and replay admission are separate",t=>{
   const denied=classifyAgentFailure("This model is not supported for your account");
   assert.equal(denied.reason_code,"model_incompatible");
   const file=path.join(fixture(t),"refusal");
-  reserve(file);
+  const ticket=reserve(file);
   assert.throws(()=>reserve(file),/prior_attempt_unresolved/);
-  settle(file,denied);
+  settle(ticket,{ok:false,code:null});
+  assert.throws(()=>reserve(file),/prior_attempt_unresolved/,"an interrupted agent has no known result");
+  settle(ticket,{ok:false,started:true});
+  assert.throws(()=>reserve(file),/prior_attempt_unresolved/);
+  settle(ticket,{...denied,code:null});
+  assert.throws(()=>reserve(file),/prior_attempt_unresolved/);
+  settle(ticket,{...denied,ok:false,code:1});
   assert.throws(()=>reserve(file),/model_refusal_unchanged/);
-  assert.equal(JSON.parse(fs.readFileSync(file)).state,"refused");
+  assert.throws(()=>reserve(file,"new-login"),/model_refusal_unchanged/);
+});
+
+const revoked={ok:false,code:1,...classifyAgentFailure("unexpected status 401 Unauthorized: refresh token was revoked")};
+const loginDenied={reason_code:"codex_authentication_failed",failure_stage:"codex_authentication"};
+
+test("a revoked login blocks the worker only until a new sign-in",t=>{
+  assert.equal(revoked.reason_code,"codex_authentication_failed");
+  const file=path.join(fixture(t),"refusal");
+  settle(reserve(file,"old"),revoked,"old");
+  assert.throws(()=>reserve(file,"old"),loginDenied);
+  assert.throws(()=>reserve(file),loginDenied);
+  const ticket=reserve(file,"new");
+  assert.throws(()=>reserve(file,"new"),/prior_attempt_unresolved/);
+  settle(ticket,{ok:true,code:0});
+  settle(reserve(file,"new"),{ok:false,code:1},"new");
+  reserve(file,"new");
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(),["refusal.1","refusal.2","refusal.3","refusal.4"],"no temporary file remains");
+});
+
+test("a receipt from the single-file format keeps its meaning",t=>{
+  const file=path.join(fixture(t),"refusal"),old=value=>fs.writeFileSync(file,JSON.stringify(value));
+  old({state:"pending"});
+  assert.throws(()=>reserve(file,"new"),/prior_attempt_unresolved/);
+  old({state:"refused",reason:"model_incompatible"});
+  assert.throws(()=>reserve(file,"new"),/model_refusal_unchanged/);
+  old({state:"refused",reason:"codex_authentication_failed"});
+  const ticket=reserve(file,"new");
+  assert.throws(()=>reserve(file,"new"),/prior_attempt_unresolved/,"it reopens one attempt at a time");
+  settle(ticket,revoked,"new");
+  assert.throws(()=>reserve(file,"new"),loginDenied,"and the outcome of that attempt counts");
+});
+
+test("an interruption while recording leaves the whole outcome or an unknown result",t=>{
+  for(const step of ["writeFileSync","renameSync"]) for(const after of [false,true]) {
+    const file=path.join(fixture(t),"refusal"),ticket=reserve(file,"old"),real=fs[step];
+    const mock=t.mock.method(fs,step,(...args)=>{if(after)real(...args);throw new Error("power cut");});
+    assert.throws(()=>settle(ticket,revoked,"old"),/power cut/);
+    mock.mock.restore();
+    if(step==="renameSync" && after) {
+      assert.throws(()=>reserve(file,"old"),loginDenied);
+      reserve(file,"new");
+    } else assert.throws(()=>reserve(file,"new"),/prior_attempt_unresolved/);
+  }
+});
+
+test("a process that was never created releases the attempt",async t=>{
+  const dir=fixture(t),failure=code=>Object.assign(new Error("spawn "+code),{code});
+  // Node emits EMFILE and ENFILE before the streams exist; other failures are thrown.
+  const silent=()=>{const child=new EventEmitter();process.nextTick(()=>child.emit("error",failure("EMFILE")));return child;};
+  const cases=[
+    ["ENOENT",[path.join(dir,"absent"),"test"]],
+    ["E2BIG",[dir,"x".repeat(4*1024*1024)]],
+    ["EMFILE",[dir,"test",null,silent]],
+    ["EAGAIN",[dir,"test",null,()=>{throw failure("EAGAIN");}]],
+  ];
+  for(const [code,args] of cases) {
+    const file=path.join(dir,code),ticket=reserve(file,"old"),agent=await runAgent("prompt",...args);
+    assert.equal(agent.error?.code,code);
+    assert.deepEqual([agent.ok,agent.started,agent.reason_code],[false,false,"codex_execution_failed"]);
+    settle(ticket,agent,"old");
+    assert.equal(reserve(file,"old"),file+".2",code);
+  }
+});
+
+test("a refusal written before an interruption is not a result",async t=>{
+  const run=script=>runAgent("prompt",fixture(t),"test",null,(_,args,options)=>spawn("sh",["-c",script],{...options,stdio:["pipe","ignore","pipe"]}));
+  for(const [end,denied] of [["kill -9 $$",/prior_attempt_unresolved/],["exit 1",loginDenied]]) {
+    const file=path.join(fixture(t),"refusal"),ticket=reserve(file,"old");
+    const agent=await run("cat >/dev/null; echo '401 Unauthorized' >&2; "+end);
+    assert.equal(agent.reason_code,"codex_authentication_failed");
+    settle(ticket,agent,"old");
+    assert.throws(()=>reserve(file,"old"),denied);
+    if(end==="exit 1") reserve(file,"new"); else assert.throws(()=>reserve(file,"new"),denied);
+  }
+});
+
+test("failing to remove the temporary file does not abandon the reservation",t=>{
+  const file=path.join(fixture(t),"refusal");
+  const mock=t.mock.method(fs,"rmSync",()=>{throw new Error("disk error");});
+  const ticket=reserve(file,"old");
+  mock.mock.restore();
+  settle(ticket,{ok:true},"old");
+  assert.equal(reserve(file,"old"),file+".2");
+});
+
+test("an interruption while reserving never leaves half a receipt",t=>{
+  for(const step of ["writeFileSync","linkSync"]) {
+    const file=path.join(fixture(t),"refusal"),real=fs[step];
+    const mock=t.mock.method(fs,step,(target,value,...rest)=>{
+      if(step==="writeFileSync")real(target,"",...rest);
+      throw new Error("power cut");
+    });
+    // The cleanup is skipped too, as in a real power cut.
+    const cleanup=t.mock.method(fs,"rmSync",()=>{});
+    assert.throws(()=>reserve(file,"new"),/power cut/);
+    mock.mock.restore();cleanup.mock.restore();
+    assert.equal(reserve(file,"new"),file+".1");
+  }
+});
+
+test("concurrent reservations after a refused login admit exactly one attempt",{timeout:30000},async t=>{
+  const file=path.join(fixture(t),"refusal"),gate=file+"-go";
+  settle(reserve(file,"old"),revoked,"old");
+  const module=new URL("./kia-uvo-preflight.mjs",import.meta.url).href;
+  const script=`import fs from "node:fs";import {setTimeout} from "node:timers/promises";
+    const {reserve}=await import(${JSON.stringify(module)});process.stdout.write("r");
+    for(let i=0;i<5000 && !fs.existsSync(${JSON.stringify(gate)});i+=1)await setTimeout(2);
+    try{reserve(${JSON.stringify(file)},"new");process.stdout.write("won");}catch(e){process.stdout.write(e.reason_code??"error");}`;
+  const runs=Array.from({length:6},()=>{
+    const child=spawn(process.execPath,["--input-type=module","-e",script],{timeout:20000,killSignal:"SIGKILL"});
+    t.after(()=>child.kill("SIGKILL"));
+    let out="",ready;
+    const started=new Promise(resolve=>{ready=resolve;});
+    child.stdout.on("data",data=>{out+=data;ready();});
+    return {started,done:new Promise(resolve=>child.on("close",()=>{ready();resolve(out.slice(1));}))};
+  });
+  await Promise.all(runs.map(run=>run.started));
+  fs.writeFileSync(gate,"");
+  const results=await Promise.all(runs.map(run=>run.done));
+  assert.deepEqual(results.sort(),[...Array(5).fill("prior_attempt_unresolved"),"won"]);
+});
+
+test("a stale reading cannot take the place of a newer attempt",t=>{
+  const file=path.join(fixture(t),"refusal"),write=fs.writeFileSync;
+  settle(reserve(file,"old"),revoked,"old");
+  const link=fs.linkSync;
+  t.mock.method(fs,"linkSync",(from,to)=>{
+    // Another worker reserves and finishes between this one's check and reservation.
+    if(!fs.existsSync(to)) write(to,JSON.stringify({state:"refused",reason:"codex_authentication_failed",login:"new"}));
+    return link(from,to);
+  });
+  assert.throws(()=>reserve(file,"new"),/prior_attempt_unresolved/);
+  assert.throws(()=>reserve(file,"new"),loginDenied);
 });
 
 test("patch conflict stays isolated and missing requirements fail before promotion",t=>{

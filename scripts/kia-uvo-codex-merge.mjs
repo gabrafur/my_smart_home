@@ -96,6 +96,8 @@ export function refreshCodexAuth(source = codexAuthSource, destination = path.jo
   } finally {
     fs.rmSync(temporary, { force: true });
   }
+  // Of the bytes this run uses; the source may already hold a newer sign-in.
+  return sha256(payload);
 }
 export function classifyAgentFailure(stderr = "") {
   if (/model_not_found|model_not_supported|model.{0,100}(?:not supported|not available|unavailable|does not exist|not allowed)|do not have access to (?:the )?model/i.test(stderr)) {
@@ -118,13 +120,25 @@ function officialCommit(target) {
   return lines.find((line) => line.endsWith("^{}"))?.split(/\s+/)[0] || lines[0].split(/\s+/)[0];
 }
 function killChild(child) { try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } }
-function runAgent(prompt, worktree, model, replyPath = null) {
+export function runAgent(prompt, worktree, model, replyPath = null, launch = spawn) {
   const controls = replyPath ? ["--sandbox", "read-only", "--config", 'approval_policy="never"', "--output-last-message", replyPath] : ["--approve-for-me"];
   const args = ["-n", lockPath, "codex", "exec", "--ephemeral", "--model", model, "--config", 'model_reasoning_effort="high"', ...controls, "-C", worktree, "-"];
   return new Promise((resolve) => {
     let settled = false;
     let stderrTail = "";
-    const child = spawn("flock", args, { cwd: worktree, detached: true, env: { ...process.env, CI: "1", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "remote.origin.pushurl", GIT_CONFIG_VALUE_0: "kia-uvo-codex-push-disabled" }, stdio: ["pipe", replyPath ? "ignore" : "inherit", "pipe"] });
+    let timeout;
+    const failed = (error, started) => {
+      if (settled) return;
+      settled = true; clearTimeout(timeout); activeChild = undefined;
+      resolve({ ok: false, started, error, ...classifyAgentFailure(stderrTail) });
+    };
+    let child;
+    // A process that was never created has no pid: the launch throws or emits "error", and
+    // may not even have the streams used below.
+    try { child = launch("flock", args, { cwd: worktree, detached: true, env: { ...process.env, CI: "1", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "remote.origin.pushurl", GIT_CONFIG_VALUE_0: "kia-uvo-codex-push-disabled" }, stdio: ["pipe", replyPath ? "ignore" : "inherit", "pipe"] }); }
+    catch (error) { failed(error, false); return; }
+    child.once("error", (error) => failed(error, child.pid !== undefined));
+    if (child.pid === undefined) return;
     activeChild = child;
     child.stderr.on("data", (chunk) => {
       if (!replyPath) process.stderr.write(chunk);
@@ -132,8 +146,7 @@ function runAgent(prompt, worktree, model, replyPath = null) {
     });
     child.stdin.on("error", (error) => log(`prompt stream closed early: ${error.message}`));
     child.stdin.end(prompt);
-    const timeout = setTimeout(() => { log("Codex merge timed out; terminating"); killChild(child); }, maxRuntimeMs);
-    child.once("error", (error) => { if (!settled) { settled = true; clearTimeout(timeout); activeChild = undefined; resolve({ ok: false, error, ...classifyAgentFailure(stderrTail) }); } });
+    timeout = setTimeout(() => { log("Codex merge timed out; terminating"); killChild(child); }, maxRuntimeMs);
     child.once("close", (code, signal) => { if (!settled) { settled = true; clearTimeout(timeout); activeChild = undefined; resolve({ ok: code === 0, code, signal, ...(code === 0 ? {} : classifyAgentFailure(stderrTail)) }); } });
   });
 }
@@ -220,17 +233,17 @@ async function reviewPatch(rawTarget, operation, expectedPatch, expectedPrevious
     const tree = replayReviewedPatch(worktree, target, upstream, patch);
     const acknowledgement = `ACK ${target} ${expectedPatch} ${tree}`;
     const replyPath = path.join(root, "reply.txt");
-    refreshCodexAuth();
+    const login = refreshCodexAuth();
     const auth = JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME, "auth.json"), "utf8"));
     const preflight = workerPreflight(newestModel("terra", "gpt-5.6-terra"));
-    const ticket = attemptFile(path.dirname(statusPath), preflight, auth.tokens?.account_id || auth.OPENAI_API_KEY);
+    const attempts = attemptFile(path.dirname(statusPath), preflight, auth.tokens?.account_id || auth.OPENAI_API_KEY);
     const receipt = { schema_version: 1, operation, target, baseline, upstream, tree,
       patch_sha256: expectedPatch, previous_sha256: expectedPrevious, preflight };
     reviewedPrevious(expectedPrevious, target);
     recordReviewed(directory, "review-intent.json", receipt);
-    reserve(ticket);
+    const ticket = reserve(attempts, login);
     const agent = await runAgent(`This is a read-only remote worker acknowledgement for a locally validated Kia UVO patch. Use no tools, read no files, change nothing, and return only this exact line:\n${acknowledgement}\n`, worktree, preflight.model, replyPath);
-    settle(ticket, agent);
+    settle(ticket, agent, login);
     const reply = agent.ok && fs.existsSync(replyPath) ? fs.readFileSync(replyPath, "utf8") : null;
     if (!reviewedAcknowledged(agent, acknowledgement, reply)) {
       recordReviewed(directory, "review-failure.json", { ...receipt, state: "failed", reason: agent.reason_code || "review_ack_missing" });
@@ -346,15 +359,16 @@ export async function runMerge(rawTarget) {
     git(["clone", "--no-hardlinks", repoRoot, worktree]);
     git(["remote", "set-url", "origin", remote], worktree);
     const prompt = `${fs.readFileSync(promptPath, "utf8")}\n\n## Alvo desta execução\n\n- versão: \`${target}\`\n- commit oficial da tag: \`${upstreamCommit}\`\n`;
-    try {refreshCodexAuth();}
+    let login;
+    try {login=refreshCodexAuth();}
     catch {throw Object.assign(new Error("codex_auth_sync_failed"),{reason_code:"codex_auth_sync_failed", failure_stage:"codex_auth_sync"});}
     const auth=JSON.parse(fs.readFileSync(path.join(process.env.CODEX_HOME,"auth.json"),"utf8"));
     preflight=workerPreflight(newestModel("terra","gpt-5.6-terra"));
-    const ticket=attemptFile(path.dirname(statusPath),preflight,auth.tokens?.account_id || auth.OPENAI_API_KEY);
-    reserve(ticket);
+    const attempts=attemptFile(path.dirname(statusPath),preflight,auth.tokens?.account_id || auth.OPENAI_API_KEY);
+    const ticket=reserve(attempts,login);
     // Use only the existing authorized isolated candidate run, never a second agent.
     const agent = await runAgent(prompt, worktree, preflight.model);
-    settle(ticket,agent);
+    settle(ticket,agent,login);
     preflight.remote_acceptance=agent.ok ? "accepted" :
       agent.reason_code==="model_incompatible" ? "refused" : "unverified";
     if (!agent.ok) {
