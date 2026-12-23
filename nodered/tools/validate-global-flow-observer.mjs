@@ -128,6 +128,7 @@ const expectedInternalScope = [
   "global_observer_status_recovery",
   "global_observer_unknown_ignore",
   "global_observer_evaluate",
+  "global_observer_eva_quiet",
   "global_observer_evaluate_clear_uncorroborated",
   "global_observer_evaluate_clear_transient",
   "global_observer_evaluate_confirm",

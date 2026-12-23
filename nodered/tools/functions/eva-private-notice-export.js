@@ -46,6 +46,14 @@ const notice=operation==='dismiss'?null:{schema_version:1,notification_id:id,tit
 if(deliveryTest&&notice&&(!notice.title.startsWith('TESTE')||!notice.message.startsWith('TESTE')))throw Error('eva_delivery_test_label');
 if(notice&&(!notice.title||!notice.message||!Number.isFinite(Date.parse(notice.created_at))))throw Error('eva_notice_shape');
 const content=notice===null?null:JSON.stringify(notice);
+if(operation==='dismiss'&&p.withdraw_notice_before!==undefined){
+    // Conditional withdrawal: the caller may have lost its own state, this queue has not.
+    // Older evidence never closes a newer notice, and nothing is written when none is open.
+    const evidence=Date.parse(p.withdraw_notice_before);
+    if(!Number.isFinite(evidence))throw Error('eva_withdraw_contract');
+    if(typeof last?.content!=='string'){msg._eva_private_result={dispatched:false,state:'none_open'};return msg;}
+    if(!(Date.parse(last.enqueued_at)<evidence)){msg._eva_private_result={dispatched:false,state:'notice_is_newer'};return msg;}
+}
 if(last?.content===content){msg._eva_private_result={dispatched:false,state:'duplicate',revision:last.revision};return msg;}
 if(receipt){
     const matched=queue.events.find(e=>e.sequence===receipt.sequence&&e.revision===receipt.revision);

@@ -87,3 +87,47 @@ test('a host incident outside the private mirror is skipped without an error or 
  }
  assert.throws(()=>vm.runInNewContext('(function(){'+exportBody+'})()',{msg:{payload:{incident_key:'native_docker_appdaemon',notification_audience:'other',persistent_notification_operation:'create'}},node:{status(){}}}),/eva_export_contract/);
 });
+
+const crypto=await import('node:crypto');
+const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
+const role='observation_host_report',dir='/data/.eva-notice-outbox',target=`${dir}/${role}.json`;
+function queueRun(lastContent,payload){
+ const event={enqueued_at:new Date(1003000).toISOString(),sequence:67,previous_revision:null,content:lastContent};
+ event.revision=hash(JSON.stringify([role,67,null,lastContent,event.enqueued_at]));
+ const files=new Map(lastContent===undefined?[]:[[target,JSON.stringify({schema_version:1,role,events:[event]})]]);
+ const handles=new Map();let next=3;const missing=()=>Object.assign(Error('missing'),{code:'ENOENT'});
+ const fakeFs={constants:fs.constants,
+  lstatSync:p=>({isDirectory:()=>true,uid:p===dir?1000:1001,gid:p===dir?1001:1000,mode:0o750}),
+  openSync(p,flag){if(flag!=='wx'&&p!==dir&&!files.has(p))throw missing();handles.set(++next,p);return next;},
+  fstatSync:h=>({isFile:()=>true,nlink:1,uid:1000,gid:1001,mode:0o640,size:files.get(handles.get(h)).length}),
+  readFileSync:h=>files.get(handles.get(h)),writeFileSync:(h,v)=>files.set(handles.get(h),v),
+  fchownSync(){},fchmodSync(){},fsyncSync(){},closeSync(){},
+  renameSync(a,b){files.set(b,files.get(a));files.delete(a);},unlinkSync(p){if(!files.delete(p))throw missing();}};
+ const before=files.get(target);
+ const msg={_eva_policy:{audit_retention_days:30,transport_confirm_ms:120000},payload:{notification_audience:'eva_private',incident_key:role,persistent_notification_operation:'dismiss',...payload,notification_audience:'eva_private'}};
+ vm.runInNewContext('(function(){'+exportBody+'})()',{msg,fs:fakeFs,crypto,node:{status(){}},Buffer});
+ return {result:msg._eva_private_result,events:files.has(target)?JSON.parse(files.get(target)).events:null,unchanged:files.get(target)===before};
+}
+const openNotice=JSON.stringify({schema_version:1,notification_id:'eva_private_'+role,title:'Servidor exige atenção',message:'detail',created_at:new Date(1000000).toISOString()});
+const lostBody=fs.readFileSync(new URL('functions/host-observer-lost-state.js',import.meta.url),'utf8');
+// The open notice entered the queue at 1003000.
+const askedAt=evidence=>invoke(lostBody,{_host_window:{source:'host',name:'report',action:'connected',evidence_at:evidence},_host_now:4000000},{eva_notice_policy_v1:{audit_retention_days:30,transport_confirm_ms:120000}})[1].payload;
+test('newer evidence closes an orphaned notice once and never writes again',()=>{
+ const closed=queueRun(openNotice,askedAt(1003001));
+ assert.equal(closed.result.dispatched,true);assert.equal(closed.events.length,2);
+ assert.equal(closed.events[1].content,null);assert.equal(closed.events[1].sequence,68);
+ assert.equal(closed.events[1].previous_revision,closed.events[0].revision);
+ const again=queueRun(null,askedAt(1003001));
+ assert.equal(again.result.state,'none_open');assert.equal(again.unchanged,true);
+});
+test('older evidence never closes a newer notice and an absent queue is not created',()=>{
+ for(const evidence of [1000,1003000]){const kept=queueRun(openNotice,askedAt(evidence));
+  assert.equal(kept.result.state,'notice_is_newer');assert.equal(kept.unchanged,true);}
+ const absent=queueRun(undefined,askedAt(1003001));
+ assert.equal(absent.result.state,'none_open');assert.equal(absent.events,null);
+ assert.throws(()=>queueRun(openNotice,{withdraw_notice_before:'soon'}),/eva_withdraw_contract/);
+});
+test('an ordinary withdrawal keeps its contract',()=>{
+ assert.equal(queueRun(openNotice,{}).result.dispatched,true);
+ assert.equal(queueRun(null,{}).result.state,'duplicate');
+});

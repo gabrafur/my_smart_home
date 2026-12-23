@@ -159,7 +159,13 @@ The monitor applies the rule in `global_observer_error_alert`:
 
 An Eva alert uses the private role `nodered_technical_fault`: no push, no
 persistent notification, and the tab, node, class, and start time in the text.
-Each reminder creates a new revision in the queue. If the same error still
+Each reminder creates a new revision in the queue. After the fault reaches the owner,
+Eva's notice is renewed at most once per reminder interval. The notice leaves the queue by
+itself once no technical fault repeats during the error retention (7 days by
+default), plus up to four days of margin for the longest reminder interval allowed. The queue itself checks the date of the last notice, so a crash that loses
+the error record does not bring the withdrawal forward. If a fault returns later, it
+is a new incident. The withdrawal means "it did not repeat", not "it was fixed": the cause
+stays in the private history. If the same error still
 occurs 24 h after it was first recorded, the reminder goes to the owner on both
 channels. In the nightly update, the Codex CLI stage with services ready, the
 Codex models, and Eva's entity exposure declare `audience: "eva"`; Core,

@@ -69,6 +69,15 @@ Se o spool inicial não puder ser lido, a conexão recusa a projeção em vez de
 interpretar ausência como recuperação. Inversão explícita pode liberar a custódia
 e restaurar a fonte anterior.
 
+O contexto do Node-RED é gravado a cada 120 s; a fila, na hora. Uma parada abrupta
+nesse intervalo deixa um aviso aberto sem incidente que o encerre. Enquanto um
+papel espelhado está saudável e sem incidente, o canvas repete a cada 10 min um
+pedido de retirada com o horário da evidência: o último evento do papel no relatório
+atual ou, para a observação do relatório, o horário em que ele foi produzido. A fila
+só encerra um aviso que entrou antes dessa evidência e não grava nada quando não há
+aviso aberto. Um relatório mais antigo que outro já lido é ignorado,
+e uma recuperação anterior a uma interrupção da fonte não serve de evidência. Na dúvida, o aviso continua aberto até a próxima evidência saudável.
+
 Node-RED escreve somente sua outbox. O consumidor lê cinco papéis de incidentes e um papel fechado de teste e escreve
 somente recibos, ledger e fila privada. Diretórios e arquivos têm dono/grupo
 fixos; links e permissões abertas são recusados. O contêiner usa o volume `/data`

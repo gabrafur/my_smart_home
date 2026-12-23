@@ -54,20 +54,40 @@ if (![undefined, "eva", "owner"].includes(tailored.audience)) throw Error("obser
 const evaFixable = tailored.audience === "eva" || (tailored.audience === undefined &&
     !msg.payload.producer_diagnosis && EVA_TECHNICAL_TABS.has(data.flow_id) &&
     EVA_CODE_FAULTS.has(data.classification));
+let evaCopy;
 if (evaFixable) {
+    // Escalated or not, a repeat proves the shared notice is still current (eva-quiet node).
+    if (data.state?.errors?.[data.key]) data.state.errors[data.key].eva_technical = true;
+    data.state.eva_technical_seen_at = data.now;
+    if (data.store) flow.set(data.state_key, data.state, data.store);
+    else flow.set(data.state_key, data.state);
     const firstSeen = Number(data.state?.errors?.[data.key]?.first_seen_at ?? data.now);
     const since = new Date(Number.isFinite(firstSeen) ? firstSeen : data.now).toISOString();
+    const forEva = (note) => ({ title: msg.alert.title, message: (msg.alert.message +
+        ` Para a Eva corrigir pelo MCP: aba ${data.flow_id}, nó ${data.source_id} (${data.source_name}), ` +
+        `classe ${data.classification}, visto desde ${since}. ${note}`).slice(0, 1500) });
+    const evaRoute = { notification_audience: "eva_private", incident_key: "nodered_technical_fault",
+        shadow_fallback: false, mobile_notification: false, persistent_notification_operation: "create" };
+    const evaPolicy = { delivery_mode: "exclusive", audit_retention_days: 30, transport_confirm_ms: 120000 };
     if (data.now - firstSeen >= EVA_ESCALATION_MS) {
+        // The owner's alert does not pass through Eva's durable queue. Renew her notice there
+        // too: its age is what survives a crash and proves the fault stopped (eva-quiet node).
+        const renewed = data.state.eva_technical_renewed_at;
+        const age = data.now - renewed;
+        if (!data.test_mode && !(age >= 0 && age < Number(data.policy.reminder_hours) * 3600000)) {
+            data.state.eva_technical_renewed_at = data.now;
+            if (data.store) flow.set(data.state_key, data.state, data.store);
+            else flow.set(data.state_key, data.state);
+            evaCopy = { payload: { ...msg.payload, ...evaRoute }, _eva_policy: evaPolicy,
+                alert: forEva("O proprietário também recebe este aviso.") };
+        }
         msg.payload.audience_escalated = true;
         msg.alert.message = (msg.alert.message + ` A Eva recebe este erro desde ${since} e ele continua.`).slice(0, 700);
         msg.alert.audience_escalated_since = since;
     } else {
-        Object.assign(msg.payload, { notification_audience: "eva_private", incident_key: "nodered_technical_fault",
-            shadow_fallback: false, mobile_notification: false, persistent_notification_operation: "create" });
-        msg._eva_policy = { delivery_mode: "exclusive", audit_retention_days: 30, transport_confirm_ms: 120000 };
-        msg.alert = { title: msg.alert.title, message: (msg.alert.message +
-            ` Para a Eva corrigir pelo MCP: aba ${data.flow_id}, nó ${data.source_id} (${data.source_name}), ` +
-            `classe ${data.classification}, visto desde ${since}. Sem aviso ao proprietário enquanto não passar de 24 h.`).slice(0, 1500) };
+        Object.assign(msg.payload, evaRoute);
+        msg._eva_policy = evaPolicy;
+        msg.alert = forEva("Sem aviso ao proprietário enquanto não passar de 24 h.");
     }
 }
-return msg;
+return evaCopy ? [msg, evaCopy] : msg;

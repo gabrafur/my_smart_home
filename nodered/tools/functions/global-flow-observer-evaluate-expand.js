@@ -65,4 +65,5 @@ for (const [key, incident] of grouped) {
         }
     });
 }
-return [evaluation.length ? evaluation : null];
+// The second output paces the withdrawal of the private technical notice.
+return [evaluation.length ? evaluation : null, testMode ? null : { observer_now: now }];

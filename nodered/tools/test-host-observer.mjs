@@ -8,8 +8,8 @@ import {POLICY, installHostObserver} from './install-host-observer-flow.mjs';
 const flows=JSON.parse(fs.readFileSync(process.env.HOST_OBSERVER_TEST_FLOW??new URL('../flows.json',import.meta.url),'utf8'));
 const byId=new Map(flows.map(n=>[n.id,n]));
 const source=file=>withHostTimingSource(fs.readFileSync(new URL(`functions/host-observer-${file}.js`,import.meta.url),'utf8').trimEnd());
-for(const name of ['normalize','facts','lifecycle','test-build','policy','read-completion','timing','timing-policy']){
-  const id={facts:'facts',lifecycle:'lifecycle','test-build':'test_build',normalize:'normalize',policy:'policy_store','read-completion':'read_complete',timing:'timing_account','timing-policy':'timing_policy_store'}[name];
+for(const name of ['normalize','facts','lifecycle','lost-state','lost-window','test-build','policy','read-completion','timing','timing-policy']){
+  const id={facts:'facts',lifecycle:'lifecycle','lost-state':'lost_state','lost-window':'lost_window','test-build':'test_build',normalize:'normalize',policy:'policy_store','read-completion':'read_complete',timing:'timing_account','timing-policy':'timing_policy_store'}[name];
   assert.equal(byId.get(`host_obs_${id}`)?.func,source(name));
 }
 const supportedSwitchRules=new Set(['eq','lte','gte','true','null','else','regex']);
@@ -304,3 +304,92 @@ assert.match(evaReplay.dry.at(-1).alert.translations.en.message,/remains open be
 evaReplay.run('host_obs_eva_test',{payload:'tick'});assert.equal(evaReplay.dry.length,2,'escalation dedupe');
 evaReplay.run('host_obs_eva_test',{payload:'recuperar'});assert.equal(evaReplay.dry.length,3);
 assert.deepEqual(evaReplay.effects,[]);assert.equal(evaReplay.context('host_observer_tab').get('eva_incidents_v1','persistent'),undefined);
+
+// Regression: Node-RED stopped abruptly three seconds after queuing a notice, before the
+// context flush. The queue kept the notice and nothing remembered the incident.
+assert.equal(byId.get('host_obs_facts_out').links[0],'host_obs_lost_in','it reads the incident before the lifecycle changes it');
+assert.deepEqual(byId.get('host_obs_lost_in').wires,[['host_obs_lost_window']]);
+assert.deepEqual(byId.get('host_obs_lost_window').wires,[['host_obs_lost_healthy']]);
+assert.deepEqual(byId.get('host_obs_lost_healthy').wires,[['host_obs_lost_state']]);
+// The generator may shorten a long wire with a link pair; the destination is what matters.
+const destination=id=>{const node=byId.get(id);return node.type==='link out'&&id.startsWith('notification_hub_wire_')?byId.get(node.links[0]).wires[0][0]:id;};
+assert.deepEqual(byId.get('host_obs_lost_state').wires.map(output=>output.map(destination)),[['host_obs_notification_copy'],['host_obs_lost_state_out']]);
+assert.deepEqual(byId.get('host_obs_lost_state_out').links,['global_observer_eva_private_in']);
+assert.ok(byId.get('global_observer_eva_private_in').links.includes('host_obs_lost_state_out'));
+{const MIN=60000,BOOT=1000000,exec=(id,msg,flow)=>new Function('msg','flow',byId.get(id).func)(msg,flow);
+ const healthy=new RegExp(byId.get('host_obs_lost_healthy').rules[0].v,'i');
+ // One reading through window, switch and decision: role → evidence offered to the queue.
+ const read=(flow,report,now,extra={})=>(exec('host_obs_lost_window',{_host_report:report,_host_now:now,...extra},flow)?.[0]??[])
+  .filter(m=>healthy.test(m._host_window.action)).map(m=>exec('host_obs_lost_state',m,flow)).filter(Boolean);
+ const offers=(...args)=>Object.fromEntries(read(...args).map(([ordinary,direct])=>[(ordinary??direct).payload.incident_key,Date.parse((ordinary??direct).payload.withdraw_notice_before)]));
+ const started=()=>{const flow=memory();flow.set('eva_notice_policy_v1',{delivery_mode:'exclusive'},'persistent');return flow;};
+ const event=(sequence,service,action,at)=>({sequence,source:service==='ai-bridge'||service==='nodered'?'docker':'systemd',service,action,occurred_at:new Date(at).toISOString()});
+ const report=(at,events=[],faults=0)=>({...frame(at,0),sequence:events.at(-1)?.sequence??0,events,timing_v1:{source_fault_counts:{docker:faults,systemd:faults}}});
+ const REPORT='observation_host_report',PROCMON='native_systemd_procmon';
+ {const flow=started(),[[ordinary,direct]]=read(flow,report(BOOT),BOOT+2000);
+  assert.equal(ordinary,null);assert.equal(direct.payload.incident_key,REPORT);
+  assert.equal(direct.payload.persistent_notification_operation,'dismiss');assert.equal(direct.payload.notification_audience,'eva_private');
+  assert.equal(Date.parse(direct.payload.withdraw_notice_before),BOOT,'the producer clock, not the reading');
+  assert.deepEqual(direct._eva_policy,{delivery_mode:'exclusive'});
+  assert.deepEqual(offers(flow,report(BOOT+3000),BOOT+4000),{},'not on every reading');
+  assert.deepEqual(offers(flow,report(BOOT+1000+10*MIN),BOOT+2000+10*MIN),{[REPORT]:BOOT+1000+10*MIN},'asked again with newer evidence');}
+ {const flow=started();
+  flow.set('host_observer_incidents_v1',{version:1,incidents:{[REPORT]:{notified_at:1}}},'persistent');
+  assert.deepEqual(offers(flow,report(BOOT+1000),BOOT+2000),{},'a known incident stays with the lifecycle');
+  flow.set('host_observer_incidents_v1',{version:1,incidents:{}},'persistent');
+  flow.set('eva_incidents_v1',{[REPORT]:{escalated_at:'x',first_detected_at:BOOT+2500}},'persistent');
+  assert.deepEqual(offers(flow,report(BOOT+2000),BOOT+3000),{},'evidence older than the surviving row leaves it alone');
+  const [[ordinary,direct]]=read(flow,report(BOOT+3000),BOOT+4000);
+  assert.equal(direct,null);assert.equal(ordinary.payload.persistent_notification_operation,'dismiss','a surviving registry row closes by the ordinary route');}
+ // The recovery is already in the first report, with no cursor to compare it with.
+ assert.equal(offers(started(),report(BOOT,[event(1,'procmon','failed',BOOT-9000),event(2,'procmon','started',BOOT-8000)]),BOOT)[PROCMON],BOOT-8000);
+ assert.equal(offers(started(),report(BOOT,[event(1,'procmon','started',BOOT-9000),event(2,'procmon','failed',BOOT-8000)]),BOOT)[PROCMON],undefined,'an active failure keeps its notice');
+ // The notice entered at 10 s, procmon recovered at 11 s and failed at 12 s. The report
+ // with the failure is read first; the late one must not close the notice.
+ {const flow=started(),recovered=[event(1,'procmon','started',BOOT+11000)];
+  assert.equal(offers(flow,report(BOOT+13000,[...recovered,event(2,'procmon','failed',BOOT+12000)]),BOOT+13000)[PROCMON],undefined);
+  assert.deepEqual(offers(flow,report(BOOT+11500,recovered),BOOT+13500),{},'a late report offers nothing');
+  assert.equal(offers(flow,report(BOOT+15000,[event(3,'procmon','started',BOOT+14000)]),BOOT+15000)[PROCMON],BOOT+14000,'the next recovery does');
+  assert.equal(offers(flow,report(BOOT-60000,[event(1,'procmon','started',BOOT-61000)]),BOOT-60000)[PROCMON],undefined,'the same request is not due yet');
+  assert.equal(flow.get('host_observer_lost_window_v1').newest,BOOT-60000,'a clock set back does not block the path');}
+ // A recovery followed by a lost connection proves nothing: a failure may have been missed.
+ {const recovered=event(1,'procmon','started',BOOT+11000),down=report(BOOT+14000,[recovered],1);
+  down.sources.systemd={state:'unknown',collection_error:'stream_unavailable_or_invalid'};
+  const flow=started();
+  assert.deepEqual(Object.keys(offers(flow,down,BOOT+14000)),[REPORT],'disconnected now');
+  assert.equal(offers(flow,report(BOOT+16000,[recovered],1),BOOT+16000)[PROCMON],undefined,'nor after it reconnects');
+  assert.equal(offers(flow,report(BOOT+18000,[recovered,event(2,'procmon','started',BOOT+17000)],1),BOOT+18000)[PROCMON],BOOT+17000,'a transition seen after it does');
+  assert.equal(offers(started(),report(BOOT+16000,[recovered],1),BOOT+16000)[PROCMON],undefined,'an interruption older than this process');
+  const quick=started();offers(quick,report(BOOT+10500),BOOT+10500);
+  assert.equal(offers(quick,report(BOOT+16000,[recovered],1),BOOT+16000)[PROCMON],undefined,'an interruption between two readings');
+  const untimed=report(BOOT+16000,[recovered]);delete untimed.timing_v1;
+  assert.equal(offers(started(),untimed,BOOT+16000)[PROCMON],undefined,'an unknown interruption count');
+  // Without the count, an interruption between two readings would go unnoticed.
+  const uncounted=started(),plain=(at,events)=>{const value=report(at,events);delete value.timing_v1;return value;};
+  offers(uncounted,plain(BOOT+10500,[]),BOOT+10500);
+  assert.equal(offers(uncounted,plain(BOOT+14000,[recovered]),BOOT+14000)[PROCMON],undefined,'no count, no evidence');
+  // A restarted observer numbers from one again; equal counts do not make it the same stream.
+  const restarted=started(),other=report(BOOT+16000,[recovered],1);other.instance_id='c'.repeat(64);
+  offers(restarted,report(BOOT+10500,[],1),BOOT+10500);
+  assert.equal(offers(restarted,other,BOOT+16000)[PROCMON],undefined,'another observer instance');
+  // A source reported as disconnected is not evidence even if the count did not move.
+  const odd=started(),still=structuredClone(down);still.timing_v1.source_fault_counts.systemd=0;
+  offers(odd,report(BOOT+10500),BOOT+10500);
+  assert.equal(offers(odd,still,BOOT+14000)[PROCMON],undefined,'disconnected with the same count');
+  assert.equal(offers(odd,report(BOOT+16000,[recovered,event(2,'procmon','started',BOOT+15000)]),BOOT+16000)[PROCMON],BOOT+15000,'an event numbered after the interruption is');
+  assert.equal(offers(started(),report(BOOT+16000,[recovered,event(3,'nodered','start',BOOT+12000)]),BOOT+16000)[PROCMON],undefined,'a hole in the numbering');}
+ // The queue refused the first evidence; the real recovery comes two seconds later.
+ {const flow=started(),first=event(1,'procmon','started',BOOT);
+  assert.equal(offers(flow,report(BOOT,[first]),BOOT)[PROCMON],BOOT);
+  assert.equal(offers(flow,report(BOOT+1000,[first]),BOOT+1000)[PROCMON],undefined,'the same evidence waits');
+  assert.deepEqual(offers(flow,report(BOOT+2000,[first,event(2,'procmon','started',BOOT+2000)]),BOOT+2000),{[PROCMON]:BOOT+2000},'newer evidence does not');}
+ {const others=Array.from({length:64},(_,i)=>event(i+3,'nodered','start',BOOT));
+  assert.deepEqual(Object.keys(offers(started(),report(BOOT,others),BOOT)),[REPORT],'a role outside the window offers nothing');
+  const events=[event(1,'ai-bridge','health_status: healthy',BOOT-5000),event(2,'nodered','health_status: healthy',BOOT)];
+  assert.deepEqual(Object.keys(offers(started(),report(BOOT,events),BOOT)),['native_docker_ai-bridge',REPORT],'only mirrored roles have a queue');
+  assert.equal(offers(started(),report(BOOT,[event(1,'ai-bridge','start',BOOT)]),BOOT)['native_docker_ai-bridge'],undefined,'a container start is not readiness');
+  assert.equal(offers(started(),report(BOOT,[event(1,'procmon','started',BOOT+5000)]),BOOT)[PROCMON],undefined,'evidence from the future proves nothing');
+  assert.deepEqual(offers(memory(),report(BOOT,events),BOOT),{},'without the notice policy it waits');
+  assert.deepEqual(offers(started(),report(BOOT,events),BOOT,{_host_observer_test:true}),{},'a simulation never touches the production queue');}
+}
+console.log('Orphaned private notices: dated evidence, repeated withdrawal and surviving registry passed.');

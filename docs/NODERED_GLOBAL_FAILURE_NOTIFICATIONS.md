@@ -153,7 +153,14 @@ O monitor aplica a regra em `global_observer_error_alert`:
 
 Um alerta da Eva usa o papel privado `nodered_technical_fault`: sem push, sem
 notificação persistente e com aba, nó, classe e início no texto. Cada lembrete
-gera uma revisão nova na fila. Se o mesmo erro ainda ocorrer 24 h depois do
+gera uma revisão nova na fila. Depois que a falha chega ao proprietário, o aviso da Eva
+é renovado no máximo uma vez por intervalo de lembrete. O aviso sai da fila sozinho quando nenhuma falha
+técnica se repete durante a retenção de erros (7 dias por padrão), com até
+quatro dias de margem para o maior intervalo de lembrete permitido. A própria fila
+confere a data do último aviso, então uma queda que perca o registro do erro não
+antecipa a retirada. Se a falha voltar depois, é um incidente novo. A retirada
+significa “não se repetiu”, não “foi corrigido”: a causa continua no
+histórico privado. Se o mesmo erro ainda ocorrer 24 h depois do
 primeiro registro, o lembrete segue para o proprietário pelos dois canais. Na
 atualização noturna, a etapa Codex CLI com serviços prontos, os modelos do
 Codex e a exposição de entidades para a Eva declaram `audience: "eva"`; Core,

@@ -81,6 +81,15 @@ shown as a notice. If the initial spool cannot be read, the connection refuses
 the projection instead of reading absence as recovery. An explicit reversal can
 release custody and restore the previous source.
 
+Node-RED writes its context every 120 s and the queue immediately. An abrupt stop
+in between leaves an open notice with no incident to close it. While a mirrored
+role is healthy and has no incident, the canvas repeats a withdrawal request
+every 10 min with the moment of its evidence: the last event of the role in the
+current report or, for the report observation, when the report was produced. The queue
+closes only a notice that entered before that evidence and writes nothing when none is
+open. A report older than one already read is ignored,
+and a recovery that precedes a source interruption is not evidence. When in doubt, the notice stays open until the next healthy evidence.
+
 Node-RED writes only its outbox. The consumer reads five incident roles and one
 closed test role and writes only receipts, ledger and the private queue.
 Directories and files have fixed owner/group; links and open permissions are

@@ -5106,6 +5106,8 @@
             "global_observer_unknown_ignore",
             "global_observer_tick",
             "global_observer_evaluate",
+            "global_observer_eva_quiet",
+            "global_observer_eva_quiet_out",
             "global_observer_evaluate_corroboration_gate",
             "global_observer_evaluate_clear_uncorroborated",
             "global_observer_uncorroborated_recovery_out",
@@ -5149,7 +5151,8 @@
             "global_observer_internal_persistent_out",
             "global_observer_internal_persistent_in",
             "notification_hub_wire_out_a3e01717125f",
-            "notification_hub_wire_in_a3e01717125f"
+            "notification_hub_wire_in_a3e01717125f",
+            "global_observer_error_alert_eva_out"
         ],
         "style": {
             "color": "#d97b72",
@@ -41392,7 +41395,7 @@
     },
     {
         "finalize": "",
-        "func": "const data = msg._observer_event;\n// Normalize and admission are separate nodes; another message can reserve\n// the same incident between them. Read and reserve atomically here.\nconst latest = data.store ? flow.get(data.state_key, data.store) : flow.get(data.state_key);\nif (latest?.version === 2) data.state = latest;\ndata.previous = data.state.errors[data.key] ?? {};\nconst reminderMs = Number(data.policy.reminder_hours) * 3600000;\nconst retentionMs = Number(data.policy.error_retention_days) * 86400000;\nconst notificationDue = !Number.isFinite(data.previous.notified_at) ||\n    data.now - data.previous.notified_at >= reminderMs;\ndata.state.errors[data.key] = {\n    flow_id: data.flow_id, flow_label: data.flow_label, source_id: data.source_id,\n    source_type: data.source_type, source_name: data.source_name,\n    failure_class: data.classification,\n    first_seen_at: data.previous.first_seen_at ?? data.now,\n    last_seen_at: data.now,\n    notified_at: notificationDue ? data.now : data.previous.notified_at,\n    // Set by the maintenance gate; lets it recognize a repeat inside the same window.\n    maintenance_deferred_at: data.previous.maintenance_deferred_at\n};\nfor (const [key, entry] of Object.entries(data.state.errors)) {\n    if (data.now - Number(entry.last_seen_at ?? data.now) > retentionMs) delete data.state.errors[key];\n}\ndata.notification_due = notificationDue;\nif (data.store) flow.set(data.state_key, data.state, data.store);\nelse flow.set(data.state_key, data.state);\nreturn msg;",
+        "func": "const data = msg._observer_event;\n// Normalize and admission are separate nodes; another message can reserve\n// the same incident between them. Read and reserve atomically here.\nconst latest = data.store ? flow.get(data.state_key, data.store) : flow.get(data.state_key);\nif (latest?.version === 2) data.state = latest;\ndata.previous = data.state.errors[data.key] ?? {};\nconst reminderMs = Number(data.policy.reminder_hours) * 3600000;\nconst retentionMs = Number(data.policy.error_retention_days) * 86400000;\n// The retention already forgot this one: a comeback is a new incident, not the old one 24 h later.\nif (data.now - Number(data.previous.last_seen_at ?? data.now) > retentionMs) data.previous = {};\n// A repeat that sends no alert still keeps Eva's shared private notice open.\nif (data.previous.eva_technical === true) data.state.eva_technical_seen_at = data.now;\nconst notificationDue = !Number.isFinite(data.previous.notified_at) ||\n    data.now - data.previous.notified_at >= reminderMs;\ndata.state.errors[data.key] = {\n    flow_id: data.flow_id, flow_label: data.flow_label, source_id: data.source_id,\n    source_type: data.source_type, source_name: data.source_name,\n    failure_class: data.classification,\n    first_seen_at: data.previous.first_seen_at ?? data.now,\n    last_seen_at: data.now,\n    notified_at: notificationDue ? data.now : data.previous.notified_at,\n    // Set by the maintenance gate; lets it recognize a repeat inside the same window.\n    maintenance_deferred_at: data.previous.maintenance_deferred_at,\n    eva_technical: data.previous.eva_technical\n};\nfor (const [key, entry] of Object.entries(data.state.errors)) {\n    if (data.now - Number(entry.last_seen_at ?? data.now) > retentionMs) delete data.state.errors[key];\n}\ndata.notification_due = notificationDue;\nif (data.store) flow.set(data.state_key, data.state, data.store);\nelse flow.set(data.state_key, data.state);\nreturn msg;",
         "g": "global_observer_production_group",
         "id": "global_observer_error_mutate",
         "initialize": "",
@@ -41441,19 +41444,22 @@
     },
     {
         "finalize": "",
-        "func": "const data = msg._observer_event;\nmsg.payload = { test_mode: data.test_mode, observer_kind: \"node_error\",\n    flow_id: data.flow_id, source_id: data.source_id,\n    failure_class: data.classification, error_key: data.key,\n    first_detected_at: new Date(data.now).toISOString(), policy_decided_at: new Date(data.now).toISOString() };\nconst tailored = msg.observer_alert && typeof msg.observer_alert === \"object\" ? msg.observer_alert : {};\nconst title = String(tailored.title ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 140);\nconst message = String(tailored.message ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 600);\nmsg.payload.producer_diagnosis = Boolean(title && message);\n// Producer verdict: a non-urgent failure (services ready) may wait for the morning push.\nif (msg.payload.producer_diagnosis && tailored.push_timing === \"morning\") msg.payload.push_timing = \"morning\";\nmsg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : title, message } : {\n    title: data.test_mode ? \"TESTE — Falha em fluxo Node-RED\" : \"Falha em fluxo Node-RED\",\n    message: `Um passo do fluxo “${data.flow_label}” terminou com ${data.classification}: o nó “${data.source_name}” não concluiu o que devia. ` +\n        `Onde olhar: aba “${data.flow_label}” do Node-RED, nesse nó. ` +\n        `O mesmo erro só será avisado de novo daqui a ${data.policy.reminder_hours} horas.`\n};\nif (!msg.payload.producer_diagnosis && data.flow_id === \"ea0a6aa0d24ff863\" &&\n    [\"people_visual_primary_icloud_update\", \"people_visual_secondary_icloud_update\"].includes(data.source_id)) {\n    const primary = data.source_id === \"people_visual_primary_icloud_update\";\n    const prefix = data.test_mode ? \"TESTE — \" : \"\";\n    msg.alert = {\n        title: prefix + \"iCloud: falha no perfil \" + (primary ? \"principal\" : \"secundário\"),\n        message: \"O iCloud não atualizou a localização. A casa ainda pode usar o aplicativo. O que fazer: se a falha persistir, confira a integração iCloud no Home Assistant.\",\n        severity: \"warning\",\n        translations: { en: {\n            title: prefix + \"iCloud: \" + (primary ? \"primary\" : \"secondary\") + \" profile failed\",\n            message: \"iCloud could not refresh the location. The app may still provide it. What to do: if this persists, check the iCloud integration in Home Assistant.\"\n        } }\n    };\n}\nif (msg.payload.producer_diagnosis) {\n    msg.alert.severity = tailored.severity;\n    msg.alert.translations = tailored.translations;\n    msg.alert.copy_kind = tailored.copy_kind;\n    msg.alert.copy_facts = tailored.copy_facts;\n} else {\n    msg.alert.copy_facts = { node: data.source_name, flow: data.flow_label,\n        classification: data.classification, reminderHours: data.policy.reminder_hours };\n}\n// Audience rule (docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md, \"Público do alerta\").\n// Eva only: a software fault she can repair through the MCP, with no owner action and\n// no household function lost. Everything else, or any doubt, reaches the owner.\n// A producer decides with observer_alert.audience (\"eva\" | \"owner\"); without it a\n// diagnosed alert belongs to the owner, and an undiagnosed code fault is Eva's only\n// inside the technical tabs below. Still failing 24 h later, it reaches the owner.\nconst EVA_TECHNICAL_TABS = new Set([\"daily_host_updates_tab\", \"host_memory_guardian_tab\",\n    \"local_ai_rtx_recovery_tab\", \"weekly_docs_review_tab\", \"codex_alertas_tab\",\n    \"storage_health_tab\", \"recorder_retention_tab\", \"git_backup_tab\"]);\n// Interruptions and unavailability keep their maintenance-aware owner route.\nconst EVA_CODE_FAULTS = new Set([\"erro de execução\"]);\nconst EVA_ESCALATION_MS = 24 * 3600000;\nif (![undefined, \"eva\", \"owner\"].includes(tailored.audience)) throw Error(\"observer_alert_audience_invalid\");\nconst evaFixable = tailored.audience === \"eva\" || (tailored.audience === undefined &&\n    !msg.payload.producer_diagnosis && EVA_TECHNICAL_TABS.has(data.flow_id) &&\n    EVA_CODE_FAULTS.has(data.classification));\nif (evaFixable) {\n    const firstSeen = Number(data.state?.errors?.[data.key]?.first_seen_at ?? data.now);\n    const since = new Date(Number.isFinite(firstSeen) ? firstSeen : data.now).toISOString();\n    if (data.now - firstSeen >= EVA_ESCALATION_MS) {\n        msg.payload.audience_escalated = true;\n        msg.alert.message = (msg.alert.message + ` A Eva recebe este erro desde ${since} e ele continua.`).slice(0, 700);\n        msg.alert.audience_escalated_since = since;\n    } else {\n        Object.assign(msg.payload, { notification_audience: \"eva_private\", incident_key: \"nodered_technical_fault\",\n            shadow_fallback: false, mobile_notification: false, persistent_notification_operation: \"create\" });\n        msg._eva_policy = { delivery_mode: \"exclusive\", audit_retention_days: 30, transport_confirm_ms: 120000 };\n        msg.alert = { title: msg.alert.title, message: (msg.alert.message +\n            ` Para a Eva corrigir pelo MCP: aba ${data.flow_id}, nó ${data.source_id} (${data.source_name}), ` +\n            `classe ${data.classification}, visto desde ${since}. Sem aviso ao proprietário enquanto não passar de 24 h.`).slice(0, 1500) };\n    }\n}\nreturn msg;",
+        "func": "const data = msg._observer_event;\nmsg.payload = { test_mode: data.test_mode, observer_kind: \"node_error\",\n    flow_id: data.flow_id, source_id: data.source_id,\n    failure_class: data.classification, error_key: data.key,\n    first_detected_at: new Date(data.now).toISOString(), policy_decided_at: new Date(data.now).toISOString() };\nconst tailored = msg.observer_alert && typeof msg.observer_alert === \"object\" ? msg.observer_alert : {};\nconst title = String(tailored.title ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 140);\nconst message = String(tailored.message ?? \"\").replace(/[\\r\\n]+/g, \" \").slice(0, 600);\nmsg.payload.producer_diagnosis = Boolean(title && message);\n// Producer verdict: a non-urgent failure (services ready) may wait for the morning push.\nif (msg.payload.producer_diagnosis && tailored.push_timing === \"morning\") msg.payload.push_timing = \"morning\";\nmsg.alert = title && message ? { title: data.test_mode ? `TESTE — ${title}` : title, message } : {\n    title: data.test_mode ? \"TESTE — Falha em fluxo Node-RED\" : \"Falha em fluxo Node-RED\",\n    message: `Um passo do fluxo “${data.flow_label}” terminou com ${data.classification}: o nó “${data.source_name}” não concluiu o que devia. ` +\n        `Onde olhar: aba “${data.flow_label}” do Node-RED, nesse nó. ` +\n        `O mesmo erro só será avisado de novo daqui a ${data.policy.reminder_hours} horas.`\n};\nif (!msg.payload.producer_diagnosis && data.flow_id === \"ea0a6aa0d24ff863\" &&\n    [\"people_visual_primary_icloud_update\", \"people_visual_secondary_icloud_update\"].includes(data.source_id)) {\n    const primary = data.source_id === \"people_visual_primary_icloud_update\";\n    const prefix = data.test_mode ? \"TESTE — \" : \"\";\n    msg.alert = {\n        title: prefix + \"iCloud: falha no perfil \" + (primary ? \"principal\" : \"secundário\"),\n        message: \"O iCloud não atualizou a localização. A casa ainda pode usar o aplicativo. O que fazer: se a falha persistir, confira a integração iCloud no Home Assistant.\",\n        severity: \"warning\",\n        translations: { en: {\n            title: prefix + \"iCloud: \" + (primary ? \"primary\" : \"secondary\") + \" profile failed\",\n            message: \"iCloud could not refresh the location. The app may still provide it. What to do: if this persists, check the iCloud integration in Home Assistant.\"\n        } }\n    };\n}\nif (msg.payload.producer_diagnosis) {\n    msg.alert.severity = tailored.severity;\n    msg.alert.translations = tailored.translations;\n    msg.alert.copy_kind = tailored.copy_kind;\n    msg.alert.copy_facts = tailored.copy_facts;\n} else {\n    msg.alert.copy_facts = { node: data.source_name, flow: data.flow_label,\n        classification: data.classification, reminderHours: data.policy.reminder_hours };\n}\n// Audience rule (docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md, \"Público do alerta\").\n// Eva only: a software fault she can repair through the MCP, with no owner action and\n// no household function lost. Everything else, or any doubt, reaches the owner.\n// A producer decides with observer_alert.audience (\"eva\" | \"owner\"); without it a\n// diagnosed alert belongs to the owner, and an undiagnosed code fault is Eva's only\n// inside the technical tabs below. Still failing 24 h later, it reaches the owner.\nconst EVA_TECHNICAL_TABS = new Set([\"daily_host_updates_tab\", \"host_memory_guardian_tab\",\n    \"local_ai_rtx_recovery_tab\", \"weekly_docs_review_tab\", \"codex_alertas_tab\",\n    \"storage_health_tab\", \"recorder_retention_tab\", \"git_backup_tab\"]);\n// Interruptions and unavailability keep their maintenance-aware owner route.\nconst EVA_CODE_FAULTS = new Set([\"erro de execução\"]);\nconst EVA_ESCALATION_MS = 24 * 3600000;\nif (![undefined, \"eva\", \"owner\"].includes(tailored.audience)) throw Error(\"observer_alert_audience_invalid\");\nconst evaFixable = tailored.audience === \"eva\" || (tailored.audience === undefined &&\n    !msg.payload.producer_diagnosis && EVA_TECHNICAL_TABS.has(data.flow_id) &&\n    EVA_CODE_FAULTS.has(data.classification));\nlet evaCopy;\nif (evaFixable) {\n    // Escalated or not, a repeat proves the shared notice is still current (eva-quiet node).\n    if (data.state?.errors?.[data.key]) data.state.errors[data.key].eva_technical = true;\n    data.state.eva_technical_seen_at = data.now;\n    if (data.store) flow.set(data.state_key, data.state, data.store);\n    else flow.set(data.state_key, data.state);\n    const firstSeen = Number(data.state?.errors?.[data.key]?.first_seen_at ?? data.now);\n    const since = new Date(Number.isFinite(firstSeen) ? firstSeen : data.now).toISOString();\n    const forEva = (note) => ({ title: msg.alert.title, message: (msg.alert.message +\n        ` Para a Eva corrigir pelo MCP: aba ${data.flow_id}, nó ${data.source_id} (${data.source_name}), ` +\n        `classe ${data.classification}, visto desde ${since}. ${note}`).slice(0, 1500) });\n    const evaRoute = { notification_audience: \"eva_private\", incident_key: \"nodered_technical_fault\",\n        shadow_fallback: false, mobile_notification: false, persistent_notification_operation: \"create\" };\n    const evaPolicy = { delivery_mode: \"exclusive\", audit_retention_days: 30, transport_confirm_ms: 120000 };\n    if (data.now - firstSeen >= EVA_ESCALATION_MS) {\n        // The owner's alert does not pass through Eva's durable queue. Renew her notice there\n        // too: its age is what survives a crash and proves the fault stopped (eva-quiet node).\n        const renewed = data.state.eva_technical_renewed_at;\n        const age = data.now - renewed;\n        if (!data.test_mode && !(age >= 0 && age < Number(data.policy.reminder_hours) * 3600000)) {\n            data.state.eva_technical_renewed_at = data.now;\n            if (data.store) flow.set(data.state_key, data.state, data.store);\n            else flow.set(data.state_key, data.state);\n            evaCopy = { payload: { ...msg.payload, ...evaRoute }, _eva_policy: evaPolicy,\n                alert: forEva(\"O proprietário também recebe este aviso.\") };\n        }\n        msg.payload.audience_escalated = true;\n        msg.alert.message = (msg.alert.message + ` A Eva recebe este erro desde ${since} e ele continua.`).slice(0, 700);\n        msg.alert.audience_escalated_since = since;\n    } else {\n        Object.assign(msg.payload, evaRoute);\n        msg._eva_policy = evaPolicy;\n        msg.alert = forEva(\"Sem aviso ao proprietário enquanto não passar de 24 h.\");\n    }\n}\nreturn evaCopy ? [msg, evaCopy] : msg;",
         "g": "global_observer_production_group",
         "id": "global_observer_error_alert",
         "initialize": "",
         "libs": [],
         "name": "Montar alerta de erro",
         "noerr": 0,
-        "outputs": 1,
+        "outputs": 2,
         "timeout": 0,
         "type": "function",
         "wires": [
             [
                 "global_observer_alert_to_dispatch_out"
+            ],
+            [
+                "global_observer_error_alert_eva_out"
             ]
         ],
         "x": 2240,
@@ -41633,23 +41639,61 @@
     },
     {
         "finalize": "",
-        "func": "const testMode = msg._global_observer_test === true || msg.payload?.test_mode === true;\nconst stateKey = testMode ? \"global_flow_observer_v1__test\" : \"global_flow_observer_v1\";\nconst store = testMode ? undefined : \"persistent\";\nconst getState = () => store ? flow.get(stateKey, store) : flow.get(stateKey);\nconst setState = (value) => store ? flow.set(stateKey, value, store) : flow.set(stateKey, value);\nconst policy = flow.get(\"global_observer_policy_v1\", \"persistent\");\nif (policy?.version !== 1 || policy?.complete !== true) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"aguardando política visual\" });\n    return null;\n}\nconst now = Number(msg.observer_now ?? Date.now());\nconst previousState = getState();\nconst state = previousState?.version === 2 ? previousState : {\n    version: 2, errors: previousState?.errors ?? {}, status_sources: {},\n    status_incidents: {}, connection_events: {}\n};\nstate.errors ??= {};\nstate.status_sources ??= {};\nstate.status_incidents ??= {};\nstate.connection_events ??= {};\n\nconst grouped = new Map();\nfor (const source of Object.values(state.status_sources)) {\n    const key = source.incident_key;\n    const current = grouped.get(key) ?? {\n        kind: source.incident_kind,\n        first_seen_at: Number(source.first_seen_at ?? now),\n        sources: []\n    };\n    current.first_seen_at = Math.min(current.first_seen_at, Number(source.first_seen_at ?? now));\n    current.sources.push(source);\n    grouped.set(key, current);\n}\nfor (const key of Object.keys(state.status_incidents)) {\n    if (!grouped.has(key)) grouped.set(key, { kind: \"stale\", first_seen_at: now, sources: [] });\n}\nsetState(state);\n\nconst evaluation = [];\n// The two error notifications share the existing persistent-only recovery route.\nif (!testMode) {\n    const fixes = global.get(\"icloud_location_recovery_v1\", \"memoryOnly\");\n    for (const role of [\"primary\", \"secondary\"]) {\n        const source = \"people_visual_\" + role + \"_icloud_update\";\n        if (!fixes?.[role] || !Object.values(state.errors).some(e =>\n            e.flow_id === \"ea0a6aa0d24ff863\" && e.source_id === source)) continue;\n        evaluation.push({ _observer_evaluation: {\n            kind: \"icloud_refresh\", role, state_key: stateKey, store, corroborated: false\n        } });\n    }\n}\nfor (const [key, incident] of grouped) {\n    const active = incident.sources.length > 0;\n    const corroborated = active && (incident.kind !== \"home_assistant\" ||\n        incident.sources.length >= Number(policy.ha_corroboration_sources));\n    const durationMet = active && now - incident.first_seen_at >=\n        Number(policy.status_confirm_seconds) * 1000;\n    evaluation.push({\n        _global_observer_test: testMode,\n        observer_now: now,\n        _observer_evaluation: {\n            test_mode: testMode, state_key: stateKey, store, policy, key,\n            kind: incident.kind, first_seen_at: incident.first_seen_at,\n            sources: incident.sources, active, corroborated, duration_met: durationMet\n        }\n    });\n}\nreturn [evaluation.length ? evaluation : null];",
+        "func": "const testMode = msg._global_observer_test === true || msg.payload?.test_mode === true;\nconst stateKey = testMode ? \"global_flow_observer_v1__test\" : \"global_flow_observer_v1\";\nconst store = testMode ? undefined : \"persistent\";\nconst getState = () => store ? flow.get(stateKey, store) : flow.get(stateKey);\nconst setState = (value) => store ? flow.set(stateKey, value, store) : flow.set(stateKey, value);\nconst policy = flow.get(\"global_observer_policy_v1\", \"persistent\");\nif (policy?.version !== 1 || policy?.complete !== true) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"aguardando política visual\" });\n    return null;\n}\nconst now = Number(msg.observer_now ?? Date.now());\nconst previousState = getState();\nconst state = previousState?.version === 2 ? previousState : {\n    version: 2, errors: previousState?.errors ?? {}, status_sources: {},\n    status_incidents: {}, connection_events: {}\n};\nstate.errors ??= {};\nstate.status_sources ??= {};\nstate.status_incidents ??= {};\nstate.connection_events ??= {};\n\nconst grouped = new Map();\nfor (const source of Object.values(state.status_sources)) {\n    const key = source.incident_key;\n    const current = grouped.get(key) ?? {\n        kind: source.incident_kind,\n        first_seen_at: Number(source.first_seen_at ?? now),\n        sources: []\n    };\n    current.first_seen_at = Math.min(current.first_seen_at, Number(source.first_seen_at ?? now));\n    current.sources.push(source);\n    grouped.set(key, current);\n}\nfor (const key of Object.keys(state.status_incidents)) {\n    if (!grouped.has(key)) grouped.set(key, { kind: \"stale\", first_seen_at: now, sources: [] });\n}\nsetState(state);\n\nconst evaluation = [];\n// The two error notifications share the existing persistent-only recovery route.\nif (!testMode) {\n    const fixes = global.get(\"icloud_location_recovery_v1\", \"memoryOnly\");\n    for (const role of [\"primary\", \"secondary\"]) {\n        const source = \"people_visual_\" + role + \"_icloud_update\";\n        if (!fixes?.[role] || !Object.values(state.errors).some(e =>\n            e.flow_id === \"ea0a6aa0d24ff863\" && e.source_id === source)) continue;\n        evaluation.push({ _observer_evaluation: {\n            kind: \"icloud_refresh\", role, state_key: stateKey, store, corroborated: false\n        } });\n    }\n}\nfor (const [key, incident] of grouped) {\n    const active = incident.sources.length > 0;\n    const corroborated = active && (incident.kind !== \"home_assistant\" ||\n        incident.sources.length >= Number(policy.ha_corroboration_sources));\n    const durationMet = active && now - incident.first_seen_at >=\n        Number(policy.status_confirm_seconds) * 1000;\n    evaluation.push({\n        _global_observer_test: testMode,\n        observer_now: now,\n        _observer_evaluation: {\n            test_mode: testMode, state_key: stateKey, store, policy, key,\n            kind: incident.kind, first_seen_at: incident.first_seen_at,\n            sources: incident.sources, active, corroborated, duration_met: durationMet\n        }\n    });\n}\n// The second output paces the withdrawal of the private technical notice.\nreturn [evaluation.length ? evaluation : null, testMode ? null : { observer_now: now }];",
         "g": "global_observer_production_group",
         "id": "global_observer_evaluate",
         "initialize": "",
         "libs": [],
         "name": "Confirmar falhas persistentes",
         "noerr": 0,
-        "outputs": 1,
+        "outputs": 2,
         "timeout": 0,
         "type": "function",
         "wires": [
             [
                 "global_observer_evaluate_corroboration_gate"
+            ],
+            [
+                "global_observer_eva_quiet"
             ]
         ],
         "x": 620,
         "y": 460,
+        "z": "global_flow_observer_tab"
+    },
+    {
+        "finalize": "",
+        "func": "// A node error has no success signal. The private technical notice, shared by every\n// fault Eva repairs, leaves her queue only after a full error retention without any of\n// them repeating: \"it did not repeat\", not \"it was fixed\".\n// Two witnesses must agree. This context knows the repeats that sent no notice; the queue\n// knows when the last notice entered, even if an abrupt stop lost it here. A repeat stays\n// silent for at most reminder_hours after an alert, and an escalated alert finds a notice\n// renewed at most reminder_hours before: the last repeat is under two periods from the queue.\n// The periods are the ones in force back then, so this uses the longest the policy admits.\nconst RETRY_MS = 6 * 3600000;\nconst SILENCE_MS = 2 * 48 * 3600000;\nconst now = Number(msg.observer_now);\nconst policy = flow.get(\"global_observer_policy_v1\", \"persistent\");\nconst retention = Number(policy?.error_retention_days) * 86400000;\nconst state = flow.get(\"global_flow_observer_v1\", \"persistent\");\nif (msg._global_observer_test === true || state?.version !== 2 || !Number.isFinite(now) || !(retention > 0)) return null;\n// First run of this rule, or a clock set back: count a whole retention from now.\nif (!Number.isFinite(state.eva_technical_seen_at) || state.eva_technical_seen_at > now) {\n    state.eva_technical_seen_at = now;\n    flow.set(\"global_flow_observer_v1\", state, \"persistent\");\n}\nconst asked = flow.get(\"eva_technical_quiet_asked_v1\");\nif (now - state.eva_technical_seen_at <= retention || Number.isFinite(asked) && Math.abs(now - asked) < RETRY_MS) return null;\n// Nothing is recorded as withdrawn: the request repeats and an empty queue ignores it.\nflow.set(\"eva_technical_quiet_asked_v1\", now);\nreturn { _eva_policy: { delivery_mode: \"exclusive\", audit_retention_days: 30, transport_confirm_ms: 120000 },\n    payload: { notification_audience: \"eva_private\", incident_key: \"nodered_technical_fault\",\n        persistent_notification_operation: \"dismiss\", mobile_notification: false,\n        withdraw_notice_before: new Date(now - retention - SILENCE_MS).toISOString(),\n        resolution: \"not_repeated\", policy_decided_at: new Date(now).toISOString() } };",
+        "g": "global_observer_production_group",
+        "id": "global_observer_eva_quiet",
+        "initialize": "",
+        "libs": [],
+        "name": "Falha técnica sem repetição? Retirar aviso",
+        "noerr": 0,
+        "outputs": 1,
+        "timeout": 0,
+        "type": "function",
+        "wires": [
+            [
+                "global_observer_eva_quiet_out"
+            ]
+        ],
+        "x": 880,
+        "y": 530,
+        "z": "global_flow_observer_tab"
+    },
+    {
+        "g": "global_observer_production_group",
+        "id": "global_observer_eva_quiet_out",
+        "links": [
+            "global_observer_eva_private_in"
+        ],
+        "mode": "link",
+        "name": "Falha sem repetição → fila privada",
+        "type": "link out",
+        "wires": [],
+        "x": 1085,
+        "y": 530,
         "z": "global_flow_observer_tab"
     },
     {
@@ -42222,6 +42266,7 @@
             "global_observer_status_recovery",
             "global_observer_unknown_ignore",
             "global_observer_evaluate",
+            "global_observer_eva_quiet",
             "global_observer_evaluate_clear_uncorroborated",
             "global_observer_evaluate_clear_transient",
             "global_observer_evaluate_confirm",
@@ -83406,6 +83451,11 @@
             "host_obs_healthy_set",
             "host_obs_unknown_in",
             "host_obs_unknown_set",
+            "host_obs_lost_in",
+            "host_obs_lost_window",
+            "host_obs_lost_healthy",
+            "host_obs_lost_state",
+            "host_obs_lost_state_out",
             "host_obs_lifecycle",
             "host_obs_alert_out",
             "host_obs_native_route_0",
@@ -83431,7 +83481,9 @@
             "host_obs_mobile_delivery_scope",
             "host_obs_suppress_mobile",
             "host_obs_eva_in_out",
-            "host_obs_notification_copy"
+            "host_obs_notification_copy",
+            "notification_hub_wire_out_98cb89b8f732",
+            "notification_hub_wire_in_98cb89b8f732"
         ],
         "style": {
             "color": "#2563eb",
@@ -83875,6 +83927,7 @@
         "g": "host_obs_input_group",
         "id": "host_obs_facts_out",
         "links": [
+            "host_obs_lost_in",
             "host_obs_facts_in"
         ],
         "mode": "link",
@@ -84499,6 +84552,109 @@
         ],
         "x": 2720,
         "y": 1170,
+        "z": "host_observer_tab"
+    },
+    {
+        "g": "host_obs_decision_group",
+        "id": "host_obs_lost_in",
+        "links": [
+            "host_obs_facts_out"
+        ],
+        "name": "Frame válido → aviso órfão?",
+        "type": "link in",
+        "wires": [
+            [
+                "host_obs_lost_window"
+            ]
+        ],
+        "x": 2160,
+        "y": 1420,
+        "z": "host_observer_tab"
+    },
+    {
+        "finalize": "",
+        "func": "// After an abrupt stop the context may not know an incident whose private notice is already\n// in Eva's durable queue. This path reads the current report only, never the cursor, and\n// carries the moment of each healthy state. The queue compares it with its open notice, so\n// a report from before the start cannot close a newer notice.\nif (msg._host_observer_test === true) return null;\nconst report = msg._host_report;\nconst now = msg._host_now;\n// Readings may overlap. A report older than one already read is history: a later failure\n// may be known by now, so its recovery proves nothing. A clock set back starts over.\nconst observed = Date.parse(report.observed_at);\nconst runtime = flow.get(\"host_observer_lost_window_v1\") ?? { newest: null, sources: {} };\nif (runtime.newest !== null && runtime.newest > observed && runtime.newest <= now + 1000) return null;\nruntime.newest = observed;\nfor (const source of [\"docker\", \"systemd\"]) {\n    const connected = report.sources[source]?.state === \"connected\" && report.sources[source]?.collection_error === null;\n    const faults = report.timing_v1?.source_fault_counts?.[source] ?? null;\n    const seen = runtime.sources[source];\n    // An interrupted stream loses events that never got a number, so a recovery before the\n    // interruption may be outdated. Only what arrives after it counts. An interruption older\n    // than this process has no known moment, and without the count none can be ruled out.\n    if (!seen || !connected || faults === null || seen.instance !== report.instance_id || seen.faults !== faults)\n        runtime.sources[source] = { instance: report.instance_id, faults,\n            after: connected && faults === 0 ? 0 : report.sequence };\n}\nflow.set(\"host_observer_lost_window_v1\", runtime);\nconst mirrored = { docker: [\"ai-bridge\"], systemd: [\"procmon\", \"mcp_collection\", \"external_heartbeat\"] };\nconst events = report.events;\n// The producer numbers its events without holes; with one, the last state is unknown.\nconst whole = events.length > 0 && events.at(-1).sequence === report.sequence &&\n    events.at(-1).sequence - events[0].sequence === events.length - 1;\nconst latest = {};\nif (whole) for (const event of events)\n    if (mirrored[event.source]?.includes(event.service)) latest[`${event.source}:${event.service}`] = event;\nconst states = Object.values(latest).filter(event => event.sequence > runtime.sources[event.source].after).map(event =>\n    ({ source: event.source, name: event.service, action: event.action, evidence_at: Date.parse(event.occurred_at) }));\nstates.push({ source: \"host\", name: \"report\", action: \"connected\", evidence_at: observed });\nreturn [states.filter(state => state.evidence_at <= now + 1000).map(state => ({ _host_now: now, _host_window: state }))];",
+        "g": "host_obs_decision_group",
+        "id": "host_obs_lost_window",
+        "initialize": "",
+        "libs": [],
+        "name": "Último estado na janela contínua",
+        "noerr": 0,
+        "outputs": 1,
+        "timeout": 0,
+        "type": "function",
+        "wires": [
+            [
+                "host_obs_lost_healthy"
+            ]
+        ],
+        "x": 2420,
+        "y": 1420,
+        "z": "host_observer_tab"
+    },
+    {
+        "checkall": "false",
+        "g": "host_obs_decision_group",
+        "id": "host_obs_lost_healthy",
+        "name": "Papel saudável agora?",
+        "outputs": 1,
+        "property": "_host_window.action",
+        "propertyType": "msg",
+        "repair": false,
+        "rules": [
+            {
+                "t": "regex",
+                "v": "^(connected|started|health_status: healthy)$",
+                "vt": "str",
+                "case": false
+            }
+        ],
+        "type": "switch",
+        "wires": [
+            [
+                "host_obs_lost_state"
+            ]
+        ],
+        "x": 2740,
+        "y": 1420,
+        "z": "host_observer_tab"
+    },
+    {
+        "finalize": "",
+        "func": "// A mirrored role is healthy and has no incident here: ask the exporter to withdraw a notice\n// that an abrupt stop may have left open, if it entered the queue before this evidence.\n// Nothing is recorded as done: the request repeats and an empty queue ignores it. A newer\n// event is offered at once, since the queue may have refused the older one and the event\n// can leave the report before the next request. The report itself always has newer evidence.\n// A known incident stays entirely with the lifecycle.\nconst RETRY_MS = 10 * 60000;\nconst state = msg._host_window;\nconst name = state.name === \"report\" ? \"observation_host_report\" : `native_${state.source}_${state.name}`;\nconst now = msg._host_now;\nconst key = \"host_observer_lost_state_v1\";\nconst asked = flow.get(key) ?? {};\nconst policy = flow.get(\"eva_notice_policy_v1\", \"persistent\");\nconst row = flow.get(\"eva_incidents_v1\", \"persistent\")?.[name];\nif (!policy || flow.get(\"host_observer_incidents_v1\", \"persistent\")?.incidents?.[name] ||\n    row && !(row.first_detected_at < state.evidence_at) ||\n    asked[name] && Math.abs(now - asked[name].at) < RETRY_MS &&\n        (state.name === \"report\" || !(state.evidence_at > asked[name].evidence_at))) return null;\nasked[name] = { at: now, evidence_at: state.evidence_at };\nflow.set(key, asked);\nconst at = new Date(now).toISOString();\nconst payload = { test_mode: false, observer_kind: \"host_recovery\", persistent_incident_kind: \"host_failure\",\n    incident_key: name, persistent_notification_operation: \"dismiss\", mobile_notification: false,\n    withdraw_notice_before: new Date(state.evidence_at).toISOString(),\n    host_source: state.source, host_role: state.name, source_observed_at: null, source_time_kind: \"unknown\",\n    first_detected_at: at, policy_decided_at: at, resolution: \"approved_observation_returned\" };\n// The registry row survived: close it by the ordinary route, which also ends an escalation.\nif (row) return [{ payload }, null];\nreturn [null, { _eva_policy: policy, payload: { ...payload, notification_audience: \"eva_private\" } }];",
+        "g": "host_obs_decision_group",
+        "id": "host_obs_lost_state",
+        "initialize": "",
+        "libs": [],
+        "name": "Saudável sem incidente? Retirar aviso órfão",
+        "noerr": 0,
+        "outputs": 2,
+        "timeout": 0,
+        "type": "function",
+        "wires": [
+            [
+                "notification_hub_wire_out_98cb89b8f732"
+            ],
+            [
+                "host_obs_lost_state_out"
+            ]
+        ],
+        "x": 3080,
+        "y": 1420,
+        "z": "host_observer_tab"
+    },
+    {
+        "g": "host_obs_decision_group",
+        "id": "host_obs_lost_state_out",
+        "links": [
+            "global_observer_eva_private_in"
+        ],
+        "mode": "link",
+        "name": "Aviso órfão → fila privada",
+        "type": "link out",
+        "wires": [],
+        "x": 3400,
+        "y": 1420,
         "z": "host_observer_tab"
     },
     {
@@ -99466,7 +99622,10 @@
         "g": "global_observer_eva_private_group",
         "id": "global_observer_eva_private_in",
         "links": [
-            "global_observer_eva_private_out"
+            "global_observer_eva_private_out",
+            "global_observer_eva_quiet_out",
+            "global_observer_error_alert_eva_out",
+            "host_obs_lost_state_out"
         ],
         "name": "Decisão privada",
         "type": "link in",
@@ -99481,7 +99640,7 @@
     },
     {
         "finalize": "",
-        "func": "// Protocol-only adapter. Routing decisions are supplied by the canonical canvas.\nconst roles = new Set(['native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','nodered_technical_fault','delivery_test']);\nconst p = msg.payload ?? {};\nconst deliveryTest=msg._eva_private_delivery_test===true&&p.incident_key==='delivery_test'&&p.notification_delivery_under_test===true;\nif (p.incident_key==='delivery_test'&&!deliveryTest)throw Error('eva_delivery_test_contract');\nif ((msg._global_observer_test === true || p.test_mode === true)&&!deliveryTest) {\n    msg._eva_private_result = {simulated:true,dispatched:false};\n    return msg;\n}\nif (p.notification_audience !== 'eva_private' ||\n    !['create','dismiss'].includes(p.persistent_notification_operation)) throw Error('eva_export_contract');\n// The audience gate admits every native/resource/observation key; the root spool has\n// only these files. Another host incident (AppDaemon stopped by the offsite backup,\n// 27/11/2026) used to throw here and page the owner. It stays in host_observation and\n// in the registry, whose 24 h escalation still reaches the owner.\nif (!roles.has(p.incident_key)) {\n    node.status({fill:'grey',shape:'ring',text:'fora do espelho da Eva: '+String(p.incident_key).slice(0,60)});\n    msg._eva_private_result = {dispatched:false,state:'not_mirrored'};\n    return msg;\n}\nconst dir='/data/.eva-notice-outbox';\nconst receiptDir='/data/.eva-notice-receipts';\nconst role=p.incident_key;\nconst id='eva_private_'+role.replaceAll('-','_');\nconst hash = body => crypto.createHash('sha256').update(body).digest('hex');\nconst checkDir=(name,uid,gid)=>{\n    const s=fs.lstatSync(name);\n    if(!s.isDirectory()||s.uid!==uid||s.gid!==gid||(s.mode&0o022))throw Error('eva_directory_identity');\n};\nconst read=(name,uid,gid)=>{\n    let fd;\n    try{fd=fs.openSync(name,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);}catch(e){if(e.code==='ENOENT')return null;throw e;}\n    try{const s=fs.fstatSync(fd);if(!s.isFile()||s.nlink!==1||s.uid!==uid||s.gid!==gid||(s.mode&0o027)||s.size>1048576)throw Error('eva_file_identity');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}\n};\ncheckDir(dir,1000,1001);checkDir(receiptDir,1001,1000);\nconst target=dir+'/'+role+'.json';\nconst before=read(target,1000,1001);\nlet queue=before===null?{schema_version:1,role,events:[]}:JSON.parse(before);\nif(queue.schema_version!==1||queue.role!==role||!Array.isArray(queue.events)||queue.events.length>64)throw Error('eva_queue_shape');\nconst receiptBody=read(receiptDir+'/'+role+'.json',1001,1000);\nconst receipt=receiptBody===null?null:JSON.parse(receiptBody);\nif(receipt && (receipt.schema_version!==1||receipt.role!==role||!Number.isSafeInteger(receipt.sequence)||receipt.sequence<1||! /^[a-f0-9]{64}$/.test(receipt.revision)))throw Error('eva_receipt_shape');\nconst last=queue.events.at(-1);\nconst operation=p.persistent_notification_operation;\nconst notice=operation==='dismiss'?null:{schema_version:1,notification_id:id,title:String(msg.alert?.title??'').slice(0,200),message:String(msg.alert?.message??'').slice(0,6000),created_at:p.policy_decided_at};\nif(deliveryTest&&notice&&(!notice.title.startsWith('TESTE')||!notice.message.startsWith('TESTE')))throw Error('eva_delivery_test_label');\nif(notice&&(!notice.title||!notice.message||!Number.isFinite(Date.parse(notice.created_at))))throw Error('eva_notice_shape');\nconst content=notice===null?null:JSON.stringify(notice);\nif(last?.content===content){msg._eva_private_result={dispatched:false,state:'duplicate',revision:last.revision};return msg;}\nif(receipt){\n    const matched=queue.events.find(e=>e.sequence===receipt.sequence&&e.revision===receipt.revision);\n    if(!matched)throw Error('eva_receipt_unmatched');\n    queue.events=queue.events.filter(e=>e.sequence>=receipt.sequence);\n}\nif(queue.events.length>=64)throw Error('eva_queue_full');\nconst policy=msg._eva_policy;\nif(!policy||!Number.isSafeInteger(policy.audit_retention_days)||policy.audit_retention_days<7||policy.audit_retention_days>90||!Number.isSafeInteger(policy.transport_confirm_ms)||policy.transport_confirm_ms<30000||policy.transport_confirm_ms>600000)throw Error('eva_export_policy');\nqueue.policy={audit_retain_after:new Date(Date.now()-policy.audit_retention_days*86400000).toISOString(),transport_confirm_ms:policy.transport_confirm_ms};\nqueue.updated_at=new Date().toISOString();\nconst event={enqueued_at:new Date().toISOString(),sequence:(last?.sequence??0)+1,previous_revision:last?.revision??null,content};\nevent.revision=hash(JSON.stringify([role,event.sequence,event.previous_revision,event.content,event.enqueued_at]));\nqueue.events.push(event);\nconst after=JSON.stringify(queue)+'\\n';\nif(Buffer.byteLength(after)>1048576)throw Error('eva_queue_bytes');\nif(read(target,1000,1001)!==before)throw Error('eva_export_cas');\nconst temp=dir+'/.pending-'+crypto.randomBytes(12).toString('hex');\nlet fd;\ntry{\n    fd=fs.openSync(temp,'wx',0o640);fs.fchownSync(fd,1000,1001);fs.fchmodSync(fd,0o640);fs.writeFileSync(fd,after);fs.fsyncSync(fd);fs.closeSync(fd);fd=null;\n    fs.renameSync(temp,target);const parent=fs.openSync(dir,'r');try{fs.fsyncSync(parent);}finally{fs.closeSync(parent);}\n}finally{if(fd!==null&&fd!==undefined)fs.closeSync(fd);try{fs.unlinkSync(temp);}catch(e){if(e.code!=='ENOENT')throw e;}}\nmsg._eva_private_result={dispatched:true,state:'queued_not_delivered',revision:event.revision,sequence:event.sequence};\nreturn msg;",
+        "func": "// Protocol-only adapter. Routing decisions are supplied by the canonical canvas.\nconst roles = new Set(['native_systemd_procmon','native_systemd_mcp_collection','native_systemd_external_heartbeat','native_docker_ai-bridge','observation_host_report','nodered_technical_fault','delivery_test']);\nconst p = msg.payload ?? {};\nconst deliveryTest=msg._eva_private_delivery_test===true&&p.incident_key==='delivery_test'&&p.notification_delivery_under_test===true;\nif (p.incident_key==='delivery_test'&&!deliveryTest)throw Error('eva_delivery_test_contract');\nif ((msg._global_observer_test === true || p.test_mode === true)&&!deliveryTest) {\n    msg._eva_private_result = {simulated:true,dispatched:false};\n    return msg;\n}\nif (p.notification_audience !== 'eva_private' ||\n    !['create','dismiss'].includes(p.persistent_notification_operation)) throw Error('eva_export_contract');\n// The audience gate admits every native/resource/observation key; the root spool has\n// only these files. Another host incident (AppDaemon stopped by the offsite backup,\n// 27/11/2026) used to throw here and page the owner. It stays in host_observation and\n// in the registry, whose 24 h escalation still reaches the owner.\nif (!roles.has(p.incident_key)) {\n    node.status({fill:'grey',shape:'ring',text:'fora do espelho da Eva: '+String(p.incident_key).slice(0,60)});\n    msg._eva_private_result = {dispatched:false,state:'not_mirrored'};\n    return msg;\n}\nconst dir='/data/.eva-notice-outbox';\nconst receiptDir='/data/.eva-notice-receipts';\nconst role=p.incident_key;\nconst id='eva_private_'+role.replaceAll('-','_');\nconst hash = body => crypto.createHash('sha256').update(body).digest('hex');\nconst checkDir=(name,uid,gid)=>{\n    const s=fs.lstatSync(name);\n    if(!s.isDirectory()||s.uid!==uid||s.gid!==gid||(s.mode&0o022))throw Error('eva_directory_identity');\n};\nconst read=(name,uid,gid)=>{\n    let fd;\n    try{fd=fs.openSync(name,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);}catch(e){if(e.code==='ENOENT')return null;throw e;}\n    try{const s=fs.fstatSync(fd);if(!s.isFile()||s.nlink!==1||s.uid!==uid||s.gid!==gid||(s.mode&0o027)||s.size>1048576)throw Error('eva_file_identity');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}\n};\ncheckDir(dir,1000,1001);checkDir(receiptDir,1001,1000);\nconst target=dir+'/'+role+'.json';\nconst before=read(target,1000,1001);\nlet queue=before===null?{schema_version:1,role,events:[]}:JSON.parse(before);\nif(queue.schema_version!==1||queue.role!==role||!Array.isArray(queue.events)||queue.events.length>64)throw Error('eva_queue_shape');\nconst receiptBody=read(receiptDir+'/'+role+'.json',1001,1000);\nconst receipt=receiptBody===null?null:JSON.parse(receiptBody);\nif(receipt && (receipt.schema_version!==1||receipt.role!==role||!Number.isSafeInteger(receipt.sequence)||receipt.sequence<1||! /^[a-f0-9]{64}$/.test(receipt.revision)))throw Error('eva_receipt_shape');\nconst last=queue.events.at(-1);\nconst operation=p.persistent_notification_operation;\nconst notice=operation==='dismiss'?null:{schema_version:1,notification_id:id,title:String(msg.alert?.title??'').slice(0,200),message:String(msg.alert?.message??'').slice(0,6000),created_at:p.policy_decided_at};\nif(deliveryTest&&notice&&(!notice.title.startsWith('TESTE')||!notice.message.startsWith('TESTE')))throw Error('eva_delivery_test_label');\nif(notice&&(!notice.title||!notice.message||!Number.isFinite(Date.parse(notice.created_at))))throw Error('eva_notice_shape');\nconst content=notice===null?null:JSON.stringify(notice);\nif(operation==='dismiss'&&p.withdraw_notice_before!==undefined){\n    // Conditional withdrawal: the caller may have lost its own state, this queue has not.\n    // Older evidence never closes a newer notice, and nothing is written when none is open.\n    const evidence=Date.parse(p.withdraw_notice_before);\n    if(!Number.isFinite(evidence))throw Error('eva_withdraw_contract');\n    if(typeof last?.content!=='string'){msg._eva_private_result={dispatched:false,state:'none_open'};return msg;}\n    if(!(Date.parse(last.enqueued_at)<evidence)){msg._eva_private_result={dispatched:false,state:'notice_is_newer'};return msg;}\n}\nif(last?.content===content){msg._eva_private_result={dispatched:false,state:'duplicate',revision:last.revision};return msg;}\nif(receipt){\n    const matched=queue.events.find(e=>e.sequence===receipt.sequence&&e.revision===receipt.revision);\n    if(!matched)throw Error('eva_receipt_unmatched');\n    queue.events=queue.events.filter(e=>e.sequence>=receipt.sequence);\n}\nif(queue.events.length>=64)throw Error('eva_queue_full');\nconst policy=msg._eva_policy;\nif(!policy||!Number.isSafeInteger(policy.audit_retention_days)||policy.audit_retention_days<7||policy.audit_retention_days>90||!Number.isSafeInteger(policy.transport_confirm_ms)||policy.transport_confirm_ms<30000||policy.transport_confirm_ms>600000)throw Error('eva_export_policy');\nqueue.policy={audit_retain_after:new Date(Date.now()-policy.audit_retention_days*86400000).toISOString(),transport_confirm_ms:policy.transport_confirm_ms};\nqueue.updated_at=new Date().toISOString();\nconst event={enqueued_at:new Date().toISOString(),sequence:(last?.sequence??0)+1,previous_revision:last?.revision??null,content};\nevent.revision=hash(JSON.stringify([role,event.sequence,event.previous_revision,event.content,event.enqueued_at]));\nqueue.events.push(event);\nconst after=JSON.stringify(queue)+'\\n';\nif(Buffer.byteLength(after)>1048576)throw Error('eva_queue_bytes');\nif(read(target,1000,1001)!==before)throw Error('eva_export_cas');\nconst temp=dir+'/.pending-'+crypto.randomBytes(12).toString('hex');\nlet fd;\ntry{\n    fd=fs.openSync(temp,'wx',0o640);fs.fchownSync(fd,1000,1001);fs.fchmodSync(fd,0o640);fs.writeFileSync(fd,after);fs.fsyncSync(fd);fs.closeSync(fd);fd=null;\n    fs.renameSync(temp,target);const parent=fs.openSync(dir,'r');try{fs.fsyncSync(parent);}finally{fs.closeSync(parent);}\n}finally{if(fd!==null&&fd!==undefined)fs.closeSync(fd);try{fs.unlinkSync(temp);}catch(e){if(e.code!=='ENOENT')throw e;}}\nmsg._eva_private_result={dispatched:true,state:'queued_not_delivered',revision:event.revision,sequence:event.sequence};\nreturn msg;",
         "g": "global_observer_eva_private_group",
         "id": "global_observer_eva_private_export",
         "initialize": "",
@@ -123850,6 +124009,51 @@
         ],
         "x": 3105,
         "y": 130,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_out_98cb89b8f732",
+        "type": "link out",
+        "z": "host_observer_tab",
+        "g": "host_obs_decision_group",
+        "name": "Encurtar: Saudável sem incidente? Retirar aviso órfão",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_98cb89b8f732"
+        ],
+        "x": 3260,
+        "y": 1420,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_98cb89b8f732",
+        "type": "link in",
+        "z": "host_observer_tab",
+        "g": "host_obs_decision_group",
+        "name": "Continuar: Texto PT / EN",
+        "links": [
+            "notification_hub_wire_out_98cb89b8f732"
+        ],
+        "x": 2830,
+        "y": 1270,
+        "wires": [
+            [
+                "host_obs_notification_copy"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_error_alert_eva_out",
+        "type": "link out",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_production_group",
+        "name": "Falha escalonada → renovar aviso da Eva",
+        "mode": "link",
+        "links": [
+            "global_observer_eva_private_in"
+        ],
+        "x": 2440,
+        "y": 220,
         "wires": []
     }
 ]

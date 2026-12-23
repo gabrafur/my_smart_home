@@ -56,7 +56,7 @@ export function installHostObserver(flows) {
   sw('resource_fresh_gate',g.input,'Recursos dentro da validade visual?','_host_resource_age_ms',[{t:'lte',v:'_host_policy.max_resource_age_ms',vt:'msg'},{t:'else'}],1310,670,[['host_obs_resource_fresh'],['host_obs_resource_stale']]);
   change('resource_fresh',g.input,'Recursos atuais','_host_resources_fresh','true','bool',1650,650,'host_obs_facts_out');
   change('resource_stale',g.input,'Recursos desconhecidos','_host_resources_fresh','false','bool',1650,760,'host_obs_facts_out');
-  out('facts_out',g.input,'Frame válido → fatos normalizados',['host_obs_facts_in'],1860,720);
+  out('facts_out',g.input,'Frame válido → fatos normalizados',['host_obs_lost_in','host_obs_facts_in'],1860,720);
   input('facts_in',g.decision,'Receber frame válido',['host_obs_facts_out'],'host_obs_facts',100,990);
   fn('facts',g.decision,'Cursor, baseline e projeção sanitizada','facts',410,990,[['host_obs_kind']]);
   input('report_unknown_in',g.decision,'Receber falha de observação',['host_obs_report_unknown_out'],'host_obs_report_unknown',100,1440);
@@ -77,6 +77,11 @@ export function installHostObserver(flows) {
     input(`${id}_in`,g.decision,`${signal} → lifecycle`,[],`host_obs_${id}_set`,2160,y);
     change(`${id}_set`,g.decision,`Marcar ${signal}`,'_host_signal',signal,'str',2370,y,'host_obs_lifecycle');
   }
+  input('lost_in',g.decision,'Frame válido → aviso órfão?',['host_obs_facts_out'],'host_obs_lost_window',2160,1420);
+  fn('lost_window',g.decision,'Último estado na janela contínua','lost-window',2420,1420,[['host_obs_lost_healthy']]);
+  sw('lost_healthy',g.decision,'Papel saudável agora?','_host_window.action',[{t:'regex',v:'^(connected|started|health_status: healthy)$',vt:'str',case:false}],2740,1420,[['host_obs_lost_state']]);
+  fn('lost_state',g.decision,'Saudável sem incidente? Retirar aviso órfão','lost-state',3080,1420,[['host_obs_notification_copy'],['host_obs_lost_state_out']],2);
+  out('lost_state_out',g.decision,'Aviso órfão → fila privada',['global_observer_eva_private_in'],3400,1420);
   fn('lifecycle',g.decision,'Incidente, confirmação e dedupe persistentes','lifecycle',2720,1170,[['host_obs_notification_copy']]);
   fn('notification_copy',g.decision,'Texto PT / EN','notification-copy',3010,1170,[['host_obs_mobile_delivery_scope']]);
   // Owner decision (17/11/2026): host observations are diagnostics for Eva only. A planned
@@ -156,6 +161,8 @@ export function installHostObserver(flows) {
   }
   const dispatch=result.find(n=>n.id==='global_observer_alert_to_dispatch_in');
   if(dispatch&&!dispatch.links.includes('host_obs_alert_out'))dispatch.links.push('host_obs_alert_out');
+  const privateQueue=result.find(n=>n.id==='global_observer_eva_private_in');
+  if(privateQueue&&!privateQueue.links.includes('host_obs_lost_state_out'))privateQueue.links.push('host_obs_lost_state_out');
   return result;
 }
 

@@ -32,6 +32,7 @@ const code = {
   statusFailure: source("global-flow-observer-status-failure.js"),
   statusRecovery: source("global-flow-observer-status-recovery.js"),
   evaluateExpand: source("global-flow-observer-evaluate-expand.js"),
+  evaQuiet: source("global-flow-observer-eva-quiet.js"),
   evaluateClear: source("global-flow-observer-evaluate-clear.js"),
   evaluateConfirm: source("global-flow-observer-evaluate-confirm.js"),
   evaluateAlert: source("global-flow-observer-evaluate-alert.js"),
@@ -55,6 +56,7 @@ const flowNodeIds = {
   statusFailure: "global_observer_status_failure",
   statusRecovery: "global_observer_status_recovery",
   evaluateExpand: "global_observer_evaluate",
+  evaQuiet: "global_observer_eva_quiet",
   evaluateClear: "global_observer_evaluate_clear_uncorroborated",
   evaluateConfirm: "global_observer_evaluate_confirm",
   evaluateAlert: "global_observer_evaluate_alert",
@@ -158,9 +160,11 @@ function runIngest(msg, flow) {
       return null;
     }
     const mutated = execute(code.errorMutate, normalized, flow);
-    return mutated?._observer_event?.notification_due
-      ? execute(code.errorAlert, mutated, flow)
-      : null;
+    if (!mutated?._observer_event?.notification_due) return null;
+    // The second output, when present, renews Eva's notice straight in her durable queue.
+    const [alert, renewal] = [execute(code.errorAlert, mutated, flow)].flat();
+    flow.renewal = renewal;
+    return alert;
   }
   if (data.kind === "status") {
     if (!data.monitored) execute(code.statusUnmonitored, normalized, flow);
@@ -1167,6 +1171,193 @@ for (const recover of [true, false]) {
   } }, store);
   assert.equal(pending._observer_event.expected_pending, true);
   assert.equal(pending._observer_event.kind, "error", "missing service is not a disconnected HA");
+}
+// The private technical notice leaves the durable queue only after a full quiet retention.
+{
+  assert.deepEqual(byId.get("global_observer_evaluate").wires[1], ["global_observer_eva_quiet"]);
+  assert.deepEqual(byId.get("global_observer_eva_quiet").wires, [["global_observer_eva_quiet_out"]]);
+  assert.deepEqual(byId.get("global_observer_eva_quiet_out").links, ["global_observer_eva_private_in"]);
+  assert.deepEqual(byId.get("global_observer_error_alert").wires[1], ["global_observer_error_alert_eva_out"]);
+  assert.deepEqual(byId.get("global_observer_error_alert_eva_out").links, ["global_observer_eva_private_in"]);
+  assert.ok(byId.get("global_observer_eva_private_in").links.includes("global_observer_error_alert_eva_out"));
+  assert.ok(byId.get("global_observer_eva_private_in").links.includes("global_observer_eva_quiet_out"));
+  const DAY = 86400000, HOUR = 3600000, start = 10 * DAY;
+  // `queue` stands for the durable file: the moment the open notice entered it. The real
+  // exporter applies the same comparison in test-eva-private-notice.mjs.
+  const opened = () => {
+    const local = memory();
+    ensurePolicy(local);
+    local.set("global_observer_boot_at", 0);
+    return { context: local, queue: null };
+  };
+  const fail = (home, at, id = "copy") => {
+    const alert = runIngest({ observer_now: at,
+      _global_observer: { flow_id: "git_backup_tab", flow_label: "synthetic" },
+      error: { message: "TypeError: synthetic", source: { id, type: "function" } } }, home.context);
+    if (alert?.payload.notification_audience === "eva_private") home.queue = at;
+    home.renewal = alert ? home.context.renewal : undefined;
+    if (home.renewal) home.queue = at;
+    return alert;
+  };
+  const ask = (home, at) => {
+    const pace = execute(code.evaluateExpand, { observer_now: at }, home.context)?.[1];
+    return pace ? execute(code.evaQuiet, pace, home.context) : null;
+  };
+  const withdrawn = (home, at) => {
+    const request = ask(home, at);
+    if (!request || home.queue === null || !(home.queue < Date.parse(request.payload.withdraw_notice_before))) return false;
+    home.queue = null;
+    return true;
+  };
+  // What a stop leaves: memory is gone, and the context is the one of the last flush.
+  const flush = (home) => structuredClone([...home.context.values].filter(([key]) => key !== "eva_technical_quiet_asked_v1"));
+  const restart = (home, disk) => { home.context = memory(); for (const [key, value] of structuredClone(disk)) home.context.set(key, value); };
+
+  const quiet = opened();
+  assert.equal(ask(quiet, start - DAY), null);
+  assert.equal(fail(quiet, start).payload.notification_audience, "eva_private");
+  assert.equal(ask(quiet, start + 7 * DAY), null, "the exact limit still belongs to the incident");
+  assert.equal(fail(quiet, start + 1000), null, "a deduplicated repeat sends nothing");
+  assert.equal(ask(quiet, start + 7 * DAY + 1), null, "a silent repeat also keeps the notice open");
+  const request = ask(quiet, start + 7 * DAY + 1001);
+  assert.equal(request.payload.persistent_notification_operation, "dismiss");
+  assert.equal(request.payload.incident_key, "nodered_technical_fault");
+  assert.equal(request.payload.notification_audience, "eva_private");
+  assert.equal(request.payload.withdraw_notice_before, new Date(start + 1001 - 96 * HOUR).toISOString());
+  assert.equal(ask(quiet, start + 7 * DAY + 31000), null);
+  assert.equal(withdrawn(quiet, start + 7 * DAY + 1001 + 96 * HOUR), true, "the queue closes it on a later request");
+
+  // It comes back before or after the withdrawal: a new incident for Eva, never the owner.
+  for (const tick of [false, true]) {
+    const back = opened();
+    ask(back, start - DAY);
+    fail(back, start);
+    if (tick) assert.equal(withdrawn(back, start + 7 * DAY + 97 * HOUR), true);
+    const again = fail(back, start + 7 * DAY + 98 * HOUR);
+    assert.equal(again.payload.audience_escalated, undefined);
+    assert.equal(again.payload.notification_audience, "eva_private");
+    assert.equal(withdrawn(back, start + 7 * DAY + 104 * HOUR), false, "the reopened notice counts its own retention");
+  }
+
+  // An error older than this rule, already escalated to the owner, still keeps the notice.
+  const legacy = opened();
+  fail(legacy, start);
+  delete legacy.context.get("global_flow_observer_v1").eva_technical_seen_at;
+  for (const entry of Object.values(legacy.context.get("global_flow_observer_v1").errors)) delete entry.eva_technical;
+  assert.equal(ask(legacy, start + DAY), null, "an older notice waits a full retention from the first evaluation");
+  for (let day = 2; day <= 12; day += 1) {
+    assert.equal(fail(legacy, start + day * DAY).payload.audience_escalated, true);
+    assert.equal(ask(legacy, start + day * DAY + HOUR), null, "still failing, escalated or not");
+  }
+  assert.equal(ask(legacy, start + 19 * DAY), null);
+  assert.equal(withdrawn(legacy, start + 19 * DAY + 96 * HOUR + 1), true, "a renewed notice also waits the silent periods");
+
+  // The notice enters the queue and the process dies before the flush, at any moment of a
+  // long quiet period: also right after a clean restart, with every older request pending.
+  const crashed = opened();
+  ask(crashed, start);
+  const disk = flush(crashed);
+  restart(crashed, disk);
+  const lost = start + 8 * DAY + 45000;
+  assert.equal(fail(crashed, lost).payload.notification_audience, "eva_private");
+  restart(crashed, disk);
+  let closedAt = null;
+  for (let at = lost + 30000; closedAt === null && at < lost + 13 * DAY; at += HOUR) if (withdrawn(crashed, at)) closedAt = at;
+  assert.ok(closedAt > lost + 7 * DAY, "the lost notice keeps its whole retention");
+  assert.ok(closedAt < lost + 12 * DAY, "and does not stay orphaned");
+
+  // A daily failure whose first record was lost in the crash keeps the notice open.
+  const daily = opened();
+  ask(daily, start);
+  const before = flush(daily);
+  fail(daily, start + 8 * DAY);
+  restart(daily, before);
+  for (let hour = 1; hour <= 10 * 24; hour += 1) {
+    if (hour % 24 === 0) fail(daily, start + 8 * DAY + hour * HOUR);
+    assert.equal(withdrawn(daily, start + 8 * DAY + hour * HOUR + 60000), false);
+  }
+  // Escalated to the owner, almost quiet for the whole retention, then it repeats and the
+  // process dies before the flush: only the durable queue remembers that repeat.
+  const escalated = opened();
+  for (let hour = 0; hour <= 48; hour += 6) fail(escalated, start + hour * HOUR);
+  const calm = start + 48 * HOUR, stale = flush(escalated), repeat = calm + 7 * DAY - 60000;
+  const alert = fail(escalated, repeat);
+  assert.equal(alert.payload.audience_escalated, true);
+  assert.equal(alert.payload.notification_audience, undefined, "the owner's alert is unchanged");
+  assert.equal(escalated.renewal.payload.notification_audience, "eva_private");
+  assert.equal(escalated.renewal.payload.incident_key, "nodered_technical_fault");
+  assert.equal(escalated.renewal.payload.persistent_notification_operation, "create");
+  assert.equal(escalated.renewal.payload.mobile_notification, false);
+  assert.match(escalated.renewal.alert.message, /O proprietário também recebe este aviso\.$/);
+  restart(escalated, stale);
+  for (let at = repeat + 30000; at <= repeat + 7 * DAY; at += HOUR) assert.equal(withdrawn(escalated, at), false);
+  assert.equal(withdrawn(escalated, repeat + 7 * DAY + 97 * HOUR), true, "and it still closes afterwards");
+
+  // Several escalated faults share one notice: at most one renewal per reminder period.
+  const shared = opened();
+  for (const id of ["copy", "copy2"]) fail(shared, start, id);
+  fail(shared, start + 2 * DAY);
+  assert.ok(shared.renewal);
+  fail(shared, start + 2 * DAY + HOUR, "copy2");
+  assert.equal(shared.renewal, undefined);
+  fail(shared, start + 2 * DAY + 7 * HOUR, "copy2");
+  assert.ok(shared.renewal);
+
+  // Two escalated faults: the second one is not renewed, repeats silently and is lost.
+  const pair = opened();
+  for (const id of ["copy", "copy2"]) fail(pair, start, id);
+  const T = start + 2 * DAY;
+  fail(pair, T);
+  assert.ok(pair.renewal);
+  fail(pair, T + 5 * HOUR, "copy2");
+  assert.equal(pair.renewal, undefined);
+  const pairDisk = flush(pair);
+  assert.equal(fail(pair, T + 10 * HOUR, "copy2"), null, "a silent repeat");
+  restart(pair, pairDisk);
+  for (let at = T + 10 * HOUR + 30000; at < T + 10 * HOUR + 7 * DAY; at += HOUR) assert.equal(withdrawn(pair, at), false);
+  assert.equal(withdrawn(pair, T + 7 * DAY + 107 * HOUR), true);
+
+  // The same with a 24 h reminder, shortened to 6 h after the crash.
+  const LIMIT = Number(source("global-flow-observer-policy-validate.js").match(/reminder_hours: \[\d+, (\d+)\]/)[1]);
+  assert.equal(source("global-flow-observer-eva-quiet.js").match(/SILENCE_MS = 2 \* (\d+) \* 3600000/)[1], String(LIMIT), "the margin follows the longest reminder the policy admits");
+  const shortened = opened(), remind = (home, hours) => { home.context.get("global_observer_policy_v1").reminder_hours = hours; };
+  remind(shortened, 24);
+  for (const id of ["copy", "copy2"]) fail(shortened, start, id);
+  fail(shortened, T);
+  assert.ok(shortened.renewal);
+  fail(shortened, T + 24 * HOUR - 1000, "copy2");
+  assert.equal(shortened.renewal, undefined);
+  const shortenedDisk = flush(shortened);
+  assert.equal(fail(shortened, T + 46 * HOUR, "copy2"), null);
+  restart(shortened, shortenedDisk);
+  remind(shortened, 6);
+  for (let at = T + 47 * HOUR; at < T + 46 * HOUR + 7 * DAY; at += HOUR) assert.equal(withdrawn(shortened, at), false);
+
+  // Any mix of faults, silent repeats, reminder changes, maintenance and crashes that lose the last writes:
+  // the notice never leaves within a retention of the last repeat, and always leaves later.
+  for (let seed = 1; seed <= 3; seed += 1) {
+    let value = seed * 7919;
+    const chance = (limit) => (value = (value * 48271) % 2147483647) / 2147483647 < limit;
+    const home = opened();
+    let last = -Infinity;
+    const step = (at, active) => {
+      const saved = flush(home);
+      for (const id of ["copy", "copy2", "copy3"]) if (active && chance(id === "copy3" ? 0.01 : 0.15)) { fail(home, at, id); last = at; }
+      // The maintenance gate forgets the last alert of a transient error it holds.
+      if (chance(0.05)) for (const entry of Object.values(home.context.get("global_flow_observer_v1")?.errors ?? {})) delete entry.notified_at;
+      if (chance(0.02)) remind(home, [1, 6, 24, 48][Math.floor(value / 7) % 4]);
+      if (chance(0.1)) restart(home, saved);
+      if (withdrawn(home, at + 30000)) assert.ok(at + 30000 - last >= 7 * DAY, `seed ${seed}: withdrawn ${(at - last) / HOUR} h after the last repeat`);
+    };
+    let at = start;
+    for (let round = 0; round < 4; round += 1) {
+      for (let hour = 0; hour < 24 * (1 + 2 * round); hour += 1) step(at += HOUR, true);
+      for (let hour = 0; hour < 24 * (round % 2 ? 12 : 6); hour += 1) step(at += HOUR, false);
+      if (round % 2) assert.equal(home.queue, null, `seed ${seed}: the notice was left open`);
+    }
+  }
+  const simulated = opened();
+  assert.equal(execute(code.evaluateExpand, { _global_observer_test: true, observer_now: start }, simulated.context)[1], null, "a simulation never asks");
 }
 // Audience rule: Eva-only for software faults she repairs through the MCP; owner otherwise.
 {
