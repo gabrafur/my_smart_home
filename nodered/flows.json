@@ -122578,7 +122578,7 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_policy",
         "name": "Padrões: NVR 180 s; canal 300 s; retorno 120 s; sonda 6 h; Internet 180 s",
-        "info": "nvr_offline_confirm_s: segundos de NVR sem resposta até o alerta (padrão 180, 60..1800).\nchannel_offline_confirm_s: segundos de canal sem resposta, com o NVR online, até o alerta (padrão 300, 60..3600).\nrecovery_confirm_s: segundos respondendo até encerrar o incidente (padrão 120, 30..900).\nprobe_missing_alert_s: segundos sem leitura on/off da sonda obrigatória do NVR até o aviso de monitoramento (padrão 21600, 1800..172800).\nuplink_fresh_s: idade máxima, em segundos, do estado ao vivo da Internet que confirma a rede local antes de aceitar off (padrão 180, 60..900).\nchannels: canal (01..15) → nome gravado na imagem pelo NVR. Para o canal 08, acrescente \"08\" na fonte geradora quando a câmera for instalada e crie binary_sensor.cftv_08_online.",
+        "info": "nvr_offline_confirm_s: segundos de NVR sem resposta até o alerta (padrão 180, 60..1800).\nchannel_offline_confirm_s: segundos de canal sem resposta, com o NVR online, até o alerta (padrão 300, 60..3600).\nrecovery_confirm_s: segundos respondendo até encerrar o incidente (padrão 120, 30..900).\nprobe_missing_alert_s: segundos sem leitura on/off da sonda obrigatória do NVR até o aviso de monitoramento (padrão 21600, 1800..172800).\nuplink_fresh_s: idade máxima, em segundos, do estado ao vivo da Internet que confirma a rede local antes de aceitar off (padrão 180, 60..900).\nchannels: canal (01..15) → nome gravado na imagem pelo NVR. Para um canal novo, acrescente o número na fonte geradora e crie binary_sensor.cftv_NN_online.",
         "x": 400,
         "y": 55,
         "wires": []
@@ -122592,7 +122592,7 @@
         "props": [
             {
                 "p": "payload",
-                "v": "{\"nvr_offline_confirm_s\":180,\"channel_offline_confirm_s\":300,\"recovery_confirm_s\":120,\"probe_missing_alert_s\":21600,\"uplink_fresh_s\":180,\"channels\":{\"01\":\"Portões Frontais\",\"02\":\"Rua Visão Esquerda\",\"03\":\"Rua Visão Direita\",\"04\":\"Fachada Interna\",\"05\":\"Lateral Interna\",\"06\":\"Fundos\",\"07\":\"Garagem\"}}",
+                "v": "{\"nvr_offline_confirm_s\":180,\"channel_offline_confirm_s\":300,\"recovery_confirm_s\":120,\"probe_missing_alert_s\":21600,\"uplink_fresh_s\":180,\"channels\":{\"01\":\"Portões Frontais\",\"02\":\"Rua Visão Esquerda\",\"03\":\"Rua Visão Direita\",\"04\":\"Fachada Interna\",\"05\":\"Lateral Interna\",\"06\":\"Fundos\",\"07\":\"Garagem\",\"08\":\"Área Gourmet\"}}",
                 "vt": "json"
             }
         ],

@@ -30,6 +30,7 @@ export const POLICY_DEFAULTS = {
   channels: {
     "01": "Portões Frontais", "02": "Rua Visão Esquerda", "03": "Rua Visão Direita",
     "04": "Fachada Interna", "05": "Lateral Interna", "06": "Fundos", "07": "Garagem",
+    "08": "Área Gourmet",
   },
 };
 const source = (name) => fs.readFileSync(new URL(`./functions/cctv-monitor-${name}.js`, import.meta.url), "utf8").trimEnd();
@@ -87,7 +88,7 @@ export function installCctvMonitor(flows) {
       "recovery_confirm_s: segundos respondendo até encerrar o incidente (padrão 120, 30..900).",
       "probe_missing_alert_s: segundos sem leitura on/off da sonda obrigatória do NVR até o aviso de monitoramento (padrão 21600, 1800..172800).",
       "uplink_fresh_s: idade máxima, em segundos, do estado ao vivo da Internet que confirma a rede local antes de aceitar off (padrão 180, 60..900).",
-      "channels: canal (01..15) → nome gravado na imagem pelo NVR. Para o canal 08, acrescente \"08\" na fonte geradora quando a câmera for instalada e crie binary_sensor.cftv_08_online.",
+      "channels: canal (01..15) → nome gravado na imagem pelo NVR. Para um canal novo, acrescente o número na fonte geradora e crie binary_sensor.cftv_NN_online.",
     ].join("\n"),
   });
   inject("policy_apply", "policy", "CONFIG: aplicar política", 200, 110, "policy_store",

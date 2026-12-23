@@ -172,7 +172,7 @@ and `/sys/class/net`:
 
 Eva's exposure policy (`scripts/raspberry-mcp/eva-exposure/rules.json`)
 excludes the `camera` domain for image privacy. The MCP state broker publishes
-only the state of `camera.*` entities (`coverage_state_only`). So the 14
+only the state of `camera.*` entities (`coverage_state_only`). So the 16
 entities enter the MCP coverage with no image and no URL. No new tool was
 created.
 
@@ -267,10 +267,10 @@ confirmation periods can generate two alerts per cycle.
    (`binary_sensor.cftv_NN_online`).
 2. The tab is deployed through the Node-RED administrative plan, with
    independent review and the owner decision the risk requires.
-3. For channel 08 (or up to 15), add `"08"` to `POLICY_DEFAULTS.channels` in
+3. For a new channel, add its number to `POLICY_DEFAULTS.channels` in
    `nodered/tools/install-cctv-monitor-flow.mjs`, regenerate with
-   `npm run flows:update-cctv-monitor` and create
-   `binary_sensor.cftv_08_online`.
+   `npm run flows:update-cctv-monitor`, and create
+   `binary_sensor.cftv_NN_online`. Camera 08 is already in the source.
 
 ### Test
 
@@ -312,6 +312,8 @@ channel:
    tests check names, grids and views.
 4. Confirm live view and playback on the new channel for the HA account on
    the NVR.
+5. Add the channel to the [failure alerts](#failure-alerts). Camera 08 is in
+   the source, but alerts only once the tab is deployed and its probe exists.
 
 With 9 to 15 channels, the mosaic moves to 4 columns on a computer, 4×4 = 16
 slots.

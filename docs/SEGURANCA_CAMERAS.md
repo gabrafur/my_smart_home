@@ -173,7 +173,7 @@ O Raspberry 5 atende a casa. Leituras de 20 s com `/proc`, `ss` e
 A política de exposição da Eva
 (`scripts/raspberry-mcp/eva-exposure/rules.json`) exclui o domínio `camera`
 por privacidade de imagem. O broker de estados do MCP publica só o estado das
-entidades `camera.*` (`coverage_state_only`). Assim, as 14 entidades entram
+entidades `camera.*` (`coverage_state_only`). Assim, as 16 entidades entram
 na cobertura do MCP sem imagem e sem URL. Nenhuma ferramenta nova foi criada.
 
 ## Alertas de falha
@@ -267,10 +267,10 @@ dos dois prazos de confirmação pode gerar dois avisos por ciclo.
    faz o mesmo para cada câmera (`binary_sensor.cftv_NN_online`).
 2. A aba é implantada pelo plano administrativo do Node-RED, com revisão
    independente e a decisão do proprietário exigida pelo risco.
-3. Para o canal 08 (ou até 15), acrescente `"08"` em `POLICY_DEFAULTS.channels`
-   de `nodered/tools/install-cctv-monitor-flow.mjs`, regenere com
+3. Para um canal novo, acrescente o número em `POLICY_DEFAULTS.channels` de
+   `nodered/tools/install-cctv-monitor-flow.mjs`, regenere com
    `npm run flows:update-cctv-monitor` e crie
-   `binary_sensor.cftv_08_online`.
+   `binary_sensor.cftv_NN_online`. A câmera 08 já está na fonte.
 
 ### Teste
 
@@ -313,6 +313,9 @@ canal novo:
    vistas.
 4. Confirme na conta do HA no NVR a visualização ao vivo e a reprodução no
    canal novo.
+5. Inclua o canal nos [alertas de falha](#alertas-de-falha). A 08 está na
+   fonte, mas só gera alerta depois que a aba for implantada e a sonda dela
+   existir.
 
 Com 9 a 15 canais, o mosaico passa a 4 colunas no computador, 4×4 = 16
 espaços.
