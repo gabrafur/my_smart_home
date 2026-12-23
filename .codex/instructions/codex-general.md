@@ -183,6 +183,15 @@ the style of `fix: make Codex card loading deterministic`:
 - Before committing, run `node scripts/commit-message-check.mjs --subject
   '<subject>'`. After committing, `make validate-commit-message` validates
   `HEAD` and `make validate-public` includes the same check.
+- Author and commit every agent commit meant for publication with the owner's personal email, set in
+  the `user.email` of each checkout. Never use an agent placeholder, a work
+  address, a GitHub noreply address or a validation identity. If a checkout does
+  not have the address, ask the owner. GitHub Actions bots and disposable
+  commits that are never pushed are outside this rule. Before committing, check
+  `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`; before pushing,
+  check `git log origin/main..HEAD --format='%h %ae %ce'`. If the address is
+  missing or different, stop and fix it before publishing. Keep the literal
+  address out of versioned files, because the privacy check refuses it.
 - Keep the versioned hooks enabled with `make install-git-hooks`. Never bypass
   the `commit-msg` hook with `--no-verify` for a commit created by Codex.
 
@@ -427,6 +436,16 @@ Use Conventional Commits em inglês em todo commit criado pelo Codex, no estilo 
 - Antes do commit, execute `node scripts/commit-message-check.mjs --subject
   '<subject>'`. Depois do commit, `make validate-commit-message` valida o
   `HEAD` e `make validate-public` inclui a mesma verificação.
+- Faça todo commit de agente destinado à publicação com o e-mail pessoal do proprietário como autor e
+  committer, definido no `user.email` de cada checkout. Nunca use endereço
+  fictício de agente, e-mail de trabalho, endereço noreply do GitHub ou
+  identidade de validação. Se o checkout não tiver o endereço, pergunte ao
+  proprietário. Bots do GitHub Actions e commits descartáveis, nunca enviados,
+  ficam fora desta regra. Antes do
+  commit, confira `git var GIT_AUTHOR_IDENT` e `git var GIT_COMMITTER_IDENT`;
+  antes do push, confira `git log origin/main..HEAD --format='%h %ae %ce'`. Se
+  o endereço faltar ou for outro, pare e corrija antes de publicar. Não escreva
+  o endereço em arquivos versionados: a checagem de privacidade o recusa.
 - Mantenha os hooks versionados ativos com `make install-git-hooks`. Nunca
   contorne o hook `commit-msg` com `--no-verify` num commit criado pelo Codex.
 

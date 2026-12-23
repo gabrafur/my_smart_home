@@ -31,6 +31,15 @@
 - Immediately before `git push`, check `git status` and the branch's recent
   history. If an unexpected commit appears, confirm scope with the user
   before publishing or discarding it.
+- Agent commits always use the owner's personal email; the rule and its checks
+  are in `.codex/instructions/codex-general.md`. Commits showing an agent
+  placeholder or a work address usually mean that checkout has another
+  `user.email`, because each clone has its own setting. A script may also force
+  the identity with `-c user.email` or `GIT_AUTHOR_*` and `GIT_COMMITTER_*`
+  variables. Find which one applies and fix it at the source. Correcting a
+  published commit replaces history and needs the owner's explicit
+  authorization. Realign every clone, including the residential one, in the
+  same operation; otherwise its backup stops with `remote_diverged`.
 
 ## Automated documentation review
 
@@ -116,14 +125,14 @@ discuss maintenance decisions directly with them.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"publicacao-por-commit","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+<!-- memory-record {"id":"publicacao-por-commit","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1f47b9b334f9b7ad839e7b4791d1d1ccba063a7839f99ece400ab2932370a705"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
 ## Publish an explicit commit from one conversation
 
 Use the isolated publication queue for authorized commits on clean main. A transport check never pushes. A claim only confirms collection. Check the receipt, remote main and CI before reporting success. Resolve uncertain delivery before requesting more work. Keep personal deployment decisions separate.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"explicit-agent-model-routing","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"81ee2dac31b7537bbae9d17db5daa4dc0cae45cf8bacb3e1e4a2967e36babf80"}]} -->
+<!-- memory-record {"id":"explicit-agent-model-routing","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1f47b9b334f9b7ad839e7b4791d1d1ccba063a7839f99ece400ab2932370a705"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"81ee2dac31b7537bbae9d17db5daa4dc0cae45cf8bacb3e1e4a2967e36babf80"}]} -->
 ## Choose proportional agent profiles
 
 Local development launchers share `scripts/codex_batch.py`. Check the launch receipt and turn metadata when a project default appears ineffective. Choose simple or verify for Luna/low, batch or review for Terra/medium and complex for Sol/high. Use `--match` for protected parity and reserve `--keep-protected` for existing protected Astra work. Reinstall the reviewed module when rebuilding a private launcher.
@@ -166,6 +175,15 @@ Codex and Claude Code share the canonical routing policy in AGENTS.md and `.code
 - Imediatamente antes de `git push`, confira `git status` e o histórico recente
   do branch. Se houver commit inesperado, não o publique nem o descarte sem
   confirmar o escopo com o usuário.
+- Commits de agentes usam sempre o e-mail pessoal do proprietário; a regra e as
+  conferências estão em `.codex/instructions/codex-general.md`. Commit com
+  endereço fictício de agente ou de trabalho em geral indica outro `user.email`
+  naquele checkout, pois cada clone tem sua configuração. Um script também pode
+  forçar a identidade com `-c user.email` ou variáveis `GIT_AUTHOR_*` e
+  `GIT_COMMITTER_*`. Descubra qual é o caso e corrija na origem. Corrigir
+  commit já publicado troca o histórico e exige autorização explícita do
+  proprietário. Realinhe todos os clones, inclusive o residencial, na mesma
+  operação; senão o backup dele para com `remote_diverged`.
 
 ## Revisão documental automatizada
 
@@ -225,14 +243,14 @@ O proprietário do my_smart_home é o mantenedor do projeto e usa o Codex e o Cl
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"publicacao-por-commit-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+<!-- memory-record {"id":"publicacao-por-commit-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1f47b9b334f9b7ad839e7b4791d1d1ccba063a7839f99ece400ab2932370a705"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
 ## Publicar um commit explícito em uma conversa
 
 Use a fila de publicação isolada para commits autorizados na main limpa. O teste de transporte não faz push. A reserva confirma apenas a coleta. Confira o recibo, a main remota e a CI antes de informar sucesso. Resolva entregas incertas antes de solicitar novo trabalho. Preserve as decisões pessoais de implantação.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"explicit-agent-model-routing-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"b937f3f65e2e9fdaf3ce05b178da283220c7998075fc4ca526134be65d181ede"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"81ee2dac31b7537bbae9d17db5daa4dc0cae45cf8bacb3e1e4a2967e36babf80"}]} -->
+<!-- memory-record {"id":"explicit-agent-model-routing-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"1f47b9b334f9b7ad839e7b4791d1d1ccba063a7839f99ece400ab2932370a705"},{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"81ee2dac31b7537bbae9d17db5daa4dc0cae45cf8bacb3e1e4a2967e36babf80"}]} -->
 ## Escolher perfis proporcionais de agentes
 
 Os lançadores locais de desenvolvimento compartilham `scripts/codex_batch.py`. Confira o recibo de criação e os metadados do turno se o padrão do projeto parecer ineficaz. Escolha simple ou verify para Luna/low, batch ou review para Terra/medium e complex para Sol/high. Use `--match` para paridade protegida e reserve `--keep-protected` para trabalho protegido já vinculado ao Astra. Reinstale o módulo revisado ao recriar um lançador privado.
