@@ -251,7 +251,7 @@ const shortCopy = buildMessage({ ...message, notification_key: "cycle:resident_s
 assert.deepEqual([shortCopy.title, shortCopy.message, shortCopy.translations.en.title, shortCopy.translations.en.message], [
   "Chegadas: aproximação de casa",
   "Example Secondary está mais perto de casa. O que fazer: nenhuma ação necessária.",
-  "Arrivals: approaching home",
+  "Arrivals: closer to home",
   "Example Secondary is closer to home. What to do: no action needed.",
 ]);
 

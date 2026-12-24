@@ -337,7 +337,7 @@ position at HOME closes, and with its own identity (`:short` suffix) and deliver
 HOME, the notice of a return from beyond 700 m and their retries keep the usual
 rule. It is not sent when the trip already had a notice, such as the local
 return, under the same identity. A new position that finds another radius
-mid-trip blocks it until the next one. Its text says that the person is closer
+mid-trip blocks new short notices until the next one. Its text says that the person is closer
 to home and that no action is needed.
 Without an intermediate GPS
 position, only confirmed HOME notifies the arrival.

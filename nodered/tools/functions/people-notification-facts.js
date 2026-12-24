@@ -67,7 +67,6 @@ if (cycle && data.notification?.payload) {
     data.notification.payload.notification_cycle_id = cycle.id;
 }
 data.notification_eligible = data.notification_candidates.length > 0;
-data.notification_state = state;
 data.notification_state_key = key;
 flow.set(key, state, store);
 return msg;

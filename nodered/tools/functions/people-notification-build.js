@@ -1,7 +1,13 @@
 const data = msg._people;
 if (!data?.notification_eligible) return msg;
+const store = data.test_mode ? undefined : "persistent";
+const saved = flow.get(data.notification_state_key, store);
 const notifications = data.notification_candidates.map(({role, resident, cycle, short}) => {
-if (!short) cycle.issued = true;
+// Marks only this cycle in the state as it is now. Writing back the state
+// received with the message could undo a newer position of either resident.
+// The short notice was already reserved by the previous node.
+const now = saved?.residents?.[role];
+if (!short && now?.id === cycle.id) now.issued = true;
 return {
     _location_test: data.test_mode,
     payload: {
@@ -22,7 +28,5 @@ return {
 if (data.notification && !notifications.some(item =>
     item.payload.source === data.notification.payload.source)) notifications.push(data.notification);
 data.notification = notifications.length === 1 ? notifications[0] : notifications;
-// A short notice was already saved by the previous node.
-if (data.notification_candidates.some(item => !item.short)) flow.set(data.notification_state_key, data.notification_state,
-    data.test_mode ? undefined : "persistent");
+if (saved) flow.set(data.notification_state_key, saved, store);
 return msg;

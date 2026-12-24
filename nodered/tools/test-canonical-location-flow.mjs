@@ -1423,6 +1423,28 @@ for (const role of ["resident_primary", "resident_secondary"]) {
     facts(800);
     assert.notEqual(store.get("people_notification_cycles_v1").residents[role].id, closed.residents[role].id, "the next trip has a new identity");
   }
+  // One message can carry a short notice of a resident and a regular one of the other.
+  // Built late, it marks only its own cycle and keeps everything newer.
+  {
+    const store = memory();
+    const globals = runtimeGlobal({});
+    const policy = { ...globals.get("location_policy_v1"), notification_approach_radius_m: 700, notification_return_progress_m: 150 };
+    const other = role === "resident_primary" ? "resident_secondary" : "resident_primary";
+    const person = meters => ({ ready: true, stale: false, updated_at: clock, distance_m: meters, current_home: meters <= 100 });
+    const facts = (mine, theirs) => {
+      clock += 61000;
+      return run("people_visual_notification_facts", { _people: { test_mode: false, policy, armed: { [role]: true, [other]: true }, source: role,
+        arrival: null, people: { [role]: person(mine), [other]: person(theirs) } } }, store, globals);
+    };
+    [[20, 20], [200, 800], [550, 900]].forEach(pair => facts(...pair));
+    const delayed = structuredClone(facts(380, 650));
+    assert.deepEqual(delayed._people.notification_candidates.map(item => item.short), role === Object.keys(delayed._people.people)[0] ? [true, false] : [false, true]);
+    facts(20, 640);
+    const newer = structuredClone(store.get("people_notification_cycles_v1"));
+    assert.equal(run("people_visual_notification_build", delayed, store, globals)._people.notification.length, 2);
+    newer.residents[other].issued = true;
+    assert.deepEqual(store.get("people_notification_cycles_v1"), newer, "a delayed mixed message marks only its own cycle");
+  }
   // Changing the radius in the middle of a trip blocks the short notice until HOME.
   for (const before of [[20, 800, 1000, 650], [20, 200, 500, 550]]) {
     const changed = journey();

@@ -330,7 +330,7 @@ extra, um por ciclo de GPS, que uma posição em HOME encerra, com identidade (s
 próprios: o “chegou” de HOME confirmado, o aviso da volta de além de 700 m e as
 novas tentativas deles seguem a regra de sempre. Ele não sai se a
 viagem já teve aviso com a mesma identidade, como o de retorno local. Uma posição
-nova que encontra outro raio no meio da viagem o impede até a próxima. O texto
+nova que encontra outro raio no meio da viagem impede novos avisos curtos até a próxima. O texto
 diz que a pessoa está mais perto de casa e que nenhuma ação é necessária. Sem posição
 intermediária do GPS, só HOME confirmado avisa a chegada.
 A mesma identidade persistente de viagem deduplica 700/350 m mesmo depois de

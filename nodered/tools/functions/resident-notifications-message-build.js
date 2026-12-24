@@ -5,19 +5,18 @@ const name = /^[\p{L}\p{M}.'’ ]+$/u.test(words.join(" "))
     ? words.map(w => w[0].toLocaleUpperCase("pt-BR") + w.slice(1)).join(" ")
     : role;
 const testMode = msg._location_test === true;
-const atHome = msg.arrival_stage === "home";
 const short = msg.notification_key?.endsWith(":short");
 const prefix = (testMode ? "[TESTE] " : "") + name;
-const [pt, en] = atHome ? [" chegou em casa.", " arrived home."] : short
+const [pt, en, stage] = msg.arrival_stage === "home" ? [" chegou em casa.", " arrived home.", "home"] : short
     ? [" está mais perto de casa. O que fazer: nenhuma ação necessária.",
-        " is closer to home. What to do: no action needed."]
-    : [" está chegando em casa.", " is approaching home."];
+        " is closer to home. What to do: no action needed.", "closer to home"]
+    : [" está chegando em casa.", " is approaching home.", "approaching home"];
 msg.notification_copy = {
     title: short ? "Chegadas: aproximação de casa" : "Casa inteligente",
     message: prefix + pt,
     severity: "info",
     translations: { en: {
-        title: atHome ? "Arrivals: home" : "Arrivals: approaching home",
+        title: "Arrivals: " + stage,
         message: prefix + en
     } }
 };
