@@ -179,7 +179,7 @@ await w.run("gar_ped_evaluate", { ...asEvent(request()), pedestrian_policy: { pu
 assert.deepEqual([w.out.mqtt, w.out.notices], [[], []], "pedido vencido na decisão não abre");
 
 // A clock that steps back never replays an accepted request.
-for (const step of [1, 1000, 4000, 5000, 9000, 59_000]) {
+for (const step of [1, 1000, 4000, 5000, 9000, 59_000, 60_000, 61_000, 3_600_000, 86_400_000]) {
   w = world();
   await press(w, 1_000_000, "off", 999_900);
   await press(w, 1_000_000 + step, "off", 1_000_000 + step - 100);
@@ -187,6 +187,22 @@ for (const step of [1, 1000, 4000, 5000, 9000, 59_000]) {
   await press(w, 1_000_000, "off", 999_900);
   await press(w, 1_000_000 + step - 5000, "off", 1_000_000 + step - 5100);
   assert.equal(w.out.mqtt.length, before, `recuo de ${step} ms não repete`);
+}
+
+// The lock opens again once the clock passes the last pulse.
+w = world();
+await press(w, 2_000_000, "off");
+await press(w, 1_000_000, "off");
+await press(w, 2_004_999, "off");
+assert.deepEqual(w.out.mqtt, [ON, OFF], "relógio atrás do último pulso não abre");
+await press(w, 2_005_000, "off");
+assert.deepEqual(w.out.mqtt, [ON, OFF, ON, OFF]);
+
+// TESTE keeps its state in memory only; production keeps the lock on disk.
+for (const id of ["gar_ped_test_reset_state", "gar_ped_evaluate"]) {
+  const { func } = byId.get(id);
+  assert.match(func, /"memoryOnly"/);
+  if (id === "gar_ped_test_reset_state") assert.doesNotMatch(func, /"persistent"/);
 }
 
 // The relay state must be text; anything else counts as unavailable.

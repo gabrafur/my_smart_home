@@ -47,7 +47,8 @@ in event delivery or in Node-RED, from opening the gate late. It does not cover
 HA freezing before it processes the tap.
 
 The limit is checked again at the decision. The lock starts before `ON`, is kept
-in persistent context and still holds if the clock steps back by up to 60 s.
+in persistent context and still holds if the clock steps back. If the last pulse
+was recorded with a fast clock, the button only returns once the time passes it.
 
 Only the Home Assistant event with `origem: botao_dashboard` can act. The MQTT
 inputs of the physical button share the tab but are refused. Anyone able to fire

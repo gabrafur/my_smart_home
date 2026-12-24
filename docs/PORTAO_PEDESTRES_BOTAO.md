@@ -47,7 +47,8 @@ atraso depois disso, na entrega do evento ou no Node-RED, abra o portão tarde.
 Ela não cobre um travamento do HA antes de processar o toque.
 
 A validade é conferida de novo na decisão. O bloqueio começa antes do `ON`, fica
-em contexto persistente e continua valendo se o relógio recuar até 60 s.
+em contexto persistente e continua valendo se o relógio recuar. Se o último pulso
+foi gravado com o relógio adiantado, o botão só volta quando a hora passar dele.
 
 Só o evento do Home Assistant com `origem: botao_dashboard` pode acionar. As
 entradas MQTT do botão físico passam pela mesma aba, mas são recusadas. Quem pode

@@ -284,7 +284,9 @@ if (!policy.command_topic && !testMode) {
 }
 const now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();
 const stateKey = testMode ? "pedestrian_gate_test_state_v1" : "pedestrian_gate_state_v1";
-const last = flow.get(stateKey, "persistent")?.last_pulse_ms;
+// Only production survives a restart; TESTE stays in memory.
+const store = testMode ? "memoryOnly" : "persistent";
+const last = flow.get(stateKey, store)?.last_pulse_ms;
 const elapsed = Number.isFinite(last) ? now - last : null;
 const age = Number.isFinite(request.requested_at_ms) ? now - request.requested_at_ms : -1;
 const relay = typeof request.relay_state === "string" ? request.relay_state.toLowerCase() : "";
@@ -297,8 +299,8 @@ if (!fromPanel && !testMode) {
     // Checked again here: the message may have waited after the first check.
     action = "blocked";
     reason = "expired";
-} else if (elapsed !== null && elapsed < policy.lockout_ms && elapsed > -60000) {
-    // A clock that steps back up to 60 s keeps the lock closed.
+} else if (elapsed !== null && elapsed < policy.lockout_ms) {
+    // A clock behind the last pulse keeps the lock closed until it catches up.
     action = "blocked";
     reason = "repeated";
 } else if (relay === "on") {
@@ -309,7 +311,7 @@ if (!fromPanel && !testMode) {
     reason = "relay_unavailable";
 } else {
     // The lock starts before ON, so a second press cannot overtake the pulse.
-    flow.set(stateKey, { last_pulse_ms: now }, "persistent");
+    flow.set(stateKey, { last_pulse_ms: now }, store);
 }
 msg.decision = { action, reason, decided_at: new Date(now).toISOString(), elapsed_since_pulse_ms: elapsed };
 node.status({ fill: action === "pulse" ? "green" : "yellow", shape: action === "pulse" ? "dot" : "ring", text: reason });
@@ -327,7 +329,7 @@ return null;`;
 const pedestrianStale = String.raw`node.status({ fill: "yellow", shape: "ring", text: "ignorado: horário ausente ou fora da validade" });
 return null;`;
 
-const pedestrianTestReset = String.raw`flow.set("pedestrian_gate_test_state_v1", {}, "persistent");
+const pedestrianTestReset = String.raw`flow.set("pedestrian_gate_test_state_v1", {}, "memoryOnly");
 node.status({ fill: "blue", shape: "dot", text: "estado TESTE limpo" });
 return null;`;
 
@@ -464,7 +466,7 @@ const linkIn = (id, g, name, links, x, y, wires) => upsert({ id, type: "link in"
 const testGate = (id, name, x, y, production) => upsert({ id, type: "switch", z: TAB, g: PED, name, property: "test_mode", propertyType: "msg", rules: [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], checkall: "true", repair: false, outputs: 2, x, y, wires: [production, ["gar_ped_dry_run_out"]] });
 const copy = (title, message, en) => [{ t: "set", p: "notification_copy", pt: "msg", tot: "json", to: JSON.stringify({ title, message, severity: "warning", translations: { en } }) }];
 
-upsert({ id: "gar_ped_note", type: "comment", z: TAB, g: PED, name: "Botão manual. Um toque = um pulso. Nada nesta aba abre o portão sozinho.", info: "Edite os valores no nó Política: pulse_ms 100–2.000 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. A saída MQTT, a espera e o OFF são os mesmos nós do portão da garagem.", x: 370, y: 1720, wires: [] });
+upsert({ id: "gar_ped_note", type: "comment", z: TAB, g: PED, name: "Pedido manual aceito = um pulso. Esta aba não cria o botão nem agenda abertura.", info: "Edite os valores no nó Política: pulse_ms 100–2.000 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. O fluxo confere o evento e a origem declarada, mas não distingue um clique de outro produtor autorizado do Home Assistant que envie os mesmos campos. A saída MQTT, a espera e o OFF são os mesmos nós do portão da garagem.", x: 370, y: 1720, wires: [] });
 linkIn("gar_ped_request_in", PED, "Receber pedido de pedestres", ["gar_ped_request_out"], 105, 1800, [["gar_ped_policy"]]);
 change("gar_ped_policy", "Política: pulso 700 ms, bloqueio 5 s, validade 4 s", [{ t: "set", p: "pedestrian_policy", pt: "msg", tot: "json", to: JSON.stringify({ pulse_ms: 700, lockout_ms: 5000, max_request_age_ms: 4000 }) }, { t: "set", p: "pedestrian_policy.command_topic", pt: "msg", to: "publicBindings.roles.garage_gate.topics.pedestrian_command", tot: "global" }], 330, 1800, [["gar_ped_request_age"]]);
 // A delay after Home Assistant fires the event must not open the gate late. A
@@ -487,13 +489,13 @@ change("gar_ped_safe_off_command", "Marcar relé de pedestres", [role, ...onceOn
 linkOut("gar_ped_safe_off_out", PED, "OFF seguro → MQTT", ["gar_ped_effect_off_in"], 2635, 1780);
 change("gar_ped_relay_on_catalog", "Texto pt-BR/en: relé ligado", copy(
   "Portão de pedestres: relé estava ligado",
-  "O relé já estava ligado, então o pedido foi recusado e só o comando de desligar foi enviado.\n\n**O que fazer:** confira o relé no Zigbee2MQTT antes de tentar de novo.\n\n_Origem: Garagem_",
-  { title: "Pedestrian gate: relay was already on", message: "The relay was already on, so the request was refused and only the off command was sent.\n\n**What to do:** check the relay in Zigbee2MQTT before trying again.\n\n_Source: Garage_" },
+  "O estado informado era ligado. O fluxo solicitou apenas o desligamento.\n\n**O que fazer:** confira o relé no Zigbee2MQTT antes de tentar de novo.\n\n_Origem: Garagem_",
+  { title: "Pedestrian gate: relay was already on", message: "The reported state was on. The flow requested only OFF.\n\n**What to do:** check the relay in Zigbee2MQTT before trying again.\n\n_Source: Garage_" },
 ), 2440, 1840, [["gar_ped_notify"]]);
 change("gar_ped_unavailable_catalog", "Texto pt-BR/en: relé indisponível", copy(
   "Portão de pedestres: relé indisponível",
-  "O relé do portão de pedestres não responde, então nenhum pulso foi enviado.\n\n**O que fazer:** confira a energia do relé e o Zigbee2MQTT.\n\n_Origem: Garagem_",
-  { title: "Pedestrian gate: relay unavailable", message: "The pedestrian gate relay is not responding, so no pulse was sent.\n\n**What to do:** check the relay power and Zigbee2MQTT.\n\n_Source: Garage_" },
+  "O pedido não trouxe um estado válido do relé. Nenhum pulso foi solicitado.\n\n**O que fazer:** confira a energia do relé e o Zigbee2MQTT.\n\n_Origem: Garagem_",
+  { title: "Pedestrian gate: relay unavailable", message: "The request did not provide a valid relay state. No pulse was requested.\n\n**What to do:** check the relay power and Zigbee2MQTT.\n\n_Source: Garage_" },
 ), 2450, 1900, [["gar_ped_notify"]]);
 upsert({ id: "gar_ped_notify", type: "api-call-service", z: TAB, g: PED, name: "Avisar: relé do portão de pedestres", server: HA_SERVER, version: 7, debugenabled: false, action: "persistent_notification.create", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"notification_id":"portao_pedestre_rele","title":notification_copy.title,"message":notification_copy.message}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "all", blockInputOverrides: true, domain: "persistent_notification", service: "create", x: 2810, y: 1870, wires: [[]] });
 linkOut("gar_ped_dry_run_out", PED, "TESTE → terminal dry-run", ["gar_ped_test_dry_run_in"], 2325, 1960);
