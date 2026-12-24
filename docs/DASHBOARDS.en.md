@@ -49,6 +49,8 @@ Lovelace, so each dashboard has a Portuguese source and an English copy:
 
 ## Design rules
 
+On Home, Security groups the contact tiles, NVR ping, Access and Cameras links. Tap a contact for details. The gate and alarm controls stay on the home dashboard’s security tab. Quick access keeps the vacuum controls and omits the security controls.
+
 - **`casa` theme** (`homeassistant/themes/casa.yaml`), light and dark modes,
   set as the server's default theme (`frontend.set_theme`). Blue is the
   interface color; brass marks what is lit; green, amber and red are reserved

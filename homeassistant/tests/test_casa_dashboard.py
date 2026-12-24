@@ -110,10 +110,22 @@ class CasaDashboardTest(unittest.TestCase):
                 self.assertIn("columns: 6", blocks[0])
                 self.assertIn(f"entity: {entity}\n", commands)
 
+    def test_quick_access_keeps_vacuum_and_leaves_security_commands_in_security(self):
+        for lang in ("", "en"):
+            text = (DASHBOARDS / lang / "casa.yaml").read_text()
+            quick = text.split("icon: mdi:gesture-tap-button\n", 1)[1].split("\n      - type: grid", 1)[0]
+            self.assertIn("entity: vacuum.lds_robot", quick)
+            self.assertIn("type: vacuum-commands", quick)
+            self.assertNotRegex(quick, r"alarm_control_panel\.|button\.acionar_portao|binary_sensor\.|camera\.")
+            security = text.split("    path: seguranca\n", 1)[1].split("\n  - title:", 1)[0]
+            for entity in ("button.acionar_portao_da_garagem", "button.acionar_portao_de_pedestres",
+                           "alarm_control_panel.alarme_moni_mobile"):
+                self.assertEqual(security.count("entity: " + entity + "\n"), 1)
+
     def test_gate_always_confirms(self) -> None:
         casa = CASA.read_text(encoding="utf-8")
         blocks = tile_blocks(casa, "button.acionar_portao_da_garagem")
-        self.assertGreaterEqual(len(blocks), 3)
+        self.assertEqual(len(blocks), 2)
         for block in blocks:
             self.assertIn("text: Acionar o portão da garagem?", block)
 
@@ -123,7 +135,7 @@ class CasaDashboardTest(unittest.TestCase):
             (DASHBOARDS / "en" / "casa.yaml", "Open the pedestrian gate?"),
         ):
             blocks = tile_blocks(path.read_text(encoding="utf-8"), "button.acionar_portao_de_pedestres")
-            self.assertEqual(len(blocks), 2)
+            self.assertEqual(len(blocks), 1)
             for block in blocks:
                 with self.subTest(dashboard=path):
                     # Tapping the icon presses a button by default, and so does its dialog.

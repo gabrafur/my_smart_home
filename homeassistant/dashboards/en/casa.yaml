@@ -221,46 +221,6 @@ views:
             heading: Quick access
             icon: mdi:gesture-tap-button
           - type: tile
-            entity: button.acionar_portao_da_garagem
-            name: Gate
-            icon: mdi:gate
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.acionar_portao_da_garagem
-              confirmation:
-                text: Operate the garage gate?
-            hold_action:
-              action: more-info
-          - type: tile
-            entity: alarm_control_panel.alarme_moni_mobile
-            name: Alarm
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: button.acionar_portao_de_pedestres
-            name: Pedestrian gate
-            icon: mdi:door-sliding
-            grid_options:
-              columns: 12
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.acionar_portao_de_pedestres
-              confirmation:
-                text: Open the pedestrian gate?
-            icon_tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.acionar_portao_de_pedestres
-              confirmation:
-                text: Open the pedestrian gate?
-            hold_action:
-              action: none
-          - type: tile
             entity: vacuum.lds_robot
             name: Vacuum
             grid_options:
