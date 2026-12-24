@@ -38,9 +38,10 @@ TARGET = re.compile(r'[a-z0-9_]{1,64}')
 
 # Whole-house control (v4). The owner asked for Eva to reach every household device. The domain and
 # service allowlist lives in the Root-owned policy; the denials below are code: the Raspberry's own
-# power/restart controls, the gate relay, which only the Node-RED pulse logic may drive, and the Zigbee
+# power/restart controls, the garage and pedestrian gate relays, which must not be driven directly, and the Zigbee
 # network join window (owner decision 05/12/2026: opening it admits unknown devices to the mesh).
 DENIED_ENTITIES = frozenset({'script.raspberry_desligar', 'script.raspberry_reiniciar', 'switch.rele_acionador_portao',
+                             'switch.rele_abertura_portao_pedestre',
                              'script.portao_garagem_acionar', 'script.portao_garagem_pulso',
                              'switch.zigbee2mqtt_bridge_permit_join'})
 DENIED_SUFFIX = ('_restart', '_reboot', '_core_restart')

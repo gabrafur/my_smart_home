@@ -162,8 +162,11 @@ objects.
 
 Denied in code, not in the policy: `script.raspberry_desligar`,
 `script.raspberry_reiniciar`, any entity ending in `_restart`/`_reboot` (the
-assistant cannot take down its own Raspberry), and the gate relay
-(`switch.rele_acionador_portao`) and its scripts, which only Node-RED drives.
+assistant cannot take down its own Raspberry), the garage gate relay
+(`switch.rele_acionador_portao`) and its scripts, which only Node-RED drives,
+the pedestrian gate relay (`switch.rele_abertura_portao_pedestre`), which the
+assistant does not drive, and the Zigbee pairing window
+(`switch.zigbee2mqtt_bridge_permit_join`).
 The gate opens only through `ha_action_run` (`portao_garagem`), with its own
 limit. Home Assistant administration, `homeassistant.*`, `shell_command`, and
 automations are out of scope.

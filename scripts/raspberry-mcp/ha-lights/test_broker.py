@@ -231,7 +231,8 @@ class HouseTests(unittest.TestCase):
         self.ledger = b.Ledger(self.dir.name)
         self.clock = Clock()
         self.ha = HouseHA({'media_player.example_living_room_tv': 'idle', 'light.sala': 'off', 'lock.porta': 'locked',
-                           'switch.rele_acionador_portao': 'off', 'script.raspberry_desligar': 'off',
+                           'switch.rele_acionador_portao': 'off', 'switch.rele_abertura_portao_pedestre': 'off',
+                           'script.raspberry_desligar': 'off',
                            'button.zigbee2mqtt_bridge_restart': 'unknown', 'switch.zigbee2mqtt_bridge_permit_join': 'off', 'sensor.temp': '20'})
 
     def run_req(self, req, policy=POLICY):
@@ -332,7 +333,9 @@ class HouseTests(unittest.TestCase):
         self.assertEqual((r['observed_state'], r['state'], r['physical_confirmation']), ('on', 'unconfirmed', 'not_confirmed'))
 
     def test_denied_entities_unknown_services_domains_and_data_refused(self):
-        for req in (hreq('switch', 'turn_on', 'switch.rele_acionador_portao'), hreq('script', 'turn_on', 'script.raspberry_desligar'),
+        for req in (hreq('switch', 'turn_on', 'switch.rele_acionador_portao'),
+                    hreq('switch', 'turn_on', 'switch.rele_abertura_portao_pedestre'),
+                    hreq('switch', 'toggle', 'switch.rele_abertura_portao_pedestre'), hreq('script', 'turn_on', 'script.raspberry_desligar'),
                     hreq('switch', 'turn_on', 'switch.zigbee2mqtt_bridge_permit_join'),
                     hreq('button', 'press', 'button.zigbee2mqtt_bridge_restart'), hreq('light', 'reload', 'light.sala'),
                     hreq('sensor', 'turn_on', 'sensor.temp'), hreq('light', 'turn_on', 'switch.x'),
@@ -356,6 +359,7 @@ class HouseTests(unittest.TestCase):
         self.assertNotIn('sensor.temp', ids)
         self.assertNotIn('button.zigbee2mqtt_bridge_restart', ids)
         self.assertNotIn('switch.zigbee2mqtt_bridge_permit_join', ids)
+        self.assertNotIn('switch.rele_abertura_portao_pedestre', ids)
 
     def test_entities_read_reports_the_measured_temperature_of_every_thermostat(self):
         self.ha.states.update({'climate.escritorio': 'cool', 'climate.quarto': 'off'})
