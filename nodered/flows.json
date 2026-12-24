@@ -100921,7 +100921,9 @@
             "daily_update_vpn_key_gate",
             "daily_update_vpn_key_dry_out",
             "daily_update_vpn_key_alert_out",
-            "daily_update_vpn_key_test_in"
+            "daily_update_vpn_key_test_in",
+            "daily_update_eva_exposure_lease_run_out",
+            "daily_update_eva_exposure_lease_notice_in"
         ],
         "style": {
             "fill": "#dbeafe",
@@ -101082,7 +101084,8 @@
         "type": "change",
         "wires": [
             [
-                "daily_update_vpn_key_evaluate"
+                "daily_update_vpn_key_evaluate",
+                "daily_update_eva_exposure_lease_run_out"
             ]
         ],
         "x": 520,
@@ -102067,7 +102070,7 @@
     },
     {
         "finalize": "",
-        "func": "// Normaliza o resultado da etapa eva-exposure. A linha do host traz só contagens e\n// códigos estáticos; ids de entidades ficam no relatório root-only do host.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 900);\nif (!text) return null;\nconst status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];\nconst stage = text.match(/\\bstage=([a-z-]+)\\b/)?.[1] ?? null;\nif (!status || stage !== \"eva-exposure\") {\n    if (!TEST_MODE) node.error(\"host_update_stage_result_unrecognized expected=eva-exposure\", msg);\n    return null;\n}\nconst number = (key) => {\n    const value = text.match(new RegExp(\"\\\\b\" + key + \"=(\\\\d+)\\\\b\"))?.[1];\n    return value === undefined ? null : Number(value);\n};\nconst requestId = text.match(/\\brequest_id=([^ ]+)/)?.[1] ?? \"unknown\";\nconst reason = text.match(/\\breason=([a-z][a-z0-9_]{0,63})(?= |$)/)?.[1] ?? null;\nconst result = {\n    version: 1, stage, request_id: requestId, status,\n    started_at: text.split(\" \").find(t=>t.startsWith(\"started_at=\"))?.slice(11) ?? null,\n    finished_at: text.split(\" \").find(t=>t.startsWith(\"finished_at=\"))?.slice(12) ?? null,\n    production: text.split(\" \").includes(\"mode=production\"),\n    stage_exit: number(\"stage_exit\"),\n    exposed: number(\"exposed\"), added: number(\"added\"), removed: number(\"removed\"), excluded: number(\"excluded\"),\n    changed: text.match(/\\bchanged=(true|false)\\b/)?.[1] === \"true\",\n    reason,\n    test_mode: TEST_MODE,\n    observed_at: Date.now()\n};\nresult.signature = [stage, requestId, status].join(\":\");\nconst key = TEST_MODE ? \"host_update_eva-exposure_last_result_v1__test\" : \"host_update_eva-exposure_last_result_v1\";\nconst previous = TEST_MODE ? flow.get(key) : flow.get(key, \"persistent\");\nif (!TEST_MODE && previous?.signature === result.signature) return null;\nif (TEST_MODE) flow.set(key, result);\nelse flow.set(key, result, \"persistent\");\nconst failed = [\"failed\", \"unavailable\"].includes(status);\nnode.status({\n    fill: failed ? \"red\" : status === \"success\" ? \"green\" : \"yellow\",\n    shape: failed ? \"ring\" : \"dot\",\n    text: status === \"success\"\n        ? result.exposed + \" expostas\" + (result.changed ? \" (+\" + result.added + \"/-\" + result.removed + \")\" : \", sem mudança\")\n        : status + (reason ? \" (\" + reason + \")\" : \"\")\n});\nmsg.payload = result;\nif (TEST_MODE) return msg;\nif (failed) {\n    msg.observer_alert = {\n        audience: \"owner\",\n        copy_kind: \"eva_exposure_update\",\n        copy_facts: { reason },\n        title: \"Atualização noturna: exposição para a Eva falhou\",\n        message: \"A revisão noturna das entidades que a Eva pode ler não terminou. Motivo informado: \" + (reason ?? \"não informado\") +\n            \". A lista que a Eva já lê continua a mesma. O que fazer: abra a aba atualizacoes_diarias do Node-RED e confira o resultado.\"\n    };\n    node.error(\"host_update_stage_failed stage=eva-exposure request_id=\" + requestId + \" stage_exit=\" + String(result.stage_exit) +\n        \" reason=\" + String(reason ?? \"none\"), msg);\n}\nreturn null;\n",
+        "func": "// Normaliza o resultado da etapa eva-exposure. A linha do host traz só contagens e\n// códigos estáticos; ids de entidades ficam no relatório root-only do host.\nconst TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;\nconst text = String(msg.payload ?? \"\").replace(/[\\r\\n]+/g, \" \").trim().slice(0, 900);\nif (!text) return null;\nconst status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];\nconst stage = text.match(/\\bstage=([a-z-]+)\\b/)?.[1] ?? null;\nif (!status || stage !== \"eva-exposure\") {\n    if (!TEST_MODE) node.error(\"host_update_stage_result_unrecognized expected=eva-exposure\", msg);\n    return null;\n}\nconst number = (key) => {\n    const value = text.match(new RegExp(\"\\\\b\" + key + \"=(\\\\d+)\\\\b\"))?.[1];\n    return value === undefined ? null : Number(value);\n};\nconst requestId = text.match(/\\brequest_id=([^ ]+)/)?.[1] ?? \"unknown\";\nconst reason = text.match(/\\breason=([a-z][a-z0-9_]{0,63})(?= |$)/)?.[1] ?? null;\nconst result = {\n    version: 1, stage, request_id: requestId, status,\n    started_at: text.split(\" \").find(t=>t.startsWith(\"started_at=\"))?.slice(11) ?? null,\n    finished_at: text.split(\" \").find(t=>t.startsWith(\"finished_at=\"))?.slice(12) ?? null,\n    production: text.split(\" \").includes(\"mode=production\"),\n    stage_exit: number(\"stage_exit\"),\n    exposed: number(\"exposed\"), added: number(\"added\"), removed: number(\"removed\"), excluded: number(\"excluded\"),\n    changed: text.match(/\\bchanged=(true|false)\\b/)?.[1] === \"true\",\n    reason,\n    test_mode: TEST_MODE,\n    observed_at: Date.now()\n};\nresult.signature = [stage, requestId, status].join(\":\");\nconst key = TEST_MODE ? \"host_update_eva-exposure_last_result_v1__test\" : \"host_update_eva-exposure_last_result_v1\";\nconst previous = TEST_MODE ? flow.get(key) : flow.get(key, \"persistent\");\nif (!TEST_MODE && previous?.signature === result.signature) return null;\nif (TEST_MODE) flow.set(key, result);\nelse flow.set(key, result, \"persistent\");\n// Eva notice subscription: count and expiry only, decided at 09:00 by its own routine.\nconst active = text.match(/\\bsubscriptions_active=(\\d{1,3}|unknown)(?= |$)/)?.[1];\nif (active !== undefined && !TEST_MODE) {\n    const expires = number(\"subscription_expires\");\n    flow.set(\"eva_subscription_lease_v1\", {\n        observed_at: Date.parse(result.finished_at ?? \"\") || result.observed_at,\n        active: active === \"unknown\" ? null : Number(active),\n        expires_at: expires === null ? null : expires * 1000\n    }, \"persistent\");\n}\nconst failed = [\"failed\", \"unavailable\"].includes(status);\nnode.status({\n    fill: failed ? \"red\" : status === \"success\" ? \"green\" : \"yellow\",\n    shape: failed ? \"ring\" : \"dot\",\n    text: status === \"success\"\n        ? result.exposed + \" expostas\" + (result.changed ? \" (+\" + result.added + \"/-\" + result.removed + \")\" : \", sem mudança\")\n        : status + (reason ? \" (\" + reason + \")\" : \"\")\n});\nmsg.payload = result;\nif (TEST_MODE) return msg;\nif (failed) {\n    msg.observer_alert = {\n        audience: \"owner\",\n        copy_kind: \"eva_exposure_update\",\n        copy_facts: { reason },\n        title: \"Atualização noturna: exposição para a Eva falhou\",\n        message: \"A revisão noturna das entidades que a Eva pode ler não terminou. Motivo informado: \" + (reason ?? \"não informado\") +\n            \". A lista que a Eva já lê continua a mesma. O que fazer: abra a aba atualizacoes_diarias do Node-RED e confira o resultado.\"\n    };\n    node.error(\"host_update_stage_failed stage=eva-exposure request_id=\" + requestId + \" stage_exit=\" + String(result.stage_exit) +\n        \" reason=\" + String(reason ?? \"none\"), msg);\n}\nreturn null;\n",
         "g": "daily_update_eva_exposure_group",
         "id": "daily_update_eva_exposure_parse_result",
         "initialize": "",
@@ -125794,6 +125797,494 @@
                 "8c3d9e9163059731"
             ]
         ]
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "Eva: vencimento da inscrição de avisos → aviso ao proprietário",
+        "style": {
+            "label": true,
+            "stroke": "#7c3aed",
+            "fill": "#ede9fe",
+            "fill-opacity": "0.2"
+        },
+        "nodes": [
+            "daily_update_eva_exposure_lease_architecture",
+            "daily_update_eva_exposure_lease_run_in",
+            "daily_update_eva_exposure_lease_test_in",
+            "daily_update_eva_exposure_lease_policy",
+            "daily_update_eva_exposure_lease_evaluate",
+            "daily_update_eva_exposure_lease_notice_out"
+        ],
+        "x": 64,
+        "y": 17330,
+        "w": 1560,
+        "h": 240
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_tests_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "TESTES da inscrição da Eva — mesmo caminho até dry-run",
+        "style": {
+            "label": true,
+            "stroke": "#0891b2"
+        },
+        "nodes": [
+            "daily_update_eva_exposure_lease_test_valid",
+            "daily_update_eva_exposure_lease_test_valid_out",
+            "daily_update_eva_exposure_lease_test_band",
+            "daily_update_eva_exposure_lease_test_band_out",
+            "daily_update_eva_exposure_lease_test_none",
+            "daily_update_eva_exposure_lease_test_none_out",
+            "daily_update_eva_exposure_lease_test_two",
+            "daily_update_eva_exposure_lease_test_two_out",
+            "daily_update_eva_exposure_lease_test_unknown",
+            "daily_update_eva_exposure_lease_test_unknown_out",
+            "daily_update_eva_exposure_lease_test_reset",
+            "daily_update_eva_exposure_lease_test_reset_apply"
+        ],
+        "x": 64,
+        "y": 17630,
+        "w": 1560,
+        "h": 220
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_run_out",
+        "type": "link out",
+        "name": "Mesmo horário → inscrição da Eva",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_lease_run_in"
+        ],
+        "x": 760,
+        "y": 10722,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_vpn_key_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_notice_in",
+        "type": "link in",
+        "name": "Receber aviso da inscrição da Eva",
+        "links": [
+            "daily_update_eva_exposure_lease_notice_out"
+        ],
+        "x": 960,
+        "y": 10722,
+        "wires": [
+            [
+                "daily_update_vpn_key_gate"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_vpn_key_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_architecture",
+        "type": "comment",
+        "name": "Avisa a 30, 14, 7, 3, 1 e 0 dias, e se não houver exatamente uma inscrição válida",
+        "info": "A revisão noturna (06:50) traz do host só a contagem de inscrições válidas e o vencimento, sem ID nem endereço: o banco pertence ao serviço de eventos e o Node-RED não o lê. A decisão roda às 09:00 e ao subir, junto da validade das chaves da VPN. Cada faixa avisa uma vez; inscrição renovada remove o aviso sem push. Leitura com mais de 36 h também gera aviso. Guia: docs/EXPOSICAO_ENTIDADES_EVA.md.",
+        "x": 760,
+        "y": 17370,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_run_in",
+        "type": "link in",
+        "name": "Receber horário diário",
+        "links": [
+            "daily_update_eva_exposure_lease_run_out"
+        ],
+        "x": 160,
+        "y": 17440,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_policy"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_in",
+        "type": "link in",
+        "name": "Receber TESTE",
+        "links": [
+            "daily_update_eva_exposure_lease_test_valid_out",
+            "daily_update_eva_exposure_lease_test_band_out",
+            "daily_update_eva_exposure_lease_test_none_out",
+            "daily_update_eva_exposure_lease_test_two_out",
+            "daily_update_eva_exposure_lease_test_unknown_out"
+        ],
+        "x": 160,
+        "y": 17510,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_policy"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_policy",
+        "type": "change",
+        "name": "PARÂMETRO: avisar a 30, 14, 7, 3, 1 e 0 dias",
+        "rules": [
+            {
+                "t": "set",
+                "p": "eva_lease_policy",
+                "pt": "msg",
+                "to": "{\"notify_days\":[30,14,7,3,1,0],\"report_max_age_hours\":36}",
+                "tot": "json"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 470,
+        "y": 17470,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_evaluate"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_evaluate",
+        "type": "function",
+        "name": "Decidir aviso da inscrição por faixa",
+        "func": "// Daily decision: warn before the Eva notice subscription lapses, and whenever the\n// host does not see exactly one valid subscription. A later valid reading closes it.\nconst TEST = msg._ha_updates_test === true;\n// The VPN routine shares this schedule; its own TESTE carries no lease reading.\nif (TEST && msg.eva_lease_report === undefined) return null;\nconst DAY = 86400000;\nconst STATE = \"eva_subscription_notice_v1\";\nconst read = (key) => TEST ? flow.get(key + \"__test\") : flow.get(key, \"persistent\");\nconst write = (key, value) => TEST ? flow.set(key + \"__test\", value) : flow.set(key, value, \"persistent\");\n\nconst policy = msg.eva_lease_policy ?? {};\nconst days = Array.isArray(policy.notify_days)\n    ? [...new Set(policy.notify_days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 60))].sort((a, b) => a - b)\n    : [];\nconst maxAgeHours = policy.report_max_age_hours;\nif (!days.length || !Number.isInteger(maxAgeHours) || maxAgeHours < 1 || maxAgeHours > 168) {\n    node.status({ fill: \"red\", shape: \"ring\", text: \"política inválida; nada decidido\" });\n    return null;\n}\n\nconst now = Number(msg.monitor_now ?? Date.now());\nconst previous = read(STATE) ?? {};\nconst report = TEST ? msg.eva_lease_report : read(\"eva_subscription_lease_v1\");\nconst maxAge = maxAgeHours * 3600000;\nlet key = null, waitingSince = null, daysLeft = null, band = null;\nif (!Number.isFinite(report?.observed_at)) {\n    // No reading yet (new install): allow one full window before warning.\n    waitingSince = previous.waiting_since ?? now;\n    if (now - waitingSince > maxAge) key = \"unverified\";\n} else if (now - report.observed_at > maxAge || !Number.isInteger(report.active)) key = \"unverified\";\nelse if (report.active === 0) key = \"inactive\";\nelse if (report.active > 1) key = \"multiple\";\nelse if (!Number.isFinite(report.expires_at)) key = \"unverified\";\nelse if (report.expires_at <= now) key = \"inactive\";\nelse {\n    daysLeft = Math.floor((report.expires_at - now) / DAY);\n    const limit = days.find((d) => daysLeft <= d);\n    if (limit !== undefined) {\n        key = \"band_\" + limit;\n        band = { key, expires_at: report.expires_at };\n    }\n}\n\n// The last announced band outlives other situations, so returning to it never pushes twice.\nconst repeated = band !== null && previous.band?.key === band.key && previous.band.expires_at === band.expires_at;\nwrite(STATE, { key, waiting_since: waitingSince, band: band ?? previous.band ?? null });\nconst suffix = TEST ? \" (TESTE)\" : \"\";\nnode.status({\n    fill: key ? \"yellow\" : waitingSince ? \"grey\" : \"green\", shape: \"dot\",\n    text: (key ? \"aviso: \" + key : waitingSince ? \"aguardando primeira leitura\" : \"inscrição válida por \" + daysLeft + \" dias\") + suffix\n});\nif ((previous.key ?? null) === key) return null;\n\nlet copy;\nif (key === null) {\n    copy = { severity: \"resolved\", pt: [\"Eva: inscrição de avisos regularizada\", \"A inscrição da Eva nos avisos da casa está válida.\"],\n        en: [\"Eva: notice subscription restored\", \"Eva's subscription to the house notices is valid.\"] };\n} else if (key === \"inactive\") {\n    copy = { severity: \"critical\", pt: [\"Eva: sem inscrição de avisos\", \"Nenhuma inscrição da Eva está válida, e ela deixou de receber os avisos da casa. O que fazer: peça à Eva para refazer a inscrição nos avisos da casa.\"],\n        en: [\"Eva: no notice subscription\", \"Eva has no valid subscription and no longer receives the house notices. What to do: ask Eva to subscribe to the house notices again.\"] };\n} else if (key === \"multiple\") {\n    copy = { severity: \"warning\", pt: [\"Eva: inscrição de avisos repetida\", \"Há \" + report.active + \" inscrições ativas da Eva, e a entrega dos avisos da casa pode parar. O que fazer: peça à Eva para manter só uma inscrição.\"],\n        en: [\"Eva: duplicate notice subscription\", \"Eva has \" + report.active + \" active subscriptions, and delivery of the house notices may stop. What to do: ask Eva to keep only one subscription.\"] };\n} else if (key === \"unverified\") {\n    copy = { severity: \"warning\", pt: [\"Eva: inscrição não conferida\", \"O Raspberry Pi não conseguiu conferir a inscrição da Eva nos avisos da casa. O vencimento pode passar sem alerta. O que fazer: confira o resultado da revisão noturna da Eva na aba atualizacoes_diarias do Node-RED.\"],\n        en: [\"Eva: subscription not checked\", \"The Raspberry Pi could not check Eva's subscription to the house notices. It may lapse without warning. What to do: check the nightly Eva review result in the atualizacoes_diarias tab in Node-RED.\"] };\n} else {\n    const date = (locale) => new Date(report.expires_at).toLocaleDateString(locale, { timeZone: \"America/Sao_Paulo\" });\n    const pt = daysLeft === 0 ? \"vence em menos de 1 dia\" : \"vence em \" + daysLeft + (daysLeft === 1 ? \" dia\" : \" dias\");\n    const en = daysLeft === 0 ? \"expires in less than 1 day\" : \"expires in \" + daysLeft + (daysLeft === 1 ? \" day\" : \" days\");\n    copy = { severity: \"warning\", pt: [\"Eva: inscrição \" + pt, \"A inscrição da Eva nos avisos da casa \" + pt + \" (\" + date(\"pt-BR\") + \"). Depois disso, ela deixa de receber os avisos. O que fazer: peça à Eva para renovar a inscrição nos avisos da casa.\"],\n        en: [\"Eva: subscription \" + en, \"Eva's subscription to the house notices \" + en + \" (\" + date(\"en-GB\") + \"). After that, she stops receiving the notices. What to do: ask Eva to renew her subscription to the house notices.\"] };\n}\nconst mark = TEST ? \"TESTE — \" : \"\";\nreturn {\n    ...msg,\n    observer_alert: { audience: \"owner\" },\n    payload: {\n        observer_kind: key ? \"domain_alert\" : \"domain_recovery\",\n        persistent_incident_kind: \"domain_alert\",\n        persistent_notification_operation: key ? \"create\" : \"dismiss\",\n        mobile_notification: key !== null && !repeated,\n        incident_key: \"eva_notice_subscription\",\n        test_mode: TEST,\n        reason: key ?? \"valid\",\n        source_observed_at: Number.isFinite(report?.observed_at) ? report.observed_at : now,\n        source_time_kind: \"native\",\n        policy_decided_at: now\n    },\n    alert: { severity: copy.severity, title: mark + copy.pt[0], message: copy.pt[1],\n        translations: { en: { title: mark + copy.en[0], message: copy.en[1] } } }\n};\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 880,
+        "y": 17470,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_notice_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_notice_out",
+        "type": "link out",
+        "name": "Aviso → separar TESTE e produção",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_lease_notice_in"
+        ],
+        "x": 1180,
+        "y": 17470,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_valid",
+        "type": "inject",
+        "name": "TESTE L1: válida por 364 dias",
+        "props": [
+            {
+                "p": "_ha_updates_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "monitor_now",
+                "v": "1767268800000",
+                "vt": "num"
+            },
+            {
+                "p": "eva_lease_report",
+                "v": "{\"observed_at\":1767261600000,\"active\":1,\"expires_at\":1798718400000}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 220,
+        "y": 17690,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_test_valid_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_valid_out",
+        "type": "link out",
+        "name": "→ política",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_lease_test_in"
+        ],
+        "x": 260,
+        "y": 17750,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_band",
+        "type": "inject",
+        "name": "TESTE L2: vence em 7 dias",
+        "props": [
+            {
+                "p": "_ha_updates_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "monitor_now",
+                "v": "1767268800000",
+                "vt": "num"
+            },
+            {
+                "p": "eva_lease_report",
+                "v": "{\"observed_at\":1767261600000,\"active\":1,\"expires_at\":1767877200000}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 520,
+        "y": 17690,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_test_band_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_band_out",
+        "type": "link out",
+        "name": "→ política",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_lease_test_in"
+        ],
+        "x": 560,
+        "y": 17750,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_none",
+        "type": "inject",
+        "name": "TESTE L3: nenhuma ativa",
+        "props": [
+            {
+                "p": "_ha_updates_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "monitor_now",
+                "v": "1767268800000",
+                "vt": "num"
+            },
+            {
+                "p": "eva_lease_report",
+                "v": "{\"observed_at\":1767261600000,\"active\":0,\"expires_at\":null}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 810,
+        "y": 17690,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_test_none_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_none_out",
+        "type": "link out",
+        "name": "→ política",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_lease_test_in"
+        ],
+        "x": 850,
+        "y": 17750,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_two",
+        "type": "inject",
+        "name": "TESTE L4: duas ativas",
+        "props": [
+            {
+                "p": "_ha_updates_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "monitor_now",
+                "v": "1767268800000",
+                "vt": "num"
+            },
+            {
+                "p": "eva_lease_report",
+                "v": "{\"observed_at\":1767261600000,\"active\":2,\"expires_at\":1775044800000}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1090,
+        "y": 17690,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_test_two_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_two_out",
+        "type": "link out",
+        "name": "→ política",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_lease_test_in"
+        ],
+        "x": 1130,
+        "y": 17750,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_unknown",
+        "type": "inject",
+        "name": "TESTE L5: host não conferiu",
+        "props": [
+            {
+                "p": "_ha_updates_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "monitor_now",
+                "v": "1767268800000",
+                "vt": "num"
+            },
+            {
+                "p": "eva_lease_report",
+                "v": "{\"observed_at\":1767261600000,\"active\":null,\"expires_at\":null}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1380,
+        "y": 17690,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_test_unknown_out"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_unknown_out",
+        "type": "link out",
+        "name": "→ política",
+        "mode": "link",
+        "links": [
+            "daily_update_eva_exposure_lease_test_in"
+        ],
+        "x": 1420,
+        "y": 17750,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_reset",
+        "type": "inject",
+        "name": "RESET: somente estado de TESTE",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 230,
+        "y": 17810,
+        "wires": [
+            [
+                "daily_update_eva_exposure_lease_test_reset_apply"
+            ]
+        ],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
+    },
+    {
+        "id": "daily_update_eva_exposure_lease_test_reset_apply",
+        "type": "function",
+        "name": "Limpar estado de TESTE",
+        "func": "flow.set('eva_subscription_notice_v1__test', undefined);node.status({fill:'grey',shape:'ring',text:'TESTE limpo'});return null;",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 540,
+        "y": 17810,
+        "wires": [],
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_eva_exposure_lease_tests_group"
     },
     {
         "id": "cctv_monitor_access_out",

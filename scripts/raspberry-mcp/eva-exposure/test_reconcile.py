@@ -1,6 +1,9 @@
 """Synthetic suite for the nightly Eva exposure reconcile (no real household data)."""
+import contextlib
+import io
 import json
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,8 +106,9 @@ class ReconcileTests(unittest.TestCase):
         self.assertFalse(set(exposed) & set(excluded))
 
     def test_summary_line_carries_counts_and_static_codes_only(self):
-        line = R.summary(self.run_once(household()))
+        line = R.summary(self.run_once(household()), 'subscriptions_active=1 subscription_expires=1800086400')
         self.assertRegex(line, r'^exposed=\d+ added=\d+ removed=\d+ excluded=\d+ changed=true rules=[0-9a-f]{12} '
+                               r'subscriptions_active=1 subscription_expires=1800086400 '
                                r'excluded_by_reason=[a-z_:0-9,]+$')
         self.assertNotIn('.', line.split('rules=')[0])
 
@@ -142,11 +146,31 @@ class ReconcileTests(unittest.TestCase):
 
     def test_unreachable_home_assistant_keeps_policy(self):
         before = self.policy.read_bytes()
-        code = R.main(['--rules', self.options['rules'], '--pinned', self.options['pinned'], '--broker', self.options['broker'],
-                       '--policy', str(self.policy), '--state-dir', self.options['state_dir'],
-                       '--credential-file', str(self.token), '--ha-url', 'http://127.0.0.1:9'])
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = R.main(['--rules', self.options['rules'], '--pinned', self.options['pinned'], '--broker', self.options['broker'],
+                           '--policy', str(self.policy), '--state-dir', self.options['state_dir'],
+                           '--credential-file', str(self.token), '--ha-url', 'http://127.0.0.1:9',
+                           '--events', str(self.dir / 'missing.sqlite3')])
         self.assertEqual(code, 69)
+        self.assertEqual(printed.getvalue(), 'exposed=unknown changed=false reason=home_assistant_unreachable '
+                                             'subscriptions_active=unknown subscription_expires=unknown\n')
+        self.assertFalse((self.dir / 'missing.sqlite3').exists())
         self.assertEqual(self.policy.read_bytes(), before)
+
+    def test_subscription_facts_are_a_count_and_an_expiry_only(self):
+        path = self.dir / 'events.sqlite3'
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute('CREATE TABLE subscriptions(id TEXT, url TEXT, expires REAL, active INTEGER)')
+            rows = [('private-id', 'https://private.example', NOW - 5, 1), ('retired', 'https://private.example', NOW + 900, 0)]
+            db.executemany('INSERT INTO subscriptions VALUES(?,?,?,?)', rows)
+            db.commit()
+            self.assertEqual(R.lease(path, NOW), 'subscriptions_active=0 subscription_expires=none')
+            db.execute('INSERT INTO subscriptions VALUES(?,?,?,?)', ('current', 'https://private.example', NOW + 86400.7, 1))
+            db.commit()
+            before = path.read_bytes()
+            self.assertEqual(R.lease(path, NOW), 'subscriptions_active=1 subscription_expires=1800086400')
+            self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(R.lease(self.dir, NOW), 'subscriptions_active=unknown subscription_expires=unknown')
 
     def test_rules_keep_presence_and_actuators_out_of_read_domains(self):
         rules = json.loads((HERE / 'rules.json').read_text())

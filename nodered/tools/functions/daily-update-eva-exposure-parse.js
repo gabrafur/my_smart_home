@@ -33,6 +33,16 @@ const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
 if (!TEST_MODE && previous?.signature === result.signature) return null;
 if (TEST_MODE) flow.set(key, result);
 else flow.set(key, result, "persistent");
+// Eva notice subscription: count and expiry only, decided at 09:00 by its own routine.
+const active = text.match(/\bsubscriptions_active=(\d{1,3}|unknown)(?= |$)/)?.[1];
+if (active !== undefined && !TEST_MODE) {
+    const expires = number("subscription_expires");
+    flow.set("eva_subscription_lease_v1", {
+        observed_at: Date.parse(result.finished_at ?? "") || result.observed_at,
+        active: active === "unknown" ? null : Number(active),
+        expires_at: expires === null ? null : expires * 1000
+    }, "persistent");
+}
 const failed = ["failed", "unavailable"].includes(status);
 node.status({
     fill: failed ? "red" : status === "success" ? "green" : "yellow",

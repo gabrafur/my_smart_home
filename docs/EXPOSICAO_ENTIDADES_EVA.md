@@ -123,12 +123,40 @@ atualizacoes_diarias (Node-RED, 06:50)
   remoção em massa (mais de 40 entidades e mais de 30% da lista) mantêm a política anterior
   e a etapa falha com um motivo estático.
 - O Node-RED recebe uma linha com contagens e motivos
-  (`exposed=… added=… removed=… excluded=… changed=… excluded_by_reason=…`). Os ids
+  (`exposed=… added=… removed=… excluded=… changed=… excluded_by_reason=…`), mais os dois
+  dados da [inscrição de avisos](#vencimento-da-inscrição-de-avisos). Os ids
   adicionados e removidos ficam só em `/var/lib/raspberry-eva-exposure/last-run.json`
   (root, 0600), com a política anterior em `previous-policy.json`.
 - Falha gera o alerta da aba (observador global). Sucesso só atualiza o status do nó.
 - O broker relê a política a cada pedido e a rota MCP não tem lista fixa. Por isso nada é
   reiniciado.
+
+### Vencimento da inscrição de avisos
+
+A Eva só recebe os avisos da casa enquanto tem uma inscrição válida. A mesma linha noturna
+traz `subscriptions_active` (quantas inscrições valem agora) e `subscription_expires` (o
+vencimento mais próximo, em segundos Unix). Não traz id, endereço nem segredo. O Node-RED não
+lê esse banco, que pertence ao serviço de eventos. Por isso o helper do host lê só esses dois dados.
+
+Às 09:00 e ao subir, junto da validade das chaves da VPN, a aba `atualizacoes_diarias` decide:
+
+| Situação | Aviso ao proprietário |
+| --- | --- |
+| Faltam 30, 14, 7, 3, 1 ou 0 dias | uma vez por faixa; voltar à mesma faixa repõe o aviso sem push |
+| Nenhuma inscrição válida | uma vez, severidade crítica |
+| Mais de uma inscrição válida | uma vez |
+| Dado ausente ou com mais de 36 h | uma vez |
+| Inscrição voltou a ficar válida | remove o aviso, sem push |
+
+As faixas e o limite de 36 h ficam no nó `PARÂMETRO` do grupo. O fluxo só avisa: não renova
+nem altera a inscrição. O alerta não prova que a Eva recebeu ou processou os avisos.
+
+Teste: use o RESET e depois L1 a L5 no grupo de testes da inscrição. L1 não gera aviso se o
+estado de TESTE estiver limpo. L2 a L5 chegam ao dry-run compartilhado, sem push.
+
+Ao instalar, atualize primeiro o helper do host e depois o fluxo. Sem a primeira leitura, o
+fluxo espera 36 h antes de avisar. Num host que já tem a revisão noturna, o `install.py`
+recusa a instalação por cima: a troca do `reconcile.py` exige um plano administrativo próprio.
 
 ### Testar e operar
 
@@ -138,7 +166,8 @@ atualizacoes_diarias (Node-RED, 06:50)
 - No host, sem gravar nada: `sudo -n /usr/local/sbin/smart-home-eva-exposure-reconcile --dry-run`.
 - Regressões: `scripts/raspberry-mcp/eva-exposure/test_reconcile.py`,
   `scripts/raspberry-mcp/ha-states/test_broker.py`, `states-route.test.mjs`,
-  `scripts/daily-update-request.test.mjs` e `nodered/tools/test-eva-exposure-flow.mjs`.
+  `scripts/daily-update-request.test.mjs`, `nodered/tools/test-eva-exposure-flow.mjs` e
+  `nodered/tools/test-eva-lease-flow.mjs`.
 
 ### Mudar uma regra
 

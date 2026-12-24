@@ -21,6 +21,7 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import sys
 import urllib.request
 
@@ -33,6 +34,7 @@ DEFAULTS = {
     'state_dir': '/var/lib/raspberry-eva-exposure',
     'credential_file': '/mnt/data/docker/.local-secrets/ha-lights-token.txt',
     'ha_url': 'http://127.0.0.1:8123',
+    'events': '/var/lib/raspberry-mcp-events/events.sqlite3',
 }
 CONTROL = re.compile(r'[\x00-\x1f\x7f]+')
 
@@ -203,11 +205,31 @@ def run(options, now, states=None):
     return report
 
 
-def summary(report):
+def lease(path, now):
+    """Read-only facts of the Eva notice subscription: a count and an expiry, never ids or URLs.
+
+    Node-RED cannot open this service-owned database, so the nightly line carries the two
+    facts and the canvas decides. Valid means what the events server accepts: active and
+    not expired. A failed read reports unknown and never changes the exposure result.
+    """
+    try:
+        db = sqlite3.connect('file:%s?mode=ro' % path, uri=True, timeout=1)
+        try:
+            db.execute('PRAGMA query_only=ON')
+            active, expires = db.execute(
+                'SELECT count(*), min(expires) FROM subscriptions WHERE active=1 AND expires>?', (now,)).fetchone()
+        finally:
+            db.close()
+        return 'subscriptions_active=%d subscription_expires=%s' % (active, 'none' if expires is None else int(expires))
+    except (sqlite3.Error, TypeError, ValueError, OverflowError):
+        return 'subscriptions_active=unknown subscription_expires=unknown'
+
+
+def summary(report, subscription):
     reasons = ','.join('%s:%d' % item for item in sorted(report['excluded_by_reason'].items()))
-    return ('exposed=%d added=%d removed=%d excluded=%d changed=%s rules=%s excluded_by_reason=%s' % (
+    return ('exposed=%d added=%d removed=%d excluded=%d changed=%s rules=%s %s excluded_by_reason=%s' % (
         report['exposed'], len(report['added']), len(report['removed']), sum(report['excluded_by_reason'].values()),
-        str(report['changed']).lower(), report['rules_sha256'], reasons or 'none'))
+        str(report['changed']).lower(), report['rules_sha256'], subscription, reasons or 'none'))
 
 
 def main(argv=None):
@@ -217,12 +239,14 @@ def main(argv=None):
         parser.add_argument('--' + key.replace('_', '-'), default=DEFAULTS[key])
     parsed = parser.parse_args(argv)
     options = dict(vars(parsed))
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    subscription = lease(options['events'], now)
     try:
-        report = run(options, datetime.datetime.now(datetime.timezone.utc).timestamp())
+        report = run(options, now)
     except Stop as stop:
-        print('exposed=unknown changed=false reason=%s' % stop.reason)
+        print('exposed=unknown changed=false reason=%s %s' % (stop.reason, subscription))
         return stop.code
-    print(summary(report))
+    print(summary(report, subscription))
     return 0
 
 

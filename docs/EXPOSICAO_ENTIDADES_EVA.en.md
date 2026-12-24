@@ -122,12 +122,42 @@ atualizacoes_diarias (Node-RED, 06:50)
   removal (more than 40 entities and more than 30% of the list) keep the previous policy and
   the stage fails with a static reason.
 - Node-RED receives one line of counts and reasons
-  (`exposed=… added=… removed=… excluded=… changed=… excluded_by_reason=…`). Added and
+  (`exposed=… added=… removed=… excluded=… changed=… excluded_by_reason=…`), plus the two
+  facts of the [notice subscription](#notice-subscription-expiry). Added and
   removed ids stay in `/var/lib/raspberry-eva-exposure/last-run.json` (root, 0600), with the
   previous policy in `previous-policy.json`.
 - A failure raises the tab alert (global observer). A success only updates the node status.
 - The broker rereads the policy on every request and the MCP route has no fixed list, so
   nothing is restarted.
+
+### Notice subscription expiry
+
+Eva receives the house notices only while she has a valid subscription. The same nightly line
+carries `subscriptions_active` (how many subscriptions are valid now) and
+`subscription_expires` (the nearest expiry, in Unix seconds). It carries no id, address or
+secret. Node-RED does not read that database, which belongs to the events service, so the
+host helper reads only these two facts.
+
+At 09:00 and on startup, together with the VPN key check, the `atualizacoes_diarias` tab decides:
+
+| Situation | Notice to the owner |
+| --- | --- |
+| 30, 14, 7, 3, 1 or 0 days left | once per band; returning to the same band restores the notice without a push |
+| No valid subscription | once, critical severity |
+| More than one valid subscription | once |
+| Data missing or older than 36 h | once |
+| The subscription is valid again | removes the notice, without a push |
+
+The bands and the 36 h limit are in the group's `PARÂMETRO` node. The flow only warns: it does
+not renew or change the subscription. The alert does not prove that Eva received or processed
+the notices.
+
+Test: use RESET and then L1 to L5 in the subscription test group. L1 raises nothing when the
+TESTE state is clean. L2 to L5 reach the shared dry-run, without a push.
+
+When installing, update the host helper first and the flow second. Without a first reading the
+flow waits 36 h before warning. On a host that already has the nightly review, `install.py`
+refuses to install over it: replacing `reconcile.py` needs its own administrative plan.
 
 ### Test and operate
 
@@ -137,7 +167,8 @@ atualizacoes_diarias (Node-RED, 06:50)
 - On the host, writing nothing: `sudo -n /usr/local/sbin/smart-home-eva-exposure-reconcile --dry-run`.
 - Regressions: `scripts/raspberry-mcp/eva-exposure/test_reconcile.py`,
   `scripts/raspberry-mcp/ha-states/test_broker.py`, `states-route.test.mjs`,
-  `scripts/daily-update-request.test.mjs` and `nodered/tools/test-eva-exposure-flow.mjs`.
+  `scripts/daily-update-request.test.mjs`, `nodered/tools/test-eva-exposure-flow.mjs` and
+  `nodered/tools/test-eva-lease-flow.mjs`.
 
 ### Change a rule
 

@@ -42,7 +42,7 @@ FILES = {
         'household-diagnostics/raspberry-household-diagnostics.socket', None, '46a66ce1794f47917d8300028b7007dc8e405839b7ad340dd5a160d0df43faa3', 0o644),
     'raspberry-household-diagnostics@.service': (UNITS / 'raspberry-household-diagnostics@.service',
         'household-diagnostics/raspberry-household-diagnostics@.service', None, 'd09ea7cce9c27a6c1d3292ad0bfd765704a7134050551b5816a00e7ae8016b9e', 0o644),
-    'reconcile.py': (LIB / 'reconcile.py', 'eva-exposure/reconcile.py', None, '4be9f6cae8457b2c61af8b1bff39c55586a023a00f9354006b6cb62d40a46d05', 0o644),
+    'reconcile.py': (LIB / 'reconcile.py', 'eva-exposure/reconcile.py', None, '715642bd8c40a19ccd8c3d3fddaa4386d9c5cb91a75cbe2bdc153e2d70b77197', 0o644),
     'rules.json': (LIB / 'rules.json', 'eva-exposure/rules.json', None, '93b0a933d44e1277d9100fed2821ba0a8ddbfdcbfed4d90bc8bfdd09070b060e', 0o644),
     'pinned.json': (LIB / 'pinned.json', 'ha-states/policy.json', None, 'ed9c7af71d04990dbb2c9cbe6026bf26ad786d352c8d7056862863c528419be2', 0o644),
     'smart-home-eva-exposure-reconcile': (HELPER, 'eva-exposure/smart-home-eva-exposure-reconcile', None, '55b7dc80e4038be13a69dd59dc7457de28fcd5b683b145cfd9cd628a1bae1364', 0o755),

@@ -7,6 +7,7 @@ import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 import { installCoordinatorFirmwareFlow } from "./install-coordinator-firmware-flow.mjs";
 import { installVpnKeyExpiryFlow } from "./install-vpn-key-expiry-flow.mjs";
 import { installEvaExposureFlow } from "./install-eva-exposure-flow.mjs";
+import { installEvaLeaseFlow } from "./install-eva-lease-flow.mjs";
 import { installCodexModelsFlow } from "./install-codex-models-flow.mjs";
 import { installTailscaleUpdateFlow } from "./install-tailscale-update-flow.mjs";
 import { installVaultUpdateFlow } from "./install-vault-update-flow.mjs";
@@ -2908,6 +2909,7 @@ return [messages.map(m=>({...m,_daily_update_test:test}))];`,"route");
   nodes.push({id:g,type:"group",z:TAB,name:"Resultados → sensores HA → MCP · Node-RED, Docker, host, SLZB, Tuya e demais update.*",
     style:{label:true,stroke:"#497690",fill:"#eaf5ff"},nodes:ids,x:64,y:16900,w:1570,h:330});
 }
+installEvaLeaseFlow(nodes, flows);
 
 const replacements = new Map(nodes.map((node) => [node.id, node]));
 // Preserve approved named routes when they still lead to the generated target.
