@@ -225,49 +225,6 @@ views:
             content: >-
               {% from 'security.jinja' import security %}
               {{ security('notice', 'pt_security', '') }}
-      - type: grid
-        cards:
-          - type: heading
-            heading: Acesso rápido
-            icon: mdi:gesture-tap-button
-          - type: tile
-            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
-            name: TV da sala
-            icon: mdi:television
-            grid_options:
-              columns: 6
-            tap_action:
-              action: more-info
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
-          - type: tile
-            entity: sensor.paf_a07_last_amount
-            name: Comedouro
-            icon: mdi:paw
-            hide_state: true
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-casa/rotina
-            icon_tap_action:
-              action: navigate
-              navigation_path: /painel-casa/rotina
-            hold_action:
-              action: none
-          - type: tile
-            entity: vacuum.lds_robot
-            name: Aspirador
-            grid_options:
-              columns: 12
-            features_position: inline
-            features:
-              - type: vacuum-commands
-                commands:
-                  - start_pause
-                  - return_home
 
       # Duas colunas no computador: cartão principal à esquerda e grade 2x2 à direita, para a seção
       # não ficar muito mais alta que as vizinhas. No celular o HA reduz para uma coluna.

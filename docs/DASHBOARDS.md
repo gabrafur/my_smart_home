@@ -47,7 +47,7 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
 
 ## Regras de desenho
 
-Na Home, Segurança reúne os contatos em cartões nativos, o ping do NVR e os atalhos Acessos e Câmeras. O toque no contato leva aos detalhes. Os comandos dos portões e do alarme ficam na aba de segurança da casa. Acesso rápido reúne três ou quatro itens de uso frequente que não aparecem no restante do Início, incluindo os indicadores do topo, nem na aba Segurança. TV da sala abre os detalhes. Comedouro leva à aba Rotina sem servir ração. O aspirador ocupa a linha seguinte com os controles de iniciar ou pausar e voltar à base. Ao rever os favoritos, confira a atividade dos equipamentos e diferencie comandos dos moradores de automações.
+Na Home, Segurança reúne os contatos em cartões nativos, o ping do NVR e os atalhos Acessos e Câmeras. O toque no contato leva aos detalhes. Os comandos dos portões e do alarme ficam na aba de segurança da casa. Os controles ficam nas seções próprias da Home, sem uma seção adicional de atalhos. O aspirador continua em Rotina, com comandos, bateria e modo.
 
 - **Tema `casa`** (`homeassistant/themes/casa.yaml`), modos claro e escuro,
   definido como tema padrão do servidor (`frontend.set_theme`). Azul é a cor
@@ -175,7 +175,7 @@ depender do diálogo padrão do Home Assistant (pedidos do proprietário em 28 e
   controle já o mostra (o timer sem programação apareceria como "Unknown").
 - no **Início**, a seção ocupa duas colunas no computador (`column_span: 2`): o
   cartão principal fica à esquerda e a grade 2×2 à direita, então a seção fica com
-  quase metade da altura e não abre vãos ao lado de "Acesso rápido" e "Luzes". No
+  quase metade da altura e pode ficar ao lado de Segurança. No
   celular o Home Assistant reduz a seção para uma coluna e a ordem não muda.
 
 O teste `test_office_ac_is_fully_controlled_without_the_default_dialog` impede que

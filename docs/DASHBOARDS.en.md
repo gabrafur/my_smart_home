@@ -49,7 +49,7 @@ Lovelace, so each dashboard has a Portuguese source and an English copy:
 
 ## Design rules
 
-On Home, Security groups the contact tiles, NVR ping, Access and Cameras links. Tap a contact for details. The gate and alarm controls stay on the home dashboard’s security tab. Quick access holds three or four frequently used items absent from the rest of Home, including its badges, and from Security. Living room TV opens details. Dog feeder links to Routine without dispensing food. The vacuum fills the next row with start or pause and return to dock. When reviewing favorites, check device activity and distinguish resident commands from automations.
+On Home, Security groups the contact tiles, NVR ping, Access and Cameras links. Tap a contact for details. The gate and alarm controls stay on the home dashboard’s security tab. Home keeps controls in their own sections without an additional shortcut section. Routine retains the vacuum controls, battery and mode.
 
 - **`casa` theme** (`homeassistant/themes/casa.yaml`), light and dark modes,
   set as the server's default theme (`frontend.set_theme`). Blue is the
@@ -181,8 +181,7 @@ Ambientes › Escritório, without depending on Home Assistant's default dialog
   already shows it (the timer without a schedule would show as "Unknown").
 - in **Início**, the section takes two columns on the computer
   (`column_span: 2`): the main card on the left and the 2×2 grid on the right,
-  so the section is almost half as tall and opens no gaps next to "Acesso
-  rápido" (quick access) and "Luzes" (lights). On the phone Home Assistant
+  so the section is almost half as tall and fits next to Security. On a phone Home Assistant
   shrinks the section to one column and the order does not change.
 
 The test `test_office_ac_is_fully_controlled_without_the_default_dialog` keeps

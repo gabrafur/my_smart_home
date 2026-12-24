@@ -110,35 +110,24 @@ class CasaDashboardTest(unittest.TestCase):
                 self.assertIn("columns: 6", blocks[0])
                 self.assertIn(f"entity: {entity}\n", commands)
 
-    def test_quick_access_excludes_the_rest_of_home_and_security(self):
+    def test_home_keeps_dedicated_controls_and_vacuum_stays_in_routine(self):
         for lang in ("", "en"):
             text = (DASHBOARDS / lang / "casa.yaml").read_text()
             home = text.split("    path: inicio\n", 1)[1].split("\n  - title:", 1)[0]
-            sections = home.split("\n      - type: grid\n")
-            quick, = [s for s in sections if "icon: mdi:gesture-tap-button\n" in s]
-            security = text.split("    path: seguranca\n", 1)[1].split("\n  - title:", 1)[0]
-            elsewhere = "\n".join(s for s in sections if s != quick) + "\n" + security
-            entities = re.findall(r"(?m)^ +entity: (\S+)$", quick)
-            self.assertEqual(entities, [
-                "media_player.samsung_qn90ba_50_qn50qn90bagxzd",
-                "sensor.paf_a07_last_amount", "vacuum.lds_robot",
-            ])
-            for entity in entities:
-                self.assertNotIn(entity, elsewhere, lang)
-            _, tv, feeder, vacuum = quick.split("          - type: tile\n")
-            for card, action in ((tv, "more-info"), (feeder, "navigate")):
-                self.assertIn("columns: 6\n", card)
-                for tap in ("tap_action", "icon_tap_action"):
-                    self.assertIn(f"            {tap}:\n              action: {action}\n", card)
-                self.assertIn("            hold_action:\n              action: none\n", card)
-                self.assertNotRegex(card, r"perform_action|action: toggle|features:|double_tap_action:")
-            route = "/casa-en/rotina" if lang else "/painel-casa/rotina"
-            self.assertEqual(feeder.count(f"navigation_path: {route}\n"), 2)
-            self.assertIn("hide_state: true", feeder)
-            self.assertIn("columns: 12\n", vacuum)
+            for marker in ("Acesso rápido", "Quick access", "mdi:gesture-tap-button", "vacuum.lds_robot"):
+                self.assertNotIn(marker, home)
+            self.assertIn("entity: climate.ar_condicionado_escritorio", home)
+            self.assertIn("entity: input_text.alexa_mensagem", home)
+            self.assertIn("entity: binary_sensor.cftv_nvr_online", home)
+            self.assertEqual(home.count("column_span: 2"), 1)
+            routine = text.split("    path: rotina\n", 1)[1].split("\n  - title:", 1)[0]
+            vacuum = routine.split("entity: vacuum.lds_robot\n", 1)[1].split("\n          - type:", 1)[0]
             self.assertIn("type: vacuum-commands", vacuum)
-            self.assertIn("- start_pause\n                  - return_home", vacuum)
-            self.assertNotRegex(quick, r"alarm_control_panel\.|button\.|binary_sensor\.|camera\.|number\.paf_a07_feed")
+            for command in ("start_pause", "stop", "return_home", "locate"):
+                self.assertIn(f"- {command}", vacuum)
+            for entity in ("sensor.lds_robot_battery", "select.lds_robot_mode", "number.paf_a07_feed"):
+                self.assertIn(f"entity: {entity}\n", routine)
+            security = text.split("    path: seguranca\n", 1)[1].split("\n  - title:", 1)[0]
             for entity in ("button.acionar_portao_da_garagem", "button.acionar_portao_de_pedestres",
                            "alarm_control_panel.alarme_moni_mobile"):
                 self.assertEqual(security.count("entity: " + entity + "\n"), 1)
