@@ -15,6 +15,7 @@ class NativeNoticeRouting(unittest.TestCase):
         expected = {
             "nodered_flow_health": {"persistent": 2, "resident_primary": 4},
             "portao_garagem": {"persistent": 4},
+            "portao_pedestre": {"persistent": 2},
             "codex_prompt_inbox": {"persistent": 2},
             "raspberry_pi_system_health": {
                 "persistent": 6, "resident_primary": 4, "resident_secondary": 4,
@@ -62,6 +63,24 @@ class NativeNoticeRendering(unittest.TestCase):
     def pair(self, data, variables=None):
         return tuple(self.render(data[key], variables) for key in ("title", "message"))
 
+    def test_pedestrian_watchdog_tells_the_owner_once_per_stuck_relay(self):
+        self.setup_rendering("persistent")
+        relay = "switch.rele_abertura_portao_pedestre"
+        self.env.globals.update(
+            as_timestamp=lambda value, default=None: value.timestamp() if isinstance(value, datetime) else default,
+        )
+        first = self.package("portao_pedestre")["automation"][0]["actions"][0]["variables"]["primeiro_aviso"]
+        turned_on = datetime(2026, 12, 11, 17, 30)
+        for last_triggered, expected in (
+            (None, "True"),
+            (datetime(2026, 12, 11, 17, 29), "True"),
+            (datetime(2026, 12, 11, 17, 30, 5), "False"),
+        ):
+            with self.subTest(last_triggered=last_triggered):
+                self.env.globals["states"] = {relay: {"last_changed": turned_on}}
+                self.assertEqual(self.render(first, {"this": {"attributes": {"last_triggered": last_triggered}}}), expected)
+        self.assertEqual(self.render(first, {"this": None}), "True")
+
     def test_watchdog_keeps_persistent_pt_and_uses_mobile_en(self):
         self.setup_rendering("resident_primary")
         branches = self.package("nodered_flow_health")["automation"][0]["actions"][0]["choose"]
@@ -88,6 +107,10 @@ class NativeNoticeRendering(unittest.TestCase):
         self.assertEqual(self.pair(legacy)[0], "Garage gate: command failed")
         self.assertEqual(safety["notification_id"], "portao_garagem_rele_preso")
         self.assertIn("switched off automatically", self.pair(safety)[1])
+        pedestrian = self.package("portao_pedestre")["automation"][0]["actions"][-1]["data"]
+        self.assertEqual(pedestrian["notification_id"], "portao_pedestre_rele_preso")
+        self.assertEqual(self.pair(pedestrian)[0], "Pedestrian gate: relay contact stayed closed")
+        self.assertIn("without another notice", self.pair(pedestrian)[1])
         inbox = self.package("codex_prompt_inbox")["script"]["codex_enviar_prompt"]["sequence"][-1]["data"]
         self.assertEqual(self.pair(inbox), (
             "Codex: prompt ready", f"Priority: high\n{prompt}\nAsk Codex to review and carry out this request.",

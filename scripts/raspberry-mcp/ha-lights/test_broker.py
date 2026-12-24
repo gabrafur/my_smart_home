@@ -125,6 +125,25 @@ class BrokerTests(unittest.TestCase):
         self.assertNotIn('switch.rele_acionador_portao', ids)
         self.assertTrue(all(i.split('.')[0] in ('switch', 'light') for i in ids))
 
+    def test_policy_file_cannot_register_a_denied_entity(self):
+        kinds = {row['domain']: kind for kind, row in b.ACTION_KINDS.items()}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'policy.json')
+
+            def refusal(section, row):
+                with open(path, 'w', encoding='utf-8') as handle:
+                    json.dump(dict(POLICY, **{section: {'x': dict(row, label='x')}}), handle)
+                with self.assertRaises(b.Refused) as caught:
+                    b.load_policy(path)
+                return str(caught.exception)
+
+            for entity in sorted(b.DENIED_ENTITIES):
+                domain = entity.split('.')[0]
+                with self.subTest(entity=entity):
+                    self.assertEqual(refusal('actions', {'entity_id': entity, 'kind': kinds[domain]}), 'policy_action_denied')
+                    if domain == 'switch':
+                        self.assertEqual(refusal('targets', {'entity_id': entity}), 'policy_target_denied')
+
 
 def actreq(target, action):
     return {'name': 'ha_action_run', 'arguments': {'host': 'raspberry', 'target': target, 'action': action}}
@@ -232,6 +251,7 @@ class HouseTests(unittest.TestCase):
         self.clock = Clock()
         self.ha = HouseHA({'media_player.example_living_room_tv': 'idle', 'light.sala': 'off', 'lock.porta': 'locked',
                            'switch.rele_acionador_portao': 'off', 'switch.rele_abertura_portao_pedestre': 'off',
+                           'button.acionar_portao_de_pedestres': 'unknown',
                            'script.raspberry_desligar': 'off',
                            'button.zigbee2mqtt_bridge_restart': 'unknown', 'switch.zigbee2mqtt_bridge_permit_join': 'off', 'sensor.temp': '20'})
 
@@ -335,6 +355,7 @@ class HouseTests(unittest.TestCase):
     def test_denied_entities_unknown_services_domains_and_data_refused(self):
         for req in (hreq('switch', 'turn_on', 'switch.rele_acionador_portao'),
                     hreq('switch', 'turn_on', 'switch.rele_abertura_portao_pedestre'),
+                    hreq('button', 'press', 'button.acionar_portao_de_pedestres'),
                     hreq('switch', 'toggle', 'switch.rele_abertura_portao_pedestre'), hreq('script', 'turn_on', 'script.raspberry_desligar'),
                     hreq('switch', 'turn_on', 'switch.zigbee2mqtt_bridge_permit_join'),
                     hreq('button', 'press', 'button.zigbee2mqtt_bridge_restart'), hreq('light', 'reload', 'light.sala'),
@@ -360,6 +381,7 @@ class HouseTests(unittest.TestCase):
         self.assertNotIn('button.zigbee2mqtt_bridge_restart', ids)
         self.assertNotIn('switch.zigbee2mqtt_bridge_permit_join', ids)
         self.assertNotIn('switch.rele_abertura_portao_pedestre', ids)
+        self.assertNotIn('button.acionar_portao_de_pedestres', ids)
 
     def test_entities_read_reports_the_measured_temperature_of_every_thermostat(self):
         self.ha.states.update({'climate.escritorio': 'cool', 'climate.quarto': 'off'})

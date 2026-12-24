@@ -159,7 +159,8 @@ Negado no código, não na política: `script.raspberry_desligar`,
 `script.raspberry_reiniciar`, qualquer entidade terminada em `_restart`/`_reboot`
 (a Eva não derruba o próprio Raspberry), e o relé do portão
 (`switch.rele_acionador_portao`) e seus scripts, que só o Node-RED aciona, o relé do portão de
-pedestres (`switch.rele_abertura_portao_pedestre`), que a Eva não aciona, e a janela de pareamento
+pedestres (`switch.rele_abertura_portao_pedestre`) e seu botão (`button.acionar_portao_de_pedestres`),
+que a Eva não aciona, e a janela de pareamento
 do Zigbee (`switch.zigbee2mqtt_bridge_permit_join`, decisão do proprietário em 05/12/2026: abri-la
 admite aparelhos desconhecidos na malha). Os demais switches do coordenador SMLIGHT, inclusive a
 atualização automática, continuam controláveis. O portão abre

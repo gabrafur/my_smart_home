@@ -238,7 +238,8 @@
         "relay_state": "zigbee2mqtt/example_garage_gate_relay/state",
         "action": "zigbee2mqtt/example_garage_gate_remote/action",
         "command": "zigbee2mqtt/example_garage_gate_relay/set",
-        "state": "zigbee2mqtt/example_garage_gate_relay/state"
+        "state": "zigbee2mqtt/example_garage_gate_relay/state",
+        "pedestrian_command": "zigbee2mqtt/example_pedestrian_gate_relay/set"
       }
     },
     "exterior_light": {

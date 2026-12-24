@@ -18,6 +18,7 @@ HOUSEHOLD_CONTROLS = (
     "media_player.samsung_qn90ba_50_qn50qn90bagxzd",
     "alarm_control_panel.alarme_moni_mobile",
     "button.acionar_portao_da_garagem",
+    "button.acionar_portao_de_pedestres",
     "vacuum.lds_robot",
     "switch.lampadas_garagem",
     "switch.lampada_varanda",
@@ -116,6 +117,21 @@ class CasaDashboardTest(unittest.TestCase):
         for block in blocks:
             self.assertIn("text: Acionar o portão da garagem?", block)
 
+    def test_pedestrian_gate_always_confirms_in_both_languages(self) -> None:
+        for path, question in (
+            (CASA, "Abrir o portão de pedestres?"),
+            (DASHBOARDS / "en" / "casa.yaml", "Open the pedestrian gate?"),
+        ):
+            blocks = tile_blocks(path.read_text(encoding="utf-8"), "button.acionar_portao_de_pedestres")
+            self.assertEqual(len(blocks), 2)
+            for block in blocks:
+                with self.subTest(dashboard=path):
+                    # Tapping the icon presses a button by default, and so does its dialog.
+                    self.assertEqual(block.count(f"text: {question}"), 2)
+                    self.assertEqual(block.count("perform_action: button.press"), 2)
+                    self.assertIn("            icon_tap_action:\n", block)
+                    self.assertIn("            hold_action:\n              action: none\n", block)
+
     def test_alarm_and_car_lock_never_act_from_a_tap(self) -> None:
         casa = CASA.read_text(encoding="utf-8")
         for block in tile_blocks(casa, "alarm_control_panel.alarme_moni_mobile"):
@@ -162,7 +178,9 @@ class CasaDashboardTest(unittest.TestCase):
         # Only the Node-RED gate flow pulses the relay; no user may toggle it.
         for path in sorted(DASHBOARDS.rglob("*.yaml")):
             with self.subTest(dashboard=path.name):
-                self.assertNotIn("entity: switch.rele_acionador_portao", path.read_text(encoding="utf-8"))
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("entity: switch.rele_acionador_portao", text)
+                self.assertNotIn("switch.rele_abertura_portao_pedestre", text)
 
     def test_technical_alerts_stay_out_of_the_household_dashboard(self) -> None:
         casa = CASA.read_text(encoding="utf-8")

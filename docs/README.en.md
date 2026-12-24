@@ -84,6 +84,7 @@ primary operating language is Brazilian Portuguese.
 - [Hyundai/Kia safe-update runbook](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.en.md)
 - [Garage gate: local relay](PORTAO_GARAGEM_RELE_LOCAL.en.md)
 - [Garage gate: pulse button](PORTAO_GARAGEM_BOTAO_PULSO.en.md)
+- [Pedestrian gate: manual button](PORTAO_PEDESTRES_BOTAO.en.md)
 - [Power control](CONTROLE_ENERGIA_HOME_ASSISTANT.en.md)
 - [TV Wake-on-LAN](WAKE_ON_LAN_TV_SALA.en.md)
 

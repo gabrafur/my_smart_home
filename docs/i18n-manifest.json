@@ -102,6 +102,7 @@
     { "id": "raspberry-ssd-health", "area": "operations", "strategy": "full pair", "pt": "docs/RASPBERRY_PI_SSD_HEALTH.md", "en": "docs/RASPBERRY_PI_SSD_HEALTH.en.md" },
     { "id": "tv-wake-on-lan", "area": "features", "strategy": "full pair", "pt": "docs/WAKE_ON_LAN_TV_SALA.md", "en": "docs/WAKE_ON_LAN_TV_SALA.en.md" },
     { "id": "garage-gate-pulse", "area": "features", "strategy": "full pair", "pt": "docs/PORTAO_GARAGEM_BOTAO_PULSO.md", "en": "docs/PORTAO_GARAGEM_BOTAO_PULSO.en.md" },
+    { "id": "pedestrian-gate-button", "area": "features", "strategy": "full pair", "pt": "docs/PORTAO_PEDESTRES_BOTAO.md", "en": "docs/PORTAO_PEDESTRES_BOTAO.en.md" },
     { "id": "vehicle-lock-reminder", "area": "features", "strategy": "full pair", "pt": "docs/LEMBRETE_TRAVAR_CARRO_NODERED.md", "en": "docs/VEHICLE_LOCK_REMINDER_NODERED.en.md" },
     { "id": "vehicle-mileage", "area": "features", "strategy": "full pair", "pt": "docs/QUILOMETRAGEM_CARRO_NODERED.md", "en": "docs/VEHICLE_MILEAGE_NODERED.en.md" },
     { "id": "vehicle-readings", "area": "features", "strategy": "full pair", "pt": "docs/LEITURAS_CARRO_NODERED.md", "en": "docs/VEHICLE_READINGS_NODERED.en.md" },

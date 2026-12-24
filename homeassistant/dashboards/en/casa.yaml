@@ -71,6 +71,28 @@ views:
             tap_action:
               action: more-info
           - type: tile
+            entity: button.acionar_portao_de_pedestres
+            name: Pedestrian gate
+            icon: mdi:door-sliding
+            grid_options:
+              columns: 12
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.acionar_portao_de_pedestres
+              confirmation:
+                text: Open the pedestrian gate?
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.acionar_portao_de_pedestres
+              confirmation:
+                text: Open the pedestrian gate?
+            hold_action:
+              action: none
+          - type: tile
             entity: vacuum.lds_robot
             name: Vacuum
             grid_options:
@@ -577,6 +599,28 @@ views:
           - type: tile
             entity: sensor.botao_portao_garagem_battery
             name: Physical button
+          - type: tile
+            entity: button.acionar_portao_de_pedestres
+            name: Pedestrian gate
+            icon: mdi:door-sliding
+            grid_options:
+              columns: 12
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.acionar_portao_de_pedestres
+              confirmation:
+                text: Open the pedestrian gate?
+            icon_tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.acionar_portao_de_pedestres
+              confirmation:
+                text: Open the pedestrian gate?
+            hold_action:
+              action: none
           - type: heading
             heading: Car
             icon: mdi:car-hatchback

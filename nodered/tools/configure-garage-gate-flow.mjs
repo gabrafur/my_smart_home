@@ -84,6 +84,18 @@ const managedIds = [
   "gar_test_relay_on", "gar_test_relay_on_prepare", "gar_test_request_out_left",
   "gar_test_request_out_right", "gar_test_dry_run_in", "gar_test_dry_run_terminal",
   "gar_portao_normalizar_click",
+  "gar_group_pedestrian", "gar_ped_note", "gar_ped_request_out", "gar_ped_request_in",
+  "gar_ped_policy", "gar_ped_evaluate", "gar_ped_decision_switch", "gar_ped_pulse_gate",
+  "gar_ped_request_age", "gar_ped_age_switch", "gar_ped_stale_terminal", "gar_ped_test_stale",
+  "gar_ped_safe_off_gate", "gar_ped_unavailable_gate", "gar_ped_blocked_terminal",
+  "gar_ped_pulse_command", "gar_ped_pulse_out", "gar_ped_safe_off_command",
+  "gar_ped_safe_off_out", "gar_ped_relay_on_catalog", "gar_ped_unavailable_catalog",
+  "gar_ped_notify", "gar_ped_dry_run_out", "gar_ped_effect_on_in",
+  "gar_ped_effect_delay_in", "gar_ped_effect_off_in", "gar_group_pedestrian_tests",
+  "gar_ped_test_instructions", "gar_ped_test_reset", "gar_ped_test_reset_state",
+  "gar_ped_test_accept", "gar_ped_test_repeat", "gar_ped_test_boundary",
+  "gar_ped_test_unavailable", "gar_ped_test_relay_on", "gar_ped_test_request_out",
+  "gar_ped_test_dry_run_in", "gar_ped_test_dry_run_terminal",
 ];
 remove(managedIds);
 
@@ -238,6 +250,75 @@ node.status({
 });
 return null;`;
 
+// OFF is shared with the pedestrian gate because both use the same delay node.
+// A pedestrian request without its topic fails closed and never falls back to
+// the garage relay.
+const mqttOffCommand = String.raw`const pedestrian = msg.relay_role === "pedestrian_gate";
+const topic = pedestrian
+    ? msg.pedestrian_policy?.command_topic
+    : global.get("publicBindings")?.roles?.garage_gate?.topics?.command;
+if (!topic) {
+    node.error(pedestrian ? "Tópico MQTT do portão de pedestres ausente" : "Binding MQTT do portão ausente", msg);
+    return null;
+}
+msg.topic = topic;
+msg.payload = JSON.stringify({ state: "OFF" });
+return msg;`;
+
+const pedestrianEvaluate = String.raw`const policy = msg.pedestrian_policy ?? {};
+const inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+if (!inRange(policy.pulse_ms, 100, 2000) || !inRange(policy.lockout_ms, 3000, 60000)
+    || !inRange(policy.max_request_age_ms, 1000, 10000)
+    || policy.max_request_age_ms >= policy.lockout_ms) {
+    node.error("Política do portão de pedestres inválida", msg);
+    return null;
+}
+if (!policy.command_topic) {
+    node.error("Binding MQTT do portão de pedestres ausente", msg);
+    return null;
+}
+const request = msg.payload?.event ?? msg.payload ?? {};
+const testMode = msg.test_mode === true;
+const now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();
+const stateKey = testMode ? "pedestrian_gate_test_state_v1" : "pedestrian_gate_state_v1";
+const last = flow.get(stateKey, "persistent")?.last_pulse_ms;
+const elapsed = Number.isFinite(last) ? Math.abs(now - last) : null;
+const relay = String(request.relay_state ?? "").toLowerCase();
+let action = "pulse";
+let reason = "accepted";
+if (elapsed !== null && elapsed < policy.lockout_ms) {
+    action = "blocked";
+    reason = "repeated";
+} else if (relay === "on") {
+    action = "safe_off";
+    reason = "relay_already_on";
+} else if (relay !== "off") {
+    action = "unavailable";
+    reason = "relay_unavailable";
+} else {
+    // The lock starts before ON, so a second press cannot overtake the pulse.
+    flow.set(stateKey, { last_pulse_ms: now }, "persistent");
+}
+msg.decision = { action, reason, decided_at: new Date(now).toISOString(), elapsed_since_pulse_ms: elapsed };
+node.status({ fill: action === "pulse" ? "green" : "yellow", shape: action === "pulse" ? "dot" : "ring", text: reason });
+return msg;`;
+
+const pedestrianRequestAge = String.raw`(
+    $request := payload.event ? payload.event : payload;
+    $now := (test_mode = true and $type(_test_now_ms) = "number") ? _test_now_ms : $millis();
+    $type($request.requested_at_ms) = "number" ? $now - $request.requested_at_ms : -1
+)`;
+
+const pedestrianBlocked = String.raw`node.status({ fill: "yellow", shape: "ring", text: "bloqueado: " + (msg.decision?.reason ?? "sem motivo") });
+return null;`;
+
+const pedestrianStale = String.raw`node.status({ fill: "yellow", shape: "ring", text: "ignorado: horário ausente ou fora da validade" });
+return null;`;
+
+const pedestrianTestReset = String.raw`flow.set("pedestrian_gate_test_state_v1", {}, "persistent");
+node.status({ fill: "blue", shape: "dot", text: "estado TESTE limpo" });
+return null;`;
+
 const mqttCommand = (state) => String.raw`const topic = global.get("publicBindings")?.roles?.garage_gate?.topics?.command;
 if (!topic) {
     node.error("Binding MQTT do portão ausente", msg);
@@ -257,10 +338,10 @@ const testRelayOn = String.raw`flow.set("garage_gate_test_state_v1", {
 }, "persistent");
 return msg;`;
 
-const dryRun = String.raw`msg.payload = {
+const dryRun = (domain) => String.raw`msg.payload = {
     simulated: true,
     dispatched: false,
-    domain: "garage_gate",
+    domain: "${domain}",
     requested_action: msg.decision?.action ?? "none",
     reason: msg.decision?.reason ?? "test_gate"
 };
@@ -289,9 +370,9 @@ upsert({
   outputProperties: [{ property: "payload", propertyType: "msg", value: "", valueType: "eventData" }],
   x: 880, y: 200, wires: [["gar_request_normalize"]],
 });
-upsert({ id: "gar_request_test_in", type: "link in", z: TAB, g: "gar_group_request", name: "Receber pedidos TESTE", links: ["gar_test_request_out_left", "gar_test_request_out_right"], x: 820, y: 260, wires: [["gar_request_normalize"]] });
+upsert({ id: "gar_request_test_in", type: "link in", z: TAB, g: "gar_group_request", name: "Receber pedidos TESTE", links: ["gar_test_request_out_left", "gar_test_request_out_right", "gar_ped_test_request_out"], x: 820, y: 260, wires: [["gar_request_normalize"]] });
 upsert(functionNode("gar_request_normalize", "gar_group_request", "Adaptar envelope do pedido", requestNormalize, 1, 1120, 150, [["gar_request_action_switch"]]));
-upsert({ id: "gar_request_action_switch", type: "switch", z: TAB, g: "gar_group_request", name: "Ação é single, probe ou inválida?", property: "request.action", propertyType: "msg", rules: [{ t: "eq", v: "single", vt: "str" }, { t: "eq", v: "probe", vt: "str" }, { t: "else" }], checkall: "true", repair: false, outputs: 3, x: 1400, y: 150, wires: [["gar_request_load_policy"], ["gar_request_probe_terminal"], ["gar_request_invalid_terminal"]] });
+upsert({ id: "gar_request_action_switch", type: "switch", z: TAB, g: "gar_group_request", name: "Ação é single, probe, pedestre ou inválida?", property: "request.action", propertyType: "msg", rules: [{ t: "eq", v: "single", vt: "str" }, { t: "eq", v: "probe", vt: "str" }, { t: "eq", v: "pedestrian_single", vt: "str" }, { t: "else" }], checkall: "true", repair: false, outputs: 4, x: 1400, y: 150, wires: [["gar_request_load_policy"], ["gar_request_probe_terminal"], ["gar_ped_request_out"], ["gar_request_invalid_terminal"]] });
 upsert({ id: "gar_request_probe_terminal", type: "debug", z: TAB, g: "gar_group_request", name: "Diagnóstico: probe sem efeito", active: false, tosidebar: true, console: false, tostatus: true, complete: "request", targetType: "msg", statusVal: "request.action", statusType: "msg", x: 1740, y: 190, wires: [] });
 upsert({ id: "gar_request_invalid_terminal", type: "debug", z: TAB, g: "gar_group_request", name: "Diagnóstico: ação ignorada", active: false, tosidebar: true, console: false, tostatus: true, complete: "request", targetType: "msg", statusVal: "request.action", statusType: "msg", x: 1740, y: 240, wires: [] });
 upsert({ id: "gar_request_load_policy", type: "change", z: TAB, g: "gar_group_request", name: "Carregar política visual válida", rules: [{ t: "set", p: "policy", pt: "msg", to: "$flowContext(\"garage_gate_policy_v1\", \"persistent\")", tot: "jsonata" }], x: 1690, y: 100, wires: [["gar_request_policy_out"]] });
@@ -302,7 +383,8 @@ upsert({ id: "gar_request_decision_switch", type: "switch", z: TAB, g: "gar_grou
 upsert({ id: "gar_request_pulse_out", type: "link out", z: TAB, g: "gar_group_request", name: "Pulso decidido → gate final", mode: "link", links: ["gar_effect_pulse_in"], x: 1780, y: 280, wires: [] });
 upsert({ id: "gar_request_safe_off_out", type: "link out", z: TAB, g: "gar_group_request", name: "OFF seguro → gate final", mode: "link", links: ["gar_effect_safe_off_in"], x: 1780, y: 320, wires: [] });
 upsert({ id: "gar_request_blocked_terminal", type: "debug", z: TAB, g: "gar_group_request", name: "Diagnóstico: dedupe/cooldown bloqueou", active: true, tosidebar: true, console: false, tostatus: true, complete: "decision", targetType: "msg", statusVal: "decision.reason", statusType: "msg", x: 1850, y: 360, wires: [] });
-upsert(group("gar_group_request", "1. Entradas, adaptação e decisões", ["45296e246a57590d", "gar_portao_action_topic_in", "gar_dashboard_request_in", "gar_request_test_in", "gar_request_normalize", "gar_request_action_switch", "gar_request_probe_terminal", "gar_request_invalid_terminal", "gar_request_load_policy", "gar_request_policy_out", "gar_request_policy_in", "gar_request_evaluate", "gar_request_decision_switch", "gar_request_pulse_out", "gar_request_safe_off_out", "gar_request_blocked_terminal"], 720, 40, 1280, 340, "#0f766e", "#ccfbf1"));
+upsert({ id: "gar_ped_request_out", type: "link out", z: TAB, g: "gar_group_request", name: "Pedido do portão de pedestres", mode: "link", links: ["gar_ped_request_in"], x: 1835, y: 220, wires: [] });
+upsert(group("gar_group_request", "1. Entradas, adaptação e decisões", ["45296e246a57590d", "gar_portao_action_topic_in", "gar_dashboard_request_in", "gar_request_test_in", "gar_request_normalize", "gar_request_action_switch", "gar_request_probe_terminal", "gar_request_invalid_terminal", "gar_request_load_policy", "gar_request_policy_out", "gar_request_policy_in", "gar_request_evaluate", "gar_request_decision_switch", "gar_request_pulse_out", "gar_request_safe_off_out", "gar_request_blocked_terminal", "gar_ped_request_out"], 720, 40, 1280, 340, "#0f766e", "#ccfbf1"));
 
 upsert({ id: "gar_effect_pulse_in", type: "link in", z: TAB, g: "gar_group_effect", name: "Receber pulso decidido", links: ["gar_request_pulse_out"], x: 960, y: 500, wires: [["gar_pulse_test_gate"]] });
 upsert({ id: "gar_effect_safe_off_in", type: "link in", z: TAB, g: "gar_group_effect", name: "Receber OFF seguro", links: ["gar_request_safe_off_out"], x: 960, y: 780, wires: [["gar_safe_off_test_gate"]] });
@@ -310,7 +392,7 @@ upsert({ id: "gar_pulse_test_gate", type: "switch", z: TAB, g: "gar_group_effect
 upsert({ id: "gar_prepare_pulse_delay", type: "change", z: TAB, g: "gar_group_effect", name: "Aplicar largura da política", rules: [{ t: "set", p: "delay", pt: "msg", to: "policy.pulse_ms", tot: "msg" }], x: 1520, y: 500, wires: [["gar_relay_pulse_on", "gar_log_pulse_started"]] });
 upsert(functionNode("gar_relay_pulse_on", "gar_group_effect", "Adaptar MQTT: fechar contato (ON)", mqttCommand("ON"), 1, 3000, 460, [["gar_relay_mqtt_out", "gar_relay_safety_delay"]]));
 upsert({ id: "gar_relay_safety_delay", type: "delay", z: TAB, g: "gar_group_effect", name: "Aguardar msg.delay da política", pauseType: "delayv", timeout: "700", timeoutUnits: "milliseconds", rate: "1", nbRateUnits: "1", rateUnits: "second", randomFirst: "1", randomLast: "5", randomUnits: "seconds", drop: false, allowrate: false, outputs: 1, x: 3000, y: 520, wires: [["gar_relay_pulse_off"]] });
-upsert(functionNode("gar_relay_pulse_off", "gar_group_effect", "Adaptar MQTT: abrir contato (OFF)", mqttCommand("OFF"), 1, 3000, 580, [["gar_relay_mqtt_out"]]));
+upsert(functionNode("gar_relay_pulse_off", "gar_group_effect", "Adaptar MQTT: abrir contato (OFF)", mqttOffCommand, 1, 3000, 580, [["gar_relay_mqtt_out"]]));
 upsert({ id: "gar_relay_mqtt_out", type: "mqtt out", z: TAB, g: "gar_group_effect", name: "Relé do portão — rele_acionador_portao", topic: "", qos: "", retain: "", respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: BROKER, x: 3400, y: 500, wires: [] });
 upsert({ id: "gar_log_pulse_started", type: "api-call-service", z: TAB, g: "gar_group_effect", name: "Confirmar pedido aceito no Logbook", server: HA_SERVER, version: 7, debugenabled: false, action: "logbook.log", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"name":"Portão garagem","message":"pulso ÚNICO iniciado (origem: " & request.origin & ") — largura " & policy.pulse_ms & " ms, cooldown " & policy.cooldown_ms & " ms."}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "none", blockInputOverrides: true, domain: "logbook", service: "log", x: 2120, y: 580, wires: [[]] });
 upsert({ id: "gar_safe_off_test_gate", type: "switch", z: TAB, g: "gar_group_effect", name: "Gate final: OFF seguro ou TESTE?", property: "test_mode", propertyType: "msg", rules: [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], checkall: "true", repair: false, outputs: 2, x: 1180, y: 780, wires: [["gar_effect_safe_off_adapter_out", "gar_relay_notification_catalog"], ["gar_effect_dry_run_out"]] });
@@ -327,7 +409,10 @@ upsert({ id: "gar_relay_notification_catalog", type: "change", z: TAB, g: "gar_g
     } },
   }) }], x: 620, y: 1560, wires: [["gar_notify_relay_on"]] });
 upsert({ id: "gar_notify_relay_on", type: "api-call-service", z: TAB, g: "gar_group_effect", name: "Avisar: relé já estava ON", server: HA_SERVER, version: 7, debugenabled: false, action: "persistent_notification.create", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"notification_id":"portao_garagem_rele_preso","title":notification_copy.title,"message":notification_copy.message}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "all", blockInputOverrides: true, domain: "persistent_notification", service: "create", x: 1650, y: 820, wires: [[]] });
-upsert(group("gar_group_effect", "3. Gate final, efeitos e confirmação", ["gar_effect_pulse_in", "gar_effect_safe_off_in", "gar_pulse_test_gate", "gar_prepare_pulse_delay", "gar_relay_pulse_on", "gar_relay_safety_delay", "gar_relay_pulse_off", "gar_relay_mqtt_out", "gar_log_pulse_started", "gar_safe_off_test_gate", "gar_effect_safe_off_adapter_out", "gar_effect_safe_off_adapter_in", "gar_effect_dry_run_out", "gar_relay_notification_catalog", "gar_notify_relay_on"], 920, 390, 2600, 500, "#dc2626", "#fee2e2"));
+upsert({ id: "gar_ped_effect_on_in", type: "link in", z: TAB, g: "gar_group_effect", name: "Pedestres: ON → MQTT", links: ["gar_ped_pulse_out"], x: 2015, y: 1460, wires: [["gar_relay_mqtt_out"]] });
+upsert({ id: "gar_ped_effect_delay_in", type: "link in", z: TAB, g: "gar_group_effect", name: "Pedestres: agendar OFF", links: ["gar_ped_pulse_out"], x: 1580, y: 1420, wires: [["gar_relay_safety_delay"]] });
+upsert({ id: "gar_ped_effect_off_in", type: "link in", z: TAB, g: "gar_group_effect", name: "Pedestres: OFF seguro", links: ["gar_ped_safe_off_out"], x: 1580, y: 1540, wires: [["gar_relay_pulse_off"]] });
+upsert(group("gar_group_effect", "3. Gate final, efeitos e confirmação", ["gar_effect_pulse_in", "gar_effect_safe_off_in", "gar_pulse_test_gate", "gar_prepare_pulse_delay", "gar_relay_pulse_on", "gar_relay_safety_delay", "gar_relay_pulse_off", "gar_relay_mqtt_out", "gar_log_pulse_started", "gar_safe_off_test_gate", "gar_effect_safe_off_adapter_out", "gar_effect_safe_off_adapter_in", "gar_effect_dry_run_out", "gar_relay_notification_catalog", "gar_notify_relay_on", "gar_ped_effect_on_in", "gar_ped_effect_delay_in", "gar_ped_effect_off_in"], 920, 390, 2600, 500, "#dc2626", "#fee2e2"));
 
 const watchSet = required("gar_pulse_watch_set_in");
 Object.assign(watchSet, { g: "gar_group_observer", x: 190, y: 460, wires: [["gar_pulse_watch_normalize"]] });
@@ -354,8 +439,66 @@ upsert(inject("gar_test_relay_on", "gar_group_tests", "TESTE 6: relé já ON", "
 upsert(functionNode("gar_test_relay_on_prepare", "gar_group_tests", "Preparar relé sintético ON", testRelayOn, 1, 970, 1100, [["gar_test_request_out_right"]]));
 upsert({ id: "gar_test_request_out_right", type: "link out", z: TAB, g: "gar_group_tests", name: "Relé ON TESTE → caminho real", mode: "link", links: ["gar_request_test_in"], x: 1180, y: 1100, wires: [] });
 upsert({ id: "gar_test_dry_run_in", type: "link in", z: TAB, g: "gar_group_tests", name: "Receber efeito TESTE", links: ["gar_effect_dry_run_out"], x: 1240, y: 1180, wires: [["gar_test_dry_run_terminal"]] });
-upsert(functionNode("gar_test_dry_run_terminal", "gar_group_tests", "TESTE FINAL: nenhum efeito enviado", dryRun, 0, 1450, 1150, []));
+upsert(functionNode("gar_test_dry_run_terminal", "gar_group_tests", "TESTE FINAL: nenhum efeito enviado", dryRun("garage_gate"), 0, 1450, 1150, []));
 upsert(group("gar_group_tests", "4. Testes manuais completos — dry-run", ["gar_test_instructions", "gar_test_reset", "gar_test_reset_state", "gar_test_accept", "gar_test_duplicate", "gar_test_cooldown", "gar_test_boundary", "gar_test_request_out_left", "gar_test_relay_on", "gar_test_relay_on_prepare", "gar_test_request_out_right", "gar_test_dry_run_in", "gar_test_dry_run_terminal"], 64, 950, 1846, 340, "#0891b2", "#cffafe"));
+
+// 5. Pedestrian gate. The Home Assistant button emits the same event as the
+// garage button with its own action, so a flow without this group ignores it.
+const PED = "gar_group_pedestrian";
+const PED_TESTS = "gar_group_pedestrian_tests";
+const change = (id, name, rules, x, y, wires) => upsert({ id, type: "change", z: TAB, g: PED, name, rules, x, y, wires });
+const linkOut = (id, g, name, links, x, y) => upsert({ id, type: "link out", z: TAB, g, name, mode: "link", links, x, y, wires: [] });
+const linkIn = (id, g, name, links, x, y, wires) => upsert({ id, type: "link in", z: TAB, g, name, links, x, y, wires });
+const testGate = (id, name, x, y, production) => upsert({ id, type: "switch", z: TAB, g: PED, name, property: "test_mode", propertyType: "msg", rules: [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], checkall: "true", repair: false, outputs: 2, x, y, wires: [production, ["gar_ped_dry_run_out"]] });
+const copy = (title, message, en) => [{ t: "set", p: "notification_copy", pt: "msg", tot: "json", to: JSON.stringify({ title, message, severity: "warning", translations: { en } }) }];
+
+upsert({ id: "gar_ped_note", type: "comment", z: TAB, g: PED, name: "Botão manual. Um toque = um pulso. Nada nesta aba abre o portão sozinho.", info: "Edite os valores no nó Política: pulse_ms 100–2.000 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. A saída MQTT, a espera e o OFF são os mesmos nós do portão da garagem.", x: 370, y: 1720, wires: [] });
+linkIn("gar_ped_request_in", PED, "Receber pedido de pedestres", ["gar_ped_request_out"], 105, 1800, [["gar_ped_policy"]]);
+change("gar_ped_policy", "Política: pulso 700 ms, bloqueio 5 s, validade 4 s", [{ t: "set", p: "pedestrian_policy", pt: "msg", tot: "json", to: JSON.stringify({ pulse_ms: 700, lockout_ms: 5000, max_request_age_ms: 4000 }) }, { t: "set", p: "pedestrian_policy.command_topic", pt: "msg", to: "publicBindings.roles.garage_gate.topics.pedestrian_command", tot: "global" }], 330, 1800, [["gar_ped_request_age"]]);
+// A delay after Home Assistant fires the event must not open the gate late. A
+// missing or future timestamp yields a negative age, which the switch also refuses.
+change("gar_ped_request_age", "Calcular idade do pedido", [{ t: "set", p: "request_age_ms", pt: "msg", tot: "jsonata", to: pedestrianRequestAge }], 680, 1800, [["gar_ped_age_switch"]]);
+upsert({ id: "gar_ped_age_switch", type: "switch", z: TAB, g: PED, name: "Pedido está na validade?", property: "request_age_ms", propertyType: "msg", rules: [{ t: "btwn", v: "0", vt: "num", v2: "pedestrian_policy.max_request_age_ms", v2t: "msg" }, { t: "else" }], checkall: "true", repair: false, outputs: 2, x: 990, y: 1800, wires: [["gar_ped_evaluate"], ["gar_ped_stale_terminal"]] });
+upsert(functionNode("gar_ped_stale_terminal", PED, "Diagnóstico: pedido velho ignorado", pedestrianStale, 0, 1330, 1900, []));
+upsert(functionNode("gar_ped_evaluate", PED, "Avaliar bloqueio e relé (sem efeitos)", pedestrianEvaluate, 1, 1320, 1800, [["gar_ped_decision_switch"]]));
+upsert({ id: "gar_ped_decision_switch", type: "switch", z: TAB, g: PED, name: "Pulso, OFF seguro, indisponível ou bloqueio?", property: "decision.action", propertyType: "msg", rules: [{ t: "eq", v: "pulse", vt: "str" }, { t: "eq", v: "safe_off", vt: "str" }, { t: "eq", v: "unavailable", vt: "str" }, { t: "else" }], checkall: "true", repair: false, outputs: 4, x: 1690, y: 1800, wires: [["gar_ped_pulse_gate"], ["gar_ped_safe_off_gate"], ["gar_ped_unavailable_gate"], ["gar_ped_blocked_terminal"]] });
+testGate("gar_ped_pulse_gate", "Gate final: pulso ou TESTE?", 2070, 1720, ["gar_ped_pulse_command"]);
+testGate("gar_ped_safe_off_gate", "Gate final: OFF seguro ou TESTE?", 2090, 1800, ["gar_ped_safe_off_command", "gar_ped_relay_on_catalog"]);
+testGate("gar_ped_unavailable_gate", "Gate final: aviso ou TESTE?", 2070, 1880, ["gar_ped_unavailable_catalog"]);
+upsert(functionNode("gar_ped_blocked_terminal", PED, "Diagnóstico: toque repetido bloqueado", pedestrianBlocked, 0, 2110, 1960, []));
+const role = { t: "set", p: "relay_role", pt: "msg", to: "pedestrian_gate", tot: "str" };
+change("gar_ped_pulse_command", "Pulso: ON e largura", [role, { t: "set", p: "topic", pt: "msg", to: "pedestrian_policy.command_topic", tot: "msg" }, { t: "set", p: "payload", pt: "msg", to: '{"state":"ON"}', tot: "str" }, { t: "set", p: "delay", pt: "msg", to: "pedestrian_policy.pulse_ms", tot: "msg" }], 2430, 1720, [["gar_ped_pulse_out"]]);
+linkOut("gar_ped_pulse_out", PED, "Pulso → MQTT e espera", ["gar_ped_effect_on_in", "gar_ped_effect_delay_in"], 2635, 1720);
+change("gar_ped_safe_off_command", "Marcar relé de pedestres", [role], 2440, 1780, [["gar_ped_safe_off_out"]]);
+linkOut("gar_ped_safe_off_out", PED, "OFF seguro → MQTT", ["gar_ped_effect_off_in"], 2635, 1780);
+change("gar_ped_relay_on_catalog", "Texto pt-BR/en: relé ligado", copy(
+  "Portão de pedestres: relé estava ligado",
+  "O relé já estava ligado, então o pedido foi recusado e só o comando de desligar foi enviado.\n\n**O que fazer:** confira o relé no Zigbee2MQTT antes de tentar de novo.\n\n_Origem: Garagem_",
+  { title: "Pedestrian gate: relay was already on", message: "The relay was already on, so the request was refused and only the off command was sent.\n\n**What to do:** check the relay in Zigbee2MQTT before trying again.\n\n_Source: Garage_" },
+), 2440, 1840, [["gar_ped_notify"]]);
+change("gar_ped_unavailable_catalog", "Texto pt-BR/en: relé indisponível", copy(
+  "Portão de pedestres: relé indisponível",
+  "O relé do portão de pedestres não responde, então nenhum pulso foi enviado.\n\n**O que fazer:** confira a energia do relé e o Zigbee2MQTT.\n\n_Origem: Garagem_",
+  { title: "Pedestrian gate: relay unavailable", message: "The pedestrian gate relay is not responding, so no pulse was sent.\n\n**What to do:** check the relay power and Zigbee2MQTT.\n\n_Source: Garage_" },
+), 2450, 1900, [["gar_ped_notify"]]);
+upsert({ id: "gar_ped_notify", type: "api-call-service", z: TAB, g: PED, name: "Avisar: relé do portão de pedestres", server: HA_SERVER, version: 7, debugenabled: false, action: "persistent_notification.create", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"notification_id":"portao_pedestre_rele","title":notification_copy.title,"message":notification_copy.message}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "all", blockInputOverrides: true, domain: "persistent_notification", service: "create", x: 2810, y: 1870, wires: [[]] });
+linkOut("gar_ped_dry_run_out", PED, "TESTE → terminal dry-run", ["gar_ped_test_dry_run_in"], 2325, 1960);
+upsert(group(PED, "5. Portão de pedestres — pedido, decisão e gates", ["gar_ped_note", "gar_ped_request_in", "gar_ped_policy", "gar_ped_evaluate", "gar_ped_decision_switch", "gar_ped_pulse_gate", "gar_ped_safe_off_gate", "gar_ped_unavailable_gate", "gar_ped_blocked_terminal", "gar_ped_pulse_command", "gar_ped_pulse_out", "gar_ped_safe_off_command", "gar_ped_safe_off_out", "gar_ped_relay_on_catalog", "gar_ped_unavailable_catalog", "gar_ped_notify", "gar_ped_dry_run_out", "gar_ped_request_age", "gar_ped_age_switch", "gar_ped_stale_terminal"], 64, 1679, 3202, 322, "#ea580c", "#ffedd5"));
+
+const pedestrianTest = (id, name, relay, now, x, y, age = 200) => upsert(inject(id, PED_TESTS, name, "", JSON.stringify({ action: "pedestrian_single", origem: "teste", relay_state: relay, requested_at_ms: now - age, test_mode: true, _test_now_ms: now }), "json", x, y, [["gar_ped_test_request_out"]]));
+upsert({ id: "gar_ped_test_instructions", type: "comment", z: TAB, g: PED_TESTS, name: "Ordem: reset → aceito → repetido → liberado; reset → indisponível → relé ligado → velho. Nada é enviado.", info: "Nenhum botão de teste alcança MQTT, Home Assistant, notificação ou relé. O estado de TESTE é separado.", x: 460, y: 2080, wires: [] });
+upsert(inject("gar_ped_test_reset", PED_TESTS, "PEDESTRE 1: reset", "", "", "date", 200, 2140, [["gar_ped_test_reset_state"]]));
+upsert(functionNode("gar_ped_test_reset_state", PED_TESTS, "Resetar estado sintético", pedestrianTestReset, 0, 480, 2140, []));
+pedestrianTest("gar_ped_test_accept", "PEDESTRE 2: pulso aceito", "off", 3000000, 220, 2200);
+pedestrianTest("gar_ped_test_repeat", "PEDESTRE 3: repetido +4.999 ms", "off", 3004999, 240, 2250);
+pedestrianTest("gar_ped_test_boundary", "PEDESTRE 4: liberado +5.000 ms", "off", 3005000, 240, 2300);
+pedestrianTest("gar_ped_test_unavailable", "PEDESTRE 5: relé indisponível", "unavailable", 3020000, 240, 2350);
+pedestrianTest("gar_ped_test_relay_on", "PEDESTRE 6: relé já ligado", "on", 3030000, 230, 2400);
+pedestrianTest("gar_ped_test_stale", "PEDESTRE 7: pedido de 4.001 ms", "off", 3040000, 250, 2450, 4001);
+linkOut("gar_ped_test_request_out", PED_TESTS, "Pedestre TESTE → caminho real", ["gar_request_test_in"], 535, 2300);
+linkIn("gar_ped_test_dry_run_in", PED_TESTS, "Receber efeito TESTE", ["gar_ped_dry_run_out"], 755, 2200, [["gar_ped_test_dry_run_terminal"]]);
+upsert(functionNode("gar_ped_test_dry_run_terminal", PED_TESTS, "TESTE FINAL: nenhum efeito enviado", dryRun("pedestrian_gate"), 0, 980, 2200, []));
+upsert(group(PED_TESTS, "6. Testes do portão de pedestres — dry-run", ["gar_ped_test_instructions", "gar_ped_test_reset", "gar_ped_test_reset_state", "gar_ped_test_accept", "gar_ped_test_repeat", "gar_ped_test_boundary", "gar_ped_test_unavailable", "gar_ped_test_relay_on", "gar_ped_test_stale", "gar_ped_test_request_out", "gar_ped_test_dry_run_in", "gar_ped_test_dry_run_terminal"], 64, 2039, 1112, 452, "#0891b2", "#cffafe"));
 
 const desired = routeLikeApproved(originalFlows, installNotificationHubs(flows, { routeWires: false }));
 const owned = node => node.id === TAB || node.z === TAB;

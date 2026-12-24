@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_NATIVE_AUTOMATIONS = {
     "1783799940000",
     "portao_garagem_rele_preso_em_on",
+    "portao_pedestre_rele_preso_em_on",
     "raspberry_pi_health_problem_notification",
     "raspberry_pi_health_recovery_notification",
     "raspberry_pi_memory_pressure_notification",
@@ -40,6 +41,42 @@ class NativeAutomationBoundaryTests(unittest.TestCase):
         self.assertIn('for: "00:00:05"', watchdog)
         self.assertIn("action: switch.turn_off", watchdog)
         self.assertNotIn("action: switch.turn_on", watchdog)
+
+    def test_pedestrian_package_only_requests_and_only_opens_the_contact(self):
+        package = (ROOT / "homeassistant" / "packages" / "portao_pedestre.yaml").read_text(
+            encoding="utf-8"
+        )
+        code = "\n".join(line for line in package.splitlines() if not line.lstrip().startswith("#"))
+        # A flow without the pedestrian group ignores this action; "single" would move the garage gate.
+        self.assertIn("action: pedestrian_single", code)
+        self.assertNotIn("action: single", code)
+        self.assertEqual(code.count("- event: portao_garagem_pulso_solicitado"), 1)
+        self.assertIn('for: "00:00:05"', code)
+        # The stuck relay and the retry are the only triggers, and OFF is the only relay action.
+        self.assertEqual(re.findall(r"- trigger: (\w+)", code), ["state", "time_pattern"])
+        self.assertIn('minutes: "/1"', code)
+        conditions = code.split("    conditions:\n", 1)[1].split("    actions:\n", 1)[0]
+        self.assertEqual(conditions, (
+            "      - condition: state\n"
+            "        entity_id: switch.rele_abertura_portao_pedestre\n"
+            '        state: "on"\n'
+            '        for: "00:00:03"\n'
+        ))
+        self.assertEqual(
+            re.findall(r"- action: (\S+)", code),
+            ["switch.turn_off", "logbook.log", "persistent_notification.create"],
+        )
+        actions = code.split("    actions:\n", 1)[1]
+        # Retries send OFF again, but only the first run since the relay went on tells the owner.
+        order = [actions.index(x) for x in (
+            "primeiro_aviso: >-", "switch.turn_off", 'value_template: "{{ primeiro_aviso }}"',
+            "logbook.log", "persistent_notification.create",
+        )]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("requested_at_ms:", code)
+        # A failed OFF or logbook call must not suppress the notice.
+        self.assertEqual(actions.count("        continue_on_error: true\n"), 2)
+        self.assertNotIn("rele_acionador_portao", code)
 
     def test_tv_wake_uses_internal_event_and_secret(self):
         automation = (ROOT / "homeassistant" / "automations.yaml").read_text(

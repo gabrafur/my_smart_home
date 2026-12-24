@@ -145,6 +145,12 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   `button.acionar_portao_da_garagem`, que confirma e passa pelas guardas do
   fluxo. Para reverter: Configurações › Entidades › relé › Visível, e
   Configurações › Assistentes de voz › Expor.
+- **Portão de pedestres**: o painel usa `button.acionar_portao_de_pedestres`,
+  que a Eva não aciona. Qualquer usuário do HA com controle das entidades, ou
+  token dele, pode apertar o botão ou ligar o relé pela API, sem a confirmação do
+  cartão. Ocultar não é uma ACL. Antes de implantar, confira se o relé está
+  oculto e se relé e botão estão fora do Assist
+  ([guia](PORTAO_PEDESTRES_BOTAO.md)).
 - **Papéis públicos**: pessoas aparecem pelos trackers de papel
   `device_tracker.resident_*_location`; aparelhos com nome pessoal entram por
   cartão de área, sem citar o `entity_id` no repositório.

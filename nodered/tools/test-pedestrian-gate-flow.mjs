@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+// Replays the pedestrian gate through the wired graph. Nothing is published:
+// MQTT, the delay and the notification hub are captured by the simulator.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import jsonata from "jsonata";
+
+const TAB = "29d64664bf8cbde8";
+const PEDESTRIAN = "test/pedestrian_gate/set";
+const GARAGE = "test/garage_gate/set";
+const flowSource = process.env.NODE_RED_FLOWS_SOURCE || new URL("../flows.json", import.meta.url);
+const flows = JSON.parse(fs.readFileSync(flowSource, "utf8"));
+const byId = new Map(flows.map((node) => [node.id, node]));
+
+const read = (msg, path) => path.split(".").reduce((value, key) => value?.[key], msg);
+
+function world(overrides = {}) {
+  const store = new Map();
+  const context = { get: (key) => store.get(key), set: (key, value) => store.set(key, value) };
+  const global = new Map([["publicBindings", { roles: { garage_gate: { topics: { command: GARAGE, pedestrian_command: PEDESTRIAN } } } }]]);
+  if (overrides.unbound) delete global.get("publicBindings").roles.garage_gate.topics.pedestrian_command;
+  const out = { mqtt: [], waits: [], notices: [], other: [], dryRun: [], errors: [], visited: new Set() };
+
+  async function run(id, input, now = 0) {
+    const node = byId.get(id);
+    assert.ok(node, `nó ausente: ${id}`);
+    out.visited.add(id);
+    const msg = structuredClone(input);
+    const next = async (port, value) => {
+      for (const target of node.wires?.[port] ?? []) await run(target, value, now);
+    };
+    switch (node.type) {
+      case "function": {
+        const api = { status() {}, warn() {}, log() {}, error: (text) => out.errors.push(text) };
+        class Clock extends Date { static now() { return now; } }
+        const result = new Function("msg", "node", "flow", "global", "Date", node.func)(msg, api, context, global, Clock);
+        if (id === "gar_ped_test_dry_run_terminal") out.dryRun.push(msg.payload);
+        if (result) await next(0, result);
+        return;
+      }
+      case "change":
+        for (const rule of node.rules) {
+          assert.equal(rule.t, "set");
+          if (id === "gar_ped_request_age") {
+            assert.equal(rule.to.split("$millis()").length, 2, "a produção usa o relógio atual");
+            msg[rule.p] = await jsonata(rule.to.replace("$millis()", String(now))).evaluate(msg);
+            continue;
+          }
+          if (rule.tot === "jsonata") { // notification hub adapter, covered by its own test
+            out.notices.push(msg.notification_copy);
+            return;
+          }
+          const [key, ...rest] = rule.to.split(".");
+          const value = rule.tot === "json" ? JSON.parse(rule.to)
+            : rule.tot === "msg" ? read(msg, rule.to)
+              : rule.tot === "global" ? read(global.get(key), rest.join(".")) : rule.to;
+          const path = rule.p.split(".");
+          const last = path.pop();
+          path.reduce((target, part) => target[part], msg)[last] = value;
+        }
+        if (id === "gar_ped_policy") Object.assign(msg.pedestrian_policy, overrides.policy);
+        return next(0, msg);
+      case "switch": {
+        const value = read(msg, node.property);
+        let matched = false;
+        for (const [port, rule] of node.rules.entries()) {
+          const expected = rule.vt === "bool" ? rule.v === "true" : rule.v;
+          const hit = rule.t === "else" ? !matched : rule.t === "neq" ? value !== expected
+            : rule.t === "btwn" ? value >= Number(rule.v) && value <= read(msg, rule.v2) : value === expected;
+          if (hit) { matched = true; await next(port, msg); }
+        }
+        return;
+      }
+      case "link out":
+        for (const target of node.links) await run(target, msg, now);
+        return;
+      case "link in": case "server-events": case "inject": return next(0, msg);
+      case "mqtt out":
+        // A retained or queued command could replay ON when the relay reconnects.
+        assert.deepEqual([node.id, node.retain, node.qos], ["gar_relay_mqtt_out", "", ""]);
+        assert.ok(!("retain" in msg) && !("qos" in msg), "o pulso não pode levar retain nem qos");
+        return void out.mqtt.push({ topic: msg.topic, payload: JSON.parse(msg.payload) });
+      case "delay": out.waits.push(msg.delay); return next(0, msg);
+      case "debug": return;
+      default: out.other.push(node.type);
+    }
+  }
+  return { out, context, run };
+}
+
+const event = (relay_state, requested_at_ms) => ({
+  payload: {
+    event_type: "portao_garagem_pulso_solicitado",
+    event: { action: "pedestrian_single", origem: "botao_dashboard", relay_state, requested_at_ms },
+  },
+});
+const press = (w, now, relay, requestedAt = now - 200) =>
+  w.run("gar_dashboard_request_in", event(relay, requestedAt), now);
+const ON = { topic: PEDESTRIAN, payload: { state: "ON" } };
+const OFF = { topic: PEDESTRIAN, payload: { state: "OFF" } };
+
+// One press is one pulse; repeats inside the lock do nothing, even with the relay still ON.
+let w = world();
+await press(w, 1_000_000, "off");
+assert.deepEqual(w.out.mqtt, [ON, OFF]);
+assert.deepEqual(w.out.waits, [700]);
+for (const [at, relay] of [[1_000_010, "off"], [1_000_300, "on"], [1_002_000, "unavailable"], [1_004_999, "off"]]) {
+  await press(w, at, relay);
+}
+assert.deepEqual(w.out.mqtt, [ON, OFF], "toque repetido não pode publicar nada");
+assert.deepEqual(w.out.notices, []);
+await press(w, 1_005_000, "off");
+assert.deepEqual(w.out.mqtt, [ON, OFF, ON, OFF]);
+assert.equal(w.context.get("garage_gate_state_v1"), undefined, "o portão da garagem não pode ser afetado");
+
+// Relay unavailable, unknown or missing: no pulse, one notice, no lock.
+for (const relay of ["unavailable", "unknown", "", undefined, null]) {
+  w = world();
+  await press(w, 1_000_000, relay);
+  assert.deepEqual(w.out.mqtt, [], `relé ${relay} não pode pulsar`);
+  assert.equal(w.out.notices.length, 1);
+  assert.match(w.out.notices[0].title, /relé indisponível/);
+  assert.match(w.out.notices[0].translations.en.title, /relay unavailable/);
+  await press(w, 1_000_100, "off");
+  assert.deepEqual(w.out.mqtt, [ON, OFF], "relé de volta libera o próximo toque");
+}
+
+// A late, undated or future request never moves the gate nor starts the lock.
+for (const at of [995_999, 0, 1_000_001, undefined, null, "", "1000000", "agora", NaN]) {
+  for (const relay of ["off", "on", "unavailable"]) {
+    w = world();
+    await w.run("gar_dashboard_request_in", event(relay, at), 1_000_000);
+    assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices], [[], [], []], `pedido de ${at} deve ser ignorado`);
+    assert.ok(w.out.visited.has("gar_ped_stale_terminal"));
+    assert.equal(w.context.get("pedestrian_gate_state_v1"), undefined);
+  }
+}
+for (const at of [996_000, 1_000_000]) {
+  w = world();
+  await press(w, 1_000_000, "off", at);
+  assert.deepEqual(w.out.mqtt, [ON, OFF], "pedido de até 4 s vale");
+}
+
+// A copy of the same event never gives a second pulse: it is either inside the
+// lock or already too old, even when the original arrived at the age limit.
+for (const firstAge of [0, 4000]) {
+  for (let delay = 0; delay <= 12_000; delay += 250) {
+    w = world();
+    const requestedAt = 1_000_000;
+    await press(w, requestedAt + firstAge, "off", requestedAt);
+    await press(w, requestedAt + firstAge + delay, "off", requestedAt);
+    assert.deepEqual(w.out.mqtt, [ON, OFF], `cópia após ${delay} ms`);
+  }
+}
+
+// Relay already ON: only OFF, to the pedestrian relay.
+w = world();
+await press(w, 1_000_000, "on");
+assert.deepEqual(w.out.mqtt, [OFF]);
+assert.match(w.out.notices[0].title, /relé estava ligado/);
+
+// Other actions never reach the pedestrian relay; invalid policy fails closed.
+for (const action of ["pedestrian_double", "PEDESTRIAN_SINGLE", "", undefined, "probe"]) {
+  w = world();
+  await w.run("gar_dashboard_request_in", { payload: { event: { action, relay_state: "off", requested_at_ms: 0 } } });
+  assert.deepEqual([w.out.mqtt, w.out.notices], [[], []], `ação ${action} deve ser ignorada`);
+}
+for (const invalid of [{ pulse_ms: 5000 }, { pulse_ms: "700" }, { lockout_ms: 100 }, { max_request_age_ms: 60_000 },
+  { max_request_age_ms: 5000 }, { lockout_ms: 4000 }]) {
+  w = world({ policy: invalid });
+  await press(w, 1_000_000, "off");
+  assert.deepEqual(w.out.mqtt, []);
+  assert.match(w.out.errors[0], /inválida/);
+}
+
+w = world({ policy: { max_request_age_ms: undefined } });
+await press(w, 1_000_000, "off");
+assert.deepEqual(w.out.mqtt, [], "sem limite de idade, todo pedido é recusado");
+assert.ok(w.out.visited.has("gar_ped_stale_terminal"));
+
+w = world({ unbound: true });
+await press(w, 1_000_000, "off");
+assert.deepEqual(w.out.mqtt, [], "sem binding, nada é publicado");
+assert.match(w.out.errors[0], /Binding MQTT do portão de pedestres ausente/);
+
+// The shared OFF keeps the garage topic and never uses it as a pedestrian fallback.
+w = world();
+await w.run("gar_relay_pulse_off", {});
+assert.deepEqual(w.out.mqtt, [{ topic: GARAGE, payload: { state: "OFF" } }]);
+w = world();
+await w.run("gar_relay_pulse_off", { relay_role: "pedestrian_gate" });
+assert.deepEqual(w.out.mqtt, []);
+assert.match(w.out.errors[0], /pedestres ausente/);
+
+// Manual tests cross the real path and stop at the dry-run terminal.
+w = world();
+const tests = flows.filter((node) => node.g === "gar_group_pedestrian_tests" && node.type === "inject");
+assert.equal(tests.length, 7);
+const reasons = [];
+for (const node of tests) {
+  assert.deepEqual([node.once, node.repeat, node.crontab], [false, "", ""], `${node.id} deve ser manual`);
+  const before = w.out.dryRun.length;
+  await w.run(node.id, { payload: node.payloadType === "json" ? JSON.parse(node.payload) : 0 });
+  reasons.push(w.out.dryRun.slice(before).map((payload) => payload.reason));
+}
+assert.deepEqual(reasons, [[], ["accepted"], [], ["accepted"], ["relay_unavailable"], ["relay_already_on"], []]);
+assert.ok(w.out.dryRun.every((payload) => payload.simulated === true && payload.dispatched === false));
+assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices, w.out.other], [[], [], [], []]);
+assert.equal(w.context.get("pedestrian_gate_state_v1"), undefined, "TESTE não pode gravar estado de produção");
+
+// No automatic opening: walking back from the decision, the only sources are the
+// two Zigbee inputs of the garage, the dashboard event and the manual tests.
+const parents = new Map();
+const connect = (from, to) => parents.set(to, [...(parents.get(to) ?? []), from]);
+for (const node of flows) {
+  for (const target of (node.wires ?? []).flat()) connect(node.id, target);
+  if (["link out", "link call"].includes(node.type)) for (const target of node.links ?? []) connect(node.id, target);
+}
+const seen = new Set();
+const walk = (id) => { if (!seen.has(id)) { seen.add(id); (parents.get(id) ?? []).forEach(walk); } };
+walk("gar_ped_pulse_command");
+const sources = [...seen].map((id) => byId.get(id)).filter((node) => !(parents.get(node.id) ?? []).length);
+assert.deepEqual(sources.filter((node) => node.type !== "inject").map((node) => node.id).sort(),
+  ["45296e246a57590d", "gar_dashboard_request_in", "gar_portao_action_topic_in"]);
+for (const node of sources.filter(({ type }) => type === "inject")) {
+  assert.ok(!node.once && !node.repeat && !node.crontab, `disparo automático: ${node.id}`);
+  assert.equal(JSON.parse(node.payload).test_mode, true, `${node.id} deve ser TESTE`);
+}
+assert.deepEqual(flows.filter((node) => node.type !== "comment" && JSON.stringify(node).includes("topics.pedestrian_command")).map((node) => node.id),
+  ["gar_ped_policy"], "só a política lê o tópico do relé");
+assert.equal(flows.filter((node) => node.z === TAB && node.type === "mqtt out").length, 1);
+
+console.log("Portão de pedestres: pulso único, bloqueio, pedido velho, relé indisponível, origem manual e dry-run passaram.");

@@ -81,6 +81,7 @@ placeholders.
 - [Runbook de atualização Hyundai/Kia](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md)
 - [Portão: relé local](PORTAO_GARAGEM_RELE_LOCAL.md)
 - [Portão: botão de pulso](PORTAO_GARAGEM_BOTAO_PULSO.md)
+- [Portão de pedestres: botão manual](PORTAO_PEDESTRES_BOTAO.md)
 - [Controle de energia](CONTROLE_ENERGIA_HOME_ASSISTANT.md)
 - [Wake-on-LAN da TV](WAKE_ON_LAN_TV_SALA.md)
 

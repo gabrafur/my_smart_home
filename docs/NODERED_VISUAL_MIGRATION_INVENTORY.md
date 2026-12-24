@@ -59,6 +59,7 @@ quando uma etapa for concluída.
 | --- | --- | --- | --- |
 | `homeassistant/packages/nodered_flow_health.yaml` | Watchdog independente pelo LWT MQTT | Offline por 90 s, recuperação e notificação | Permanecer nativo: o monitor não pode depender do runtime observado. |
 | `homeassistant/packages/portao_garagem.yaml` | Watchdog independente do relé | Força somente `OFF` após 5 s | Permanecer nativo como defesa em profundidade; nunca emite `ON`. |
+| `homeassistant/packages/portao_pedestre.yaml` | Watchdog independente do relé de pedestres | Força somente `OFF` após 5 s | Permanecer nativo como defesa em profundidade; nunca emite `ON`. |
 | `homeassistant/automations.yaml` | Lifecycle/API interna da TV | Wake-on-LAN solicitado pelo HA | Permanecer nativo por depender do trigger interno `samsungtv.turn_on`. |
 | `homeassistant/packages/raspberry_pi_system_health.yaml` | Produção de métricas, classificação e notificações | Thresholds de temperatura, CPU, load, memória, swap, storage e hardware | Manter métricas como produtor; migrar classificação operacional e notificações para política visual Node-RED; preservar startup nativo do HA. |
 | `homeassistant/packages/codex_usage.yaml` | Produção/derivação de telemetria e helpers | Também calcula nível normal/atenção/crítico | Manter dados brutos; publicar nível canônico pelo Node-RED e fazer sensores/painéis apenas consumirem. |

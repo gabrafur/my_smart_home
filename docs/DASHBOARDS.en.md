@@ -151,6 +151,12 @@ Lovelace, so each dashboard has a Portuguese source and an English copy:
   `button.acionar_portao_da_garagem`, which confirms and goes through the
   flow's guards. To revert: Settings › Entities › relay › Visible, and Settings
   › Voice assistants › Expose.
+- **Pedestrian gate**: the dashboard uses `button.acionar_portao_de_pedestres`,
+  which Eva does not drive. Any HA user who can control the entities, or a token
+  of theirs, can press the button or switch the relay on through the API, without
+  the card's confirmation. Hiding is not an ACL. Before deploying, check that the
+  relay is hidden and that relay and button are not exposed to Assist
+  ([guide](PORTAO_PEDESTRES_BOTAO.en.md)).
 - **Public roles**: people appear through the role trackers
   `device_tracker.resident_*_location`; devices with a personal name come in
   through an area card, without citing the `entity_id` in the repository.

@@ -62,6 +62,7 @@ const markedDeliveryTest = (path) => `(
 
 export const NOTIFICATION_MIGRATIONS = Object.freeze([
   persistent("gar_notify_relay_on", "garagem", "create", "queued", '"portao_garagem_rele_preso"', "notification_copy.title", "notification_copy.message"),
+  persistent("gar_ped_notify", "garagem", "create", "queued", '"portao_pedestre_rele"', "notification_copy.title", "notification_copy.message"),
   alexa("9d81b75a18d482f1", "iluminacao_externa", "notify_text"),
   mobile("ext_send_recovery_mobile", "iluminacao_externa", "resident_primary", "actionable", "notification_copy.title", "notification_copy.message", '{"tag":notification_tag,"actions":[{"action":confirm_action,"title":"Ligar"},{"action":cancel_action,"title":"Não ligar"}]}', { testMode: "_external_lighting_test = true" }),
   alexa("alarm_notify_alexa", "alarme_casa", "notify_text"),

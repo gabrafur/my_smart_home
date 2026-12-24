@@ -41,7 +41,7 @@ TARGET = re.compile(r'[a-z0-9_]{1,64}')
 # power/restart controls, the garage and pedestrian gate relays, which must not be driven directly, and the Zigbee
 # network join window (owner decision 05/12/2026: opening it admits unknown devices to the mesh).
 DENIED_ENTITIES = frozenset({'script.raspberry_desligar', 'script.raspberry_reiniciar', 'switch.rele_acionador_portao',
-                             'switch.rele_abertura_portao_pedestre',
+                             'switch.rele_abertura_portao_pedestre', 'button.acionar_portao_de_pedestres',
                              'script.portao_garagem_acionar', 'script.portao_garagem_pulso',
                              'switch.zigbee2mqtt_bridge_permit_join'})
 DENIED_SUFFIX = ('_restart', '_reboot', '_core_restart')
@@ -99,6 +99,7 @@ def load_policy(path=POLICY):
     for key, row in targets.items():
         need(TARGET.fullmatch(key) and type(row) is dict and set(row) == {'entity_id', 'label'}, 'policy_target_shape')
         need(type(row['entity_id']) is str and ENTITY.fullmatch(row['entity_id']), 'policy_entity')
+        need(row['entity_id'] not in DENIED_ENTITIES, 'policy_target_denied')
         need(type(row['label']) is str and 0 < len(row['label']) <= 64, 'policy_label')
     actions = policy.get('actions', {})
     need(type(actions) is dict and len(actions) <= 16, 'policy_actions')
@@ -106,6 +107,7 @@ def load_policy(path=POLICY):
         need(TARGET.fullmatch(key) and type(row) is dict and set(row) == {'entity_id', 'label', 'kind'}, 'policy_action_shape')
         need(row['kind'] in ACTION_KINDS, 'policy_action_kind')
         need(type(row['entity_id']) is str and re.fullmatch(ACTION_KINDS[row['kind']]['domain'] + r'\.[a-z0-9_]{1,64}', row['entity_id']), 'policy_action_entity')
+        need(row['entity_id'] not in DENIED_ENTITIES, 'policy_action_denied')
         need(type(row['label']) is str and 0 < len(row['label']) <= 64, 'policy_action_label')
     generic = policy.get('generic')
     if generic is not None:

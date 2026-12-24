@@ -31,7 +31,7 @@ segunda largura escondida em JavaScript.
 ## Entradas
 
 As duas entradas convergem em `Adaptar envelope do pedido`, passam pelo
-`switch` `Ação é single, probe ou inválida?`, carregam a política visual e são
+`switch` `Ação é single, probe, pedestre ou inválida?`, carregam a política visual e são
 avaliadas sem efeitos em `Avaliar tempos e estado (sem efeitos)`:
 
 | Fonte | Caminho |
@@ -43,6 +43,9 @@ O botão template do Home Assistant só emite o evento. O antigo
 `script.portao_garagem_pulso`, seus helpers de timestamp e a automação que
 sincronizava o cooldown foram removidos; não há mais dois controladores
 concorrentes.
+
+A ação `pedestrian_single` do mesmo evento segue para o grupo do
+[portão de pedestres](PORTAO_PEDESTRES_BOTAO.md) e nunca aciona este relé.
 
 ## Política visual, temporização e dedupe
 

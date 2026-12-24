@@ -220,10 +220,19 @@
         "gar_test_duplicate",
         "gar_test_cooldown",
         "gar_test_boundary",
-        "gar_test_relay_on"
+        "gar_test_relay_on",
+        "gar_group_pedestrian_tests",
+        "gar_ped_test_reset",
+        "gar_ped_test_accept",
+        "gar_ped_test_repeat",
+        "gar_ped_test_boundary",
+        "gar_ped_test_unavailable",
+        "gar_ped_test_relay_on",
+        "gar_ped_test_stale"
       ],
       "dry_run_terminal_ids": [
-        "gar_test_dry_run_terminal"
+        "gar_test_dry_run_terminal",
+        "gar_ped_test_dry_run_terminal"
       ],
       "automated_test": "test-garage-gate-flow.mjs",
       "reason": "Pedido aceito, duplicidade, cooldown, limite exato e relé já ligado atravessam adaptação, política, decisão e gates reais; MQTT, Logbook e notificação terminam no terminal dry-run."

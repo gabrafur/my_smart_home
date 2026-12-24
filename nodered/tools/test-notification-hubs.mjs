@@ -141,8 +141,8 @@ assert.deepEqual(
   "o painel deve atravessar a entrada canônica do hub Alexa",
 );
 
-assert.equal(NOTIFICATION_MIGRATIONS.length, 40, "a matriz explícita deve cobrir os 40 efeitos ativos fora do subflow legado");
-assert.equal(new Set(NOTIFICATION_MIGRATIONS.map(({ id }) => id)).size, 40);
+assert.equal(NOTIFICATION_MIGRATIONS.length, 41, "a matriz explícita deve cobrir os 41 efeitos ativos fora do subflow legado");
+assert.equal(new Set(NOTIFICATION_MIGRATIONS.map(({ id }) => id)).size, 41);
 for (const id of RETIRED_NOTIFICATION_IDS) {
   for (const suffix of ["", "__hub_call", "__hub_result"]) {
     assert.equal(byId.has(id + suffix), false, `não reativar canal removido: ${id + suffix}`);

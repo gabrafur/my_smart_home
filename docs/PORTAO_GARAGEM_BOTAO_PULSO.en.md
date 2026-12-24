@@ -33,7 +33,7 @@ hidden in JavaScript.
 ## Inputs
 
 Both inputs converge on `Adaptar envelope do pedido`, go through the `switch`
-`Ação é single, probe ou inválida?`, load the visual policy, and are evaluated
+`Ação é single, probe, pedestre ou inválida?`, load the visual policy, and are evaluated
 without effects in `Avaliar tempos e estado (sem efeitos)`:
 
 | Source | Path |
@@ -45,6 +45,10 @@ The Home Assistant template button only emits the event. The former
 `script.portao_garagem_pulso`, its timestamp helpers, and the automation that
 synchronised the cooldown were removed; there are no longer two competing
 controllers.
+
+The `pedestrian_single` action of the same event goes to the
+[pedestrian gate](PORTAO_PEDESTRES_BOTAO.en.md) group and never drives this
+relay.
 
 ## Visual policy, timing, and dedupe
 
