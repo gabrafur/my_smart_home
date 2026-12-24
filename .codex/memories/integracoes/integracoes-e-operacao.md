@@ -115,8 +115,8 @@ disarm `security_panel`.
 ## MQTT credentials
 
 Use `scripts/rotate-mqtt-password.mjs` to change MQTT credentials together
-across consumers. Follow `docs/INSTALACAO_RESTAURACAO_SMART_HOME.md` to
-synchronize services without exposing secrets.
+across consumers. Follow `docs/MQTT_CREDENTIAL_ROTATION.en.md`: the new user
+coexists with the old one until every consumer has moved.
 
 ## Host storage
 
@@ -735,8 +735,8 @@ explícita para a ação física.
 
 Não altere credenciais manualmente em consumidores individuais. Use
 `scripts/rotate-mqtt-password.mjs` e siga
-`docs/INSTALACAO_RESTAURACAO_SMART_HOME.md` para sincronizar os serviços sem
-expor segredos.
+`docs/MQTT_CREDENTIAL_ROTATION.md`: o usuário novo convive com o antigo até
+todos os consumidores mudarem.
 
 ## Armazenamento do host
 

@@ -197,7 +197,8 @@ username/password in Zigbee2MQTT, Home Assistant, and Node-RED MQTT nodes.
 
 For a restore, prefer copying `password.txt`. Run
 `scripts/rotate-mqtt-password.mjs` only after restoring every consumer it
-updates; it is not a bootstrap tool for an empty clone.
+updates; it is not a bootstrap tool for an empty clone. See
+[MQTT access rotation](MQTT_CREDENTIAL_ROTATION.en.md).
 
 ## 8. Zigbee2MQTT
 

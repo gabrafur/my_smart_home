@@ -35,6 +35,7 @@ placeholders.
 | [Exposição de entidades para a Eva](EXPOSICAO_ENTIDADES_EVA.md) | Padrão é expor; regras de exclusão, revisão noturna em atualizacoes_diarias e falha fechada | [English](EXPOSICAO_ENTIDADES_EVA.en.md) |
 | [Modelos do Codex](CODEX_MODELOS.md) | Sempre o mais novo da categoria; etapa noturna em atualizacoes_diarias e perfil selado da manutenção | [English](CODEX_MODELOS.en.md) |
 | [MCP Raspberry: administração e portabilidade](raspberry-mcp/README.md) | Autoridade delegada, catálogo, instalação, conexão com outros clientes e revogação | resumo no índice em inglês |
+| [Troca do acesso MQTT](MQTT_CREDENTIAL_ROTATION.md) | Etapas, volta e quem usa o acesso | [English](MQTT_CREDENTIAL_ROTATION.en.md) |
 | [Observação nativa MQTT](MQTT_SOURCE_OBSERVER.md) | Candidato desligado por padrão: metadados, política visual, build, autorização e recuperação | resumo no índice em inglês |
 | [Notificações globais de falha do Node-RED](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md) | Erros de fluxos, indisponibilidade do runtime e teste obrigatório de entrega ao celular | Resumo em inglês abaixo |
 | [Hubs canônicos de notificação](NODERED_NOTIFICATION_HUBS.md) | Contratos móveis, Alexa e HA persistente, destinatários fail-closed e matriz de equivalência | Resumo em inglês abaixo |

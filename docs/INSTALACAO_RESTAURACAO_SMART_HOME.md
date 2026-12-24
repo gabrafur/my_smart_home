@@ -202,6 +202,7 @@ nodes MQTT do Node-RED.
 Em uma restauração, prefira copiar `password.txt`. Use
 `scripts/rotate-mqtt-password.mjs` somente depois de restaurar todos os
 consumidores que ele atualiza; esse script não é um bootstrap de clone vazio.
+Veja [Troca do acesso MQTT](MQTT_CREDENTIAL_ROTATION.md).
 
 ## 8. Zigbee2MQTT
 

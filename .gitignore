@@ -19,6 +19,7 @@
 !.env.example
 /.ssh/
 .local-secrets/
+*.rotation-tmp
 .local-state/
 homeassistant/.storage-maintenance-trigger/
 homeassistant/storage-maintenance-status.json
