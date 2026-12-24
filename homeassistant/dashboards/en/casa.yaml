@@ -421,6 +421,36 @@ views:
       - type: grid
         cards:
           - type: heading
+            heading: Car
+            icon: mdi:car-hatchback
+            tap_action:
+              action: navigate
+              navigation_path: /creta-en
+          - type: tile
+            entity: device_tracker.vehicle_primary_location_nodered
+            name: Location
+            icon: mdi:car-hatchback
+            tap_action:
+              action: navigate
+              navigation_path: /creta-en
+          - type: tile
+            entity: lock.vehicle_primary_door_lock
+            name: Doors
+            tap_action:
+              action: navigate
+              navigation_path: /creta-en
+          - type: tile
+            entity: sensor.vehicle_primary_fuel_level
+            name: Fuel
+            icon: mdi:gas-station
+          - type: tile
+            entity: sensor.garagem_vehicle_primary_total_driving_range
+            name: Range
+            icon: mdi:map-marker-distance
+
+      - type: grid
+        cards:
+          - type: heading
             heading: Speak on Alexa
             icon: mdi:account-voice
           - type: entities
@@ -488,35 +518,7 @@ views:
                 entity_id: input_text.alexa_mensagem
               data:
                 value: Desce aqui, por favor.
-      - type: grid
-        cards:
-          - type: heading
-            heading: Car
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
-          - type: tile
-            entity: device_tracker.vehicle_primary_location_nodered
-            name: Location
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
-          - type: tile
-            entity: lock.vehicle_primary_door_lock
-            name: Doors
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
-          - type: tile
-            entity: sensor.vehicle_primary_fuel_level
-            name: Fuel
-            icon: mdi:gas-station
-          - type: tile
-            entity: sensor.garagem_vehicle_primary_total_driving_range
-            name: Range
-            icon: mdi:map-marker-distance
+
   - title: Rooms
     path: ambientes
     type: sections

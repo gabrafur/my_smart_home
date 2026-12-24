@@ -118,6 +118,12 @@ class CasaDashboardTest(unittest.TestCase):
                 self.assertNotIn(marker, home)
             self.assertIn("entity: climate.ar_condicionado_escritorio", home)
             self.assertIn("entity: input_text.alexa_mensagem", home)
+            sections = home.split("\n      - type: grid\n")[1:]
+            car, alexa = ("Car", "Speak on Alexa") if lang else ("Carro", "Falar na Alexa")
+            headings = [re.search(r"heading: (.+)", section).group(1) for section in sections]
+            self.assertEqual(headings.index(car) + 1, headings.index(alexa))
+            self.assertIn("entity: device_tracker.vehicle_primary_location_nodered", sections[headings.index(car)])
+            self.assertIn("entity: input_text.alexa_mensagem", sections[headings.index(alexa)])
             self.assertIn("entity: binary_sensor.cftv_nvr_online", home)
             self.assertEqual(home.count("column_span: 2"), 1)
             routine = text.split("    path: rotina\n", 1)[1].split("\n  - title:", 1)[0]
