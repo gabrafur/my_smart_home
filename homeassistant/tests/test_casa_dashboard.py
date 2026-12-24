@@ -42,6 +42,41 @@ def tile_blocks(text: str, entity: str) -> list[str]:
 
 
 class CasaDashboardTest(unittest.TestCase):
+    def test_security_summary_and_three_passive_access_sections(self):
+        for language, home, cameras, headings, label in (
+            ("", "painel-casa", "painel-seguranca", ("Garagem", "Pedestres", "Porta do escritório"), "Não fechado"),
+            ("en", "casa-en", "seguranca-en", ("Garage", "Pedestrian gate", "Office door"), "Not closed"),
+        ):
+            path = DASHBOARDS / language
+            text = (path / "casa.yaml").read_text()
+            section = "\n      - type: grid\n"
+            summary = text.split(section)[1]
+            details = text.split("    path: seguranca\n")[1].split(section)[1:4]
+            self.assertIn(f"navigation_path: /{home}/seguranca", summary)
+            self.assertIn(f"navigation_path: /{cameras}/cameras", summary)
+            self.assertIn("binary_sensor.cftv_nvr_online", summary)
+            self.assertIn("entity: binary_sensor.cftv_nvr_online", (path / "sistema.yaml").read_text())
+            self.assertIn(label, summary)
+            self.assertEqual(len(details), 3)
+            for block in [summary, *details]:
+                self.assertNotRegex(block, r"camera_view:|perform-action|button\.press|\btoggle\b|as_timestamp|timedelta|last_updated")
+            for block, heading, device, camera in zip(details, headings, (
+                "sensor_portao_garagem_carros", "sensor_portao_entrada_pedestres", "sensor_porta_escritorio"
+            ), ("07", "01", None)):
+                contact = f"binary_sensor.{device}_contact"
+                self.assertEqual(summary.count(contact), 1)
+                self.assertIn(f"heading: {heading}\n", block)
+                self.assertIn(f"states('{contact}')", block)
+                self.assertIn("relative_time(e.last_changed)", block)
+                self.assertIn("hours_to_show: 24", block)
+                self.assertIn(f"entity: {contact}\n", block)
+                self.assertIn(f"entity: sensor.{device}_battery\n", block)
+                self.assertIn(f"entity: sensor.zigbee_coverage_{device}\n", block)
+                if camera:
+                    self.assertIn(f"navigation_path: /{cameras}/camera-{camera}", block)
+                else:
+                    self.assertNotIn("navigation_path:", block)
+
     def test_dashboards_are_registered_with_the_right_audience(self) -> None:
         configuration = CONFIGURATION.read_text(encoding="utf-8")
 

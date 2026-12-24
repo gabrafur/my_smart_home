@@ -12,6 +12,13 @@
     "/painel-seguranca": "/seguranca-en"
   },
   "exact": {
+    "Porta do escritório": "Office door",
+    "Pedestres": "Pedestrian gate",
+    "Acessos": "Access",
+    "Contato": "Contact",
+    "Ver câmera": "View camera",
+    "Sinal no mapa": "Map signal",
+    "Ping do NVR": "NVR ping",
     "Câmeras": "Cameras",
     "Grade": "Grid",
     "Área externa": "Street side",
@@ -734,6 +741,18 @@
     "SSD"
   ],
   "phrases": [
+    ["Último estado no HA", "Last state in HA"],
+    ["**Garagem**", "**Garage**"],
+    ["**Pedestres**", "**Pedestrian gate**"],
+    ["**Escritório**", "**Office door**"],
+    ["🟢 Fechada", "🟢 Closed"],
+    ["🟢 Fechado", "🟢 Closed"],
+    ["🟠 Não fechada", "🟠 Not closed"],
+    ["🟠 Não fechado", "🟠 Not closed"],
+    ["Sem leitura'", "No reading'"],
+    ["Responde ao ping", "Ping OK"],
+    ["Sem resposta'", "No ping response'"],
+    ["· mudança {{ relative_time(e.last_changed) }}", "· change {{ relative_time(e.last_changed) }}"],
     ["Lacuna de coleta", "Collection gap"],
     ["Sem medição no mapa", "No map reading"],
     ["Aguardando o mesmo mapa", "Waiting for matching map data"],

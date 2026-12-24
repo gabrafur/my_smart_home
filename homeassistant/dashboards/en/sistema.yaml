@@ -22,6 +22,14 @@ views:
         show_state: true
         tap_action:
           action: more-info
+      - type: entity
+        entity: binary_sensor.cftv_nvr_online
+        name: NVR ping
+        show_name: true
+        show_state: true
+        tap_action:
+          action: navigate
+          navigation_path: /casa-en/seguranca
     sections:
       - type: grid
         column_span: 3
