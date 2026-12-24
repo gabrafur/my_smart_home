@@ -614,31 +614,58 @@ stay in HA).
 ## Emergency cooling
 
 Node-RED turns on `climate.ar_condicionado_escritorio` in cool mode, 16 °C and
-high fan when `sensor.raspberry_pi_cpu_temperature` stays above 72 °C for 2
-minutes, that is, close to the 75 °C warning alert and before the 82 °C
-critical, instead of waiting for the critical temperature. On startup,
+high fan when `sensor.raspberry_pi_cpu_temperature` stays above 67 °C for 2
+minutes, that is, before the 75 °C warning alert and the 82 °C critical, instead of waiting for the critical temperature. On startup,
 temperature and ownership are reconciled both ways: a CPU still hot guarantees
-the emergency control; if the helper is on and the CPU is already below 65 °C, a
-new 10-minute normalization window starts. The range between 65 °C and 72 °C is
+the emergency control; if the helper is on and the CPU is already below 62 °C, a
+new 10-minute normalization window starts. The range between 62 °C and 67 °C is
 the hysteresis: it causes no commands, so the air conditioner does not keep
 turning on and off around a single value.
+
+Since 24/12/2026 there are two more starts, because the 2-minute window cannot see
+a short peak. That day the firmware recorded a thermal limit at 10:29 UTC and no
+CPU sensor sample went past 69 °C:
+
+- **Firmware thermal limit:** `sensor.raspberry_pi_throttled_hex` shows an active
+  limit or a new record. The temperature limit (bits 3 and 19) counts, and so does
+  a frequency cap or throttling without undervoltage (bits 1, 2, 17 and 18).
+  Undervoltage alone does not turn the air conditioner on.
+- **Peak:** the CPU goes past 70 °C for 5 seconds.
+
+Both use the same path: 16 °C (the unit's minimum), cool mode and high fan. Retries
+continue even if the CPU has already cooled down, and the air conditioner stays on
+for at least 10 minutes from the latest limit. The normal restoration rule applies after that. Firmware
+records only clear when the Raspberry reboots. So a second peak in the same boot is
+only noticed if the limit is active when it is sampled, once a minute, or if the CPU
+goes past the temperature limits.
+If the air conditioner is off the network, a thermal limit stays pending for 30
+minutes, even across a Node-RED restart, with one attempt per minute. Without a CPU
+reading, an air conditioner already running for the emergency stays on until the
+reading returns.
+A limit that arrives while the flow is running another operation waits 60 seconds and
+tries again, up to five times.
 
 The limits live in a single definition,
 `nodered/tools/raspberry-pi-cooling-policy.mjs`, applied to the tab by
 `npm --prefix nodered run flows:update-raspberry-cooling-thresholds` (nodes,
 startup classifier and notification texts, without touching the layout). The
 test `flows:test-raspberry-cooling` checks those limits against the Home
-Assistant package's alerts: start below the warning and at most 5 °C from it,
-with at least 5 °C of hysteresis. On 03/12/2026, the hourly maximum of the
-previous 14 days was between 60 °C and 67 °C, below the new start.
+Assistant package's alerts: start below the warning, with at least 5 °C of
+hysteresis. Until 24/12/2026 the start was 72 °C and the restoration 65 °C. The owner
+asked for an earlier start: over the previous three days the mean was 59 °C, 99% of
+the samples were at or below 65 °C, and 67 °C for 2 minutes would have started the
+air conditioner twice; 72 °C, never. In the same period 93% of the samples were below
+62 °C, and the longest wait for 10 minutes in a row below it was 144 minutes.
 
 Before controlling the equipment, the flow checks the climate entity is
 available and saves its mode, temperature and fan in
-`input_text.raspberry_pi_emergency_cooling_previous_climate`. The helper
-`input_boolean.raspberry_pi_emergency_cooling` is only turned on after the
-three emergency commands complete successfully. So it represents actual
-ownership and is never used to turn off an air conditioner the flow did not
-control.
+`input_text.raspberry_pi_emergency_cooling_previous_climate`. When the unit is off,
+the saved set point is the last one kept by
+`sensor.termostatos_ultima_temperatura_ajustada`. Only then does it turn on
+`input_boolean.raspberry_pi_emergency_cooling`, and it sends the commands last. So any
+failure or restart halfway leaves the helper on and goes through the same release.
+With the helper off, the flow has not touched the air conditioner and ignores any
+saved state.
 
 When emergency control starts, the flow keeps the stable-ID notice in Home
 Assistant's notification center and sends the same message only to the logical
@@ -646,20 +673,26 @@ role `resident_primary` through the mobile hub. In parallel, it calls the Alexa
 hub with `voice_assistant_primary`. The hubs keep `queue: all` to wait for the
 reconnection to Home Assistant without duplicating the cooling decision.
 
-After 10 minutes below 65 °C, the earlier state is restored: if the air
+After 10 minutes below 62 °C, the earlier state is restored: if the air
 conditioner was off, it goes back to off; if it was in use, HVAC mode,
 temperature and fan mode are reapplied. The flow confirms the restored state
 before releasing ownership. The snapshot lives in Home Assistant to survive a
 Node-RED restart. Start or restore failures use at most three attempts, 60
 seconds apart and preceded by a new temperature check. After that, the flow
-fails safely and creates a stable-ID persistent notification; there is no
-unbounded retry loop.
+creates a stable-ID persistent notification, keeps ownership and tries to release the
+air conditioner again in every 10-minute window. If the unit answers and has already
+left 16 °C but does not confirm some setting, the flow stops after three windows and
+sends a notice.
 
-If an installation updates while the old helper is already on, but the new
-snapshot does not exist yet, the closing uses `climate.turn_off` as a fallback
-compatible with the earlier behavior and records that condition in the recovery
-notification. That notification goes by push to the main phone; the persistent
-emergency alert is removed and no normalization notice stays in Home Assistant.
+**The flow never turns off an air conditioner that was already on.** At the end it
+goes back to how it was before the trigger: mode, temperature and fan. If
+someone turns it off during the emergency, it stays off (the flow cannot tell this from
+a power loss of the unit). A new thermal limit still turns it on again. A unit that
+was off gets its set point and fan back before being turned off. If there is no saved
+state at the end, the air conditioner stays on at 23 °C with automatic fan, and the
+recovery notification asks the owner to turn it off if it is not needed. That
+notification goes by push to the main phone; the persistent emergency alert is
+removed and no normalization notice stays in Home Assistant.
 
 ### Following it on the dashboard
 
@@ -712,7 +745,7 @@ The release needed the reconciliation inject because of a detail of the state
 node with `for` (node-red-contrib-home-assistant-websocket 0.80.3). After
 firing, the node stays "active" and only starts counting again after seeing a
 state outside the condition. It also does not start counting on deploy. With the
-real CPU always below 65 °C, the 10-minute window did not restart on its own. In
+real CPU always below 65 °C (the limit then; now 62 °C), the 10-minute window did not restart on its own. In
 real heating, the CPU goes above 65 °C, the node is rearmed and normalization
 proceeds on its own. A future synthetic test must repeat that reconciliation
 step.

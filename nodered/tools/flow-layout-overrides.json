@@ -1778,40 +1778,40 @@
           "y": 460
         },
         "8c3d9e9163059731": {
-          "x": 2050,
+          "x": 2340,
           "y": 560
         },
         "2e77d30f5abbb9e8": {
-          "x": 2350,
+          "x": 2640,
           "y": 560
         },
         "cc598d0965e30fe5": {
-          "x": 2570,
+          "x": 2860,
           "y": 560
         },
         "a32c4cc997cdaee0": {
-          "x": 2830,
+          "x": 3120,
           "y": 560
         },
         "47cae39680ac8969": {
-          "x": 3090,
+          "x": 3380,
           "y": 560
         },
         "c57195edaf731fea": {
-          "x": 3370,
+          "x": 3660,
           "y": 560
         },
         "303ec8403542617c": {
-          "x": 3650,
+          "x": 3940,
           "y": 560
         },
         "bed05acc4339b69c": {
-          "x": 3920,
+          "x": 4210,
           "y": 560
         },
         "a6f0fa154aac7b84": {
-          "x": 4210,
-          "y": 540
+          "x": 2110,
+          "y": 460
         },
         "0cca7636547bd45c": {
           "x": 4490,
@@ -1858,19 +1858,19 @@
           "y": 220
         },
         "rpi_layout_validation_failure_out": {
-          "x": 3825,
+          "x": 4115,
           "y": 640
         },
         "aa1a0d2a4b3dfd43": {
-          "x": 4100,
+          "x": 4390,
           "y": 660
         },
         "b826f528fd92e2bd": {
-          "x": 4100,
+          "x": 4390,
           "y": 700
         },
         "048e2325e2e65944": {
-          "x": 4100,
+          "x": 4390,
           "y": 740
         },
         "rpi_layout_restore_decision_failure_out": {
@@ -1962,40 +1962,40 @@
           "y": 460
         },
         "8c3d9e9163059731": {
-          "x": 2050,
+          "x": 2340,
           "y": 560
         },
         "2e77d30f5abbb9e8": {
-          "x": 2350,
+          "x": 2640,
           "y": 560
         },
         "cc598d0965e30fe5": {
-          "x": 2570,
+          "x": 2860,
           "y": 560
         },
         "a32c4cc997cdaee0": {
-          "x": 2830,
+          "x": 3120,
           "y": 560
         },
         "47cae39680ac8969": {
-          "x": 3090,
+          "x": 3380,
           "y": 560
         },
         "c57195edaf731fea": {
-          "x": 3370,
+          "x": 3660,
           "y": 560
         },
         "303ec8403542617c": {
-          "x": 3650,
+          "x": 3940,
           "y": 560
         },
         "bed05acc4339b69c": {
-          "x": 3920,
+          "x": 4210,
           "y": 560
         },
         "a6f0fa154aac7b84": {
-          "x": 4210,
-          "y": 540
+          "x": 2110,
+          "y": 460
         },
         "0cca7636547bd45c": {
           "x": 4490,
@@ -2022,7 +2022,7 @@
           "y": 620
         },
         "80a75ea8907407b3": {
-          "x": 1380,
+          "x": 1700,
           "y": 720
         },
         "213e93913539d640": {
@@ -2054,8 +2054,8 @@
           "y": 980
         },
         "58fc2938de8879ce": {
-          "x": 1860,
-          "y": 940
+          "x": 3290,
+          "y": 960
         },
         "54e8149a2939446d": {
           "x": 1900,
@@ -2078,35 +2078,23 @@
           "y": 960
         },
         "d4a1580cc965ba33": {
-          "x": 3070,
+          "x": 3540,
           "y": 1040
         },
         "feff1e28b5cf244b": {
-          "x": 3360,
+          "x": 3820,
           "y": 1040
         },
         "ff9a68d5d76c1aab": {
-          "x": 3630,
+          "x": 4080,
           "y": 1040
-        },
-        "6e624c181ac580f8": {
-          "x": 3900,
-          "y": 1040
-        },
-        "9b036ac57fe732eb": {
-          "x": 4220,
-          "y": 1100
-        },
-        "87c69add421941ca": {
-          "x": 4500,
-          "y": 1100
         },
         "b9a3beb0d37aad9a": {
-          "x": 4220,
+          "x": 4350,
           "y": 980
         },
         "33cff748799e2546": {
-          "x": 4500,
+          "x": 4600,
           "y": 980
         },
         "ff69bc148fd602ce": {
@@ -2186,20 +2174,16 @@
           "y": 1440
         },
         "aa1a0d2a4b3dfd43": {
-          "x": 4100,
+          "x": 4390,
           "y": 660
         },
         "b826f528fd92e2bd": {
-          "x": 4100,
+          "x": 4390,
           "y": 700
         },
         "048e2325e2e65944": {
-          "x": 4100,
+          "x": 4390,
           "y": 740
-        },
-        "2721ff200d00c0f6": {
-          "x": 900,
-          "y": 800
         },
         "rpi_layout_finalize_started_out": {
           "x": 4670,
@@ -2212,10 +2196,6 @@
         "rpi_layout_finalize_recovery_clear_out": {
           "x": 4670,
           "y": 580
-        },
-        "rpi_layout_cancel_snapshot_clear_out": {
-          "x": 1540,
-          "y": 780
         },
         "93a520c87fdd951a": {
           "x": 735,
@@ -2254,12 +2234,8 @@
           "y": 630
         },
         "rpi_layout_validation_failure_out": {
-          "x": 3825,
+          "x": 4115,
           "y": 640
-        },
-        "rpi_layout_startup_rollback_in": {
-          "x": 1080,
-          "y": 940
         },
         "rpi_layout_classifier_rollback_out": {
           "x": 1285,
@@ -2270,8 +2246,8 @@
           "y": 760
         },
         "rpi_layout_cancel_restore_out": {
-          "x": 1540,
-          "y": 700
+          "x": 1885,
+          "y": 720
         },
         "rpi_layout_startup_timer_in": {
           "x": 965,
@@ -2326,16 +2302,16 @@
           "y": 1120
         },
         "rpi_layout_restore_validation_failure_out": {
-          "x": 3825,
-          "y": 1080
+          "x": 4255,
+          "y": 1090
         },
         "rpi_layout_restore_wait_in": {
           "x": 2880,
           "y": 1080
         },
         "rpi_layout_restore_off_wait_out": {
-          "x": 2020,
-          "y": 920
+          "x": 1770,
+          "y": 930
         },
         "rpi_layout_restore_fan_wait_out": {
           "x": 2685,
@@ -2384,6 +2360,112 @@
         "rpi_emergency_cooling_push_primary__hub_call": {
           "x": 1570,
           "y": 1460
+        },
+        "rpi_thermal_flags": {
+          "x": 2780,
+          "y": 100
+        },
+        "rpi_thermal_flags_decide": {
+          "x": 3120,
+          "y": 100
+        },
+        "rpi_thermal_peak": {
+          "x": 2790,
+          "y": 180
+        },
+        "rpi_thermal_peak_prepare": {
+          "x": 3110,
+          "y": 180
+        },
+        "rpi_thermal_start_out": {
+          "x": 3395,
+          "y": 140
+        },
+        "rpi_thermal_hold_in": {
+          "x": 2665,
+          "y": 300
+        },
+        "rpi_thermal_hold_check": {
+          "x": 2840,
+          "y": 300
+        },
+        "rpi_thermal_hold_prepare": {
+          "x": 3110,
+          "y": 300
+        },
+        "rpi_thermal_window_out": {
+          "x": 3395,
+          "y": 300
+        },
+        "rpi_thermal_window_in": {
+          "x": 1425,
+          "y": 280
+        },
+        "rpi_thermal_hold_out": {
+          "x": 4670,
+          "y": 460
+        },
+        "rpi_thermal_retry_check": {
+          "x": 1390,
+          "y": 680
+        },
+        "rpi_thermal_retry_out": {
+          "x": 1575,
+          "y": 640
+        },
+        "rpi_thermal_group": {
+          "x": 2614,
+          "y": 39,
+          "w": 982,
+          "h": 352
+        },
+        "rpi_thermal_busy_in": {
+          "x": 2665,
+          "y": 240
+        },
+        "rpi_thermal_busy_wait": {
+          "x": 2850,
+          "y": 240
+        },
+        "rpi_thermal_busy_retry_out": {
+          "x": 3035,
+          "y": 240
+        },
+        "rpi_thermal_busy_out": {
+          "x": 1285,
+          "y": 60
+        },
+        "rpi_thermal_window_again_out": {
+          "x": 1620,
+          "y": 1180
+        },
+        "rpi_thermal_applied_out": {
+          "x": 4390,
+          "y": 780
+        },
+        "rpi_thermal_window_failed_out": {
+          "x": 835,
+          "y": 1215
+        },
+        "rpi_restore_was_off": {
+          "x": 3050,
+          "y": 1040
+        },
+        "rpi_thermal_owner_unread": {
+          "x": 950,
+          "y": 1060
+        },
+        "rpi_thermal_owner_unread_out": {
+          "x": 1115,
+          "y": 1060
+        },
+        "rpi_thermal_release_partial_out": {
+          "x": 755,
+          "y": 1280
+        },
+        "rpi_thermal_release_partial_in": {
+          "x": 4200,
+          "y": 930
         }
       },
       "geometry_final": true,

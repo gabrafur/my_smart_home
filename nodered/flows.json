@@ -49,7 +49,7 @@
         "disabled": false,
         "env": [],
         "id": "456b32bd5d59b0d6",
-        "info": "Controla o resfriamento de emergência do Raspberry Pi. Inicia após 2 minutos acima de 72 °C; reconcilia ownership e temperatura no startup; encerra após 10 minutos abaixo de 65 °C; preserva o estado anterior do climate em helper persistente; limita falhas a três tentativas espaçadas por 60 segundos.",
+        "info": "Controla o resfriamento de emergência do Raspberry Pi. Inicia após 2 minutos acima de 67 °C; inicia também quando o firmware registra limite térmico ou em pico acima de 70 °C; reconcilia ownership e temperatura no startup; encerra após 10 minutos abaixo de 62 °C; preserva o estado anterior do climate em helper persistente; limita falhas a três tentativas espaçadas por 60 segundos.",
         "label": "resfriamento_raspberry_pi",
         "type": "tab"
     },
@@ -538,7 +538,9 @@
             "rpi_layout_hot_retry_in",
             "rpi_layout_cancel_timer_in",
             "rpi_layout_classifier_ownership_out",
-            "1230911162023a8c"
+            "1230911162023a8c",
+            "rpi_thermal_busy_out",
+            "rpi_thermal_window_in"
         ],
         "style": {
             "color": "#a4a4a4",
@@ -581,7 +583,6 @@
             "aa1a0d2a4b3dfd43",
             "b826f528fd92e2bd",
             "048e2325e2e65944",
-            "2721ff200d00c0f6",
             "93a520c87fdd951a",
             "rpi_layout_start_failure_in",
             "rpi_layout_snapshot_failure_out",
@@ -593,8 +594,13 @@
             "rpi_layout_finalize_started_out",
             "rpi_layout_finalize_failure_clear_out",
             "rpi_layout_finalize_recovery_clear_out",
-            "rpi_layout_cancel_snapshot_clear_out",
-            "f71ecfdcd2a551e4"
+            "f71ecfdcd2a551e4",
+            "rpi_thermal_hold_out",
+            "rpi_thermal_retry_check",
+            "rpi_thermal_retry_out",
+            "rpi_thermal_applied_out",
+            "notification_hub_wire_out_27f069370b8d",
+            "notification_hub_wire_in_27f069370b8d"
         ],
         "style": {
             "color": "#a4a4a4",
@@ -631,9 +637,6 @@
             "d4a1580cc965ba33",
             "feff1e28b5cf244b",
             "ff9a68d5d76c1aab",
-            "6e624c181ac580f8",
-            "9b036ac57fe732eb",
-            "87c69add421941ca",
             "b9a3beb0d37aad9a",
             "33cff748799e2546",
             "ff69bc148fd602ce",
@@ -645,7 +648,6 @@
             "787769d2959d6ad5",
             "c23c6d5c4ce5c532",
             "429438d87ff983ef",
-            "rpi_layout_startup_rollback_in",
             "rpi_layout_startup_timer_in",
             "rpi_layout_cancel_timer_out",
             "rpi_layout_stop_prepare_in",
@@ -655,7 +657,14 @@
             "rpi_layout_restore_validation_failure_out",
             "rpi_layout_restore_wait_in",
             "rpi_layout_restore_off_wait_out",
-            "rpi_layout_restore_fan_wait_out"
+            "rpi_layout_restore_fan_wait_out",
+            "rpi_thermal_window_again_out",
+            "rpi_thermal_window_failed_out",
+            "rpi_thermal_release_partial_out",
+            "rpi_thermal_release_partial_in",
+            "rpi_restore_was_off",
+            "rpi_thermal_owner_unread",
+            "rpi_thermal_owner_unread_out"
         ],
         "style": {
             "color": "#a4a4a4",
@@ -15601,7 +15610,7 @@
         "forUnits": "minutes",
         "g": "c8f8e5b532232a4f",
         "id": "9b0dbe523189f263",
-        "ifState": "72",
+        "ifState": "67",
         "ifStateOperator": "gt",
         "ifStateType": "num",
         "ignoreCurrentStateUnavailable": true,
@@ -15609,7 +15618,7 @@
         "ignorePrevStateNull": false,
         "ignorePrevStateUnavailable": true,
         "ignorePrevStateUnknown": true,
-        "name": "CPU > 72 °C por 2 min",
+        "name": "CPU > 67 °C por 2 min",
         "outputInitially": false,
         "outputOnlyOnStateChange": false,
         "outputProperties": [
@@ -15740,12 +15749,6 @@
                 "propertyType": "msg",
                 "value": "$entities(\"input_boolean.raspberry_pi_emergency_cooling\").state",
                 "valueType": "jsonata"
-            },
-            {
-                "property": "stored_snapshot",
-                "propertyType": "msg",
-                "value": "$entities(\"input_text.raspberry_pi_emergency_cooling_previous_climate\").state",
-                "valueType": "jsonata"
             }
         ],
         "outputs": 1,
@@ -15768,7 +15771,7 @@
     },
     {
         "finalize": "",
-        "func": "const temperature = Number(msg.cpu_temperature);\nconst owner = msg.cooling_owner;\nlet pendingSnapshot = null;\n\nif (typeof msg.stored_snapshot === \"string\") {\n    const rawSnapshot = msg.stored_snapshot.trim();\n    const transientStates = new Set([\"\", \"unknown\", \"unavailable\", \"none\", \"null\"]);\n    if (!transientStates.has(rawSnapshot.toLowerCase())) {\n        try {\n            const parsed = JSON.parse(rawSnapshot);\n            if (parsed && typeof parsed.state === \"string\") pendingSnapshot = parsed;\n            else node.warn(\"Snapshot pendente inválido no startup: contrato ausente\");\n        } catch (error) {\n            node.warn(\"Snapshot pendente inválido no startup: \" + error.message);\n        }\n    }\n}\n\nif (!Number.isFinite(temperature)) {\n    node.warn(\"Reconciliação ignorada: temperatura da CPU inválida.\");\n    return null;\n}\n\nmsg.trigger_temperature = temperature;\nif (temperature > 72) {\n    msg.operation = \"start\";\n    msg.start_source = \"startup_reconciliation\";\n    if (owner === \"off\" && pendingSnapshot) msg.previous_climate = pendingSnapshot;\n    return [msg, null];\n}\n\nif (owner === \"on\" && temperature < 65) {\n    msg.operation = \"stop\";\n    msg.stop_source = \"startup_reconciliation\";\n    return [null, msg];\n}\n\nif (owner === \"off\" && temperature < 65 && pendingSnapshot) {\n    msg.operation = \"rollback\";\n    msg.stop_source = \"startup_incomplete_acquisition\";\n    msg.previous_climate = pendingSnapshot;\n    flow.set(\"rpi_emergency_cooling_operation\", \"rollback\");\n    node.warn(\"Retomando rollback de uma aquisição interrompida antes do ownership.\");\n    return [null, null, msg];\n}\n\nnode.status({ fill: \"grey\", shape: \"ring\", text: owner === \"on\" ? \"aguardando faixa segura\" : \"sem ação\" });\nreturn null;",
+        "func": "const temperature = Number.parseFloat(msg.cpu_temperature);\nconst owner = msg.cooling_owner;\n\nif (!Number.isFinite(temperature) || ![\"on\", \"off\"].includes(owner)) {\n    msg.failure_reason = \"leitura da CPU ou do ownership indisponível na inicialização\";\n    return [null, null, msg];\n}\n\nmsg.trigger_temperature = temperature;\nmsg.attempt = 1;\nconst pending = flow.get(\"rpi_thermal_limit_pending\", \"persistent\");\nif (pending && Date.now() - pending.at < 1800000) {\n    msg.operation = \"start\";\n    Object.assign(msg, { start_source: pending.source, start_committed: true, limit_at: pending.at });\n    return [msg, null, null];\n}\n\nif (temperature > 67) {\n    msg.operation = \"start\";\n    msg.start_source = \"startup_reconciliation\";\n    return [msg, null, null];\n}\n\nif (owner === \"on\" && temperature < 62) {\n    msg.operation = \"stop\";\n    msg.stop_source = \"startup_reconciliation\";\n    return [null, msg, null];\n}\n\nnode.status({ fill: \"grey\", shape: \"ring\", text: owner === \"on\" ? \"aguardando faixa segura\" : \"sem ação\" });\nreturn null;",
         "g": "c8f8e5b532232a4f",
         "id": "566d191a914b687b",
         "initialize": "",
@@ -15834,14 +15837,14 @@
     },
     {
         "finalize": "",
-        "func": "const LOCK_KEY = \"rpi_emergency_cooling_operation\";\nconst owner = msg.cooling_owner;\n\nif (owner === \"on\" && msg.start_source !== \"startup_reconciliation\") {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"já controlado pelo fluxo\" });\n    return null;\n}\n\nif (!['on', 'off'].includes(owner)) {\n    msg.failure_reason = \"helper de ownership em estado \" + String(owner || \"desconhecido\");\n    return [null, msg];\n}\n\nif (flow.get(LOCK_KEY)) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"operação já em andamento\" });\n    return null;\n}\n\nflow.set(LOCK_KEY, \"start\");\nmsg.operation = \"start\";\nmsg.start_mode = owner === \"on\" ? \"reconcile\" : \"acquire\";\nmsg.attempt = Number(msg.attempt || 1);\nnode.status({ fill: \"yellow\", shape: \"dot\", text: msg.start_mode === \"reconcile\" ? \"reconciliando\" : \"assumindo controle\" });\nreturn [msg, null];",
+        "func": "const owner = msg.cooling_owner;\nconst committed = msg.start_committed === true;\nconst attempt = Math.max(1, Number(msg.attempt || 1));\ndelete msg.lock_held;\nif (committed) {\n    if (attempt === 1) flow.set(\"rpi_thermal_limit_id\", msg.limit_id = msg.limit_id || Date.now() + \"-\" + Math.random());\n    if (attempt > 1 && msg.limit_id !== flow.get(\"rpi_thermal_limit_id\")) {\n        node.status({ fill: \"blue\", shape: \"ring\", text: \"um limite mais novo já está em curso\" });\n        return null;\n    }\n    msg.limit_at = msg.limit_at || Date.now();\n    flow.set(\"rpi_thermal_limit_pending\", { at: msg.limit_at, source: msg.start_source }, \"persistent\");\n}\n\nif (!committed && attempt > 1 && msg.start_id && msg.start_id !== flow.get(\"rpi_emergency_cooling_start_id\")) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"tentativa antiga descartada\" });\n    return null;\n}\n\nif (flow.get(\"rpi_emergency_cooling_operation\")) {\n    // Um limite térmico espera a operação em curso; os demais gatilhos já são cobertos por ela.\n    msg.busy_waits = Number(msg.busy_waits || 0) + 1;\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"operação já em andamento\" });\n    return committed && msg.busy_waits <= 5 ? [null, null, msg] : null;\n}\n\nif (![\"on\", \"off\"].includes(owner)) {\n    msg.failure_reason = \"helper de ownership em estado \" + String(owner || \"desconhecido\");\n    return [null, msg, null];\n}\n\nconst startup = msg.start_source === \"startup_reconciliation\";\nconst incomplete = Boolean(flow.get(\"rpi_emergency_cooling_incomplete\", \"persistent\"));\nif (owner === \"on\" && attempt === 1 && !startup && !committed && !incomplete) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"já controlado pelo fluxo\" });\n    return null;\n}\n\nif (attempt === 1) msg.renewed = owner === \"on\" && committed && !incomplete;\nmsg.operation = \"start\";\nmsg.start_mode = owner === \"on\" ? \"reconcile\" : \"acquire\";\nmsg.attempt = attempt;\nmsg.start_id = msg.start_id || Date.now() + \"-\" + Math.random();\nmsg.lock_held = true;\nflow.set(\"rpi_emergency_cooling_start_id\", msg.start_id);\nflow.set(\"rpi_emergency_cooling_operation\", \"start\");\nflow.set(\"rpi_emergency_cooling_incomplete\", true, \"persistent\"); // só a confirmação limpa: até lá um gatilho novo reaplica\nnode.status({ fill: \"yellow\", shape: \"dot\", text: msg.start_mode === \"reconcile\" ? \"reconciliando\" : \"assumindo controle\" });\nreturn [msg, null, null];",
         "g": "c8f8e5b532232a4f",
         "id": "482e20c891bc1dd8",
-        "initialize": "",
+        "initialize": "flow.set(\"rpi_emergency_cooling_operation\", null); // o restart interrompe a operação; o ownership a retoma",
         "libs": [],
         "name": "Idempotência + lock de início",
         "noerr": 0,
-        "outputs": 2,
+        "outputs": 3,
         "timeout": 0,
         "type": "function",
         "wires": [
@@ -15850,6 +15853,9 @@
             ],
             [
                 "rpi_layout_lock_failure_out"
+            ],
+            [
+                "rpi_thermal_busy_out"
             ]
         ],
         "x": 1100,
@@ -15859,7 +15865,7 @@
     {
         "bytopic": "all",
         "duration": "10",
-        "extend": false,
+        "extend": true,
         "g": "c8f8e5b532232a4f",
         "id": "a35f9d7d54ac6026",
         "name": "Retomar janela de 10 min",
@@ -15930,10 +15936,10 @@
                 "valueType": "entity"
             },
             {
-                "property": "stored_snapshot",
+                "property": "last_set",
                 "propertyType": "msg",
-                "value": "$entities(\"input_text.raspberry_pi_emergency_cooling_previous_climate\").state",
-                "valueType": "jsonata"
+                "valueType": "jsonata",
+                "value": "$lookup($entities(\"sensor.termostatos_ultima_temperatura_ajustada\").attributes.temperatures, \"climate.ar_condicionado_escritorio\")"
             }
         ],
         "outputs": 1,
@@ -15956,7 +15962,7 @@
     },
     {
         "finalize": "",
-        "func": "const state = msg.climate_state;\nconst entity = msg.climate_entity;\n\nif (!entity || ['unknown', 'unavailable', undefined, null, ''].includes(state)) {\n    msg.failure_reason = \"climate indisponível (estado \" + String(state || \"ausente\") + \")\";\n    node.status({ fill: \"red\", shape: \"ring\", text: \"climate indisponível\" });\n    return [null, null, msg];\n}\n\nif (msg.start_mode === \"acquire\" && !msg.previous_climate && typeof msg.stored_snapshot === \"string\" && msg.stored_snapshot.trim()) {\n    try {\n        const parsed = JSON.parse(msg.stored_snapshot);\n        if (parsed && typeof parsed.state === \"string\") msg.previous_climate = parsed;\n    } catch (error) {\n        node.warn(\"Snapshot persistente inválido; capturando estado atual: \" + error.message);\n    }\n}\n\nif (msg.start_mode === \"acquire\" && !msg.previous_climate) {\n    const temperature = Number(entity.attributes?.temperature);\n    const fanMode = entity.attributes?.fan_mode;\n    msg.previous_climate = {\n        state,\n        temperature: Number.isFinite(temperature) ? temperature : null,\n        fan_mode: typeof fanMode === \"string\" && fanMode ? fanMode : null,\n        captured_at: new Date().toISOString()\n    };\n}\n\nreturn msg.start_mode === \"acquire\" ? [msg, null, null] : [null, msg, null];",
+        "func": "const state = msg.climate_state;\nconst entity = msg.climate_entity;\n\nif (!entity || [\"unknown\", \"unavailable\", undefined, null, \"\"].includes(state)) {\n    msg.failure_reason = \"climate indisponível (estado \" + String(state || \"ausente\") + \")\";\n    node.status({ fill: \"red\", shape: \"ring\", text: \"climate indisponível\" });\n    return [null, null, msg];\n}\n\nif (msg.start_mode !== \"acquire\") return [null, msg, null];\n\n// Nada foi comandado ainda: o estado de agora é o que deve voltar no fim.\n// Desligado, o aparelho não informa o ajuste; vale o último que o Home Assistant guardou.\n// 16 °C ali pode ser sobra de uma emergência: nesse caso vale o ajuste do ciclo anterior, ou 23 °C.\nconst SET_POINT = \"rpi_ac_previous_set_point\";\nconst last = Number.parseFloat(msg.last_set?.temperature);\nconst stored = last > 16 ? last : flow.get(SET_POINT, \"persistent\") || 23;\nconst temperature = Number.parseFloat(entity.attributes?.temperature ?? (state === \"off\" ? stored : null));\nif (Number.isFinite(temperature)) flow.set(SET_POINT, temperature, \"persistent\");\nconst fanMode = entity.attributes?.fan_mode;\nmsg.previous_climate = {\n    state,\n    temperature: Number.isFinite(temperature) ? temperature : null,\n    fan_mode: typeof fanMode === \"string\" && fanMode ? fanMode : null,\n    captured_at: new Date().toISOString()\n};\nreturn [msg, null, null];",
         "g": "5ae977feca8f9b01",
         "id": "b8c032f35ca26623",
         "initialize": "",
@@ -15971,7 +15977,7 @@
                 "26d9d7195ce14910"
             ],
             [
-                "8c3d9e9163059731"
+                "notification_hub_wire_out_27f069370b8d"
             ],
             [
                 "rpi_layout_snapshot_failure_out"
@@ -16008,12 +16014,13 @@
         "version": 7,
         "wires": [
             [
-                "8c3d9e9163059731"
+                "a6f0fa154aac7b84"
             ]
         ],
         "x": 1850,
         "y": 460,
-        "z": "456b32bd5d59b0d6"
+        "z": "456b32bd5d59b0d6",
+        "outputs": 1
     },
     {
         "finalize": "",
@@ -16032,7 +16039,7 @@
                 "2e77d30f5abbb9e8"
             ]
         ],
-        "x": 2050,
+        "x": 2340,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
@@ -16066,7 +16073,7 @@
                 "cc598d0965e30fe5"
             ]
         ],
-        "x": 2350,
+        "x": 2640,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
@@ -16100,7 +16107,7 @@
                 "a32c4cc997cdaee0"
             ]
         ],
-        "x": 2570,
+        "x": 2860,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
@@ -16134,7 +16141,7 @@
                 "47cae39680ac8969"
             ]
         ],
-        "x": 2830,
+        "x": 3120,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
@@ -16160,7 +16167,7 @@
                 "c57195edaf731fea"
             ]
         ],
-        "x": 3090,
+        "x": 3380,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
@@ -16205,7 +16212,7 @@
                 "303ec8403542617c"
             ]
         ],
-        "x": 3370,
+        "x": 3660,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
@@ -16229,25 +16236,25 @@
                 "rpi_layout_validation_failure_out"
             ]
         ],
-        "x": 3650,
+        "x": 3940,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
     {
         "finalize": "",
-        "func": "if (msg.start_mode === \"reconcile\") {\n    flow.set(\"rpi_emergency_cooling_operation\", null);\n    node.status({ fill: \"green\", shape: \"dot\", text: \"reconciliado sem duplicar alerta\" });\n    return [null, msg, msg];\n}\nreturn [msg, null, null];",
+        "func": "if (msg.start_mode === \"acquire\") return [msg, null, null, null];\nflow.set(\"rpi_emergency_cooling_operation\", null);\nflow.set(\"rpi_emergency_cooling_incomplete\", null, \"persistent\");\nflow.set(\"rpi_thermal_limit_pending\", null, \"persistent\");\nflow.set(\"rpi_emergency_cooling_release_windows\", 0);\ndelete msg.lock_held;\nnode.status({ fill: \"green\", shape: \"dot\", text: msg.renewed ? \"ajuste e tempo mínimo renovados\" : \"reconciliado\" });\nreturn msg.renewed ? [null, null, null, msg] : [null, msg, msg, msg];",
         "g": "5ae977feca8f9b01",
         "id": "bed05acc4339b69c",
         "initialize": "",
         "libs": [],
         "name": "Controle concluído",
         "noerr": 0,
-        "outputs": 3,
+        "outputs": 4,
         "timeout": 0,
         "type": "function",
         "wires": [
             [
-                "a6f0fa154aac7b84"
+                "0cca7636547bd45c"
             ],
             [
                 "aa1a0d2a4b3dfd43",
@@ -16255,9 +16262,12 @@
             ],
             [
                 "048e2325e2e65944"
+            ],
+            [
+                "rpi_thermal_applied_out"
             ]
         ],
-        "x": 3920,
+        "x": 4210,
         "y": 560,
         "z": "456b32bd5d59b0d6"
     },
@@ -16279,7 +16289,7 @@
         "labelId": [],
         "mergeContext": "",
         "mustacheAltTags": false,
-        "name": "Assumir ownership após sucesso",
+        "name": "Assumir ownership antes de comandar",
         "outputProperties": [],
         "queue": "none",
         "server": "4126427d5e161a03",
@@ -16288,16 +16298,17 @@
         "version": 7,
         "wires": [
             [
-                "0cca7636547bd45c"
+                "8c3d9e9163059731"
             ]
         ],
-        "x": 4210,
-        "y": 540,
-        "z": "456b32bd5d59b0d6"
+        "x": 2110,
+        "y": 460,
+        "z": "456b32bd5d59b0d6",
+        "outputs": 1
     },
     {
         "finalize": "",
-        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nmsg.started_at = new Date().toISOString();\nnode.status({ fill: \"green\", shape: \"dot\", text: \"resfriamento controlado\" });\nreturn [msg, msg, msg];",
+        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nflow.set(\"rpi_emergency_cooling_incomplete\", null, \"persistent\");\nflow.set(\"rpi_thermal_limit_pending\", null, \"persistent\");\nflow.set(\"rpi_emergency_cooling_release_windows\", 0);\ndelete msg.lock_held;\nmsg.started_at = new Date().toISOString();\nnode.status({ fill: \"green\", shape: \"dot\", text: \"resfriamento controlado\" });\nreturn [msg, msg, msg];",
         "g": "5ae977feca8f9b01",
         "id": "0cca7636547bd45c",
         "initialize": "",
@@ -16309,7 +16320,8 @@
         "type": "function",
         "wires": [
             [
-                "rpi_layout_finalize_started_out"
+                "rpi_layout_finalize_started_out",
+                "rpi_thermal_hold_out"
             ],
             [
                 "rpi_layout_finalize_failure_clear_out"
@@ -16351,14 +16363,14 @@
     },
     {
         "finalize": "",
-        "func": "const LOCK_KEY = \"rpi_emergency_cooling_operation\";\nflow.set(LOCK_KEY, null);\nconst operation = msg.operation || \"start\";\nconst attempt = Math.max(1, Number(msg.attempt || 1));\nconst reason = msg.failure_reason || msg.error?.message || \"falha desconhecida\";\nmsg.failure_reason = reason;\nmsg.failure_operation = operation;\nnode.warn(\"Resfriamento do Raspberry Pi: \" + reason + \" (tentativa \" + attempt + \"/3)\");\n\nif (attempt < 3) {\n    msg.attempt = attempt + 1;\n    delete msg.error;\n    return operation === \"startup\" ? [null, msg, null, null, null] : [msg, null, null, null, null];\n}\n\nmsg.attempt = attempt;\nconst rollback = operation === \"start\" && msg.start_mode === \"acquire\" && msg.control_started && msg.previous_climate;\nconst clearSnapshot = operation === \"start\" && msg.start_mode === \"acquire\" && msg.snapshot_persisted && !rollback;\nif (rollback) msg.operation = \"rollback\";\nif (rollback) flow.set(LOCK_KEY, \"rollback\");\nreturn [null, null, rollback ? msg : null, clearSnapshot ? msg : null, msg];",
+        "func": "if (msg.lock_held) flow.set(\"rpi_emergency_cooling_operation\", null);\ndelete msg.lock_held;\nconst operation = msg.operation || \"start\";\nconst attempt = Math.max(1, Number(msg.attempt || 1));\nconst reason = msg.failure_reason || msg.error?.message || \"falha desconhecida\";\nmsg.failure_reason = reason;\nmsg.failure_operation = operation;\nnode.warn(\"Resfriamento do Raspberry Pi: \" + reason + \" (tentativa \" + attempt + \")\");\n\n// Um limite térmico insiste a cada minuto por 30 minutos; o aviso de falha sai uma vez, na terceira.\n// Se o ar já está em frio a 16 °C e só falta a ventilação, não fica repetindo comandos.\nconst cooling = msg.controlled_climate_state === \"cool\" && Number(msg.controlled_climate_entity?.attributes?.temperature) === 16;\nconst insist = msg.start_committed && !cooling && Date.now() - Number(msg.limit_at || 0) < 1800000;\nif (attempt < 3 || insist) {\n    const next = { ...msg, attempt: attempt + 1 };\n    delete next.error;\n    delete next.failure_reason;\n    delete next.controlled_climate_state;\n    const notice = attempt === 3 ? { ...msg, attempt } : null;\n    return operation === \"startup\" ? [null, next, null, notice] : [next, null, null, notice];\n}\n\nmsg.attempt = attempt;\nflow.set(\"rpi_thermal_limit_pending\", null, \"persistent\");\nif (!msg.start_mode) return [null, null, null, msg];\n// O ar pode ter ficado a meio caminho: mantém o ownership e devolve pela janela de encerramento.\nflow.set(\"rpi_emergency_cooling_incomplete\", true, \"persistent\");\nreturn [null, null, { ...msg, start_committed: true }, msg];",
         "g": "5ae977feca8f9b01",
         "id": "065453aa19652afe",
         "initialize": "",
         "libs": [],
         "name": "Falhar seguro / retry limitado",
         "noerr": 0,
-        "outputs": 5,
+        "outputs": 4,
         "timeout": 0,
         "type": "function",
         "wires": [
@@ -16370,9 +16382,6 @@
             ],
             [
                 "rpi_layout_failure_rollback_out"
-            ],
-            [
-                "2721ff200d00c0f6"
             ],
             [
                 "93a520c87fdd951a"
@@ -16442,11 +16451,11 @@
         "forType": "num",
         "forUnits": "minutes",
         "g": "5ae977feca8f9b01",
-        "halt_if": "72",
+        "halt_if": "67",
         "halt_if_compare": "gt",
         "halt_if_type": "num",
         "id": "426ce86b78602275",
-        "name": "CPU ainda > 72 °C?",
+        "name": "CPU ainda > 67 °C?",
         "outputProperties": [
             {
                 "property": "trigger_temperature",
@@ -16469,7 +16478,7 @@
                 "rpi_layout_hot_retry_out"
             ],
             [
-                "80a75ea8907407b3"
+                "rpi_thermal_retry_check"
             ]
         ],
         "x": 1040,
@@ -16478,25 +16487,22 @@
     },
     {
         "finalize": "",
-        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"retry cancelado: CPU normalizou\" });\nconst rollback = msg.start_mode === \"acquire\" && msg.control_started && msg.previous_climate;\nif (rollback) {\n    msg.operation = \"rollback\";\n    flow.set(\"rpi_emergency_cooling_operation\", \"rollback\");\n}\nreturn [rollback ? msg : null, !rollback && msg.snapshot_persisted ? msg : null];",
+        "func": "node.status({ fill: \"grey\", shape: \"ring\", text: \"retry cancelado: CPU normalizou\" });\nmsg.operation = \"stop\";\nmsg.stop_source = \"start_cancelled\";\nmsg.attempt = 1;\nreturn msg;",
         "g": "5ae977feca8f9b01",
         "id": "80a75ea8907407b3",
         "initialize": "",
         "libs": [],
         "name": "Cancelar início fora do limite",
         "noerr": 0,
-        "outputs": 2,
+        "outputs": 1,
         "timeout": 0,
         "type": "function",
         "wires": [
             [
                 "rpi_layout_cancel_restore_out"
-            ],
-            [
-                "rpi_layout_cancel_snapshot_clear_out"
             ]
         ],
-        "x": 1380,
+        "x": 1700,
         "y": 720,
         "z": "456b32bd5d59b0d6"
     },
@@ -16514,15 +16520,15 @@
         "forUnits": "minutes",
         "g": "4afb66a093b1940d",
         "id": "213e93913539d640",
-        "ifState": "65",
+        "ifState": "62",
         "ifStateOperator": "lt",
         "ifStateType": "num",
         "ignoreCurrentStateUnavailable": false,
         "ignoreCurrentStateUnknown": false,
         "ignorePrevStateNull": false,
-        "ignorePrevStateUnavailable": true,
-        "ignorePrevStateUnknown": true,
-        "name": "CPU < 65 °C por 10 min",
+        "ignorePrevStateUnavailable": false,
+        "ignorePrevStateUnknown": false,
+        "name": "CPU < 62 °C por 10 min",
         "outputInitially": false,
         "outputOnlyOnStateChange": false,
         "outputProperties": [
@@ -16570,11 +16576,11 @@
         "forType": "num",
         "forUnits": "minutes",
         "g": "4afb66a093b1940d",
-        "halt_if": "65",
+        "halt_if": "62",
         "halt_if_compare": "lt",
         "halt_if_type": "num",
         "id": "c1b98e075390aee0",
-        "name": "Confirmar CPU ainda < 65 °C",
+        "name": "Confirmar CPU ainda < 62 °C",
         "outputProperties": [
             {
                 "property": "trigger_temperature",
@@ -16606,7 +16612,7 @@
     },
     {
         "finalize": "",
-        "func": "msg.operation = \"stop\";\nmsg.attempt = Number(msg.attempt || 1);\nmsg.stop_source = msg.stop_source || \"temperature_window\";\nmsg.trigger_temperature = Number(msg.trigger_temperature ?? msg.payload);\nreturn msg;",
+        "func": "msg.operation = \"stop\";\nmsg.attempt = Number(msg.attempt || 1);\nmsg.stop_source = msg.stop_source || \"temperature_window\";\nconst temperature = Number.parseFloat(msg.trigger_temperature ?? msg.payload);\nmsg.trigger_temperature = Number.isFinite(temperature) ? temperature : null;\nfor (const key of [\"failure_reason\", \"error\", \"restore\", \"climate_state\", \"climate_entity\",\n    \"restored_climate_state\", \"restored_climate_entity\"]) delete msg[key];\nreturn msg;",
         "g": "4afb66a093b1940d",
         "id": "aaa9ce1abce5f4a2",
         "initialize": "",
@@ -16659,7 +16665,9 @@
             [
                 "6162b449cc4a318b"
             ],
-            []
+            [
+                "rpi_thermal_owner_unread"
+            ]
         ],
         "x": 720,
         "y": 980,
@@ -16667,7 +16675,7 @@
     },
     {
         "finalize": "",
-        "func": "const LOCK_KEY = \"rpi_emergency_cooling_operation\";\nif (flow.get(LOCK_KEY)) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"operação já em andamento\" });\n    return null;\n}\nflow.set(LOCK_KEY, \"stop\");\nmsg.operation = \"stop\";\nmsg.attempt = Number(msg.attempt || 1);\nreturn msg;",
+        "func": "if (Date.now() + 2000 < Number(flow.get(\"rpi_emergency_cooling_hold_until\") || 0)) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"tempo mínimo após limite térmico\" });\n    return null;\n}\nif (flow.get(\"rpi_emergency_cooling_operation\")) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"operação já em andamento\" });\n    return null;\n}\nflow.set(\"rpi_emergency_cooling_operation\", \"stop\");\nflow.set(\"rpi_emergency_cooling_incomplete\", true, \"persistent\");\nmsg.lock_held = true;\nmsg.operation = \"stop\";\nmsg.attempt = Number(msg.attempt || 1);\nreturn msg;",
         "g": "4afb66a093b1940d",
         "id": "6162b449cc4a318b",
         "initialize": "",
@@ -16739,7 +16747,7 @@
     },
     {
         "finalize": "",
-        "func": "if (!msg.climate_entity || ['unknown', 'unavailable', undefined, null, ''].includes(msg.climate_state)) {\n    msg.failure_reason = \"climate indisponível durante \" + (msg.operation === \"rollback\" ? \"rollback\" : \"encerramento\");\n    return [null, null, msg];\n}\n\nlet restore = msg.previous_climate;\nif (!restore && typeof msg.stored_snapshot === \"string\" && msg.stored_snapshot.trim()) {\n    try { restore = JSON.parse(msg.stored_snapshot); } catch (error) { msg.snapshot_error = error.message; }\n}\n\nif (!restore || typeof restore.state !== \"string\" || ['unknown', 'unavailable', ''].includes(restore.state)) {\n    if (msg.operation === \"rollback\") {\n        msg.failure_reason = \"snapshot inválido para rollback\";\n        return [null, null, msg];\n    }\n    restore = { state: \"off\", temperature: null, fan_mode: null };\n    msg.restore_fallback = true;\n    node.warn(\"Snapshot anterior ausente/inválido; encerramento seguro com climate.turn_off.\");\n}\n\nmsg.restore = restore;\nreturn restore.state === \"off\" ? [msg, null, null] : [null, msg, null];",
+        "func": "const state = msg.climate_state;\nif (!msg.climate_entity || [\"unknown\", \"unavailable\", undefined, null, \"\"].includes(state)) {\n    msg.failure_reason = \"climate indisponível durante encerramento\";\n    return [null, null, msg];\n}\nif ([\"unknown\", \"unavailable\"].includes(msg.stored_snapshot)) {\n    msg.failure_reason = \"estado anterior indisponível durante encerramento\";\n    return [null, null, msg];\n}\n\nlet restore = null;\ntry { restore = JSON.parse(msg.stored_snapshot); } catch (error) { msg.snapshot_error = error.message; }\ndelete msg.restore_fallback;\nif (typeof restore?.state !== \"string\" || [\"unknown\", \"unavailable\", \"\"].includes(restore.state)) {\n    // Sem estado anterior, nunca desliga nem liga: um ar ligado só sai dos 16 °C.\n    restore = state === \"off\" ? { state: \"off\", temperature: null, fan_mode: null } : { state: \"cool\", temperature: 23, fan_mode: \"auto\" };\n    msg.restore_fallback = state !== \"off\";\n    node.warn(\"Estado anterior ausente ou inválido: o ar fica \" + (state === \"off\" ? \"desligado, como está.\" : \"ligado em 23 °C.\"));\n}\n\n// Se alguém desligou o ar durante a emergência, ele continua desligado.\nmsg.left_off = state === \"off\" && restore.state !== \"off\";\nif (msg.left_off) restore = { state: \"off\", temperature: null, fan_mode: null };\nmsg.restore = restore;\nreturn restore.state === \"off\" && state === \"off\" ? [msg, null, null] : [null, msg, null];",
         "g": "4afb66a093b1940d",
         "id": "3fbbfda5d4519a8a",
         "initialize": "",
@@ -16751,7 +16759,7 @@
         "type": "function",
         "wires": [
             [
-                "58fc2938de8879ce"
+                "rpi_layout_restore_off_wait_out"
             ],
             [
                 "54e8149a2939446d"
@@ -16791,18 +16799,19 @@
         "version": 7,
         "wires": [
             [
-                "rpi_layout_restore_off_wait_out"
+                "d4a1580cc965ba33"
             ]
         ],
-        "x": 1860,
-        "y": 940,
-        "z": "456b32bd5d59b0d6"
+        "x": 3290,
+        "y": 960,
+        "z": "456b32bd5d59b0d6",
+        "outputs": 1
     },
     {
         "action": "climate.set_hvac_mode",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"hvac_mode\": restore.state}",
+        "data": "{\"hvac_mode\": restore.state = \"off\" ? \"cool\" : restore.state}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -16834,7 +16843,7 @@
     },
     {
         "finalize": "",
-        "func": "const temperature = Number(msg.restore?.temperature);\nreturn Number.isFinite(temperature) ? [msg, null] : [null, msg];",
+        "func": "const temperature = Number.parseFloat(msg.restore?.temperature);\nreturn Number.isFinite(temperature) ? [msg, null] : [null, msg];",
         "g": "4afb66a093b1940d",
         "id": "2d4e5f16992b02a3",
         "initialize": "",
@@ -16860,7 +16869,7 @@
         "action": "climate.set_temperature",
         "areaId": [],
         "blockInputOverrides": true,
-        "data": "{\"temperature\": restore.temperature, \"hvac_mode\": restore.state}",
+        "data": "{\"temperature\": $number(restore.temperature), \"hvac_mode\": restore.state = \"off\" ? \"cool\" : restore.state}",
         "dataType": "jsonata",
         "debugenabled": false,
         "deviceId": [],
@@ -16941,12 +16950,13 @@
         "version": 7,
         "wires": [
             [
-                "d4a1580cc965ba33"
+                "rpi_restore_was_off"
             ]
         ],
         "x": 2780,
         "y": 960,
-        "z": "456b32bd5d59b0d6"
+        "z": "456b32bd5d59b0d6",
+        "outputs": 1
     },
     {
         "allowrate": false,
@@ -16970,7 +16980,7 @@
                 "feff1e28b5cf244b"
             ]
         ],
-        "x": 3070,
+        "x": 3540,
         "y": 1040,
         "z": "456b32bd5d59b0d6"
     },
@@ -17015,13 +17025,13 @@
                 "ff9a68d5d76c1aab"
             ]
         ],
-        "x": 3360,
+        "x": 3820,
         "y": 1040,
         "z": "456b32bd5d59b0d6"
     },
     {
         "finalize": "",
-        "func": "const entity = msg.restored_climate_entity;\nconst state = msg.restored_climate_state;\nconst restore = msg.restore;\n\nif (!entity || ['unknown', 'unavailable', undefined, null, ''].includes(state) || !restore) {\n    msg.failure_reason = \"climate indisponível ao confirmar restauração\";\n    return [null, msg];\n}\n\nlet valid = state === restore.state;\nconst expectedTemperature = Number(restore.temperature);\nconst actualTemperature = Number(entity.attributes?.temperature);\nif (restore.state !== \"off\" && Number.isFinite(expectedTemperature)) {\n    valid = valid && Number.isFinite(actualTemperature) && Math.abs(actualTemperature - expectedTemperature) < 0.01;\n}\n\nconst expectedFan = restore.fan_mode;\nif (restore.state !== \"off\" && typeof expectedFan === \"string\" && expectedFan && !['unknown', 'unavailable'].includes(expectedFan)) {\n    valid = valid && entity.attributes?.fan_mode === expectedFan;\n}\n\nif (!valid) {\n    msg.failure_reason = \"climate não confirmou o estado anterior (modo=\" + String(state) + \", temperatura=\" + String(entity.attributes?.temperature) + \", fan=\" + String(entity.attributes?.fan_mode) + \")\";\n    node.status({ fill: \"red\", shape: \"ring\", text: \"restauração não confirmada\" });\n    return [null, msg];\n}\n\nreturn [msg, null];",
+        "func": "const entity = msg.restored_climate_entity;\nconst state = msg.restored_climate_state;\nconst restore = msg.restore;\n\nif (!entity || ['unknown', 'unavailable', undefined, null, ''].includes(state) || !restore) {\n    msg.failure_reason = \"climate indisponível ao confirmar restauração\";\n    return [null, msg];\n}\n\nlet valid = state === restore.state;\nconst expectedTemperature = Number.parseFloat(restore.temperature);\nconst actualTemperature = Number(entity.attributes?.temperature);\nif (restore.state !== \"off\" && Number.isFinite(expectedTemperature)) {\n    valid = valid && Number.isFinite(actualTemperature) && Math.abs(actualTemperature - expectedTemperature) < 0.01;\n}\n\nconst expectedFan = restore.fan_mode;\nif (restore.state !== \"off\" && typeof expectedFan === \"string\" && expectedFan && !['unknown', 'unavailable'].includes(expectedFan)) {\n    valid = valid && entity.attributes?.fan_mode === expectedFan;\n}\n\nif (!valid) {\n    msg.failure_reason = \"climate não confirmou o estado anterior (modo=\" + String(state) + \", temperatura=\" + String(entity.attributes?.temperature) + \", fan=\" + String(entity.attributes?.fan_mode) + \")\";\n    node.status({ fill: \"red\", shape: \"ring\", text: \"restauração não confirmada\" });\n    return [null, msg];\n}\n\nreturn [msg, null];",
         "g": "4afb66a093b1940d",
         "id": "ff9a68d5d76c1aab",
         "initialize": "",
@@ -17033,93 +17043,14 @@
         "type": "function",
         "wires": [
             [
-                "6e624c181ac580f8"
+                "b9a3beb0d37aad9a"
             ],
             [
                 "rpi_layout_restore_validation_failure_out"
             ]
         ],
-        "x": 3630,
+        "x": 4080,
         "y": 1040,
-        "z": "456b32bd5d59b0d6"
-    },
-    {
-        "finalize": "",
-        "func": "if (msg.operation === \"rollback\") {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"rollback concluído; liberando ownership\" });\n    return [null, msg];\n}\nreturn [msg, null];",
-        "g": "4afb66a093b1940d",
-        "id": "6e624c181ac580f8",
-        "initialize": "",
-        "libs": [],
-        "name": "Restauração concluída",
-        "noerr": 0,
-        "outputs": 2,
-        "timeout": 0,
-        "type": "function",
-        "wires": [
-            [
-                "b9a3beb0d37aad9a"
-            ],
-            [
-                "9b036ac57fe732eb"
-            ]
-        ],
-        "x": 3900,
-        "y": 1040,
-        "z": "456b32bd5d59b0d6"
-    },
-    {
-        "action": "input_boolean.turn_off",
-        "areaId": [],
-        "blockInputOverrides": true,
-        "data": "",
-        "dataType": "jsonata",
-        "debugenabled": false,
-        "deviceId": [],
-        "domain": "input_boolean",
-        "entityId": [
-            "input_boolean.raspberry_pi_emergency_cooling"
-        ],
-        "floorId": [],
-        "g": "4afb66a093b1940d",
-        "id": "9b036ac57fe732eb",
-        "labelId": [],
-        "mergeContext": "",
-        "mustacheAltTags": false,
-        "name": "Rollback: garantir ownership off",
-        "outputProperties": [],
-        "queue": "none",
-        "server": "4126427d5e161a03",
-        "service": "turn_off",
-        "type": "api-call-service",
-        "version": 7,
-        "wires": [
-            [
-                "87c69add421941ca"
-            ]
-        ],
-        "x": 4220,
-        "y": 1100,
-        "z": "456b32bd5d59b0d6"
-    },
-    {
-        "finalize": "",
-        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nnode.status({ fill: \"yellow\", shape: \"dot\", text: \"rollback concluído\" });\nreturn msg;",
-        "g": "4afb66a093b1940d",
-        "id": "87c69add421941ca",
-        "initialize": "",
-        "libs": [],
-        "name": "Finalizar rollback",
-        "noerr": 0,
-        "outputs": 1,
-        "timeout": 0,
-        "type": "function",
-        "wires": [
-            [
-                "3f9982ee3d4d2c9a"
-            ]
-        ],
-        "x": 4500,
-        "y": 1100,
         "z": "456b32bd5d59b0d6"
     },
     {
@@ -17152,13 +17083,13 @@
                 "33cff748799e2546"
             ]
         ],
-        "x": 4220,
+        "x": 4350,
         "y": 980,
         "z": "456b32bd5d59b0d6"
     },
     {
         "finalize": "",
-        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nmsg.normalized_at = new Date().toISOString();\nnode.status({ fill: \"green\", shape: \"dot\", text: msg.restore?.state === \"off\" ? \"desligado\" : \"estado anterior restaurado\" });\nreturn [msg, msg, msg, msg];",
+        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nflow.set(\"rpi_emergency_cooling_incomplete\", null, \"persistent\");\nflow.set(\"rpi_emergency_cooling_hold_until\", null);\nflow.set(\"rpi_emergency_cooling_release_windows\", 0);\ndelete msg.lock_held;\nmsg.normalized_at = new Date().toISOString();\nnode.status({ fill: \"green\", shape: \"dot\", text: msg.restore?.state === \"off\" ? \"desligado\" : \"estado anterior restaurado\" });\nreturn [msg, msg, msg, msg];",
         "g": "4afb66a093b1940d",
         "id": "33cff748799e2546",
         "initialize": "",
@@ -17182,7 +17113,7 @@
                 "c23c6d5c4ce5c532"
             ]
         ],
-        "x": 4500,
+        "x": 4600,
         "y": 980,
         "z": "456b32bd5d59b0d6"
     },
@@ -17199,7 +17130,6 @@
             "94cf8f23337b9e97",
             "feff1e28b5cf244b",
             "b9a3beb0d37aad9a",
-            "9b036ac57fe732eb",
             "c1b98e075390aee0"
         ],
         "type": "catch",
@@ -17215,14 +17145,14 @@
     },
     {
         "finalize": "",
-        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nconst attempt = Math.max(1, Number(msg.attempt || 1));\nconst reason = msg.failure_reason || msg.error?.message || \"falha desconhecida\";\nmsg.failure_reason = reason;\nmsg.failure_operation = msg.operation || \"stop\";\nnode.warn(\"Encerramento do resfriamento: \" + reason + \" (tentativa \" + attempt + \"/3)\");\n\nif (msg.operation === \"stop\" && attempt < 3) {\n    msg.attempt = attempt + 1;\n    delete msg.error;\n    return [msg, null];\n}\n\nmsg.attempt = attempt;\nreturn [null, msg];",
+        "func": "if (msg.lock_held) flow.set(\"rpi_emergency_cooling_operation\", null);\ndelete msg.lock_held;\nconst attempt = Math.max(1, Number(msg.attempt || 1));\nconst reason = msg.failure_reason || msg.error?.message || \"falha desconhecida\";\nmsg.failure_reason = reason;\nmsg.failure_operation = \"stop\";\nnode.warn(\"Encerramento do resfriamento: \" + reason + \" (tentativa \" + attempt + \"/3)\");\n\nif (attempt < 3) {\n    msg.attempt = attempt + 1;\n    delete msg.error;\n    return [msg, null, null];\n}\n\n// Avisa e tenta de novo a cada janela. Se o ar responde e já saiu da emergência, mas não aceita o ajuste\n// anterior, para na terceira janela do ciclo. Nada aqui repete sem esperar.\nmsg.attempt = attempt;\nconst state = msg.restored_climate_state ?? msg.climate_state;\nconst now = (msg.restored_climate_entity ?? msg.climate_entity)?.attributes;\nconst emergency = (mode, temperature) => mode === \"cool\" && Number(temperature) === 16;\nconst reachable = Boolean(state) && ![\"unknown\", \"unavailable\"].includes(state);\nconst stuck = emergency(state, now?.temperature) && !emergency(msg.restore?.state, msg.restore?.temperature);\nif (msg.release_partial || !msg.restore || !reachable || stuck) {\n    delete msg.release_partial;\n    return [null, msg, null];\n}\nconst windows = Number(flow.get(\"rpi_emergency_cooling_release_windows\") || 0) + 1;\nflow.set(\"rpi_emergency_cooling_release_windows\", windows);\nif (windows < 3) return [null, msg, null];\nmsg.release_partial = true;\nreturn [null, null, msg];",
         "g": "4afb66a093b1940d",
         "id": "3653df579248c807",
         "initialize": "",
         "libs": [],
         "name": "Manter ownership / retry limitado",
         "noerr": 0,
-        "outputs": 2,
+        "outputs": 3,
         "timeout": 0,
         "type": "function",
         "wires": [
@@ -17230,7 +17160,11 @@
                 "b69a6887788d1c54"
             ],
             [
-                "429438d87ff983ef"
+                "429438d87ff983ef",
+                "rpi_thermal_window_failed_out"
+            ],
+            [
+                "rpi_thermal_release_partial_out"
             ]
         ],
         "x": 590,
@@ -17265,7 +17199,7 @@
     },
     {
         "finalize": "",
-        "func": "flow.set(\"rpi_emergency_cooling_operation\", null);\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"saída cancelada: CPU voltou a subir\" });\nreturn null;",
+        "func": "if (!Number.isFinite(Number.parseFloat(msg.trigger_temperature))) {\n    msg.attempt = 1;\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"sem leitura da CPU: nova janela\" });\n    return msg;\n}\nnode.status({ fill: \"grey\", shape: \"ring\", text: \"saída cancelada: CPU voltou a subir\" });\nreturn null;",
         "g": "4afb66a093b1940d",
         "id": "030e7e2e244bc035",
         "initialize": "",
@@ -17276,7 +17210,9 @@
         "timeout": 0,
         "type": "function",
         "wires": [
-            []
+            [
+                "rpi_thermal_window_again_out"
+            ]
         ],
         "x": 1440,
         "y": 1180,
@@ -17672,9 +17608,7 @@
         "g": "f79ed8df25162bcf",
         "id": "f9be08e865d2c10e",
         "links": [
-            "2721ff200d00c0f6",
-            "3f9982ee3d4d2c9a",
-            "rpi_layout_cancel_snapshot_clear_out"
+            "3f9982ee3d4d2c9a"
         ],
         "name": "Entrada: limpar snapshot",
         "type": "link in",
@@ -17804,7 +17738,7 @@
         "name": "Saída: início -> observabilidade",
         "type": "link out",
         "wires": [],
-        "x": 4100,
+        "x": 4390,
         "y": 660,
         "z": "456b32bd5d59b0d6"
     },
@@ -17818,7 +17752,7 @@
         "name": "Saída: limpar falha -> observabilidade",
         "type": "link out",
         "wires": [],
-        "x": 4100,
+        "x": 4390,
         "y": 700,
         "z": "456b32bd5d59b0d6"
     },
@@ -17832,22 +17766,8 @@
         "name": "Saída: limpar recuperação -> observabilidade",
         "type": "link out",
         "wires": [],
-        "x": 4100,
+        "x": 4390,
         "y": 740,
-        "z": "456b32bd5d59b0d6"
-    },
-    {
-        "g": "5ae977feca8f9b01",
-        "id": "2721ff200d00c0f6",
-        "links": [
-            "f9be08e865d2c10e"
-        ],
-        "mode": "link",
-        "name": "Saída: limpar snapshot -> observabilidade",
-        "type": "link out",
-        "wires": [],
-        "x": 900,
-        "y": 800,
         "z": "456b32bd5d59b0d6"
     },
     {
@@ -17940,7 +17860,8 @@
         "links": [
             "rpi_layout_lock_failure_out",
             "rpi_layout_snapshot_failure_out",
-            "rpi_layout_validation_failure_out"
+            "rpi_layout_validation_failure_out",
+            "rpi_layout_classifier_rollback_out"
         ],
         "name": "Retorno: tratar falha de início",
         "type": "link in",
@@ -17991,37 +17912,18 @@
         "name": "Ir para falha de início",
         "type": "link out",
         "wires": [],
-        "x": 3825,
+        "x": 4115,
         "y": 640,
-        "z": "456b32bd5d59b0d6"
-    },
-    {
-        "g": "4afb66a093b1940d",
-        "id": "rpi_layout_startup_rollback_in",
-        "links": [
-            "rpi_layout_classifier_rollback_out",
-            "rpi_layout_failure_rollback_out",
-            "rpi_layout_cancel_restore_out"
-        ],
-        "name": "Retorno: restaurar snapshot",
-        "type": "link in",
-        "wires": [
-            [
-                "0547960da622f030"
-            ]
-        ],
-        "x": 1080,
-        "y": 940,
         "z": "456b32bd5d59b0d6"
     },
     {
         "g": "c8f8e5b532232a4f",
         "id": "rpi_layout_classifier_rollback_out",
         "links": [
-            "rpi_layout_startup_rollback_in"
+            "rpi_layout_start_failure_in"
         ],
         "mode": "link",
-        "name": "Ir para restauração",
+        "name": "Sem leitura → tentar de novo",
         "type": "link out",
         "wires": [],
         "x": 1285,
@@ -18032,10 +17934,10 @@
         "g": "5ae977feca8f9b01",
         "id": "rpi_layout_failure_rollback_out",
         "links": [
-            "rpi_layout_startup_rollback_in"
+            "rpi_thermal_hold_in"
         ],
         "mode": "link",
-        "name": "Ir para restauração",
+        "name": "Falha final → janela de encerramento",
         "type": "link out",
         "wires": [],
         "x": 755,
@@ -18109,7 +18011,10 @@
         "id": "rpi_layout_hot_retry_in",
         "links": [
             "rpi_layout_hot_retry_out",
-            "rpi_layout_classifier_ownership_out"
+            "rpi_layout_classifier_ownership_out",
+            "rpi_thermal_start_out",
+            "rpi_thermal_retry_out",
+            "rpi_thermal_busy_retry_out"
         ],
         "name": "Retorno: reler ownership",
         "type": "link in",
@@ -18171,7 +18076,8 @@
         "g": "4afb66a093b1940d",
         "id": "rpi_layout_stop_prepare_in",
         "links": [
-            "rpi_layout_stop_prepare_out"
+            "rpi_layout_stop_prepare_out",
+            "rpi_layout_cancel_restore_out"
         ],
         "name": "Retorno: preparar encerramento",
         "type": "link in",
@@ -18240,8 +18146,8 @@
         "name": "Ir para falha de restauração",
         "type": "link out",
         "wires": [],
-        "x": 3825,
-        "y": 1080,
+        "x": 4255,
+        "y": 1090,
         "z": "456b32bd5d59b0d6"
     },
     {
@@ -18255,7 +18161,7 @@
         "type": "link in",
         "wires": [
             [
-                "d4a1580cc965ba33"
+                "rpi_restore_was_off"
             ]
         ],
         "x": 2880,
@@ -18272,8 +18178,8 @@
         "name": "Ir para confirmação",
         "type": "link out",
         "wires": [],
-        "x": 2020,
-        "y": 920,
+        "x": 1770,
+        "y": 930,
         "z": "456b32bd5d59b0d6"
     },
     {
@@ -18294,14 +18200,14 @@
         "g": "5ae977feca8f9b01",
         "id": "rpi_layout_cancel_restore_out",
         "links": [
-            "rpi_layout_startup_rollback_in"
+            "rpi_layout_stop_prepare_in"
         ],
         "mode": "link",
-        "name": "Ir para restauração",
+        "name": "Cancelado → devolver o ar",
         "type": "link out",
         "wires": [],
-        "x": 1540,
-        "y": 700,
+        "x": 1885,
+        "y": 720,
         "z": "456b32bd5d59b0d6"
     },
     {
@@ -18358,20 +18264,6 @@
         "wires": [],
         "x": 4670,
         "y": 580,
-        "z": "456b32bd5d59b0d6"
-    },
-    {
-        "g": "5ae977feca8f9b01",
-        "id": "rpi_layout_cancel_snapshot_clear_out",
-        "links": [
-            "f9be08e865d2c10e"
-        ],
-        "mode": "link",
-        "name": "Cancelado: limpar snapshot → observabilidade",
-        "type": "link out",
-        "wires": [],
-        "x": 1540,
-        "y": 780,
         "z": "456b32bd5d59b0d6"
     },
     {
@@ -114802,10 +114694,10 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "cooling_notice",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"title\":\"Raspberry Pi - resfriamento de emergencia\",\"message\":\"A CPU chegou a \" & $string(trigger_temperature) & \" °C. O ar-condicionado do escritorio foi controlado em 16 °C, modo frio e ventilacao maxima. Origem: \" &\n        start_source & \". Ele sera restaurado depois que a CPU permanecer abaixo de 65 °C por 10 minutos.\",\"severity\":\"critical\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: emergency cooling\",\"message\":\"The CPU reached \" & $string(trigger_temperature) & \" °C. The office air conditioner was set to 16 °C in cooling mode with the fan at maximum speed. Trigger: \" &\n        (start_source = \"startup_reconciliation\" ? \"startup check\" : \"temperature threshold\") & \". The previous settings will be restored after the CPU stays below 65 °C for 10 minutes.\"}}}",
+                "to": "{\"title\":\"Raspberry Pi: resfriamento de emergência\",\"message\":(start_source = \"firmware_thermal_limit\" ? \"O firmware registrou limite térmico.\" & ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" A CPU está em \" & $string(trigger_temperature) & \" °C.\" : \"\") :\n        \"A CPU chegou a \" & $string(trigger_temperature) & \" °C.\") & \" O ar-condicionado do escritório foi ligado em 16 °C, modo frio e ventilação máxima. Origem: \" &\n        ($exists($lookup({\"temperature_threshold\":\"temperatura sustentada\",\"temperature_peak\":\"pico de temperatura\",\"firmware_thermal_limit\":\"limite térmico do firmware\",\"startup_reconciliation\":\"conferência na inicialização\"}, start_source)) ? $lookup({\"temperature_threshold\":\"temperatura sustentada\",\"temperature_peak\":\"pico de temperatura\",\"firmware_thermal_limit\":\"limite térmico do firmware\",\"startup_reconciliation\":\"conferência na inicialização\"}, start_source) : start_source) &\n        \". O estado anterior volta depois que a CPU ficar abaixo de 62 °C por 10 minutos. O que fazer: nada agora; se repetir, verifique a ventoinha e a ventilação do Raspberry Pi.\",\"severity\":\"critical\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: emergency cooling\",\"message\":(start_source = \"firmware_thermal_limit\" ? \"The firmware recorded a thermal limit.\" & ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" The CPU is at \" & $string(trigger_temperature) & \" °C.\" : \"\") :\n        \"The CPU reached \" & $string(trigger_temperature) & \" °C.\") & \" The office air conditioner was set to 16 °C in cooling mode with the fan at maximum speed. Trigger: \" &\n        ($exists($lookup({\"temperature_threshold\":\"temperature threshold\",\"temperature_peak\":\"temperature peak\",\"firmware_thermal_limit\":\"firmware thermal limit\",\"startup_reconciliation\":\"startup check\"}, start_source)) ? $lookup({\"temperature_threshold\":\"temperature threshold\",\"temperature_peak\":\"temperature peak\",\"firmware_thermal_limit\":\"firmware thermal limit\",\"startup_reconciliation\":\"startup check\"}, start_source) : start_source) &\n        \". The previous settings will be restored after the CPU stays below 62 °C for 10 minutes. What to do: nothing now; if it repeats, check the Raspberry Pi fan and airflow.\"}}}",
                 "tot": "jsonata"
             }
         ],
@@ -114831,10 +114723,10 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "cooling_notice",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"title\":\"Raspberry Pi - temperatura normalizada\",\"message\":\"A CPU permaneceu abaixo de 65 °C por 10 minutos e esta em \" & $string(trigger_temperature) & \" °C. \" & (restore.state = \"off\" ? \"O ar-condicionado foi desligado, como estava antes da emergência.\" :\n    \"O estado anterior do ar-condicionado foi restaurado (modo \" & restore.state & \", \" & $string(restore.temperature) & \" °C, ventilação \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" O snapshot estava indisponível; foi aplicado o fallback seguro de desligamento.\" : \"\") & \" Origem: \" & stop_source & \".\",\"severity\":\"resolved\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: temperature back to normal\",\"message\":\"The CPU stayed below 65 °C for 10 minutes and is now at \" & $string(trigger_temperature) & \" °C. \" & (restore.state = \"off\" ? \"The air conditioner was turned off, as it was before the emergency.\" :\n    \"The air conditioner's previous settings were restored (\" & restore.state & \" mode, \" & $string(restore.temperature) & \" °C, fan speed \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" The previous settings were unavailable, so the air conditioner was turned off as a precaution.\" : \"\") &\n        ($exists($lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"startup_reconciliation\":\"startup check\",\"startup_incomplete_acquisition\":\"incomplete start detected at startup\"}, stop_source)) ? \" Trigger: \" & $lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"startup_reconciliation\":\"startup check\",\"startup_incomplete_acquisition\":\"incomplete start detected at startup\"}, stop_source) & \".\" : \"\")}}}",
+                "to": "{\"title\":\"Raspberry Pi - temperatura normalizada\",\"message\":(stop_source = \"start_cancelled\" ? \"A CPU esfriou antes de o resfriamento ser confirmado.\" : \"A CPU permaneceu abaixo de 62 °C por 10 minutos.\") &\n        ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" Agora está em \" & $string(trigger_temperature) & \" °C. \" : \" \") & (release_partial and restore.state = \"off\" ? \"O ar-condicionado estava desligado antes, mas não confirmou o desligamento e pode ter ficado ligado. O que fazer: verifique e desligue-o, se não precisar.\" :\n    release_partial ? \"O ar-condicionado respondeu, mas não confirmou todos os ajustes de antes. O que fazer: confira o ajuste dele.\" :\n    left_off ? \"O ar-condicionado foi desligado por alguém durante o resfriamento e continua desligado.\" : restore.state = \"off\" ? \"O ar-condicionado foi desligado, como estava antes da emergência.\" :\n    \"O estado anterior do ar-condicionado foi restaurado (modo \" & restore.state & \", \" & $string(restore.temperature) & \" °C, ventilação \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" O estado anterior não estava disponível, então o ar ficou ligado. O que fazer: desligue-o se não precisar.\" : \"\") &\n        ($exists($lookup({\"temperature_window\":\"temperatura normal sustentada\",\n    \"thermal_limit_window\":\"fim do tempo mínimo de resfriamento\",\"startup_reconciliation\":\"conferência na inicialização\",\n    \"start_cancelled\":\"início cancelado\"}, stop_source)) ? \" Origem: \" & $lookup({\"temperature_window\":\"temperatura normal sustentada\",\n    \"thermal_limit_window\":\"fim do tempo mínimo de resfriamento\",\"startup_reconciliation\":\"conferência na inicialização\",\n    \"start_cancelled\":\"início cancelado\"}, stop_source) & \".\" : \"\"),\"severity\":\"resolved\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: temperature back to normal\",\"message\":(stop_source = \"start_cancelled\" ? \"The CPU cooled down before the cooling was confirmed.\" : \"The CPU stayed below 62 °C for 10 minutes.\") &\n        ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" It is now at \" & $string(trigger_temperature) & \" °C. \" : \" \") & (release_partial and restore.state = \"off\" ? \"The air conditioner was off before, but it did not confirm turning off and may still be on. What to do: check it and turn it off if you do not need it.\" :\n    release_partial ? \"The air conditioner answered but did not confirm all its previous settings. What to do: check its settings.\" :\n    left_off ? \"Someone turned the air conditioner off during the cooling, and it stays off.\" : restore.state = \"off\" ? \"The air conditioner was turned off, as it was before the emergency.\" :\n    \"The air conditioner's previous settings were restored (\" & restore.state & \" mode, \" & $string(restore.temperature) & \" °C, fan speed \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" The previous settings were unavailable, so the air conditioner was left on. What to do: turn it off if you do not need it.\" : \"\") &\n        ($exists($lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"thermal_limit_window\":\"end of the minimum cooling time\",\"startup_reconciliation\":\"startup check\",\"start_cancelled\":\"start cancelled\"}, stop_source)) ? \" Trigger: \" & $lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"thermal_limit_window\":\"end of the minimum cooling time\",\"startup_reconciliation\":\"startup check\",\"start_cancelled\":\"start cancelled\"}, stop_source) & \".\" : \"\")}}}",
                 "tot": "jsonata"
             }
         ],
@@ -114859,10 +114751,10 @@
         "reg": false,
         "rules": [
             {
+                "t": "set",
                 "p": "cooling_notice",
                 "pt": "msg",
-                "t": "set",
-                "to": "{\"title\":\"Raspberry Pi - falha no resfriamento automático\",\"message\":\"Operação \" & failure_operation & \" falhou após \" & $string(attempt) & \" tentativa(s): \" & failure_reason &\n        \". Temperatura observada: \" & $string(trigger_temperature) & \" °C. Ownership: \" & $string(cooling_owner) & \". Verifique o Node-RED e climate.ar_condicionado_escritorio.\",\"severity\":\"critical\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: automatic cooling failed\",\"message\":(\n        $operation := $lookup({\"start\":\"start cooling\",\"stop\":\"restore the previous settings\",\"rollback\":\"undo the cooling changes\"}, failure_operation);\n        $known := $lookup({\n          \"climate indisponível durante rollback\": \"The air conditioner was unavailable during rollback\",\n          \"climate indisponível durante encerramento\": \"The air conditioner was unavailable when cooling stopped\",\n          \"snapshot inválido para rollback\": \"The previous settings could not be used for rollback\",\n          \"climate indisponível ao confirmar restauração\": \"The air conditioner was unavailable when checking the restored settings\",\n          \"falha desconhecida\": \"Unknown failure\"\n        }, failure_reason);\n        $reason := $exists($known) ? $known :\n          $contains(failure_reason, \"helper de ownership em estado\") ? $replace(failure_reason, \"helper de ownership em estado \", \"Unexpected cooling control status: \") :\n          $contains(failure_reason, \"climate indisponível (estado \") ? $replace(failure_reason, \"climate indisponível (estado \", \"The air conditioner was unavailable (state: \") :\n          $contains(failure_reason, \"climate não confirmou cool/16 °C/high\") ? $replace(failure_reason, \"climate não confirmou cool/16 °C/high\", \"The air conditioner did not confirm cool/16 °C/high\") :\n          $replace(failure_reason, \"climate não confirmou o estado anterior\", \"The air conditioner did not confirm its previous settings\");\n        \"Could not \" & ($exists($operation) ? $operation : $string(failure_operation)) & \" after \" & $string(attempt) &\n        \" attempt(s). Reason: \" & $reason & \". Observed temperature: \" & $string(trigger_temperature) &\n        \" °C. Cooling control status: \" & $string(cooling_owner) & \". What to do: check Node-RED and climate.ar_condicionado_escritorio.\"\n      )}}}",
+                "to": "{\"title\":\"Raspberry Pi - falha no resfriamento automático\",\"message\":\"Operação \" & failure_operation & \" falhou após \" & $string(attempt) & \" tentativa(s): \" & failure_reason &\n        ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \". Temperatura observada: \" & $string(trigger_temperature) & \" °C\" : \"\") & \". Ownership: \" & $string(cooling_owner) & \". O que fazer: verifique o Node-RED e climate.ar_condicionado_escritorio.\",\"severity\":\"critical\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: automatic cooling failed\",\"message\":(\n        $operation := $lookup({\"start\":\"start cooling\",\"stop\":\"restore the previous settings\",\"startup\":\"check the state at startup\"}, failure_operation);\n        $known := $lookup({\n          \"climate indisponível durante rollback\": \"The air conditioner was unavailable during rollback\",\n          \"climate indisponível durante encerramento\": \"The air conditioner was unavailable when cooling stopped\",\n          \"snapshot inválido para rollback\": \"The previous settings could not be used for rollback\",\n          \"climate indisponível ao confirmar restauração\": \"The air conditioner was unavailable when checking the restored settings\",\n          \"falha desconhecida\": \"Unknown failure\"\n        }, failure_reason);\n        $reason := $exists($known) ? $known :\n          $contains(failure_reason, \"helper de ownership em estado\") ? $replace(failure_reason, \"helper de ownership em estado \", \"Unexpected cooling control status: \") :\n          $contains(failure_reason, \"climate indisponível (estado \") ? $replace(failure_reason, \"climate indisponível (estado \", \"The air conditioner was unavailable (state: \") :\n          $contains(failure_reason, \"climate não confirmou cool/16 °C/high\") ? $replace(failure_reason, \"climate não confirmou cool/16 °C/high\", \"The air conditioner did not confirm cool/16 °C/high\") :\n          $replace(failure_reason, \"climate não confirmou o estado anterior\", \"The air conditioner did not confirm its previous settings\");\n        \"Could not \" & ($exists($operation) ? $operation : $string(failure_operation)) & \" after \" & $string(attempt) &\n        \" attempt(s). Reason: \" & $reason & ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \". Observed temperature: \" & $string(trigger_temperature) & \" °C\" : \"\") & \". Cooling control status: \" & $string(cooling_owner) & \". What to do: check Node-RED and climate.ar_condicionado_escritorio.\"\n      )}}}",
                 "tot": "jsonata"
             }
         ],
@@ -125197,5 +125089,703 @@
         "y": 2039,
         "w": 1112,
         "h": 452
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_group",
+        "type": "group",
+        "name": "1b. Limite térmico do firmware e pico de temperatura",
+        "style": {
+            "color": "#a4a4a4",
+            "fill": "none",
+            "label": true,
+            "label-position": "nw",
+            "stroke": "#3f7cb5",
+            "stroke-opacity": "1"
+        },
+        "nodes": [
+            "rpi_thermal_flags",
+            "rpi_thermal_flags_decide",
+            "rpi_thermal_peak",
+            "rpi_thermal_peak_prepare",
+            "rpi_thermal_start_out",
+            "rpi_thermal_busy_in",
+            "rpi_thermal_busy_wait",
+            "rpi_thermal_busy_retry_out",
+            "rpi_thermal_hold_in",
+            "rpi_thermal_hold_check",
+            "rpi_thermal_hold_prepare",
+            "rpi_thermal_window_out"
+        ],
+        "x": 2614,
+        "y": 39,
+        "w": 982,
+        "h": 352
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "entities": {
+            "entity": [
+                "sensor.raspberry_pi_throttled_hex"
+            ],
+            "substring": [],
+            "regex": []
+        },
+        "exposeAsEntityConfig": "",
+        "for": "0",
+        "forType": "num",
+        "forUnits": "minutes",
+        "g": "rpi_thermal_group",
+        "id": "rpi_thermal_flags",
+        "ifState": "",
+        "ifStateOperator": "is",
+        "ifStateType": "str",
+        "ignoreCurrentStateUnavailable": true,
+        "ignoreCurrentStateUnknown": true,
+        "ignorePrevStateNull": false,
+        "ignorePrevStateUnavailable": false,
+        "ignorePrevStateUnknown": false,
+        "name": "Limites térmicos do firmware",
+        "outputInitially": true,
+        "outputOnlyOnStateChange": true,
+        "outputProperties": [
+            {
+                "property": "payload",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "entityState"
+            },
+            {
+                "property": "data",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "eventData"
+            },
+            {
+                "property": "topic",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "triggerId"
+            },
+            {
+                "property": "trigger_temperature",
+                "propertyType": "msg",
+                "value": "$entities(\"sensor.raspberry_pi_cpu_temperature\").state",
+                "valueType": "jsonata"
+            }
+        ],
+        "outputs": 1,
+        "server": "4126427d5e161a03",
+        "stateType": "str",
+        "type": "server-state-changed",
+        "version": 6,
+        "wires": [
+            [
+                "rpi_thermal_flags_decide"
+            ]
+        ],
+        "x": 2780,
+        "y": 100
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_flags_decide",
+        "type": "function",
+        "g": "rpi_thermal_group",
+        "name": "Limite térmico novo ou ativo?",
+        "func": "const KEY = \"rpi_thermal_flags_last\";\nconst STORE = \"persistent\";\nconst parse = (value) => /^0x[0-9a-f]{1,8}$/i.test(String(value)) ? Number.parseInt(value, 16) : null;\nconst thermal = (bits, undervoltage) => Boolean(bits & 8) || (Boolean(bits & 6) && !undervoltage);\n\nconst flags = parse(msg.payload);\nif (flags === null) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"sem leitura do firmware\" });\n    return null;\n}\nconst occurred = (flags >>> 16) & 15;\nconst seenAt = Date.parse(msg.data?.new_state?.attributes?.event_first_seen_at) || null;\nconst last = flow.get(KEY, STORE) ?? { flags: parse(msg.data?.old_state?.state), seenAt: null };\nflow.set(KEY, { flags, seenAt: seenAt ?? last.seenAt }, STORE);\n\nlet known = Number.isInteger(last.flags) ? (last.flags >>> 16) & 15 : occurred;\nconst rebooted = Boolean(known & ~occurred)\n    || (last.flags === flags && last.seenAt !== null && seenAt !== null && seenAt > last.seenAt);\nif (rebooted) known = 0;\nconst fresh = occurred & ~known;\nconst active = thermal(flags & 15, Boolean(flags & 1));\nif (!active && !thermal(fresh, Boolean(occurred & 1))) {\n    node.status({ fill: \"green\", shape: \"ring\", text: \"sem limite térmico novo\" });\n    return null;\n}\n\nnode.status({ fill: \"red\", shape: \"dot\", text: active ? \"limite térmico ativo\" : \"limite térmico registrado\" });\nmsg.operation = \"start\";\nmsg.attempt = 1;\nmsg.start_source = \"firmware_thermal_limit\";\nmsg.start_committed = true;\nconst temperature = Number.parseFloat(msg.trigger_temperature);\nmsg.trigger_temperature = Number.isFinite(temperature) ? temperature : null;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3120,
+        "y": 100,
+        "wires": [
+            [
+                "rpi_thermal_start_out"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "entities": {
+            "entity": [
+                "sensor.raspberry_pi_cpu_temperature"
+            ],
+            "regex": [],
+            "substring": []
+        },
+        "exposeAsEntityConfig": "",
+        "for": "5",
+        "forType": "num",
+        "forUnits": "seconds",
+        "g": "rpi_thermal_group",
+        "id": "rpi_thermal_peak",
+        "ifState": "70",
+        "ifStateOperator": "gt",
+        "ifStateType": "num",
+        "ignoreCurrentStateUnavailable": true,
+        "ignoreCurrentStateUnknown": true,
+        "ignorePrevStateNull": false,
+        "ignorePrevStateUnavailable": true,
+        "ignorePrevStateUnknown": true,
+        "name": "Pico: CPU > 70 °C por 5 s",
+        "outputInitially": false,
+        "outputOnlyOnStateChange": false,
+        "outputProperties": [
+            {
+                "property": "payload",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "entityState"
+            },
+            {
+                "property": "data",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "eventData"
+            },
+            {
+                "property": "topic",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "triggerId"
+            }
+        ],
+        "outputs": 2,
+        "server": "4126427d5e161a03",
+        "stateType": "str",
+        "type": "server-state-changed",
+        "version": 6,
+        "wires": [
+            [
+                "rpi_thermal_peak_prepare"
+            ],
+            []
+        ],
+        "x": 2790,
+        "y": 180
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_peak_prepare",
+        "type": "change",
+        "g": "rpi_thermal_group",
+        "name": "Preparar início por pico",
+        "rules": [
+            {
+                "t": "set",
+                "p": "operation",
+                "pt": "msg",
+                "to": "start",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "attempt",
+                "pt": "msg",
+                "to": "1",
+                "tot": "num"
+            },
+            {
+                "t": "set",
+                "p": "start_source",
+                "pt": "msg",
+                "to": "temperature_peak",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "start_committed",
+                "pt": "msg",
+                "to": "true",
+                "tot": "bool"
+            },
+            {
+                "t": "set",
+                "p": "trigger_temperature",
+                "pt": "msg",
+                "to": "$number(payload)",
+                "tot": "jsonata"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 3110,
+        "y": 180,
+        "wires": [
+            [
+                "rpi_thermal_start_out"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_start_out",
+        "type": "link out",
+        "g": "rpi_thermal_group",
+        "name": "Limite térmico → ownership",
+        "mode": "link",
+        "links": [
+            "rpi_layout_hot_retry_in"
+        ],
+        "x": 3395,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_busy_in",
+        "type": "link in",
+        "g": "rpi_thermal_group",
+        "name": "Operação em curso",
+        "links": [
+            "rpi_thermal_busy_out"
+        ],
+        "x": 2665,
+        "y": 240,
+        "wires": [
+            [
+                "rpi_thermal_busy_wait"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "allowrate": false,
+        "drop": false,
+        "g": "rpi_thermal_group",
+        "id": "rpi_thermal_busy_wait",
+        "name": "Aguardar operação 60 s",
+        "nbRateUnits": "1",
+        "outputs": 1,
+        "pauseType": "delay",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "rate": "1",
+        "rateUnits": "second",
+        "timeout": "60",
+        "timeoutUnits": "seconds",
+        "type": "delay",
+        "wires": [
+            [
+                "rpi_thermal_busy_retry_out"
+            ]
+        ],
+        "x": 2850,
+        "y": 240
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_busy_retry_out",
+        "type": "link out",
+        "g": "rpi_thermal_group",
+        "name": "Reler ownership",
+        "mode": "link",
+        "links": [
+            "rpi_layout_hot_retry_in"
+        ],
+        "x": 3035,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_busy_out",
+        "type": "link out",
+        "g": "c8f8e5b532232a4f",
+        "name": "Limite térmico → aguardar",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_busy_in"
+        ],
+        "x": 1285,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_hold_in",
+        "type": "link in",
+        "g": "rpi_thermal_group",
+        "name": "Receber início concluído",
+        "links": [
+            "rpi_thermal_hold_out",
+            "rpi_thermal_applied_out",
+            "rpi_layout_failure_rollback_out"
+        ],
+        "x": 2665,
+        "y": 300,
+        "wires": [
+            [
+                "rpi_thermal_hold_check"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_hold_check",
+        "type": "switch",
+        "g": "rpi_thermal_group",
+        "name": "Limite térmico?",
+        "property": "start_committed",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 1,
+        "x": 2840,
+        "y": 300,
+        "wires": [
+            [
+                "rpi_thermal_hold_prepare"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_hold_prepare",
+        "type": "change",
+        "g": "rpi_thermal_group",
+        "name": "Tempo mínimo de 10 min",
+        "rules": [
+            {
+                "t": "set",
+                "p": "rpi_emergency_cooling_hold_until",
+                "pt": "flow",
+                "to": "$millis() + 600000",
+                "tot": "jsonata"
+            },
+            {
+                "t": "set",
+                "p": "operation",
+                "pt": "msg",
+                "to": "stop",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "stop_source",
+                "pt": "msg",
+                "to": "thermal_limit_window",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "attempt",
+                "pt": "msg",
+                "to": "1",
+                "tot": "num"
+            },
+            {
+                "t": "delete",
+                "p": "previous_climate",
+                "pt": "msg"
+            },
+            {
+                "t": "delete",
+                "p": "start_committed",
+                "pt": "msg"
+            },
+            {
+                "t": "delete",
+                "p": "busy_waits",
+                "pt": "msg"
+            },
+            {
+                "t": "delete",
+                "p": "failure_reason",
+                "pt": "msg"
+            },
+            {
+                "t": "delete",
+                "p": "error",
+                "pt": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 3110,
+        "y": 300,
+        "wires": [
+            [
+                "rpi_thermal_window_out"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_window_out",
+        "type": "link out",
+        "g": "rpi_thermal_group",
+        "name": "Iniciar janela de encerramento",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_window_in"
+        ],
+        "x": 3395,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_window_in",
+        "type": "link in",
+        "g": "c8f8e5b532232a4f",
+        "name": "Janela após limite térmico",
+        "links": [
+            "rpi_thermal_window_out",
+            "rpi_thermal_window_again_out",
+            "rpi_thermal_window_failed_out",
+            "rpi_thermal_owner_unread_out"
+        ],
+        "x": 1425,
+        "y": 280,
+        "wires": [
+            [
+                "a35f9d7d54ac6026"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_window_again_out",
+        "type": "link out",
+        "g": "4afb66a093b1940d",
+        "name": "Sem leitura → nova janela",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_window_in"
+        ],
+        "x": 1620,
+        "y": 1180,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_window_failed_out",
+        "type": "link out",
+        "g": "4afb66a093b1940d",
+        "name": "Falha ao devolver → nova janela",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_window_in"
+        ],
+        "x": 835,
+        "y": 1215,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_release_partial_out",
+        "type": "link out",
+        "g": "4afb66a093b1940d",
+        "name": "Parar de insistir → liberar",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_release_partial_in"
+        ],
+        "x": 755,
+        "y": 1280,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_release_partial_in",
+        "type": "link in",
+        "g": "4afb66a093b1940d",
+        "name": "Liberar sem confirmar tudo",
+        "links": [
+            "rpi_thermal_release_partial_out"
+        ],
+        "x": 4200,
+        "y": 930,
+        "wires": [
+            [
+                "b9a3beb0d37aad9a"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_hold_out",
+        "type": "link out",
+        "g": "5ae977feca8f9b01",
+        "name": "Início concluído → tempo mínimo",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_hold_in"
+        ],
+        "x": 4670,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_retry_check",
+        "type": "function",
+        "g": "5ae977feca8f9b01",
+        "name": "Manter, descartar ou cancelar?",
+        "func": "if (msg.start_committed) return [msg, null];\n// Outro início já assumiu o ar: esta tentativa antiga não pode desfazê-lo.\nif (msg.start_id !== flow.get(\"rpi_emergency_cooling_start_id\") || flow.get(\"rpi_emergency_cooling_operation\")) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"tentativa antiga descartada\" });\n    return null;\n}\n// Sem leitura não dá para dizer que esfriou: mantém a tentativa.\nreturn Number.isFinite(Number.parseFloat(msg.trigger_temperature)) ? [null, msg] : [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1390,
+        "y": 680,
+        "wires": [
+            [
+                "rpi_thermal_retry_out"
+            ],
+            [
+                "80a75ea8907407b3"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_retry_out",
+        "type": "link out",
+        "g": "5ae977feca8f9b01",
+        "name": "Manter tentativa → ownership",
+        "mode": "link",
+        "links": [
+            "rpi_layout_hot_retry_in"
+        ],
+        "x": 1575,
+        "y": 640,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_applied_out",
+        "type": "link out",
+        "g": "5ae977feca8f9b01",
+        "name": "Reaplicado → tempo mínimo",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_hold_in"
+        ],
+        "x": 4390,
+        "y": 780,
+        "wires": []
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_restore_was_off",
+        "type": "switch",
+        "g": "4afb66a093b1940d",
+        "name": "Estava desligado?",
+        "property": "restore.state",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "off",
+                "vt": "str"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 3050,
+        "y": 1040,
+        "wires": [
+            [
+                "58fc2938de8879ce"
+            ],
+            [
+                "d4a1580cc965ba33"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_owner_unread",
+        "type": "switch",
+        "g": "4afb66a093b1940d",
+        "name": "Helper sem leitura?",
+        "property": "cooling_owner",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "neq",
+                "v": "off",
+                "vt": "str"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 1,
+        "x": 950,
+        "y": 1060,
+        "wires": [
+            [
+                "rpi_thermal_owner_unread_out"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "id": "rpi_thermal_owner_unread_out",
+        "type": "link out",
+        "g": "4afb66a093b1940d",
+        "name": "Sem leitura do helper → nova janela",
+        "mode": "link",
+        "links": [
+            "rpi_thermal_window_in"
+        ],
+        "x": 1115,
+        "y": 1060,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_out_27f069370b8d",
+        "type": "link out",
+        "z": "456b32bd5d59b0d6",
+        "g": "5ae977feca8f9b01",
+        "name": "Encurtar: Validar disponibilidade + snapshot",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_27f069370b8d"
+        ],
+        "x": 1760,
+        "y": 550,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_27f069370b8d",
+        "type": "link in",
+        "z": "456b32bd5d59b0d6",
+        "g": "5ae977feca8f9b01",
+        "name": "Continuar: Registrar etapa de controle",
+        "links": [
+            "notification_hub_wire_out_27f069370b8d"
+        ],
+        "x": 2160,
+        "y": 560,
+        "wires": [
+            [
+                "8c3d9e9163059731"
+            ]
+        ]
     }
 ]

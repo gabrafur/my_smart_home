@@ -599,29 +599,56 @@ Na recuperacao, o Home Assistant remove a notificacao persistente do alerta e na
 
 O Node-RED liga `climate.ar_condicionado_escritorio` em modo frio, 16 °C e
 ventilacao alta quando `sensor.raspberry_pi_cpu_temperature` permanece acima
-de 72 °C por 2 minutos, ou seja, perto do alerta warning de 75 °C e antes do
-critical de 82 °C, em vez de esperar a temperatura critica. No startup,
+de 67 °C por 2 minutos, ou seja, antes do alerta warning de 75 °C e do critical
+de 82 °C, em vez de esperar a temperatura critica. No startup,
 temperatura e ownership sao reconciliados nos dois sentidos: uma CPU ainda
 quente garante o controle de emergencia; se o helper estiver ligado e a CPU ja
-estiver abaixo de 65 °C, uma nova janela de normalizacao de 10 minutos e
-iniciada. A faixa entre 65 °C e 72 °C e a histerese: nao provoca comandos, para
+estiver abaixo de 62 °C, uma nova janela de normalizacao de 10 minutos e
+iniciada. A faixa entre 62 °C e 67 °C e a histerese: nao provoca comandos, para
 o ar nao ficar ligando e desligando em torno de um unico valor.
+
+Desde 24/12/2026 há mais dois inícios, porque a janela de 2 minutos não vê um pico
+curto. Naquele dia o firmware registrou limite térmico às 10:29 UTC e nenhuma
+amostra do sensor da CPU passou de 69 °C:
+
+- **Limite térmico do firmware:** `sensor.raspberry_pi_throttled_hex` mostra um
+  limite ativo ou um registro novo. Contam o limite de temperatura (bits 3 e 19) e
+  o corte de frequência ou throttling sem subtensão (bits 1, 2, 17 e 18). Subtensão
+  sozinha não liga o ar.
+- **Pico:** a CPU passa de 70 °C por 5 segundos.
+
+Os dois usam o mesmo caminho: 16 °C (o mínimo do aparelho), modo frio e ventilação
+alta. As tentativas continuam mesmo que a CPU já tenha esfriado, e o ar fica ligado
+por pelo menos 10 minutos, contados do último limite. Depois vale a regra normal de restauração. Os registros
+do firmware só se apagam quando o Raspberry reinicia. Por isso, um segundo pico no
+mesmo boot só é percebido se o limite estiver ativo na coleta, feita a cada minuto,
+ou se a CPU passar dos limites de temperatura.
+Se o ar estiver fora da rede, um limite térmico continua pendente por 30 minutos,
+mesmo com um reinício do Node-RED, com uma tentativa por minuto. Sem leitura da CPU,
+o ar já ligado pela emergência continua ligado até a leitura voltar.
+Um limite que chega durante outra operação do fluxo espera 60 segundos e tenta de
+novo, até cinco vezes.
 
 Os limites ficam numa unica definicao,
 `nodered/tools/raspberry-pi-cooling-policy.mjs`, aplicada ao tab por
 `npm --prefix nodered run flows:update-raspberry-cooling-thresholds` (nos,
 classificador de startup e textos das notificacoes, sem mexer no layout). O
 teste `flows:test-raspberry-cooling` confere esses limites contra os alertas do
-pacote Home Assistant: inicio abaixo do warning e a no maximo 5 °C dele, com
-pelo menos 5 °C de histerese. Em 03/12/2026, o maximo horario dos 14 dias
-anteriores ficou entre 60 °C e 67 °C, abaixo do novo inicio.
+pacote Home Assistant: inicio abaixo do warning, com pelo menos 5 °C de
+histerese. Ate 24/12/2026 o inicio era 72 °C e a restauracao, 65 °C. O proprietario
+pediu um inicio mais cedo: nos tres dias anteriores a media foi 59 °C, 99% das
+amostras ficaram em ate 65 °C, e 67 °C por 2 minutos teria acionado o ar duas
+vezes; 72 °C, nenhuma. No mesmo periodo, 93% das amostras ficaram abaixo de 62 °C e
+a maior espera por 10 minutos seguidos abaixo disso foi de 144 minutos.
 
 Antes de controlar o equipamento, o fluxo valida que o climate esta disponivel
 e salva seu modo, temperatura e ventilacao em
-`input_text.raspberry_pi_emergency_cooling_previous_climate`. O helper
-`input_boolean.raspberry_pi_emergency_cooling` so e ligado depois que os tres
-comandos de emergencia concluem com sucesso. Assim, ele representa ownership
-efetivo e nunca e usado para desligar um ar que o fluxo nao controlou.
+`input_text.raspberry_pi_emergency_cooling_previous_climate`. Com o ar desligado, o
+ajuste salvo é o último que `sensor.termostatos_ultima_temperatura_ajustada`
+guardou. Só depois disso liga `input_boolean.raspberry_pi_emergency_cooling` e, por
+último, envia os comandos. Assim, qualquer falha ou reinício no meio do caminho
+deixa o helper ligado e é devolvido pelo mesmo encerramento. Com o helper desligado,
+o fluxo não tocou no ar e ignora qualquer estado guardado.
 
 Quando o controle de emergencia comeca, o fluxo preserva o aviso de ID estavel
 na central do Home Assistant e envia a mesma mensagem somente ao papel lógico
@@ -629,19 +656,24 @@ na central do Home Assistant e envia a mesma mensagem somente ao papel lógico
 `voice_assistant_primary`. Os hubs preservam `queue: all` para aguardar a
 reconexão com o Home Assistant sem duplicar a decisão de resfriamento.
 
-Depois de 10 minutos abaixo de 65 °C, o estado anterior e restaurado: se o ar
+Depois de 10 minutos abaixo de 62 °C, o estado anterior e restaurado: se o ar
 estava desligado, volta a desligado; se estava em uso, modo HVAC, temperatura e
 fan mode sao reaplicados. O fluxo confirma o estado restaurado antes de liberar
 o ownership. O snapshot fica no Home Assistant para sobreviver a restart do
 Node-RED. Falhas de inicio ou restauracao usam no maximo tres
 tentativas, separadas por 60 segundos e precedidas por nova validacao da
-temperatura. Depois disso, o fluxo falha de forma segura e cria uma notificacao
-persistente de ID estavel; nao ha loop de retry sem limite.
+temperatura. Depois disso, o fluxo cria uma notificacao persistente de ID estavel,
+mantem o ownership e tenta devolver o ar de novo a cada janela de 10 minutos. Se o
+ar responder e ja tiver saido dos 16 °C, mas nao confirmar algum ajuste, o fluxo para
+depois de tres janelas e avisa.
 
-Se uma instalacao atualizar enquanto o helper antigo ja estiver ligado, mas o
-novo snapshot ainda nao existir, o encerramento usa `climate.turn_off` como
-fallback compativel com o comportamento anterior e registra essa condicao na
-notificacao de recuperacao. Essa notificacao vai por push ao celular principal;
+**O ar que já estava ligado nunca é desligado pelo fluxo.** No fim ele volta ao
+estado de antes do gatilho: modo, temperatura e ventilação. Se alguém o
+desligar durante a emergência, ele continua desligado (o fluxo não distingue isso de
+uma queda de energia do aparelho). Um limite térmico novo ainda o liga de novo. Um ar que estava
+desligado recupera o ajuste e a ventilação antes de ser desligado. Se não houver estado guardado no
+encerramento, o ar fica ligado em 23 °C, modo automático de ventilação, e o aviso de
+recuperação pede para desligá-lo se não for preciso. Essa notificacao vai por push ao celular principal;
 o alerta persistente de emergencia e removido e nenhum aviso de normalizacao fica
 no Home Assistant.
 
@@ -692,7 +724,7 @@ A liberação precisou do inject de reconciliação por um detalhe do nó de est
 com `for` (node-red-contrib-home-assistant-websocket 0.80.3). Depois de disparar,
 o nó continua "ativo" e só volta a contar depois de ver um estado fora da
 condição. Ele também não inicia a contagem no deploy. Com a CPU real sempre
-abaixo de 65 °C, a janela de 10 minutos não recomeçava sozinha. Num aquecimento
+abaixo de 65 °C (limite daquela data; hoje 62 °C), a janela de 10 minutos não recomeçava sozinha. Num aquecimento
 real, a CPU passa acima de 65 °C, o nó é rearmado e a normalização segue
 sozinha. Um ensaio sintético futuro deve repetir esse passo de reconciliação.
 

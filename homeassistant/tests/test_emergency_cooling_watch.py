@@ -40,7 +40,7 @@ class EmergencyCoolingWatchTest(unittest.TestCase):
                 block = entity_block(f"raspberry_pi_emergency_cooling_{unique_id}")
                 self.assertIn("import emergency_cooling_policy", block)
                 # Limits come from the macro; a literal threshold here would be a second definition.
-                self.assertNotRegex(block, r"[<>] ?(?:72|65)\b|minutes: \d")
+                self.assertNotRegex(block, r"[<>] ?(?:67|62)\b|minutes: \d")
 
     def test_status_names_every_outcome_and_only_reads_the_air_conditioner(self) -> None:
         status = entity_block("raspberry_pi_emergency_cooling_status")
@@ -81,7 +81,7 @@ class EmergencyCoolingWatchTest(unittest.TestCase):
         # Read-only, and the rule is published by the producer, never repeated in the cards.
         self.assertNotIn("perform_action", block)
         self.assertNotIn("last_changed", block)
-        self.assertNotRegex(block, r"\b(?:72|65) ?°C")
+        self.assertNotRegex(block, r"\b(?:67|62) ?°C")
         self.assertIn("heading: Emergency AC", ENGLISH)
         self.assertIn("name: Emergency plan · ready", ENGLISH)
 
