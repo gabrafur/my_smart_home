@@ -246,6 +246,14 @@ assert.equal(message.payload.message, "Example Secondary está chegando em casa.
 assert.equal(message.notification_copy.translations.en.message, "Example Secondary is approaching home.");
 assert.equal(message.payload.dispatched, false);
 assert.equal(acknowledge(message, flow, mock, {}), null);
+assert.equal(message.notification_copy.title, "Casa inteligente");
+const shortCopy = buildMessage({ ...message, notification_key: "cycle:resident_secondary:1:short" }, flow, mock, privateBindings).notification_copy;
+assert.deepEqual([shortCopy.title, shortCopy.message, shortCopy.translations.en.title, shortCopy.translations.en.message], [
+  "Chegadas: aproximação de casa",
+  "Example Secondary está mais perto de casa. O que fazer: nenhuma ação necessária.",
+  "Arrivals: approaching home",
+  "Example Secondary is closer to home. What to do: no action needed.",
+]);
 
 let primaryApproach = recipient(
   normalize(arrival("resident_primary", "approach", 500), flow, mock, {}),

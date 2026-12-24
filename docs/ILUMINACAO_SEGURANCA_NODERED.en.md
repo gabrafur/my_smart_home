@@ -332,11 +332,13 @@ policy on its next update, at the latest on the next Node-RED restart, and a
 value sent by hand survives restarts. The other requirements remain: confirmed external cycle, current
 position, closer than the previous one and outside HOME. It can notify without
 the person entering the house, when they only pass nearby or when a bend on the
-way out brings them closer. This notice is an extra, one per trip and with its
-own identity (`:short` suffix) and delivery receipt: the `chegou` of a confirmed
+way out brings them closer. This notice is an extra, one per GPS cycle, which a
+position at HOME closes, and with its own identity (`:short` suffix) and delivery receipt: the `chegou` of a confirmed
 HOME, the notice of a return from beyond 700 m and their retries keep the usual
 rule. It is not sent when the trip already had a notice, such as the local
-return, and changing the radius mid-trip blocks it until the next one.
+return, under the same identity. A new position that finds another radius
+mid-trip blocks it until the next one. Its text says that the person is closer
+to home and that no action is needed.
 Without an intermediate GPS
 position, only confirmed HOME notifies the arrival.
 The same persistent trip identity deduplicates 700 m and 350 m

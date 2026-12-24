@@ -1402,6 +1402,27 @@ for (const role of ["resident_primary", "resident_secondary"]) {
     assert.equal(send("1:short", "approach", clock + 1000).notification_duplicate, true, "a pending HOME blocks the short one");
     assert.equal(send("0:short", "approach", clock - 1000).notification_duplicate, true, "an older position is not announced");
   }
+  // The short notice is reserved with the state just read. A HOME processed before
+  // its build keeps the trip closed, and the next trip gets a new identity.
+  {
+    const store = memory();
+    const globals = runtimeGlobal({});
+    const policy = { ...globals.get("location_policy_v1"), notification_approach_radius_m: 700, notification_return_progress_m: 150 };
+    const facts = meters => {
+      clock += 61000;
+      return run("people_visual_notification_facts", { _people: { test_mode: false, policy, armed: { [role]: true }, source: role,
+        arrival: null, people: { [role]: { ready: true, stale: false, updated_at: clock, distance_m: meters, current_home: meters <= 100 } } } }, store, globals);
+    };
+    [20, 200, 500, 550].forEach(facts);
+    const delayed = structuredClone(facts(380));
+    assert.equal(delayed._people.notification_eligible, true);
+    facts(20);
+    const closed = structuredClone(store.get("people_notification_cycles_v1"));
+    assert.equal(run("people_visual_notification_build", delayed, store, globals)._people.notification.payload.notification_cycle_id.endsWith(":short"), true);
+    assert.deepEqual(store.get("people_notification_cycles_v1"), closed, "a delayed short notice cannot reopen a closed trip");
+    facts(800);
+    assert.notEqual(store.get("people_notification_cycles_v1").residents[role].id, closed.residents[role].id, "the next trip has a new identity");
+  }
   // Changing the radius in the middle of a trip blocks the short notice until HOME.
   for (const before of [[20, 800, 1000, 650], [20, 200, 500, 550]]) {
     const changed = journey();

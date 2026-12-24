@@ -1,8 +1,7 @@
 const data = msg._people;
 if (!data?.notification_eligible) return msg;
 const notifications = data.notification_candidates.map(({role, resident, cycle, short}) => {
-if (short) cycle.short_issued = true;
-else cycle.issued = true;
+if (!short) cycle.issued = true;
 return {
     _location_test: data.test_mode,
     payload: {
@@ -23,6 +22,7 @@ return {
 if (data.notification && !notifications.some(item =>
     item.payload.source === data.notification.payload.source)) notifications.push(data.notification);
 data.notification = notifications.length === 1 ? notifications[0] : notifications;
-flow.set(data.notification_state_key, data.notification_state,
+// A short notice was already saved by the previous node.
+if (data.notification_candidates.some(item => !item.short)) flow.set(data.notification_state_key, data.notification_state,
     data.test_mode ? undefined : "persistent");
 return msg;

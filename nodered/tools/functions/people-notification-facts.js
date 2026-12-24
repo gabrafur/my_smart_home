@@ -41,7 +41,12 @@ if (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed
     const eligible = pending && !cycle.completed &&
         distance <= radius && distance < cycle.distance_m && !resident.current_home &&
         data.armed[role] === true;
-    if (eligible) data.notification_candidates.push({ role, resident, cycle, short });
+    if (eligible) {
+        // Reserved here, with the state just read: a later write could restore
+        // an older snapshot and reopen a trip that HOME already closed.
+        if (short) cycle.short_issued = true;
+        data.notification_candidates.push({ role, resident, cycle, short });
+    }
     cycle.peak_m = Math.max(peak ?? 0, distance);
     if (distance > radius) cycle.outside = true;
     if (resident.current_home) cycle.completed = true;

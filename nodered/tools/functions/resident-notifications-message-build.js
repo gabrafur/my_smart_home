@@ -1,22 +1,24 @@
 const role = msg.resident_source;
 const alias = global.get("publicBindings")?.roles?.[role]?.source_alias;
-const words = typeof alias === "string"
-    ? alias.trim().split(/[\s_-]+/u).filter(Boolean)
-    : [];
-const safeAlias = words.length > 0 && words.every((word) => /^[\p{L}\p{M}.'’]+$/u.test(word));
-const display = safeAlias
-    ? words.map((word) => word.charAt(0).toLocaleUpperCase("pt-BR") + word.slice(1)).join(" ")
+const words = (typeof alias === "string" ? alias : "").split(/[\s_-]+/u).filter(Boolean);
+const name = /^[\p{L}\p{M}.'’ ]+$/u.test(words.join(" "))
+    ? words.map(w => w[0].toLocaleUpperCase("pt-BR") + w.slice(1)).join(" ")
     : role;
 const testMode = msg._location_test === true;
 const atHome = msg.arrival_stage === "home";
-const prefix = testMode ? "[TESTE] " : "";
+const short = msg.notification_key?.endsWith(":short");
+const prefix = (testMode ? "[TESTE] " : "") + name;
+const [pt, en] = atHome ? [" chegou em casa.", " arrived home."] : short
+    ? [" está mais perto de casa. O que fazer: nenhuma ação necessária.",
+        " is closer to home. What to do: no action needed."]
+    : [" está chegando em casa.", " is approaching home."];
 msg.notification_copy = {
-    title: "Casa inteligente",
-    message: prefix + display + (atHome ? " chegou em casa." : " está chegando em casa."),
+    title: short ? "Chegadas: aproximação de casa" : "Casa inteligente",
+    message: prefix + pt,
     severity: "info",
     translations: { en: {
         title: atHome ? "Arrivals: home" : "Arrivals: approaching home",
-        message: prefix + display + (atHome ? " arrived home." : " is approaching home.")
+        message: prefix + en
     } }
 };
 
@@ -28,7 +30,7 @@ msg.payload = {
     notification_key: msg.notification_key,
     event_at: msg.event_at,
     arrival_stage: msg.arrival_stage,
-    message: msg.notification_copy.message,
+    message: prefix + pt,
     test_mode: testMode,
     simulated: testMode,
     dispatched: false
