@@ -20,10 +20,7 @@ const current = resident?.ready === true &&
     observedAt <= Date.now() + data.policy.future_tolerance_seconds * 1000 &&
     Date.now() - observedAt <= data.policy.location_fresh_minutes * 60000;
 if (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed_at)) {
-    // A short-trip notice must not consume the notice of a longer trip.
-    const extended = cycle?.short === true && cycle.issued &&
-        distance > radius + progress;
-    if (!cycle || cycle.radius_m !== radius || extended ||
+    if (!cycle || cycle.radius_m !== radius ||
         cycle.completed && !resident.current_home) {
         cycle = { id: role + ":" + observedAt, radius_m: radius,
             outside: false, issued: false, completed: false };
@@ -34,15 +31,19 @@ if (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed
     const peak = cycle.peak_m ?? cycle.distance_m;
     const short = !cycle.outside && peak > nearRadius && progress > 0 &&
         peak - distance >= progress;
-    const eligible = !cycle.issued && !cycle.completed && (cycle.outside || short) &&
+    // The short notice is an extra: it has its own identity and never consumes
+    // the longer return or the confirmed HOME of the same trip.
+    const pending = short ? !cycle.short_issued : cycle.outside && !cycle.issued;
+    const eligible = pending && !cycle.completed &&
         distance <= radius && distance < cycle.distance_m && !resident.current_home &&
         data.armed[role] === true;
-    if (eligible) {
-        cycle.short = short;
-        data.notification_candidates.push({ role, resident, cycle });
-    }
+    if (eligible) data.notification_candidates.push({ role, resident, cycle, short });
     cycle.peak_m = Math.max(peak ?? 0, distance);
-    if (distance > radius) cycle.outside = true;
+    if (distance > radius) {
+        // After a short return, the longer leg is a new trip for the receipt.
+        if (!cycle.outside && cycle.short_issued) cycle.id = role + ":" + observedAt;
+        cycle.outside = true;
+    }
     if (resident.current_home) cycle.completed = true;
     cycle.observed_at = observedAt;
     cycle.distance_m = distance;

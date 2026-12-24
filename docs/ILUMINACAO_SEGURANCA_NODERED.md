@@ -325,10 +325,12 @@ dela, no máximo no reinício seguinte do Node-RED, e um valor enviado à mão
 continua valendo depois de reiniciar. As demais
 exigências continuam: ciclo externo confirmado, posição atual, mais próxima que a
 anterior e fora de HOME. Ele pode avisar sem que a pessoa entre em casa, quando
-ela só se aproxima; nesse caso, a chegada seguinte na mesma viagem não gera
-“chegou”, porque os dois avisos têm a mesma identidade. Se ela depois se afastar além de 700 m mais o recuo, começa
-outra identidade e a volta longa avisa de novo. Sem posição intermediária do GPS,
-só HOME confirmado avisa a chegada.
+ela só se aproxima ou quando uma curva na ida a aproxima de casa. Esse aviso é um
+extra, um por viagem e com identidade própria (sufixo `:short`): o “chegou” de HOME
+confirmado e o aviso da volta de além de 700 m continuam saindo. Ele não sai se a
+viagem já teve aviso, como o de retorno local. Depois de um retorno curto, passar
+de 700 m inicia outra identidade, e a volta longa avisa mesmo após esse aviso. Sem posição
+intermediária do GPS, só HOME confirmado avisa a chegada.
 A mesma identidade persistente de viagem deduplica 700/350 m mesmo depois de
 10 minutos e após restart. A consulta do recibo e a reserva de entrega ocorrem
 na mesma operação síncrona. O gate final consome cada reserva uma vez, inclusive

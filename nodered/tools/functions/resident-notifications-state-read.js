@@ -15,7 +15,11 @@ const homeFollowup = msg.arrival_stage === "home" && recent && !differentCycle &
     ["approach", "local_return", "home"].includes(recipient.accepted_stage);
 const pendingRecent = Number.isFinite(recipient.pending_at) &&
     now - recipient.pending_at < msg.policy.service_retry_seconds * 1000;
-const duplicate = msg.event_at < recipient.accepted_event_at ||
+// A trip already notified gets no extra short notice: its receipt would replace
+// the trip identity and let the confirmed HOME repeat.
+const duplicate = msg.notification_key === recipient.accepted_key + ":short" ||
+    pendingRecent && msg.notification_key === recipient.pending_key + ":short" ||
+    msg.event_at < recipient.accepted_event_at ||
     pendingRecent && msg.event_at < recipient.pending_event_at || recipient.accepted_key === msg.notification_key &&
     (recent || msg.notification_canonical_cycle === true) || homeFollowup ||
     recipient.pending_key === msg.notification_key && pendingRecent;

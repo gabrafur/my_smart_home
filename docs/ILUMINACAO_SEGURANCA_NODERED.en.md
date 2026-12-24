@@ -331,12 +331,14 @@ in group `0c`. That setting does not fire by itself: the default enters the
 policy on its next update, at the latest on the next Node-RED restart, and a
 value sent by hand survives restarts. The other requirements remain: confirmed external cycle, current
 position, closer than the previous one and outside HOME. It can notify without
-the person entering the house, when they only pass nearby. The arrival that
-follows on the same trip then sends no `chegou`, because both share one
-identity. If they later move
-beyond 700 m plus that distance, another identity starts and the long return
-notifies again. Without an intermediate GPS position, only confirmed HOME
-notifies the arrival.
+the person entering the house, when they only pass nearby or when a bend on the
+way out brings them closer. This notice is an extra, one per trip and with its
+own identity (`:short` suffix): the `chegou` of a confirmed HOME and the notice
+of a return from beyond 700 m still go out. It is not sent when the trip already
+had a notice, such as the local return. After a short return, going beyond 700 m
+starts another identity, so the longer return notifies even after that notice.
+Without an intermediate GPS
+position, only confirmed HOME notifies the arrival.
 The same persistent trip identity deduplicates 700 m and 350 m
 after 10 minutes and after restart. Receipt lookup and delivery reservation
 happen in the same synchronous operation. The final gate consumes each

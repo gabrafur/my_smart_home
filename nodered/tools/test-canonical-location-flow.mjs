@@ -1280,7 +1280,7 @@ for (const role of ["resident_primary", "resident_secondary"]) {
   const home = notices(step(20));
   assert.equal(home.length, 1);
   assert.equal(home[0].payload.notification_cycle_id, returning[0].payload.notification_cycle_id);
-  // Another short trip: early notice, then HOME with the same delivery identity.
+  // Another short trip: early notice, then HOME with its own delivery identity.
   assert.equal(notices([...step(200), ...step(500), ...step(550)]).length, 0);
   const shortReturn = notices(step(380));
   assert.equal(shortReturn.length, 1);
@@ -1288,7 +1288,7 @@ for (const role of ["resident_primary", "resident_secondary"]) {
   const localHome = notices(step(20));
   assert.equal(localHome.length, 1);
   assert.equal(localHome[0].payload.arrival_stage, "home");
-  assert.equal(localHome[0].payload.notification_cycle_id, shortReturn[0].payload.notification_cycle_id);
+  assert.equal(shortReturn[0].payload.notification_cycle_id, localHome[0].payload.notification_cycle_id + ":short");
   assert.notEqual(localHome[0].payload.notification_cycle_id, home[0].payload.notification_cycle_id);
 }
 
@@ -1310,7 +1310,7 @@ for (const role of ["resident_primary", "resident_secondary"]) {
     };
     const walk = (...meters) => meters.flatMap(distance => step(distance))
       .flatMap(row => [row[4]].flat()).filter(item => item?.payload?.notification_only);
-    return { state, step, walk };
+    return { state, globals, step, walk };
   };
   const count = (meters, overrides) => journey(overrides).walk(...meters).length;
   assert.equal(count([20, 200, 450, 550, 380, 360]), 1, "short trip notifies once");
@@ -1324,7 +1324,10 @@ for (const role of ["resident_primary", "resident_secondary"]) {
   assert.equal(count([20, 200, 500, 550, 20]), 0, "HOME without an intermediate position is not anticipation");
   assert.equal(count([20, 200, 500, 550, 380], { notification_return_progress_m: undefined }), 0,
     "a policy saved before the parameter keeps the previous rule");
-  assert.equal(count([20, 200, 500, 550, 380, 720, 690, 720, 600]), 1, "oscillation at 700 m does not rearm");
+  assert.equal(count([20, 200, 500, 550, 380, 720, 690, 720, 600]), 2, "oscillation at 700 m adds no third notice");
+  for (const top of [701, 800, 850, 851, 1000])
+    assert.equal(count([20, 200, 500, 550, 380, top, 600]), 2, "the return beyond the radius still notifies");
+  assert.equal(count([20, 300, 500, 350, 600, 690, 500]), 1, "an outbound bend notifies once");
   assert.equal(count([20, 200, 500, 550, 380, 851, 1000, 650]), 2, "a longer trip after the short notice notifies");
   assert.equal(count([20, 800, 1000, 650, 900, 1000, 650]), 1, "a long trip still notifies once");
   for (const bad of [{ ageMs: 16 * 60000 }, { accuracy: 500 }, { coordinates: false }]) {
@@ -1335,6 +1338,43 @@ for (const role of ["resident_primary", "resident_secondary"]) {
   }
   const unarmed = journey({ external_cycle_confirm_seconds: 600 });
   assert.equal(unarmed.walk(20, 200, 500, 550, 380).length, 0, "unconfirmed trip");
+  // Delivery through the real receipt. A local return shares the trip identity;
+  // `pending` leaves it without an acknowledgement when the next notice arrives.
+  const delivered = (meters, { local = false, pending = false } = {}) => {
+    const trip = journey();
+    const outbox = memory();
+    const sent = [];
+    const deliver = (payload, acknowledged = true) => {
+      let msg = run("resident_notifications_prepare", { payload: structuredClone(payload) }, outbox, trip.globals);
+      msg.resident_recipient = "other";
+      // Each step takes 61 s, so a pending delivery needs a longer retry window here.
+      msg.policy = { dedupe_ttl_ms: 600000, service_retry_seconds: pending ? 120 : 60 };
+      msg = run("resident_notifications_state_read", msg, outbox, trip.globals);
+      if (msg.notification_duplicate) return;
+      msg = run("resident_notifications_state_write", msg, outbox, trip.globals);
+      if (acknowledged) run("resident_notifications_delivery_ack", msg, outbox, trip.globals);
+      sent.push(payload.arrival_stage);
+    };
+    const walk = distances => distances.flatMap(distance => trip.step(distance)).flatMap(row => [row[4]].flat())
+      .forEach(item => item?.payload && deliver(item.payload));
+    const localReturn = () => deliver({ contract: "security.arrival.v1", kind: "arrival", source: role,
+      arrival_source_type: "person", arrival_stage: "local_return", arrival_direction: "returning_local_excursion",
+      local_excursion_return: true, event_at: clock,
+      notification_cycle_id: trip.state.get("people_notification_cycles_v1").residents[role].id }, !pending);
+    if (pending) { walk(meters.slice(0, 4)); localReturn(); walk(meters.slice(4)); }
+    else { walk(meters.slice(0, 2)); if (local) localReturn(); walk(meters.slice(2)); }
+    return sent;
+  };
+  assert.deepEqual(delivered([20, 200, 500, 550, 380, 20]), ["approach", "home"], "HOME follows the short notice");
+  assert.deepEqual(delivered([20, 200, 300, 500, 350, 600, 690, 20]), ["approach", "home"], "an outbound bend keeps HOME");
+  // Beyond the radius the regular notice still stands for HOME, as before.
+  assert.deepEqual(delivered([20, 200, 500, 550, 380, 800, 600, 20]), ["approach", "approach"], "the longer return keeps its notice");
+  const local = { local: true };
+  assert.deepEqual(delivered([20, 200, 500, 550, 380, 20], local), ["local_return"], "the short notice must not reopen a notified trip");
+  assert.deepEqual(delivered([20, 200, 500, 550, 380, 1000, 20], local), ["local_return", "home"], "a longer leg keeps HOME");
+  assert.deepEqual(delivered([20, 200, 500, 550, 380, 1000, 650, 20], local), ["local_return", "approach"], "a longer leg keeps its return");
+  assert.equal(delivered([20, 200, 500, 550, 380], { pending: true }).join(), "local_return",
+    "a pending notice of the trip also blocks the short one");
   const legacy = journey();
   legacy.walk(20, 200, 500, 550);
   const saved = legacy.state.get("people_notification_cycles_v1");

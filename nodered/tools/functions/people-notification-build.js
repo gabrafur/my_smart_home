@@ -1,7 +1,8 @@
 const data = msg._people;
 if (!data?.notification_eligible) return msg;
-const notifications = data.notification_candidates.map(({role, resident, cycle}) => {
-cycle.issued = true;
+const notifications = data.notification_candidates.map(({role, resident, cycle, short}) => {
+if (short) cycle.short_issued = true;
+else cycle.issued = true;
 return {
     _location_test: data.test_mode,
     payload: {
@@ -9,7 +10,7 @@ return {
         source: role, arriving: [role], arrival_source_type: "person",
         arrival_stage: "approach", arrival_direction: "returning",
         external_cycle_confirmed: true, notification_only: true,
-        notification_cycle_id: cycle.id,
+        notification_cycle_id: cycle.id + (short ? ":short" : ""),
         notification_radius_m: Number(data.policy.notification_approach_radius_m),
         event_at: resident.updated_at,
         arrival_resident_snapshot: { ...resident },
