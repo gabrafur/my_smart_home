@@ -110,14 +110,35 @@ class CasaDashboardTest(unittest.TestCase):
                 self.assertIn("columns: 6", blocks[0])
                 self.assertIn(f"entity: {entity}\n", commands)
 
-    def test_quick_access_keeps_vacuum_and_leaves_security_commands_in_security(self):
+    def test_quick_access_excludes_the_rest_of_home_and_security(self):
         for lang in ("", "en"):
             text = (DASHBOARDS / lang / "casa.yaml").read_text()
-            quick = text.split("icon: mdi:gesture-tap-button\n", 1)[1].split("\n      - type: grid", 1)[0]
-            self.assertIn("entity: vacuum.lds_robot", quick)
-            self.assertIn("type: vacuum-commands", quick)
-            self.assertNotRegex(quick, r"alarm_control_panel\.|button\.acionar_portao|binary_sensor\.|camera\.")
+            home = text.split("    path: inicio\n", 1)[1].split("\n  - title:", 1)[0]
+            sections = home.split("\n      - type: grid\n")
+            quick, = [s for s in sections if "icon: mdi:gesture-tap-button\n" in s]
             security = text.split("    path: seguranca\n", 1)[1].split("\n  - title:", 1)[0]
+            elsewhere = "\n".join(s for s in sections if s != quick) + "\n" + security
+            entities = re.findall(r"(?m)^ +entity: (\S+)$", quick)
+            self.assertEqual(entities, [
+                "media_player.samsung_qn90ba_50_qn50qn90bagxzd",
+                "sensor.paf_a07_last_amount", "vacuum.lds_robot",
+            ])
+            for entity in entities:
+                self.assertNotIn(entity, elsewhere, lang)
+            _, tv, feeder, vacuum = quick.split("          - type: tile\n")
+            for card, action in ((tv, "more-info"), (feeder, "navigate")):
+                self.assertIn("columns: 6\n", card)
+                for tap in ("tap_action", "icon_tap_action"):
+                    self.assertIn(f"            {tap}:\n              action: {action}\n", card)
+                self.assertIn("            hold_action:\n              action: none\n", card)
+                self.assertNotRegex(card, r"perform_action|action: toggle|features:|double_tap_action:")
+            route = "/casa-en/rotina" if lang else "/painel-casa/rotina"
+            self.assertEqual(feeder.count(f"navigation_path: {route}\n"), 2)
+            self.assertIn("hide_state: true", feeder)
+            self.assertIn("columns: 12\n", vacuum)
+            self.assertIn("type: vacuum-commands", vacuum)
+            self.assertIn("- start_pause\n                  - return_home", vacuum)
+            self.assertNotRegex(quick, r"alarm_control_panel\.|button\.|binary_sensor\.|camera\.|number\.paf_a07_feed")
             for entity in ("button.acionar_portao_da_garagem", "button.acionar_portao_de_pedestres",
                            "alarm_control_panel.alarme_moni_mobile"):
                 self.assertEqual(security.count("entity: " + entity + "\n"), 1)

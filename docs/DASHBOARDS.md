@@ -47,7 +47,7 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
 
 ## Regras de desenho
 
-Na Home, Segurança reúne os contatos em cartões nativos, o ping do NVR e os atalhos Acessos e Câmeras. O toque no contato leva aos detalhes. Os comandos dos portões e do alarme ficam na aba de segurança da casa. Acesso rápido conserva o aspirador e não repete esses comandos.
+Na Home, Segurança reúne os contatos em cartões nativos, o ping do NVR e os atalhos Acessos e Câmeras. O toque no contato leva aos detalhes. Os comandos dos portões e do alarme ficam na aba de segurança da casa. Acesso rápido reúne três ou quatro itens de uso frequente que não aparecem no restante do Início, incluindo os indicadores do topo, nem na aba Segurança. TV da sala abre os detalhes. Comedouro leva à aba Rotina sem servir ração. O aspirador ocupa a linha seguinte com os controles de iniciar ou pausar e voltar à base. Ao rever os favoritos, confira a atividade dos equipamentos e diferencie comandos dos moradores de automações.
 
 - **Tema `casa`** (`homeassistant/themes/casa.yaml`), modos claro e escuro,
   definido como tema padrão do servidor (`frontend.set_theme`). Azul é a cor

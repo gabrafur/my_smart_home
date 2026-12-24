@@ -231,6 +231,33 @@ views:
             heading: Acesso rápido
             icon: mdi:gesture-tap-button
           - type: tile
+            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
+            name: TV da sala
+            icon: mdi:television
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: sensor.paf_a07_last_amount
+            name: Comedouro
+            icon: mdi:paw
+            hide_state: true
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-casa/rotina
+            icon_tap_action:
+              action: navigate
+              navigation_path: /painel-casa/rotina
+            hold_action:
+              action: none
+          - type: tile
             entity: vacuum.lds_robot
             name: Aspirador
             grid_options:

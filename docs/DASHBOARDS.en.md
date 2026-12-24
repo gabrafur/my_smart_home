@@ -49,7 +49,7 @@ Lovelace, so each dashboard has a Portuguese source and an English copy:
 
 ## Design rules
 
-On Home, Security groups the contact tiles, NVR ping, Access and Cameras links. Tap a contact for details. The gate and alarm controls stay on the home dashboard’s security tab. Quick access keeps the vacuum controls and omits the security controls.
+On Home, Security groups the contact tiles, NVR ping, Access and Cameras links. Tap a contact for details. The gate and alarm controls stay on the home dashboard’s security tab. Quick access holds three or four frequently used items absent from the rest of Home, including its badges, and from Security. Living room TV opens details. Dog feeder links to Routine without dispensing food. The vacuum fills the next row with start or pause and return to dock. When reviewing favorites, check device activity and distinguish resident commands from automations.
 
 - **`casa` theme** (`homeassistant/themes/casa.yaml`), light and dark modes,
   set as the server's default theme (`frontend.set_theme`). Blue is the
