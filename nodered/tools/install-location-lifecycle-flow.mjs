@@ -156,6 +156,9 @@ for (const [i, item] of [
     140 + (i < 3 ? i : i === 5 ? 3 : i === 6 ? 2 : i === 7 ? 3 : i === 8 ? 4 : i - 3) * 60,
     "people_visual_refresh_config_" + (i < 3 || i === 5 ? "left" : "right") + "_out");
 }
+// The stored policy already supplies the default and keeps a chosen value across
+// restarts. The installed deployment verifier refuses new startup sources.
+required("people_visual_config_notification_return_progress_m").once = false;
 for (const [side, x] of [["left", 3680], ["right", 4230]]) {
   linkOut("people_visual_refresh_config_" + side + "_out", refreshConfig.id,
     "Renovação GPS " + side + " → política", "people_location_values_route_in_v1", x, 380);

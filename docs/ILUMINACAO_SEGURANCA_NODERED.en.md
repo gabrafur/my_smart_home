@@ -327,7 +327,9 @@ identity available.
 On a short trip, whose farthest point stayed between `near_home_radius_m`
 (350 m) and 700 m, the notification goes out when the person comes back by
 `notification_return_progress_m` from that point: 150 m by default, 50 to 300 m,
-in group `0c`. The other requirements remain: confirmed external cycle, current
+in group `0c`. That setting does not fire by itself: the default enters the
+policy on its next update, at the latest on the next Node-RED restart, and a
+value sent by hand survives restarts. The other requirements remain: confirmed external cycle, current
 position, closer than the previous one and outside HOME. It can notify without
 the person entering the house, when they only pass nearby. The arrival that
 follows on the same trip then sends no `chegou`, because both share one

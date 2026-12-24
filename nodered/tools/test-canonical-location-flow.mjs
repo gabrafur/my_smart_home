@@ -1373,3 +1373,24 @@ for (const role of ["resident_primary", "resident_secondary"]) {
 
 Date.now = originalNow;
 console.log("canonical location flow: seleção, 350 m, recovery e painéis OK");
+
+{
+  // The return distance has no startup trigger: the policy owns default and value.
+  const setting = flows.find(n => n.id === "people_visual_config_notification_return_progress_m");
+  assert.equal(setting.once || Boolean(setting.repeat) || Boolean(setting.crontab), false);
+  const { notification_return_progress_m: _, ...saved } = LOCATION_POLICY;
+  let policy = { ...saved, version: 1, complete: true };
+  const validate = new Function("msg", "global",
+    flows.find(n => n.id === "people_visual_policy_validate").func);
+  const update = (topic, payload) => {
+    const [accepted] = validate({ topic, payload }, { get: () => policy });
+    if (accepted) policy = accepted.location_policy_candidate;
+    return Boolean(accepted);
+  };
+  assert.equal(update("home_radius_m", 100), true);
+  assert.equal(policy.notification_return_progress_m, 150, "an older saved policy gains the default");
+  assert.equal(update("notification_return_progress_m", 200), true);
+  assert.equal(update("home_radius_m", 100), true);
+  assert.equal(policy.notification_return_progress_m, 200, "startup updates keep the chosen value");
+  assert.equal(update("notification_return_progress_m", 301), false);
+}

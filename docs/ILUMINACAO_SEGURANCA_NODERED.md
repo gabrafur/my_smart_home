@@ -319,7 +319,10 @@ identidade de entrega.
 
 Na volta curta, cujo ponto mais distante ficou entre `near_home_radius_m` (350 m)
 e 700 m, o aviso sai quando a pessoa recua `notification_return_progress_m` a
-partir desse ponto: padrão 150 m, limites de 50 a 300 m, no grupo `0c`. As demais
+partir desse ponto: padrão 150 m, limites de 50 a 300 m, no grupo `0c`. Esse
+ajuste não dispara sozinho: o padrão entra na política na primeira atualização
+dela, no máximo no reinício seguinte do Node-RED, e um valor enviado à mão
+continua valendo depois de reiniciar. As demais
 exigências continuam: ciclo externo confirmado, posição atual, mais próxima que a
 anterior e fora de HOME. Ele pode avisar sem que a pessoa entre em casa, quando
 ela só se aproxima; nesse caso, a chegada seguinte na mesma viagem não gera

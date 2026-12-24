@@ -124086,7 +124086,7 @@
         ],
         "repeat": "",
         "crontab": "",
-        "once": true,
+        "once": false,
         "onceDelay": "0.5",
         "topic": "notification_return_progress_m",
         "payload": "150",
