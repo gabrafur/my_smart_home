@@ -447,7 +447,6 @@ views:
             entity: sensor.garagem_vehicle_primary_total_driving_range
             name: Range
             icon: mdi:map-marker-distance
-
       - type: grid
         cards:
           - type: heading
@@ -518,7 +517,6 @@ views:
                 entity_id: input_text.alexa_mensagem
               data:
                 value: Desce aqui, por favor.
-
   - title: Rooms
     path: ambientes
     type: sections
