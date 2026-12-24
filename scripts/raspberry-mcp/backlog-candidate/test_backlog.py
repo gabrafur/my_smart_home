@@ -516,6 +516,50 @@ class BacklogTests(unittest.TestCase):
         self.assertEqual(self.client.call("backlog_search", READ | dict(query="Observe"))["total"], 1)
         self.assertEqual(self.content().count(b"[current]"), 1)
 
+    def test_priority_filter_and_totals(self):
+        self.append()
+        self.append(operation_id="b"*32, title="Outra tarefa", priority="P4",
+                    expected_sha256=b.digest(self.content()))
+        page = self.read(state="open", limit=1)
+        self.assertEqual(page["by_priority"], dict(P1=0, P2=1, P3=0, P4=1, unknown=1))
+        self.assertEqual(page["by_state"], dict(open=3, partial=0, done=0))
+        found = self.read(priority="P4")
+        self.assertEqual([i["item_id"] for i in found["items"]], ["b"*32])
+        self.assertEqual(found["total"], 1)
+        # Items without approved metadata are counted, never guessed.
+        self.assertTrue(all(i["redacted"] for i in self.read(priority="unknown")["items"]))
+        self.assertEqual(self.client.call("backlog_search", READ | dict(query="tarefa", priority="P2"))["total"], 0)
+        self.assertIn("error", self.read(priority="P5"))
+
+    def test_priority_survives_a_title_edit(self):
+        self.append()
+        key = WRITE["operation_id"]
+        self.client.call("backlog_update", self.update(key, "title", "P1 novo nome", "b"))
+        item = self.read()["items"][-1]
+        self.assertEqual(item["priority"], "P2")
+        history = self.client.call("backlog_history", dict(host="raspberry", item_id=key, offset=0, limit=2,
+                                                           expected_sha256=b.digest(self.content())))
+        self.assertEqual(history["current_priority"], "P2")
+        self.assertEqual(history["items"][1]["change"]["changed_fields"], ["title"])
+
+    def test_pages_stay_inside_the_transport(self):
+        for n in range(4):
+            self.append(operation_id=str(n)*32, title="Item " + "abcd"[n], description="Texto longo. " * 30 + "Fim",
+                        expected_sha256=b.digest(self.content()))
+        seen, start = [], 0
+        with patch.object(b, "PAGE_BUDGET", 2500):
+            while start is not None:
+                page = self.read(offset=start, expected_sha256=b.digest(self.content()))
+                self.assertEqual(page["total"], 7)
+                seen += [i["item_id"] for i in page["items"]]
+                start = page["next_offset"]
+        self.assertEqual(len(seen), 7)
+        self.assertEqual(len(set(seen)), 7)
+
+    def test_descriptors_match_the_engine(self):
+        with open(os.path.join(os.path.dirname(b.__file__), "descriptors.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), b.public_tools())
+
     def test_snapshot_missing_acl_export_fails_closed(self):
         self.snapshot_roundtrip(missing_acl=True)
 

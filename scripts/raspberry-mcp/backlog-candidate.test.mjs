@@ -8,7 +8,7 @@ test("backlog MCP contract with isolated synthetic storage", () => {
   const cwd = fileURLToPath(new URL("./backlog-candidate/", import.meta.url));
   const result = spawnSync("python3", ["-B", "-m", "unittest", "test_backlog"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(Number(result.stderr.match(/Ran (\d+) tests/)?.[1]) >= 42, result.stderr);
+  assert.ok(Number(result.stderr.match(/Ran (\d+) tests/)?.[1]) >= 46, result.stderr);
 });
 
 import {withBacklog} from "./backlog-candidate/route.mjs";
