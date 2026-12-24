@@ -2,6 +2,11 @@
 
 [Português (principal)](codex-peer-reenrollment.md) · [English](codex-peer-reenrollment.en.md)
 
+> Histórico: em 24/12/2026 os dois temporizadores descritos aqui estão
+> desativados. O vínculo em uso é conferido por `raspberry-eva-tasks-peer`. Veja
+> [Vínculo do executor após reinício](../operations.md#vínculo-do-executor-após-reinício)
+> e não reative os antigos.
+
 O atestador `raspberry-task-peer-attest` refaz a prova do peer de controle de
 tarefas a cada minuto e fixa o executável exato (`executable_sha256` e
 `executable_size`) do processo `app-server` que atende o socket. Reinício do

@@ -75,6 +75,22 @@ from and prepare the fix for administrative review. The
 current executor or has not run for over an hour. The earlier attester
 (`raspberry-task-peer-attest`) is disabled and cannot restore this binding.
 
+### Old timers
+
+Checked on 2026-12-24. These timers still have files on the Raspberry but no
+longer do any work. Do not re-enable them to fix a failure:
+
+| Timer | Status | What applies today |
+| --- | --- | --- |
+| `raspberry-task-peer-attest` | Disabled | `raspberry-eva-tasks-peer`, for Eva requests |
+| `raspberry-task-peer-reenroll` | Disabled | `raspberry-eva-tasks-peer`, which checks the published executable |
+| `raspberry-procmon-acceptance` | Enabled, with all eight dates from October 25 to 28, 2026 in the past | `raspberry-procmon`, for continuous collection |
+| `raspberry-seven-recovery-*-cleanup` | Cleanups of one recovery, with the single date of October 30, 2026. One is still enabled and four are disabled | No replacement. The work is finished |
+
+`systemctl list-timers --all` shows the next run. A timer with an empty `NEXT`
+has no future run, even when enabled. Removing the files requires its own plan
+and approval.
+
 ### Shared-lock identity after a reboot
 
 Sealed policies pin the identity of shared locks, including device, inode,

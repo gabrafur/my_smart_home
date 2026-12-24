@@ -24,8 +24,7 @@ for the channel test.
    house.
 2. `run ID` checks the current state, sends the notice, waits up to 15 minutes
    and applies only if the owner approves.
-3. `status ID` shows `prepared`, `waiting_owner`, `declined`, `applying`,
-   `applied`, `rolled_back`, `needs_person` or `uncertain`.
+3. `status ID` shows the state. See [Checking the state](#checking-the-state).
 4. `rollback ID` puts the previous content back, if nobody changed the files
    afterwards. A change applied more than 24 hours ago needs a new plan.
 5. `test medium` or `test high` sends a request labelled as a test, with no plan
@@ -56,6 +55,44 @@ changes to the approval control.
 - Scripts run in their own unit, with CPU, memory, task, I/O and time limits.
   Before going back, the program confirms that the unit stopped. The end of the
   output stays in the plan's private record.
+
+## Checking the state
+
+`sudo raspberry-admin-approval status ID` only reads and can be repeated.
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| `prepared` | Nothing was applied and no request is open. It shows again when a request expires unanswered | `run`, if the plan is still valid |
+| `waiting_owner:…` | A request is within its time limit. The ending shows the decision read, such as `pending` | Wait. Do not send another one |
+| `declined` | The owner refused | Stop. The plan is closed |
+| `applying` | The program is working | Wait and check again |
+| `applied` | Applied and checked | Check the effect in the house |
+| `rolled_back` | The previous content is back | Read the reason in the private record |
+| `uncertain` | An interruption left no recorded result | Check the files before `rollback` |
+| `needs_person` | The automatic way back failed too | A person must check the house |
+
+`run` ends with `applied`, `rolled_back`, `needs_person`, `declined` or
+`expired`. If the connection drops, use `status` and do not repeat `run`.
+
+## Refusal codes
+
+A refusal is printed as `refused: code`. These are the most common:
+
+| Code | Cause and way out |
+| --- | --- |
+| `plan_refused`, `summary_refused`, `file_refused`, `script_refused`, `review_missing` | The plan has a missing, invalid or oversized field. Fix it and prepare another |
+| `target_refused`, `domain_refused` | The target is forbidden or does not match the domain. Do not work around it |
+| `check_and_rollback_required`, `script_needs_house_lock` | The check and rollback scripts are missing, or a script uses the house lock |
+| `source_changed`, `plan_changed` | The content is no longer the reviewed one. A new plan is required |
+| `baseline_changed` | A file in the house changed after preparation. Redo the baseline |
+| `container_mount_needs_script` | The file is mounted by itself in a container and the plan has no `apply` |
+| `request_already_active`, `request_limit` | Another request is open or the daily limit is used up. Wait |
+| `plan_declined`, `plan_consumed` | The plan or the same effect was refused, or the plan was already used |
+| `channel_busy`, `house_busy` | Another operation holds the channel or the house lock. Check `status` before trying again |
+| `nothing_to_roll_back`, `new_plan_required` | There is no change to undo, or 24 hours have passed |
+
+`push_unavailable: terminal_required` is not a refusal: the request stays open
+on the owner's terminal.
 
 ## Limits
 

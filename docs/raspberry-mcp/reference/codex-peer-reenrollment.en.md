@@ -2,6 +2,11 @@
 
 [Português (primary)](codex-peer-reenrollment.md) · [English](codex-peer-reenrollment.en.md)
 
+> History: on 2026-12-24 both timers described here are disabled. The binding in
+> use is checked by `raspberry-eva-tasks-peer`. See
+> [Executor binding after a reboot](../operations.en.md#executor-binding-after-a-reboot)
+> and do not re-enable the old ones.
+
 The attestor `raspberry-task-peer-attest` redoes the proof of the task-control
 peer every minute and pins the exact executable (`executable_sha256` and
 `executable_size`) of the `app-server` process serving the socket. It handles an

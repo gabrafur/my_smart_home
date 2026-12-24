@@ -91,9 +91,10 @@ integridade do bundle ou recuperação dos serviços.
 ## Captura automática de evidências sem ampliar administração
 
 O componente [acceptance-observer](../../../scripts/raspberry-mcp/acceptance-observer/README.md)
-lê o histórico e a telemetria existentes em cinco horários fixos: 25/10/2026
-às 04h30, 15h20 e 20h33 UTC e 26/10 às 11h e 16h UTC. Esses calendários
-não renovam a validade administrativa. Ele não admite tarefas,
+leu o histórico e a telemetria existentes em oito horários fixos: 25/10/2026
+às 04h30, 15h20 e 20h33 UTC, 26/10 às 11h, 16h e 20h UTC, 27/10 às 23h UTC e
+28/10 às 10h UTC. Todas as datas já passaram e não haverá nova captura. Esses
+calendários não renovam a validade administrativa. Ele não admite tarefas,
 não executa reparos e não renova a autorização. Consulta pelo MCP:
 `maintenance_capabilities`, campo `evidence.data.procmon_acceptance_observation`.
 A origem, a idade, falhas de coleta, cobertura e limites acompanham a resposta.

@@ -24,8 +24,7 @@ anterior. `test` é reservado ao teste do canal.
    casa.
 2. `run ID` confere o estado atual, envia o aviso, espera até 15 minutos e
    aplica apenas se o proprietário aprovar.
-3. `status ID` mostra `prepared`, `waiting_owner`, `declined`, `applying`,
-   `applied`, `rolled_back`, `needs_person` ou `uncertain`.
+3. `status ID` mostra o estado. Veja [Consultar o estado](#consultar-o-estado).
 4. `rollback ID` devolve o conteúdo anterior, se ninguém alterou os arquivos
    depois. Após 24 horas de uma mudança aplicada, é preciso um plano novo.
 5. `test medium` ou `test high` envia um pedido identificado como teste, sem
@@ -55,6 +54,44 @@ no controle de aprovação.
 - Scripts rodam em unidade própria, com limite de CPU, memória, tarefas, E/S e
   tempo. Antes de reverter, o programa confirma que ela parou. O final da saída
   fica no registro privado do plano.
+
+## Consultar o estado
+
+`sudo raspberry-admin-approval status ID` só lê e pode ser repetido.
+
+| Resposta | Significado | O que fazer |
+| --- | --- | --- |
+| `prepared` | Nada foi aplicado e não há pedido aberto. Volta a aparecer quando o prazo vence sem resposta | `run`, se o plano ainda servir |
+| `waiting_owner:…` | Há um pedido dentro do prazo. O final mostra a decisão lida, como `pending` | Aguarde. Não envie outro |
+| `declined` | O proprietário recusou | Pare. O plano está encerrado |
+| `applying` | O programa está trabalhando | Aguarde e consulte de novo |
+| `applied` | Aplicado e conferido | Confira o efeito na casa |
+| `rolled_back` | O conteúdo anterior voltou | Leia o motivo no registro privado |
+| `uncertain` | Houve interrupção e o resultado não foi registrado | Confira os arquivos antes de `rollback` |
+| `needs_person` | A volta automática também falhou | Uma pessoa precisa conferir a casa |
+
+`run` termina com `applied`, `rolled_back`, `needs_person`, `declined` ou
+`expired`. Se a conexão cair, use `status`, sem repetir `run`.
+
+## Códigos de recusa
+
+Uma recusa sai como `refused: código`. Estes são os mais comuns:
+
+| Código | Causa e saída |
+| --- | --- |
+| `plan_refused`, `summary_refused`, `file_refused`, `script_refused`, `review_missing` | O plano tem campo ausente, inválido ou grande demais. Corrija e prepare outro |
+| `target_refused`, `domain_refused` | O destino é proibido ou não combina com o domínio. Não contorne |
+| `check_and_rollback_required`, `script_needs_house_lock` | Faltam os scripts de conferência e volta, ou um script usa a trava da casa |
+| `source_changed`, `plan_changed` | O conteúdo não é mais o revisado. Exige novo plano |
+| `baseline_changed` | Um arquivo da casa mudou depois da preparação. Refaça a base |
+| `container_mount_needs_script` | O arquivo é montado sozinho num contêiner e o plano não tem `apply` |
+| `request_already_active`, `request_limit` | Há outro pedido aberto ou o limite diário acabou. Aguarde |
+| `plan_declined`, `plan_consumed` | O plano ou o mesmo efeito foi recusado, ou o plano já foi usado |
+| `channel_busy`, `house_busy` | Outra operação usa o canal ou a trava da casa. Consulte `status` antes de tentar de novo |
+| `nothing_to_roll_back`, `new_plan_required` | Não há mudança a desfazer, ou já passaram 24 horas |
+
+`push_unavailable: terminal_required` não é recusa: o pedido continua aberto no
+terminal do proprietário.
 
 ## Limites
 

@@ -189,6 +189,12 @@ read-only mount and hash each file at assignment and again at consumption.
 
 Before opening a timed plan or renewing reviewer credentials, run an isolated read test for both roles using the actual CLI, helper executables, permissions, working directory and read-only mounts. Have each reviewer use its own tools to read five harmless fixture files and return their independently checked hashes. Check tool completion, the final answer and item readback. A successful RPC handshake or a mock verdict alone cannot establish file access. If a helper is missing, fix the runtime first. Preserve any rejection and reconcile its operation. Never convert a test into an admission.
 
+Since 2026-12-24 this test accepts two profiles: `gpt-6.2-sol/high` and
+`gpt-6.3-astra/medium`. Any other is refused before assignment. The author and
+both reviewers must still use the same profile. Accepting another model or
+effort requires changing that list, with independent review and a real test in
+both roles.
+
 A bare REJECT blocks deployment even if all files were read. Preserve the original verdict. Report only public findings and distinguish tool failures from a content rejection without guessing its cause. Include enough prior values to reconstruct the base, tests with expected and observed results, and a trace from edited nodes to actual effects. Explain startup, in-flight callbacks, existing branches and new destinations separately. Keep the canonical risk inventory intact. Reconcile the same operation and resolve objections before submitting changed evidence for fresh review.
 
 Use `designate` with protected adapters before preparing a plan. Require
@@ -213,6 +219,53 @@ evidence. Check that the independent reviewer supplied the operation proofs
 and that they still match the current plan, policy and risk.
 Use `next_step` for diagnosis. A block grants no deployment authority.
 Malformed inputs and transport failures remain errors.
+
+### Checking the operation state
+
+`nodered_admin_status` takes `host` and `operation_id` and returns the stored
+receipt without opening a Node-RED session. It also works after expiry or
+revocation. Use it after a delay or a dropped connection, before any new
+attempt.
+
+| `state` | Meaning |
+| --- | --- |
+| `prepared` | The plan exists and no deploy was attempted. It does not tell whether it was validated or approved |
+| `rejected_without_effect` | Node-RED refused because of a revision conflict and nothing changed |
+| `applied` | The deploy was checked in the loaded configuration. It does not prove the effect on devices |
+| `uncertain` | The deploy was attempted and its result was not confirmed. It blocks new effects until reconciliation |
+
+`operation_missing` means that no plan has that identifier. To compare the
+loaded configuration with the plan, use `nodered_admin_verify`. It does not turn
+`uncertain` into `applied`.
+
+### Most common refusal codes
+
+In `nodered_admin_validate`, a recognized block carries the code in `reason`. In
+other refusals, the code is the text of the MCP error, which some clients show
+only as `INVALID_ARGUMENT`. In the receipt of an uncertain deploy, it comes in
+`collection_error`. No refusal is retried automatically.
+
+| Code | What to do |
+| --- | --- |
+| `shared_lock_busy` | Another operation holds the locks. Wait and check the state |
+| `global_compare_swap_conflict`, `node_compare_swap_conflict` | The flows changed after the read. Read again and prepare another plan |
+| `runtime_snapshot_changed` | The flows changed between read pages. Start again from the first |
+| `prepared_plan_expired`, `policy_expired_or_completion_margin` | Time ran out or the margin to finish is too short |
+| `validation_required`, `required_sealed_evidence_unavailable` | The exact plan is not validated or protected evidence is missing |
+| `review_profile_unconfirmed` | The author and the reviewers do not have the same recorded profile |
+| `owner_confirmation_missing`, `exact_operation_admission_missing` | The owner's decision or the admission of this operation is missing |
+| `daily_deploy_budget`, `deploy_spacing` | Four attempts were already made in 24 hours, or the last one is under 60 seconds old |
+| `prior_uncertain_deploy_requires_reconciliation` | Reconcile the earlier uncertain deploy |
+| `owned_session_cleanup_unconfirmed` | The closing of an own session was not proven. See [automatic revocation](#automatic-revocation-of-the-own-token) |
+| `unrelated_busy_uncertain_or_unknown_work` | Other work is in progress or has no known result. Resolve it first |
+| `transport_outcome_unknown`, `deploy_outcome_unconfirmed` | The response was lost. Check the state and never resend |
+| `nodered_admin_operation_unconfirmed` | The exact cause is not in the public list. Investigate on the server |
+
+The read with `view=policy` shows a general block in `execution_blocker`. The
+reference list is `SAFE_REASONS`, in
+`scripts/raspberry-mcp/nodered-admin-candidate/gateway.py`. The installed executor
+recognizes more codes, such as `operation_missing`, `permission_denied` and
+`fixed_operation_timeout`, and counts component repairs toward the limit of four attempts.
 
 ## Compatibility of the coordination records
 

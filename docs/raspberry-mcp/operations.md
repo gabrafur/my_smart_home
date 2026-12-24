@@ -71,6 +71,22 @@ quando a conferência recusa o executor atual ou deixa de rodar por mais de uma
 hora. O atestador anterior (`raspberry-task-peer-attest`) está desativado e não
 serve para recuperar esse vínculo.
 
+### Temporizadores antigos
+
+Conferido em 24/12/2026. Estes temporizadores ainda têm arquivo no Raspberry, mas
+não fazem mais trabalho. Não os reative para resolver uma falha:
+
+| Temporizador | Situação | O que vale hoje |
+| --- | --- | --- |
+| `raspberry-task-peer-attest` | Desativado | `raspberry-eva-tasks-peer`, para os pedidos da Eva |
+| `raspberry-task-peer-reenroll` | Desativado | `raspberry-eva-tasks-peer`, que confere o executável publicado |
+| `raspberry-procmon-acceptance` | Ligado, com as oito datas de 25 a 28/10/2026 vencidas | `raspberry-procmon`, na coleta contínua |
+| `raspberry-seven-recovery-*-cleanup` | Limpezas de uma recuperação, com data única de 30/10/2026. Uma segue ligada e quatro estão desativadas | Nenhum substituto. O trabalho terminou |
+
+`systemctl list-timers --all` mostra a próxima execução. Um temporizador com
+`NEXT` vazio não tem execução futura, mesmo ligado. A remoção dos arquivos exige
+plano e aprovação próprios.
+
 ### Identidade das travas compartilhadas após reinício
 
 Políticas seladas fixam a identidade (dispositivo, inode, dono, grupo e modo)

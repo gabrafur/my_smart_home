@@ -95,10 +95,11 @@ integrity or service recovery.
 ## Automatic evidence capture without widening administration
 
 The [acceptance-observer](../../../scripts/raspberry-mcp/acceptance-observer/README.md)
-component reads the existing history and telemetry at five fixed times:
-25/10/2026 at 04:30, 15:20 and 20:33 UTC and 26/10 at 11:00 and 16:00 UTC. Those
-calendars do not renew the administrative validity. It admits no tasks, runs no
-repairs and does not renew the authorization. Query through the MCP:
+component read the existing history and telemetry at eight fixed times:
+25/10/2026 at 04:30, 15:20 and 20:33 UTC, 26/10 at 11:00, 16:00 and 20:00 UTC,
+27/10 at 23:00 UTC and 28/10 at 10:00 UTC. All dates have passed and there will be
+no new capture. Those calendars do not renew the administrative validity. It
+admits no tasks, runs no repairs and does not renew the authorization. Query through the MCP:
 `maintenance_capabilities`, field `evidence.data.procmon_acceptance_observation`.
 Origin, age, collection failures, coverage and limits come with the answer.
 Before the first real capture, the state stays `unknown`. A valid window does

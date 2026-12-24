@@ -192,6 +192,12 @@ arquivo na designação e novamente no consumo.
 
 Antes de abrir um plano com prazo ou renovar credenciais de revisão, teste a leitura isolada nos dois papéis com a CLI, os executáveis auxiliares, as permissões, a pasta de trabalho e as montagens de leitura reais. Cada revisor deve usar suas ferramentas para ler cinco arquivos de teste inofensivos e devolver os hashes para conferência independente. Confira a conclusão das ferramentas, a resposta final e a releitura dos itens. A conexão RPC e um parecer simulado são insuficientes para comprovar o acesso aos arquivos. Se faltar um auxiliar, corrija o ambiente primeiro. Preserve qualquer recusa e reconcilie a operação. Nunca use um teste como admissão.
 
+Desde 24/12/2026, esse teste aceita dois perfis: `gpt-6.2-sol/high` e
+`gpt-6.3-astra/medium`. Qualquer outro é recusado antes da designação. A autora e
+os dois revisores continuam obrigados a usar o mesmo perfil. Aceitar outro modelo
+ou esforço exige mudar essa lista, com revisão independente e teste real nos
+dois papéis.
+
 Uma resposta REJECT sem justificativa bloqueia a implantação mesmo quando todos os arquivos foram lidos. Preserve o parecer original. Registre apenas achados públicos e diferencie erros de ferramenta de uma recusa de conteúdo sem supor sua causa. Inclua valores anteriores suficientes para reconstruir a base, testes com resultados esperados e observados e os caminhos entre nós alterados e efeitos reais. Separe inicialização, callbacks em andamento, ramos existentes e destinos novos. Preserve o inventário canônico de risco. Reconcilie a mesma operação e resolva as objeções antes de submeter evidências atualizadas a nova revisão.
 
 Use `designate` com adaptadores protegidos antes de preparar um plano.
@@ -216,6 +222,53 @@ protegida. Confira se o revisor independente forneceu as provas da operação
 e se continuam válidas para o plano, a política e o risco atuais.
 O campo `next_step` orienta o diagnóstico. O bloqueio não autoriza implantação.
 Pedidos malformados e falhas de transporte continuam como erros.
+
+### Consultar o estado da operação
+
+`nodered_admin_status` recebe `host` e `operation_id` e devolve o recibo
+guardado, sem abrir sessão no Node-RED. Funciona também depois da expiração ou
+da revogação. Use essa consulta depois de demora ou queda de conexão, antes de
+qualquer nova tentativa.
+
+| `state` | Significado |
+| --- | --- |
+| `prepared` | O plano existe e nenhum deploy foi tentado. Não informa se foi validado ou aprovado |
+| `rejected_without_effect` | O Node-RED recusou por conflito de revisão e nada mudou |
+| `applied` | O deploy foi conferido na configuração carregada. Não prova o efeito nos aparelhos |
+| `uncertain` | O deploy foi tentado e o resultado não foi confirmado. Bloqueia novos efeitos até a reconciliação |
+
+`operation_missing` indica que não há plano com esse identificador. Para
+comparar a configuração carregada com o plano, use `nodered_admin_verify`. Ele
+não transforma `uncertain` em `applied`.
+
+### Códigos de recusa mais comuns
+
+Em `nodered_admin_validate`, um bloqueio reconhecido traz o código em `reason`.
+Nas demais recusas, o código é o texto do erro MCP, que alguns clientes mostram
+só como `INVALID_ARGUMENT`. No recibo de um deploy incerto, ele vem em
+`collection_error`. Nenhuma recusa é repetida sozinha.
+
+| Código | O que fazer |
+| --- | --- |
+| `shared_lock_busy` | Outra operação usa as travas. Aguarde e consulte o estado |
+| `global_compare_swap_conflict`, `node_compare_swap_conflict` | Os fluxos mudaram depois da leitura. Leia de novo e prepare outro plano |
+| `runtime_snapshot_changed` | Os fluxos mudaram entre as páginas da leitura. Recomece da primeira |
+| `prepared_plan_expired`, `policy_expired_or_completion_margin` | O prazo acabou ou a margem para concluir é insuficiente |
+| `validation_required`, `required_sealed_evidence_unavailable` | Falta validar o plano exato ou falta prova protegida |
+| `review_profile_unconfirmed` | Autora e revisores não têm o mesmo perfil registrado |
+| `owner_confirmation_missing`, `exact_operation_admission_missing` | Falta a decisão do proprietário ou a admissão desta operação |
+| `daily_deploy_budget`, `deploy_spacing` | Já houve quatro tentativas em 24 horas, ou a última tem menos de 60 segundos |
+| `prior_uncertain_deploy_requires_reconciliation` | Reconcilie o deploy incerto anterior |
+| `owned_session_cleanup_unconfirmed` | Uma sessão própria não teve o encerramento comprovado. Veja a [revogação automática](#revogação-automática-do-token-próprio) |
+| `unrelated_busy_uncertain_or_unknown_work` | Há outro trabalho em curso ou sem resultado conhecido. Resolva-o antes |
+| `transport_outcome_unknown`, `deploy_outcome_unconfirmed` | A resposta se perdeu. Consulte o estado e nunca reenvie |
+| `nodered_admin_operation_unconfirmed` | A causa exata não está na lista pública. Investigue no servidor |
+
+A leitura com `view=policy` mostra um bloqueio geral em `execution_blocker`. A
+lista de referência é `SAFE_REASONS`, em
+`scripts/raspberry-mcp/nodered-admin-candidate/gateway.py`. O executor instalado
+reconhece mais códigos, como `operation_missing`, `permission_denied` e
+`fixed_operation_timeout`, e soma os reparos de componentes no limite de quatro tentativas.
 
 ## Compatibilidade dos registros de coordenação
 
