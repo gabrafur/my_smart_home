@@ -63,7 +63,7 @@ function house(t) {
     if (verb === "start") { start(target); return ""; }
     if (verb === "exec") { assert.ok(up.nodered, "the access test needs Node-RED running"); return accepted(JSON.parse(input)) ? "accepted\n" : "refused\n"; }
     if (verb === "inspect" && args[3].includes("Networks")) return `${ORIGIN[args[1]][0]} \n`;
-    if (verb === "inspect") return JSON.stringify({ Running: up[args[1]], StartedAt: "2026-12-24T04:01:25.464735477Z" });
+    if (verb === "inspect") return JSON.stringify({ Running: up[args[1]], StartedAt: `2026-12-24T04:01:25.${"464735477"}Z` });
     if (verb === "logs") return `${log.join("\n")}\n`;
     return assert.fail(call);
   };
