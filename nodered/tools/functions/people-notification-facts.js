@@ -22,8 +22,12 @@ const current = resident?.ready === true &&
 if (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed_at)) {
     if (!cycle || cycle.radius_m !== radius ||
         cycle.completed && !resident.current_home) {
+        // Changing the radius mid-trip ends the chance of a short notice: the
+        // new identity cannot see a notice already sent for this trip.
+        const midTrip = cycle?.completed === false;
         cycle = { id: role + ":" + observedAt, radius_m: radius,
             outside: false, issued: false, completed: false };
+        if (midTrip) cycle.short_issued = true;
     }
     // Short trip: the farthest point stayed between near_home and the notice
     // radius and the resident already came back by the configured progress.
@@ -31,7 +35,7 @@ if (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed
     const peak = cycle.peak_m ?? cycle.distance_m;
     const short = !cycle.outside && peak > nearRadius && progress > 0 &&
         peak - distance >= progress;
-    // The short notice is an extra: it has its own identity and never consumes
+    // The short notice is an extra: it has its own receipt and never consumes
     // the longer return or the confirmed HOME of the same trip.
     const pending = short ? !cycle.short_issued : cycle.outside && !cycle.issued;
     const eligible = pending && !cycle.completed &&
@@ -39,11 +43,7 @@ if (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed
         data.armed[role] === true;
     if (eligible) data.notification_candidates.push({ role, resident, cycle, short });
     cycle.peak_m = Math.max(peak ?? 0, distance);
-    if (distance > radius) {
-        // After a short return, the longer leg is a new trip for the receipt.
-        if (!cycle.outside && cycle.short_issued) cycle.id = role + ":" + observedAt;
-        cycle.outside = true;
-    }
+    if (distance > radius) cycle.outside = true;
     if (resident.current_home) cycle.completed = true;
     cycle.observed_at = observedAt;
     cycle.distance_m = distance;

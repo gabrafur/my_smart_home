@@ -326,10 +326,11 @@ continua valendo depois de reiniciar. As demais
 exigências continuam: ciclo externo confirmado, posição atual, mais próxima que a
 anterior e fora de HOME. Ele pode avisar sem que a pessoa entre em casa, quando
 ela só se aproxima ou quando uma curva na ida a aproxima de casa. Esse aviso é um
-extra, um por viagem e com identidade própria (sufixo `:short`): o “chegou” de HOME
-confirmado e o aviso da volta de além de 700 m continuam saindo. Ele não sai se a
-viagem já teve aviso, como o de retorno local. Depois de um retorno curto, passar
-de 700 m inicia outra identidade, e a volta longa avisa mesmo após esse aviso. Sem posição
+extra, um por viagem, com identidade (sufixo `:short`) e recibo de entrega
+próprios: o “chegou” de HOME confirmado, o aviso da volta de além de 700 m e as
+novas tentativas deles seguem a regra de sempre. Ele não sai se a
+viagem já teve aviso, como o de retorno local, e mudar o raio no
+meio da viagem o impede até a próxima. Sem posição
 intermediária do GPS, só HOME confirmado avisa a chegada.
 A mesma identidade persistente de viagem deduplica 700/350 m mesmo depois de
 10 minutos e após restart. A consulta do recibo e a reserva de entrega ocorrem

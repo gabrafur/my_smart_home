@@ -1371,10 +1371,50 @@ for (const role of ["resident_primary", "resident_secondary"]) {
   assert.deepEqual(delivered([20, 200, 500, 550, 380, 800, 600, 20]), ["approach", "approach"], "the longer return keeps its notice");
   const local = { local: true };
   assert.deepEqual(delivered([20, 200, 500, 550, 380, 20], local), ["local_return"], "the short notice must not reopen a notified trip");
-  assert.deepEqual(delivered([20, 200, 500, 550, 380, 1000, 20], local), ["local_return", "home"], "a longer leg keeps HOME");
-  assert.deepEqual(delivered([20, 200, 500, 550, 380, 1000, 650, 20], local), ["local_return", "approach"], "a longer leg keeps its return");
+  assert.deepEqual(delivered([20, 200, 500, 550, 380, 1000, 20], local), ["local_return"], "a longer leg keeps the previous rule: one notice per trip");
+  assert.deepEqual(delivered([20, 200, 500, 550, 380, 1000, 650, 20], local), ["local_return"], "the short notice changes nothing for the longer return");
   assert.equal(delivered([20, 200, 500, 550, 380], { pending: true }).join(), "local_return",
     "a pending notice of the trip also blocks the short one");
+  // The short receipt is separate: a HOME of the previous trip that failed can
+  // still be retried after a short notice was accepted.
+  {
+    const outbox = memory();
+    const globals = runtimeGlobal({});
+    const send = (cycle, stage, at) => {
+      const msg = run("resident_notifications_prepare", { payload: { contract: "security.arrival.v1", kind: "arrival",
+        source: role, arrival_source_type: "person", arrival_stage: stage, arrival_direction: "returning",
+        external_cycle_confirmed: true, event_at: at, notification_cycle_id: role + ":" + cycle } }, outbox, globals);
+      msg.resident_recipient = "other";
+      msg.policy = { dedupe_ttl_ms: 600000, service_retry_seconds: 120 };
+      return run("resident_notifications_state_read", msg, outbox, globals);
+    };
+    const receipts = () => outbox.get("resident_notification_delivery_v4").deliveries;
+    const first = send(1, "home", clock);
+    assert.equal(first.notification_duplicate, false);
+    assert.equal(run("resident_notifications_delivery_failure", first, outbox, globals).notification_retry_allowed, true);
+    const regular = structuredClone(receipts()[role + ":other"]);
+    const extra = send("2:short", "approach", clock + 60000);
+    assert.equal(extra.notification_duplicate, false);
+    run("resident_notifications_delivery_ack", extra, outbox, globals);
+    assert.deepEqual(receipts()[role + ":other"], regular, "the short notice leaves the regular receipt untouched");
+    assert.equal(send("2:short", "approach", clock + 61000).notification_duplicate, true, "short notice once per trip");
+    assert.equal(send(1, "home", clock).notification_duplicate, false, "a failed HOME can still be retried");
+    assert.equal(send("1:short", "approach", clock + 1000).notification_duplicate, true, "a pending HOME blocks the short one");
+    assert.equal(send("0:short", "approach", clock - 1000).notification_duplicate, true, "an older position is not announced");
+  }
+  // Changing the radius in the middle of a trip blocks the short notice until HOME.
+  for (const before of [[20, 800, 1000, 650], [20, 200, 500, 550]]) {
+    const changed = journey();
+    changed.walk(...before);
+    changed.globals.get("location_policy_v1").notification_approach_radius_m = 750;
+    assert.equal(changed.walk(600, 700, 540).length, 0, "no short notice after a mid-trip radius change");
+    assert.equal(changed.walk(20, 200, 500, 550, 380).length, 1, "HOME rearms it");
+  }
+  const resized = journey();
+  assert.equal(resized.walk(20, 200, 450, 550, 380).length, 1);
+  resized.globals.get("location_policy_v1").notification_approach_radius_m = 750;
+  assert.equal(resized.walk(550, 580, 420).length, 0, "one short notice per trip after a radius change");
+  assert.equal(resized.walk(20, 200, 500, 550, 380).length, 1, "HOME rearms it");
   const legacy = journey();
   legacy.walk(20, 200, 500, 550);
   const saved = legacy.state.get("people_notification_cycles_v1");

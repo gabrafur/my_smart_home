@@ -333,10 +333,10 @@ value sent by hand survives restarts. The other requirements remain: confirmed e
 position, closer than the previous one and outside HOME. It can notify without
 the person entering the house, when they only pass nearby or when a bend on the
 way out brings them closer. This notice is an extra, one per trip and with its
-own identity (`:short` suffix): the `chegou` of a confirmed HOME and the notice
-of a return from beyond 700 m still go out. It is not sent when the trip already
-had a notice, such as the local return. After a short return, going beyond 700 m
-starts another identity, so the longer return notifies even after that notice.
+own identity (`:short` suffix) and delivery receipt: the `chegou` of a confirmed
+HOME, the notice of a return from beyond 700 m and their retries keep the usual
+rule. It is not sent when the trip already had a notice, such as the local
+return, and changing the radius mid-trip blocks it until the next one.
 Without an intermediate GPS
 position, only confirmed HOME notifies the arrival.
 The same persistent trip identity deduplicates 700 m and 350 m

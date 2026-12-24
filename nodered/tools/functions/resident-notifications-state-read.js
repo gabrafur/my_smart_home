@@ -4,7 +4,10 @@ const store = testMode ? undefined : "persistent";
 let state = flow.get(key, store);
 if (!state || state.version !== 4 || typeof state.deliveries !== "object")
     state = { version: 4, deliveries: {} };
-const deliveryId = msg.resident_source + ":" + msg.resident_recipient;
+// The extra short notice has its own receipt and never changes the others.
+const short = msg.notification_key.endsWith(":short");
+const residentId = msg.resident_source + ":" + msg.resident_recipient;
+const deliveryId = residentId + (short ? ":short" : "");
 const recipient = state.deliveries[deliveryId] ?? {};
 const now = Date.now();
 const recent = Number.isFinite(recipient.accepted_at) &&
@@ -13,16 +16,16 @@ const differentCycle = msg.notification_canonical_cycle === true &&
     recipient.accepted_key?.startsWith("cycle:") && recipient.accepted_key !== msg.notification_key;
 const homeFollowup = msg.arrival_stage === "home" && recent && !differentCycle &&
     ["approach", "local_return", "home"].includes(recipient.accepted_stage);
-const pendingRecent = Number.isFinite(recipient.pending_at) &&
-    now - recipient.pending_at < msg.policy.service_retry_seconds * 1000;
-// A trip already notified gets no extra short notice: its receipt would replace
-// the trip identity and let the confirmed HOME repeat.
-const duplicate = msg.notification_key === recipient.accepted_key + ":short" ||
-    pendingRecent && msg.notification_key === recipient.pending_key + ":short" ||
-    msg.event_at < recipient.accepted_event_at ||
-    pendingRecent && msg.event_at < recipient.pending_event_at || recipient.accepted_key === msg.notification_key &&
-    (recent || msg.notification_canonical_cycle === true) || homeFollowup ||
-    recipient.pending_key === msg.notification_key && pendingRecent;
+const covers = (item, id) => {
+    const pending = Number.isFinite(item.pending_at) &&
+        now - item.pending_at < msg.policy.service_retry_seconds * 1000;
+    return msg.event_at < item.accepted_event_at || pending && msg.event_at < item.pending_event_at ||
+        item.accepted_key === id && (recent || msg.notification_canonical_cycle === true) ||
+        pending && item.pending_key === id;
+};
+// Nor does it go out after a notice of the same trip or of a newer event.
+const duplicate = covers(recipient, msg.notification_key) || homeFollowup ||
+    short && covers(state.deliveries[residentId] ?? {}, msg.notification_key.slice(0, -6));
 msg.notification_state_key = key;
 msg.notification_delivery_state = state;
 msg.notification_delivery_id = deliveryId;
