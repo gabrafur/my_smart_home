@@ -272,7 +272,6 @@ for (const filename of [
   "install-vpn-monitor-flow.mjs",
   "install-zigbee-monitor-flow.mjs",
   "migrate-notification-bindings.mjs",
-  "organize-raspberry-pi-cooling-flow.mjs",
   "update-people-location-selection.mjs",
   "update-resident-approach-notifications.mjs",
   "update-vehicle-primary-manual-engine-tests.mjs",
