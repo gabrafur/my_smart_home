@@ -40,13 +40,13 @@ views:
         tap_action:
           action: more-info
       - type: entity
-        entity: binary_sensor.cftv_nvr_online
-        name: Ping do NVR
+        entity: sensor.security_overview
+        name: Monitor de segurança
         show_name: true
-        show_state: true
+        show_state: false
         tap_action:
           action: navigate
-          navigation_path: /painel-casa/seguranca
+          navigation_path: /painel-seguranca/resumo
     sections:
       # Pede atenção: só aparece quando há algo sem cartão próprio no saguão, e diz desde quando.
       - type: grid
@@ -1459,6 +1459,49 @@ views:
               action: navigate
               navigation_path: /painel-sistema/uso-rtx
 
+      - type: grid
+        cards:
+          - type: heading
+            heading: Diagnóstico de segurança
+            icon: mdi:shield-check-outline
+          - type: markdown
+            text_only: true
+            content: >-
+              {% from 'security.jinja' import security %}
+              {{ security('video', 'pt_security', '') }}
+          - type: button
+            name: Acessos
+            icon: mdi:gate
+            icon_height: 24px
+            grid_options:
+              columns: 4
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            hold_action:
+              action: none
+          - type: button
+            name: Câmeras
+            icon: mdi:cctv
+            icon_height: 24px
+            grid_options:
+              columns: 4
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/cameras
+            hold_action:
+              action: none
+          - type: button
+            name: NVR
+            icon: mdi:video-box
+            icon_height: 24px
+            grid_options:
+              columns: 4
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/gravador
+            hold_action:
+              action: none
   - title: Servidor
     path: servidor
     type: sections
@@ -4049,6 +4092,18 @@ views:
             features:
               - type: bar-gauge
 
+          # The access monitor owns these alerts, outside the weekly digest.
+          - type: button
+            name: Baterias dos acessos
+            icon: mdi:battery-heart-outline
+            icon_height: 24px
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            hold_action:
+              action: none
       - type: grid
         cards:
           - type: heading

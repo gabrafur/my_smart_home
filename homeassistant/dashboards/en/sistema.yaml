@@ -23,13 +23,13 @@ views:
         tap_action:
           action: more-info
       - type: entity
-        entity: binary_sensor.cftv_nvr_online
-        name: NVR ping
+        entity: sensor.security_overview
+        name: Security monitoring
         show_name: true
-        show_state: true
+        show_state: false
         tap_action:
           action: navigate
-          navigation_path: /casa-en/seguranca
+          navigation_path: /seguranca-en/resumo
     sections:
       - type: grid
         column_span: 3
@@ -1417,6 +1417,47 @@ views:
             tap_action:
               action: navigate
               navigation_path: /painel-sistema/uso-rtx
+      - type: grid
+        cards:
+          - type: heading
+            heading: Security diagnostics
+            icon: mdi:shield-check-outline
+          - type: markdown
+            text_only: true
+            content: "{% from 'security.jinja' import security %} {{ security('video', 'en', '') }}"
+          - type: button
+            name: Access
+            icon: mdi:gate
+            icon_height: 24px
+            grid_options:
+              columns: 4
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            hold_action:
+              action: none
+          - type: button
+            name: Cameras
+            icon: mdi:cctv
+            icon_height: 24px
+            grid_options:
+              columns: 4
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/cameras
+            hold_action:
+              action: none
+          - type: button
+            name: NVR
+            icon: mdi:video-box
+            icon_height: 24px
+            grid_options:
+              columns: 4
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/gravador
+            hold_action:
+              action: none
   - title: Server
     path: servidor
     type: sections
@@ -3925,6 +3966,17 @@ views:
             features_position: inline
             features:
               - type: bar-gauge
+          - type: button
+            name: Access batteries
+            icon: mdi:battery-heart-outline
+            icon_height: 24px
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            hold_action:
+              action: none
       - type: grid
         cards:
           - type: heading

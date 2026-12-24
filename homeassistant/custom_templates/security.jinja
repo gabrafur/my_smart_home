@@ -1,0 +1,55 @@
+{# Presentation only. A stale MQTT projection can keep attributes after expiration. #}
+{% macro security(view, lang, role='') -%}
+{% from 'formatting.jinja' import format_number_ptbr %}
+{% set en = lang == 'en' %}
+{% set id = 'sensor.security_overview' %}
+{% set active = has_value(id) %}
+{% set names = {'garage':'Garage' if en else 'Garagem', 'pedestrian':'Pedestrian gate' if en else 'Pedestres', 'office':'Office door' if en else 'Porta do escritório'} %}
+{% set labels = {
+    'closed':'Closed' if en else 'Fechado',
+    'not_closed':'Not closed' if en else 'Não fechado',
+    'missing':'No valid report' if en else 'Sem leitura válida',
+    'stale':'Old report' if en else 'Leitura antiga',
+    'fresh':'Recent report' if en else 'Leitura recente',
+    'offline':'Offline','online':'Online',
+    'prolonged':'Not closed for too long' if en else 'Tempo sem fechar excedido',
+    'battery':'Low battery' if en else 'Bateria baixa',
+    'nvr':'NVR offline', 'channels':'Channel incident' if en else 'Falha de canal',
+    'probe':'Missing probe' if en else 'Sem sonda'
+} %}
+{% set unknown = 'Unconfirmed' if en else 'Sem confirmação' %}
+{% set rec = (state_attr(id,'recorder') or {}) if active else {} %}
+{% if not active %}
+**{{ 'Monitoring unavailable' if en else 'Monitoramento indisponível' }}**
+{% endif %}
+{% if view in ['home','access','detail'] %}
+{% for key, name in names.items() if not role or role == key %}
+{% set r = (state_attr(id,key) or {}) if active else {} %}
+{% if not role %}{{ {'closed':'🟢','not_closed':'🟠','offline':'🔴'}.get(r.get('reading'),'⚪') }} {% endif %}{{ '**' ~ name ~ '** · ' if not role else '' }}{{ ('Fechada' if r.get('position') == 'closed' else 'Não fechada') if key == 'office' and not en and r.get('position') in ['closed','not_closed'] else labels.get(r.get('position'),unknown) }}{% if r.get('position') == 'unknown' %} · {{ labels.get(r.get('quality'),'—') }}{% if not role and r.get('radio') == 'online' %} · {{ 'Radio online' if en else 'Rádio online' }}{% endif %}{% endif %}{{ '  ' }}
+{% for issue in r.get('alerts',[]) %}
+**⚠ {{ labels.get(issue,issue) }}**{{ '  ' }}
+{% endfor %}
+{% if role %}
+{{ 'Radio' if en else 'Rádio' }} · **{{ labels.get(r.get('radio'),unknown) }}**{{ '  ' }}
+{{ 'Change' if en else 'Mudança' }} · {{ relative_time(as_datetime(r.changed)) if r.get('changed') else '—' }}{{ '  ' }}
+{{ 'HA report' if en else 'Informe no HA' }} · {{ relative_time(as_datetime(r.reported)) if r.get('reported') else '—' }}{{ '  ' }}
+{{ labels.get(r.get('quality'),unknown) }}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if view in ['home','video','recorder'] %}
+**NVR** · Ping {{ labels.get(rec.get('ping'),unknown) }}{{ '  ' }}
+{% for issue in rec.get('alerts',[]) %}
+**⚠ {{ labels.get(issue,issue) }} {{ rec.get('affected',[])|join(', ') if issue == 'channels' else '' }}**{{ '  ' }}
+{% endfor %}
+{% if rec.get('channels') %}
+{{ 'Camera probes' if en else 'Sondas das câmeras' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','online')|list|length) }}/{{ format_number_ptbr(rec.channels|length) }} {{ 'responding' if en else 'respondendo' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','unknown')|list|length) }} {{ 'unverified' if en else 'sem dados' }}{{ '  ' }}
+{% endif %}
+{{ 'Video and recording unverified' if en else 'Vídeo e gravação sem verificação' }}
+{% if view == 'recorder' %}
+{% for channel, status in rec.get('channels',{}).items() %}
+{{ channel }} · {{ labels.get(status,unknown) }}{{ '  ' }}
+{% endfor %}
+{% endif %}
+{% endif %}
+{%- endmacro %}

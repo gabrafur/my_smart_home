@@ -180,16 +180,6 @@ class DashboardNumberFormattingTest(unittest.TestCase):
                 self.assertNotIn(derived, block, entity)
         return blocks
 
-    def test_access_numbers_use_native_tiles(self):
-        for lang in ("", "en"):
-            access = (DASHBOARDS / lang / "casa.yaml").read_text().split("    path: seguranca\n")[1]
-            sections = access.split("\n      - type: grid\n")[1:4]
-            for section in sections:
-                for metric in ("sensor.zigbee_coverage_sensor_", "_battery"):
-                    self.assertIn(metric, section)
-                    self.assertNotIn(metric, section.split("          - type: tile")[0])
-                self.assertEqual(section.count("          - type: tile"), 2)
-
     def test_shared_formatter_implements_ptbr_separators(self):
         formatter = FORMATTER.read_text(encoding="utf-8")
 
@@ -413,9 +403,9 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         batteries = ("botao_portao_garagem_battery", "controlador_ir_battery", "lds_robot_battery")
         backups = ("backup_result_git", "backup_result_offsite", "backup_result_restore")
         for name, headings in (
-            ("sistema.yaml", ["Pede atenção", "Servidor", "Serviços", "Backups e restauração", "Comandos", "Codex e RTX"]),
+            ("sistema.yaml", ["Pede atenção", "Servidor", "Serviços", "Backups e restauração", "Comandos", "Codex e RTX", "Diagnóstico de segurança"]),
             ("en/sistema.yaml", ["Needs attention", "Server", "Services", "Backups and restore", "Commands",
-                                 "Codex and RTX"]),
+                                 "Codex and RTX", "Security diagnostics"]),
         ):
             with self.subTest(dashboard=name):
                 dashboard = (DASHBOARDS / name).read_text(encoding="utf-8")

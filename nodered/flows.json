@@ -41800,6 +41800,7 @@
             "vehicle_lock_reminder_watch_alert",
             "vehicle_mileage_alert_out",
             "cctv_monitor_alert_out",
+            "cctv_monitor_access_notify",
             "external_confirmation_target_alert_out",
             "external_confirmation_incident_out",
             "local_ai_rtx_alert_out",
@@ -122510,7 +122511,7 @@
         "props": [
             {
                 "p": "payload",
-                "v": "{\"nvr_offline_confirm_s\":180,\"channel_offline_confirm_s\":300,\"recovery_confirm_s\":120,\"probe_missing_alert_s\":21600,\"uplink_fresh_s\":180,\"channels\":{\"01\":\"Portões Frontais\",\"02\":\"Rua Visão Esquerda\",\"03\":\"Rua Visão Direita\",\"04\":\"Fachada Interna\",\"05\":\"Lateral Interna\",\"06\":\"Fundos\",\"07\":\"Garagem\",\"08\":\"Área Gourmet\"}}",
+                "v": "{\"contacts\":{\"garage\":\"sensor_portao_garagem_carros\",\"pedestrian\":\"sensor_portao_entrada_pedestres\",\"office\":\"sensor_porta_escritorio\"},\"garage_s\":300,\"pedestrian_s\":180,\"office_s\":1800,\"max_gap_s\":90,\"max_report_s\":90000,\"missing_s\":3600,\"low_pct\":25,\"battery_s\":300,\"nvr_offline_confirm_s\":180,\"channel_offline_confirm_s\":300,\"recovery_confirm_s\":120,\"probe_missing_alert_s\":21600,\"uplink_fresh_s\":180,\"channels\":{\"01\":\"Portões Frontais\",\"02\":\"Rua Visão Esquerda\",\"03\":\"Rua Visão Direita\",\"04\":\"Fachada Interna\",\"05\":\"Lateral Interna\",\"06\":\"Fundos\",\"07\":\"Garagem\",\"08\":\"Área Gourmet\"}}",
                 "vt": "json"
             }
         ],
@@ -122533,7 +122534,7 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_policy",
         "name": "Validar e guardar política",
-        "func": "// Validate the visible CCTV policy. A rejected value keeps the last valid one.\nconst KEY = \"cctv_monitor_policy_v1\";\nconst LIMITS = {\n    nvr_offline_confirm_s: [60, 1800],\n    channel_offline_confirm_s: [60, 3600],\n    recovery_confirm_s: [30, 900],\n    probe_missing_alert_s: [1800, 172800],\n    uplink_fresh_s: [60, 900]\n};\nconst input = msg.payload ?? {};\nconst problems = [];\nconst policy = { version: 1 };\nfor (const [name, [min, max]] of Object.entries(LIMITS)) {\n    const value = input[name];\n    if (!Number.isInteger(value) || value < min || value > max) problems.push(name);\n    else policy[name] = value;\n}\nconst channels = {};\nconst entries = input.channels && typeof input.channels === \"object\" && !Array.isArray(input.channels)\n    ? Object.entries(input.channels) : [];\nif (entries.length < 1 || entries.length > 15) problems.push(\"channels\");\nfor (const [id, label] of entries) {\n    if (!/^(0[1-9]|1[0-5])$/.test(id) || typeof label !== \"string\" || !label.trim() || label.length > 40) {\n        problems.push(\"channel \" + id);\n    } else channels[id] = label.trim();\n}\nif (problems.length) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"CFTV: política recusada · \" + problems.join(\", \") });\n    return null;\n}\npolicy.channels = channels;\nflow.set(KEY, policy, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: `CFTV: política válida · ${entries.length} canais` });\nreturn null;",
+        "func": "// Validate the visible CCTV policy. A rejected value keeps the last valid one.\nconst KEY = \"cctv_monitor_policy_v1\";\nconst LIMITS = {\n    garage_s:[30,86400], pedestrian_s:[30,86400], office_s:[30,86400],\n    max_gap_s:[45,180], max_report_s:[3600,604800], missing_s:[300,86400], low_pct:[5,50], battery_s:[60,3600],\n    nvr_offline_confirm_s: [60, 1800],\n    channel_offline_confirm_s: [60, 3600],\n    recovery_confirm_s: [30, 900],\n    probe_missing_alert_s: [1800, 172800],\n    uplink_fresh_s: [60, 900]\n};\nconst input = msg.payload ?? {};\nconst problems = [];\nconst policy = { version: 1 };\nfor (const [name, [min, max]] of Object.entries(LIMITS)) {\n    const value = input[name];\n    if (!Number.isInteger(value) || value < min || value > max) problems.push(name);\n    else policy[name] = value;\n}\n// Keep source associations immutable even if the timer policy is edited.\nconst expected = {garage:\"sensor_portao_garagem_carros\", pedestrian:\"sensor_portao_entrada_pedestres\", office:\"sensor_porta_escritorio\"};\nif (Object.keys(input.contacts ?? {}).length !== 3 ||\n    Object.keys(expected).some(k => input.contacts?.[k] !== expected[k])) problems.push(\"contacts\");\npolicy.contacts = expected;\nconst channels = {};\nconst entries = input.channels && typeof input.channels === \"object\" && !Array.isArray(input.channels)\n    ? Object.entries(input.channels) : [];\nif (entries.length < 1 || entries.length > 15) problems.push(\"channels\");\nfor (const [id, label] of entries) {\n    if (!/^(0[1-9]|1[0-5])$/.test(id) || typeof label !== \"string\" || !label.trim() || label.length > 40) {\n        problems.push(\"channel \" + id);\n    } else channels[id] = label.trim();\n}\nif (problems.length) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"CFTV: política recusada · \" + problems.join(\", \") });\n    return null;\n}\npolicy.channels = channels;\nflow.set(KEY, policy, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: `CFTV: política válida · ${entries.length} canais` });\nreturn null;",
         "outputs": 0,
         "timeout": 0,
         "noerr": 0,
@@ -122725,7 +122726,7 @@
                 "condition": "state_object",
                 "property": "entity_id",
                 "logic": "includes",
-                "value": "binary_sensor.cftv_nvr_online, binary_sensor.cftv_01_online, binary_sensor.cftv_02_online, binary_sensor.cftv_03_online, binary_sensor.cftv_04_online, binary_sensor.cftv_05_online, binary_sensor.cftv_06_online, binary_sensor.cftv_07_online, binary_sensor.cftv_08_online, binary_sensor.cftv_09_online, binary_sensor.cftv_10_online, binary_sensor.cftv_11_online, binary_sensor.cftv_12_online, binary_sensor.cftv_13_online, binary_sensor.cftv_14_online, binary_sensor.cftv_15_online",
+                "value": "binary_sensor.cftv_nvr_online, binary_sensor.cftv_01_online, binary_sensor.cftv_02_online, binary_sensor.cftv_03_online, binary_sensor.cftv_04_online, binary_sensor.cftv_05_online, binary_sensor.cftv_06_online, binary_sensor.cftv_07_online, binary_sensor.cftv_08_online, binary_sensor.cftv_09_online, binary_sensor.cftv_10_online, binary_sensor.cftv_11_online, binary_sensor.cftv_12_online, binary_sensor.cftv_13_online, binary_sensor.cftv_14_online, binary_sensor.cftv_15_online, binary_sensor.sensor_portao_garagem_carros_contact, binary_sensor.sensor_portao_garagem_carros_radio, binary_sensor.sensor_portao_garagem_carros_battery_low, sensor.sensor_portao_garagem_carros_battery, binary_sensor.sensor_portao_entrada_pedestres_contact, binary_sensor.sensor_portao_entrada_pedestres_radio, binary_sensor.sensor_portao_entrada_pedestres_battery_low, sensor.sensor_portao_entrada_pedestres_battery, binary_sensor.sensor_porta_escritorio_contact, binary_sensor.sensor_porta_escritorio_radio, binary_sensor.sensor_porta_escritorio_battery_low, sensor.sensor_porta_escritorio_battery",
                 "valueType": "str"
             }
         ],
@@ -122782,7 +122783,9 @@
             "cctv_monitor_nvr_gate",
             "cctv_monitor_channels_wait",
             "cctv_monitor_channels_lifecycle",
-            "cctv_monitor_channels_alert_out"
+            "cctv_monitor_channels_alert_out",
+            "cctv_monitor_access_out",
+            "cctv_monitor_access_wait"
         ],
         "x": 64,
         "y": 540,
@@ -122979,7 +122982,8 @@
                 "cctv_monitor_channels_lifecycle"
             ],
             [
-                "cctv_monitor_channels_wait"
+                "cctv_monitor_channels_wait",
+                "cctv_monitor_access_wait"
             ]
         ]
     },
@@ -123006,8 +123010,8 @@
         "z": "cctv_monitor_tab",
         "g": "cctv_monitor_decision",
         "name": "Incidente dos canais",
-        "func": "// One incident for every channel, judged only while the NVR is confirmed\n// online. A channel's offline time counts from the later of its own change and\n// the NVR's return, so cameras still booting after an NVR outage do not alert.\n// Joins after the offline confirmation, leaves after the recovery window;\n// unknown keeps it as it is. A new channel pushes again, a partial recovery\n// only refreshes the notice, the last recovery closes it. A channel removed\n// from the policy leaves silently.\nconst c = msg.cctv;\nconst store = c.test ? \"memoryOnly\" : \"persistent\";\nconst key = c.test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\";\nconst book = flow.get(key, store) ?? { nvr: null, channels: null };\nconst before = JSON.stringify(book);\nconst open = book.channels;\nconst members = Object.assign({}, open?.members);\nlet grew = false;\nlet shrank = false;\nlet retired = false;\nfor (const [id, channel] of Object.entries(c.channels)) {\n    const since = channel.since === null ? null : Math.max(channel.since, c.nvr.since);\n    const elapsed = since === null ? null : (c.now - since) / 1000;\n    if (!members[id] && channel.state === \"offline\" && elapsed >= c.policy.channel_offline_confirm_s) {\n        members[id] = since;\n        grew = true;\n    } else if (members[id] && channel.state === \"online\" && channel.elapsed_s >= c.policy.recovery_confirm_s) {\n        delete members[id];\n        shrank = true;\n    }\n}\nfor (const id of Object.keys(members)) if (!c.policy.channels[id]) { delete members[id]; retired = true; }\nconst ids = Object.keys(members);\nlet event = null;\nif (!open && ids.length) event = \"open\";\nelse if (open && !ids.length) event = shrank ? \"closed\" : \"retired\";\nelse if (open && grew) event = \"changed\";\nelse if (open && (shrank || retired)) event = \"shrunk\";\nconst firstSince = open?.first_since ?? (ids.length ? Math.min(...ids.map((id) => members[id])) : null);\nbook.channels = ids.length ? { opened_at: open?.opened_at ?? c.now, first_since: firstSince, members } : null;\nif (JSON.stringify(book) !== before) flow.set(key, book, store);\nconst unknown = Object.values(c.channels).filter((channel) => channel.state === \"unknown\").length;\nnode.status({\n    fill: ids.length ? \"yellow\" : unknown === Object.keys(c.channels).length ? \"grey\" : \"green\",\n    shape: ids.length ? \"ring\" : \"dot\",\n    text: `${c.test ? \"TESTE \" : \"\"}CFTV: ${ids.length} canal(is) sem resposta · ${unknown} sem leitura`\n});\nif (!event) return null;\nreturn { cctv_alert: {\n    target: \"channels\", event, test: c.test, now: c.now, first_since: firstSince,\n    members: ids.length ? members : open.members, labels: c.policy.channels\n} };",
-        "outputs": 1,
+        "func": "// One incident for every channel, judged only while the NVR is confirmed\n// online. A channel's offline time counts from the later of its own change and\n// the NVR's return, so cameras still booting after an NVR outage do not alert.\n// Joins after the offline confirmation, leaves after the recovery window;\n// unknown keeps it as it is. A new channel pushes again, a partial recovery\n// only refreshes the notice, the last recovery closes it. A channel removed\n// from the policy leaves silently.\nconst c = msg.cctv;\nconst store = c.test ? \"memoryOnly\" : \"persistent\";\nconst key = c.test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\";\nconst book = flow.get(key, store) ?? { nvr: null, channels: null };\nconst before = JSON.stringify(book);\nconst open = book.channels;\nconst members = Object.assign({}, open?.members);\nlet grew = false;\nlet shrank = false;\nlet retired = false;\nfor (const [id, channel] of Object.entries(c.channels)) {\n    const since = channel.since === null ? null : Math.max(channel.since, c.nvr.since);\n    const elapsed = since === null ? null : (c.now - since) / 1000;\n    if (!members[id] && channel.state === \"offline\" && elapsed >= c.policy.channel_offline_confirm_s) {\n        members[id] = since;\n        grew = true;\n    } else if (members[id] && channel.state === \"online\" && channel.elapsed_s >= c.policy.recovery_confirm_s) {\n        delete members[id];\n        shrank = true;\n    }\n}\nfor (const id of Object.keys(members)) if (!c.policy.channels[id]) { delete members[id]; retired = true; }\nconst ids = Object.keys(members);\nlet event = null;\nif (!open && ids.length) event = \"open\";\nelse if (open && !ids.length) event = shrank ? \"closed\" : \"retired\";\nelse if (open && grew) event = \"changed\";\nelse if (open && (shrank || retired)) event = \"shrunk\";\nconst firstSince = open?.first_since ?? (ids.length ? Math.min(...ids.map((id) => members[id])) : null);\nbook.channels = ids.length ? { opened_at: open?.opened_at ?? c.now, first_since: firstSince, members } : null;\nif (JSON.stringify(book) !== before) flow.set(key, book, store);\nconst unknown = Object.values(c.channels).filter((channel) => channel.state === \"unknown\").length;\nnode.status({\n    fill: ids.length ? \"yellow\" : unknown === Object.keys(c.channels).length ? \"grey\" : \"green\",\n    shape: ids.length ? \"ring\" : \"dot\",\n    text: `${c.test ? \"TESTE \" : \"\"}CFTV: ${ids.length} canal(is) sem resposta · ${unknown} sem leitura`\n});\nif (!event) return [null, msg];\nreturn [{ cctv_alert: {\n    target: \"channels\", event, test: c.test, now: c.now, first_since: firstSince,\n    members: ids.length ? members : open.members, labels: c.policy.channels\n} }, msg];",
+        "outputs": 2,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -123018,6 +123022,9 @@
         "wires": [
             [
                 "cctv_monitor_channels_alert_out"
+            ],
+            [
+                "cctv_monitor_access_out"
             ]
         ]
     },
@@ -125785,6 +125792,644 @@
         "wires": [
             [
                 "8c3d9e9163059731"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_access_out",
+        "type": "link out",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_decision",
+        "name": "Leituras → acessos",
+        "mode": "link",
+        "links": [
+            "cctv_monitor_access_in"
+        ],
+        "x": 1680,
+        "y": 643,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_access_group",
+        "type": "group",
+        "z": "cctv_monitor_tab",
+        "name": "5. Acessos independentes e resumo de segurança",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#047857",
+            "fill": "#d1fae5",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "cctv_monitor_access_note",
+            "cctv_monitor_access_in",
+            "cctv_monitor_access",
+            "cctv_monitor_access_lifecycle",
+            "cctv_monitor_access_copy",
+            "cctv_monitor_access_notify",
+            "cctv_monitor_access_gate",
+            "cctv_monitor_access_publish",
+            "cctv_monitor_access_dry"
+        ],
+        "x": 900,
+        "y": 790,
+        "w": 1640,
+        "h": 380
+    },
+    {
+        "id": "cctv_monitor_access_note",
+        "type": "comment",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Política no grupo 0 · contatos, prazos e bateria",
+        "info": "Prazos em segundos. Não fechado (30..86400): garage_s 300, pedestrian_s 180, office_s 1800. Lacuna máxima max_gap_s 90 (45..180). Idade do informe HA max_report_s 90000 (3600..604800). Sem leitura missing_s 3600 (300..86400). Bateria abaixo de low_pct 25 (5..50) por battery_s 300 (60..3600). Retorno comum recovery_confirm_s. Offline é tratado em monitoramento_zigbee. Nunca há comandos. Mudança de associação exige revisar a fonte.",
+        "x": 1170,
+        "y": 840,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_access_in",
+        "type": "link in",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Leituras ou simulação",
+        "links": [
+            "cctv_monitor_access_out",
+            "cctv_monitor_access_wait",
+            "cctv_monitor_sample_out"
+        ],
+        "x": 960,
+        "y": 930,
+        "wires": [
+            [
+                "cctv_monitor_access"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_access",
+        "type": "function",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Rádio, contato e qualidade",
+        "func": "// HA door semantics. A radio report is never a contact sample.\nconst {now, test, ha_link, policy, nvr, channels} = msg.cctv;\nconst rows = new Map((msg.cctv_entities ?? []).map(e => [e.entity_id, e]));\nconst get = id => ha_link === \"up\" ? rows.get(id) : null;\nconst out = {};\nfor (const [role, source] of Object.entries(policy.contacts)) {\n    const contact = get(\"binary_sensor.\" + source + \"_contact\");\n    const radio = get(\"binary_sensor.\" + source + \"_radio\")?.state;\n    const online = radio === \"on\";\n    const valid = [\"on\", \"off\"].includes(contact?.state);\n    const changed = Date.parse(contact?.last_changed);\n    const reported = Date.parse(contact?.last_reported ?? contact?.last_updated);\n    const timed = valid && changed <= reported && reported <= now;\n    const quality = radio === \"off\" ? \"offline\" : !online ? \"unknown\" :\n        !timed ? \"missing\" : now - reported > policy.max_report_s * 1000 ? \"stale\" : \"fresh\";\n    const low = get(\"binary_sensor.\" + source + \"_battery_low\")?.state;\n    const battery = get(\"sensor.\" + source + \"_battery\")?.state;\n    const level = /^([0-9]{1,2}|100)$/.test(battery) ? Number(battery) : null;\n    const position = quality !== \"fresh\" ? \"unknown\" : contact.state === \"off\" ? \"closed\" : \"not_closed\";\n    out[role] = {\n        radio: online ? \"online\" : radio === \"off\" ? \"offline\" : \"unknown\", quality,\n        position, reading: quality === \"fresh\" ? position : quality,\n        changed: timed ? contact.last_changed : null,\n        reported: timed ? contact.last_reported ?? contact.last_updated : null,\n        low: !online ? null : low === \"on\" ? true : level !== null ? level < policy.low_pct : low === \"off\" ? false : null\n    };\n}\nconst book = flow.get(test ? \"cctv_monitor_test_incidents_v1\" : \"cctv_monitor_incidents_v1\",\n    test ? \"memoryOnly\" : \"persistent\") ?? {};\nconst status = Object.fromEntries(Object.entries(channels).map(([id, c]) =>\n    [id, nvr.confirmed === \"online\" ? c.state : \"unknown\"]));\nmsg.security = { ...out, recorder: { ping: nvr.state, channels: status,\n    recording: \"unverified\", incident: !!book.nvr, probe: !!book.probe?.open,\n    affected: Object.keys(book.channels?.members ?? {}) } };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1160,
+        "y": 930,
+        "wires": [
+            [
+                "cctv_monitor_access_lifecycle"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_access_lifecycle",
+        "type": "function",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Incidentes por acesso",
+        "func": "// Offline is already owned by monitoramento_zigbee. Missing data with\n// a responding radio is a different incident. Unknown never means recovery.\nconst {policy, test, now} = msg.cctv;\nconst key = test ? \"access_test_v1\" : \"access_v1\";\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst book = flow.get(key, store) ?? {};\nconst before = JSON.stringify(book);\nconst events = [];\n// Open incidents survive restart. Unobserved intervals cannot confirm changes.\nconst last = flow.get(key + \"_tick\", \"memoryOnly\");\nconst gap = !Number.isFinite(last) || now < last || now - last > policy.max_gap_s * 1000;\nflow.set(key + \"_tick\", now, \"memoryOnly\");\nfor (const role of Object.keys(policy.contacts)) {\n    const r = msg.security[role];\n    r.alerts = [];\n    const checks = {\n        prolonged: [r.position === \"unknown\" ? null : r.position === \"not_closed\", policy[role + \"_s\"]],\n        missing: [r.radio === \"online\" && r.quality !== \"stale\" ? r.quality === \"missing\" : null, policy.missing_s],\n        battery: [r.low, policy.battery_s]\n    };\n    for (const [reason, [bad, seconds]] of Object.entries(checks)) {\n        const id = role + \"_\" + reason;\n        const state = book[id] ?? {};\n        if (gap || (reason === \"prolonged\" && Date.parse(r.changed) > state.since)) delete state.since;\n        if (bad === null || bad === Boolean(state.open)) {\n            delete state.since;\n        } else {\n            if (!Number.isFinite(state.since) || now < state.since) state.since = now;\n            if (now - state.since >= 1000 * (bad ? seconds : policy.recovery_confirm_s)) {\n                if (bad) state.open = state.since;\n                events.push({role, reason, test, now, open: bad, since: state.open});\n                if (!bad) delete state.open;\n                delete state.since;\n            }\n        }\n        if (state.open) r.alerts.push(reason);\n        if (Object.keys(state).length) book[id] = state;\n        else delete book[id];\n    }\n}\nif (JSON.stringify(book) !== before) flow.set(key, book, store);\nconst rec = msg.security.recorder;\nrec.alerts = [rec.incident && \"nvr\", rec.probe && \"probe\", rec.affected.length && \"channels\"].filter(Boolean);\nconst alerts = Object.values(msg.security).flatMap(r => r.alerts);\nconst unverified = Object.keys(policy.contacts).some(k => msg.security[k].quality !== \"fresh\");\nmsg.security.status = rec.incident ? \"critical\" : alerts.length ? \"warning\" :\n    unverified || rec.ping !== \"online\" || Object.values(rec.channels).some(v => v !== \"online\") ? \"incomplete\" : \"monitored\";\nreturn [{test_mode:test, payload:JSON.stringify(msg.security)}, events];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1450,
+        "y": 930,
+        "wires": [
+            [
+                "cctv_monitor_access_gate"
+            ],
+            [
+                "cctv_monitor_access_copy"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_access_copy",
+        "type": "function",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Aviso de acesso PT/EN",
+        "func": "const {role, reason, test, now, open, since} = msg;\nconst names = { garage:[\"Garagem\", \"Garage\"], pedestrian:[\"Entrada de pedestres\",\"Pedestrian gate\"], office:[\"Escritório\",\"Office\"] };\nconst [pt, en] = names[role];\nconst [fact, english] = {\n    prolonged: [\"Contato fora da posição fechada. Não há confirmação de fechamento. O que fazer: confira o acesso no local.\", \"Contact away from the closed position. Closure is unconfirmed. What to do: check the entrance in person.\"],\n    missing: [\"Rádio online sem leitura válida recente. A posição é desconhecida. O que fazer: verifique o sensor e o ímã.\", \"Radio online without a recent valid report. Position unknown. What to do: check the sensor and magnet.\"],\n    battery: [\"Bateria baixa. A leitura pode parar. O que fazer: confira a pilha do sensor.\", \"Low battery. Reports may stop. What to do: check the sensor battery.\"]\n}[reason];\nconst mark = test ? \"TESTE — \" : \"\";\nconst severity = open ? \"warning\" : \"resolved\";\nconst body = {\n    audience:\"owner\", severity,\n    title:mark + \"Acessos: \" + pt,\n    message:open ? fact : ({prolonged:\"Fechamento confirmado.\",missing:\"Leitura retomada.\",battery:\"Bateria normalizada.\"})[reason] + \" Aviso encerrado. O que fazer: nenhuma ação necessária.\",\n    translations:{en:{title:mark + \"Access: \" + en,\n        message:open ? english : ({prolonged:\"Closure confirmed.\",missing:\"Reading restored.\",battery:\"Battery normal.\"})[reason] + \" Notice closed. What to do: no action needed.\"}}\n};\nconst stamp = new Date(now).toISOString();\nreturn {\n    _global_observer_test:test, observer_alert:body, alert:body,\n    payload:{test_mode:test, observer_kind:\"domain_alert\", incident_key:\"access_\" + role + \"_\" + reason,\n        flow_id:\"cctv_monitor_tab\", source_id:\"cctv_monitor_access_lifecycle\",\n        reason:open ? \"open\" : \"closed\", access_reason:reason, severity, mobile_notification:true,\n        persistent_notification_operation:open ? \"create\" : \"dismiss\",\n        source_observed_at:stamp, source_time_kind:\"producer_observation\",\n        first_detected_at:new Date(since).toISOString(), policy_decided_at:stamp}\n};",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1760,
+        "y": 1070,
+        "wires": [
+            [
+                "cctv_monitor_access_notify"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_access_notify",
+        "type": "link out",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Acessos → observador",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 1980,
+        "y": 1070,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_access_gate",
+        "type": "switch",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Produção explícita?",
+        "property": "test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "false"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1760,
+        "y": 930,
+        "wires": [
+            [
+                "cctv_monitor_access_publish"
+            ],
+            [
+                "cctv_monitor_access_dry"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_access_publish",
+        "type": "mqtt out",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "Somente resumo no HA",
+        "topic": "nodered/security/summary",
+        "qos": "0",
+        "retain": "false",
+        "broker": "721c47f31046b8bc",
+        "inputs": 1,
+        "x": 2110,
+        "y": 890,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_access_dry",
+        "type": "function",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_access_group",
+        "name": "TESTE sem MQTT",
+        "func": "flow.set(\"access_preview\", {simulated:true, dispatched:false, data:JSON.parse(msg.payload)}, \"memoryOnly\");\nnode.status({fill:\"blue\", shape:\"ring\", text:\"TESTE: sem publicação\"});\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2110,
+        "y": 980,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_sample_group",
+        "type": "group",
+        "z": "cctv_monitor_tab",
+        "name": "6. TESTE de acessos · executar A1 a A11 em ordem",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0891b2",
+            "fill": "#cffafe",
+            "fill-opacity": "0.35"
+        },
+        "nodes": [
+            "cctv_monitor_sample_0",
+            "cctv_monitor_sample_1",
+            "cctv_monitor_sample_2",
+            "cctv_monitor_sample_3",
+            "cctv_monitor_sample_4",
+            "cctv_monitor_sample_5",
+            "cctv_monitor_sample_6",
+            "cctv_monitor_simulate",
+            "cctv_monitor_sample_out",
+            "cctv_monitor_sample_7",
+            "cctv_monitor_sample_8",
+            "cctv_monitor_sample_9",
+            "cctv_monitor_sample_10"
+        ],
+        "x": 900,
+        "y": 1200,
+        "w": 960,
+        "h": 610
+    },
+    {
+        "id": "cctv_monitor_sample_0",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A1 zerar",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"reset\",\"seconds\":0}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1270,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_1",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A2 rádio online sem posição",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"unknown\",\"seconds\":0}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1318,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_2",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A3 não fechado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"on\",\"seconds\":10}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1366,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_3",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A4 prazo vencido",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"on\",\"seconds\":200}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1414,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_4",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A5 sem repetição",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"on\",\"seconds\":300}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1462,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_5",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A6 fechado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"off\",\"seconds\":310}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1510,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_6",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A7 retorno",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"off\",\"seconds\":440}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1558,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_simulate",
+        "type": "function",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "TESTE de pedestres",
+        "func": "const policy = flow.get(\"cctv_monitor_policy_v1\", \"persistent\");\nif (!policy || msg.test_mode !== true) return null;\nconst {step, seconds} = msg.payload;\nif (step === \"reset\") {\n    flow.set(\"access_test_v1\", {}, \"memoryOnly\");\n    flow.set(\"access_test_v1_tick\", undefined, \"memoryOnly\");\n    flow.set(\"access_preview\", undefined, \"memoryOnly\");\n    return null;\n}\nconst frames = [];\nconst state = [\"on\",\"off\",\"unknown\"].includes(step) ? step : \"off\";\nconst start = Date.UTC(2026, 0, 1);\nconst change = state === \"off\" ? 310 : step === \"on\" ? 10 : 0;\nconst end = start + seconds * 1000;\nconst previous = flow.get(\"access_test_v1_tick\", \"memoryOnly\") ?? end;\nfor (let now = Math.min(end, Math.max(start + change * 1000, previous + 30000)); ; now = Math.min(now+30000,end)) {\n    const cctv_entities = Object.entries(policy.contacts).flatMap(([role, id]) => [\n        {entity_id:\"binary_sensor.\" + id + \"_radio\", state:step === \"radio\" && role === \"pedestrian\" ? \"off\" : \"on\"},\n        {entity_id:\"sensor.\" + id + \"_battery\", state:step === \"low\" && role === \"pedestrian\" ? \"15\" : \"100\"},\n        {entity_id:\"binary_sensor.\" + id + \"_contact\", state:role === \"pedestrian\" ? state : \"off\",\n         last_changed:new Date(start + (role === \"pedestrian\" ? change : 0)*1000).toISOString(), last_updated:new Date(now).toISOString()}\n    ]);\n    frames.push({test_mode:true, cctv_entities, cctv:{test:true, now, ha_link:step === \"lost\" ? \"lost\" : \"up\", policy, nvr:{state:\"unknown\"}, channels:{}}});\n    if (now === end) break;\n}\nreturn [frames];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1470,
+        "y": 1510,
+        "wires": [
+            [
+                "cctv_monitor_sample_out"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_out",
+        "type": "link out",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "TESTE → acessos",
+        "mode": "link",
+        "links": [
+            "cctv_monitor_access_in"
+        ],
+        "x": 1720,
+        "y": 1510,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_access_wait",
+        "type": "link out",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_decision",
+        "name": "NVR sem dados → acessos",
+        "mode": "link",
+        "links": [
+            "cctv_monitor_access_in"
+        ],
+        "x": 1330,
+        "y": 690,
+        "wires": []
+    },
+    {
+        "id": "cctv_monitor_sample_7",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A8 rádio offline",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"radio\",\"seconds\":470}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1606,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_8",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A9 HA desconectado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"lost\",\"seconds\":500}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1654,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_9",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A10 bateria baixa",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"low\",\"seconds\":830}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1702,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "cctv_monitor_sample_10",
+        "type": "inject",
+        "z": "cctv_monitor_tab",
+        "g": "cctv_monitor_sample_group",
+        "name": "A11 bateria normal",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"step\":\"normal\",\"seconds\":990}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 1110,
+        "y": 1750,
+        "wires": [
+            [
+                "cctv_monitor_simulate"
             ]
         ]
     }

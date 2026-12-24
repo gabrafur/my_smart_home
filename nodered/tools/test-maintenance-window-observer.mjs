@@ -439,3 +439,18 @@ for (const close of [true, false]) {
   assert.equal(settle(flow).length, 0, "do not send the obsolete opening");
 }
 console.log("Maintenance window observer replay passed.");
+
+for (const reason of ["prolonged", "missing", "battery"]) {
+  const flow = setup();
+  maintenance(flow);
+  for (const open of [true, false]) {
+    const now = at(open ? 0 : 1);
+    const copy = run("cctv_monitor_access_copy", {
+      role: "pedestrian", reason, open, test:false, now, since:at(0)
+    },flow).result;
+    const [phone, persistent] = deliver(flow,copy,now).outputs;
+    assert.equal(phone,null,"no recovery push for an opening held in maintenance");
+    assert.equal(persistent.payload.persistent_notification_operation,open ? "create" : "dismiss");
+  }
+  assert.equal(settle(flow).length,0);
+}

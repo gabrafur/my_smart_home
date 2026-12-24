@@ -3,20 +3,20 @@
 [Português (principal)](DASHBOARDS.md) · [English](DASHBOARDS.en.md)
 
 Os painéis são divididos por público e frequência de uso, não por tecnologia.
-Todos ficam em YAML em `homeassistant/dashboards/` e são registrados em
+As fontes ficam em `homeassistant/dashboards/`. Segurança e Security usam storage. Os demais painéis YAML são registrados em
 `lovelace.dashboards` de `homeassistant/configuration.yaml`.
 
 | Painel | Rota | Quem vê | Abas | Arquivo |
 | --- | --- | --- | --- | --- |
-| Casa | `/painel-casa` (padrão do sistema) | Todos | Início, Ambientes, Segurança, Rotina | `casa.yaml` |
-| Home | `/casa-en` | Só administradores | Home, Rooms, Security, Routine | `en/casa.yaml` (gerado) |
+| Casa | `/painel-casa` (padrão do sistema) | Todos | Início, Ambientes, Alarme e presença, Rotina | `casa.yaml` |
+| Home | `/casa-en` | Só administradores | Home, Rooms, Alarm and presence, Routine | `en/casa.yaml` (gerado) |
 | Carro | `/creta-viagens` | Todos | Visão geral, Detalhes | `vehicle_primary.yaml` |
 | Car | `/creta-en` | Só administradores | Overview, Details | `en/vehicle_primary.yaml` (gerado) |
 | Mapa | `/map` (nativo) | Todos | Mapa | `location.yaml`, aplicado por `consolidated_map` |
 | Chat | `/chat-assistants` | Todos | Codex | `chat.yaml` |
-| Segurança | `/painel-seguranca` | Todos | Câmeras, Área externa, Área interna | `seguranca.yaml` ([câmeras](SEGURANCA_CAMERAS.md)) |
-| Security | `/seguranca-en` | Só administradores | Cameras, Street side, Inside the lot | `en/seguranca.yaml` (gerado) |
-| System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Network and backups, Codex, RTX 4070 | `en/sistema.yaml` (gerado de `sistema.yaml`) |
+| Segurança | `/painel-seguranca` | Todos | Visão geral, Portões e acessos, Gravador e canais, Câmeras, Área externa, Área interna, Gravações | `seguranca.yaml` ([câmeras](SEGURANCA_CAMERAS.md)) |
+| Security | `/seguranca-en` | Só administradores | Overview, Gates and access, Recorder and channels, Cameras, Street side, Inside the lot, Recordings | `en/seguranca.yaml` (gerado) |
+| System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Network and backups, Batteries, Codex, RTX 4070, Zigbee | `en/sistema.yaml` (gerado de `sistema.yaml`) |
 
 O painel Casa é o padrão do sistema (dado de sistema `frontend` ›
 `core.default_panel = painel-casa`). A conta do administrador usa o perfil em
@@ -74,9 +74,9 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
   pendência (rotina falhou, fonte, throttling ativo, disco, bateria da chave do
   carro, refletores) e diz desde quando. Depois vêm Servidor (estado e os
   quatro sinais vitais: CPU, temperatura, memória e disco), Serviços, Backups e
-  restauração, Comandos e, por último, Codex e RTX, lado a lado quando há
+  restauração, Comandos, Codex e RTX e Diagnóstico de segurança, lado a lado quando há
   largura e empilhados no celular. O título de cada bloco abre a aba
-  correspondente; o cabeçalho tem só o alarme. Indicadores atuais de conexão,
+  correspondente; o cabeçalho mostra alarme e atalho de segurança. Indicadores atuais de conexão,
   Node-RED, backup, cofre e MCP aparecem uma vez, em Saúde. O Node-RED fica
   verde pelo próprio runtime em execução e vermelho só enquanto o watchdog
   mantém o incidente aberto. Quando há aparelho Tuya fora do ar, Serviços ganha

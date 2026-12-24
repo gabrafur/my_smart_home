@@ -26,6 +26,331 @@
 #   individual camera-NN e a opção "NN Nome" na aba Gravações.
 title: Segurança
 views:
+  - title: Visão geral
+    path: resumo
+    icon: mdi:shield-home-outline
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Portões e acessos
+            icon: mdi:gate
+          - type: markdown
+            text_only: true
+            content: >-
+              {% from 'security.jinja' import security %}
+              {{ security('access', 'pt_security', '') }}
+          - type: button
+            name: Portões e acessos
+            icon: mdi:gate
+            icon_height: 24px
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            hold_action:
+              action: none
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gravador e canais
+            icon: mdi:video-box
+          - type: markdown
+            text_only: true
+            content: >-
+              {% from 'security.jinja' import security %}
+              {{ security('video', 'pt_security', '') }}
+          - type: button
+            name: Câmeras
+            icon: mdi:cctv
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/cameras
+            hold_action:
+              action: none
+          - type: button
+            name: NVR
+            icon: mdi:video-box
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/gravador
+            hold_action:
+              action: none
+      - type: grid
+        cards:
+          - type: heading
+            heading: Alarme e presença
+            icon: mdi:shield-home-outline
+          - type: tile
+            entity: alarm_control_panel.alarme_moni_mobile
+            name: Alarme
+            tap_action:
+              action: none
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: none
+          - type: button
+            name: Alarme e presença
+            icon: mdi:account-group-outline
+            icon_height: 24px
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-casa/seguranca
+            hold_action:
+              action: none
+          - type: button
+            name: Início da casa
+            icon: mdi:home
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-casa/inicio
+            hold_action:
+              action: none
+  - title: Portões e acessos
+    path: acessos
+    icon: mdi:gate
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Portão da garagem
+            icon: mdi:garage
+          - type: markdown
+            text_only: true
+            content: >-
+              {% from 'security.jinja' import security %}
+              {{ security('detail', 'pt_security', 'garage') }}
+          - type: tile
+            entity: binary_sensor.sensor_portao_garagem_carros_radio
+            name: Rádio Zigbee
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: binary_sensor.sensor_portao_garagem_carros_tamper
+            name: Violação
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: sensor.sensor_portao_garagem_carros_battery
+            name: Bateria
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: sensor.zigbee_coverage_sensor_portao_garagem_carros
+            name: Sinal no mapa
+            tap_action:
+              action: more-info
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Contato
+          - type: button
+            name: Câmera da garagem
+            icon: mdi:cctv
+            icon_height: 24px
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/camera-07
+            hold_action:
+              action: none
+      - type: grid
+        cards:
+          - type: heading
+            heading: Entrada de pedestres
+            icon: mdi:gate
+          - type: markdown
+            text_only: true
+            content: >-
+              {% from 'security.jinja' import security %}
+              {{ security('detail', 'pt_security', 'pedestrian') }}
+          - type: tile
+            entity: binary_sensor.sensor_portao_entrada_pedestres_radio
+            name: Rádio Zigbee
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: binary_sensor.sensor_portao_entrada_pedestres_tamper
+            name: Violação
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: sensor.sensor_portao_entrada_pedestres_battery
+            name: Bateria
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: sensor.zigbee_coverage_sensor_portao_entrada_pedestres
+            name: Sinal no mapa
+            tap_action:
+              action: more-info
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                name: Contato
+          - type: button
+            name: Portões frontais
+            icon: mdi:cctv
+            icon_height: 24px
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/camera-01
+            hold_action:
+              action: none
+      - type: grid
+        cards:
+          - type: heading
+            heading: Porta do escritório
+            icon: mdi:door
+          - type: markdown
+            text_only: true
+            content: >-
+              {% from 'security.jinja' import security %}
+              {{ security('detail', 'pt_security', 'office') }}
+          - type: tile
+            entity: binary_sensor.sensor_porta_escritorio_radio
+            name: Rádio Zigbee
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: binary_sensor.sensor_porta_escritorio_tamper
+            name: Violação
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: sensor.sensor_porta_escritorio_battery
+            name: Bateria
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: sensor.zigbee_coverage_sensor_porta_escritorio
+            name: Sinal no mapa
+            tap_action:
+              action: more-info
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: binary_sensor.sensor_porta_escritorio_contact
+                name: Contato
+          - type: button
+            name: Voltar à segurança
+            icon: mdi:shield-home-outline
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/resumo
+            hold_action:
+              action: none
+          - type: button
+            name: Início da casa
+            icon: mdi:home
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-casa/inicio
+            hold_action:
+              action: none
+  - title: Gravador e canais
+    path: gravador
+    icon: mdi:video-box
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: NVR
+            icon: mdi:video-box
+          - type: markdown
+            text_only: true
+            content: >-
+              {% from 'security.jinja' import security %}
+              {{ security('recorder', 'pt_security', '') }}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Histórico
+            icon: mdi:chart-timeline-variant
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: binary_sensor.cftv_nvr_online
+                name: Sonda do gravador
+      - type: grid
+        cards:
+          - type: heading
+            heading: Câmeras
+            icon: mdi:cctv
+          - type: button
+            name: Área externa
+            icon: mdi:road-variant
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/externa
+            hold_action:
+              action: none
+          - type: button
+            name: Área interna
+            icon: mdi:home-outline
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/interna
+            hold_action:
+              action: none
+          - type: button
+            name: Voltar à segurança
+            icon: mdi:shield-home-outline
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/resumo
+            hold_action:
+              action: none
+          - type: button
+            name: Início da casa
+            icon: mdi:home
+            icon_height: 24px
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-casa/inicio
+            hold_action:
+              action: none
   # Todas as câmeras: área externa numa fileira de 3 e área interna numa
   # fileira de 5 no computador; 1 e 2 colunas no celular em pé.
   - title: Câmeras

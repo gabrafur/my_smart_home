@@ -3,20 +3,20 @@
 [Português (primary)](DASHBOARDS.md) · [English](DASHBOARDS.en.md)
 
 The dashboards are split by audience and frequency of use, not by technology.
-All of them are YAML in `homeassistant/dashboards/` and are registered in
+Sources live in `homeassistant/dashboards/`. Both security dashboards use storage. The other YAML dashboards are registered in
 `lovelace.dashboards` of `homeassistant/configuration.yaml`.
 
 | Dashboard | Route | Who sees it | Tabs | File |
 | --- | --- | --- | --- | --- |
-| Casa | `/painel-casa` (system default) | Everyone | Início, Ambientes, Segurança, Rotina | `casa.yaml` |
-| Home | `/casa-en` | Administrators only | Home, Rooms, Security, Routine | `en/casa.yaml` (generated) |
+| Casa | `/painel-casa` (system default) | Everyone | Início, Ambientes, Alarme e presença, Rotina | `casa.yaml` |
+| Home | `/casa-en` | Administrators only | Home, Rooms, Alarm and presence, Routine | `en/casa.yaml` (generated) |
 | Carro | `/creta-viagens` | Everyone | Visão geral, Detalhes | `vehicle_primary.yaml` |
 | Car | `/creta-en` | Administrators only | Overview, Details | `en/vehicle_primary.yaml` (generated) |
 | Map | `/map` (native) | Everyone | Map | `location.yaml`, applied by `consolidated_map` |
 | Chat | `/chat-assistants` | Everyone | Codex | `chat.yaml` |
-| Segurança | `/painel-seguranca` | Everyone | Câmeras, Área externa, Área interna | `seguranca.yaml` ([cameras](SEGURANCA_CAMERAS.en.md)) |
-| Security | `/seguranca-en` | Administrators only | Cameras, Street side, Inside the lot | `en/seguranca.yaml` (generated) |
-| System | `/painel-sistema` | Administrators only (`require_admin`) | Health, Server, Network and backups, Codex, RTX 4070 | `en/sistema.yaml` (generated from `sistema.yaml`) |
+| Segurança | `/painel-seguranca` | Everyone | Visão geral, Portões e acessos, Gravador e canais, Câmeras, Área externa, Área interna, Gravações | `seguranca.yaml` ([cameras](SEGURANCA_CAMERAS.en.md)) |
+| Security | `/seguranca-en` | Administrators only | Overview, Gates and access, Recorder and channels, Cameras, Street side, Inside the lot, Recordings | `en/seguranca.yaml` (generated) |
+| System | `/painel-sistema` | Administrators only (`require_admin`) | Health, Server, Network and backups, Batteries, Codex, RTX 4070, Zigbee | `en/sistema.yaml` (generated from `sistema.yaml`) |
 
 The Casa dashboard is the system default (system data `frontend` ›
 `core.default_panel = painel-casa`). The administrator's account uses the
@@ -79,9 +79,9 @@ Lovelace, so each dashboard has a Portuguese source and an English copy:
   there is an open item (a routine failed, power supply, active throttling,
   disk, car key battery, floodlights) and says since when. Then come Server
   (state and the four vital signs: CPU, temperature, memory and disk),
-  Services, Backups and restore, Commands and, last, Codex and RTX, side by
+  Services, Backups and restore, Commands, Codex and RTX and Security diagnostics, side by
   side when there is width and stacked on the phone. Each block's title opens
-  the matching tab; the header has only the alarm. Current indicators of
+  the matching tab; the header has the alarm and a security shortcut. Current indicators of
   connection, Node-RED, backup, vault and MCP appear once, in Health. Node-RED
   is green from its own running runtime and red only while the watchdog keeps
   the incident open. When a Tuya device is offline, Services gets an amber

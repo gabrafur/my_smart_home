@@ -42,8 +42,8 @@ node.status({
     shape: ids.length ? "ring" : "dot",
     text: `${c.test ? "TESTE " : ""}CFTV: ${ids.length} canal(is) sem resposta · ${unknown} sem leitura`
 });
-if (!event) return null;
-return { cctv_alert: {
+if (!event) return [null, msg];
+return [{ cctv_alert: {
     target: "channels", event, test: c.test, now: c.now, first_since: firstSince,
     members: ids.length ? members : open.members, labels: c.policy.channels
-} };
+} }, msg];

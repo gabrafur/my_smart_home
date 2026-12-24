@@ -9,6 +9,30 @@ do CFTV ao vivo, pelo NVR. A cópia em inglês, **Security**
 `homeassistant/dashboards/seguranca.yaml`. A cópia em inglês é gerada por
 `node scripts/dashboard-i18n.mjs`.
 
+## Acessos e estado
+
+A Home abre sem vídeo. Use Visão geral, Acessos ou Câmeras. Alarme e presença mantém a rota anterior.
+System usa os links em inglês para diagnóstico. Preserve as duas rotas em storage e a visibilidade existente
+de Gravações pelo caminho da vista, mesmo se mudar a ordem. Nunca substitua o painel ativo por uma exportação
+YAML sem o filtro de usuários.
+
+O painel lê `sensor.security_overview` em MQTT nodered/security/summary com validade de 120 s.
+A disponibilidade do rádio é um dado separado do Zigbee2MQTT. No TS0203, rádio online sem valor de contato
+significa posição desconhecida. Compare a publicação do dispositivo e o histórico do HA na próxima transição natural.
+Só um informe recente do contato no HA permite mostrar fechado ou não fechado. A hora do informe não comprova
+a hora da medição física. Não se deduz posição pelo relé, direção de movimento ou abertura completa.
+O ping não comprova vídeo nem gravação.
+
+Em `monitoramento_cftv`, confira o grupo 0 antes da ativação. Prazos iniciais sem fechar de 300 s na garagem,
+180 s em pedestres e 1800 s no escritório. Informe antigo (mais de 25 h) perde a confirmação. Informe ausente com rádio online
+aguarda 1 h. Bateria baixa (sinalização do aparelho ou abaixo de 25%) aguarda 5 min. Retorno em 120 s.
+O monitor Zigbee trata a queda do rádio. Uma lacuna acima de 90 s reinicia a contagem. Execute A1 a A11 em ordem e A1 para limpar. Rode
+`node nodered/tools/test-cctv-monitor-flow.mjs`. Confira entrega simulada sem MQTT ou push.
+Confira estados e histórico separados de `sensor.security_access_*` após a revisão normal de exposição da Eva.
+Valide pelo MCP e por recibos independentes antes de afirmar entrega. Para incluir outro acesso, revise fonte,
+política, tópico do rádio, estado publicado, nomes, prazos e simulação isolada nos dois idiomas.
+Mantenha os nomes das câmeras alinhados ao gravador.
+
 ## Arquitetura
 
 ```text

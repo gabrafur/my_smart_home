@@ -21,7 +21,16 @@ export const PROBE_ENTITIES = ["nvr", ...Array.from({ length: 15 }, (_, i) => St
   .map((key) => `binary_sensor.cftv_${key}_online`);
 // Channel labels are the names the NVR burns into the image, already public
 // in homeassistant/dashboards/seguranca.yaml.
+export const CONTACTS = {
+  garage: "sensor_portao_garagem_carros",
+  pedestrian: "sensor_portao_entrada_pedestres",
+  office: "sensor_porta_escritorio",
+};
+export const CONTACT_ENTITIES = Object.values(CONTACTS).flatMap(id =>
+  ["contact", "radio", "battery_low", "battery"].map(k => (k === "battery" ? "sensor." : "binary_sensor.") + id + "_" + k));
 export const POLICY_DEFAULTS = {
+  contacts: CONTACTS, garage_s: 300, pedestrian_s: 180, office_s: 1800,
+  max_gap_s: 90, max_report_s: 90000, missing_s: 3600, low_pct: 25, battery_s: 300,
   nvr_offline_confirm_s: 180,
   channel_offline_confirm_s: 300,
   recovery_confirm_s: 120,
@@ -121,7 +130,7 @@ export function installCctvMonitor(flows) {
     [property("test_mode", "false", "bool")], { repeat: "30", once: true, onceDelay: "20" });
   add("read", "source", "ha-get-entities", "FONTE: ler sondas no cache do HA", 560, 450, [["tick_out"]], {
     server: SERVER, version: 1, rules: [{
-      condition: "state_object", property: "entity_id", logic: "includes", value: PROBE_ENTITIES.join(", "), valueType: "str",
+      condition: "state_object", property: "entity_id", logic: "includes", value: [...PROBE_ENTITIES, ...CONTACT_ENTITIES].join(", "), valueType: "str",
     }],
     outputType: "array", outputEmptyResults: true, outputLocationType: "msg", outputLocation: "cctv_entities",
     outputResultsCount: 1, blockInputOverrides: true,
@@ -140,10 +149,10 @@ export function installCctvMonitor(flows) {
   fn("nvr_lifecycle", "decision", "Incidente do NVR", 1000, 620, "nvr-lifecycle", [["nvr_gate"], ["nvr_alert_out"]]);
   linkOut("nvr_alert_out", "decision", "NVR → texto", 1190, 690, ["alert_in"]);
   sw("nvr_gate", "decision", "NVR confirmado online?", 1230, 600, "cctv.nvr.confirmed",
-    [{ t: "eq", v: "online", vt: "str" }, { t: "else" }], [["channels_lifecycle"], ["channels_wait"]]);
+    [{ t: "eq", v: "online", vt: "str" }, { t: "else" }], [["channels_lifecycle"], ["channels_wait", "access_wait"]]);
   terminal("channels_wait", "decision", "Canais aguardam o NVR", 1480, 690,
     { fill: "grey", shape: "ring", text: "CFTV: canais em espera do NVR" });
-  fn("channels_lifecycle", "decision", "Incidente dos canais", 1480, 600, "channels-lifecycle", [["channels_alert_out"]]);
+  fn("channels_lifecycle", "decision", "Incidente dos canais", 1480, 600, "channels-lifecycle", [["channels_alert_out"], ["access_out"]]);
   linkOut("channels_alert_out", "decision", "Canais → texto", 1680, 600, ["alert_in"]);
 
   group("deliver", "3. Texto PT/EN e entrega pelo monitor global", 1784, 540, 560, 200, "#b45309", "#ffedd5");
@@ -191,6 +200,35 @@ export function installCctvMonitor(flows) {
   });
   fn("test_input", "test", "TESTE: leitura sintética acumulada", 540, 1205, "test-input", [["test_out"]]);
   linkOut("test_out", "test", "TESTE → classificar", 800, 1205, ["evaluate_in"]);
+
+  linkOut("access_out", "decision", "Leituras → acessos", 1680, 643, ["access_in"]);
+  linkOut("access_wait", "decision", "NVR sem dados → acessos", 1330, 690, ["access_in"]);
+  group("access_group", "5. Acessos independentes e resumo de segurança", 900, 790, 1640, 380, "#047857", "#d1fae5");
+  add("access_note", "access_group", "comment", "Política no grupo 0 · contatos, prazos e bateria", 1170, 840, [], {
+    info: "Prazos em segundos. Não fechado (30..86400): garage_s 300, pedestrian_s 180, office_s 1800. " +
+      "Lacuna máxima max_gap_s 90 (45..180). Idade do informe HA max_report_s 90000 (3600..604800). Sem leitura missing_s 3600 (300..86400). " +
+      "Bateria abaixo de low_pct 25 (5..50) por battery_s 300 (60..3600). Retorno comum recovery_confirm_s. " +
+      "Offline é tratado em monitoramento_zigbee. Nunca há comandos. Mudança de associação exige revisar a fonte."
+  });
+  linkIn("access_in", "access_group", "Leituras ou simulação", 960, 930, ["access_out", "access_wait", "sample_out"], "access");
+  fn("access", "access_group", "Rádio, contato e qualidade", 1160, 930, "access", [["access_lifecycle"]]);
+  fn("access_lifecycle", "access_group", "Incidentes por acesso", 1450, 930, "access-lifecycle", [["access_gate"], ["access_copy"]]);
+  fn("access_copy", "access_group", "Aviso de acesso PT/EN", 1760, 1070, "access-copy", [["access_notify"]]);
+  linkOut("access_notify", "access_group", "Acessos → observador", 1980, 1070, ["global_observer_alert_to_dispatch_in"]);
+  sw("access_gate", "access_group", "Produção explícita?", 1760, 930, "test_mode",
+    [{t:"false"}, {t:"else"}], [["access_publish"], ["access_dry"]]);
+  add("access_publish", "access_group", "mqtt out", "Somente resumo no HA", 2110, 890, [], {
+    topic:"nodered/security/summary", qos:"0", retain:"false", broker:BROKER, inputs:1
+  });
+  fn("access_dry", "access_group", "TESTE sem MQTT", 2110, 980, "access-dry", [], 0);
+  group("sample_group", "6. TESTE de acessos · executar A1 a A11 em ordem", 900, 1200, 960, 610, "#0891b2", "#cffafe");
+  const samples = [["reset",0,"zerar"],["unknown",0,"rádio online sem posição"],["on",10,"não fechado"],
+    ["on",200,"prazo vencido"],["on",300,"sem repetição"],["off",310,"fechado"],["off",440,"retorno"],
+    ["radio",470,"rádio offline"],["lost",500,"HA desconectado"],["low",830,"bateria baixa"],["normal",990,"bateria normal"]];
+  samples.forEach(([step, seconds, name], i) => inject("sample_" + i, "sample_group", "A" + (i+1) + " " + name,
+    1110,1270 + i*48,"simulate",[property("test_mode","true","bool"),property("payload",JSON.stringify({step,seconds}),"json")]));
+  fn("simulate", "sample_group", "TESTE de pedestres", 1470,1510,"access-simulate",[["sample_out"]]);
+  linkOut("sample_out","sample_group","TESTE → acessos",1720,1510,["access_in"]);
 
   const owned = (node) => node.id.startsWith(PREFIX);
   return reconcileGeneratedFlows(flows, [...flows.filter((node) => !owned(node)), ...nodes], { isOwned: owned });

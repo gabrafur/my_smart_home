@@ -6,7 +6,7 @@
 // of the channel incident and the production lifecycle.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { installCctvMonitor, POLICY_DEFAULTS, PROBE_ENTITIES, PROBE_PATTERN } from "./install-cctv-monitor-flow.mjs";
+import { installCctvMonitor, POLICY_DEFAULTS, PROBE_ENTITIES, CONTACT_ENTITIES, PROBE_PATTERN } from "./install-cctv-monitor-flow.mjs";
 import { notificationFormatBoth } from "./notification-format.mjs";
 
 const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.url), "utf8"));
@@ -36,18 +36,21 @@ assert.equal(node("tick").repeat, "30");
 const read = node("read");
 assert.equal(read.type, "ha-get-entities");
 assert.equal(read.rules[0].logic, "includes");
-assert.deepEqual(read.rules[0].value.split(", "), PROBE_ENTITIES);
+assert.deepEqual(read.rules[0].value.split(", "), [...PROBE_ENTITIES, ...CONTACT_ENTITIES]);
 assert.equal(read.outputEmptyResults, true, "a missing probe still evaluates (unknown)");
 assert.equal(node("uplink").type, "mqtt in");
 assert.equal(node("uplink").topic, "nodered/infrastructure/internet/state");
 assert.deepEqual(JSON.parse(node("policy_apply").props[0].v), POLICY_DEFAULTS);
 assert.deepEqual(node("alert_out").links, ["global_observer_alert_to_dispatch_in"]);
+assert.deepEqual(node("access_notify").links, ["global_observer_alert_to_dispatch_in"]);
+assert.ok(byId.get("global_observer_alert_to_dispatch_in").links.includes(P + "access_notify"));
 assert.ok(byId.get("global_observer_alert_to_dispatch_in").links.includes(P + "alert_out"));
 assert.ok(byId.has(`global_observer_coverage__${TAB}__catch`) && byId.has(`global_observer_coverage__${TAB}__status`));
 const tabNodes = flows.filter((n) => n.z === TAB);
 const allowed = new Set(["group", "comment", "inject", "function", "switch", "link in", "link out",
   "server-state-changed", "status", "ha-get-entities", "mqtt in", "catch", "change"]);
-for (const n of tabNodes) assert.ok(allowed.has(n.type), "no effect node in the tab: " + n.id + "/" + n.type);
+assert.deepEqual(tabNodes.filter(n => n.type === "mqtt out").map(n => [n.id,n.topic,n.retain]), [[P+"access_publish","nodered/security/summary","false"]]);
+for (const n of tabNodes) assert.ok(n.id === P+"access_publish" || allowed.has(n.type), "no effect node in the tab: " + n.id + "/" + n.type);
 assert.ok(!tabNodes.some((n) => /^notification_hub_wire_/.test(n.id)), "no generated shortcut wires");
 assert.doesNotMatch(JSON.stringify(tabNodes), /rtsp:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|password|senha/i, "no address, URL or credential");
 for (const n of tabNodes.filter((n) => n.type === "function")) {
@@ -60,7 +63,7 @@ for (const n of tabNodes.filter((n) => n.type === "function")) {
 }
 const manual = JSON.parse(fs.readFileSync(new URL("./manual-test-policy.json", import.meta.url), "utf8")).tabs[TAB];
 assert.equal(manual.strategy, "manual_full_dry_run");
-assert.deepEqual(manual.dry_run_terminal_ids, ["global_observer_dry_run_terminal"]);
+assert.deepEqual(manual.dry_run_terminal_ids, ["cctv_monitor_access_dry", "global_observer_dry_run_terminal"]);
 assert.equal(manual.automated_test, "test-cctv-monitor-flow.mjs");
 for (const n of tabNodes.filter((n) => n.type === "inject" && n.id.startsWith(P + "test_"))) {
   assert.ok(manual.evidence_node_ids.includes(n.id), "manual evidence lists " + n.id);
@@ -136,6 +139,10 @@ const run = (start, msg) => {
     } else if (n.type === "link out") send(n.links, input);
     else if (n.type === "link in") send(n.wires[0], input);
     else if (n.type === "file" && id === "global_observer_diagnostic_file") continue;
+    else if (id === P+"access_publish") {
+      assert.equal(input.test_mode,false);
+      assert.ok(JSON.parse(input.payload).recorder);
+    }
     else throw new Error(`side effect reached ${id}/${n.type}`);
   }
 };
@@ -355,3 +362,65 @@ for (const copy of [alert.alert, sent[0].msg.alert]) {
   assert.ok(copy.title.replace(/^TESTE — /, "").length <= 45, "title within the standard");
 }
 console.log("cctv monitor flow: structure, TESTE sequence, prerequisites, probe liveness, channels and production lifecycle ok");
+
+// Access projection and owner notifications use the real dispatch guard.
+const preview = () => cctv.get("access_preview","memoryOnly");
+const accessBook = () => cctv.get("access_v1","persistent");
+const untouched = accessBook();
+assert.deepEqual(fire("sample_0"), []);
+assert.deepEqual(fire("sample_1"), []);
+assert.equal(preview().data.pedestrian.radio,"online");
+assert.equal(preview().data.pedestrian.position,"unknown");
+assert.equal(preview().data.pedestrian.quality,"missing");
+assert.equal(preview().data.garage.position,"closed");
+assert.equal(preview().data.office.position,"closed");
+assert.deepEqual(fire("sample_2"), []);
+assert.equal(preview().data.pedestrian.position,"not_closed");
+assert.equal(fire("sample_3").length,1);
+assert.equal(receipt().simulated,true);
+assert.equal(receipt().dispatched,false);
+assert.equal(dry[0].payload.incident_key,"access_pedestrian_prolonged");
+assert.deepEqual(fire("sample_4"), []);
+assert.deepEqual(fire("sample_5"), []);
+assert.equal(fire("sample_6").length,1);
+assert.equal(dry[0].payload.persistent_notification_operation,"dismiss");
+assert.equal(preview().dispatched,false);
+assert.deepEqual(fire("sample_7"),[]);
+assert.equal(preview().data.pedestrian.reading,"offline");
+assert.deepEqual(fire("sample_8"),[]);
+assert.equal(preview().data.pedestrian.reading,"unknown");
+assert.equal(fire("sample_9")[0].payload.incident_key,"access_pedestrian_battery");
+assert.equal(fire("sample_10")[0].payload.persistent_notification_operation,"dismiss");
+assert.deepEqual(accessBook(),untouched);
+fire("sample_0");
+const accessReplay = (seconds,radio,contact,age=0,battery="100") => {
+  const now = base + seconds*1000;
+  const stamp = new Date(now-age*1000).toISOString();
+  const id = POLICY_DEFAULTS.contacts.office;
+  dry = [];
+  run(P+"access",{cctv:{test:true,policy:POLICY_DEFAULTS,ha_link:"up",now,nvr:{state:"unknown"},channels:{}},
+    cctv_entities:[
+      {entity_id:"binary_sensor."+id+"_radio",state:radio},
+      {entity_id:"binary_sensor."+id+"_contact",state:contact,last_changed:stamp,last_updated:stamp},
+      {entity_id:"sensor."+id+"_battery",state:battery}
+    ]});
+  return dry.map(m=>m.payload.incident_key);
+};
+assert.deepEqual(accessReplay(0,"on","off",91000),[]);
+assert.equal(preview().data.office.quality,"stale");
+assert.equal(preview().data.office.position,"unknown");
+assert.deepEqual(accessReplay(3601,"on","unknown"),[], "no alert from dormant contact or a gap");
+assert.deepEqual(accessReplay(7500,"on","unknown"),[], "restart the pending timer after a gap");
+for (let i=7530;i<11100;i+=30) assert.deepEqual(accessReplay(i,"on","unknown"),[]);
+assert.deepEqual(accessReplay(11100,"on","unknown"),["access_office_missing"]);
+assert.deepEqual(accessReplay(11130,"off","off"),[]);
+assert.equal(preview().data.office.quality,"offline");
+assert.deepEqual(accessReplay(11200,"on","off",0,"15"),[]);
+assert.deepEqual(accessReplay(11260,"on","off",0,"15"),[]);
+assert.deepEqual(accessReplay(11330,"on","off",0,"15"),["access_office_missing"]);
+for (const i of [11400,11460]) assert.deepEqual(accessReplay(i,"on","off",0,"15"),[]);
+assert.deepEqual(accessReplay(11510,"on","off",0,"15"),["access_office_battery"]);
+assert.deepEqual(accessReplay(12400,"on","off",0,"15"),[]);
+assert.equal(preview().data.garage.position,"unknown");
+assert.deepEqual(accessBook(),untouched);
+console.log("Access: independent reports, missing, stale, offline, low battery, dedupe and recovery ok");

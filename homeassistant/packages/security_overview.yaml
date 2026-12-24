@@ -1,0 +1,71 @@
+# These retained Zigbee2MQTT facts concern the radio, never the magnet.
+mqtt:
+  sensor:
+    - name: Security overview
+      unique_id: security_overview
+      default_entity_id: sensor.security_overview
+      state_topic: nodered/security/summary
+      value_template: "{{ value_json.status }}"
+      json_attributes_topic: nodered/security/summary
+      expire_after: 120
+      availability_topic: nodered/status
+      payload_available: online
+      payload_not_available: offline
+    - name: Security garage
+      unique_id: security_access_garage
+      default_entity_id: sensor.security_access_garage
+      state_topic: nodered/security/summary
+      value_template: "{{ value_json.garage.reading }}"
+      expire_after: 120
+      availability_topic: nodered/status
+      payload_available: online
+      payload_not_available: offline
+    - name: Security pedestrian
+      unique_id: security_access_pedestrian
+      default_entity_id: sensor.security_access_pedestrian
+      state_topic: nodered/security/summary
+      value_template: "{{ value_json.pedestrian.reading }}"
+      expire_after: 120
+      availability_topic: nodered/status
+      payload_available: online
+      payload_not_available: offline
+    - name: Security office
+      unique_id: security_access_office
+      default_entity_id: sensor.security_access_office
+      state_topic: nodered/security/summary
+      value_template: "{{ value_json.office.reading }}"
+      expire_after: 120
+      availability_topic: nodered/status
+      payload_available: online
+      payload_not_available: offline
+  binary_sensor:
+    - name: sensor_portao_garagem_carros_radio
+      unique_id: sensor_portao_garagem_carros_radio
+      default_entity_id: binary_sensor.sensor_portao_garagem_carros_radio
+      device_class: connectivity
+      state_topic: zigbee2mqtt/sensor_portao_garagem_carros/availability
+      value_template: "{{ value_json.state }}"
+      payload_on: online
+      payload_off: offline
+      availability_topic: zigbee2mqtt/bridge/state
+      availability_template: "{{ value_json.state }}"
+    - name: sensor_portao_entrada_pedestres_radio
+      unique_id: sensor_portao_entrada_pedestres_radio
+      default_entity_id: binary_sensor.sensor_portao_entrada_pedestres_radio
+      device_class: connectivity
+      state_topic: zigbee2mqtt/sensor_portao_entrada_pedestres/availability
+      value_template: "{{ value_json.state }}"
+      payload_on: online
+      payload_off: offline
+      availability_topic: zigbee2mqtt/bridge/state
+      availability_template: "{{ value_json.state }}"
+    - name: sensor_porta_escritorio_radio
+      unique_id: sensor_porta_escritorio_radio
+      default_entity_id: binary_sensor.sensor_porta_escritorio_radio
+      device_class: connectivity
+      state_topic: zigbee2mqtt/sensor_porta_escritorio/availability
+      value_template: "{{ value_json.state }}"
+      payload_on: online
+      payload_off: offline
+      availability_topic: zigbee2mqtt/bridge/state
+      availability_template: "{{ value_json.state }}"
