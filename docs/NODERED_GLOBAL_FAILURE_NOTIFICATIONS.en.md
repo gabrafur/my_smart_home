@@ -371,10 +371,12 @@ cause or a missing cause alerts. The episode ends when the coordinator loads,
 is disabled or disappears. A later failure in the same outage is a new episode
 and also alerts. There is silence only if the coordinator was active in every
 scan made since before the outage; a restart, more than 90 s without a scan, a
-scan made by another version (rollback and reapplication), a clock that goes
-back or invalid history alerts. The order between the outage and the failure
-comes from the outage mark each scan request carries, not from the time or from
-the order of arrival. Only the first notice can stay off the phone: reminders
+scan made by another version (rollback and reapplication), a slow answer from
+Home Assistant or invalid history alerts. In each scan, Node-RED makes a second
+request only to follow the coordinator, with the outage mark and the count of
+10 s cycles. The order comes from them, not from the clock. A failure seen less
+than 30 s after the outage also alerts. Limit: a failure that began up to about
+30 s before the outage and was never read can still stay in Home Assistant only. Only the first notice can stay off the phone: reminders
 always go. If an older version returns, it tells the phone at its next scan. The raw cause is neither stored
 nor published.
 

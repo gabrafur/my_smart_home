@@ -368,9 +368,12 @@ O episódio termina quando o coordenador volta, é desativado ou some. Uma falha
 posterior na mesma queda é um episódio novo e também alerta. Só há
 silêncio se o coordenador esteve ativo em todas as leituras feitas desde antes
 da queda; reinício, mais de 90 s sem ler, leitura feita por outra versão (volta e
-reaplicação), relógio que volta ou histórico inválido alerta. A ordem entre a
-queda e a falha vem da marca da queda que cada pedido de leitura leva, não do
-horário nem da ordem de chegada. Só o primeiro aviso pode ficar fora do celular:
+reaplicação), resposta lenta do Home Assistant ou histórico inválido alerta. A cada
+leitura, o Node-RED faz um segundo pedido só para acompanhar o coordenador, com a
+marca da queda e a contagem dos ciclos de 10 s. A ordem vem deles, não do relógio.
+Uma falha vista menos de 30 s depois da queda também alerta. Limite: uma falha
+iniciada até cerca de 30 s antes da queda, sem ter sido lida, ainda pode ficar só
+no Home Assistant. Só o primeiro aviso pode ficar fora do celular:
 lembretes sempre saem. Se uma versão anterior voltar, ela avisa na leitura seguinte. A causa bruta não é
 guardada nem publicada.
 

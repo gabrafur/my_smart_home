@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const load = name => new Function('msg', 'flow', 'node', fs.readFileSync(new URL(`functions/${name}.js`, import.meta.url), 'utf8'));
-const normalize = load('global-flow-observer-integration-normalize');
+const steps = ['normalize', 'smlight'].map(name => load(`global-flow-observer-integration-${name}`));
+const normalize = (msg, flow, node) => steps.reduce((current, step) => current && step(current, flow, node), msg);
 const lifecycle = load('global-flow-observer-integration-lifecycle');
 const copy = load('global-flow-observer-notification-copy');
 const reason = 'Invalid response from API: Error occurred while communicating with IPP server.';

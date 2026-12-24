@@ -41,6 +41,7 @@ const code = {
   internalCopy: source("global-flow-observer-internal-copy.js"),
   dryRun: source("global-flow-observer-dry-run.js"),
   integrationNormalize: source("global-flow-observer-integration-normalize.js"),
+  integrationSmlight: source("global-flow-observer-integration-smlight.js"),
   integrationLifecycle: source("global-flow-observer-integration-lifecycle.js"),
 };
 const flowNodeIds = {
@@ -65,6 +66,7 @@ const flowNodeIds = {
   internalCopy: "global_observer_internal_copy",
   dryRun: "global_observer_dry_run_terminal",
   integrationNormalize: "global_observer_integration_normalize",
+  integrationSmlight: "global_observer_integration_smlight",
   integrationLifecycle: "global_observer_integration_lifecycle",
 };
 for (const [name, body] of Object.entries(code)) {
@@ -197,9 +199,14 @@ function runEvaluate(msg, flow) {
   }
   return [alerts.length ? alerts : null];
 }
+// The snapshot goes through two visual steps before its lifecycle.
+function executeSteps(msg, flow) {
+  const clean = execute(code.integrationNormalize, msg, flow);
+  return clean && execute(code.integrationSmlight, clean, flow);
+}
 function runIntegrationSnapshot(entries, observerNow, flow) {
   ensurePolicy(flow);
-  const normalized = execute(code.integrationNormalize, {
+  const normalized = executeSteps({
     _global_observer_test: true,
     observer_now: observerNow,
     config_entries: entries,
@@ -771,7 +778,7 @@ for (const [domain, state, expected] of [
     .map(({p, v, vt}) => [p, vt === "json" ? JSON.parse(v) : vt === "num" ? Number(v) : v === "true"]));
   const run = (store, msg) => {
     ensurePolicy(store);
-    return execute(code.integrationLifecycle, execute(code.integrationNormalize, structuredClone(msg), store), store)?.[0];
+    return execute(code.integrationLifecycle, executeSteps(structuredClone(msg), store), store)?.[0];
   };
   const historyKey = "smlight_history_v1__test";
   for (const mode of ["accepted", "missing", "delayed", "stale", "other", "unknown", "restart", "earlier", "multiple", "expired", "unbound", "unrelated", "replaced", "old_receipt"]) {
@@ -928,7 +935,7 @@ for (const [domain, state, expected] of [
     live(closing, 1000000, [{ entry_id: A, state: up }]);
     live(closing, 1060000, [{ entry_id: A, state: down }]);
     assert.equal(live(closing, 1120000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
-    if (step < 0) closing.get(historyKey).at = 1120002;
+    if (step < 0) closing.get(historyKey).at = 112.0002;
     assert.equal(live(closing, 1120000 + Math.abs(step), [{ entry_id: A, state: up }])[0].payload.mobile_notification, !silent);
   }
   // Rolled back and applied again in one outage: the previous version saw the recovery, this one did not.
@@ -1037,7 +1044,7 @@ for (const [domain, state, expected] of [
     assert.equal(next([{ entry_id: A, state: "setup_in_progress" }]), undefined);
     assert.equal(next([{ entry_id: A, state: down }]), undefined, "same episode stays silent");
     const older = memory();
-    older.set(historyKey, { id: A, at: 1000000, open: false, born: "o0", began: "o0", spent: "o0" });
+    older.set(historyKey, { id: A, at: 100, open: false, born: "o0", began: "o0", spent: "o0" });
     live(older, 1030000, [{ entry_id: A, state: down }]);
     assert.equal(live(older, 1091000, [{ entry_id: A, state: down }])[0].payload.mobile_notification, false);
   }

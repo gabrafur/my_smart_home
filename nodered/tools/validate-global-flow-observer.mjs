@@ -167,6 +167,7 @@ for (const id of [
   "global_observer_integration_test_in",
   "global_observer_integration_entries",
   "global_observer_integration_normalize",
+  "global_observer_integration_smlight",
   "global_observer_integration_lifecycle",
   "global_observer_integration_alert_out",
 ]) {
@@ -183,7 +184,11 @@ assert.equal(integrationEntries.data, '{"type":"config_entries/get"}');
 assert.deepEqual(integrationEntries.wires, [["global_observer_integration_normalize"]]);
 assert.deepEqual(
   required("global_observer_integration_normalize").wires,
-  [["global_observer_integration_lifecycle"]],
+  [["global_observer_integration_smlight"]],
+);
+assert.deepEqual(
+  required("global_observer_integration_smlight").wires,
+  [["global_observer_integration_lifecycle"], ["global_observer_integration_follow_out"]],
 );
 assert.deepEqual(
   required("global_observer_integration_lifecycle").wires,

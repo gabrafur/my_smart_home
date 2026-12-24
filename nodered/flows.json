@@ -5248,7 +5248,10 @@
             "global_observer_integration_lifecycle",
             "global_observer_integration_alert_out",
             "global_observer_integration_status",
-            "notification_hub_wire_out_1110c5c7ef32"
+            "notification_hub_wire_out_1110c5c7ef32",
+            "global_observer_integration_follow_out",
+            "global_observer_integration_follow_in",
+            "global_observer_integration_smlight"
         ],
         "style": {
             "color": "#c2410c",
@@ -7241,6 +7244,7 @@
             "zigbee_component_diagnosis_text",
             "zigbee_lighting_notice",
             "zigbee_bridge_coverage",
+            "zigbee_smlight_beat",
             "zigbee_mobile_receipt"
         ],
         "style": {
@@ -42743,11 +42747,6 @@
         "props": [
             {
                 "p": "payload"
-            },
-            {
-                "p": "bridge_outage",
-                "v": "#:(memoryOnly)::zigbee_bridge_outage_v1",
-                "vt": "global"
             }
         ],
         "repeat": "60",
@@ -42812,7 +42811,7 @@
     },
     {
         "finalize": "",
-        "func": "const TEST_MODE =\n    msg._global_observer_test === true ||\n    msg._global_observer_integration_test === true ||\n    msg.payload?.test_mode === true;\nconst HISTORY_KEY = \"smlight_history_v1\" + (TEST_MODE ? \"__test\" : \"\");\nconst memory = TEST_MODE ? flow : global;\nconst store = TEST_MODE ? [] : [\"memoryOnly\"];\n\nif (msg._global_observer_integration_reset === true) {\n    if (TEST_MODE) flow.set(HISTORY_KEY, undefined);\n    msg._global_observer_integration_test = TEST_MODE;\n    return msg;\n}\n\nconst entries = Array.isArray(msg.config_entries)\n    ? msg.config_entries\n    : Array.isArray(msg.payload)\n        ? msg.payload\n        : null;\n\nif (!entries || entries.length === 0 || entries.length > 1000) {\n    node.error(\n        \"INTEGRATION_MONITOR_INVALID_SNAPSHOT expected_non_empty_config_entries\",\n        msg\n    );\n    return null;\n}\n\nconst normalized = entries\n    .filter((entry) => entry && typeof entry === \"object\")\n    .map((entry) => ({\n        entry_id: String(entry.entry_id ?? \"\").slice(0, 80),\n        domain: String(entry.domain ?? \"\").slice(0, 80),\n        state: String(entry.state ?? \"unknown\").toLowerCase().slice(0, 40),\n        // Preserve a bounded diagnosis, never the raw API reason (may contain private data).\n        availability_reason: entry.domain === \"ipp\" && entry.state === \"setup_retry\" &&\n            entry.reason === \"Invalid response from API: Error occurred while communicating with IPP server.\"\n            ? \"optional_printer_unreachable\"\n            : null,\n        // Home Assistant's structured cause. Any other or missing cause stays uncertain.\n        unreachable: entry.domain === \"smlight\" && entry.state === \"setup_retry\" &&\n            entry.error_reason_translation_domain === \"smlight\" &&\n            entry.error_reason_translation_key === \"cannot_connect_device\",\n        disabled: entry.disabled_by !== null && entry.disabled_by !== undefined\n    }))\n    .filter((entry) => entry.entry_id && entry.domain);\n\nif (normalized.length === 0) {\n    node.error(\n        \"INTEGRATION_MONITOR_INVALID_SNAPSHOT no_valid_config_entries\",\n        msg\n    );\n    return null;\n}\n\nconst requestedAt = Number(msg.payload);\ndelete msg.config_entries;\nmsg.payload = { test_mode: TEST_MODE };\nmsg._global_observer_integration_test = TEST_MODE;\n\nconst suppliedNow = Number(msg.observer_now);\nconst now = TEST_MODE && Number.isFinite(suppliedNow) && suppliedNow > 0\n    ? suppliedNow\n    : Date.now();\nconst sent = TEST_MODE ? now : requestedAt;\nconst failureStates = new Set([\n    \"setup_error\",\n    \"setup_retry\",\n    \"migration_error\",\n    \"failed_unload\"\n]);\n// A service acceptance covers only the matching outage. Keep the HA record in all cases.\nconst bridge = TEST_MODE ? msg._test_bridge : global.get(\"zigbee_bridge_coverage_v1\", \"memoryOnly\");\nconst receipt = TEST_MODE ? msg._test_receipt : global.get(\"zigbee_mobile_receipt_v1\", \"memoryOnly\");\nconst singleCoordinator = normalized.filter(e => !e.disabled && e.domain === \"smlight\").length === 1;\nconst binding = TEST_MODE ? bridge?.entry : global.get(\"publicBindings\")?.roles?.zigbee_bridge?.smlight_entry_id;\nconst covered = binding === bridge?.entry &&\n    singleCoordinator && typeof bridge?.entry === \"string\" && bridge.entry && bridge.entry === receipt?.entry &&\n    bridge.id && bridge.id === receipt?.id &&\n    Number.isFinite(bridge.since) && bridge.since === receipt.since &&\n    Number.isFinite(receipt.accepted) && bridge.issued === receipt.issued && bridge.since <= bridge.issued && bridge.issued <= receipt.accepted && receipt.accepted <= now &&\n    bridge.checked <= now && now < bridge.expires && now < bridge.reminder;\n// Silence needs proof that this failure began during this bridge outage. The request to Home Assistant carries\n// its time and the mark of the outage known then (\"-\" is none). If the mark changed before the answer, nobody\n// knows on which side the state was read. That, a missed scan, a clock that went back, a scan by a version\n// without this history, or a coordinator that was absent, disabled or not alone starts a new history.\n// An outage that is not newer than the history is told to the phone.\nconst outage = TEST_MODE ? bridge?.outage ?? \"test\" : global.get(\"zigbee_bridge_outage_v1\", \"memoryOnly\") ?? \"-\";\nconst asked = TEST_MODE ? (\"_test_asked\" in msg ? msg._test_asked : outage) : msg.bridge_outage;\ndelete msg.bridge_outage;\nconst coordinators = normalized.filter(e => !e.disabled && e.domain === \"smlight\");\nconst only = coordinators.length === 1 ? coordinators[0] : null;\nconst last = memory.get(HISTORY_KEY, ...store);\n// Versions without this history write last_scan_at in every scan; this one removes it.\nconst scans = flow.get(\"global_flow_observer_integrations_v1\" + (TEST_MODE ? \"__test\" : \"\"), ...(TEST_MODE ? [] : [\"persistent\"]));\nconst followed = only && asked === outage && scans?.last_scan_at === undefined && last?.id === only.entry_id &&\n    [last.born, last.began, last.spent].every(mark => typeof mark === \"string\") &&\n    last.at <= sent && sent <= now && now - last.at <= 90000;\n// Outage known when this history, its latest failure and its latest recovery began.\nconst track = followed ? { ...last, at: sent } : {\n    id: only?.entry_id ?? null, at: sent, open: false, born: asked === \"test\" ? \"-\" : outage, began: \"-\", spent: \"-\"\n};\nif (failureStates.has(only?.state)) {\n    if (!track.open) track.began = outage;\n    track.open = true;\n} else if (only?.state === \"loaded\" && track.open) {\n    track.open = false;\n    track.spent = outage;\n}\nmemory.set(HISTORY_KEY, track, ...store);\nconst uninterrupted = outage !== \"-\" && track.born !== outage;\nconst sameEpisode = uninterrupted && track.began === outage && track.spent !== outage;\nconst optionalPrinter = (entry) => entry.domain === \"ipp\" &&\n    entry.state === \"setup_retry\" &&\n    entry.availability_reason === \"optional_printer_unreachable\";\n\nconst activeEntries = normalized.filter((entry) => !entry.disabled).length;\nconst failingEntries = normalized.filter(\n    (entry) => !entry.disabled && failureStates.has(entry.state) && !optionalPrinter(entry)\n).length;\nconst optionalUnavailable = normalized.filter(\n    (entry) => !entry.disabled && optionalPrinter(entry)\n).length;\nconst formatInteger = new Intl.NumberFormat(\"pt-BR\", { maximumFractionDigits: 0 });\nconst status = failingEntries > 0\n    ? {\n        fill: \"red\",\n        shape: \"ring\",\n        text: `${formatInteger.format(failingEntries)} integração(ões) em falha`\n    }\n    : optionalUnavailable > 0\n    ? {\n        fill: \"yellow\", shape: \"ring\",\n        text: `${formatInteger.format(optionalUnavailable)} impressora(s) indisponível(is)`\n    }\n    : {\n        fill: \"green\",\n        shape: \"dot\",\n        text: `${formatInteger.format(activeEntries)} entradas; nenhuma falha`\n    };\n\nfor (const entry of normalized) {\n    entry.failing = failureStates.has(entry.state);\n    entry.optional = optionalPrinter(entry);\n    if (covered && uninterrupted && !entry.disabled && entry.entry_id === bridge.entry && entry.domain === \"smlight\" &&\n        ((entry.unreachable && sameEpisode) || entry.state === \"loaded\")) {\n        entry.coverage = {\n            until: Math.min(bridge.expires, bridge.reminder),\n            proof: JSON.stringify([bridge.id, bridge.since, bridge.issued, receipt.accepted, outage])\n        };\n    }\n}\nmsg._integration_monitor_snapshot = {\n    version: 2, observed: now, entries: normalized, status, activeEntries, failingEntries, optionalUnavailable\n};\nreturn msg;",
+        "func": "const TEST_MODE =\n    msg._global_observer_test === true ||\n    msg._global_observer_integration_test === true ||\n    msg.payload?.test_mode === true;\n\nif (msg._global_observer_integration_reset === true) {\n    msg._global_observer_integration_test = TEST_MODE;\n    return msg;\n}\n\nconst entries = Array.isArray(msg.config_entries)\n    ? msg.config_entries\n    : Array.isArray(msg.payload)\n        ? msg.payload\n        : null;\n\nif (!entries || entries.length === 0 || entries.length > 1000) {\n    node.error(\n        \"INTEGRATION_MONITOR_INVALID_SNAPSHOT expected_non_empty_config_entries\",\n        msg\n    );\n    return null;\n}\n\nconst normalized = entries\n    .filter((entry) => entry && typeof entry === \"object\")\n    .map((entry) => ({\n        entry_id: String(entry.entry_id ?? \"\").slice(0, 80),\n        domain: String(entry.domain ?? \"\").slice(0, 80),\n        state: String(entry.state ?? \"unknown\").toLowerCase().slice(0, 40),\n        // Preserve a bounded diagnosis, never the raw API reason (may contain private data).\n        availability_reason: entry.domain === \"ipp\" && entry.state === \"setup_retry\" &&\n            entry.reason === \"Invalid response from API: Error occurred while communicating with IPP server.\"\n            ? \"optional_printer_unreachable\"\n            : null,\n        // Home Assistant's structured cause. Any other or missing cause stays uncertain.\n        unreachable: entry.domain === \"smlight\" && entry.state === \"setup_retry\" &&\n            entry.error_reason_translation_domain === \"smlight\" &&\n            entry.error_reason_translation_key === \"cannot_connect_device\",\n        disabled: entry.disabled_by !== null && entry.disabled_by !== undefined\n    }))\n    .filter((entry) => entry.entry_id && entry.domain);\n\nif (normalized.length === 0) {\n    node.error(\n        \"INTEGRATION_MONITOR_INVALID_SNAPSHOT no_valid_config_entries\",\n        msg\n    );\n    return null;\n}\n\nconst requested = Number(msg.payload);\ndelete msg.config_entries;\nmsg.payload = { test_mode: TEST_MODE };\nmsg._global_observer_integration_test = TEST_MODE;\n\nconst failureStates = new Set([\n    \"setup_error\",\n    \"setup_retry\",\n    \"migration_error\",\n    \"failed_unload\"\n]);\nconst optionalPrinter = (entry) => entry.domain === \"ipp\" &&\n    entry.state === \"setup_retry\" &&\n    entry.availability_reason === \"optional_printer_unreachable\";\n\nconst activeEntries = normalized.filter((entry) => !entry.disabled).length;\nconst failingEntries = normalized.filter(\n    (entry) => !entry.disabled && failureStates.has(entry.state) && !optionalPrinter(entry)\n).length;\nconst optionalUnavailable = normalized.filter(\n    (entry) => !entry.disabled && optionalPrinter(entry)\n).length;\nconst formatInteger = new Intl.NumberFormat(\"pt-BR\", { maximumFractionDigits: 0 });\nconst status = failingEntries > 0\n    ? {\n        fill: \"red\",\n        shape: \"ring\",\n        text: `${formatInteger.format(failingEntries)} integração(ões) em falha`\n    }\n    : optionalUnavailable > 0\n    ? {\n        fill: \"yellow\", shape: \"ring\",\n        text: `${formatInteger.format(optionalUnavailable)} impressora(s) indisponível(is)`\n    }\n    : {\n        fill: \"green\",\n        shape: \"dot\",\n        text: `${formatInteger.format(activeEntries)} entradas; nenhuma falha`\n    };\n\nfor (const entry of normalized) {\n    entry.failing = failureStates.has(entry.state);\n    entry.optional = optionalPrinter(entry);\n}\nmsg._integration_monitor_snapshot = {\n    version: 2, requested, entries: normalized, status, activeEntries, failingEntries, optionalUnavailable\n};\nreturn msg;",
         "g": "global_observer_integration_group",
         "id": "global_observer_integration_normalize",
         "initialize": "",
@@ -42824,7 +42823,7 @@
         "type": "function",
         "wires": [
             [
-                "global_observer_integration_lifecycle"
+                "global_observer_integration_smlight"
             ]
         ],
         "x": 3020,
@@ -62721,7 +62720,8 @@
                 "zigbee_phase_switch",
                 "zigbee_network_event_switch",
                 "zigbee_publications_expand",
-                "zigbee_bridge_coverage"
+                "zigbee_bridge_coverage",
+                "zigbee_smlight_beat"
             ]
         ],
         "x": 215,
@@ -121447,6 +121447,23 @@
         "wires": []
     },
     {
+        "id": "zigbee_smlight_beat",
+        "type": "function",
+        "z": "monitoramento_zigbee_tab",
+        "g": "grp_zigbee_notify",
+        "name": "Contar os ciclos de 10 s",
+        "func": "// One beat for each 10 s tick, and the beat that first saw the current bridge outage. No clock is used.\nif (!msg.zigbee_watch_tick || msg._zigbee_test) return null;\nconst key = \"zigbee_beat_v1\", mem = \"memoryOnly\";\nconst last = global.get(key, mem), outage = global.get(\"zigbee_bridge_outage_v1\", mem) ?? \"-\";\nconst count = (last?.count || 0) + 1;\nglobal.set(key, { count, outage, since: last?.outage === outage ? last.since : count }, mem);\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 460,
+        "y": 3095,
+        "wires": []
+    },
+    {
         "id": "zigbee_mobile_receipt",
         "type": "function",
         "z": "monitoramento_zigbee_tab",
@@ -126949,6 +126966,61 @@
         "wires": [
             [
                 "cctv_monitor_simulate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_integration_follow_out",
+        "type": "link out",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_integration_group",
+        "name": "Pedir leitura do coordenador",
+        "mode": "link",
+        "links": [
+            "global_observer_integration_follow_in"
+        ],
+        "x": 3450,
+        "y": 670,
+        "wires": []
+    },
+    {
+        "id": "global_observer_integration_follow_in",
+        "type": "link in",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_integration_group",
+        "name": "Ler de novo só para o coordenador",
+        "links": [
+            "global_observer_integration_follow_out"
+        ],
+        "x": 2535,
+        "y": 660,
+        "wires": [
+            [
+                "global_observer_integration_entries"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_integration_smlight",
+        "type": "function",
+        "z": "global_flow_observer_tab",
+        "g": "global_observer_integration_group",
+        "name": "Acompanhar o SMLIGHT na queda da ponte",
+        "func": "// Follow the SMLIGHT coordinator and decide if this outage of the Zigbee bridge already covers its failure.\nconst TEST_MODE = msg._global_observer_integration_test === true;\nconst HISTORY_KEY = \"smlight_history_v1\" + (TEST_MODE ? \"__test\" : \"\");\nconst memory = TEST_MODE ? flow : global;\nconst store = TEST_MODE ? [] : [\"memoryOnly\"];\nif (msg._global_observer_integration_reset === true) {\n    if (TEST_MODE) flow.set(HISTORY_KEY, undefined);\n    return msg;\n}\ntry {\n    const snapshot = msg._integration_monitor_snapshot;\n    const entries = snapshot.entries;\n\n    // The answer to the timer decides every notice, at the same moment as always. It does not say when it was asked, so\n    // it also sends a second request, only to follow the coordinator. That one carries its own number, the bridge\n    // outage known then and the count of 10 s beats. The order comes from them, not from the clock.\n    const ASK_KEY = \"smlight_request_v1\", TIMER_KEY = \"smlight_timer_v1\";\n    const outage = TEST_MODE ? msg._test_bridge?.outage ?? \"test\" : global.get(\"zigbee_bridge_outage_v1\", \"memoryOnly\") ?? \"-\";\n    const beat = TEST_MODE ? null : global.get(\"zigbee_beat_v1\", \"memoryOnly\");\n    const ask = msg._smlight_request;\n    // Versions without this history write last_scan_at in every scan; this one removes it.\n    let sure = flow.get(\"global_flow_observer_integrations_v1\" + (TEST_MODE ? \"__test\" : \"\"),\n        ...(TEST_MODE ? [] : [\"persistent\"]))?.last_scan_at === undefined;\n    let again = null;\n    delete msg._smlight_request;\n    if (!TEST_MODE && ask) {\n        // Only the answer to the latest request counts.\n        if (ask.id !== global.get(ASK_KEY, \"memoryOnly\")) return null;\n        global.set(ASK_KEY, undefined, \"memoryOnly\");\n    } else if (!TEST_MODE) {\n        // A request without an answer, or a slow answer now or in the previous scan, leaves no history. The beats\n        // between two answers show a slow one even if the clock changed.\n        const before = global.get(TIMER_KEY, \"memoryOnly\");\n        const age = Date.now() - snapshot.requested, gap = beat?.count - before?.beat;\n        const slow = !(age >= 0 && age <= 5000 && gap >= 5 && gap <= 7);\n        global.set(TIMER_KEY, { beat: beat?.count, slow }, \"memoryOnly\");\n        if (slow || before.slow || global.get(ASK_KEY, \"memoryOnly\")) sure = false;\n        if (!sure) memory.set(HISTORY_KEY, undefined, ...store);\n        const id = String(Math.random());\n        global.set(ASK_KEY, id, \"memoryOnly\");\n        again = { payload: snapshot.requested, _smlight_request: { id, outage, beat: beat?.count } };\n    }\n    const suppliedNow = Number(msg.observer_now);\n    const now = TEST_MODE && Number.isFinite(suppliedNow) && suppliedNow > 0\n        ? suppliedNow\n        : Date.now();\n    // A service acceptance covers only the matching outage. Keep the HA record in all cases.\n    const bridge = TEST_MODE ? msg._test_bridge : global.get(\"zigbee_bridge_coverage_v1\", \"memoryOnly\");\n    const receipt = TEST_MODE ? msg._test_receipt : global.get(\"zigbee_mobile_receipt_v1\", \"memoryOnly\");\n    const singleCoordinator = entries.filter(e => !e.disabled && e.domain === \"smlight\").length === 1;\n    const binding = TEST_MODE ? bridge?.entry : global.get(\"publicBindings\")?.roles?.zigbee_bridge?.smlight_entry_id;\n    const covered = binding === bridge?.entry &&\n        singleCoordinator && typeof bridge?.entry === \"string\" && bridge.entry && bridge.entry === receipt?.entry &&\n        bridge.id && bridge.id === receipt?.id &&\n        Number.isFinite(bridge.since) && bridge.since === receipt.since &&\n        Number.isFinite(receipt.accepted) && bridge.issued === receipt.issued && bridge.since <= bridge.issued && bridge.issued <= receipt.accepted && receipt.accepted <= now &&\n        bridge.checked <= now && now < bridge.expires && now < bridge.reminder;\n    // Silence needs proof that this failure began during this bridge outage (\"-\" is none). If the outage changed between\n    // the request and its answer, nobody knows on which side the state was read. That, a missed read, or a coordinator\n    // that was absent, disabled or not alone starts a new history. An outage that is not newer than it goes to the phone.\n    const asked = TEST_MODE ? (\"_test_asked\" in msg ? msg._test_asked : outage) : ask ? ask.outage : outage;\n    const at = TEST_MODE ? now / 10000 : ask ? ask.beat : beat?.count;\n    const coordinators = entries.filter(e => !e.disabled && e.domain === \"smlight\");\n    const only = coordinators.length === 1 ? coordinators[0] : null;\n    const last = memory.get(HISTORY_KEY, ...store);\n    // Requests are 6 beats apart. More than 8 is a missed read.\n    const followed = only && sure && asked === outage && last?.id === only.entry_id &&\n        [last.born, last.began, last.spent].every(mark => typeof mark === \"string\") &&\n        last.at <= at && at - last.at <= (TEST_MODE ? 9 : 8) && (TEST_MODE || beat.count - last.at <= 9);\n    // Outage known when this history, its latest failure and its latest recovery began.\n    const track = followed ? { ...last, at: again ? last.at : at } : {\n        id: only?.entry_id ?? null, at, open: false, born: asked === \"test\" ? \"-\" : outage, began: \"-\", spent: \"-\"\n    };\n    // Any other state, such as a connection attempt in progress, can belong to a failure that is already open.\n    if (only && only.state !== \"loaded\") {\n        // The answer to the timer can be older than an outage seen less than 3 beats ago: the failure may be older too.\n        const older = again && outage !== \"-\" && !(beat?.outage === outage && beat.count - beat.since >= 3);\n        if (!track.open) track.began = older ? \"-\" : outage;\n        track.open = true;\n    } else if (only?.state === \"loaded\" && track.open) {\n        track.open = false;\n        track.spent = outage;\n    }\n    if (!again || followed) memory.set(HISTORY_KEY, track, ...store);\n    if (ask && !TEST_MODE) return null;\n    const uninterrupted = outage !== \"-\" && track.born !== outage;\n    const sameEpisode = uninterrupted && track.began === outage && track.spent !== outage;\n    for (const entry of entries) {\n        if (covered && uninterrupted && !entry.disabled && entry.entry_id === bridge.entry && entry.domain === \"smlight\" &&\n            ((entry.unreachable && sameEpisode) || entry.state === \"loaded\")) {\n            entry.coverage = {\n                until: Math.min(bridge.expires, bridge.reminder),\n                proof: JSON.stringify([bridge.id, bridge.since, bridge.issued, receipt.accepted, outage])\n            };\n        }\n    }\n    delete snapshot.requested;\n    snapshot.observed = now;\n    return again ? [msg, again] : msg;\n} catch {\n    // The next node refuses this answer with an error that is already watched, as when both steps were one node.\n    msg._integration_monitor_snapshot = null;\n    return msg;\n}",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 3180,
+        "y": 700,
+        "wires": [
+            [
+                "global_observer_integration_lifecycle"
+            ],
+            [
+                "global_observer_integration_follow_out"
             ]
         ]
     }

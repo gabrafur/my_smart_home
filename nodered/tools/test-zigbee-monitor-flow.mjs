@@ -158,10 +158,47 @@ assert.deepEqual(byId.get("zigbee_notify_effect__mobile_call").wires, [["zigbee_
 assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_bridge_coverage"));
 // Node-RED has followed this coordinator since before the outage.
 const historyKey = "smlight_history_v1";
-const followed = (globals, at) => globals.set(historyKey,{id:fixtureEntry,at,open:false,born:"-",began:"-",spent:"-"},"memoryOnly");
-// The timer sends the outage mark known at the request, exactly as its node is configured.
-const requested = (globals, payload) => Object.fromEntries([["payload",payload], ...byId.get("global_observer_integration_tick").props.filter(({vt}) => vt === "global")
-  .map(({p,v}) => { const [,store,key] = /^#:\((\w+)\)::(\w+)$/.exec(v); return [p,globals.get(key,store)]; })]);
+// Only real ticks count, one by one, and keep the beat that first saw the outage.
+{
+  const globals = context(), beat = getFunction("zigbee_smlight_beat");
+  assert.ok(byId.get("zigbee_network_effect_in").wires[0].includes("zigbee_smlight_beat"));
+  const tick = msg => { beat({zigbee_watch_tick:true,...msg},context(),nodeMock,globals); return globals.get("zigbee_beat_v1","memoryOnly"); };
+  assert.deepEqual(tick(),{count:1,outage:"-",since:1});
+  tick({_zigbee_test:true}); tick({zigbee_watch_tick:undefined});
+  globals.set("zigbee_bridge_outage_v1","x","memoryOnly");
+  assert.deepEqual(tick(),{count:2,outage:"x",since:2});
+  assert.deepEqual(tick(),{count:3,outage:"x",since:2});
+}
+const outageMark = globals => globals.get("zigbee_bridge_outage_v1","memoryOnly") ?? "-";
+const beatCount = globals => globals.get("zigbee_beat_v1","memoryOnly")?.count ?? 100;
+const setBeat = (globals, count, since = 0) => globals.set("zigbee_beat_v1",{count,outage:outageMark(globals),since},"memoryOnly");
+const followed = globals => { const at = beatCount(globals); setBeat(globals,at);
+  globals.set("smlight_timer_v1",{beat:at,slow:false},"memoryOnly");
+  globals.set(historyKey,{id:fixtureEntry,at,open:false,born:"-",began:"-",spent:"-"},"memoryOnly"); };
+// Two visual steps: clean the answer, then follow the coordinator.
+const readSteps = (msg, ...rest) => {
+  assert.deepEqual(byId.get("global_observer_integration_normalize").wires,[["global_observer_integration_smlight"]]);
+  const clean = getFunction("global_observer_integration_normalize")(msg,...rest);
+  return clean && getFunction("global_observer_integration_smlight")(clean,...rest);
+};
+// A failure inside the second step reaches the error that the monitor already watches.
+{
+  const target = context({persistent:{global_observer_policy_v1:{version:1,complete:true,status_confirm_seconds:60,reminder_hours:6}}});
+  const broken = {...context(),get() { throw new Error("broken"); }};
+  const msg = readSteps({payload:1,config_entries:[{entry_id:"x",domain:"hue",state:"loaded"}]},target,nodeMock,broken,2);
+  assert.throws(() => getFunction("global_observer_integration_lifecycle")(msg,target,nodeMock,broken,2),/INVALID_NORMALIZED_SNAPSHOT/);
+}
+// The answer to the timer decides the notices, 6 beats after the last one. The second request only follows the coordinator.
+const scanRead = (input, target, node, globals, wall, step = 6) => {
+  const normalize = readSteps, { config_entries, observer_now } = input;
+  setBeat(globals,beatCount(globals)+step);
+  const [first, again] = normalize({payload:wall ?? observer_now,observer_now,config_entries:structuredClone(config_entries)},target,node,globals,wall);
+  const asking = byId.get(byId.get("global_observer_integration_smlight").wires[1][0]);
+  assert.equal(asking.type,"link out");
+  assert.deepEqual(asking.links.map(link => byId.get(link).wires),[[["global_observer_integration_entries"]]]);
+  assert.equal(normalize({...again,observer_now,config_entries},target,node,globals,wall),null,"the second answer never notifies");
+  return first;
+};
 const unreachable = {error_reason_translation_domain:"smlight", error_reason_translation_key:"cannot_connect_device"};
 // A bridge can fail during an existing loss of observation. Only its own accepted
 // notification covers SMLIGHT, without postponing the incident's reminder.
@@ -179,7 +216,7 @@ const unreachable = {error_reason_translation_domain:"smlight", error_reason_tra
     assert.equal(reopened.zigbee_state.next_reminder_at,
       new Date(Date.parse(earlier.last_notification_at) + reopened.policy.reminder_interval_h * 3600000).toISOString());
   }
-  followed(sharedState, now + 199999);
+  followed(sharedState);
   storeObservation(normalizeObservation({topic:"zigbee2mqtt/bridge/state",retain:false,payload:"offline",
     monitor_now:now + 200000}, unknownFlow), unknownFlow, nodeMock, sharedState);
   const outage = networkCycle(unknownFlow, now + 230000);
@@ -189,10 +226,9 @@ const unreachable = {error_reason_translation_domain:"smlight", error_reason_tra
   const call = networkNotification(outage, unknownFlow, nodeMock, sharedState);
   track(outage, unknownFlow, nodeMock, sharedState);
   const bridge = sharedState.get("zigbee_bridge_coverage_v1", "memoryOnly");
-  assert.equal(typeof requested(sharedState).bridge_outage, "string");
-  const coverage = () => getFunction("global_observer_integration_normalize")({
-    observer_now: now + 231000, ...requested(sharedState, now + 231000),
-    config_entries: [{entry_id:fixtureEntry, domain:"smlight", state:"setup_retry", ...unreachable}]
+  assert.equal(typeof outageMark(sharedState), "string");
+  const coverage = () => scanRead({
+    observer_now: now + 231000, config_entries: [{entry_id:fixtureEntry, domain:"smlight", state:"setup_retry", ...unreachable}]
   }, unknownFlow, nodeMock, sharedState)._integration_monitor_snapshot.entries[0].coverage;
   assert.equal(coverage(), undefined);
   sharedState.set("zigbee_mobile_receipt_v1", {id:bridge.id, since:bridge.since,
@@ -203,24 +239,24 @@ const unreachable = {error_reason_translation_domain:"smlight", error_reason_tra
   receipt({...call, notification_delivery:{...delivery, status:"failed"}}, unknownFlow, nodeMock, sharedState);
   assert.equal(coverage(), undefined);
   receipt({...call, notification_delivery:{...delivery, status:"accepted"}}, unknownFlow, nodeMock, sharedState);
-  const proof = JSON.stringify([bridge.id,bridge.since,bridge.issued,delivery.accepted_at,requested(sharedState).bridge_outage]);
+  const proof = JSON.stringify([bridge.id,bridge.since,bridge.issued,delivery.accepted_at,outageMark(sharedState)]);
   assert.deepEqual(coverage(), {until:now + 260000, proof});
   // Real normalization and lifecycle. The first scan after the gap is already healthy.
-  const normalize = getFunction("global_observer_integration_normalize");
+  const normalize = scanRead;
   const lifecycle = getFunction("global_observer_integration_lifecycle");
   for (const mode of ["matched","removed","changed","restart","restart-removed","restart-changed","receipt-lost","replacement","reapplied","reapplied-failure","reapplied-soon","reapplied-soon-failure","other-reminder"]) {
     const globals = context({memoryOnly:Object.fromEntries(structuredClone(sharedState.stores.memoryOnly))});
     setBinding(globals, fixtureEntry);
-    followed(globals, now+209999);
+    followed(globals);
     const monitor = context({persistent:{global_observer_policy_v1:{version:1,complete:true,status_confirm_seconds:20,reminder_hours:6}}});
     const scan = (state, time) => {
-      const input = {observer_now:now+time,...requested(globals,now+time),config_entries:[{domain:"smlight",entry_id:fixtureEntry,state,...unreachable}]};
+      const input = {observer_now:now+time,config_entries:[{domain:"smlight",entry_id:fixtureEntry,state,...unreachable}]};
       const normalized = normalize(input, monitor, nodeMock, globals);
       return lifecycle(normalized,monitor,{...nodeMock,log(){}},globals)?.[0]?.[0];
     };
     assert.equal(scan("setup_retry",210000),undefined);
     // Rollback and reapplication leave a gap between scans: the kept history proves nothing.
-    const gap = time => { globals.get(historyKey,"memoryOnly").at = now+time-90001; };
+    const gap = time => { globals.get(historyKey,"memoryOnly").at -= 6; };
     // However short the swap, the scan of the version without history voids it.
     const swap = time => { monitor.get("global_flow_observer_integrations_v1","persistent").last_scan_at = now+time-1; };
     if (mode==="reapplied-failure") gap(231000);
@@ -258,11 +294,11 @@ const unreachable = {error_reason_translation_domain:"smlight", error_reason_tra
     if (phase === "setup_retry" && change === "lost-proof") continue;
     const globals = context({memoryOnly:Object.fromEntries(structuredClone(sharedState.stores.memoryOnly))});
     setBinding(globals, fixtureEntry);
-    followed(globals, now+209999);
+    followed(globals);
     const monitor = context({persistent:{global_observer_policy_v1:{version:1,complete:true,status_confirm_seconds:20,reminder_hours:6}}});
     const scan = (state, time, mutate = false) => {
       let wall = now + time;
-      const input = {observer_now:now + 1000000,...requested(globals,wall),config_entries:[{domain:"smlight",entry_id:fixtureEntry,state,...unreachable}]};
+      const input = {observer_now:now + 1000000,config_entries:[{domain:"smlight",entry_id:fixtureEntry,state,...unreachable}]};
       const normalized = normalize(input,monitor,nodeMock,globals,wall);
       normalized.observer_now = now + time;
       if (mutate) {
@@ -311,7 +347,7 @@ for (const phase of ["setup_retry","loaded"]) for (const mode of [
   const radio = context({persistent:{zigbee_monitor_policy_v2:{version:2,...defaults}}});
   const globals = context();
   setBinding(globals, fixtureEntry);
-  followed(globals, now-1);
+  followed(globals);
   const inject = (at, fields) => storeObservation(normalizeObservation({
     monitor_now:now+at,topic:"zigbee2mqtt/bridge/state",retain:false,...fields
   },radio,nodeMock,globals),radio,nodeMock,globals);
@@ -332,8 +368,7 @@ for (const phase of ["setup_retry","loaded"]) for (const mode of [
     channel:"mobile",recipient:"resident_primary",accepted_at:now+30050}},radio,nodeMock,globals);
   const monitor = context({persistent:{global_observer_policy_v1:{version:1,complete:true,status_confirm_seconds:20,reminder_hours:6}}});
   const scan = (state,time,change) => {
-    const msg = getFunction("global_observer_integration_normalize")({...requested(globals,time),
-      config_entries:[{entry_id:fixtureEntry,domain:"smlight",state,...unreachable}]
+    const msg = scanRead({config_entries:[{entry_id:fixtureEntry,domain:"smlight",state,...unreachable}]
     },monitor,nodeMock,globals,time);
     if (change) {
       const obs = radio.get("zigbee_bridge_observation","memoryOnly");
@@ -375,13 +410,12 @@ for (const phase of ["setup_retry","loaded"]) for (const mode of [
         memoryOnly:{zigbee_boot_at:now-300000,zigbee_bridge_observation:{tick_at:now-tick}}});
       const globals = context();
       setBinding(globals,fixtureEntry);
-      followed(globals,now);
+      followed(globals);
       const monitor = context({persistent:{global_observer_policy_v1:{
         version:1,complete:true,status_confirm_seconds:confirm,reminder_hours:6
       }}});
       const check = (state,time) => {
-        const msg = getFunction("global_observer_integration_normalize")({...requested(globals,now+time),
-          config_entries:[{entry_id:fixtureEntry,domain:"smlight",state,...unreachable}]
+        const msg = scanRead({config_entries:[{entry_id:fixtureEntry,domain:"smlight",state,...unreachable}]
         },monitor,nodeMock,globals,now+time);
         return getFunction("global_observer_integration_lifecycle")(msg,monitor,
           {...nodeMock,log(){}},globals,now+time)?.[0]?.[0];
@@ -465,8 +499,7 @@ for (const back of [0,1,59,61,235,3600]) for (const moment of [-3,1,20,31,100,17
         Object.assign(kept,{last_scan_at:wall(second),incidents:{}});
         continue;
       }
-      const msg = getFunction("global_observer_integration_normalize")({...requested(globals,wall(second)),
-        config_entries:[{entry_id:fixtureEntry,domain:"smlight",state,...unreachable}]},monitor,nodeMock,globals,wall(second));
+      const msg = scanRead({config_entries:[{entry_id:fixtureEntry,domain:"smlight",state,...unreachable}]},monitor,nodeMock,globals,wall(second));
       for (const {payload} of getFunction("global_observer_integration_lifecycle")(msg,monitor,{...nodeMock,log(){}},globals,wall(second))?.[0] ?? [])
         if (payload.mobile_notification) pushes.push([second,payload.observer_kind]);
     }
@@ -476,30 +509,64 @@ for (const back of [0,1,59,61,235,3600]) for (const moment of [-3,1,20,31,100,17
   assert.equal(pushes.filter(([second,kind]) => kind === "integration_recovery" && second > 400).length,1,label);
   if (!back) assert.equal(pushes.filter(([second]) => second < 170).length,0,"the bridge notice covers the first failure");
 }
+// A connection attempt read before the outage belongs to a failure that may be older than it.
+for (const attempt of ["setup_in_progress","not_loaded","loaded"]) {
+  const globals = context(), target = context();
+  followed(globals);
+  const read = state => scanRead({config_entries:[{entry_id:fixtureEntry,domain:"smlight",state,...unreachable}]},target,nodeMock,globals,now);
+  read(attempt);
+  globals.set("zigbee_bridge_outage_v1","mark","memoryOnly");
+  read("setup_retry");
+  assert.equal(globals.get(historyKey,"memoryOnly").began,attempt === "loaded" ? "mark" : "-",attempt);
+}
+// A lost, slow or repeated answer, uncertain beats or an outage too recent for the timer's answer go to the phone.
+for (const mode of ["regular","lost","slow","slow before","few","many","stopped","young","late second","changed second"]) {
+  const globals = context(), target = context();
+  globals.set("zigbee_bridge_outage_v1","mark","memoryOnly");
+  followed(globals);
+  const normalize = readSteps;
+  const read = {config_entries:[{entry_id:fixtureEntry,domain:"smlight",state:"setup_retry",...unreachable}]};
+  const history = () => globals.get(historyKey,"memoryOnly");
+  if (mode === "slow before") globals.get("smlight_timer_v1","memoryOnly").slow = true;
+  if (mode === "lost") globals.set("smlight_request_v1","unanswered","memoryOnly");
+  setBeat(globals,100+({few:4,many:8,stopped:0}[mode] ?? 6),mode === "young" ? 104 : 0);
+  const [, again] = normalize({payload:now - (mode === "slow" ? 5001 : 0),...structuredClone(read)},target,nodeMock,globals,now);
+  assert.equal(history()?.began,["regular","late second","changed second"].includes(mode) ? "mark" : mode === "young" ? "-" : undefined,mode);
+  if (mode === "late second") {
+    globals.set("smlight_request_v1","newer","memoryOnly");
+    const kept = structuredClone(history());
+    assert.equal(normalize({...again,...structuredClone(read)},target,nodeMock,globals,now),null);
+    assert.deepEqual(history(),kept,"an old answer changes nothing");
+    continue;
+  }
+  if (mode === "changed second") globals.set("zigbee_bridge_outage_v1","another","memoryOnly");
+  assert.equal(normalize({...again,...structuredClone(read)},target,nodeMock,globals,now),null);
+  assert.equal(history().born,mode === "changed second" ? "another" : ["regular","young"].includes(mode) ? "-" : "mark",mode);
+}
 // The store drops a fact older than the last one. A dropped "online" still ends the silence of that outage.
 {
   const radio = context({persistent:{zigbee_monitor_policy_v2:{version:2,...defaults}}});
   const globals = context();
-  followed(globals,now-1);
+  followed(globals);
   const fact = (at,payload) => storeObservation(normalizeObservation({monitor_now:at,topic:"zigbee2mqtt/bridge/state",
     retain:false,payload},radio,nodeMock,globals),radio,nodeMock,globals);
   fact(now,"offline");
-  const first = requested(globals).bridge_outage;
+  const first = outageMark(globals);
   assert.equal(typeof first,"string");
   fact(now+1000,"offline");
-  assert.equal(requested(globals).bridge_outage,first,"a repeated state keeps its outage");
+  assert.equal(outageMark(globals),first,"a repeated state keeps its outage");
   assert.equal(fact(now-10000,"online"),null);
-  assert.equal(requested(globals).bridge_outage,"-");
+  assert.equal(outageMark(globals),"-");
   assert.equal(radio.get("zigbee_bridge_observation","memoryOnly").state,"offline");
   // Messages that never reach the store end it too: source clock ahead, expired, repeated or retained.
   for (const drop of [{payload:{state:"online",timestamp:now+9000}},{payload:{state:"online",expires_at:now-1}},
     {payload:"online",dup:true},{payload:"online",retain:true}]) {
     globals.set("zigbee_bridge_outage_v1","x","memoryOnly");
     assert.equal(normalizeObservation({monitor_now:now+1500,topic:"zigbee2mqtt/bridge/state",retain:false,...drop},radio,nodeMock,globals),null);
-    assert.equal(requested(globals).bridge_outage,"-");
+    assert.equal(outageMark(globals),"-");
   }
   fact(now+2000,"offline");
-  assert.equal(requested(globals).bridge_outage,"-","the ended outage does not come back");
+  assert.equal(outageMark(globals),"-","the ended outage does not come back");
 }
 track(result, flow, nodeMock, shared);
 const evidence = shared.get("zigbee_bridge_coverage_v1","memoryOnly");
