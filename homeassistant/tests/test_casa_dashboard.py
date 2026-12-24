@@ -130,29 +130,35 @@ class CasaDashboardTest(unittest.TestCase):
             security = text.split("    path: seguranca\n", 1)[1].split("\n  - title:", 1)[0]
             for entity in ("button.acionar_portao_da_garagem", "button.acionar_portao_de_pedestres",
                            "alarm_control_panel.alarme_moni_mobile"):
-                self.assertEqual(security.count("entity: " + entity + "\n"), 1)
+                self.assertIn("entity: " + entity + "\n", security)
 
-    def test_gate_always_confirms(self) -> None:
-        casa = CASA.read_text(encoding="utf-8")
-        blocks = tile_blocks(casa, "button.acionar_portao_da_garagem")
-        self.assertEqual(len(blocks), 2)
-        for block in blocks:
-            self.assertIn("text: Acionar o portão da garagem?", block)
-
-    def test_pedestrian_gate_always_confirms_in_both_languages(self) -> None:
-        for path, question in (
-            (CASA, "Abrir o portão de pedestres?"),
-            (DASHBOARDS / "en" / "casa.yaml", "Open the pedestrian gate?"),
+    def test_each_gate_has_one_card_with_status_and_confirmed_button(self) -> None:
+        for path, car, pedestrian in (
+            (CASA, "Acionar o portão dos carros?", "Abrir o portão de pedestres?"),
+            (DASHBOARDS / "en" / "casa.yaml", "Operate the car gate?", "Open the pedestrian gate?"),
         ):
-            blocks = tile_blocks(path.read_text(encoding="utf-8"), "button.acionar_portao_de_pedestres")
-            self.assertEqual(len(blocks), 1)
-            for block in blocks:
-                with self.subTest(dashboard=path):
-                    # Tapping the icon presses a button by default, and so does its dialog.
-                    self.assertEqual(block.count(f"text: {question}"), 2)
-                    self.assertEqual(block.count("perform_action: button.press"), 2)
-                    self.assertIn("            icon_tap_action:\n", block)
-                    self.assertIn("            hold_action:\n              action: none\n", block)
+            cards = re.split(r"(?m)^(?=          - type: )", path.read_text(encoding="utf-8"))
+            for button, contact, role, question, places in (
+                ("button.acionar_portao_da_garagem", "binary_sensor.sensor_portao_garagem_carros_contact",
+                 "garage", car, 3),
+                ("button.acionar_portao_de_pedestres", "binary_sensor.sensor_portao_entrada_pedestres_contact",
+                 "pedestrian", pedestrian, 2),
+            ):
+                blocks = [card for card in cards if button in card]
+                self.assertEqual(len(blocks), places)
+                for block in blocks:
+                    with self.subTest(dashboard=path, button=button):
+                        self.assertTrue(block.startswith("          - type: entities\n"))
+                        self.assertIn(f"entity: {contact}\n", block)
+                        # Without a confirmed reading the status row gives way to a notice.
+                        self.assertEqual(block.count(f"entity: sensor.security_access_{role}\n"), 2)
+                        # One press, always confirmed; holding opens nothing that could press.
+                        self.assertEqual(block.count("perform_action: button.press\n"), 1)
+                        self.assertEqual(block.count(f"confirmation:\n                      text: {question}\n"), 1)
+                        self.assertEqual(block.count("hold_action:\n                    action: none\n"), 3)
+                        self.assertIn(f"entity: {button}\n                    state: unavailable\n", block)
+                        self.assertIn(f"entity: {button}\n                    state_not: unavailable\n", block)
+                        self.assertNotIn("entity: switch.", block)
 
     def test_alarm_and_car_lock_never_act_from_a_tap(self) -> None:
         casa = CASA.read_text(encoding="utf-8")

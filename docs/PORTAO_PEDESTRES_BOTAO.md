@@ -9,8 +9,8 @@ automação que gere o pulso.
 
 ## Caminho do pedido
 
-1. O toque no painel pede confirmação. O ícone do cartão também confirma, e
-   segurar não abre o diálogo, que acionaria sem perguntar.
+1. O botão Acionar, no cartão do portão, pede confirmação. O resto do cartão só
+   mostra a situação do sensor de contato e não aciona.
 2. `button.acionar_portao_de_pedestres` emite o evento
    `portao_garagem_pulso_solicitado` com `action: pedestrian_single`, o horário e
    o estado do relé naquele momento.
@@ -48,7 +48,12 @@ Ela não cobre um travamento do HA antes de processar o toque.
 
 A validade é conferida de novo na decisão. O bloqueio começa antes do `ON`, fica
 em contexto persistente e continua valendo se o relógio recuar. Se o último pulso
-foi gravado com o relógio adiantado, o botão só volta quando a hora passar dele.
+foi gravado com o relógio adiantado, o botão só volta quando a hora real passar
+desse pulso em 5 s. Reiniciar não resolve.
+
+A validade usa a hora do relógio. Se ele recuar, um evento já vencido e entregue
+de novo pode parecer recente quando não houver pulso posterior gravado. O HA não
+reenvia eventos, então não há origem conhecida para esse caso.
 
 Só o evento do Home Assistant com `origem: botao_dashboard` pode acionar. As
 entradas MQTT do botão físico passam pela mesma aba, mas são recusadas. Quem pode

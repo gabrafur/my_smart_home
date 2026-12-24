@@ -49,7 +49,9 @@ Lovelace, so each dashboard has a Portuguese source and an English copy:
 
 ## Design rules
 
-On Home, Security groups the contact tiles, NVR ping, Access and Cameras links. Tap a contact for details. The gate and alarm controls stay on the home dashboard’s security tab. Home keeps controls in their own sections without an additional shortcut section. Routine retains the vacuum controls, battery and mode.
+On Home, Security has one card per gate, with its status and the Operate button together. The status comes from the contact sensor and tapping it leads to the details. The button asks for confirmation and names the gate. Without a confirmed reading the card shows “Unconfirmed”; without the button it shows “Control: Unavailable”. The office door and the NVR ping are status lines that do not look like buttons; the door gets an amber card when it is not closed. The same gate card appears on the home dashboard’s security tab and, for the car gate, in Rooms. The alarm stays on the security tab. Home keeps the other controls in their own sections without an additional shortcut section. Routine retains the vacuum controls, battery and mode.
+
+The gate card is the native `entities` card, because a `tile` cannot confirm a button or act on another entity. The state text is Home Assistant's own: a contact out of place reads “Open”, although it only proves the gate is not closed.
 
 - **`casa` theme** (`homeassistant/themes/casa.yaml`), light and dark modes,
   set as the server's default theme (`frontend.set_theme`). Blue is the

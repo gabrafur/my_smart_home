@@ -9,8 +9,8 @@ automation produces the pulse.
 
 ## Path of a request
 
-1. Tapping the card asks for confirmation. The card icon confirms too, and
-   holding does not open the dialog, which would act without asking.
+1. The Operate button on the gate card asks for confirmation. The rest of the
+   card only shows the contact sensor status and does not act.
 2. `button.acionar_portao_de_pedestres` fires the
    `portao_garagem_pulso_solicitado` event with `action: pedestrian_single`, the
    time and the relay state at that moment.
@@ -48,7 +48,12 @@ HA freezing before it processes the tap.
 
 The limit is checked again at the decision. The lock starts before `ON`, is kept
 in persistent context and still holds if the clock steps back. If the last pulse
-was recorded with a fast clock, the button only returns once the time passes it.
+was recorded with a fast clock, the button only returns once the real time is
+5 s past that pulse. A restart does not help.
+
+The limit uses the clock time. If the clock steps back, an expired event
+delivered again can look recent when no later pulse is recorded. HA does not
+resend events, so there is no known source for this case.
 
 Only the Home Assistant event with `origem: botao_dashboard` can act. The MQTT
 inputs of the physical button share the tab but are refused. Anyone able to fire

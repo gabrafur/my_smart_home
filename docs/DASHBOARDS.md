@@ -47,7 +47,9 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
 
 ## Regras de desenho
 
-Na Home, Segurança reúne os contatos em cartões nativos, o ping do NVR e os atalhos Acessos e Câmeras. O toque no contato leva aos detalhes. Os comandos dos portões e do alarme ficam na aba de segurança da casa. Os controles ficam nas seções próprias da Home, sem uma seção adicional de atalhos. O aspirador continua em Rotina, com comandos, bateria e modo.
+Na Home, Segurança tem um cartão por portão, com a situação e o botão Acionar juntos. A situação vem do sensor de contato e o toque nela leva aos detalhes. O botão pede confirmação e diz qual portão. Sem leitura confirmada, o cartão mostra “Sem confirmação”; sem o botão, mostra “Acionamento: Indisponível”. A porta do escritório e o ping do NVR são linhas de situação, sem cara de botão; a porta ganha um cartão âmbar quando não está fechada. O mesmo cartão de portão aparece na aba de segurança da casa e, para o dos carros, em Ambientes. O alarme fica na aba de segurança. Os outros controles ficam nas seções próprias da Home, sem uma seção adicional de atalhos. O aspirador continua em Rotina, com comandos, bateria e modo.
+
+O cartão de portão é o `entities` nativo, porque o `tile` não confirma um botão nem aciona outra entidade. O texto do estado é o do Home Assistant: o contato fora do lugar aparece como “Aberto”, embora ele só prove que o portão não está fechado.
 
 - **Tema `casa`** (`homeassistant/themes/casa.yaml`), modos claro e escuro,
   definido como tema padrão do servidor (`frontend.set_theme`). Azul é a cor

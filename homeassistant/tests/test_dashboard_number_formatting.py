@@ -183,7 +183,8 @@ class DashboardNumberFormattingTest(unittest.TestCase):
     def test_home_security_uses_native_times_and_formatted_probe_counts(self):
         for lang in ("", "en"):
             home = (DASHBOARDS / lang / "casa.yaml").read_text().split("\n      - type: grid\n")[1]
-            self.assertEqual(home.count("state_content: last_changed"), 3)
+            self.assertEqual(home.count("state_content: last_changed"), 1)
+            self.assertEqual(home.count("secondary_info: last-changed"), 2)
             self.assertNotIn("as_timestamp", home)
         template = (DASHBOARDS.parent / "custom_templates" / "security.jinja").read_text()
         counts = next(line for line in template.splitlines() if "Camera probes" in line)

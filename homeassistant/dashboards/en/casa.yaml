@@ -55,110 +55,167 @@ views:
             tap_action:
               action: navigate
               navigation_path: /seguranca-en/resumo
-          - type: tile
-            entity: binary_sensor.sensor_portao_garagem_carros_contact
-            name: Garage
-            icon: mdi:garage
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_portao_garagem_carros_contact
-                state_not: "on"
-              - condition: state
-                entity: sensor.security_access_garage
-                state: closed
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
-          - type: tile
-            entity: binary_sensor.sensor_portao_garagem_carros_contact
-            name: Garage · Not closed
-            icon: mdi:garage-variant
-            color: amber
-            state_content: last_changed
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_portao_garagem_carros_contact
-                state: "on"
-              - condition: state
-                entity: sensor.security_access_garage
-                state: not_closed
+          - type: entities
+            show_header_toggle: false
+            state_color: true
             grid_options:
               columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
-          - type: tile
-            entity: binary_sensor.sensor_portao_entrada_pedestres_contact
-            name: Pedestrian gate
-            icon: mdi:gate
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_portao_entrada_pedestres_contact
-                state_not: "on"
-              - condition: state
-                entity: sensor.security_access_pedestrian
-                state: closed
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
-          - type: tile
-            entity: binary_sensor.sensor_portao_entrada_pedestres_contact
-            name: Pedestrian gate · Not closed
-            icon: mdi:gate
-            color: amber
-            state_content: last_changed
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_portao_entrada_pedestres_contact
-                state: "on"
-              - condition: state
-                entity: sensor.security_access_pedestrian
-                state: not_closed
+            entities:
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_garage
+                    state:
+                      - closed
+                      - not_closed
+                row:
+                  entity: binary_sensor.sensor_portao_garagem_carros_contact
+                  name: Car gate
+                  icon: mdi:garage
+                  secondary_info: last-changed
+                  tap_action:
+                    action: navigate
+                    navigation_path: /seguranca-en/acessos
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_garage
+                    state_not:
+                      - closed
+                      - not_closed
+                row:
+                  type: text
+                  name: Car gate
+                  icon: mdi:garage
+                  text: Unconfirmed
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_da_garagem
+                    state_not: unavailable
+                row:
+                  type: button
+                  entity: button.acionar_portao_da_garagem
+                  name: Open or close
+                  icon: mdi:button-pointer
+                  action_name: Operate
+                  tap_action:
+                    action: perform-action
+                    perform_action: button.press
+                    target:
+                      entity_id: button.acionar_portao_da_garagem
+                    confirmation:
+                      text: Operate the car gate?
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_da_garagem
+                    state: unavailable
+                row:
+                  type: simple-entity
+                  entity: button.acionar_portao_da_garagem
+                  name: Control
+                  icon: mdi:button-pointer
+                  tap_action:
+                    action: none
+                  hold_action:
+                    action: none
+          - type: entities
+            show_header_toggle: false
+            state_color: true
             grid_options:
               columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
-          - type: tile
-            entity: binary_sensor.sensor_porta_escritorio_contact
-            name: Office door
+            entities:
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_pedestrian
+                    state:
+                      - closed
+                      - not_closed
+                row:
+                  entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                  name: Pedestrian gate
+                  icon: mdi:gate
+                  secondary_info: last-changed
+                  tap_action:
+                    action: navigate
+                    navigation_path: /seguranca-en/acessos
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_pedestrian
+                    state_not:
+                      - closed
+                      - not_closed
+                row:
+                  type: text
+                  name: Pedestrian gate
+                  icon: mdi:gate
+                  text: Unconfirmed
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_de_pedestres
+                    state_not: unavailable
+                row:
+                  type: button
+                  entity: button.acionar_portao_de_pedestres
+                  name: Open
+                  icon: mdi:button-pointer
+                  action_name: Operate
+                  tap_action:
+                    action: perform-action
+                    perform_action: button.press
+                    target:
+                      entity_id: button.acionar_portao_de_pedestres
+                    confirmation:
+                      text: Open the pedestrian gate?
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_de_pedestres
+                    state: unavailable
+                row:
+                  type: simple-entity
+                  entity: button.acionar_portao_de_pedestres
+                  name: Control
+                  icon: mdi:button-pointer
+                  tap_action:
+                    action: none
+                  hold_action:
+                    action: none
+          - type: heading
+            heading: Office door
+            heading_style: subtitle
             icon: mdi:door-closed
             visibility:
               - condition: state
                 entity: binary_sensor.sensor_porta_escritorio_contact
-                state_not: "on"
+                state: "off"
               - condition: state
                 entity: sensor.security_access_office
                 state: closed
             grid_options:
-              columns: 6
+              columns: 12
             tap_action:
               action: navigate
               navigation_path: /seguranca-en/acessos
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
+            badges:
+              - type: entity
+                entity: binary_sensor.sensor_porta_escritorio_contact
+                show_state: true
+                show_icon: false
+                tap_action:
+                  action: more-info
           - type: tile
             entity: binary_sensor.sensor_porta_escritorio_contact
             name: Office door · Not closed
@@ -181,19 +238,37 @@ views:
               action: more-info
             hold_action:
               action: none
-          - type: tile
-            entity: binary_sensor.cftv_nvr_online
-            name: NVR · Ping
+          - type: heading
+            heading: NVR · Ping
+            heading_style: subtitle
             icon: mdi:video-box
-            color: green
+            visibility:
+              - condition: state
+                entity: binary_sensor.cftv_nvr_online
+                state:
+                  - "off"
+                  - "on"
             grid_options:
-              columns: 6
-            tap_action:
-              action: more-info
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
+              columns: 12
+            badges:
+              - type: entity
+                entity: binary_sensor.cftv_nvr_online
+                show_state: true
+                show_icon: false
+                tap_action:
+                  action: more-info
+          - type: heading
+            heading: NVR · No reading
+            heading_style: subtitle
+            icon: mdi:video-box
+            visibility:
+              - condition: state
+                entity: binary_sensor.cftv_nvr_online
+                state_not:
+                  - "off"
+                  - "on"
+            grid_options:
+              columns: 12
           - type: heading
             heading: Access
             heading_style: subtitle
@@ -465,19 +540,74 @@ views:
             icon: mdi:spotlight-beam
             tap_action:
               action: toggle
-          - type: tile
-            entity: button.acionar_portao_da_garagem
-            name: Gate
-            icon: mdi:gate
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.acionar_portao_da_garagem
-              confirmation:
-                text: Operate the garage gate?
-            hold_action:
-              action: more-info
+          - type: entities
+            show_header_toggle: false
+            state_color: true
+            grid_options:
+              columns: 12
+            entities:
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_garage
+                    state:
+                      - closed
+                      - not_closed
+                row:
+                  entity: binary_sensor.sensor_portao_garagem_carros_contact
+                  name: Car gate
+                  icon: mdi:garage
+                  secondary_info: last-changed
+                  tap_action:
+                    action: more-info
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_garage
+                    state_not:
+                      - closed
+                      - not_closed
+                row:
+                  type: text
+                  name: Car gate
+                  icon: mdi:garage
+                  text: Unconfirmed
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_da_garagem
+                    state_not: unavailable
+                row:
+                  type: button
+                  entity: button.acionar_portao_da_garagem
+                  name: Open or close
+                  icon: mdi:button-pointer
+                  action_name: Operate
+                  tap_action:
+                    action: perform-action
+                    perform_action: button.press
+                    target:
+                      entity_id: button.acionar_portao_da_garagem
+                    confirmation:
+                      text: Operate the car gate?
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_da_garagem
+                    state: unavailable
+                row:
+                  type: simple-entity
+                  entity: button.acionar_portao_da_garagem
+                  name: Control
+                  icon: mdi:button-pointer
+                  tap_action:
+                    action: none
+                  hold_action:
+                    action: none
           - type: tile
             entity: device_tracker.vehicle_primary_location_nodered
             name: Car
@@ -728,44 +858,145 @@ views:
               navigation_path: /seguranca-en/gravador
             hold_action:
               action: none
-          - type: tile
-            entity: button.acionar_portao_da_garagem
-            name: Operate gate
-            icon: mdi:gate
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.acionar_portao_da_garagem
-              confirmation:
-                text: Operate the garage gate?
-            hold_action:
-              action: more-info
+          - type: entities
+            show_header_toggle: false
+            state_color: true
+            grid_options:
+              columns: 12
+            entities:
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_garage
+                    state:
+                      - closed
+                      - not_closed
+                row:
+                  entity: binary_sensor.sensor_portao_garagem_carros_contact
+                  name: Car gate
+                  icon: mdi:garage
+                  secondary_info: last-changed
+                  tap_action:
+                    action: more-info
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_garage
+                    state_not:
+                      - closed
+                      - not_closed
+                row:
+                  type: text
+                  name: Car gate
+                  icon: mdi:garage
+                  text: Unconfirmed
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_da_garagem
+                    state_not: unavailable
+                row:
+                  type: button
+                  entity: button.acionar_portao_da_garagem
+                  name: Open or close
+                  icon: mdi:button-pointer
+                  action_name: Operate
+                  tap_action:
+                    action: perform-action
+                    perform_action: button.press
+                    target:
+                      entity_id: button.acionar_portao_da_garagem
+                    confirmation:
+                      text: Operate the car gate?
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_da_garagem
+                    state: unavailable
+                row:
+                  type: simple-entity
+                  entity: button.acionar_portao_da_garagem
+                  name: Control
+                  icon: mdi:button-pointer
+                  tap_action:
+                    action: none
+                  hold_action:
+                    action: none
           - type: tile
             entity: sensor.botao_portao_garagem_battery
             name: Physical button
-          - type: tile
-            entity: button.acionar_portao_de_pedestres
-            name: Pedestrian gate
-            icon: mdi:door-sliding
+          - type: entities
+            show_header_toggle: false
+            state_color: true
             grid_options:
               columns: 12
-            tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.acionar_portao_de_pedestres
-              confirmation:
-                text: Open the pedestrian gate?
-            icon_tap_action:
-              action: perform-action
-              perform_action: button.press
-              target:
-                entity_id: button.acionar_portao_de_pedestres
-              confirmation:
-                text: Open the pedestrian gate?
-            hold_action:
-              action: none
+            entities:
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_pedestrian
+                    state:
+                      - closed
+                      - not_closed
+                row:
+                  entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                  name: Pedestrian gate
+                  icon: mdi:gate
+                  secondary_info: last-changed
+                  tap_action:
+                    action: more-info
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: sensor.security_access_pedestrian
+                    state_not:
+                      - closed
+                      - not_closed
+                row:
+                  type: text
+                  name: Pedestrian gate
+                  icon: mdi:gate
+                  text: Unconfirmed
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_de_pedestres
+                    state_not: unavailable
+                row:
+                  type: button
+                  entity: button.acionar_portao_de_pedestres
+                  name: Open
+                  icon: mdi:button-pointer
+                  action_name: Operate
+                  tap_action:
+                    action: perform-action
+                    perform_action: button.press
+                    target:
+                      entity_id: button.acionar_portao_de_pedestres
+                    confirmation:
+                      text: Open the pedestrian gate?
+                  hold_action:
+                    action: none
+              - type: conditional
+                conditions:
+                  - condition: state
+                    entity: button.acionar_portao_de_pedestres
+                    state: unavailable
+                row:
+                  type: simple-entity
+                  entity: button.acionar_portao_de_pedestres
+                  name: Control
+                  icon: mdi:button-pointer
+                  tap_action:
+                    action: none
+                  hold_action:
+                    action: none
           - type: heading
             heading: Car
             icon: mdi:car-hatchback

@@ -58,17 +58,22 @@ class OverviewTest(unittest.TestCase):
         for lang in ["", "en"]:
             text = (HA / "dashboards" / lang / "casa.yaml").read_text()
             block = text.split("\n      - type: grid\n")[1]
-            self.assertEqual(block.count("type: tile"), 7)
-            self.assertEqual(block.count("heading_style: subtitle"), 2)
-            self.assertEqual(block.count("color: amber"), 3)
-            self.assertEqual(block.count("columns: 6"), 6)
+            self.assertEqual(block.count("type: tile"), 1)
+            self.assertEqual(block.count("- type: entities"), 2)
+            self.assertEqual(block.count("heading_style: subtitle"), 5)
+            self.assertEqual(block.count("color: amber"), 1)
+            self.assertEqual(block.count("columns: 6"), 2)
             self.assertIn("binary_sensor.cftv_nvr_online", block)
             self.assertIn("security('notice'", block)
             for role in ["garage", "pedestrian", "office"]:
                 key = "entity: sensor.security_access_" + role
-                self.assertIn(key + "\n                state: closed", block)
-                self.assertIn(key + "\n                state: not_closed", block)
-            self.assertNotRegex(block, r"type: button|toggle|perform-action|camera_view|button\.press|🟢")
+                self.assertIn(key + "\n", block)
+            self.assertIn("entity: sensor.security_access_office\n                state: closed", block)
+            self.assertIn("entity: sensor.security_access_office\n                state: not_closed", block)
+            # Only the two gate cards act, once each and always after a confirmation.
+            self.assertEqual(block.count("button.press"), 2)
+            self.assertEqual(block.count("confirmation:"), 2)
+            self.assertNotRegex(block, r"action: toggle|camera_view|🟢")
 
     def test_navigation(self):
         for lang, home, security in [("", "painel-casa", "painel-seguranca"), ("en", "casa-en", "seguranca-en")]:
