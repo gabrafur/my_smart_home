@@ -60,44 +60,171 @@ views:
           - type: heading
             heading: Segurança
             icon: mdi:shield-home-outline
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/resumo
+          - type: tile
+            entity: binary_sensor.sensor_portao_garagem_carros_contact
+            name: Garagem
+            icon: mdi:garage
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_garagem_carros_contact
+                state_not: "on"
+              - condition: state
+                entity: sensor.security_access_garage
+                state: closed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_portao_garagem_carros_contact
+            name: Garagem · Não fechado
+            icon: mdi:garage-variant
+            color: amber
+            state_content: last_changed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_garagem_carros_contact
+                state: "on"
+              - condition: state
+                entity: sensor.security_access_garage
+                state: not_closed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+            name: Pedestres
+            icon: mdi:gate
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                state_not: "on"
+              - condition: state
+                entity: sensor.security_access_pedestrian
+                state: closed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+            name: Pedestres · Não fechado
+            icon: mdi:gate
+            color: amber
+            state_content: last_changed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                state: "on"
+              - condition: state
+                entity: sensor.security_access_pedestrian
+                state: not_closed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_porta_escritorio_contact
+            name: Porta do escritório
+            icon: mdi:door-closed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_porta_escritorio_contact
+                state_not: "on"
+              - condition: state
+                entity: sensor.security_access_office
+                state: closed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_porta_escritorio_contact
+            name: Escritório · Não fechada
+            icon: mdi:door-open
+            color: amber
+            state_content: last_changed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_porta_escritorio_contact
+                state: "on"
+              - condition: state
+                entity: sensor.security_access_office
+                state: not_closed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.cftv_nvr_online
+            name: NVR · Ping
+            icon: mdi:video-box
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: heading
+            heading: Acessos
+            heading_style: subtitle
+            icon: mdi:history
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/acessos
+          - type: heading
+            heading: Câmeras
+            heading_style: subtitle
+            icon: mdi:cctv
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-seguranca/cameras
           - type: markdown
             text_only: true
             content: >-
               {% from 'security.jinja' import security %}
-              {{ security('home', 'pt_security', '') }}
-          - type: button
-            name: Acessos
-            icon: mdi:gate
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/acessos
-            hold_action:
-              action: none
-          - type: button
-            name: Câmeras
-            icon: mdi:cctv
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/cameras
-            hold_action:
-              action: none
-          - type: button
-            name: Visão geral
-            icon: mdi:shield-home-outline
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/resumo
-            hold_action:
-              action: none
+              {{ security('notice', 'pt_security', '') }}
       - type: grid
         cards:
           - type: heading

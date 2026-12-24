@@ -52,42 +52,169 @@ views:
           - type: heading
             heading: Security
             icon: mdi:shield-home-outline
-          - type: markdown
-            text_only: true
-            content: "{% from 'security.jinja' import security %} {{ security('home', 'en', '') }}"
-          - type: button
-            name: Access
-            icon: mdi:gate
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            hold_action:
-              action: none
-          - type: button
-            name: Cameras
-            icon: mdi:cctv
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/cameras
-            hold_action:
-              action: none
-          - type: button
-            name: Overview
-            icon: mdi:shield-home-outline
-            icon_height: 24px
-            grid_options:
-              columns: 4
             tap_action:
               action: navigate
               navigation_path: /seguranca-en/resumo
+          - type: tile
+            entity: binary_sensor.sensor_portao_garagem_carros_contact
+            name: Garage
+            icon: mdi:garage
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_garagem_carros_contact
+                state_not: "on"
+              - condition: state
+                entity: sensor.security_access_garage
+                state: closed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            icon_tap_action:
+              action: more-info
             hold_action:
               action: none
+          - type: tile
+            entity: binary_sensor.sensor_portao_garagem_carros_contact
+            name: Garage · Not closed
+            icon: mdi:garage-variant
+            color: amber
+            state_content: last_changed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_garagem_carros_contact
+                state: "on"
+              - condition: state
+                entity: sensor.security_access_garage
+                state: not_closed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+            name: Pedestrian gate
+            icon: mdi:gate
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                state_not: "on"
+              - condition: state
+                entity: sensor.security_access_pedestrian
+                state: closed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+            name: Pedestrian gate · Not closed
+            icon: mdi:gate
+            color: amber
+            state_content: last_changed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                state: "on"
+              - condition: state
+                entity: sensor.security_access_pedestrian
+                state: not_closed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_porta_escritorio_contact
+            name: Office door
+            icon: mdi:door-closed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_porta_escritorio_contact
+                state_not: "on"
+              - condition: state
+                entity: sensor.security_access_office
+                state: closed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.sensor_porta_escritorio_contact
+            name: Office door · Not closed
+            icon: mdi:door-open
+            color: amber
+            state_content: last_changed
+            visibility:
+              - condition: state
+                entity: binary_sensor.sensor_porta_escritorio_contact
+                state: "on"
+              - condition: state
+                entity: sensor.security_access_office
+                state: not_closed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: tile
+            entity: binary_sensor.cftv_nvr_online
+            name: NVR · Ping
+            icon: mdi:video-box
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+            icon_tap_action:
+              action: more-info
+            hold_action:
+              action: none
+          - type: heading
+            heading: Access
+            heading_style: subtitle
+            icon: mdi:history
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/acessos
+          - type: heading
+            heading: Cameras
+            heading_style: subtitle
+            icon: mdi:cctv
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /seguranca-en/cameras
+          - type: markdown
+            text_only: true
+            content: "{% from 'security.jinja' import security %} {{ security('notice', 'en', '') }}"
       - type: grid
         cards:
           - type: heading

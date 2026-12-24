@@ -7,7 +7,7 @@ HA = Path(__file__).resolve().parents[1]
 
 
 class OverviewTest(unittest.TestCase):
-    def render(self, language, available=True, role=""):
+    def render(self, language, available=True, role="", view="home"):
         try:
             import jinja2
         except ImportError:
@@ -23,7 +23,7 @@ class OverviewTest(unittest.TestCase):
         env.globals.update(has_value=lambda _: available, state_attr=lambda _, key: data[key],
                            is_number=lambda v: str(v).isdigit())
         macro = env.get_template("security.jinja").module.security
-        return macro("detail" if role else "home", language, role)
+        return macro("detail" if role else view, language, role)
 
     def test_no_false_position_or_recording(self):
         pt = self.render("pt")
@@ -43,6 +43,32 @@ class OverviewTest(unittest.TestCase):
         self.assertIn("Monitoring unavailable", text)
         self.assertNotIn("Closed", text)
         self.assertNotIn("1/2", text)
+
+    def test_home_footer_keeps_only_exceptions_and_camera_counts(self):
+        text = self.render("en", view="notice")
+        self.assertIn("**Pedestrian gate** · No valid report", text)
+        self.assertEqual(text.count("No valid report"), 1)
+        self.assertIn("1/2 responding", text)
+        self.assertNotIn("Garage", text)
+        self.assertNotIn("Office door", text)
+        self.assertNotIn("🟢", text)
+        self.assertEqual(self.render("pt", False, view="notice").strip(), "**Monitoramento indisponível**")
+
+    def test_home_layout_uses_compact_native_tiles_and_safe_taps(self):
+        for lang in ["", "en"]:
+            text = (HA / "dashboards" / lang / "casa.yaml").read_text()
+            block = text.split("\n      - type: grid\n")[1]
+            self.assertEqual(block.count("type: tile"), 7)
+            self.assertEqual(block.count("heading_style: subtitle"), 2)
+            self.assertEqual(block.count("color: amber"), 3)
+            self.assertEqual(block.count("columns: 6"), 6)
+            self.assertIn("binary_sensor.cftv_nvr_online", block)
+            self.assertIn("security('notice'", block)
+            for role in ["garage", "pedestrian", "office"]:
+                key = "entity: sensor.security_access_" + role
+                self.assertIn(key + "\n                state: closed", block)
+                self.assertIn(key + "\n                state: not_closed", block)
+            self.assertNotRegex(block, r"type: button|toggle|perform-action|camera_view|button\.press|🟢")
 
     def test_navigation(self):
         for lang, home, security in [("", "painel-casa", "painel-seguranca"), ("en", "casa-en", "seguranca-en")]:

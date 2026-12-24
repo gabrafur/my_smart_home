@@ -22,6 +22,17 @@
 {% if not active %}
 **{{ 'Monitoring unavailable' if en else 'Monitoramento indisponível' }}**
 {% endif %}
+{% if view == 'notice' and active %}
+{% for key, name in names.items() %}
+{% set r = state_attr(id,key) or {} %}
+{% if r.get('position','unknown') == 'unknown' %}
+**{{ name }}** · {{ labels.get(r.get('quality'),unknown) }}{{ '  ' }}
+{% endif %}
+{% for issue in r.get('alerts',[]) if issue != r.get('quality') %}
+**{{ name }}** · {{ labels.get(issue,issue) }}{{ '  ' }}
+{% endfor %}
+{% endfor %}
+{% endif %}
 {% if view in ['home','access','detail'] %}
 {% for key, name in names.items() if not role or role == key %}
 {% set r = (state_attr(id,key) or {}) if active else {} %}
@@ -37,15 +48,17 @@
 {% endif %}
 {% endfor %}
 {% endif %}
-{% if view in ['home','video','recorder'] %}
+{% if view in ['home','video','recorder','notice'] %}
+{% if view != 'notice' %}
 **NVR** · Ping {{ labels.get(rec.get('ping'),unknown) }}{{ '  ' }}
+{% endif %}
 {% for issue in rec.get('alerts',[]) %}
 **⚠ {{ labels.get(issue,issue) }} {{ rec.get('affected',[])|join(', ') if issue == 'channels' else '' }}**{{ '  ' }}
 {% endfor %}
 {% if rec.get('channels') %}
 {{ 'Camera probes' if en else 'Sondas das câmeras' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','online')|list|length) }}/{{ format_number_ptbr(rec.channels|length) }} {{ 'responding' if en else 'respondendo' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','unknown')|list|length) }} {{ 'unverified' if en else 'sem dados' }}{{ '  ' }}
 {% endif %}
-{{ 'Video and recording unverified' if en else 'Vídeo e gravação sem verificação' }}
+{% if view != 'notice' %}{{ 'Video and recording unverified' if en else 'Vídeo e gravação sem verificação' }}{% endif %}
 {% if view == 'recorder' %}
 {% for channel, status in rec.get('channels',{}).items() %}
 {{ channel }} · {{ labels.get(status,unknown) }}{{ '  ' }}

@@ -12,6 +12,11 @@
     "/painel-seguranca": "/seguranca-en"
   },
   "exact": {
+    "Pedestres": "Pedestrian gate",
+    "Garagem · Não fechado": "Garage · Not closed",
+    "Pedestres · Não fechado": "Pedestrian gate · Not closed",
+    "Escritório · Não fechada": "Office door · Not closed",
+    "NVR · Ping": "NVR · Ping",
     "Baterias dos acessos": "Access batteries",
     "Alarme e presença": "Alarm and presence",
     "Portões e acessos": "Gates and access",
