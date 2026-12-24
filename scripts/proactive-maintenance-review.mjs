@@ -476,7 +476,7 @@ export const SOURCES = [
   },
   {
     id: "zigbee.devices_offline",
-    origin: "Zigbee2MQTT device database (last contact per device) and friendly names, read-only",
+    origin: "Zigbee2MQTT last contact, friendly names and Node-RED lighting service state, read-only",
     collect(ctx) {
       // 19/11/2026: two mains-powered routers and a battery IR controller went silent and
       // nothing noticed; coordinator recovery only covers the coordinator. Report names,
@@ -485,12 +485,38 @@ export const SOURCES = [
       const rows = fs.readFileSync(path.join(base, "database.db"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
       const names = new Map();
       const config = fs.readFileSync(path.join(base, "configuration.yaml"), "utf8");
-      for (const match of config.matchAll(/^\s*'?(0x[0-9a-f]{16})'?:\s*\n\s*friendly_name:\s*(\S+)/gim)) names.set(match[1].toLowerCase(), match[2]);
-      const devices = rows.filter((row) => row.type !== "Coordinator").map((row) => ({
-        name: names.get(String(row.ieeeAddr).toLowerCase()) ?? "dispositivo sem nome",
-        mains: /mains/i.test(String(row.powerSource ?? "")),
-        silent_minutes: Number.isFinite(row.lastSeen) ? Math.round((ctx.now - row.lastSeen) / 60000) : null,
-      }));
+      // Only a complete, unambiguous name can identify a lighting episode.
+      const counts = new Map();
+      for (const match of config.matchAll(/^[ \t]*'?(0x[0-9a-f]{16})'?:[ \t]*\r?\n[ \t]*friendly_name:[ \t]*([^\s#]+(?:[ \t]+[^\s#]+)*)[ \t]*$/gim)) {
+        names.set(match[1].toLowerCase(), match[2]);
+        counts.set(match[2], (counts.get(match[2]) ?? 0) + 1);
+      }
+      // The host collector runs outside Node-RED and cannot use flow.get().
+      // Project its durable verdict only. Never reconstruct schedules or count failures here.
+      let service;
+      try {
+        const file = path.join(ctx.repoRoot, "nodered/context/ce258dec9814b96b/flow.json");
+        const snapshot = boundedTail(file, ctx.policy.budget.max_source_bytes);
+        const journal = !snapshot.truncated && JSON.parse(snapshot.text)?.external_service_v1;
+        if (journal?.version === 1) service = journal.devices;
+      } catch {
+        // Unavailable or malformed context cannot suppress any alarm. Never export parser input.
+      }
+      const devices = rows.filter((row) => row.type !== "Coordinator").map((row) => {
+        const name = names.get(String(row.ieeeAddr).toLowerCase());
+        const entry = counts.get(name) === 1 ? service?.[name] : undefined;
+        // A later radio contact invalidates an old snapshot even before the next context flush.
+        const excluded = entry?.state === "out_of_service" && entry.returned_at === null &&
+          Number.isSafeInteger(entry.entered_at) && entry.entered_at <= ctx.now &&
+          Number.isSafeInteger(row.lastSeen) && row.lastSeen > 0 && row.lastSeen <= entry.entered_at &&
+          typeof entry.episode_id === "string" && entry.episode_id.endsWith("_" + name);
+        return {
+          name: name ?? "dispositivo sem nome",
+          mains: /mains/i.test(String(row.powerSource ?? "")),
+          silent_minutes: Number.isFinite(row.lastSeen) ? Math.round((ctx.now - row.lastSeen) / 60000) : null,
+          ...(excluded ? { out_of_service: true } : {}),
+        };
+      });
       return { devices };
     },
   },
@@ -1054,7 +1080,8 @@ export function evaluate(evidence, policy) {
   if (zigbee) {
     // Router on mains: it answers within minutes, so 45 silent minutes is a real loss.
     // Battery device: reports sporadically, so only 36 h of silence counts.
-    const lost = zigbee.devices.filter((item) => item.silent_minutes === null || item.silent_minutes > (item.mains ? 45 : 36 * 60));
+    const lost = zigbee.devices.filter((item) => item.out_of_service !== true &&
+      (item.silent_minutes === null || item.silent_minutes > (item.mains ? 45 : 36 * 60)));
     const routers = lost.filter((item) => item.mains);
     if (lost.length) {
       const label = (item) => `${item.name} (${item.mains ? "rede elétrica" : "bateria"}, ${item.silent_minutes === null ? "sem contato registrado" : `${Math.round(item.silent_minutes / 6) / 10} h sem contato`})`;

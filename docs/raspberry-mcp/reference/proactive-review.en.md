@@ -123,6 +123,13 @@ reconfiguration, three attempts every 15 minutes, notice when exhausted) and
 above Zigbee2MQTT's active test (10 minutes): when the alert shows up, the
 automatic path is already exhausted and the action is physical.
 
+The host review reads the lighting tab's persisted `external_service_v1` because
+it runs outside Node-RED. Only Node-RED counts failures and decides when a
+light is out of service. The review keeps its offline evidence and omits that
+light from the maintenance alert for the same episode. A newer radio contact,
+a return recorded by the flow or missing or invalid evidence restores normal
+monitoring. Other outages remain visible.
+
 `docker.update_recovery` opens P2 `docker.update_recovery_pending` while the
 recovery record of a failed container step stays pending: the next step aborts
 and holds every image update until it is archived and cleared.
