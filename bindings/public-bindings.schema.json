@@ -23,8 +23,9 @@
             "pedestrian_cutoff": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["command_topic", "pulse_ms"],
+              "required": ["command_topic", "pulse_ms", "protection"],
               "properties": {
+                "protection": { "const": "independent_hardware" },
                 "command_topic": { "type": "string", "pattern": "^[^+#\\u0000]+/set$" },
                 "pulse_ms": { "type": "integer", "minimum": 100, "maximum": 2000, "multipleOf": 100 }
               }

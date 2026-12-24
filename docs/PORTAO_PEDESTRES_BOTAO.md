@@ -2,7 +2,7 @@
 
 [Português (principal)](PORTAO_PEDESTRES_BOTAO.md) · [English](PORTAO_PEDESTRES_BOTAO.en.md)
 
-**O pulso de 700 ms vale apenas para a instalação ensaiada.**
+**O ON simples fica bloqueado até a comprovação de um corte físico independente.**
 A configuração do painel Casa inclui
 um botão para pedir um pulso ao relé do portão de pedestres.
 Ele segue o padrão do [portão da garagem](PORTAO_GARAGEM_BOTAO_PULSO.md). Nada
@@ -16,9 +16,10 @@ automação que gere o pulso.
 2. `button.acionar_portao_de_pedestres` emite o evento
    `portao_garagem_pulso_solicitado` com `action: pedestrian_single`, o horário e
    o estado do relé naquele momento.
-3. A aba `garagem` do Node-RED avalia o pedido. Só após a liberação descrita
-   abaixo, envia um único `ON` com `on_time` em segundos (0,7 por padrão).
-   Em paralelo, agenda um `OFF` após o mesmo intervalo. Nunca repete o `ON`.
+3. A aba `garagem` do Node-RED avalia o pedido. Após a liberação, envia
+   uma única mensagem `{"state":"ON"}`. O nó de espera dedicado aguarda
+   `pulse_ms` (700 ms por padrão) e envia `{"state":"OFF"}` ao mesmo destino.
+   O fluxo nunca repete ON nem pede ao firmware Zigbee para controlar o tempo.
 
 A garagem e os pedestres compartilham a entrada do evento e a saída MQTT.
 Cada portão tem sua própria espera e seu próprio comando de desligamento.
@@ -62,7 +63,7 @@ entradas MQTT do botão físico passam pela mesma aba, mas são recusadas. Quem 
 disparar eventos no HA consegue imitar o botão: a origem não é uma credencial.
 
 Com o relé fora do ar, o próprio botão aparece indisponível. O estado do relé é
-o do comando, não o da fechadura: não há sensor que mostre se o portão abriu.
+o do comando, não o da fechadura: o sensor do portão não comprova o destravamento.
 
 ## Permissões
 
@@ -77,29 +78,29 @@ o do comando, não o da fechadura: não há sensor que mostre se o portão abriu
 
 ## Comprovação do desligamento local
 
-O proprietário informou que mediu o contato com a fechadura isolada e que o
-relé desligou sozinho após 700 ms com um único comando temporizado. O ensaio
-anterior via MQTT só registrou `OFF`. Esse registro não confirma a duração.
+A espera controla o intervalo entre os comandos. Uma falha no controlador,
+na rede ou no relé pode impedir a abertura do contato. Quando o relé alimenta
+a fechadura diretamente, perder o OFF pode deixá-la energizada. Mantenha ON
+bloqueado até que um dispositivo físico independente da rede limite a
+alimentação mesmo se o relé permanecer ligado.
 
-O fluxo exige um registro privado separado em
-`roles.garage_gate.pedestrian_cutoff`. O proprietário registra ali
-`command_topic` com o destino exato ensaiado e `pulse_ms` como um número
-inteiro de milissegundos. O exemplo público não contém essa liberação.
-Se faltar o registro ou ele divergir do tópico ou da duração da política,
-o fluxo bloqueia `ON` mesmo que o evento declare uma medição. O desligamento
-corretivo de um relé já ligado continua disponível. O tópico não identifica
-uma troca física de equipamento que reutilize o mesmo nome.
+Em ensaio autorizado, um profissional habilitado deve verificar o corte com a fechadura
+isolada e uma carga de teste adequada. Use o mesmo ON simples e o mesmo caminho
+de envio, sem depender de segunda mensagem. Verifique que a carga permanece
+desenergizada após o corte enquanto ON persistir. Registre equipamento, firmware,
+destino, duração do pulso e interrupção medida na carga. Um ensaio anterior
+com comando temporizado, o valor de um temporizador ou o estado MQTT não bastam.
 
-Exija um ensaio autorizado com a fechadura isolada por profissional habilitado.
-Use a mesma cadeia de envio e o mesmo comando temporizado do lote, sem o
-`OFF` de reforço no ensaio. Registre equipamento, firmware e medição do fechamento e da
-reabertura do contato no intervalo solicitado, sem depender de um segundo
-comando ou da rede. Somente leituras `OFF`, um eco MQTT ou o atributo de tempo
-gravado são inconclusivos. Nunca tente ligar primeiro e programar o corte depois.
-Sem comprovação, mantenha o bloqueio. Remova o registro antes de trocar equipamento,
-firmware, conversor, vínculo ou duração. Repita a medição antes da nova revisão.
+Só depois do ensaio o proprietário registra `command_topic`, `pulse_ms` inteiro
+e `protection` igual a `independent_hardware` em
+`roles.garage_gate.pedestrian_cutoff` nos vínculos privados. O exemplo público
+não contém a liberação. Registros antigos de dois campos mantêm o bloqueio.
+O tópico e a duração devem coincidir exatamente. O fluxo ignora alegações no
+evento e mantém o OFF corretivo quando o relé já está ligado. Remova o registro
+e repita o ensaio e a revisão antes de trocar equipamento, fiação, firmware,
+conversor, vínculo ou tempo. O tópico sozinho não identifica trocas de equipamento.
 
-## Proteção independente
+## Desligamento de contingência no Home Assistant
 
 `portao_pedestre_rele_preso_em_on`, no Home Assistant, envia somente `OFF`. Ela
 fica fora do Node-RED porque precisa valer justamente quando ele cai no meio do
@@ -129,7 +130,8 @@ A fonte geradora é `nodered/tools/configure-garage-gate-flow.mjs`.
 
 Mantenha a instalação bloqueada até comprovar o corte local. Submeta o plano
 exato aos dois revisores protegidos e às duas confirmações do proprietário para
-alto risco. Ambos os resumos ao proprietário devem dizer que um pedido válido
+alto risco. Os dois resumos ao proprietário devem explicar o ON simples e a dependência
+do corte físico independente. Ambos devem dizer que um pedido válido
 fora do bloqueio pode enviar apenas `OFF` e um aviso se o relé já estiver ligado.
 Explique que outro produtor autorizado no HA pode imitar o evento do painel.
 Inclua nos dois resumos o bloqueio temporário de novos pulsos nos dois portões,

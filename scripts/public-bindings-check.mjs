@@ -183,7 +183,8 @@ export function validateBindings(document, { requireAllRoles = true } = {}) {
       const cutoff = binding.pedestrian_cutoff;
       const topic = cutoff?.command_topic;
       if (role !== "garage_gate" || typeof topic !== "string" || topic.trim() !== topic
-          || !/^[^+#\0]+\/set$/.test(topic) || Object.keys(cutoff).length !== 2
+          || !/^[^+#\0]+\/set$/.test(topic) || Object.keys(cutoff).length !== 3
+          || cutoff.protection !== "independent_hardware"
           || !Number.isInteger(cutoff.pulse_ms) || cutoff.pulse_ms < 100 || cutoff.pulse_ms > 2000
           || cutoff.pulse_ms % 100 !== 0
           || (binding.topics?.pedestrian_command !== undefined && binding.topics.pedestrian_command !== topic)

@@ -304,11 +304,15 @@ if (!fromPanel && !testMode) {
     action = "unavailable";
     reason = "relay_unavailable";
 } else if (!testMode && (cutoff?.command_topic !== policy.command_topic
-    || cutoff?.pulse_ms !== policy.pulse_ms)) {
-    // Only a private record matching this relay and pulse can enable ON. TESTE stops at the final dry-run gate.
+    || cutoff?.pulse_ms !== policy.pulse_ms
+    || cutoff?.protection !== "independent_hardware" || Object.keys(cutoff).length !== 3)) {
+    // Legacy timed-command measurements cannot qualify a plain ON.
     action = "blocked";
     reason = "local_cutoff_unverified";
 } else {
+    // Never forward delay control fields from a request to the OFF timer.
+    delete msg.reset;
+    delete msg.flush;
     // The lock starts before ON, so a second press cannot overtake the pulse.
     flow.set(stateKey, { last_pulse_ms: now }, store);
 }
@@ -468,7 +472,7 @@ const linkIn = (id, g, name, links, x, y, wires) => upsert({ id, type: "link in"
 const testGate = (id, name, x, y, production) => upsert({ id, type: "switch", z: TAB, g: PED, name, property: "test_mode", propertyType: "msg", rules: [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], checkall: "true", repair: false, outputs: 2, x, y, wires: [production, ["gar_ped_dry_run_out"]] });
 const copy = (title, message, en) => [{ t: "set", p: "notification_copy", pt: "msg", tot: "json", to: JSON.stringify({ title, message, severity: "warning", translations: { en } }) }];
 
-upsert({ id: "gar_ped_note", type: "comment", z: TAB, g: PED, name: "Pedido manual aceito = um pulso. Esta aba não cria o botão nem agenda abertura.", info: "Edite os valores no nó Política: pulse_ms 100–2.000 em passos de 100 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. O fluxo confere o evento e a origem declarada, mas não distingue um clique de outro produtor autorizado do Home Assistant que envie os mesmos campos. Apenas a saída MQTT é compartilhada na etapa de envio. A espera e o OFF são exclusivos. O registro privado garage_gate.pedestrian_cutoff deve conter o command_topic e o pulse_ms ensaiados. Retire o registro antes de trocar relé, firmware, conversor, vínculo ou tempo. Só libere após medir o corte local e revisar a configuração. TESTE simula essa condição sem acionar o relé.", x: 370, y: 1720, wires: [] });
+upsert({ id: "gar_ped_note", type: "comment", z: TAB, g: PED, name: "Pedido manual aceito = um pulso. Esta aba não cria o botão nem agenda abertura.", info: "Edite os valores no nó Política: pulse_ms 100–2.000 em passos de 100 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. O fluxo confere o evento e a origem declarada, mas não distingue um clique de outro produtor autorizado do Home Assistant que envie os mesmos campos. Apenas a saída MQTT é compartilhada na etapa de envio. A espera e o OFF são exclusivos. O ON é simples. O Node-RED aguarda pulse_ms e envia OFF. Exija corte físico independente da rede. O registro privado garage_gate.pedestrian_cutoff deve conter command_topic, pulse_ms e protection igual a independent_hardware. Retire o registro antes de trocar relé, firmware, conversor, vínculo ou tempo. Só libere após medir o corte local e revisar a configuração. TESTE simula essa condição sem acionar o relé.", x: 370, y: 1720, wires: [] });
 linkIn("gar_ped_request_in", PED, "Receber pedido de pedestres", ["gar_ped_request_out"], 105, 1800, [["gar_ped_policy"]]);
 change("gar_ped_policy", "Política: pulso 700 ms, bloqueio 5 s, validade 4 s", [{ t: "set", p: "pedestrian_policy", pt: "msg", tot: "json", to: JSON.stringify({ pulse_ms: 700, lockout_ms: 5000, max_request_age_ms: 4000 }) }, { t: "set", p: "pedestrian_policy.command_topic", pt: "msg", to: "publicBindings.roles.garage_gate.topics.pedestrian_command", tot: "global" }], 330, 1800, [["gar_ped_request_age"]]);
 // A delay after Home Assistant fires the event must not open the gate late. A
@@ -485,8 +489,8 @@ upsert(functionNode("gar_ped_blocked_terminal", PED, "Diagnóstico: pedido bloqu
 const role = { t: "set", p: "relay_role", pt: "msg", to: "pedestrian_gate", tot: "str" };
 // A retained or queued command could replay ON when the relay reconnects.
 const onceOnly = [{ t: "set", p: "retain", pt: "msg", to: "false", tot: "bool" }, { t: "set", p: "qos", pt: "msg", to: "0", tot: "num" }];
-// Request local cutoff in the same command. This field alone proves no hardware behavior.
-change("gar_ped_pulse_command", "Pulso: ON com tempo solicitado", [role, { t: "set", p: "topic", pt: "msg", to: "pedestrian_policy.command_topic", tot: "msg" }, { t: "set", p: "payload", pt: "msg", to: '$string({"state":"ON","on_time":pedestrian_policy.pulse_ms / 1000})', tot: "jsonata" }, { t: "set", p: "delay", pt: "msg", to: "pedestrian_policy.pulse_ms", tot: "msg" }, ...onceOnly], 2430, 1720, [["gar_ped_pulse_out"]]);
+// Plain ON like the garage. The dedicated delay schedules OFF independently of the Zigbee firmware.
+change("gar_ped_pulse_command", "Pedestres: ON simples", [role, { t: "set", p: "topic", pt: "msg", to: "pedestrian_policy.command_topic", tot: "msg" }, { t: "set", p: "payload", pt: "msg", to: '{"state":"ON"}', tot: "str" }, { t: "set", p: "delay", pt: "msg", to: "pedestrian_policy.pulse_ms", tot: "msg" }, ...onceOnly], 2430, 1720, [["gar_ped_pulse_out"]]);
 linkOut("gar_ped_pulse_out", PED, "Pulso → MQTT e espera", ["gar_ped_effect_on_in", "gar_ped_effect_delay_in"], 2635, 1720);
 change("gar_ped_safe_off_command", "Marcar relé de pedestres", [role, ...onceOnly], 2440, 1780, [["gar_ped_safe_off_out"]]);
 linkOut("gar_ped_safe_off_out", PED, "OFF seguro → MQTT", ["gar_ped_effect_off_in"], 2635, 1780);

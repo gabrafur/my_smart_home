@@ -49,10 +49,6 @@ function world(overrides = {}) {
             msg[rule.p] = await jsonata(rule.to.replace("$millis()", String(now))).evaluate(msg);
             continue;
           }
-          if (id === "gar_ped_pulse_command" && rule.tot === "jsonata") {
-            msg[rule.p] = await jsonata(rule.to).evaluate(msg);
-            continue;
-          }
           if (rule.tot === "jsonata") { // notification hub adapter, covered by its own test
             out.notices.push(msg.notification_copy);
             return;
@@ -88,7 +84,13 @@ function world(overrides = {}) {
         assert.deepEqual([node.id, node.retain, node.qos], ["gar_relay_mqtt_out", "", ""]);
         assert.deepEqual([msg.retain, msg.qos], msg.relay_role ? [false, 0] : [undefined, undefined], "sem retain nem fila");
         return void out.mqtt.push({ topic: msg.topic, payload: JSON.parse(msg.payload) });
-      case "delay": out.waits.push(msg.delay); return next(0, msg);
+      case "delay":
+        if (id === "gar_ped_off_delay") {
+          assert.ok(!("reset" in msg || "flush" in msg));
+          assert.equal(msg.delay, msg.pedestrian_policy.pulse_ms);
+        }
+        out.waits.push(msg.delay);
+        return next(0, msg);
       case "debug": return;
       default: out.other.push(node.type);
     }
@@ -104,13 +106,14 @@ const event = (relay_state, requested_at_ms) => ({
 });
 const press = (w, now, relay, requestedAt = now - 200) =>
   w.run("gar_dashboard_request_in", event(relay, requestedAt), now);
-const ON = { topic: PEDESTRIAN, payload: { state: "ON", on_time: 0.7 } };
+const ON = { topic: PEDESTRIAN, payload: { state: "ON" } };
 const OFF = { topic: PEDESTRIAN, payload: { state: "OFF" } };
 
 // The public example has a destination but no equipment qualification.
-const measured = { command_topic: PEDESTRIAN, pulse_ms: 700 };
+const measured = { protection: "independent_hardware", command_topic: PEDESTRIAN, pulse_ms: 700 };
 const verifiedWorld = (overrides = {}) => world({ cutoff: measured, ...overrides });
-for (const cutoff of [undefined, {}, { ...measured, pulse_ms: 0 }, { ...measured, pulse_ms: "700" },
+for (const cutoff of [undefined, {}, { command_topic: measured.command_topic, pulse_ms: 700 },
+  { ...measured, protection: "on_time" }, { ...measured, pulse_ms: 0 }, { ...measured, pulse_ms: "700" },
   { ...measured, pulse_ms: 600 }, { ...measured, command_topic: "test/different/set" }]) {
   const trial = world({ cutoff });
   const message = event("off", 999_900);
@@ -147,6 +150,12 @@ assert.deepEqual(w.out.notices, []);
 await press(w, 1_005_000, "off");
 assert.deepEqual(w.out.mqtt, [ON, OFF, ON, OFF]);
 assert.equal(w.context.get("garage_gate_state_v1"), undefined, "o portão da garagem não pode ser afetado");
+
+// A forwarded message cannot cancel or drain the OFF timer.
+w = verifiedWorld();
+await w.run("gar_dashboard_request_in", { ...event("off", 999_900), reset: true, flush: true, delay: 99999 }, 1_000_000);
+assert.deepEqual(w.out.mqtt, [ON, OFF]);
+assert.deepEqual(w.out.waits, [700]);
 
 // Relay unavailable, unknown or missing: no pulse, one notice, no lock.
 for (const relay of ["unavailable", "unknown", "", undefined, null]) {
@@ -287,11 +296,11 @@ w = verifiedWorld();
 await w.run("gar_relay_pulse_off", {});
 assert.deepEqual(w.out.mqtt, [{ topic: GARAGE, payload: { state: "OFF" } }]);
 
-// The Zigbee timer is in tenths of a second. Both requests use the same width.
+// Only the native delay varies. Neither MQTT command carries a timer.
 for (const pulse_ms of [100, 700, 1000, 2000]) {
   w = world({ policy: { pulse_ms }, cutoff: { ...measured, pulse_ms } });
   await press(w, 1_000_000, "off");
-  assert.deepEqual(w.out.mqtt, [{ topic: PEDESTRIAN, payload: { state: "ON", on_time: pulse_ms / 1000 } }, OFF]);
+  assert.deepEqual(w.out.mqtt, [ON, OFF]);
   assert.deepEqual(w.out.waits, [pulse_ms]);
   for (const id of ["gar_ped_off_delay", "gar_ped_off_command"]) assert.ok(w.out.visited.has(id));
 }

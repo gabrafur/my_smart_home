@@ -2,7 +2,7 @@
 
 [Português (principal)](PORTAO_PEDESTRES_BOTAO.md) · [English](PORTAO_PEDESTRES_BOTAO.en.md)
 
-**The 700 ms pulse applies only to the tested installation.**
+**Plain ON is blocked until an independent hardware cutoff is verified.**
 The Casa dashboard configuration includes
 a button that asks the pedestrian gate relay for one
 pulse. It follows the [garage gate](PORTAO_GARAGEM_BOTAO_PULSO.en.md) pattern.
@@ -16,10 +16,10 @@ automation produces the pulse.
 2. `button.acionar_portao_de_pedestres` fires the
    `portao_garagem_pulso_solicitado` event with `action: pedestrian_single`, the
    time and the relay state at that moment.
-3. The Node-RED `garagem` tab evaluates the request. Only after clearance as
-   described below does it send a single `ON` with `on_time` in seconds (0.7 by
-   default). In parallel it schedules `OFF` after the same interval. It never
-   retries `ON`.
+3. The Node-RED `garagem` tab checks the request. After clearance it sends
+   one plain `{"state":"ON"}`. A separate native delay waits for `pulse_ms`
+   (700 ms by default) and sends `{"state":"OFF"}` to the same destination.
+   The flow never retries ON or asks the Zigbee firmware to time the pulse.
 
 The garage and pedestrian gates share the event input and MQTT output. Each
 gate has its own delay and shutdown command. A flow without the pedestrian
@@ -62,7 +62,7 @@ inputs of the physical button share the tab but are refused. Anyone able to fire
 events in HA can imitate the button: the origin is not a credential.
 
 When the relay is offline, the button itself shows as unavailable. The relay
-state is the command, not the lock: no sensor shows whether the gate opened.
+state is the command, not the lock: the gate contact cannot confirm that the lock released.
 
 ## Permissions
 
@@ -78,28 +78,28 @@ state is the command, not the lock: no sensor shows whether the gate opened.
 
 ## Verifying local cutoff
 
-The owner reported that the contact was measured with the lock isolated and
-that the relay switched itself off after 700 ms following a single timed command. The earlier
-MQTT test recorded only `OFF`, which does not confirm the duration.
+The delay controls the interval between commands. It cannot guarantee contact
+release if the controller, network or relay fails. When a relay powers a lock
+directly, a lost OFF may leave it energized. Keep ON blocked until hardware
+independent of the network limits power even if the relay stays on.
 
-The flow requires a separate private record under
-`roles.garage_gate.pedestrian_cutoff`. The owner sets `command_topic` to the
-exact destination tested and `pulse_ms` to an integer number of milliseconds.
-The public example omits this clearance. A missing record or a mismatch with
-the destination or configured duration blocks `ON` even if the event claims
-a measurement. Corrective shutdown of an already energized relay remains
-available. A topic cannot detect hardware replacement under the same name.
+In an authorized bench test, a qualified person must verify the independent cutoff with the lock isolated
+and an appropriate test load. Use the same plain ON and delivery path, without
+relying on a second message. Verify that the load stays de-energized after
+cutoff for as long as ON persists. Record the device, firmware, destination, pulse
+duration and measured interruption at the load. An earlier timed-command
+test, a configured timer value or an MQTT status is insufficient.
 
-Require an authorized bench test with the lock isolated by a qualified person.
-Use the same delivery chain and timed command as the batch without the backup
-`OFF` in this test. Record the device, firmware and measurement of contact closure and
-release within the requested interval, without relying on a second command or
-the network. Only seeing `OFF`, an MQTT echo or a stored time attribute is
-inconclusive. Never energize first and program the cutoff afterwards. Without
-evidence keep the block. Remove the record before changing the device, firmware,
-converter, binding or duration. Repeat the measurement before a fresh review.
+Only after that test may the owner record `command_topic`, integer `pulse_ms`
+and `protection` set to `independent_hardware` under
+`roles.garage_gate.pedestrian_cutoff` in private bindings. The public example
+has no clearance. Legacy two-field records fail closed. Topics and duration must
+match exactly. The flow ignores claims in the event and can still send OFF
+when the relay is already on. Remove the record and repeat the test and review
+before changing hardware, wiring, firmware, converter, binding or timing.
+The topic alone cannot identify equipment changes.
 
-## Independent protection
+## Backup shutdown in Home Assistant
 
 `portao_pedestre_rele_preso_em_on`, in Home Assistant, sends only `OFF`. It stays
 outside Node-RED because it must work precisely when Node-RED fails in the
@@ -131,7 +131,8 @@ The generating source is `nodered/tools/configure-garage-gate-flow.mjs`.
 
 Keep installation blocked until local cutoff is proven. Submit the exact plan
 to both protected reviewers and obtain both high-risk owner confirmations.
-Both owner summaries must explain that a valid request outside the lockout can
+Both owner summaries must describe plain ON and the dependency on an independent
+hardware cutoff. Both must explain that a valid request outside the lockout can
 send only `OFF` and a notice when the relay is already on. Explain that another authorized
 HA producer can mimic the dashboard event. Both summaries must also cover
 the temporary block on new pulses at both gates while preserving `OFF`, draining
