@@ -308,15 +308,24 @@ brutos nem recalcula zonas. Uma chegada confirmada com ciclo externo notifica o
 outro residente no estágio `approach`, sem consultar horário, sol ou motor.
 O parâmetro `notification_approach_radius_m` fica visível no tab de pessoas:
 padrão 700 m de HOME, limites de 350 a 1.500 m, rejeição preserva o último valor
-válido. Exige posição anterior fora do raio, nova posição mais próxima dentro
+válido. Na volta longa, exige posição anterior fora do raio, nova posição mais próxima dentro
 dele e ciclo externo confirmado. O contrato exclusivo do aviso não segue para
 a iluminação, que conserva 350 m do portão e os gates de noite e motor ON atual.
 
 Se o GPS pular a amostra de entrada nos 700 m, a chegada canônica em 350 m
 continua como fallback somente quando houve posição anterior fora dos 700 m.
-Uma passagem de volta pelos 350 m durante um passeio inteiramente dentro dos
-700 m não envia aviso de aproximação nem consome a identidade de entrega.
-Nesse caso, HOME confirmado continua disponível para avisar a chegada.
+Uma passagem de volta pelos 350 m, sozinha, não envia aviso nem consome a
+identidade de entrega.
+
+Na volta curta, cujo ponto mais distante ficou entre `near_home_radius_m` (350 m)
+e 700 m, o aviso sai quando a pessoa recua `notification_return_progress_m` a
+partir desse ponto: padrão 150 m, limites de 50 a 300 m, no grupo `0c`. As demais
+exigências continuam: ciclo externo confirmado, posição atual, mais próxima que a
+anterior e fora de HOME. Ele pode avisar sem que a pessoa entre em casa, quando
+ela só se aproxima; nesse caso, a chegada seguinte na mesma viagem não gera
+“chegou”, porque os dois avisos têm a mesma identidade. Se ela depois se afastar além de 700 m mais o recuo, começa
+outra identidade e a volta longa avisa de novo. Sem posição intermediária do GPS,
+só HOME confirmado avisa a chegada.
 A mesma identidade persistente de viagem deduplica 700/350 m mesmo depois de
 10 minutos e após restart. A consulta do recibo e a reserva de entrega ocorrem
 na mesma operação síncrona. O gate final consome cada reserva uma vez, inclusive
@@ -340,7 +349,8 @@ mesma chegada, e não outro aviso.
 
 Teste manual sem efeitos: no grupo `3c` de `localizacao_pessoas`, execute RESET,
 800 m, aguarde 60 s, 900 m (saída: sem aviso), 650 m (retorno: aviso simulado),
-300 m (mesma viagem: sem novo aviso). O caminho usa normalização, lifecycle,
+300 m (mesma viagem: sem novo aviso). Para a volta curta, execute RESET, 450 m,
+aguarde 60 s, 550 m (sem aviso) e 380 m (aviso simulado). O caminho usa normalização, lifecycle,
 gates e o terminal `resident_notifications_dry_run_terminal`; nenhum push ou
 dispositivo é acionado. O reset e a memória sintética ficam separados da produção.
 A zona HA de 700 m oferece mais um gatilho ao iOS, mas não garante entrega exata

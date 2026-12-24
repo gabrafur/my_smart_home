@@ -1197,7 +1197,7 @@ for (const [name, ageMs, elapsed] of [
 // Independent notification boundary: real selection/lifecycle, both residents.
 for (const role of ["resident_primary", "resident_secondary"]) {
   const state = memory();
-  const globals = runtimeGlobal({ notification_approach_radius_m: 700 });
+  const globals = runtimeGlobal({ notification_approach_radius_m: 700, notification_return_progress_m: 150 });
   const call = (id, msg) => run(id, msg, state, globals);
   const step = (distance, options = {}) => {
     clock += 61000;
@@ -1234,7 +1234,7 @@ for (const role of ["resident_primary", "resident_secondary"]) {
 }
 for (const bad of [{ ageMs: 16 * 60000 }, { accuracy: 500 }, { coordinates: false }]) {
   const state = memory();
-  const globals = runtimeGlobal({ notification_approach_radius_m: 700 });
+  const globals = runtimeGlobal({ notification_approach_radius_m: 700, notification_return_progress_m: 150 });
   const call = (id, msg) => run(id, msg, state, globals);
   const step = (distance, extra = {}) => {
     clock += 61000;
@@ -1249,10 +1249,10 @@ for (const bad of [{ ageMs: 16 * 60000 }, { accuracy: 500 }, { coordinates: fals
     "direct HOME cannot fabricate anticipation");
 }
 
-// A local bend inside 700 m is not an early notice; the later real crossing is.
+// A bend inside 700 m notifies once; a later trip beyond 700 m notifies again.
 for (const role of ["resident_primary", "resident_secondary"]) {
   const state = memory();
-  const globals = runtimeGlobal({ notification_approach_radius_m: 700 });
+  const globals = runtimeGlobal({ notification_approach_radius_m: 700, notification_return_progress_m: 150 });
   const call = (id, msg) => run(id, msg, state, globals);
   const step = (meters) => {
     clock += 61000;
@@ -1267,28 +1267,85 @@ for (const role of ["resident_primary", "resident_secondary"]) {
   const notices = rows => rows.flatMap(row => [row[4]].flat()).filter(Boolean);
   step(20); step(180); step(400); step(500);
   const bend = step(280);
-  assert.equal(notices(bend).length, 0, "lighting radius must not consume the notification journey");
+  const local = notices(bend);
+  assert.equal(local.length, 1, "coming back 150 m from the farthest point notifies");
+  assert.equal(local[0].payload.notification_only, true);
   assert(bend.some(row => row[1]), "the lighting arrival contract remains independent");
-  step(360); step(800); step(1600); step(1000);
+  assert.equal(notices([...step(360), ...step(800), ...step(1600), ...step(1000)]).length, 0);
   const returning = notices(step(650));
+  assert.notEqual(returning[0].payload.notification_cycle_id, local[0].payload.notification_cycle_id,
+    "the short notice must not consume the longer trip");
   assert.equal(returning.length, 1, "the actual inward crossing must still notify");
   assert.equal(returning[0].payload.notification_only, true);
   const home = notices(step(20));
   assert.equal(home.length, 1);
   assert.equal(home[0].payload.notification_cycle_id, returning[0].payload.notification_cycle_id);
-  // Another short trip never leaves 700 m: only confirmed HOME is a fallback.
-  step(200); step(500); step(550);
-  assert.equal(notices(step(280)).length, 0);
+  // Another short trip: early notice, then HOME with the same delivery identity.
+  assert.equal(notices([...step(200), ...step(500), ...step(550)]).length, 0);
+  const shortReturn = notices(step(380));
+  assert.equal(shortReturn.length, 1);
+  assert.equal(notices(step(360)).length, 0, "same short trip once only");
   const localHome = notices(step(20));
   assert.equal(localHome.length, 1);
   assert.equal(localHome[0].payload.arrival_stage, "home");
+  assert.equal(localHome[0].payload.notification_cycle_id, shortReturn[0].payload.notification_cycle_id);
   assert.notEqual(localHome[0].payload.notification_cycle_id, home[0].payload.notification_cycle_id);
 }
 
-// Manual 700m controls use the same lifecycle and isolated state.
+// Short trips: limits, invalid samples, saved cycles and rearm, both residents.
+for (const role of ["resident_primary", "resident_secondary"]) {
+  const journey = (overrides = {}) => {
+    const state = memory();
+    const globals = runtimeGlobal({ notification_approach_radius_m: 700, notification_return_progress_m: 150, ...overrides });
+    const call = (id, msg) => run(id, msg, state, globals);
+    const step = (meters, options = {}) => {
+      clock += 61000;
+      const message = input(tracker(primaryId, "not_home", { distanceM: role === "resident_primary" ? meters : 20, ...(role === "resident_primary" ? options : {}) }),
+        tracker(fallbackId, "unavailable", { coordinates: false }), role);
+      if (role === "resident_secondary") {
+        message.payload.resident_secondary = tracker("device_tracker.mobile_secondary_source_1", "not_home", { distanceM: meters, ...options });
+        message.payload.resident_secondary_icloud = tracker("device_tracker.mobile_secondary_source_2", "unavailable", { coordinates: false });
+      }
+      return runPeopleVisualEvents(call, message);
+    };
+    const walk = (...meters) => meters.flatMap(distance => step(distance))
+      .flatMap(row => [row[4]].flat()).filter(item => item?.payload?.notification_only);
+    return { state, step, walk };
+  };
+  const count = (meters, overrides) => journey(overrides).walk(...meters).length;
+  assert.equal(count([20, 200, 450, 550, 380, 360]), 1, "short trip notifies once");
+  assert.equal(count([20, 200, 450, 550, 480, 390, 370]), 1, "progress adds up across samples");
+  assert.equal(count([20, 200, 450, 550, 480, 420]), 0, "accumulated progress below the limit");
+  assert.equal(count([20, 200, 450, 550, 650]), 0, "outbound trip");
+  assert.equal(count([20, 200, 500, 550, 480, 540, 470, 550]), 0, "small moves at the destination");
+  assert.equal(count([20, 200, 300, 340, 150]), 0, "never left near_home");
+  assert.equal(count([20, 200, 500, 550, 401]), 0, "149 m is not enough");
+  assert.equal(count([20, 200, 500, 550, 400]), 1, "150 m is enough");
+  assert.equal(count([20, 200, 500, 550, 20]), 0, "HOME without an intermediate position is not anticipation");
+  assert.equal(count([20, 200, 500, 550, 380], { notification_return_progress_m: undefined }), 0,
+    "a policy saved before the parameter keeps the previous rule");
+  assert.equal(count([20, 200, 500, 550, 380, 720, 690, 720, 600]), 1, "oscillation at 700 m does not rearm");
+  assert.equal(count([20, 200, 500, 550, 380, 851, 1000, 650]), 2, "a longer trip after the short notice notifies");
+  assert.equal(count([20, 800, 1000, 650, 900, 1000, 650]), 1, "a long trip still notifies once");
+  for (const bad of [{ ageMs: 16 * 60000 }, { accuracy: 500 }, { coordinates: false }]) {
+    const trip = journey();
+    trip.walk(20, 200, 500, 550);
+    assert.equal(trip.step(380, bad).filter(row => row[4]?.payload?.notification_only).length, 0,
+      "invalid GPS cannot authorize a short-trip notice");
+  }
+  const unarmed = journey({ external_cycle_confirm_seconds: 600 });
+  assert.equal(unarmed.walk(20, 200, 500, 550, 380).length, 0, "unconfirmed trip");
+  const legacy = journey();
+  legacy.walk(20, 200, 500, 550);
+  const saved = legacy.state.get("people_notification_cycles_v1");
+  delete saved.residents[role].peak_m;
+  assert.equal(legacy.walk(380).length, 1, "a cycle saved before peak_m uses its last distance");
+}
+
+// Manual controls use the same lifecycle and isolated state.
 {
   const state = memory();
-  const globals = runtimeGlobal({ notification_approach_radius_m: 700 });
+  const globals = runtimeGlobal({ notification_approach_radius_m: 700, notification_return_progress_m: 150 });
   const call = (id, msg) => run(id, msg, state, globals);
   const step = (meters, reset = false) => {
     clock += 61000;
@@ -1308,6 +1365,10 @@ for (const role of ["resident_primary", "resident_secondary"]) {
   assert.equal(state.get("people_notification_cycles_v1"), undefined);
   step(20, true);
   assert.equal(step(650).map(row => row[4]).filter(Boolean).length, 0);
+  step(20, true); step(450); step(550);
+  const shortTrip = step(380).map(row => row[4]).filter(Boolean);
+  assert.equal(shortTrip.length, 1, "manual short trip");
+  assert.equal(shortTrip[0].payload.test_mode, true);
 }
 
 Date.now = originalNow;

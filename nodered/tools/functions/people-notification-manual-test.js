@@ -20,7 +20,7 @@ const tracker = (role, meters, zone) => ({
         location_observed_at: stamp, source_reported_at: stamp }
 });
 msg._location_test = true;
-msg._location_test_case = "notification_700_" + (reset ? "reset" : distance);
+msg._location_test_case = "notification_return_" + (reset ? "reset" : distance);
 msg.payload = {
     event: "location_update", test_mode: true, source: "resident_primary",
     trigger_state: state, trigger_prev_state: previous,

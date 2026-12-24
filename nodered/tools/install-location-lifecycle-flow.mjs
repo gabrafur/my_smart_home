@@ -148,11 +148,12 @@ for (const [i, item] of [
   ["people_approach_radius_m", "Raio de renovação no retorno — 1500 m [350..3000]", 1500],
   ["people_approach_refresh_seconds", "GPS no retorno — 60 s [60..300]", 60],
   ["notification_approach_radius_m", "Aviso de retorno — 700 m [350..1500]", 700],
+  ["notification_return_progress_m", "Recuo na volta curta — 150 m [50..300]", 150],
 ].entries()) {
   const [topic, name, value] = item;
   inject("people_visual_config_" + topic, refreshConfig.id, name, topic, value,
     i < 3 || i === 5 ? 3450 : 4000,
-    140 + (i < 3 ? i : i === 5 ? 3 : i === 6 ? 2 : i === 7 ? 3 : i - 3) * 60,
+    140 + (i < 3 ? i : i === 5 ? 3 : i === 6 ? 2 : i === 7 ? 3 : i === 8 ? 4 : i - 3) * 60,
     "people_visual_refresh_config_" + (i < 3 || i === 5 ? "left" : "right") + "_out");
 }
 for (const [side, x] of [["left", 3680], ["right", 4230]]) {
@@ -292,10 +293,11 @@ linkOut("people_visual_wake_ring_first_out", lifecycle.id,
 linkOut("people_visual_wake_ring_second_out", lifecycle.id,
   "2ª sonda → refresh seletivo", "people_visual_arrival_refresh_in", 6570, 630);
 const notifyTests = group("people_visual_notification_tests_group",
-  "3c. TESTE seguro: reset → 800 m → aguarde 60 s → 900 m (saída) → 650 m → 300 m (sem duplicar)",
-  64, 2690, 1600, 260);
+  "3c. TESTE seguro, 60 s entre passos. Longa: reset → 1 → 2 → 3 → 4 (sem duplicar). Curta: reset → 5 → 6 → 7",
+  64, 2690, 1600, 400);
 for (const [i, [label, meters]] of [["RESET", 20], ["1: fora", 800],
-  ["2: saída", 900], ["3: retorno", 650], ["4: dedupe", 300]].entries()) {
+  ["2: saída", 900], ["3: retorno", 650], ["4: dedupe", 300],
+  ["5: curta", 450], ["6: ponto mais longe", 550], ["7: volta curta", 380]].entries()) {
   const control = inject("people_visual_notification_test_" + i, notifyTests.id,
     label + " — " + meters + " m", i === 0 ? "reset" : "position", meters,
     230 + (i % 3) * 310, 2760 + Math.floor(i / 3) * 70,

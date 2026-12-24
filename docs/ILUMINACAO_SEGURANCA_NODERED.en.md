@@ -313,7 +313,7 @@ from that producer's trackers and zone decisions. A confirmed arrival with
 an external cycle notifies the other resident at the `approach` stage
 regardless of time, sun or engine state. The `notification_approach_radius_m`
 setting is visible on the people tab. It defaults to 700 m from HOME, accepts
-350 to 1,500 m, and a rejection preserves the last valid value. It requires a
+350 to 1,500 m, and a rejection preserves the last valid value. A long return requires a
 previous position outside the radius, a closer new position within it and a
 confirmed external cycle. The notification-only contract stays in its flow.
 Lighting retains its 350 m from the gate and the night and current engine ON
@@ -321,9 +321,21 @@ gates.
 
 If GPS skips the 700 m entry sample, the canonical 350 m arrival remains a
 fallback only when the prior position was outside 700 m. Crossing back through
-350 m on a trip entirely within 700 m leaves the approach notification
-unsent and its delivery identity available. Confirmed HOME can still notify
-the arrival. The same persistent trip identity deduplicates 700 m and 350 m
+350 m is not enough by itself: it sends nothing and leaves the delivery
+identity available.
+
+On a short trip, whose farthest point stayed between `near_home_radius_m`
+(350 m) and 700 m, the notification goes out when the person comes back by
+`notification_return_progress_m` from that point: 150 m by default, 50 to 300 m,
+in group `0c`. The other requirements remain: confirmed external cycle, current
+position, closer than the previous one and outside HOME. It can notify without
+the person entering the house, when they only pass nearby. The arrival that
+follows on the same trip then sends no `chegou`, because both share one
+identity. If they later move
+beyond 700 m plus that distance, another identity starts and the long return
+notifies again. Without an intermediate GPS position, only confirmed HOME
+notifies the arrival.
+The same persistent trip identity deduplicates 700 m and 350 m
 after 10 minutes and after restart. Receipt lookup and delivery reservation
 happen in the same synchronous operation. The final gate consumes each
 reservation once, including when the same message follows concurrent paths.
@@ -349,6 +361,8 @@ physical effect for the same arrival.
 For a no-effect manual test, in group `3c` of `localizacao_pessoas`, run
 `RESET`, 800 m, wait 60 s, then 900 m (departure, no notification), 650 m
 (return, simulated notification) and 300 m (same trip, no new notification).
+For the short trip, run `RESET`, 450 m, wait 60 s, 550 m (no notification) and
+380 m (simulated notification).
 This path uses normalization, lifecycle, gates and
 `resident_notifications_dry_run_terminal`, with no push or device action.
 Reset and synthetic memory are separate from production. The 700 m HA zone

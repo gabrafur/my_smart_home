@@ -48603,7 +48603,7 @@
     },
     {
         "finalize": "",
-        "func": "const DEFAULTS = {\n    near_home_radius_m: 350,\n    notification_approach_radius_m: 700,\n    home_radius_m: 100,\n    location_fresh_minutes: 15,\n    source_report_fresh_minutes: 75,\n    recency_tie_seconds: 60,\n    max_gps_accuracy_m: 100,\n    vehicle_location_fresh_minutes: 30,\n    movement_threshold_m: 250,\n    arrival_recovery_minutes: 15,\n    local_excursion_minutes: 90,\n    near_home_refresh_minutes: 5,\n    people_refresh_minutes: 10,\n    people_approach_radius_m: 1500,\n    people_approach_refresh_seconds: 60,\n    people_refresh_retry_seconds: 60,\n    people_refresh_attempts: 3,\n    people_refresh_backoff_minutes: 30,\n    people_refresh_backoff_max_minutes: 240,\n    arrival_dedupe_minutes: 10,\n    primary_home_grace_minutes: 10,\n    external_cycle_confirm_seconds: 60,\n    wake_ring_refresh_delay_seconds: 45,\n    wake_ring_refresh_repeat_seconds: 60,\n    future_tolerance_seconds: 60,\n    vehicle_signal_fresh_minutes: 5,\n    vehicle_recovery_hours: 24\n};\nconst LIMITS = {\n    near_home_radius_m: [50, 1500],\n    notification_approach_radius_m: [350, 1500],\n    home_radius_m: [20, 500],\n    location_fresh_minutes: [1, 120],\n    source_report_fresh_minutes: [5, 1440],\n    recency_tie_seconds: [0, 300],\n    max_gps_accuracy_m: [5, 1000],\n    vehicle_location_fresh_minutes: [5, 180],\n    movement_threshold_m: [10, 2000],\n    arrival_recovery_minutes: [3, 30],\n    local_excursion_minutes: [15, 180],\n    near_home_refresh_minutes: [3, 14],\n    people_refresh_minutes: [3, 14],\n    people_approach_radius_m: [350, 3000],\n    people_approach_refresh_seconds: [60, 300],\n    people_refresh_retry_seconds: [60, 300],\n    people_refresh_attempts: [1, 5],\n    people_refresh_backoff_minutes: [15, 60],\n    people_refresh_backoff_max_minutes: [60, 240],\n    arrival_dedupe_minutes: [1, 60],\n    primary_home_grace_minutes: [1, 60],\n    external_cycle_confirm_seconds: [15, 600],\n    wake_ring_refresh_delay_seconds: [15, 180],\n    wake_ring_refresh_repeat_seconds: [30, 180],\n    future_tolerance_seconds: [0, 300],\n    vehicle_signal_fresh_minutes: [1, 30],\n    vehicle_recovery_hours: [1, 168]\n};\nconst topic = String(msg.topic ?? \"\");\nconst value = Number(msg.payload);\nconst bounds = LIMITS[topic];\nif (!bounds || !Number.isFinite(value) || value < bounds[0] || value > bounds[1]) {\n    msg.location_policy_rejection = {\n        parameter: topic || null,\n        rejected_value: msg.payload,\n        limits: bounds ?? null,\n        preserved: true\n    };\n    return [null, msg];\n}\nconst previous = global.get(\"location_policy_v1\", \"persistent\");\nconst base = previous?.version === 1 && previous?.complete === true\n    ? previous\n    : DEFAULTS;\nmsg.location_policy_candidate = {\n    ...DEFAULTS,\n    ...base,\n    [topic]: value,\n    version: 1,\n    owner: \"node_red\",\n    complete: true,\n    updated_at: Date.now()\n};\nif (msg.location_policy_candidate.near_home_refresh_minutes >=\n    msg.location_policy_candidate.location_fresh_minutes ||\n    msg.location_policy_candidate.people_refresh_minutes >=\n    msg.location_policy_candidate.location_fresh_minutes ||\n    !Number.isInteger(msg.location_policy_candidate.people_refresh_attempts) ||\n    msg.location_policy_candidate.people_refresh_backoff_minutes >\n    msg.location_policy_candidate.people_refresh_backoff_max_minutes) {\n    msg.location_policy_rejection = {\n        parameter: topic,\n        rejected_value: msg.payload,\n        reason: \"near_home_refresh_must_precede_location_stale\",\n        preserved: true\n    };\n    return [null, msg];\n}\ndelete msg.location_policy_candidate.people_fast_refresh_radius_m;\nreturn [msg, null];",
+        "func": "const DEFAULTS = {\n    near_home_radius_m: 350,\n    notification_approach_radius_m: 700,\n    notification_return_progress_m: 150,\n    home_radius_m: 100,\n    location_fresh_minutes: 15,\n    source_report_fresh_minutes: 75,\n    recency_tie_seconds: 60,\n    max_gps_accuracy_m: 100,\n    vehicle_location_fresh_minutes: 30,\n    movement_threshold_m: 250,\n    arrival_recovery_minutes: 15,\n    local_excursion_minutes: 90,\n    near_home_refresh_minutes: 5,\n    people_refresh_minutes: 10,\n    people_approach_radius_m: 1500,\n    people_approach_refresh_seconds: 60,\n    people_refresh_retry_seconds: 60,\n    people_refresh_attempts: 3,\n    people_refresh_backoff_minutes: 30,\n    people_refresh_backoff_max_minutes: 240,\n    arrival_dedupe_minutes: 10,\n    primary_home_grace_minutes: 10,\n    external_cycle_confirm_seconds: 60,\n    wake_ring_refresh_delay_seconds: 45,\n    wake_ring_refresh_repeat_seconds: 60,\n    future_tolerance_seconds: 60,\n    vehicle_signal_fresh_minutes: 5,\n    vehicle_recovery_hours: 24\n};\nconst LIMITS = {\n    near_home_radius_m: [50, 1500],\n    notification_approach_radius_m: [350, 1500],\n    notification_return_progress_m: [50, 300],\n    home_radius_m: [20, 500],\n    location_fresh_minutes: [1, 120],\n    source_report_fresh_minutes: [5, 1440],\n    recency_tie_seconds: [0, 300],\n    max_gps_accuracy_m: [5, 1000],\n    vehicle_location_fresh_minutes: [5, 180],\n    movement_threshold_m: [10, 2000],\n    arrival_recovery_minutes: [3, 30],\n    local_excursion_minutes: [15, 180],\n    near_home_refresh_minutes: [3, 14],\n    people_refresh_minutes: [3, 14],\n    people_approach_radius_m: [350, 3000],\n    people_approach_refresh_seconds: [60, 300],\n    people_refresh_retry_seconds: [60, 300],\n    people_refresh_attempts: [1, 5],\n    people_refresh_backoff_minutes: [15, 60],\n    people_refresh_backoff_max_minutes: [60, 240],\n    arrival_dedupe_minutes: [1, 60],\n    primary_home_grace_minutes: [1, 60],\n    external_cycle_confirm_seconds: [15, 600],\n    wake_ring_refresh_delay_seconds: [15, 180],\n    wake_ring_refresh_repeat_seconds: [30, 180],\n    future_tolerance_seconds: [0, 300],\n    vehicle_signal_fresh_minutes: [1, 30],\n    vehicle_recovery_hours: [1, 168]\n};\nconst topic = String(msg.topic ?? \"\");\nconst value = Number(msg.payload);\nconst bounds = LIMITS[topic];\nif (!bounds || !Number.isFinite(value) || value < bounds[0] || value > bounds[1]) {\n    msg.location_policy_rejection = {\n        parameter: topic || null,\n        rejected_value: msg.payload,\n        limits: bounds ?? null,\n        preserved: true\n    };\n    return [null, msg];\n}\nconst previous = global.get(\"location_policy_v1\", \"persistent\");\nconst base = previous?.version === 1 && previous?.complete === true\n    ? previous\n    : DEFAULTS;\nmsg.location_policy_candidate = {\n    ...DEFAULTS,\n    ...base,\n    [topic]: value,\n    version: 1,\n    owner: \"node_red\",\n    complete: true,\n    updated_at: Date.now()\n};\nif (msg.location_policy_candidate.near_home_refresh_minutes >=\n    msg.location_policy_candidate.location_fresh_minutes ||\n    msg.location_policy_candidate.people_refresh_minutes >=\n    msg.location_policy_candidate.location_fresh_minutes ||\n    !Number.isInteger(msg.location_policy_candidate.people_refresh_attempts) ||\n    msg.location_policy_candidate.people_refresh_backoff_minutes >\n    msg.location_policy_candidate.people_refresh_backoff_max_minutes) {\n    msg.location_policy_rejection = {\n        parameter: topic,\n        rejected_value: msg.payload,\n        reason: \"near_home_refresh_must_precede_location_stale\",\n        preserved: true\n    };\n    return [null, msg];\n}\ndelete msg.location_policy_candidate.people_fast_refresh_radius_m;\nreturn [msg, null];",
         "g": "people_location_policy_group_v1",
         "id": "people_visual_policy_validate",
         "initialize": "",
@@ -64791,7 +64791,7 @@
         "z": "ea0a6aa0d24ff863"
     },
     {
-        "h": 282,
+        "h": 342,
         "id": "people_visual_refresh_config_group",
         "name": "0c. Renovação GPS — idade, retry e limites por morador",
         "nodes": [
@@ -64804,7 +64804,8 @@
             "people_visual_refresh_config_right_out",
             "people_visual_config_people_approach_radius_m",
             "people_visual_config_people_approach_refresh_seconds",
-            "people_visual_config_notification_approach_radius_m"
+            "people_visual_config_notification_approach_radius_m",
+            "people_visual_config_notification_return_progress_m"
         ],
         "style": {
             "color": "#1f2937",
@@ -68889,7 +68890,7 @@
     },
     {
         "finalize": "",
-        "func": "const data = msg._people;\nif (!data) return null;\nconst key = \"people_notification_cycles_v1\" + (data.test_mode ? \"__test\" : \"\");\nconst store = data.test_mode ? undefined : \"persistent\";\nconst saved = flow.get(key, store);\nconst state = saved?.version === 1 ? saved : { version: 1, residents: {} };\nconst radius = Number(data.policy.notification_approach_radius_m);\ndata.notification_candidates = [];\nfor (const [role, resident] of Object.entries(data.people)) {\nconst observedAt = resident?.updated_at;\nconst distance = resident?.distance_m;\nlet cycle = state.residents[role];\n// Paired snapshots also carry new GPS positions without a zone transition.\n// Only a newer canonical observation advances the saved position.\nconst current = resident?.ready === true &&\n    resident.stale !== true && Number.isFinite(distance) &&\n    Number.isFinite(observedAt) && observedAt > 0 &&\n    observedAt <= Date.now() + data.policy.future_tolerance_seconds * 1000 &&\n    Date.now() - observedAt <= data.policy.location_fresh_minutes * 60000;\nif (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed_at)) {\n    if (!cycle || cycle.radius_m !== radius || cycle.completed && !resident.current_home) {\n        cycle = { id: role + \":\" + observedAt, radius_m: radius,\n            outside: false, issued: false, completed: false };\n    }\n    const eligible = !cycle.issued && !cycle.completed && cycle.outside &&\n        distance <= radius && distance < cycle.distance_m && !resident.current_home &&\n        data.armed[role] === true;\n    if (eligible) data.notification_candidates.push({ role, resident, cycle });\n    if (distance > radius) cycle.outside = true;\n    if (resident.current_home) cycle.completed = true;\n    cycle.observed_at = observedAt;\n    cycle.distance_m = distance;\n    state.residents[role] = cycle;\n}\n}\n// A 350 m lighting arrival cannot bypass the independent notification radius.\n// Keep HOME confirmation for local trips and missed wider crossings.\n// Once the early event exists, later events share its identity for delivery\n// dedupe; lighting retains its original contract and independent radius.\ndata.notification = data.arrival ? { ...data.arrival, payload: { ...data.arrival.payload } } : null;\nconst cycle = state.residents[data.source];\nif (data.notification?.payload.arrival_stage === \"approach\" && cycle?.outside !== true)\n    data.notification = null;\nif (cycle && data.notification?.payload) {\n    data.notification.payload.notification_cycle_id = cycle.id;\n}\ndata.notification_eligible = data.notification_candidates.length > 0;\ndata.notification_state = state;\ndata.notification_state_key = key;\nflow.set(key, state, store);\nreturn msg;",
+        "func": "const data = msg._people;\nif (!data) return null;\nconst key = \"people_notification_cycles_v1\" + (data.test_mode ? \"__test\" : \"\");\nconst store = data.test_mode ? undefined : \"persistent\";\nconst saved = flow.get(key, store);\nconst state = saved?.version === 1 ? saved : { version: 1, residents: {} };\nconst radius = Number(data.policy.notification_approach_radius_m);\nconst nearRadius = Number(data.policy.near_home_radius_m);\nconst progress = Number(data.policy.notification_return_progress_m);\ndata.notification_candidates = [];\nfor (const [role, resident] of Object.entries(data.people)) {\nconst observedAt = resident?.updated_at;\nconst distance = resident?.distance_m;\nlet cycle = state.residents[role];\n// Paired snapshots also carry new GPS positions without a zone transition.\n// Only a newer canonical observation advances the saved position.\nconst current = resident?.ready === true &&\n    resident.stale !== true && Number.isFinite(distance) &&\n    Number.isFinite(observedAt) && observedAt > 0 &&\n    observedAt <= Date.now() + data.policy.future_tolerance_seconds * 1000 &&\n    Date.now() - observedAt <= data.policy.location_fresh_minutes * 60000;\nif (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed_at)) {\n    // A short-trip notice must not consume the notice of a longer trip.\n    const extended = cycle?.short === true && cycle.issued &&\n        distance > radius + progress;\n    if (!cycle || cycle.radius_m !== radius || extended ||\n        cycle.completed && !resident.current_home) {\n        cycle = { id: role + \":\" + observedAt, radius_m: radius,\n            outside: false, issued: false, completed: false };\n    }\n    // Short trip: the farthest point stayed between near_home and the notice\n    // radius and the resident already came back by the configured progress.\n    // Cycles saved before peak_m existed start from their last distance.\n    const peak = cycle.peak_m ?? cycle.distance_m;\n    const short = !cycle.outside && peak > nearRadius && progress > 0 &&\n        peak - distance >= progress;\n    const eligible = !cycle.issued && !cycle.completed && (cycle.outside || short) &&\n        distance <= radius && distance < cycle.distance_m && !resident.current_home &&\n        data.armed[role] === true;\n    if (eligible) {\n        cycle.short = short;\n        data.notification_candidates.push({ role, resident, cycle });\n    }\n    cycle.peak_m = Math.max(peak ?? 0, distance);\n    if (distance > radius) cycle.outside = true;\n    if (resident.current_home) cycle.completed = true;\n    cycle.observed_at = observedAt;\n    cycle.distance_m = distance;\n    state.residents[role] = cycle;\n}\n}\n// A 350 m lighting arrival cannot bypass the independent notification radius.\n// Keep HOME confirmation for local trips and missed wider crossings.\n// Once the early event exists, later events share its identity for delivery\n// dedupe; lighting retains its original contract and independent radius.\ndata.notification = data.arrival ? { ...data.arrival, payload: { ...data.arrival.payload } } : null;\nconst cycle = state.residents[data.source];\nif (data.notification?.payload.arrival_stage === \"approach\" && cycle?.outside !== true)\n    data.notification = null;\nif (cycle && data.notification?.payload) {\n    data.notification.payload.notification_cycle_id = cycle.id;\n}\ndata.notification_eligible = data.notification_candidates.length > 0;\ndata.notification_state = state;\ndata.notification_state_key = key;\nflow.set(key, state, store);\nreturn msg;",
         "g": "people_visual_notification_group",
         "id": "people_visual_notification_facts",
         "initialize": "",
@@ -68991,9 +68992,9 @@
         "z": "ea0a6aa0d24ff863"
     },
     {
-        "h": 260,
+        "h": 400,
         "id": "people_visual_notification_tests_group",
-        "name": "3c. TESTE seguro: reset → 800 m → aguarde 60 s → 900 m (saída) → 650 m → 300 m (sem duplicar)",
+        "name": "3c. TESTE seguro, 60 s entre passos. Longa: reset → 1 → 2 → 3 → 4 (sem duplicar). Curta: reset → 5 → 6 → 7",
         "nodes": [
             "people_visual_notification_test_0",
             "people_visual_notification_test_1",
@@ -69009,7 +69010,14 @@
             "notification_hub_wire_out_dc6d4cb0f302",
             "notification_hub_wire_in_dc6d4cb0f302",
             "notification_hub_wire_out_7bff331f05fb",
-            "notification_hub_wire_in_7bff331f05fb"
+            "notification_hub_wire_in_7bff331f05fb",
+            "people_visual_notification_test_5",
+            "people_visual_notification_test_6",
+            "people_visual_notification_test_7",
+            "notification_hub_wire_out_25efe1d8f8ad",
+            "notification_hub_wire_in_25efe1d8f8ad",
+            "notification_hub_wire_out_0e636b43ae27",
+            "notification_hub_wire_in_0e636b43ae27"
         ],
         "style": {
             "color": "#1f2937",
@@ -69178,7 +69186,7 @@
     },
     {
         "finalize": "",
-        "func": "const key = \"people_notification_manual_v1__test\";\nconst policy = global.get(\"location_policy_v1\", \"persistent\");\nconst distance = Number(msg.payload);\nconst reset = msg.topic === \"reset\";\nif (reset) {\n    for (const name of [\"people_notification_cycles_v1\", \"security_people_recovery_v1\",\n        \"people_arrival_armed\", \"people_context_v1\", \"people_notification_manual_v1\"])\n        flow.set(name + \"__test\", undefined);\n}\nconst previous = flow.get(key) ?? \"home\";\nconst state = distance <= policy.home_radius_m ? \"home\" :\n    distance <= policy.near_home_radius_m ? \"near_home\" : \"not_home\";\nflow.set(key, state);\nconst stamp = new Date().toISOString();\nconst tracker = (role, meters, zone) => ({\n    entity_id: \"device_tracker.\" + role + \"_location\", state: zone,\n    last_changed: stamp, last_updated: stamp,\n    attributes: { latitude: 0, longitude: 0, gps_accuracy: 10,\n        canonical_distance_home_m: meters, canonical_distance_gate_m: meters,\n        location_observed_at: stamp, source_reported_at: stamp }\n});\nmsg._location_test = true;\nmsg._location_test_case = \"notification_700_\" + (reset ? \"reset\" : distance);\nmsg.payload = {\n    event: \"location_update\", test_mode: true, source: \"resident_primary\",\n    trigger_state: state, trigger_prev_state: previous,\n    resident_primary_selected: tracker(\"resident_primary\", distance, state),\n    resident_secondary_selected: tracker(\"resident_secondary\", 20, \"home\")\n};\nreturn msg;",
+        "func": "const key = \"people_notification_manual_v1__test\";\nconst policy = global.get(\"location_policy_v1\", \"persistent\");\nconst distance = Number(msg.payload);\nconst reset = msg.topic === \"reset\";\nif (reset) {\n    for (const name of [\"people_notification_cycles_v1\", \"security_people_recovery_v1\",\n        \"people_arrival_armed\", \"people_context_v1\", \"people_notification_manual_v1\"])\n        flow.set(name + \"__test\", undefined);\n}\nconst previous = flow.get(key) ?? \"home\";\nconst state = distance <= policy.home_radius_m ? \"home\" :\n    distance <= policy.near_home_radius_m ? \"near_home\" : \"not_home\";\nflow.set(key, state);\nconst stamp = new Date().toISOString();\nconst tracker = (role, meters, zone) => ({\n    entity_id: \"device_tracker.\" + role + \"_location\", state: zone,\n    last_changed: stamp, last_updated: stamp,\n    attributes: { latitude: 0, longitude: 0, gps_accuracy: 10,\n        canonical_distance_home_m: meters, canonical_distance_gate_m: meters,\n        location_observed_at: stamp, source_reported_at: stamp }\n});\nmsg._location_test = true;\nmsg._location_test_case = \"notification_return_\" + (reset ? \"reset\" : distance);\nmsg.payload = {\n    event: \"location_update\", test_mode: true, source: \"resident_primary\",\n    trigger_state: state, trigger_prev_state: previous,\n    resident_primary_selected: tracker(\"resident_primary\", distance, state),\n    resident_secondary_selected: tracker(\"resident_secondary\", 20, \"home\")\n};\nreturn msg;",
         "g": "people_visual_notification_tests_group",
         "id": "people_visual_notification_test_adapter",
         "initialize": "",
@@ -124060,5 +124068,187 @@
         "x": 2440,
         "y": 220,
         "wires": []
+    },
+    {
+        "id": "people_visual_config_notification_return_progress_m",
+        "type": "inject",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_refresh_config_group",
+        "name": "Recuo na volta curta — 150 m [50..300]",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "0.5",
+        "topic": "notification_return_progress_m",
+        "payload": "150",
+        "payloadType": "num",
+        "x": 4000,
+        "y": 380,
+        "wires": [
+            [
+                "people_visual_refresh_config_right_out"
+            ]
+        ]
+    },
+    {
+        "id": "people_visual_notification_test_5",
+        "type": "inject",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_notification_tests_group",
+        "name": "5: curta — 450 m",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "0.5",
+        "topic": "position",
+        "payload": "450",
+        "payloadType": "num",
+        "x": 850,
+        "y": 2830,
+        "wires": [
+            [
+                "people_visual_notification_test_adapter"
+            ]
+        ]
+    },
+    {
+        "id": "people_visual_notification_test_6",
+        "type": "inject",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_notification_tests_group",
+        "name": "6: ponto mais longe — 550 m",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "0.5",
+        "topic": "position",
+        "payload": "550",
+        "payloadType": "num",
+        "x": 230,
+        "y": 2900,
+        "wires": [
+            [
+                "notification_hub_wire_out_25efe1d8f8ad"
+            ]
+        ]
+    },
+    {
+        "id": "people_visual_notification_test_7",
+        "type": "inject",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_notification_tests_group",
+        "name": "7: volta curta — 380 m",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "0.5",
+        "topic": "position",
+        "payload": "380",
+        "payloadType": "num",
+        "x": 540,
+        "y": 2900,
+        "wires": [
+            [
+                "notification_hub_wire_out_0e636b43ae27"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_25efe1d8f8ad",
+        "type": "link out",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_notification_tests_group",
+        "name": "Encurtar: 6: ponto mais longe — 550 m",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_25efe1d8f8ad"
+        ],
+        "x": 410,
+        "y": 3000,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_25efe1d8f8ad",
+        "type": "link in",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_notification_tests_group",
+        "name": "Continuar: Preparar posição sintética cumulativa",
+        "links": [
+            "notification_hub_wire_out_25efe1d8f8ad"
+        ],
+        "x": 1070,
+        "y": 3000,
+        "wires": [
+            [
+                "people_visual_notification_test_adapter"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_0e636b43ae27",
+        "type": "link out",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_notification_tests_group",
+        "name": "Encurtar: 7: volta curta — 380 m",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_0e636b43ae27"
+        ],
+        "x": 720,
+        "y": 2900,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_0e636b43ae27",
+        "type": "link in",
+        "z": "ea0a6aa0d24ff863",
+        "g": "people_visual_notification_tests_group",
+        "name": "Continuar: Preparar posição sintética cumulativa",
+        "links": [
+            "notification_hub_wire_out_0e636b43ae27"
+        ],
+        "x": 990,
+        "y": 3000,
+        "wires": [
+            [
+                "people_visual_notification_test_adapter"
+            ]
+        ]
     }
 ]

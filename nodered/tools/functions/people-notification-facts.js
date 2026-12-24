@@ -5,6 +5,8 @@ const store = data.test_mode ? undefined : "persistent";
 const saved = flow.get(key, store);
 const state = saved?.version === 1 ? saved : { version: 1, residents: {} };
 const radius = Number(data.policy.notification_approach_radius_m);
+const nearRadius = Number(data.policy.near_home_radius_m);
+const progress = Number(data.policy.notification_return_progress_m);
 data.notification_candidates = [];
 for (const [role, resident] of Object.entries(data.people)) {
 const observedAt = resident?.updated_at;
@@ -18,14 +20,28 @@ const current = resident?.ready === true &&
     observedAt <= Date.now() + data.policy.future_tolerance_seconds * 1000 &&
     Date.now() - observedAt <= data.policy.location_fresh_minutes * 60000;
 if (current && Number.isFinite(radius) && (!cycle || observedAt > cycle.observed_at)) {
-    if (!cycle || cycle.radius_m !== radius || cycle.completed && !resident.current_home) {
+    // A short-trip notice must not consume the notice of a longer trip.
+    const extended = cycle?.short === true && cycle.issued &&
+        distance > radius + progress;
+    if (!cycle || cycle.radius_m !== radius || extended ||
+        cycle.completed && !resident.current_home) {
         cycle = { id: role + ":" + observedAt, radius_m: radius,
             outside: false, issued: false, completed: false };
     }
-    const eligible = !cycle.issued && !cycle.completed && cycle.outside &&
+    // Short trip: the farthest point stayed between near_home and the notice
+    // radius and the resident already came back by the configured progress.
+    // Cycles saved before peak_m existed start from their last distance.
+    const peak = cycle.peak_m ?? cycle.distance_m;
+    const short = !cycle.outside && peak > nearRadius && progress > 0 &&
+        peak - distance >= progress;
+    const eligible = !cycle.issued && !cycle.completed && (cycle.outside || short) &&
         distance <= radius && distance < cycle.distance_m && !resident.current_home &&
         data.armed[role] === true;
-    if (eligible) data.notification_candidates.push({ role, resident, cycle });
+    if (eligible) {
+        cycle.short = short;
+        data.notification_candidates.push({ role, resident, cycle });
+    }
+    cycle.peak_m = Math.max(peak ?? 0, distance);
     if (distance > radius) cycle.outside = true;
     if (resident.current_home) cycle.completed = true;
     cycle.observed_at = observedAt;
