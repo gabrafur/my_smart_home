@@ -708,6 +708,67 @@ test("zigbee source reads names and ages only", () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("maintenance honors the lighting episode without hiding other outages or a later failure", async () => {
+  const fixture = fixtureRepo();
+  try {
+    const base = path.join(fixture.root, "zigbee2mqtt");
+    const context = path.join(fixture.root, "nodered/context/ce258dec9814b96b/flow.json");
+    fs.mkdirSync(base);
+    fs.mkdirSync(path.dirname(context), { recursive: true });
+    const devices = ["lamp", "other"].map((name, i) => ({
+      type: "Router", ieeeAddr: "0x" + String(i + 1).padStart(16, "0"), powerSource: "Mains", lastSeen: NOW - HOUR,
+    }));
+    const configure = other => fs.writeFileSync(path.join(base, "configuration.yaml"), devices.map((row, i) =>
+      "  '" + row.ieeeAddr + "':\n    friendly_name: " + (i ? other : "lamp")).join("\n"));
+    configure("other");
+    const snapshot = { state: "out_of_service", entered_at: NOW, returned_at: null, episode_id: "PRIVATE_SENTINEL_lamp" };
+    const write = (row) => fs.writeFileSync(context, JSON.stringify({
+      external_service_v1: { version: 1, devices: { lamp: row } },
+      external_service_v1__test: { version: 1, devices: { other: { ...snapshot, episode_id: "test_other" } } },
+    }));
+    const sent = [];
+    const source = SOURCES.find(item => item.id === "zigbee.devices_offline");
+    const collect = (hour) => {
+      fs.writeFileSync(path.join(base, "database.db"), devices.map(row => JSON.stringify(row)).join("\n"));
+      const data = source.collect(createContext({ policy: policy(), repoRoot: fixture.root, now: NOW + hour * HOUR }));
+      assert.doesNotMatch(JSON.stringify(data), /PRIVATE_SENTINEL|0x0000/);
+      return data;
+    };
+    const run = hour => patchedRun(fixture, replace(healthy(), source.id, collect(hour)), NOW + hour * HOUR,
+      { send: async (path, body) => sent.push({ path, body }) });
+    await run(0);
+    await run(25);
+    assert.match(sent[0].body.message, /lamp/);
+    write(snapshot);
+    configure("lamp desk");
+    assert.deepEqual(evaluate(replace(healthy(), source.id, collect(26)), policy())[0].detail.offline_devices, ["lamp desk"]);
+    configure("lamp");
+    assert.ok(collect(26).devices.every(row => !row.out_of_service));
+    configure("other");
+    await run(26);
+    assert.match(sent[1].body.message, /other/);
+    assert.doesNotMatch(sent[1].body.message, /lamp/);
+    devices[1].lastSeen = NOW + 27 * HOUR;
+    await run(27);
+    await run(27.5);
+    assert.equal(sent.length, 3);
+    assert.equal(sent[2].path, "/api/services/persistent_notification/dismiss");
+    assert.equal(sent[2].body.notification_id, sent[0].body.notification_id);
+    for (const row of [{ ...snapshot, returned_at: NOW }, { ...snapshot, state: "active" },
+      { ...snapshot, entered_at: NOW + 29 * HOUR }, { ...snapshot, episode_id: "wrong_target" }]) {
+      write(row);
+      assert.equal(collect(28).devices[0].out_of_service, undefined);
+    }
+    fs.writeFileSync(context, "{PRIVATE_SENTINEL");
+    assert.equal(collect(28).devices[0].out_of_service, undefined);
+    write(snapshot);
+    devices[0].lastSeen = NOW + 28 * HOUR;
+    devices[1].lastSeen = NOW + 30 * HOUR;
+    const later = evaluate(replace(healthy(), source.id, collect(30)), policy());
+    assert.deepEqual(later[0].detail.offline_devices, ["lamp"]);
+  } finally { fixture.cleanup(); }
+});
+
 test("a pending Docker update recovery record is a P2 that names the service", () => {
   const pending = evaluate(replace(healthy(), "docker.update_recovery",
     { pending: true, status: "failed", failed_service: "appdaemon", age_hours: 6.5 }), policy());

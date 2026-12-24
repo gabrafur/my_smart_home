@@ -118,6 +118,14 @@ de 36 horas. Esses limites ficam acima da recuperação automática por módulo 
 três tentativas a cada 15 minutos, aviso no esgotamento) e do teste ativo do Zigbee2MQTT
 (10 minutos): quando o alerta aparece, o caminho automático já se esgotou e a ação é física.
 
+A revisão do host lê o registro persistente `external_service_v1` da aba de
+iluminação porque roda fora do Node-RED. Só o Node-RED conta falhas e decide
+quando uma luz fica fora de serviço. A revisão mantém a evidência de falta de
+contato e omite essa luz do aviso de manutenção durante o mesmo episódio.
+Um contato de rádio posterior, o retorno registrado pelo fluxo ou evidência
+ausente ou inválida restabelecem o monitoramento normal. As demais falhas
+continuam visíveis.
+
 `docker.update_recovery` abre P2 `docker.update_recovery_pending` enquanto o registro de
 recuperação de uma etapa de contêineres que falhou continuar pendente: a etapa seguinte
 aborta e segura todas as atualizações de imagem até ele ser arquivado e limpo.
