@@ -78,12 +78,14 @@ com a Apple. Sessões e tokens continuam sob armazenamento da biblioteca.
 
 ## Compatibilidade e manutenção
 
-Compatibilidade revisada para Home Assistant Core 2026.10.1/2026.10.4 com pyicloud 2.7.0 e Core 2026.11.0/2026.11.1/2026.11.2 com pyicloud 2026.10.1 e Core 2026.12.0/2026.12.1 com pyicloud 2026.11.1. A revisão instalada deve preservar o par de versões; rollback exige restaurar também o manifesto e o overlay correspondentes.
+Compatibilidade revisada para Home Assistant Core 2026.10.1/2026.10.4 com pyicloud 2.7.0 e Core 2026.11.0/2026.11.1/2026.11.2 com pyicloud 2026.10.1 e Core 2026.12.0 a 2026.12.3 com pyicloud 2026.11.1. A revisão instalada deve preservar o par de versões; rollback exige restaurar também o manifesto e o overlay correspondentes.
 `manual_auth.ManualOtpService` é um nome de compatibilidade para `GuardedService`;
 `config_flow.py` registra `ManualIcloudFlow`, implementado em `manual_flow.py`.
 O adaptador substitui a fábrica de cliente em `account` e usa um fluxo local
 protegido. Não troca a fábrica global do fluxo nativo. `auth_gate.py` mantém a
 política persistida e `native_bridge.py` adapta as interfaces nativas.
+
+O Core 2026.12.3 muda apenas os identificadores da navegação de mídia. Os 19 arquivos nativos coincidem com o commit `88cf139e`. A verificação exige o hash revisado `8fc15a15…`, os mesmos arquivos do pyicloud e o construtor inalterado.
 
 As plataformas só são carregadas quando a sessão está pronta. Uma entrada
 aguardando ação manual pode ser descarregada sem tentar remover plataformas que
@@ -141,7 +143,7 @@ este host não oferece controle de memória por cgroup.
 
 Uma versão fora da lista só é admitida quando todos os arquivos nativos do iCloud
 (menos traduções) são idênticos, byte a byte, a uma fonte revisada em
-`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2, 2026.12.0 ou 2026.12.1) e o pyicloud é
+`REVIEWED_NATIVE_SOURCES` (Core 2026.11.2, 2026.12.0 a 2026.12.3) e o pyicloud é
 idêntico ao revisado com essa mesma fonte (`admission=identical_reviewed_source`). O mesmo teste de conteúdo é
 repetido no adaptador ao iniciar o Home Assistant. Qualquer arquivo novo, alterado
 ou ausente, hash de construtor divergente, versão diferente de pyicloud ou falha

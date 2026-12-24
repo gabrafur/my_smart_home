@@ -1,4 +1,4 @@
-"""Reviewed Core 2026.10.1, 2026.10.4, 2026.11.0, 2026.11.1, 2026.11.2, 2026.12.0 and 2026.12.1 device-owner adaptation.
+"""Reviewed Core 2026.10.1, 2026.10.4, 2026.11.0, 2026.11.1, 2026.11.2, 2026.12.0 through 2026.12.3 device-owner adaptation.
 Constructor derived from Home Assistant Core; retain LICENSE.upstream on adoption.
 No API calls, accounts, credentials or locations are read by this adapter.
 """
@@ -19,8 +19,11 @@ REVIEWED_NATIVE_SOURCES = {
     # Core 2026.12.0, official PyPI pyicloud 2026.11.1 wheel.
     '06f5a3bdf63c222ca42e932f2b4d31e68e3b9395db02f798ffaaec9f4477c8a7':
         ('2026.11.1', '91e752898770a41538223bf1313084afd877693a6f04cae125935c67bbb7837e'),
-    # Core 2026.12.1, same pyicloud 2026.11.1 tree; admitted by digest only.
+    # Core 2026.12.1 and 2026.12.2, same pyicloud 2026.11.1 tree; admitted by digest only.
     '4f553fdba682635f4686c454397a86f3c4c4f4ffc793c4487b51fcdf504c4cf6':
+        ('2026.11.1', '91e752898770a41538223bf1313084afd877693a6f04cae125935c67bbb7837e'),
+    # Core 2026.12.3 (88cf139e): only media_source album identifiers changed.
+    '8fc15a15a885d797c5b8106e5d9d493fbd2d5fc8f2b0a604cb603a7a45012085':
         ('2026.11.1', '91e752898770a41538223bf1313084afd877693a6f04cae125935c67bbb7837e'),
 }
 

@@ -201,6 +201,10 @@ if [ "$stage" = "home-assistant-core" ] || [ "$stage" = "containers" ]; then
   if [ -z "$image_reason" ] && grep -aqE 'Service [A-Za-z0-9_.-]+ has no readiness probe or healthcheck' "$image_output"; then
     image_reason=readiness_coverage_missing
   fi
+  # Report a mismatch between the deployed graph and its manual test policy without exporting node IDs.
+  if [ -z "$image_reason" ] && grep -aq '^Error: Política aponta para tab inexistente: ' "$image_output"; then
+    image_reason=nodered_policy_tab_missing
+  fi
   # Validate the fixed descriptor grammar. Only Node-RED can authorize a successor.
   image_facts=""
   if [ "$dry_run" != true ] && [ "$image_status" = 0 ]; then
