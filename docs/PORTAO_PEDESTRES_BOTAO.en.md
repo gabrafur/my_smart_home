@@ -2,7 +2,9 @@
 
 [Português (principal)](PORTAO_PEDESTRES_BOTAO.md) · [English](PORTAO_PEDESTRES_BOTAO.en.md)
 
-The Casa dashboard has a button that asks the pedestrian gate relay for one
+**The 700 ms pulse applies only to the tested installation.**
+The Casa dashboard configuration includes
+a button that asks the pedestrian gate relay for one
 pulse. It follows the [garage gate](PORTAO_GARAGEM_BOTAO_PULSO.en.md) pattern.
 Nothing opens this gate by itself: no schedule, arrival, Node-RED startup or
 automation produces the pulse.
@@ -14,33 +16,33 @@ automation produces the pulse.
 2. `button.acionar_portao_de_pedestres` fires the
    `portao_garagem_pulso_solicitado` event with `action: pedestrian_single`, the
    time and the relay state at that moment.
-3. The Node-RED `garagem` tab decides and, if it accepts, publishes
-   `ON → 700 ms → OFF` once. `ON` is never retried.
+3. The Node-RED `garagem` tab evaluates the request. Only after clearance as
+   described below does it send a single `ON` with `on_time` in seconds (0.7 by
+   default). In parallel it schedules `OFF` after the same interval. It never
+   retries `ON`.
 
-The event is the garage one with another action. A flow without the pedestrian
-group treats the action as unknown and moves no gate. The event input, MQTT
-output, delay and `OFF` adapter are the nodes that already served the garage;
-the adapter picks the topic from the relay in the request and fails closed
-without the pedestrian topic.
+The garage and pedestrian gates share the event input and MQTT output. Each
+gate has its own delay and shutdown command. A flow without the pedestrian
+group ignores the action.
 
 ## Decisions
 
 | Situation at the tap | Result |
 |---|---|
-| Relay off, no pulse in the last 5 s | one pulse |
+| Relay off, local cutoff unverified at the configured duration | blocked, no pulse |
+| Relay off, cutoff verified and no pulse in the last 5 s | one pulse |
 | Another tap in less than 5 s | blocked, nothing published |
 | Request older than 4 s, without a valid time or dated in the future | ignored, nothing published |
-| Request that did not come from the dashboard button | blocked, nothing published |
+| Unexpected event or declared origin | blocked, nothing published |
 | Relay `unavailable`, `unknown` or without a state | no pulse and a notice in HA |
-| Relay already on | `OFF` only and a notice in HA |
+| Relay already on for a valid request outside the lockout | `OFF` only and a notice in HA |
 
 The values live in the `Política: pulso 700 ms, bloqueio 5 s, validade 4 s` node
-of the `5. Portão de pedestres` group: `pulse_ms` from 100 to 2,000,
+of the `5. Portão de pedestres` group: `pulse_ms` from 100 to 2,000 in 100 ms steps,
 `lockout_ms` from 3,000 to 60,000 and `max_request_age_ms` from 1,000 to 10,000,
 always below `lockout_ms`, so a copy of the same request never produces a second
 pulse. The relay topic comes from the private binding
-`garage_gate.topics.pedestrian_command`. An invalid value or a missing binding
-refuses the request. Commands go out without `retain` and with QoS 0.
+`garage_gate.topics.pedestrian_command`. Both command topics must be valid and distinct. Commands go out without `retain` and with QoS 0.
 
 The time is recorded when HA processes the tap. The limit keeps a later delay,
 in event delivery or in Node-RED, from opening the gate late. It does not cover
@@ -74,6 +76,29 @@ state is the command, not the lock: no sensor shows whether the gate opened.
 - Eva's denial does not reach Assist, the HA voice assistant. The exposure of
   both must be checked before deployment.
 
+## Verifying local cutoff
+
+The owner reported that the contact was measured with the lock isolated and
+that the relay switched itself off after 700 ms following a single timed command. The earlier
+MQTT test recorded only `OFF`, which does not confirm the duration.
+
+The flow requires a separate private record under
+`roles.garage_gate.pedestrian_cutoff`. The owner sets `command_topic` to the
+exact destination tested and `pulse_ms` to an integer number of milliseconds.
+The public example omits this clearance. A missing record or a mismatch with
+the destination or configured duration blocks `ON` even if the event claims
+a measurement. Corrective shutdown of an already energized relay remains
+available. A topic cannot detect hardware replacement under the same name.
+
+Require an authorized bench test with the lock isolated by a qualified person.
+Use the same delivery chain and timed command as the batch without the backup
+`OFF` in this test. Record the device, firmware and measurement of contact closure and
+release within the requested interval, without relying on a second command or
+the network. Only seeing `OFF`, an MQTT echo or a stored time attribute is
+inconclusive. Never energize first and program the cutoff afterwards. Without
+evidence keep the block. Remove the record before changing the device, firmware,
+converter, binding or duration. Repeat the measurement before a fresh review.
+
 ## Independent protection
 
 `portao_pedestre_rele_preso_em_on`, in Home Assistant, sends only `OFF`. It stays
@@ -90,7 +115,8 @@ middle of the pulse.
 ## Tests without effects
 
 The `6. Testes do portão de pedestres — dry-run` group crosses the real path up
-to the last gate, with separate state, even without the private binding. Order: reset, accepted, repeated at
+to the last gate with separate state. It simulates verified cutoff even without
+the private binding. No effects leave the test. Order: reset, accepted, repeated at
 4,999 ms, released at 5,000 ms, relay unavailable, relay already on and an old
 request.
 
@@ -103,19 +129,41 @@ The generating source is `nodered/tools/configure-garage-gate-flow.mjs`.
 
 ## Deployment
 
-Mandatory order: Eva's denial, private binding, Node-RED flow, Home Assistant
-package and, last, the dashboards. The button then never exists before the
-denial. Node-RED reads the new binding only at startup; without it, nothing is
-published.
+Keep installation blocked until local cutoff is proven. Submit the exact plan
+to both protected reviewers and obtain both high-risk owner confirmations.
+Both owner summaries must explain that a valid request outside the lockout can
+send only `OFF` and a notice when the relay is already on. Explain that another authorized
+HA producer can mimic the dashboard event. Both summaries must also cover
+the temporary block on new pulses at both gates while preserving `OFF`, draining
+pending shutdowns and verifying the result before restoring use.
 
-Before the Home Assistant package, confirm in Settings that the relay is hidden
-and not exposed to Assist. As soon as the package creates the button, before the
-dashboards, confirm that the button is not exposed either.
+Authorization for the Node-RED batch and its rollback only covers the flow.
+Use the separate controls for Eva, bindings, package and dashboards under
+[administrative approval](raspberry-mcp/reference/admin-approval.en.md).
 
-Before the first pulse, confirm in Zigbee2MQTT that the relay name matches
-the binding. The 700 ms width and the lock's reaction can only be confirmed
-with someone at the gate and specific authorization.
+1. Verify Eva's denial and the private bindings of both relays. Check which
+   device receives each topic in Zigbee2MQTT. Node-RED reads bindings at
+   startup. Stop deployment if they are stale.
+2. Preserve the active baseline and verify rollback. Use the approved procedure
+   to prevent new pulses from all sources while allowing shutdowns. Wait for
+   any pulse to finish. Verify no shutdown is pending and get fresh readings
+   confirming both relays are off. Stop if the protection or evidence is missing.
+3. Apply only the reviewed Node-RED batch. Read back the revision, nodes, relay
+   states and service health. Keep pedestrian pulses blocked.
+4. Verify the relay is hidden and excluded from Assist before installing the
+   Home Assistant package. Verify the button is also excluded before installing
+   the dashboards. Read back the HA shutdown protection and confirm it is
+   active. Allow pedestrian pulses only after these checks, proof of local
+   cutoff for the current installation and approval of the exact plan.
+   The first pulse at home requires specific authorization and someone at the gate.
 
-To go back: remove the button from the dashboards and the package, and restore
-the three changed garage nodes with an inverse lot. The pedestrian nodes are
-left without an input.
+To roll back, block new pulses, drain and verify shutdowns as in step 2.
+Keep new pulses blocked throughout rollback. Restore each changed component
+with the relevant approvals. Before applying the reviewed inverse Node-RED batch,
+confirm that the revision and full hash still match the post-deployment state.
+Stop on any mismatch. Restore previous routing and disable created nodes while
+keeping the same IDs, data, group memberships and both ends of each link.
+Restoring the old lists alone leaves
+orphaned members or asymmetric links. Verify the inverse graph, absence of an
+active pedestrian route, garage behavior, both relay states and service health
+before restoring use.

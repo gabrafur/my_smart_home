@@ -18,6 +18,21 @@ test("accepts all public logical roles", () => {
   assert.deepEqual(validateBindings({ schema_version: 1, roles }), []);
 });
 
+test("local cutoff is optional and specific to the measured pedestrian relay", () => {
+  const topics = { pedestrian_command: "example/gate/set", command: "example/garage/set" };
+  const measured = { command_topic: topics.pedestrian_command, pulse_ms: 700 };
+  const check = (pedestrian_cutoff, role = "garage_gate") => validateBindings({
+    schema_version: 1, roles: { ...roles, [role]: { topics, pedestrian_cutoff } },
+  });
+  assert.deepEqual(check(measured), []);
+  for (const bad of [null, {}, { ...measured, extra: true }, { ...measured, pulse_ms: "700" },
+    { ...measured, pulse_ms: 750 }, { ...measured, pulse_ms: 0 }, { ...measured, pulse_ms: 2100 },
+    { ...measured, command_topic: topics.command }, { ...measured, command_topic: "other/set" }]) {
+    assert.ok(check(bad).some((item) => item.rule === "pedestrian-cutoff"));
+  }
+  assert.ok(check(measured, "security_panel").some((item) => item.rule === "pedestrian-cutoff"));
+});
+
 test("validates an optional private display name for a role", () => {
   const valid = {
     ...roles,

@@ -179,6 +179,18 @@ export function validateBindings(document, { requireAllRoles = true } = {}) {
         }
       }
     }
+    if (Object.hasOwn(binding, "pedestrian_cutoff")) {
+      const cutoff = binding.pedestrian_cutoff;
+      const topic = cutoff?.command_topic;
+      if (role !== "garage_gate" || typeof topic !== "string" || topic.trim() !== topic
+          || !/^[^+#\0]+\/set$/.test(topic) || Object.keys(cutoff).length !== 2
+          || !Number.isInteger(cutoff.pulse_ms) || cutoff.pulse_ms < 100 || cutoff.pulse_ms > 2000
+          || cutoff.pulse_ms % 100 !== 0
+          || (binding.topics?.pedestrian_command !== undefined && binding.topics.pedestrian_command !== topic)
+          || binding.topics?.command === topic) {
+        issues.push(issue("pedestrian-cutoff", `$.roles.${role}.pedestrian_cutoff`, "binding"));
+      }
+    }
     for (const [key, topic] of Object.entries(binding.topics ?? {})) {
       const location = `$.roles.${role}.topics.${key}`;
       if (!/^[a-z0-9_]+$/.test(key) || typeof topic !== "string" || topic.length === 0) {

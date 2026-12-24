@@ -19,8 +19,9 @@ function world(overrides = {}) {
   const store = new Map();
   const context = { get: (key) => store.get(key), set: (key, value) => store.set(key, value) };
   const global = new Map([["publicBindings", { roles: { garage_gate: { topics: { command: GARAGE, pedestrian_command: PEDESTRIAN } } } }]]);
+  if (overrides.cutoff) global.get("publicBindings").roles.garage_gate.pedestrian_cutoff = overrides.cutoff;
   if (overrides.unbound) delete global.get("publicBindings").roles.garage_gate.topics.pedestrian_command;
-  const out = { mqtt: [], waits: [], notices: [], other: [], dryRun: [], errors: [], visited: new Set() };
+  const out = { mqtt: [], waits: [], notices: [], other: [], dryRun: [], errors: [], decisions: [], visited: new Set() };
 
   async function run(id, input, now = 0) {
     const node = byId.get(id);
@@ -35,6 +36,7 @@ function world(overrides = {}) {
         const api = { status() {}, warn() {}, log() {}, error: (text) => out.errors.push(text) };
         class Clock extends Date { static now() { return now; } }
         const result = new Function("msg", "node", "flow", "global", "Date", node.func)(msg, api, context, global, Clock);
+        if (id === "gar_ped_evaluate" && result) out.decisions.push(result.decision.reason);
         if (id === "gar_ped_test_dry_run_terminal") out.dryRun.push(msg.payload);
         if (result) await next(0, result);
         return;
@@ -45,6 +47,10 @@ function world(overrides = {}) {
           if (id === "gar_ped_request_age") {
             assert.equal(rule.to.split("$millis()").length, 2, "a produção usa o relógio atual");
             msg[rule.p] = await jsonata(rule.to.replace("$millis()", String(now))).evaluate(msg);
+            continue;
+          }
+          if (id === "gar_ped_pulse_command" && rule.tot === "jsonata") {
+            msg[rule.p] = await jsonata(rule.to).evaluate(msg);
             continue;
           }
           if (rule.tot === "jsonata") { // notification hub adapter, covered by its own test
@@ -98,11 +104,38 @@ const event = (relay_state, requested_at_ms) => ({
 });
 const press = (w, now, relay, requestedAt = now - 200) =>
   w.run("gar_dashboard_request_in", event(relay, requestedAt), now);
-const ON = { topic: PEDESTRIAN, payload: { state: "ON" } };
+const ON = { topic: PEDESTRIAN, payload: { state: "ON", on_time: 0.7 } };
 const OFF = { topic: PEDESTRIAN, payload: { state: "OFF" } };
 
+// The public example has a destination but no equipment qualification.
+const measured = { command_topic: PEDESTRIAN, pulse_ms: 700 };
+const verifiedWorld = (overrides = {}) => world({ cutoff: measured, ...overrides });
+for (const cutoff of [undefined, {}, { ...measured, pulse_ms: 0 }, { ...measured, pulse_ms: "700" },
+  { ...measured, pulse_ms: 600 }, { ...measured, command_topic: "test/different/set" }]) {
+  const trial = world({ cutoff });
+  const message = event("off", 999_900);
+  message.pedestrian_policy = { verified_pulse_ms: 700, pedestrian_cutoff: measured };
+  message.payload.event.pedestrian_cutoff = measured;
+  await trial.run("gar_dashboard_request_in", message, 1_000_000);
+  assert.ok(trial.out.visited.has("gar_ped_blocked_terminal"));
+  assert.deepEqual(trial.out.decisions, ["local_cutoff_unverified"]);
+  assert.deepEqual([trial.out.mqtt, trial.out.waits, trial.out.notices, trial.out.errors], [[], [], [], []]);
+  assert.equal(trial.context.get("pedestrian_gate_state_v1"), undefined);
+  await press(trial, 1_000_100, "on");
+  assert.deepEqual(trial.out.mqtt, [OFF]);
+  assert.equal(trial.out.notices.length, 1);
+}
+for (const policy of [{ pulse_ms: 800 }, { command_topic: "test/replacement/set" }]) {
+  const trial = verifiedWorld({ policy });
+  await press(trial, 1_000_000, "off");
+  assert.deepEqual(trial.out.decisions, ["local_cutoff_unverified"]);
+  assert.deepEqual(trial.out.mqtt, []);
+}
+
 // One press is one pulse; repeats inside the lock do nothing, even with the relay still ON.
-let w = world();
+let w = verifiedWorld();
+const configured = JSON.parse(byId.get("gar_ped_policy").rules[0].to);
+assert.equal(configured.pulse_ms, 700);
 await press(w, 1_000_000, "off");
 assert.deepEqual(w.out.mqtt, [ON, OFF]);
 assert.deepEqual(w.out.waits, [700]);
@@ -117,7 +150,7 @@ assert.equal(w.context.get("garage_gate_state_v1"), undefined, "o portão da gar
 
 // Relay unavailable, unknown or missing: no pulse, one notice, no lock.
 for (const relay of ["unavailable", "unknown", "", undefined, null]) {
-  w = world();
+  w = verifiedWorld();
   await press(w, 1_000_000, relay);
   assert.deepEqual(w.out.mqtt, [], `relé ${relay} não pode pulsar`);
   assert.equal(w.out.notices.length, 1);
@@ -130,7 +163,7 @@ for (const relay of ["unavailable", "unknown", "", undefined, null]) {
 // A late, undated or future request never moves the gate nor starts the lock.
 for (const at of [995_999, 0, 1_000_001, undefined, null, "", "1000000", "agora", NaN]) {
   for (const relay of ["off", "on", "unavailable"]) {
-    w = world();
+    w = verifiedWorld();
     await w.run("gar_dashboard_request_in", event(relay, at), 1_000_000);
     assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices], [[], [], []], `pedido de ${at} deve ser ignorado`);
     assert.ok(w.out.visited.has("gar_ped_stale_terminal"));
@@ -138,7 +171,7 @@ for (const at of [995_999, 0, 1_000_001, undefined, null, "", "1000000", "agora"
   }
 }
 for (const at of [996_000, 1_000_000]) {
-  w = world();
+  w = verifiedWorld();
   await press(w, 1_000_000, "off", at);
   assert.deepEqual(w.out.mqtt, [ON, OFF], "pedido de até 4 s vale");
 }
@@ -147,7 +180,7 @@ for (const at of [996_000, 1_000_000]) {
 // lock or already too old, even when the original arrived at the age limit.
 for (const firstAge of [0, 4000]) {
   for (let delay = 0; delay <= 12_000; delay += 250) {
-    w = world();
+    w = verifiedWorld();
     const requestedAt = 1_000_000;
     await press(w, requestedAt + firstAge, "off", requestedAt);
     await press(w, requestedAt + firstAge + delay, "off", requestedAt);
@@ -167,20 +200,22 @@ for (const [input, message] of [
   ["gar_dashboard_request_in", asEvent(request({ origem: "automacao" }))],
   ["gar_dashboard_request_in", asEvent(request({ origem: undefined }))],
 ]) {
-  w = world();
+  w = verifiedWorld();
   await w.run(input, message, 1_000_000);
   assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices], [[], [], []], `origem recusada: ${input}`);
   assert.equal(w.context.get("pedestrian_gate_state_v1"), undefined);
 }
 
 // The age is checked again at the decision: waiting between the nodes expires it.
-w = world();
+w = verifiedWorld();
 await w.run("gar_ped_evaluate", { ...asEvent(request()), pedestrian_policy: { pulse_ms: 700, lockout_ms: 5000, max_request_age_ms: 4000, command_topic: PEDESTRIAN } }, 1_003_901);
+assert.deepEqual(w.out.decisions, ["expired"]);
+assert.equal(w.context.get("pedestrian_gate_state_v1"), undefined);
 assert.deepEqual([w.out.mqtt, w.out.notices], [[], []], "pedido vencido na decisão não abre");
 
 // A clock that steps back never replays an accepted request.
 for (const step of [1, 1000, 4000, 5000, 9000, 59_000, 60_000, 61_000, 3_600_000, 86_400_000]) {
-  w = world();
+  w = verifiedWorld();
   await press(w, 1_000_000, "off", 999_900);
   await press(w, 1_000_000 + step, "off", 1_000_000 + step - 100);
   const before = w.out.mqtt.length;
@@ -190,7 +225,7 @@ for (const step of [1, 1000, 4000, 5000, 9000, 59_000, 60_000, 61_000, 3_600_000
 }
 
 // The lock opens again once the clock passes the last pulse.
-w = world();
+w = verifiedWorld();
 await press(w, 2_000_000, "off");
 await press(w, 1_000_000, "off");
 await press(w, 2_004_999, "off");
@@ -207,50 +242,66 @@ for (const id of ["gar_ped_test_reset_state", "gar_ped_evaluate"]) {
 
 // The relay state must be text; anything else counts as unavailable.
 for (const relay of [["off"], { state: "off" }, 0, false, true]) {
-  w = world();
+  w = verifiedWorld();
   await press(w, 1_000_000, relay);
   assert.deepEqual(w.out.mqtt, []);
   assert.equal(w.out.notices.length, 1);
 }
 
 // Relay already ON: only OFF, to the pedestrian relay.
-w = world();
+w = verifiedWorld();
 await press(w, 1_000_000, "on");
 assert.deepEqual(w.out.mqtt, [OFF]);
 assert.match(w.out.notices[0].title, /relé estava ligado/);
 
 // Other actions never reach the pedestrian relay; invalid policy fails closed.
 for (const action of ["pedestrian_double", "PEDESTRIAN_SINGLE", "", undefined, "probe"]) {
-  w = world();
+  w = verifiedWorld();
   await w.run("gar_dashboard_request_in", { payload: { event: { action, relay_state: "off", requested_at_ms: 0 } } });
   assert.deepEqual([w.out.mqtt, w.out.notices], [[], []], `ação ${action} deve ser ignorada`);
 }
-for (const invalid of [{ pulse_ms: 5000 }, { pulse_ms: "700" }, { lockout_ms: 100 }, { max_request_age_ms: 60_000 },
+for (const invalid of [{ pulse_ms: 701 }, { pulse_ms: 750 }, { pulse_ms: 5000 }, { pulse_ms: "700" }, { lockout_ms: 100 }, { max_request_age_ms: 60_000 },
   { max_request_age_ms: 5000 }, { lockout_ms: 4000 }]) {
-  w = world({ policy: invalid });
+  w = verifiedWorld({ policy: invalid });
   await press(w, 1_000_000, "off");
   assert.deepEqual(w.out.mqtt, []);
   assert.match(w.out.errors[0], /inválida/);
 }
 
-w = world({ policy: { max_request_age_ms: undefined } });
+w = verifiedWorld({ policy: { max_request_age_ms: undefined } });
 await press(w, 1_000_000, "off");
 assert.deepEqual(w.out.mqtt, [], "sem limite de idade, todo pedido é recusado");
 assert.ok(w.out.visited.has("gar_ped_stale_terminal"));
 
-w = world({ unbound: true });
+w = verifiedWorld({ unbound: true });
 await press(w, 1_000_000, "off");
 assert.deepEqual(w.out.mqtt, [], "sem binding, nada é publicado");
 assert.match(w.out.errors[0], /Binding MQTT do portão de pedestres ausente/);
 
-// The shared OFF keeps the garage topic and never uses it as a pedestrian fallback.
-w = world();
+// Each gate has its own timer and OFF. The pedestrian branch never reaches the garage ones.
+w = verifiedWorld();
+await press(w, 1_000_000, "off");
+await press(w, 1_010_000, "on");
+for (const id of ["gar_relay_pulse_on", "gar_relay_safety_delay", "gar_relay_pulse_off"]) assert.ok(!w.out.visited.has(id), id);
+w = verifiedWorld();
 await w.run("gar_relay_pulse_off", {});
 assert.deepEqual(w.out.mqtt, [{ topic: GARAGE, payload: { state: "OFF" } }]);
-w = world();
-await w.run("gar_relay_pulse_off", { relay_role: "pedestrian_gate", retain: false, qos: 0 });
-assert.deepEqual(w.out.mqtt, []);
-assert.match(w.out.errors[0], /pedestres ausente/);
+
+// The Zigbee timer is in tenths of a second. Both requests use the same width.
+for (const pulse_ms of [100, 700, 1000, 2000]) {
+  w = world({ policy: { pulse_ms }, cutoff: { ...measured, pulse_ms } });
+  await press(w, 1_000_000, "off");
+  assert.deepEqual(w.out.mqtt, [{ topic: PEDESTRIAN, payload: { state: "ON", on_time: pulse_ms / 1000 } }, OFF]);
+  assert.deepEqual(w.out.waits, [pulse_ms]);
+  for (const id of ["gar_ped_off_delay", "gar_ped_off_command"]) assert.ok(w.out.visited.has(id));
+}
+assert.equal(byId.get("gar_ped_off_delay").pauseType, "delayv");
+for (const command_topic of [GARAGE, {}, " ", "bad/#/set", "bad/+/set", "bad/state", " bad/set"]) {
+  w = verifiedWorld({ policy: { command_topic } });
+  for (const relay of ["on", "off"]) await press(w, 1_000_000, relay);
+  assert.deepEqual([w.out.mqtt, w.out.waits], [[], []]);
+  assert.equal(w.out.errors.length, 2);
+}
 
 // Manual tests cross the real path and stop at the dry-run terminal, with or
 // without the private binding.

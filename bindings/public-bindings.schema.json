@@ -16,7 +16,21 @@
         "mobile_primary": { "$ref": "#/$defs/role" },
         "mobile_secondary": { "$ref": "#/$defs/role" },
         "vehicle_primary": { "$ref": "#/$defs/role" },
-        "garage_gate": { "$ref": "#/$defs/role" },
+        "garage_gate": {
+          "$ref": "#/$defs/role_fields",
+          "unevaluatedProperties": false,
+          "properties": {
+            "pedestrian_cutoff": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["command_topic", "pulse_ms"],
+              "properties": {
+                "command_topic": { "type": "string", "pattern": "^[^+#\\u0000]+/set$" },
+                "pulse_ms": { "type": "integer", "minimum": 100, "maximum": 2000, "multipleOf": 100 }
+              }
+            }
+          }
+        },
         "exterior_light": { "$ref": "#/$defs/role" },
         "security_panel": { "$ref": "#/$defs/role" }
       }
@@ -24,8 +38,11 @@
   },
   "$defs": {
     "role": {
+      "$ref": "#/$defs/role_fields",
+      "unevaluatedProperties": false
+    },
+    "role_fields": {
       "type": "object",
-      "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
         "source_alias": { "type": "string", "minLength": 1 },
