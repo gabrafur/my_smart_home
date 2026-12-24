@@ -30,6 +30,7 @@ pedestres, falha fechado.
 | Relé desligado, sem pulso nos últimos 5 s | um pulso |
 | Outro toque em menos de 5 s | bloqueado, sem publicar nada |
 | Pedido com mais de 4 s, sem horário válido ou com horário futuro | ignorado, sem publicar nada |
+| Pedido que não veio do botão do painel | bloqueado, sem publicar nada |
 | Relé `unavailable`, `unknown` ou sem estado | nenhum pulso e um aviso no HA |
 | Relé já ligado | só `OFF` e um aviso no HA |
 
@@ -38,14 +39,19 @@ grupo `5. Portão de pedestres`: `pulse_ms` de 100 a 2.000, `lockout_ms` de 3.00
 a 60.000 e `max_request_age_ms` de 1.000 a 10.000, sempre menor que
 `lockout_ms`; assim, uma cópia do mesmo pedido nunca gera um segundo pulso. O
 tópico do relé vem do binding privado `garage_gate.topics.pedestrian_command`.
-Valor inválido ou binding ausente recusa o pedido.
+Valor inválido ou binding ausente recusa o pedido. Os comandos saem sem `retain`
+e com QoS 0.
 
 O horário é gravado quando o HA processa o toque. A validade impede que um
 atraso depois disso, na entrega do evento ou no Node-RED, abra o portão tarde.
 Ela não cobre um travamento do HA antes de processar o toque.
 
-O bloqueio começa
-antes do `ON` e fica em contexto persistente.
+A validade é conferida de novo na decisão. O bloqueio começa antes do `ON`, fica
+em contexto persistente e continua valendo se o relógio recuar até 60 s.
+
+Só o evento do Home Assistant com `origem: botao_dashboard` pode acionar. As
+entradas MQTT do botão físico passam pela mesma aba, mas são recusadas. Quem pode
+disparar eventos no HA consegue imitar o botão: a origem não é uma credencial.
 
 Com o relé fora do ar, o próprio botão aparece indisponível. O estado do relé é
 o do comando, não o da fechadura: não há sensor que mostre se o portão abriu.
@@ -77,7 +83,7 @@ pulso.
 ## Testes sem efeito
 
 O grupo `6. Testes do portão de pedestres — dry-run` percorre o caminho real até
-o último gate, com estado separado. Ordem: reset, aceito, repetido em 4.999 ms,
+o último gate, com estado separado, mesmo sem o binding privado. Ordem: reset, aceito, repetido em 4.999 ms,
 liberado em 5.000 ms, relé indisponível, relé já ligado e pedido velho.
 
 ```bash

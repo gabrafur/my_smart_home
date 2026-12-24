@@ -30,6 +30,7 @@ without the pedestrian topic.
 | Relay off, no pulse in the last 5 s | one pulse |
 | Another tap in less than 5 s | blocked, nothing published |
 | Request older than 4 s, without a valid time or dated in the future | ignored, nothing published |
+| Request that did not come from the dashboard button | blocked, nothing published |
 | Relay `unavailable`, `unknown` or without a state | no pulse and a notice in HA |
 | Relay already on | `OFF` only and a notice in HA |
 
@@ -39,13 +40,18 @@ of the `5. Portão de pedestres` group: `pulse_ms` from 100 to 2,000,
 always below `lockout_ms`, so a copy of the same request never produces a second
 pulse. The relay topic comes from the private binding
 `garage_gate.topics.pedestrian_command`. An invalid value or a missing binding
-refuses the request.
+refuses the request. Commands go out without `retain` and with QoS 0.
 
 The time is recorded when HA processes the tap. The limit keeps a later delay,
 in event delivery or in Node-RED, from opening the gate late. It does not cover
 HA freezing before it processes the tap.
 
-The lock starts before `ON` and is kept in persistent context.
+The limit is checked again at the decision. The lock starts before `ON`, is kept
+in persistent context and still holds if the clock steps back by up to 60 s.
+
+Only the Home Assistant event with `origem: botao_dashboard` can act. The MQTT
+inputs of the physical button share the tab but are refused. Anyone able to fire
+events in HA can imitate the button: the origin is not a credential.
 
 When the relay is offline, the button itself shows as unavailable. The relay
 state is the command, not the lock: no sensor shows whether the gate opened.
@@ -78,7 +84,7 @@ middle of the pulse.
 ## Tests without effects
 
 The `6. Testes do portão de pedestres — dry-run` group crosses the real path up
-to the last gate, with separate state. Order: reset, accepted, repeated at
+to the last gate, with separate state, even without the private binding. Order: reset, accepted, repeated at
 4,999 ms, released at 5,000 ms, relay unavailable, relay already on and an old
 request.
 

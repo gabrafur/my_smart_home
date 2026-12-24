@@ -124369,7 +124369,7 @@
         "z": "29d64664bf8cbde8",
         "g": "gar_group_pedestrian",
         "name": "Avaliar bloqueio e relé (sem efeitos)",
-        "func": "const policy = msg.pedestrian_policy ?? {};\nconst inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;\nif (!inRange(policy.pulse_ms, 100, 2000) || !inRange(policy.lockout_ms, 3000, 60000)\n    || !inRange(policy.max_request_age_ms, 1000, 10000)\n    || policy.max_request_age_ms >= policy.lockout_ms) {\n    node.error(\"Política do portão de pedestres inválida\", msg);\n    return null;\n}\nif (!policy.command_topic) {\n    node.error(\"Binding MQTT do portão de pedestres ausente\", msg);\n    return null;\n}\nconst request = msg.payload?.event ?? msg.payload ?? {};\nconst testMode = msg.test_mode === true;\nconst now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();\nconst stateKey = testMode ? \"pedestrian_gate_test_state_v1\" : \"pedestrian_gate_state_v1\";\nconst last = flow.get(stateKey, \"persistent\")?.last_pulse_ms;\nconst elapsed = Number.isFinite(last) ? Math.abs(now - last) : null;\nconst relay = String(request.relay_state ?? \"\").toLowerCase();\nlet action = \"pulse\";\nlet reason = \"accepted\";\nif (elapsed !== null && elapsed < policy.lockout_ms) {\n    action = \"blocked\";\n    reason = \"repeated\";\n} else if (relay === \"on\") {\n    action = \"safe_off\";\n    reason = \"relay_already_on\";\n} else if (relay !== \"off\") {\n    action = \"unavailable\";\n    reason = \"relay_unavailable\";\n} else {\n    // The lock starts before ON, so a second press cannot overtake the pulse.\n    flow.set(stateKey, { last_pulse_ms: now }, \"persistent\");\n}\nmsg.decision = { action, reason, decided_at: new Date(now).toISOString(), elapsed_since_pulse_ms: elapsed };\nnode.status({ fill: action === \"pulse\" ? \"green\" : \"yellow\", shape: action === \"pulse\" ? \"dot\" : \"ring\", text: reason });\nreturn msg;",
+        "func": "const policy = msg.pedestrian_policy ?? {};\nconst inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;\nif (!inRange(policy.pulse_ms, 100, 2000) || !inRange(policy.lockout_ms, 3000, 60000)\n    || !inRange(policy.max_request_age_ms, 1000, 10000)\n    || policy.max_request_age_ms >= policy.lockout_ms) {\n    node.error(\"Política do portão de pedestres inválida\", msg);\n    return null;\n}\nconst request = msg.payload?.event ?? msg.payload ?? {};\nconst testMode = msg.test_mode === true;\n// Every MQTT input node adds qos and retain. Only the Home Assistant event may pulse.\nconst fromPanel = msg.payload?.event_type === \"portao_garagem_pulso_solicitado\"\n    && request.origem === \"botao_dashboard\" && !(\"qos\" in msg) && !(\"retain\" in msg);\nif (!policy.command_topic && !testMode) {\n    node.error(\"Binding MQTT do portão de pedestres ausente\", msg);\n    return null;\n}\nconst now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();\nconst stateKey = testMode ? \"pedestrian_gate_test_state_v1\" : \"pedestrian_gate_state_v1\";\nconst last = flow.get(stateKey, \"persistent\")?.last_pulse_ms;\nconst elapsed = Number.isFinite(last) ? now - last : null;\nconst age = Number.isFinite(request.requested_at_ms) ? now - request.requested_at_ms : -1;\nconst relay = typeof request.relay_state === \"string\" ? request.relay_state.toLowerCase() : \"\";\nlet action = \"pulse\";\nlet reason = \"accepted\";\nif (!fromPanel && !testMode) {\n    action = \"blocked\";\n    reason = \"origin\";\n} else if (age < 0 || age > policy.max_request_age_ms) {\n    // Checked again here: the message may have waited after the first check.\n    action = \"blocked\";\n    reason = \"expired\";\n} else if (elapsed !== null && elapsed < policy.lockout_ms && elapsed > -60000) {\n    // A clock that steps back up to 60 s keeps the lock closed.\n    action = \"blocked\";\n    reason = \"repeated\";\n} else if (relay === \"on\") {\n    action = \"safe_off\";\n    reason = \"relay_already_on\";\n} else if (relay !== \"off\") {\n    action = \"unavailable\";\n    reason = \"relay_unavailable\";\n} else {\n    // The lock starts before ON, so a second press cannot overtake the pulse.\n    flow.set(stateKey, { last_pulse_ms: now }, \"persistent\");\n}\nmsg.decision = { action, reason, decided_at: new Date(now).toISOString(), elapsed_since_pulse_ms: elapsed };\nnode.status({ fill: action === \"pulse\" ? \"green\" : \"yellow\", shape: action === \"pulse\" ? \"dot\" : \"ring\", text: reason });\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -124586,6 +124586,20 @@
                 "pt": "msg",
                 "to": "pedestrian_policy.pulse_ms",
                 "tot": "msg"
+            },
+            {
+                "t": "set",
+                "p": "retain",
+                "pt": "msg",
+                "to": "false",
+                "tot": "bool"
+            },
+            {
+                "t": "set",
+                "p": "qos",
+                "pt": "msg",
+                "to": "0",
+                "tot": "num"
             }
         ],
         "x": 2430,
@@ -124624,6 +124638,20 @@
                 "pt": "msg",
                 "to": "pedestrian_gate",
                 "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "retain",
+                "pt": "msg",
+                "to": "false",
+                "tot": "bool"
+            },
+            {
+                "t": "set",
+                "p": "qos",
+                "pt": "msg",
+                "to": "0",
+                "tot": "num"
             }
         ],
         "x": 2440,

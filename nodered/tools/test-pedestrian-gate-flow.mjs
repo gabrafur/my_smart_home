@@ -53,6 +53,7 @@ function world(overrides = {}) {
           }
           const [key, ...rest] = rule.to.split(".");
           const value = rule.tot === "json" ? JSON.parse(rule.to)
+            : ["bool", "num"].includes(rule.tot) ? JSON.parse(rule.to)
             : rule.tot === "msg" ? read(msg, rule.to)
               : rule.tot === "global" ? read(global.get(key), rest.join(".")) : rule.to;
           const path = rule.p.split(".");
@@ -79,7 +80,7 @@ function world(overrides = {}) {
       case "mqtt out":
         // A retained or queued command could replay ON when the relay reconnects.
         assert.deepEqual([node.id, node.retain, node.qos], ["gar_relay_mqtt_out", "", ""]);
-        assert.ok(!("retain" in msg) && !("qos" in msg), "o pulso não pode levar retain nem qos");
+        assert.deepEqual([msg.retain, msg.qos], msg.relay_role ? [false, 0] : [undefined, undefined], "sem retain nem fila");
         return void out.mqtt.push({ topic: msg.topic, payload: JSON.parse(msg.payload) });
       case "delay": out.waits.push(msg.delay); return next(0, msg);
       case "debug": return;
@@ -154,6 +155,48 @@ for (const firstAge of [0, 4000]) {
   }
 }
 
+// Only the dashboard event of Home Assistant may pulse. The MQTT inputs of the
+// garage button share the path and always carry qos and retain.
+const request = (extra = {}) => ({ action: "pedestrian_single", origem: "botao_dashboard", relay_state: "off", requested_at_ms: 999_900, ...extra });
+const asEvent = (event) => ({ payload: { event_type: "portao_garagem_pulso_solicitado", event } });
+for (const [input, message] of [
+  ["45296e246a57590d", { topic: "test/button", qos: 0, retain: false, payload: request() }],
+  ["45296e246a57590d", { topic: "test/button", qos: 2, retain: true, ...asEvent(request()) }],
+  ["gar_portao_action_topic_in", { topic: "test/button/action", qos: 0, retain: false, payload: "pedestrian_single" }],
+  ["gar_dashboard_request_in", { payload: request() }],
+  ["gar_dashboard_request_in", asEvent(request({ origem: "automacao" }))],
+  ["gar_dashboard_request_in", asEvent(request({ origem: undefined }))],
+]) {
+  w = world();
+  await w.run(input, message, 1_000_000);
+  assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices], [[], [], []], `origem recusada: ${input}`);
+  assert.equal(w.context.get("pedestrian_gate_state_v1"), undefined);
+}
+
+// The age is checked again at the decision: waiting between the nodes expires it.
+w = world();
+await w.run("gar_ped_evaluate", { ...asEvent(request()), pedestrian_policy: { pulse_ms: 700, lockout_ms: 5000, max_request_age_ms: 4000, command_topic: PEDESTRIAN } }, 1_003_901);
+assert.deepEqual([w.out.mqtt, w.out.notices], [[], []], "pedido vencido na decisão não abre");
+
+// A clock that steps back never replays an accepted request.
+for (const step of [1, 1000, 4000, 5000, 9000, 59_000]) {
+  w = world();
+  await press(w, 1_000_000, "off", 999_900);
+  await press(w, 1_000_000 + step, "off", 1_000_000 + step - 100);
+  const before = w.out.mqtt.length;
+  await press(w, 1_000_000, "off", 999_900);
+  await press(w, 1_000_000 + step - 5000, "off", 1_000_000 + step - 5100);
+  assert.equal(w.out.mqtt.length, before, `recuo de ${step} ms não repete`);
+}
+
+// The relay state must be text; anything else counts as unavailable.
+for (const relay of [["off"], { state: "off" }, 0, false, true]) {
+  w = world();
+  await press(w, 1_000_000, relay);
+  assert.deepEqual(w.out.mqtt, []);
+  assert.equal(w.out.notices.length, 1);
+}
+
 // Relay already ON: only OFF, to the pedestrian relay.
 w = world();
 await press(w, 1_000_000, "on");
@@ -189,12 +232,14 @@ w = world();
 await w.run("gar_relay_pulse_off", {});
 assert.deepEqual(w.out.mqtt, [{ topic: GARAGE, payload: { state: "OFF" } }]);
 w = world();
-await w.run("gar_relay_pulse_off", { relay_role: "pedestrian_gate" });
+await w.run("gar_relay_pulse_off", { relay_role: "pedestrian_gate", retain: false, qos: 0 });
 assert.deepEqual(w.out.mqtt, []);
 assert.match(w.out.errors[0], /pedestres ausente/);
 
-// Manual tests cross the real path and stop at the dry-run terminal.
-w = world();
+// Manual tests cross the real path and stop at the dry-run terminal, with or
+// without the private binding.
+for (const unbound of [false, true]) {
+w = world({ unbound });
 const tests = flows.filter((node) => node.g === "gar_group_pedestrian_tests" && node.type === "inject");
 assert.equal(tests.length, 7);
 const reasons = [];
@@ -208,6 +253,7 @@ assert.deepEqual(reasons, [[], ["accepted"], [], ["accepted"], ["relay_unavailab
 assert.ok(w.out.dryRun.every((payload) => payload.simulated === true && payload.dispatched === false));
 assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices, w.out.other], [[], [], [], []]);
 assert.equal(w.context.get("pedestrian_gate_state_v1"), undefined, "TESTE não pode gravar estado de produção");
+}
 
 // No automatic opening: walking back from the decision, the only sources are the
 // two Zigbee inputs of the garage, the dashboard event and the manual tests.

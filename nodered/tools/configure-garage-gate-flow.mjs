@@ -273,20 +273,32 @@ if (!inRange(policy.pulse_ms, 100, 2000) || !inRange(policy.lockout_ms, 3000, 60
     node.error("Política do portão de pedestres inválida", msg);
     return null;
 }
-if (!policy.command_topic) {
+const request = msg.payload?.event ?? msg.payload ?? {};
+const testMode = msg.test_mode === true;
+// Every MQTT input node adds qos and retain. Only the Home Assistant event may pulse.
+const fromPanel = msg.payload?.event_type === "portao_garagem_pulso_solicitado"
+    && request.origem === "botao_dashboard" && !("qos" in msg) && !("retain" in msg);
+if (!policy.command_topic && !testMode) {
     node.error("Binding MQTT do portão de pedestres ausente", msg);
     return null;
 }
-const request = msg.payload?.event ?? msg.payload ?? {};
-const testMode = msg.test_mode === true;
 const now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();
 const stateKey = testMode ? "pedestrian_gate_test_state_v1" : "pedestrian_gate_state_v1";
 const last = flow.get(stateKey, "persistent")?.last_pulse_ms;
-const elapsed = Number.isFinite(last) ? Math.abs(now - last) : null;
-const relay = String(request.relay_state ?? "").toLowerCase();
+const elapsed = Number.isFinite(last) ? now - last : null;
+const age = Number.isFinite(request.requested_at_ms) ? now - request.requested_at_ms : -1;
+const relay = typeof request.relay_state === "string" ? request.relay_state.toLowerCase() : "";
 let action = "pulse";
 let reason = "accepted";
-if (elapsed !== null && elapsed < policy.lockout_ms) {
+if (!fromPanel && !testMode) {
+    action = "blocked";
+    reason = "origin";
+} else if (age < 0 || age > policy.max_request_age_ms) {
+    // Checked again here: the message may have waited after the first check.
+    action = "blocked";
+    reason = "expired";
+} else if (elapsed !== null && elapsed < policy.lockout_ms && elapsed > -60000) {
+    // A clock that steps back up to 60 s keeps the lock closed.
     action = "blocked";
     reason = "repeated";
 } else if (relay === "on") {
@@ -467,9 +479,11 @@ testGate("gar_ped_safe_off_gate", "Gate final: OFF seguro ou TESTE?", 2090, 1800
 testGate("gar_ped_unavailable_gate", "Gate final: aviso ou TESTE?", 2070, 1880, ["gar_ped_unavailable_catalog"]);
 upsert(functionNode("gar_ped_blocked_terminal", PED, "Diagnóstico: toque repetido bloqueado", pedestrianBlocked, 0, 2110, 1960, []));
 const role = { t: "set", p: "relay_role", pt: "msg", to: "pedestrian_gate", tot: "str" };
-change("gar_ped_pulse_command", "Pulso: ON e largura", [role, { t: "set", p: "topic", pt: "msg", to: "pedestrian_policy.command_topic", tot: "msg" }, { t: "set", p: "payload", pt: "msg", to: '{"state":"ON"}', tot: "str" }, { t: "set", p: "delay", pt: "msg", to: "pedestrian_policy.pulse_ms", tot: "msg" }], 2430, 1720, [["gar_ped_pulse_out"]]);
+// A retained or queued command could replay ON when the relay reconnects.
+const onceOnly = [{ t: "set", p: "retain", pt: "msg", to: "false", tot: "bool" }, { t: "set", p: "qos", pt: "msg", to: "0", tot: "num" }];
+change("gar_ped_pulse_command", "Pulso: ON e largura", [role, { t: "set", p: "topic", pt: "msg", to: "pedestrian_policy.command_topic", tot: "msg" }, { t: "set", p: "payload", pt: "msg", to: '{"state":"ON"}', tot: "str" }, { t: "set", p: "delay", pt: "msg", to: "pedestrian_policy.pulse_ms", tot: "msg" }, ...onceOnly], 2430, 1720, [["gar_ped_pulse_out"]]);
 linkOut("gar_ped_pulse_out", PED, "Pulso → MQTT e espera", ["gar_ped_effect_on_in", "gar_ped_effect_delay_in"], 2635, 1720);
-change("gar_ped_safe_off_command", "Marcar relé de pedestres", [role], 2440, 1780, [["gar_ped_safe_off_out"]]);
+change("gar_ped_safe_off_command", "Marcar relé de pedestres", [role, ...onceOnly], 2440, 1780, [["gar_ped_safe_off_out"]]);
 linkOut("gar_ped_safe_off_out", PED, "OFF seguro → MQTT", ["gar_ped_effect_off_in"], 2635, 1780);
 change("gar_ped_relay_on_catalog", "Texto pt-BR/en: relé ligado", copy(
   "Portão de pedestres: relé estava ligado",
