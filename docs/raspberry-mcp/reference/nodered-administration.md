@@ -204,12 +204,19 @@ A palavra final é do proprietário. Um revisor aprova (`approve`), objeta (`obj
 ou recusa (`reject`):
 
 - **`object`**: toda discordância, inclusive prova ausente ou divergente. A objeção
-  fica assinada, nunca vira aprovação e segue para o proprietário decidir com duas
-  confirmações no Home Assistant. Antes do pedido, mostre a ele no chat o texto
+  fica assinada, nunca vira aprovação e segue para o proprietário decidir no Home
+  Assistant: uma confirmação em mudança só de notificação sem efeito de partida ou
+  sensível (risco médio), duas nas demais (risco alto). Risco baixo não pergunta a
+  ele, por isso a objeção para a rodada. Antes do pedido, mostre a ele no chat o texto
   inteiro de cada objeção. O aviso diz quantos revisores são contra.
 - **`reject`**: só quando um arquivo não pode ser lido. Encerra a rodada.
 - Se o resumo do plano e o alerta não cabem juntos no aviso de 240 caracteres, a
   objeção não é oferecida e a recusa volta a bloquear. Mantenha o resumo curto.
+
+Entrega recusada pelo receptor ou interrompida não trava a fila: `nr-review reconcile`
+encerra a rodada se o receptor confirmar que ela nunca foi admitida, guarda as provas e
+retira a trava vazia. Parada antes de haver plano vinculado, ou registro cortado, ainda
+exige uma pessoa.
 
 Assinatura, hash, vínculo, prazo ou formato inválido continuam parando a rodada.
 Uma mensagem no chat não prova quem a escreveu, por isso a decisão só vale no canal

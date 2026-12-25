@@ -202,12 +202,19 @@ or rejects (`reject`):
 
 - **`object`**: any disagreement, including missing or divergent evidence. The
   objection stays signed, never becomes an approval and goes to the owner, who
-  decides with two confirmations in Home Assistant. Before the request, show the
+  decides in Home Assistant: one confirmation for a notice-only change without
+  startup or sensitive effects (medium risk), two for the others (high risk). Low
+  risk never asks the owner, so there an objection stops the round. Before the request, show the
   owner in the chat the full text of each objection. The notice says how many
   reviewers are against.
 - **`reject`**: only when a file cannot be read. It ends the round.
 - If the plan summary and the warning do not fit together in the 240-character
   notice, no objection is offered and a rejection blocks again. Keep it short.
+
+A delivery that the receiver refused, or that was interrupted, does not block the
+queue: `nr-review reconcile` closes the round if the receiver confirms that it was
+never admitted, keeps the evidence and removes the empty lock. A stop before a plan
+is bound, or a truncated record, still needs a person.
 
 An invalid signature, hash, binding, deadline or format still stops the round. A
 chat message does not prove who wrote it, so the decision only counts in the
