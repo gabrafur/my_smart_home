@@ -59,7 +59,7 @@ finished.
 | --- | --- | --- | --- |
 | `homeassistant/packages/nodered_flow_health.yaml` | Independent watchdog through the MQTT LWT | Offline for 90 s, recovery and notification | Stay native: the monitor cannot depend on the runtime it observes. |
 | `homeassistant/packages/portao_garagem.yaml` | Independent relay watchdog | Forces only `OFF` after 5 s | Stay native as defense in depth; never emits `ON`. |
-| `homeassistant/packages/portao_pedestre.yaml` | Independent pedestrian relay watchdog | Forces only `OFF` after 5 s | Stay native as defense in depth; never emits `ON`. |
+| `homeassistant/packages/portao_pedestre.yaml` | Independent pedestrian relay watchdog | Forces only `OFF` after 2 s | Stay native as defense in depth; never emits `ON`. |
 | `homeassistant/automations.yaml` | TV lifecycle/internal API | Wake-on-LAN requested by HA | Stay native because it depends on the internal trigger `samsungtv.turn_on`. |
 | `homeassistant/packages/raspberry_pi_system_health.yaml` | Metric production, classification and notifications | Temperature, CPU, load, memory, swap, storage and hardware thresholds | Keep metrics as the producer; migrate operational classification and notifications to a Node-RED visual policy; keep HA's native startup. |
 | `homeassistant/packages/codex_usage.yaml` | Production/derivation of telemetry and helpers | Also calculates the normal/attention/critical level | Keep raw data; publish the canonical level through Node-RED and make sensors/dashboards only consume it. |
