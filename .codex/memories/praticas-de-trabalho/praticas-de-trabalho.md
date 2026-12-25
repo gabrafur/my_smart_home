@@ -125,14 +125,14 @@ discuss maintenance decisions directly with them.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"publicacao-por-commit","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-24","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"f7ca29c047cfde6af6a60a812f131d74d73091eb6ea9d533df9f754c54174ba9"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+<!-- memory-record {"id":"publicacao-por-commit","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-25","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"82bb59517e8550f72f630b1fe2560df25e3764214db02f1d9f35c7fd3e01a301"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
 ## Publish an explicit commit from one conversation
 
 Use the isolated publication queue for authorized commits on clean main. A transport check never pushes. A claim only confirms collection. Check the receipt, remote main and CI before reporting success. Resolve uncertain delivery before requesting more work. Keep personal deployment decisions separate.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"explicit-agent-model-routing","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-24","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"f7ca29c047cfde6af6a60a812f131d74d73091eb6ea9d533df9f754c54174ba9"},{"file":".codex/instructions/node-red.md","sha256":"8713d5a8303b8956992f220408e29e12872b69623d4398a95ac8ad88062e5020"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"4e459043f49967e5f17e4fb107b4eb4e5baab7cde6a206fc43cfa62c13f63a70"}]} -->
+<!-- memory-record {"id":"explicit-agent-model-routing","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-25","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"82bb59517e8550f72f630b1fe2560df25e3764214db02f1d9f35c7fd3e01a301"},{"file":".codex/instructions/node-red.md","sha256":"8713d5a8303b8956992f220408e29e12872b69623d4398a95ac8ad88062e5020"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"4e459043f49967e5f17e4fb107b4eb4e5baab7cde6a206fc43cfa62c13f63a70"}]} -->
 ## Choose proportional agent profiles
 
 Local development launchers share `scripts/codex_batch.py`. Check the launch receipt and turn metadata when a project default appears ineffective. Choose simple or verify for Luna/low, batch or review for Terra/medium and complex for Sol/high. Use `--match` for protected parity and reserve `--keep-protected` for existing protected Astra work. Reinstall the reviewed module when rebuilding a private launcher.
@@ -245,14 +245,14 @@ O proprietário do my_smart_home é o mantenedor do projeto e usa o Codex e o Cl
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"publicacao-por-commit-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-24","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"f7ca29c047cfde6af6a60a812f131d74d73091eb6ea9d533df9f754c54174ba9"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
+<!-- memory-record {"id":"publicacao-por-commit-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-25","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"82bb59517e8550f72f630b1fe2560df25e3764214db02f1d9f35c7fd3e01a301"},{"file":"scripts/git-publication-evidence.py","sha256":"7f14b399aba3247e98d32bc21ad4d365a6f6c62f75abc1a3e8cd9aeb558cd1a6"}]} -->
 ## Publicar um commit explícito em uma conversa
 
 Use a fila de publicação isolada para commits autorizados na main limpa. O teste de transporte não faz push. A reserva confirma apenas a coleta. Confira o recibo, a main remota e a CI antes de informar sucesso. Resolva entregas incertas antes de solicitar novo trabalho. Preserve as decisões pessoais de implantação.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"explicit-agent-model-routing-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-24","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"f7ca29c047cfde6af6a60a812f131d74d73091eb6ea9d533df9f754c54174ba9"},{"file":".codex/instructions/node-red.md","sha256":"8713d5a8303b8956992f220408e29e12872b69623d4398a95ac8ad88062e5020"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"4e459043f49967e5f17e4fb107b4eb4e5baab7cde6a206fc43cfa62c13f63a70"}]} -->
+<!-- memory-record {"id":"explicit-agent-model-routing-pt-br","category":"PROJECT_CONVENTION","kind":"PROJECT_DECISION","last_verified":"2026-12-25","evidence":[{"file":".codex/instructions/codex-general.md","sha256":"82bb59517e8550f72f630b1fe2560df25e3764214db02f1d9f35c7fd3e01a301"},{"file":".codex/instructions/node-red.md","sha256":"8713d5a8303b8956992f220408e29e12872b69623d4398a95ac8ad88062e5020"},{"file":"docs/CODEX_MODELOS.en.md","sha256":"91156564c974098436f7034713d6a005c775801a7d54d168c5cc9f4a8138e835"},{"file":"scripts/codex_batch.py","sha256":"4e459043f49967e5f17e4fb107b4eb4e5baab7cde6a206fc43cfa62c13f63a70"}]} -->
 ## Escolher perfis proporcionais de agentes
 
 Os lançadores locais de desenvolvimento compartilham `scripts/codex_batch.py`. Confira o recibo de criação e os metadados do turno se o padrão do projeto parecer ineficaz. Escolha simple ou verify para Luna/low, batch ou review para Terra/medium e complex para Sol/high. Use `--match` para paridade protegida e reserve `--keep-protected` para trabalho protegido já vinculado ao Astra. Reinstale o módulo revisado ao recriar um lançador privado.

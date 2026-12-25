@@ -78,6 +78,13 @@ precisa garantir que ele só lê. Os limites do systemd barram a escrita direta 
 arquivos, mas não uma ação deliberada pelo Docker. Ele não é aceito em planos de
 bloqueio dos portões nem nas etapas de uma liberação conjunta.
 
+## Publicação do que foi aprovado
+
+Um plano aprovado e `applied` também autoriza publicar no Git o mesmo código, com
+testes e documentação. A IA confere o hash instalado e não pergunta de novo no
+chat. Recusa, prazo vencido ou `rolled_back` não autorizam. Segredos, trabalho
+alheio, force-push e push que dispare outra implantação ficam fora.
+
 ## Consultar o estado
 
 `sudo raspberry-admin-approval status ID` só lê e pode ser repetido.

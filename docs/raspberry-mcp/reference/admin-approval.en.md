@@ -79,6 +79,14 @@ guarantee that it only reads. The systemd limits stop direct file writes, but no
 a deliberate action through Docker. It is not accepted in gate hold plans or in
 the stages of a joint release.
 
+## Publishing what was approved
+
+An approved and `applied` plan also authorizes publishing the same code in Git,
+with tests and documentation. The AI checks the installed hash and does not ask
+again in the chat. A refusal, an expired request or `rolled_back` authorizes
+nothing. Secrets, other people's work, force-push and a push that triggers
+another deployment stay out.
+
 ## Checking the state
 
 `sudo raspberry-admin-approval status ID` only reads and can be repeated.

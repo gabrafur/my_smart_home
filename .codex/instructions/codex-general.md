@@ -163,6 +163,14 @@ worktree and bring only the finished commits to a clean `main`.
 Publish with `python3 scripts/git-publication-evidence.py publish`, then
 `observe` without pushing again; a red CI on `main` is fixed before publishing.
 
+When the owner approves a change in Home Assistant and it is applied and
+checked, that approval already authorizes publishing the matching code on `main`,
+with its tests and documentation, controls included. Do not ask again in the
+chat. Confirm the decision and the installed hash through the channel's receipt
+or `status`. A refusal, an expired request or `rolled_back` authorizes nothing,
+and neither does the approval cover secrets, other people's work, force-push or a
+push that triggers another deployment.
+
 On the residential host, delegate that publication to the isolated worker.
 Check the clean main checkout, remote base and every outgoing commit. For
 an authorized publication, use `nr-publish enqueue publish <full-sha>` once.
@@ -431,6 +439,13 @@ próprio e leve só os commits prontos a uma `main` limpa.
 
 Publique via `python3 scripts/git-publication-evidence.py publish`, depois
 `observe` sem reenviar; CI vermelho em `main` se corrige antes de publicar.
+
+Quando o proprietário aprova uma mudança no Home Assistant e ela é aplicada e
+conferida, isso já autoriza publicar o código correspondente na `main`, com
+testes e documentação, inclusive de controles. Não pergunte de novo no chat.
+Confirme a decisão e o hash instalado pelo recibo ou `status` do canal. Recusa,
+prazo vencido ou `rolled_back` não autorizam nada. A aprovação também não cobre
+segredos, trabalho alheio, force-push nem push que dispare outra implantação.
 
 No host residencial, delegue a publicação ao executor isolado. Confira a
 main limpa, a base remota e cada commit de saída. Para uma publicação
