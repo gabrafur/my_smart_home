@@ -179,6 +179,20 @@ exceção. Se o mesmo dossiê já estiver selecionado e íntegro, confirme a bas
 a política atuais e dispense a reinstalação. As admissões e aprovações do
 fluxo continuam obrigatórias.
 
+## Troca de dossiê do Node-RED
+
+Trocar só o dossiê que os revisores leem não pede plano nem aprovação. Use
+`ssh raspberry sudo raspberry-nodered-dossier select PERFIL_SHA256 "Claude Code" < perfil.tar.gz`.
+Sem arquivo (`< /dev/null`), o comando seleciona de novo um dossiê já instalado.
+`status` mostra o selecionado e se ele serve ao fluxo atual.
+
+O comando valida o dossiê com os programas instalados e recusa durante rodada
+aberta ou implantação sem recibo. Não substitui nem apaga dossiês e volta à
+seleção anterior se a conferência falhar. Em recusa, corrija a causa; não troque
+os arquivos por outro meio. Os dois pareceres e a decisão do proprietário sobre
+o fluxo continuam obrigatórios. Uma entrega que também instale outros arquivos
+segue em um plano conjunto.
+
 ## Plano
 
 ```json

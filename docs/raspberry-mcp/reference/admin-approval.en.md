@@ -180,6 +180,20 @@ Selection of Node-RED review evidence is outside this exception. If the
 identical dossier is already selected and intact, confirm the current baseline
 and policy and skip reinstallation. Flow admission and approvals still apply.
 
+## Switching the Node-RED dossier
+
+Switching only the dossier the reviewers read needs no plan or approval. Use
+`ssh raspberry sudo raspberry-nodered-dossier select PROFILE_SHA256 "Claude Code" < profile.tar.gz`.
+Without an archive (`< /dev/null`), it selects an already installed dossier again.
+`status` shows the selected one and whether it matches the live flow.
+
+The command validates the dossier with the installed programs and refuses during
+an open round or a deployment without a receipt. It never replaces or deletes a
+dossier and restores the previous selection if validation fails. On a refusal,
+fix the cause; do not change the files another way. Both reviews and the owner's
+decision on the flow remain mandatory. A delivery that also installs other files
+stays in one joint plan.
+
 ## Plan
 
 ```json

@@ -1,0 +1,176 @@
+#!/usr/bin/python3 -ISB
+"""Select one Node-RED review dossier. It never admits, approves or deploys a flow.
+
+  raspberry-nodered-dossier status
+  raspberry-nodered-dossier select PROFILE_SHA256 WHO [< profile.tar.gz]
+
+A dossier is evidence the two reviewers read. The installed verifier and receiver
+validate it here exactly as in a round; both signed verdicts and the owner's answer
+are still required for the flow, except the comment-only edits the policy already
+preauthorizes. WHO names the AI that acted, since the account is shared. Without an archive, an already installed dossier
+is selected again. Nothing installed is ever replaced or removed.
+"""
+import fcntl, io, json, os, re, secrets, shutil, signal, stat, sys, tarfile, time, types
+from pathlib import Path
+
+ROOT = Path('/usr/local/lib/raspberry-nodered-review')
+FLOWS = Path('/mnt/data/docker/nodered/flows.json')
+JOURNAL = Path('/var/lib/raspberry-nodered-dossier')
+LIMIT = 16_000_000
+
+
+def need(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def receiver():
+    path = ROOT / 'pc/receive.py'
+    for part in (path, *path.parents):
+        info = part.lstat()
+        need(not stat.S_ISLNK(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022, 'receiver_unprotected')
+    module = types.ModuleType('receiver')
+    module.__file__ = str(path)
+    source = path.read_bytes()
+    exec(compile(source, str(path), 'exec'), vars(module))
+    # The receiver already pins the coordinator loader. Reuse that pin, never a second copy.
+    pins = set(re.findall(rb"/'bootstrap[.]py','([0-9a-f]{64})'", source))
+    need(len(pins) == 1, 'receiver_unknown')
+    module.BOOTSTRAP = pins.pop().decode()
+    return module
+
+
+def unpack(packed, names):
+    """Six plain files, read in memory: no path from the archive reaches the disk."""
+    need(0 < len(packed) <= LIMIT, 'archive_size')
+    with tarfile.open(fileobj=io.BytesIO(packed), mode='r|gz') as stream:
+        files = {}
+        for member in stream:
+            name = member.name.removeprefix('./')
+            if member.isdir() and name in ('.', ''):
+                continue
+            need(member.isreg() and name in names and name not in files and 0 < member.size < LIMIT, 'archive_content')
+            files[name] = stream.extractfile(member).read()
+    need(set(files) == names, 'archive_content')
+    return files
+
+
+def idle(c, rounds):
+    """No review round or deployment may depend on the current selection."""
+    try:
+        os.lstat(Path(c.LINK) / 'pending')
+        raise ValueError('round_pending')
+    except FileNotFoundError:
+        pass
+    for path in rounds:
+        challenge = path.name.removeprefix('inspected-')
+        if c.present_or_fail(c.STORE / ('invalidated-' + challenge)):
+            continue
+        folder = c.r.STATE / 'operations' / c.read(path)['operation']
+        if c.present_or_fail(folder / 'receipt.json'):
+            continue
+        need(c.present_or_fail(folder / 'plan.json'), 'round_record_missing')
+        need(not c.present_or_fail(folder / 'intent.json'), 'deployment_unfinished')
+        need(c.read(folder / 'plan.json')['expires_at'] <= time.time(), 'round_open')
+
+
+def write(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(fd)
+
+
+def sync(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def install(c, key, files):
+    target = c.r.PROFILES / key
+    need(c.sha(files['manifest.json']) == key, 'archive_key')
+    # A damaged archive must not occupy the place of the right one.
+    listed = c.r.load(files['manifest.json'])['files']
+    need({n: c.sha(b) for n, b in files.items() if n != 'manifest.json'} == listed, 'archive_damaged')
+    if c.present_or_fail(target):
+        need({p.name: c.r.read(p) for p in target.iterdir()} == files, 'installed_differs')
+        return
+    temp = c.r.PROFILES / ('.new-' + secrets.token_hex(8))
+    temp.mkdir(0o700)
+    try:
+        for name, data in files.items():
+            write(temp / name, data)
+        sync(temp)
+        os.rename(temp, target)  # Fails if a non-empty folder appeared meanwhile.
+        sync(c.r.PROFILES)
+    finally:
+        if temp.exists():
+            shutil.rmtree(temp)
+
+
+def point(c, key):
+    temp = c.STORE / ('.selected-' + secrets.token_hex(8))
+    write(temp, json.dumps({'profile': key}, separators=(',', ':')).encode())
+    os.replace(temp, c.STORE / 'selected.json')
+    sync(c.STORE)
+
+
+def select(c, key, who, packed):
+    need(re.fullmatch('[0-9a-f]{64}', key), 'profile_digest')
+    need(re.fullmatch('[A-Za-z][A-Za-z -]{1,30}', who), 'who')
+    boot = c.module(c.r.POLICY.parent / 'bootstrap.py', c.BOOTSTRAP)
+    co = boot.load_verified(c.active())['coordination'].RootCoordinator()
+    need(co.execution_blocker() is None, 'execution_blocked')
+    idle(c, sorted(c.STORE.glob('inspected-*')))
+    if packed:
+        install(c, key, unpack(packed, c.r.FILES | {'manifest.json'}))
+    manifest, _ = c.r.qualify(key)
+    live = c.r.digest(c.r.load(FLOWS.read_bytes()))
+    need(manifest['before_sha256'] == live, 'dossier_for_another_flow')
+    previous = c.read(c.STORE / 'selected.json')['profile']
+    if previous != key:
+        point(c, key)
+    try:
+        c.profile(key)  # The same function that serves a round, author check included.
+        if previous != key:
+            JOURNAL.mkdir(0o700, exist_ok=True)
+            with open(JOURNAL / 'selections.jsonl', 'a') as log:
+                log.write(json.dumps({'at': int(time.time()), 'who': who, 'from': previous, 'to': key}) + '\n')
+    except BaseException:
+        if previous != key:
+            point(c, previous)
+        raise
+    return {'selected': key, 'previous': previous}
+
+
+def main(args):
+    need(os.geteuid() == 0 and sys.flags.isolated and not sys.flags.optimize, 'root_required')
+    os.umask(0o077)
+    c = receiver()
+    if args == ['status']:
+        key = c.read(c.STORE / 'selected.json')['profile']
+        manifest = c.read(c.r.PROFILES / key / 'manifest.json')
+        return {'selected': key, 'matches_live_flow': manifest['before_sha256'] == c.r.digest(c.r.load(FLOWS.read_bytes()))}
+    need(len(args) == 3 and args[0] == 'select', 'usage')
+    packed = b'' if sys.stdin.isatty() else sys.stdin.buffer.read(LIMIT + 1)
+    # Interrupting between the two renames would leave an unchecked selection.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
+    with open(c.STORE / 'issuer.lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('issuer_busy') from None
+        return select(c, args[1], args[2], packed)
+
+
+if __name__ == '__main__':
+    try:
+        print(json.dumps(main(sys.argv[1:])))
+    except Exception as error:
+        text = str(error) if isinstance(error, ValueError) and re.fullmatch('[ a-z_A-Z]{1,60}', str(error)) else type(error).__name__
+        print(json.dumps({'refused': text}))
+        sys.exit(1)
