@@ -138,6 +138,27 @@ test("B1: a failed stage is not done, blocks finish and can be repeated", async 
   await h.rotation.finish();
 });
 
+for (const side of ["finish", "rollback"]) {
+  test(`${side} restarts Zigbee2MQTT after the unused access is gone, and can repeat it`, async (t) => {
+    const h = house(t);
+    await h.all();
+    if (side === "rollback") await h.rotation.finish();
+    h.box.calls.length = 0;
+    h.box.deaf = "zigbee2mqtt";
+    await assert.rejects(h.rotation[side](), /zigbee2mqtt_did_not_reconnect/);
+    if (side === "finish") assert.equal(h.state().finished, false);
+    h.box.deaf = null;
+    h.join("zigbee2mqtt", h.zigbee()); // It connects later, without the pending announcements proven.
+    h.clock.now += 60_000;
+    h.box.calls.length = 0;
+    await h.rotation[side]();
+    const last = (word) => h.box.calls.findLastIndex((call) => call.includes(word));
+    assert.ok(last("start zigbee2mqtt") > last("kill --signal HUP"), h.box.calls.join("\n"));
+    if (side === "finish") assert.equal(h.state().finished, true);
+    else h.restored();
+  });
+}
+
 test("B1: finish reads the real consumers, not only the recorded stages", async (t) => {
   const h = house(t);
   await h.all();

@@ -251,6 +251,12 @@ export function createRotation({ root, run, request = fetch, now = Date.now, wai
     credentials[id] = { ...credentials[id], user, password };
     replaceFile(files.credentials, encryptCredentials(nodeRedSecret(), credentials));
   });
+  // Mosquitto stops delivering a retained message once its publisher's user is gone. Zigbee2MQTT
+  // publishes again, a few seconds after starting, every device announcement it does not receive.
+  async function announceDevices(user) {
+    await whileStopped("zigbee2mqtt", () => {});
+    await untilReconnected("zigbee2mqtt", user);
+  }
   const move = { "home-assistant": moveHomeAssistant, zigbee2mqtt: moveZigbee, "node-red": moveNodeRed };
 
   function access(state, side) {
@@ -343,6 +349,7 @@ export function createRotation({ root, run, request = fetch, now = Date.now, wai
     reloadBroker();
     need(connection(target.user, target.password) === "accepted", "new_access_not_accepted");
     need(connection(old.user, old.password) === "refused", "old_access_not_refused");
+    await announceDevices(state.new); // Repeating finish repeats this if it stops here.
     save({ ...state, finished: true });
     return { finished: true, old_access: "refused" };
   }
@@ -369,6 +376,7 @@ export function createRotation({ root, run, request = fetch, now = Date.now, wai
     replaceFile(files.passwords, withoutUser(read(files.passwords), state.new));
     replaceFile(files.acl, aclWithout(read(files.acl), state.new));
     reloadBroker();
+    await announceDevices(state.old);
     fs.rmSync(secretFile(state.new), { force: true });
     fs.renameSync(directory, `${directory}-undone-${now()}`);
     return { rolled_back: true };

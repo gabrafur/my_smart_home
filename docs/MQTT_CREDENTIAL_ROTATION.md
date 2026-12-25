@@ -15,7 +15,7 @@ entre 1h e 6h.
 | Programa | Onde fica | O que a etapa faz |
 | --- | --- | --- |
 | Home Assistant | integração MQTT | reconfigura pela API; ele testa o acesso antes de salvar e não reinicia |
-| Zigbee2MQTT | `zigbee2mqtt/configuration.yaml` | troca usuário, senha e token do painel; reinicia uma vez |
+| Zigbee2MQTT | `zigbee2mqtt/configuration.yaml` | troca usuário, senha e token do painel; reinicia uma vez, e outra no fim |
 | Node-RED | `nodered/flows_cred.json` | troca só a credencial do broker; reinicia uma vez; `flows.json` não muda |
 | Publicadores de saúde e ponte do cofre | leem a credencial do Node-RED | nada; a ponte volta sozinha em cerca de 15 s |
 | Recuperação e firmware Zigbee | leem a configuração do Zigbee2MQTT | nada |
@@ -48,6 +48,11 @@ flock -n .daily-maintenance.lock node scripts/rotate-mqtt-password.mjs finish
 5. `finish` espera três minutos após a última etapa e confere o acesso real dos três
    programas. No Home Assistant, abre o formulário de reconfiguração e o cancela.
    Só remove o acesso antigo se nenhuma sessão o usar, e prova que o broker o recusa.
+   Por último, reinicia o Zigbee2MQTT mais uma vez. O Mosquitto deixa de entregar as
+   mensagens retidas de um usuário removido, inclusive os anúncios dos dispositivos.
+   Sem esse passo, o próximo reinício do Home Assistant os deixa indisponíveis. O
+   Zigbee2MQTT publica de novo os que não encontra; sensores a bateria só mostram
+   estado no evento seguinte. `rollback` faz o mesmo ao remover o acesso novo.
 
 As sessões vêm do registro do Mosquitto desde que ele iniciou. O registro guarda até
 30 MB. Se o começo já foi descartado, `finish` recusa com `broker_log_incomplete`, sem
