@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { capacity } from "./validation-workers.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -36,7 +37,16 @@ if (!tests.length) {
   process.exit(1);
 }
 console.log(`Discovered ${tests.length} public repository Node.js test files.`);
-const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", ...tests], {
+const workers = capacity();
+if (workers > 1) {
+  // Start long isolated suites early. This affects order only, never discovery.
+  const costly = new Set(["nodered-admin.test.mjs", "raspberry-vault.test.mjs",
+    "mqtt-observation.test.mjs", "weekly-docs-review.test.mjs"]);
+  const rank = file => Number(costly.has(path.basename(file)));
+  tests.sort((a, b) => rank(b) - rank(a));
+}
+console.log(`Script test workers: ${workers}`);
+const result = spawnSync(process.execPath, ["--test", `--test-concurrency=${workers}`, ...tests], {
   cwd: path.dirname(scriptsDirectory),
   stdio: "inherit",
 });

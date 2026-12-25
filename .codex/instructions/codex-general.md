@@ -103,6 +103,20 @@ manual repeats.
 
 No initial confirmation gate; `continue` is ordinary input unless a risky action independently needs confirmation.
 
+Carry out routine reversible work within the request, including reads, local
+fixes, isolated tests, review and plan preparation. Check blockers early and
+continue independent work. Group outstanding owner decisions. Do not ask in
+chat for a second copy of a valid decision made through the required channel.
+Preserve all required confirmations, their scope and expiry. Finish preparation
+before asking anyone to attend a physical test.
+
+On resumption read the latest private handoff, then verify Git, receipts,
+pending operations and the current request. Reconcile uncertain effects by ID
+before any retry. Record decisions, scope and expiry, changed files, tests,
+publication, deployment, blockers and the next safe step at milestones. Group
+backlog evidence by milestone, compare with the existing item, skip unchanged
+text and follow the official preview, owner approval and readback contract.
+
 ## Independent review
 
 Whenever independent review is required, delegate it to an agent in a
@@ -159,9 +173,12 @@ Reconcile any claimed or uncertain request with the remote and receipts
 before proceeding. Verify remote main and CI independently. Never delegate
 personal approval or infer deployment from Git publication.
 
-Before the commit, run `node scripts/affected-tests.mjs --run`: it runs, one at
-a time, the tests of every area that reads the changed files, because a test of
-another area can refuse the push.
+During iteration use `node scripts/affected-tests.mjs --quick` where supported.
+Before committing, run `node scripts/affected-tests.mjs --run` on the final
+diff and resolve broad inputs with the relevant area targets. The selector
+is heuristic. Include indirect contracts. Group coherent changes and count
+the clean pre-push validation for that commit once. Keep required earlier
+checks and independent CI. See `docs/TESTING_STRATEGY.en.md`.
 
 ## Commit message policy
 
@@ -358,6 +375,20 @@ fallback da OpenAI, nunca repetições manuais.
 
 Sem gate de confirmação inicial; `continue` é entrada comum, a menos que uma ação arriscada exija confirmação por si só.
 
+Conduza o trabalho rotineiro e reversível do pedido, incluindo leituras,
+correções locais, testes isolados, revisão e preparo do plano. Confira cedo os
+bloqueios e avance nas frentes independentes. Agrupe decisões pendentes do
+proprietário. Evite repetir no chat uma decisão válida tomada pelo canal
+exigido. Preserve as confirmações obrigatórias, escopo e validade. Conclua o
+preparo antes de chamar alguém para um teste presencial.
+
+Ao retomar, leia a última passagem privada e confira Git, recibos, operações
+pendentes e pedido atual. Reconcilie efeitos incertos pelo ID antes de nova
+tentativa. Registre decisões, escopo e validade, arquivos, testes, publicação,
+implantação, bloqueios e próximo passo seguro nos marcos. Agrupe as evidências
+do backlog por marco, compare com o item existente, dispense texto idêntico
+e siga o contrato oficial de prévia, aprovação do proprietário e releitura.
+
 ## Revisão independente
 
 Sempre que for necessária revisão independente, delegue-a a um agente em
@@ -411,9 +442,12 @@ com hooks. Em caso de reserva ou resultado incerto, confira o remoto e os
 recibos antes de prosseguir. Verifique main remota e CI separadamente.
 Preserve a aprovação pessoal e confirme a implantação separadamente do Git.
 
-Antes do commit, rode `node scripts/affected-tests.mjs --run`: executa, um por
-vez, os testes de qualquer área que leem os arquivos alterados, porque um teste de
-outra área pode recusar o push.
+Durante o desenvolvimento use `node scripts/affected-tests.mjs --quick` onde
+houver cobertura. Antes do commit, rode `node scripts/affected-tests.mjs --run`
+no diff final e cubra entradas amplas pelos alvos das áreas. A seleção é
+heurística. Inclua contratos indiretos. Agrupe mudanças coerentes e conte uma
+vez a validação limpa do pre-push para aquele commit. Preserve verificações
+anteriores obrigatórias e CI independente. Veja `docs/ESTRATEGIA_DE_TESTES.md`.
 
 ## Política de mensagens de commit
 

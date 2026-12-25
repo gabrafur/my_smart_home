@@ -20,6 +20,10 @@ class Profile(NamedTuple):
         return {"model": self.model, "config": {"model_reasoning_effort": self.effort}}
 
 
+# Advisory compatibility with the documented workstation read test. This
+# neither sets its policy nor attests reviewer identity or grant validity.
+FLOW_PROFILES = (Profile("gpt-6.2-sol", "high"), Profile("gpt-6.3-astra", "medium"))
+
 PROFILES = {
     "simple": ("luna", "low"),
     "verify": ("luna", "low"),
@@ -100,8 +104,20 @@ class BatchLauncher:
             raise ProfileError("profile_mismatch_before_inference", thread.get("id"))
         return thread
 
+    def start_flow(self, name, check_pair):
+        """Opt-in development path. Caller owns the actual protected pair probe."""
+        profile = FLOW_PROFILES[0]
+        models = self._catalog()
+        if profile.model not in models or profile.effort not in models[profile.model][2]:
+            raise ProfileError("flow_profile_unavailable")
+        if not callable(check_pair) or check_pair(profile.model, profile.effort) is not True:
+            raise ProfileError("review_pair_unconfirmed")
+        return self._start(name, profile)
+
     def start(self, name, options):
-        profile = self.select(options)
+        return self._start(name, self.select(options))
+
+    def _start(self, name, profile):
         reply = self.call("thread/start", {"cwd": self.cwd, "ephemeral": False, **profile.settings()})
         thread = self._verified(reply, profile)
         thread_id = thread["id"]

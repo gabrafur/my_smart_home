@@ -524,7 +524,7 @@ Runtime availability and an empty MCP error index cannot prove that a scheduled 
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"node-red-automation-boundary","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"}]} -->
+<!-- memory-record {"id":"node-red-automation-boundary","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-24","evidence":[{"file":".codex/instructions/node-red.md","sha256":"8713d5a8303b8956992f220408e29e12872b69623d4398a95ac8ad88062e5020"}]} -->
 ## Visible automation decisions across services and hosts
 
 The project chose native Node-RED nodes and visible decisions for household, service and server automation. A separate program in any language would split the policy between the editor and the host. The exception record identifies the technical obstacle in the flow, caller, contract and limits of the minimal helper. The canonical rule is in `.codex/instructions/node-red.md` under “Canonical boundary of data and decisions”.
@@ -1075,7 +1075,7 @@ A disponibilidade do runtime e um índice de erros vazio no MCP não comprovam a
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"node-red-automation-boundary-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-23","evidence":[{"file":".codex/instructions/node-red.md","sha256":"191af23eca4e90e3dff6d49d53e70abb0fcdcd779e9b80607d749e4666a4fa61"}]} -->
+<!-- memory-record {"id":"node-red-automation-boundary-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-24","evidence":[{"file":".codex/instructions/node-red.md","sha256":"8713d5a8303b8956992f220408e29e12872b69623d4398a95ac8ad88062e5020"}]} -->
 ## Decisões visíveis nas automações de serviços e servidores
 
 O projeto escolheu nós nativos do Node-RED e decisões visíveis para automações da casa, dos serviços e dos servidores. Um programa separado em qualquer linguagem dividiria a política entre o editor e o host. O registro de exceção identifica a inviabilidade técnica no fluxo, o chamador, o contrato e os limites do auxiliar mínimo. A regra canônica está em `.codex/instructions/node-red.md`, na seção “Fronteira canônica de dados e decisões”.

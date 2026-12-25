@@ -4,6 +4,12 @@
 
 ## Before preparing an administrative change
 
+Before extensive work check author compatibility and both real reviewer
+read probes. Use `scripts/flow_precheck.py` for offline diagnostics as in
+`docs/TESTING_STRATEGY.en.md`. Confirm the installed policy separately. A
+developer checkout cannot prove deployment. Validate the exact active graph,
+candidate and recovery, accounting for pre-existing differences.
+
 Read the current policy and runtime through MCP. Compare revision, graph
 hash and canonical sources. Check the actual edit and diff bounds, plan
 lifetime and availability of an independent reviewer before opening a
@@ -294,6 +300,12 @@ and the remote environment.
 <!-- lang: pt-BR -->
 
 ## Antes de preparar uma mudança administrativa
+
+Antes de trabalho extenso confira a compatibilidade da autoria e a leitura
+real dos dois revisores. Use `scripts/flow_precheck.py` no diagnóstico local
+conforme `docs/ESTRATEGIA_DE_TESTES.md`. Confirme à parte a política instalada.
+Uma cópia de desenvolvimento não prova implantação. Valide o grafo ativo, o
+candidato e a recuperação exatos, identificando diferenças preexistentes.
 
 Leia pelo MCP a política e o ambiente em execução. Compare revisão, hash do
 grafo e fontes canônicas. Confira os limites de edição e de diferenças, a

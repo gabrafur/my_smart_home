@@ -1,7 +1,11 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BROAD_LIMIT, affectedTests, commandFor, declaredInputs } from "./affected-tests.mjs";
+import { BROAD_LIMIT, affectedTests, changedFiles, commandFor, declaredInputs, quickChecks } from "./affected-tests.mjs";
 
 test("a test is affected by path, by a unique file name, or by being changed itself", () => {
   const sources = new Map([
@@ -76,4 +80,47 @@ test("a Node-RED function or flows.json selects the Function size budget, even w
 
 test("an unrelated file selects neither the selftest nor the size budget", () => {
   assert.deepEqual(affectedTests(["docs/unrelated.md"], sources, tracked, operators).tests, []);
+});
+
+test("HA path fragments select both languages without matching unrelated projects", () => {
+  const testFile = "homeassistant/tests/test_home.py";
+  const sources = new Map([[testFile, 'root / lang / "home.yaml"'], ["other.test.js", "home.yaml"]]);
+  const files = ["homeassistant/dashboards/home.yaml", "homeassistant/dashboards/en/home.yaml"];
+  assert.deepEqual(affectedTests(files, sources, files).tests, [testFile]);
+  assert.deepEqual(affectedTests(["other.test.js"], sources).tests, ["other.test.js"]);
+  assert.deepEqual(commandFor("other.test.js"), ["node", ["--test", "--test-concurrency=1", "other.test.js"]]);
+});
+
+test("quick diagnostics select each check once and keep the two dashboard languages together", () => {
+  assert.deepEqual([...quickChecks(["docs/a.md", "docs/b.md"]).keys()], ["docs"]);
+  assert.deepEqual([...quickChecks(["homeassistant/dashboards/en/home.yaml"]).keys()], ["dashboard translations"]);
+  assert.deepEqual([...quickChecks(["nodered/tools/example.mjs"]).keys()], ["graph", "layout"]);
+  assert.equal(quickChecks(["scripts/raspberry-mcp/backlog-candidate/route.mjs"]).size, 1);
+});
+
+test("missing base fails closed and Git preserves unusual names", (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "affected-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, {cwd});
+  git("init", "-q");
+  git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "base");
+  const file = "ação\n1.py";
+  fs.writeFileSync(path.join(cwd, file), "");
+  assert.throws(() => changedFiles(cwd), /cannot determine/);
+  assert.deepEqual(changedFiles(cwd, "HEAD"), [file]);
+});
+
+test("an installed selector reads the requested checkout and reports broad targets separately", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "selector-"));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  execFileSync("git", ["init", "-q"], {cwd: root});
+  fs.mkdirSync(path.join(root, "scripts"));
+  fs.writeFileSync(path.join(root, "scripts/test-all.mjs"), "throw new Error('aggregate executed')");
+  fs.writeFileSync(path.join(root, "scripts/example.test.mjs"), "// affected-by: example.md");
+  const url = new URL("./affected-tests.mjs", import.meta.url);
+  const script = `import {main} from ${JSON.stringify(url.href)};main(process.cwd(), ["scripts/test-all.mjs","example.md"])`;
+  const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script],
+    {cwd: root, stdio: ["ignore","pipe","pipe"]}));
+  assert.deepEqual(result.broad, [{file: "scripts/test-all.mjs", target: "validate-scripts"}]);
+  assert.ok(result.tests.includes("scripts/example.test.mjs"));
 });

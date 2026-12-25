@@ -90,6 +90,24 @@ class BatchTest(unittest.TestCase):
         with self.assertRaises(ProfileError):
             self.launcher.select(["simple"])
 
+    def test_flow_preflight_needs_exact_catalog_entry_and_positive_pair_probe(self):
+        probe = Mock(return_value=True)
+        with self.assertRaisesRegex(ProfileError, "flow_profile_unavailable"):
+            self.launcher.start_flow("flow", probe)
+        probe.assert_not_called()
+        self.rows.append(row("gpt-6.2-sol"))
+        for answer in [None, False, 1]:
+            probe.return_value = answer
+            with self.assertRaisesRegex(ProfileError, "review_pair_unconfirmed"):
+                self.launcher.start_flow("flow", probe)
+        self.assertNotIn("thread/start", [c.args[0] for c in self.rpc.call_args_list])
+        probe.return_value = True
+        self.assertEqual(self.launcher.start_flow("flow", probe)[2:], ("gpt-6.2-sol", "high"))
+        probe.assert_called_with("gpt-6.2-sol", "high")
+        self.drift = {"reasoningEffort": "medium"}
+        with self.assertRaises(ProfileError):
+            self.launcher.start_flow("flow", probe)
+
     def test_failed_creation_is_not_replayed(self):
         self.drift = {"model": "gpt-9-astra"}
         with self.assertRaises(ProfileError):

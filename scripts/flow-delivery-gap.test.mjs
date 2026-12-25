@@ -50,5 +50,8 @@ test("the published side comes from the commit and the active side from the live
   git("init", "-q"); git("add", "nodered/flows.json"); git("commit", "-qm", "flows");
   fs.writeFileSync(file, JSON.stringify([tab, node("a", { func: "still running" })]));
   assert.equal(readGap({ repoRoot: root, ref: "HEAD" }).gap.changed[0].id, "a");
+  const snapshot = [tab, node("a", { func: "published" })];
+  assert.equal(readGap({ repoRoot: root, ref: "HEAD", snapshot }).gap.changed.length, 0);
+  assert.throws(() => readGap({ repoRoot: root, ref: "HEAD", snapshot: null }), /flows_unreadable/);
   assert.throws(() => readGap({ repoRoot: root, ref: "origin/main" }), /published_flows_unreadable/);
 });

@@ -393,12 +393,22 @@ test("Git backup bridge preserves its request until residential maintenance rele
   const backup = path.join(root, "backup.sh");
   fs.writeFileSync(backup, `#!/bin/sh\nprintf called >> '${calls}'\n`, { mode: 0o755 });
   const lock = path.join(root, ".daily-maintenance.lock");
-  const env = { ...process.env, GIT_BACKUP_TRIGGER_DIR: trigger, GIT_BACKUP_SCRIPT: backup, GIT_BACKUP_MAINTENANCE_LOCK_PATH: lock };
+  // Keep real kernel contention and both invocations. Shorten only the
+  // fixture timeout after checking the bridge's exact production budget.
+  const trace = path.join(root, "flock-args");
+  fs.writeFileSync(path.join(root, "flock"), `#!/bin/sh
+printf '%s\\n' "$*" >> "$LOCK_TRACE"
+[ "$#" = 3 ] && [ "$1" = -w ] && [ "$2" = 55 ] && [ "$3" = 8 ] || exit 64
+exec /usr/bin/flock -w 0.05 8
+`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${root}:${process.env.PATH}`, LOCK_TRACE: trace,
+    GIT_BACKUP_TRIGGER_DIR: trigger, GIT_BACKUP_SCRIPT: backup, GIT_BACKUP_MAINTENANCE_LOCK_PATH: lock };
   const holder = spawn("/usr/bin/flock", ["-n", lock, "sh", "-c", "printf ready; cat"], { stdio: ["pipe", "pipe", "pipe"] });
   try {
     await once(holder.stdout, "data");
     const result = spawnSync(processScript, [], { encoding: "utf8", env });
     assert.equal(result.status, 75, result.stderr);
+    assert.equal(fs.readFileSync(trace, "utf8"), "-w 55 8\n");
     assert.match(fs.readFileSync(path.join(trigger, "result"), "utf8"), /reason=maintenance_busy/);
     assert.equal(fs.existsSync(path.join(trigger, "processing")), true);
     assert.equal(fs.existsSync(calls), false, "a deferred backup must not invoke Git");
@@ -407,6 +417,7 @@ test("Git backup bridge preserves its request until residential maintenance rele
   }
   try {
     assert.equal(spawnSync(processScript, [], { encoding: "utf8", env }).status, 0);
+    assert.equal(fs.readFileSync(trace, "utf8"), "-w 55 8\n-w 55 8\n");
     assert.equal(fs.readFileSync(calls, "utf8"), "called");
     assert.equal(fs.existsSync(path.join(trigger, "processing")), false);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

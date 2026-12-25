@@ -44,6 +44,50 @@ Os testes públicos independentes de Local AI usam descoberta `test_*.py`.
 Os testes em `homeassistant/tests/` usam a mesma descoberta e carregam somente
 stubs determinísticos mínimos quando exercitam a integração vendorizada.
 
+## Ciclo curto de desenvolvimento
+
+Use Node 22 e Python 3.13 no PC isolado. Reutilize as dependências locais
+enquanto manifestos, arquivos de versões e ambiente coincidirem. Rode
+`scripts/run-resource-safe.sh node scripts/affected-tests.mjs --quick` com
+caminhos opcionais do repositório para diagnóstico. Ele seleciona documentação,
+memória, grafo e disposição, traduções, testes pertinentes do HA, contrato do
+backlog e testes diretamente alterados. Confira a lista selecionada. Seleção
+vazia termina com código 2. Use `--run` sem caminhos para os testes afetados
+finais. Entradas amplas, leituras indiretas e lacunas exigem verificação da área.
+Execute a validação completa uma vez em cada etapa obrigatória. O publicador
+aciona o hook. Se o envio for incerto, use `observe` e confira remoto e CI antes
+de qualquer nova tentativa.
+
+Antes de trabalho extenso com fluxos, rode `python3 scripts/flow_precheck.py --profile MODELO/ESFORÇO`
+com os valores efetivos. Saída 2 indica perfil ausente ou incompatível.
+`BatchLauncher.start_flow(name, check_pair)` seleciona o perfil Sol documentado
+somente se disponível e exige sucesso da prova real dos dois papéis fornecida
+pelo chamador de confiança antes de criar a thread. Sem promoção automática.
+O adaptador opcional exige instalação no lançador. Confira identidades,
+permissões, montagens e política atual pelo serviço protegido.
+
+Para grafos locais acrescente `--base ARQUIVO --sha256 HASH_GRAFO_MCP` e,
+opcionalmente, `--candidate ARQUIVO --rollback ARQUIVO`. Mantenha capturas
+fora do Git. Confira separadamente a revisão atual. O auxiliar verifica o hash
+da base, compara com origin/main local, confere ordem e escopo dos nós e roda
+os validadores de grafo e disposição em cada projeção em pastas temporárias.
+Se a reversão informada divergir da projeção do motor versionado, testa também
+essa projeção e termina com código 1, mesmo se o grafo informado passar.
+Apenas durante a edição, `--reuse` guarda sucessos estáticos por grafo exato,
+base, commits, ferramentas, pacotes e ambiente. Para a evidência final rode
+sem reúso. Perfil compatível ou grafo válido não prova disponibilidade real,
+recuperação correta, cobertura completa nem autorização. Confira comportamento,
+nós preservados, links e efeitos contra o plano revisado antes de iniciar o prazo.
+
+No WSL2 x64 os dois executores usam até quatro processos filhos se houver ao
+menos oito CPUs, 8 GiB livres e carga de um minuto abaixo da metade do número
+de CPUs. As suítes continuam em sequência. Use `VALIDATION_SERIAL=1` para
+diagnóstico em série. Os outros sistemas seguem em série. Uma mudança no
+agregador de testes indica o alvo obrigatório da área e evita abrir uma segunda
+suíte ampla na seleção de afetados. Confira esses alvos na validação completa.
+O pre-push isolado e a CI sempre executam todas as categorias. Nunca considere
+uma verificação parcial como evidência completa.
+
 ## Matrizes e CI
 
 A matriz core valida somente Home Assistant, Node-RED e Mosquitto. A matriz
@@ -58,7 +102,7 @@ o envio do `HEAD`. Assim, o estado validado localmente corresponde ao commit
 enviado, e uma falha bloqueia o push antes de chegar ao GitHub Actions.
 
 O Git abre a conexão SSH antes de rodar o hook, e a validação completa leva
-vários minutos no Raspberry. Sem keepalive, o remoto derruba a sessão ociosa e
+vários minutos em ambiente isolado. Sem keepalive, o remoto derruba a sessão ociosa e
 o push termina com saída 141 (SIGPIPE) mesmo com a validação aprovada. O backup
 do host e o `scripts/git-publication-evidence.py` já usam
 `ServerAliveInterval=30`; para pushes manuais por SSH, configure-o no

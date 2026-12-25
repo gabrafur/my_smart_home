@@ -43,6 +43,49 @@ Independent public Local AI tests use `test_*.py` discovery.
 Tests in `homeassistant/tests/` use the same discovery and load only minimal
 deterministic stubs when exercising the vendored integration.
 
+## Short development cycle
+
+Use Node 22 and Python 3.13 on an isolated PC. Reuse the installed development
+dependencies while manifests, lockfiles and runtime match. Run
+`scripts/run-resource-safe.sh node scripts/affected-tests.mjs --quick` with
+optional repository paths for a diagnostic pass. It selects documentation,
+memory, graph and layout, dashboard translations, matching HA tests, the
+backlog contract and directly changed tests. Check the selected list. An empty
+selection exits 2. Use `--run` without paths for final affected tests. A broad
+input, indirect read or missing test needs its area check. Run full validation
+once per required boundary. The publisher invokes the hook. After an uncertain
+push use `observe` and verify the remote and CI before another attempt.
+
+Before lengthy flow work, run `python3 scripts/flow_precheck.py --profile MODEL/EFFORT`
+with the actual readback. Exit 2 means missing or incompatible profile.
+`BatchLauncher.start_flow(name, check_pair)` selects the documented Sol profile
+only if available and requires a successful real two-role probe from the
+trusted caller before thread creation. No automatic upgrade. The optional
+adapter needs installation in the launcher. Verify identities, grants, mounts
+and current policy through the protected service.
+
+For offline graphs add `--base FILE --sha256 MCP_GRAPH_HASH` and optionally
+`--candidate FILE --rollback FILE`. Keep captures outside Git. Compare the
+current revision separately. The helper checks the base digest, compares it
+to local origin/main, checks node order and scope, and runs graph and layout
+validators on each projection in temporary directories. If the submitted
+rollback differs from the versioned engine projection it also tests the latter
+and exits 1, even when the supplied graph passes. Only for iteration,
+`--reuse` caches successful static checks by exact graph, base, commits, tools,
+packages and runtime. Run again without reuse for final evidence. A matching
+profile or valid graph cannot prove live availability, correct recovery,
+complete coverage or permission. Check functional behavior, preserved nodes,
+links and side effects against the reviewed plan before starting its clock.
+
+On x64 WSL2, the two test runners use at most four child processes when at
+least eight CPUs and 8 GiB free memory are available and one-minute load is
+below half the CPU count. The suites still run in sequence. Set
+`VALIDATION_SERIAL=1` for a serial diagnostic. Other systems stay serial.
+A changed test aggregator is reported as a required area target instead of
+starting a second broad suite during affected-test discovery. Verify those
+targets in the complete run. The isolated pre-push and CI always run all
+categories. Never count partial checks as full evidence.
+
 ## Matrices and CI
 
 The core matrix validates only Home Assistant, Node-RED, and Mosquitto. The
@@ -57,7 +100,7 @@ pushed. The locally validated state therefore matches the commit being sent,
 and any failure blocks the push before it reaches GitHub Actions.
 
 Git opens the SSH connection before the hook runs, and the full validation
-takes several minutes on the Raspberry. Without SSH keepalive the remote drops
+takes several minutes on an isolated runner. Without SSH keepalive the remote drops
 the idle session and the push ends with exit 141 (SIGPIPE) even though
 validation passed. The host backup and `scripts/git-publication-evidence.py`
 already pass `ServerAliveInterval=30`; for manual pushes over SSH, set it in

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Published flows versus the flows Node-RED is running. A commit on GitHub is
-// not a deployment: this names what is still missing in production.
+// Compare Git to a specified snapshot or to the local file. A developer
+// checkout is not evidence of what is running on the residential host.
 // Read-only. It never deploys, fetches or writes.
 import fs from "node:fs";
 import path from "node:path";
@@ -73,7 +73,7 @@ export function summarizeGap(gap) {
   };
 }
 
-export function readGap({ repoRoot, ref = "origin/main", run = spawnSync, timeout = 10000 }) {
+export function readGap({ repoRoot, ref = "origin/main", run = spawnSync, timeout = 10000, snapshot }) {
   const git = (...args) => {
     const result = run("git", ["--no-optional-locks", ...args], { cwd: repoRoot, encoding: "utf8", timeout, maxBuffer: MAX_BYTES, windowsHide: true });
     if (result?.error || result?.status !== 0) throw new Error("published_flows_unreadable");
@@ -81,7 +81,7 @@ export function readGap({ repoRoot, ref = "origin/main", run = spawnSync, timeou
   };
   const commit = git("rev-parse", "--verify", `${ref}^{commit}`).trim();
   const published = JSON.parse(git("show", `${commit}:${FLOWS}`));
-  const active = JSON.parse(fs.readFileSync(path.join(repoRoot, FLOWS), "utf8"));
+  const active = snapshot === undefined ? JSON.parse(fs.readFileSync(path.join(repoRoot, FLOWS), "utf8")) : snapshot;
   return { commit, gap: compareFlows(published, active) };
 }
 
@@ -90,12 +90,17 @@ function main(argv) {
   const ref = at >= 0 ? argv[at + 1] : "origin/main";
   if (!ref || ref.startsWith("-")) throw new Error("usage: flow-delivery-gap.mjs [--ref REF] [--json]");
   const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  const { commit, gap } = readGap({ repoRoot, ref });
+  const stdin = argv.includes("--snapshot-stdin");
+  const source = stdin ? "snapshot" : "worktree";
+  const snapshot = stdin ? JSON.parse(fs.readFileSync(0, "utf8")) : undefined;
+  const { commit, gap } = readGap({ repoRoot, ref, snapshot });
   const summary = summarizeGap(gap);
-  if (argv.includes("--json")) console.log(JSON.stringify({ commit, ...summary, gap }, null, 1));
-  else if (!summary.pending) console.log(`Fluxos ativos iguais ao publicado ${commit.slice(0, 8)}. Diferença só de disposição: ${summary.layout_only} nó(s).`);
+  if (argv.includes("--summary")) console.log(JSON.stringify({ commit, source, pending: summary.pending, layout_only: summary.layout_only }));
+  else if (argv.includes("--json")) console.log(JSON.stringify({ commit, source, ...summary, gap }, null, 1));
+
   else {
-    console.log(`${DELIVERY_STATES.published}, ainda não ${DELIVERY_STATES.deployed.toLowerCase()}: ${summary.pending} nó(s) do commit ${commit.slice(0, 8)}.`);
+    const label = stdin ? "Captura fornecida" : "Arquivo local";
+    console.log(`${label} × Git ${commit.slice(0, 8)}. Diferenças funcionais em ${summary.pending} nó(s), só de disposição em ${summary.layout_only}. Confira o runtime pelo MCP.`);
     for (const tab of summary.tabs) console.log(`  ${tab.name}: ${tab.nodes}`);
   }
 }

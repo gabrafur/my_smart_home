@@ -2,7 +2,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { capacity, runPool } from "../../scripts/validation-workers.mjs";
 import { fileURLToPath } from "node:url";
 
 const toolsDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -16,19 +18,22 @@ if (tests.length === 0) {
   process.exit(1);
 }
 
-for (const test of tests) {
-  console.log(`\n[Node-RED public test] ${test}`);
-  const started = Date.now();
-  const result = spawnSync(process.execPath, [path.join(toolsDirectory, test)], {
-    cwd: path.dirname(toolsDirectory),
-    stdio: "inherit",
+const workers = capacity();
+console.log(`Node-RED test workers: ${workers}`);
+const start = Date.now();
+try {
+  await runPool(tests, workers, async test => {
+    console.log(`\n[Node-RED public test] ${test}`);
+    const child = spawn(process.execPath, [path.join(toolsDirectory, test)], {
+      cwd: path.dirname(toolsDirectory),
+      stdio: "inherit",
+    });
+    const [code, signal] = await once(child, "close");
+    if (code !== 0) throw new Error(signal ? `signal ${signal}` : `exit ${code}`);
   });
-  if (result.status !== 0) {
-    // Name the failed file last: the pre-push log keeps only the tail.
-    const outcome = result.signal ? `signal ${result.signal}` : `exit ${result.status}`;
-    console.error(`\nNode-RED public test FAILED: ${test} (${outcome}, ${Date.now() - started} ms)`);
-    process.exit(result.status ?? 1);
-  }
+} catch (error) {
+  console.error(`\nNode-RED public test FAILED: ${error.message}`);
+  process.exit(1);
 }
-
+console.log(`Node-RED test duration: ${Date.now() - start} ms`);
 console.log(`\nNode-RED public test suite passed (${tests.length} files).`);
