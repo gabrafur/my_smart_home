@@ -134,8 +134,8 @@ alto risco. Os dois resumos ao proprietário devem explicar o ON simples e o ris
 desligamentos por software falharem. Ambos devem dizer que um pedido válido
 fora do bloqueio pode enviar apenas `OFF` e um aviso se o relé já estiver ligado.
 Explique que outro produtor autorizado no HA pode imitar o evento do painel.
-Inclua nos dois resumos o bloqueio temporário de novos pulsos nos dois portões,
-preservando `OFF`, a espera dos desligamentos e a verificação antes de liberar o uso.
+Informe nos resumos se a troca preserva desligamentos pendentes e quais
+comandos ficarão indisponíveis, se houver.
 
 A autorização do lote do Node-RED e de sua reversão cobre somente o fluxo.
 Aplique os controles próprios para a Eva, vínculos, pacote e painéis conforme
@@ -144,11 +144,14 @@ a [aprovação administrativa](raspberry-mcp/reference/admin-approval.md).
 1. Confira o bloqueio da Eva e os vínculos privados dos dois relés. Verifique
    no Zigbee2MQTT qual dispositivo recebe cada tópico. O Node-RED lê os vínculos
    ao iniciar. Se estiverem desatualizados, interrompa a implantação.
-2. Preserve a versão ativa e valide a reversão. Pelo procedimento aprovado,
-   impeça novos pulsos de todas as origens, mantendo os desligamentos habilitados.
-   Aguarde o fim de qualquer pulso e confirme que não há desligamento pendente
-   e que ambos os relés estão desligados por leitura atual. Se faltar essa
-   proteção ou a leitura for incerta, pare.
+2. Preserve a base e ensaie a instalação e a reversão separadamente. Para a
+   troca seletiva, reproduza a mudança exata em cópia com um pulso em curso.
+   Confira a continuidade do temporizador, do caminho de OFF, da saída MQTT e
+   do broker, além do OFF correspondente a cada ON. Confira que a nova rota
+   de pedestres não emite pulso antes de a contingência do Home Assistant estar
+   ativa. A garagem pode permanecer disponível. Um novo pedido pode se perder
+   durante a troca do seletor de entrada.
+   Confira o estado dos relés antes e depois.
 3. Aplique somente o lote revisado do Node-RED. Releia a versão, os nós, o
    estado dos relés e a saúde dos serviços. Mantenha o bloqueio de pedestres.
 4. Confira que o relé está oculto e fora do Assist antes de instalar o pacote
@@ -158,8 +161,10 @@ a [aprovação administrativa](raspberry-mcp/reference/admin-approval.md).
    modo de pulso e destino conferidos e autorização do plano
    exato. O primeiro pulso na casa exige autorização específica e alguém no portão.
 
-Para reverter, bloqueie novos pulsos, aguarde e confirme os desligamentos como
-no passo 2. Mantenha os novos pulsos bloqueados durante a reversão.
+Uma reversão que remove um temporizador pode perder um OFF pendente.
+Impeça novos pulsos na rota afetada, preserve OFF, aguarde o fim dos pedidos
+e confirme o relé desligado antes de remover esse temporizador. Mantenha
+disponíveis as demais rotas quando seus desligamentos estiverem preservados.
 Restaure cada componente com a respectiva aprovação. Antes de aplicar o lote
 inverso revisado do Node-RED, confirme que a revisão e o hash integral ainda
 correspondem ao estado após a implantação. Pare se houver divergência.

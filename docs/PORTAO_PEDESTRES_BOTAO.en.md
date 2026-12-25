@@ -135,9 +135,8 @@ to both protected reviewers and obtain both high-risk owner confirmations.
 Both owner summaries must describe plain ON and the risk of a lock staying
 energized if both software shutdowns fail. Both must explain that a valid request outside the lockout can
 send only `OFF` and a notice when the relay is already on. Explain that another authorized
-HA producer can mimic the dashboard event. Both summaries must also cover
-the temporary block on new pulses at both gates while preserving `OFF`, draining
-pending shutdowns and verifying the result before restoring use.
+HA producer can mimic the dashboard event. State whether the change preserves
+pending shutdowns and which controls, if any, will be unavailable.
 
 Authorization for the Node-RED batch and its rollback only covers the flow.
 Use the separate controls for Eva, bindings, package and dashboards under
@@ -146,10 +145,13 @@ Use the separate controls for Eva, bindings, package and dashboards under
 1. Verify Eva's denial and the private bindings of both relays. Check which
    device receives each topic in Zigbee2MQTT. Node-RED reads bindings at
    startup. Stop deployment if they are stale.
-2. Preserve the active baseline and verify rollback. Use the approved procedure
-   to prevent new pulses from all sources while allowing shutdowns. Wait for
-   any pulse to finish. Verify no shutdown is pending and get fresh readings
-   confirming both relays are off. Stop if the protection or evidence is missing.
+2. Preserve the baseline and test deployment and recovery separately. For a
+   selective deployment, replay the exact change in isolation with a pending
+   pulse. Verify that the timer, OFF path, MQTT output and broker survive
+   and that each ON still receives OFF. Verify that the new pedestrian path
+   cannot pulse before its Home Assistant backup is active. When these checks
+   pass, the garage can remain available. A new request may be lost while the
+   input switch is replaced. Check relay states before and after.
 3. Apply only the reviewed Node-RED batch. Read back the revision, nodes, relay
    states and service health. Keep pedestrian pulses blocked.
 4. Verify the relay is hidden and excluded from Assist before installing the
@@ -159,8 +161,10 @@ Use the separate controls for Eva, bindings, package and dashboards under
    and target and approval of the exact plan.
    The first pulse at home requires specific authorization and someone at the gate.
 
-To roll back, block new pulses, drain and verify shutdowns as in step 2.
-Keep new pulses blocked throughout rollback. Restore each changed component
+A rollback that removes a timer can discard a pending OFF. Prevent new pulses
+on the affected path, keep OFF available, drain pending work and verify the
+relay is off before removing that timer. Keep other paths available when
+their shutdowns are preserved. Restore each changed component
 with the relevant approvals. Before applying the reviewed inverse Node-RED batch,
 confirm that the revision and full hash still match the post-deployment state.
 Stop on any mismatch. Restore previous routing and disable created nodes while
