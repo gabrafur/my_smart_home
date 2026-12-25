@@ -35,7 +35,8 @@ Um fluxo sem o grupo de pedestres ignora a ação.
 | Pedido com mais de 4 s, sem horário válido ou com horário futuro | ignorado, sem publicar nada |
 | Evento ou origem declarada diferente do esperado | bloqueado, sem publicar nada |
 | Relé `unavailable`, `unknown` ou sem estado | nenhum pulso e um aviso no HA |
-| Relé já ligado em pedido válido fora do bloqueio de repetição | só `OFF` e um aviso no HA |
+| Relé já ligado em pedido válido fora do bloqueio, com destino confirmado | só `OFF` e um aviso no HA |
+| Consulta ao HA sem resposta ou sem confirmação do destino | nenhum comando ao relé e nenhum aviso próprio |
 
 Os valores ficam no nó `Política: pulso 700 ms, bloqueio 5 s, validade 4 s` do
 grupo `5. Portão de pedestres`: `pulse_ms` de 100 a 2.000 em passos de 100 ms, `lockout_ms` de 3.000
@@ -85,13 +86,18 @@ pedestres e 700 ms pelos atributos `pedestrian_relay` e `software_pulse_ms`
 da automação. O botão só fica disponível com a automação habilitada e o
 relé em estado conhecido. O evento informa `watchdog_active` como booleano.
 
-Antes de aceitar ON, o Node-RED exige uma nova resposta HTTP do HA sobre
-a automação. A decisão confere o estado habilitado, o ID e,
-no modo por software, a duração e a correspondência entre a entidade
-`switch.<dispositivo>` e o tópico privado `zigbee2mqtt/<dispositivo>/set`.
-Confira esse mapeamento no Zigbee2MQTT antes de instalar. O cache do
-Node-RED não basta. A resposta do HA não mede o contato físico.
-O OFF corretivo segue direto, mesmo sem leitura da contingência.
+Antes de aceitar ON ou OFF corretivo, o Node-RED exige uma nova resposta HTTP
+da automação esperada. O ID deve corresponder ao do pacote e o atributo
+`pedestrian_relay` deve identificar a entidade `switch.<dispositivo>` do
+tópico carregado `zigbee2mqtt/<dispositivo>/set`. Confira a correspondência
+no Zigbee2MQTT antes de instalar. A resposta confirma o destino declarado,
+sem medir o contato físico.
+
+O ON também exige contingência habilitada e, no modo por software, 700 ms.
+O OFF corretivo usa a mesma conferência de destino, inclusive se a
+automação estiver desativada. Sem o pacote, sem resposta ou com destino
+divergente, o toque não envia OFF corretivo. O OFF agendado por um ON aceito
+usa o mesmo tópico confirmado no pulso e não faz outro GET.
 
 O modo por software dispensa o registro de corte físico. Se existir
 `roles.garage_gate.pedestrian_cutoff`, os três campos `command_topic`,
@@ -132,7 +138,8 @@ Submeta o plano
 exato aos dois revisores protegidos e às duas confirmações do proprietário para
 alto risco. Os dois resumos ao proprietário devem explicar o ON simples e o risco de a fechadura permanecer energizada se os dois
 desligamentos por software falharem. Ambos devem dizer que um pedido válido
-fora do bloqueio pode enviar apenas `OFF` e um aviso se o relé já estiver ligado.
+fora do bloqueio, com destino confirmado, pode enviar apenas `OFF` e um aviso
+se o relé já estiver ligado.
 Explique que outro produtor autorizado no HA pode imitar o evento do painel.
 Informe nos resumos se a troca preserva desligamentos pendentes e quais
 comandos ficarão indisponíveis, se houver.

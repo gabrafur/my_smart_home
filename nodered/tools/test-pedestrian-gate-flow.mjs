@@ -91,7 +91,7 @@ function world(overrides = {}) {
       case "link out":
         for (const target of node.links) await run(target, msg, now);
         return;
-      case "link in": case "server-events": case "inject": return next(0, msg);
+      case "link in": case "server-events": case "mqtt in": case "inject": return next(0, msg);
       case "mqtt out":
         // A retained or queued command could replay ON when the relay reconnects.
         assert.deepEqual([node.id, node.retain, node.qos], ["gar_relay_mqtt_out", "", ""]);
@@ -141,8 +141,8 @@ for (const cutoff of [null, {}, { command_topic: measured.command_topic, pulse_m
   assert.deepEqual(trial.out.mqtt, [OFF]);
   assert.equal(trial.out.notices.length, 1);
 }
-for (const policy of [{ pulse_ms: 800 }, { command_topic: "test/replacement/set" }]) {
-  const trial = verifiedWorld({ policy });
+{
+  const trial = verifiedWorld({ policy: { pulse_ms: 800 } });
   await press(trial, 1_000_000, "off");
   assert.deepEqual(trial.out.decisions, ["local_cutoff_unverified"]);
   assert.deepEqual(trial.out.mqtt, []);
@@ -163,40 +163,56 @@ for (const cutoff of [undefined, measured]) {
     assert.deepEqual(trial.out.mqtt, [OFF]);
   }
 }
-for (const policy of [{ pulse_ms: 800 }, { command_topic: "test/replacement/set" }]) {
-  const trial = world({ policy });
+{
+  const trial = world({ policy: { pulse_ms: 800 } });
   await press(trial, 1_000_000, "off");
   assert.deepEqual(trial.out.decisions, ["software_pulse_mismatch"]);
   assert.deepEqual(trial.out.mqtt, []);
 }
 
-// A forged event cannot turn a disabled, absent or mismatched watchdog into a permit.
-for (const watchdog of [null, undefined, { ...guard, state: "off" }, { ...guard, state: "unavailable" },
-  ...[{ id: "other" }, { software_pulse_ms: "700" }, { pedestrian_relay: "switch.other" }]
-    .map(change => ({ ...guard, attributes: { ...guard.attributes, ...change } }))]) {
+// A matching destination permits corrective OFF independently of ON-only checks.
+for (const [watchdog, reason] of [
+  [{ ...guard, state: "off" }, "watchdog_inactive"],
+  [{ ...guard, state: "unavailable" }, "watchdog_inactive"],
+  [{ ...guard, attributes: { ...guard.attributes, software_pulse_ms: "700" } }, "software_pulse_mismatch"],
+]) {
   const trial = world({ watchdog });
-  const input = event("off", 999_900);
-  input.pedestrian_policy = { watchdog: guard };
-  input.payload.event.watchdog = guard;
-  await trial.run("gar_dashboard_request_in", input, 1_000_000);
+  await press(trial, 1_000_000, "off");
+  assert.deepEqual(trial.out.decisions, [reason]);
   assert.deepEqual(trial.out.mqtt, []);
+  await press(trial, 1_000_001, "ON");
   assert.ok(trial.out.visited.has("gar_ped_watchdog"));
-  const corrective = world({ watchdog });
-  await press(corrective, 1_000_000, "on");
-  assert.deepEqual(corrective.out.mqtt, [OFF]);
-  assert.ok(!corrective.out.visited.has("gar_ped_watchdog"));
+  assert.deepEqual(trial.out.mqtt, [OFF]);
+  assert.equal(trial.out.notices.length, 1);
+  assert.deepEqual(trial.out.waits, []);
+  assert.equal(trial.context.get("pedestrian_gate_state_v1"), undefined);
 }
 
-// A stale ON in the HA cache cannot substitute for an HTTP response.
-{
+// Neither a forged event nor a matching cutoff record replaces a fresh mapping.
+for (const watchdog of [null, undefined,
+  ...[{ id: "other" }, { pedestrian_relay: "switch.other" }]
+    .map(change => ({ ...guard, attributes: { ...guard.attributes, ...change } }))]) {
+  for (const relay of ["on", "off"]) {
+    const trial = verifiedWorld({ watchdog });
+    const input = event(relay, 999_900);
+    input.pedestrian_policy = { watchdog: guard };
+    input.payload.event.watchdog = guard;
+    await trial.run("gar_dashboard_request_in", input, 1_000_000);
+    assert.ok(trial.out.visited.has("gar_ped_watchdog"));
+    assert.deepEqual(trial.out.decisions, ["relay_mapping_unverified"]);
+    assert.deepEqual([trial.out.mqtt, trial.out.waits, trial.out.notices], [[], [], []]);
+    assert.equal(trial.context.get("pedestrian_gate_state_v1"), undefined);
+  }
+}
+
+// A stale HA cache cannot substitute for an HTTP response on either path.
+for (const relay of ["on", "off"]) {
   const trial = world({ disconnected: true, watchdog: guard });
-  const input = event("off", 999_900);
+  const input = event(relay, 999_900);
   Object.assign(input.payload, { path: "/wrong", method: "post", data: {}, outputProperties: [] });
   await trial.run("gar_dashboard_request_in", input, 1_000_000);
   assert.ok(trial.out.visited.has("gar_ped_watchdog"));
-  assert.deepEqual(trial.out.mqtt, []);
-  await press(trial, 1_000_001, "on");
-  assert.deepEqual(trial.out.mqtt, [OFF]);
+  assert.deepEqual([trial.out.mqtt, trial.out.waits, trial.out.notices], [[], [], []]);
 }
 
 // One press is one pulse; repeats inside the lock do nothing, even with the relay still ON.
@@ -321,9 +337,10 @@ for (const relay of [["off"], { state: "off" }, 0, false, true]) {
   assert.equal(w.out.notices.length, 1);
 }
 
-// Relay already ON: only OFF, to the pedestrian relay.
+// Relay already ON with a verified mapping: only OFF, to the pedestrian relay.
 w = verifiedWorld();
 await press(w, 1_000_000, "on");
+assert.ok(w.out.visited.has("gar_ped_watchdog"));
 assert.deepEqual(w.out.mqtt, [OFF]);
 assert.match(w.out.notices[0].title, /relé estava ligado/);
 
@@ -374,6 +391,13 @@ for (const command_topic of [GARAGE, {}, " ", "bad/#/set", "bad/+/set", "bad/sta
   for (const relay of ["on", "off"]) await press(w, 1_000_000, relay);
   assert.deepEqual([w.out.mqtt, w.out.waits], [[], []]);
   assert.equal(w.out.errors.length, 2);
+  assert.deepEqual(w.out.decisions, ["relay_mapping_unverified", "relay_mapping_unverified"]);
+}
+for (const command_topic of ["test/replacement/set", "zigbee2mqtt//set", "zigbee2mqtt/example_pedestrian_gate_relay/extra/set", "zigbee2mqtt/example_pedestrian_gate_relay/set/set"]) {
+  w = world({ policy: { command_topic }, cutoff: { ...measured, command_topic } });
+  for (const relay of ["on", "off"]) await press(w, 1_000_000, relay);
+  assert.deepEqual(w.out.decisions, ["relay_mapping_unverified", "relay_mapping_unverified"]);
+  assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices], [[], [], []]);
 }
 
 // Manual tests cross the real path and stop at the dry-run terminal, with or

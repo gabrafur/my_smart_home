@@ -255,9 +255,11 @@ return null;`;
 const pedestrianCheck = String.raw`// ha-api accepts overrides from payload. Keep the request outside its input.
 delete msg.gate_event;
 delete msg.pedestrian_policy.watchdog;
-if (msg.test_mode === true || msg.payload?.event?.relay_state !== "off"
-    || msg.payload.event_type !== "portao_garagem_pulso_solicitado"
-    || msg.payload.event.origem !== "botao_dashboard" || "qos" in msg || "retain" in msg) {
+const request = msg.payload?.event;
+const relay = typeof request?.relay_state === "string" ? request.relay_state.toLowerCase() : "";
+if (msg.test_mode === true || (relay !== "on" && relay !== "off")
+    || msg.payload?.event_type !== "portao_garagem_pulso_solicitado"
+    || request?.origem !== "botao_dashboard" || "qos" in msg || "retain" in msg) {
     return [null, msg];
 }
 msg.gate_event = msg.payload;
@@ -287,15 +289,15 @@ const garageTopic = garage?.topics?.command;
 const cutoff = garage?.pedestrian_cutoff;
 const watchdog = policy.watchdog;
 const details = watchdog?.attributes;
-const relayName = details?.pedestrian_relay;
-const boundDevice = policy.command_topic?.split?.("/");
-const validTopic = topic => typeof topic === "string" && topic.trim() === topic
-    && topic.endsWith("/set") && topic.length > 4 && !/[+#\0]/.test(topic);
-if (!testMode && (!validTopic(policy.command_topic) || !validTopic(garageTopic)
-    || policy.command_topic === garageTopic)) {
-    node.error("Binding MQTT do portão de pedestres ausente, inválido ou igual ao da garagem", msg);
-    return null;
-}
+const topic = policy.command_topic;
+const validTopic = value => typeof value === "string" && value.trim() === value
+    && value.endsWith("/set") && value.length > 4 && !/[+#\0]/.test(value);
+const bindingsValid = validTopic(topic) && validTopic(garageTopic) && topic !== garageTopic;
+const parts = typeof topic === "string" ? topic.split("/") : [];
+// Both ON and corrective OFF use the relay named in the fresh HA response.
+const mappingVerified = details?.id === "portao_pedestre_rele_preso_em_on"
+    && parts.length === 3 && parts[0] === "zigbee2mqtt" && parts[1] !== "" && parts[2] === "set"
+    && details?.pedestrian_relay === "switch." + parts[1];
 const now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();
 const stateKey = testMode ? "pedestrian_gate_test_state_v1" : "pedestrian_gate_state_v1";
 // Only production survives a restart; TESTE stays in memory.
@@ -306,7 +308,11 @@ const age = Number.isFinite(request.requested_at_ms) ? now - request.requested_a
 const relay = typeof request.relay_state === "string" ? request.relay_state.toLowerCase() : "";
 let action = "pulse";
 let reason = "accepted";
-if (!fromPanel && !testMode) {
+if (!testMode && !bindingsValid) {
+    node.error("Binding MQTT do portão de pedestres ausente, inválido ou igual ao da garagem", msg);
+    action = "blocked";
+    reason = "relay_mapping_unverified";
+} else if (!fromPanel && !testMode) {
     action = "blocked";
     reason = "origin";
 } else if (age < 0 || age > policy.max_request_age_ms) {
@@ -317,21 +323,21 @@ if (!fromPanel && !testMode) {
     // A clock behind the last pulse keeps the lock closed until it catches up.
     action = "blocked";
     reason = "repeated";
+} else if (relay !== "on" && relay !== "off") {
+    action = "unavailable";
+    reason = "relay_unavailable";
+} else if (!testMode && !mappingVerified) {
+    action = "blocked";
+    reason = "relay_mapping_unverified";
 } else if (relay === "on") {
     action = "safe_off";
     reason = "relay_already_on";
-} else if (relay !== "off") {
-    action = "unavailable";
-    reason = "relay_unavailable";
-} else if (!testMode && (request.watchdog_active !== true || watchdog?.state !== "on"
-    || details?.id !== "portao_pedestre_rele_preso_em_on")) {
+} else if (!testMode && (request.watchdog_active !== true || watchdog?.state !== "on")) {
     action = "blocked";
     reason = "watchdog_inactive";
 } else if (!testMode && cutoff === undefined && (policy.pulse_ms !== 700
-    || details.software_pulse_ms !== 700 || boundDevice.length !== 3
-    || boundDevice[0] !== "zigbee2mqtt" || !boundDevice[1]
-    || relayName !== "switch." + boundDevice[1])) {
-    // The software-only path is limited to the reviewed duration and bound relay.
+    || details?.software_pulse_ms !== 700)) {
+    // The software-only path is limited to the reviewed duration.
     action = "blocked";
     reason = "software_pulse_mismatch";
 } else if (!testMode && cutoff !== undefined && (cutoff?.command_topic !== policy.command_topic
@@ -511,9 +517,9 @@ change("gar_ped_policy", "Política: pulso 700 ms, bloqueio 5 s, validade 4 s", 
 change("gar_ped_request_age", "Calcular idade do pedido", [{ t: "set", p: "request_age_ms", pt: "msg", tot: "jsonata", to: pedestrianRequestAge }], 680, 1800, [["gar_ped_age_switch"]]);
 upsert({ id: "gar_ped_age_switch", type: "switch", z: TAB, g: PED, name: "Pedido está na validade?", property: "request_age_ms", propertyType: "msg", rules: [{ t: "btwn", v: "0", vt: "num", v2: "pedestrian_policy.max_request_age_ms", v2t: "msg" }, { t: "else" }], checkall: "true", repair: false, outputs: 2, x: 990, y: 1800, wires: [["gar_ped_check_needed"], ["gar_ped_stale_terminal"]] });
 upsert(functionNode("gar_ped_stale_terminal", PED, "Diagnóstico: pedido velho ignorado", pedestrianStale, 0, 1330, 1900, []));
-// Read HA only for a possible ON. The corrective OFF must not depend on this read.
+// Verify the destination in HA before either production command.
 // Synthetic injects use payload directly, not the HA payload.event envelope.
-upsert(functionNode("gar_ped_check_needed", PED, "Relé OFF?", pedestrianCheck, 2, 1060, 1720, [["gar_ped_watchdog"], ["gar_ped_evaluate"]]));
+upsert(functionNode("gar_ped_check_needed", PED, "Consultar HA?", pedestrianCheck, 2, 1060, 1720, [["gar_ped_watchdog"], ["gar_ped_evaluate"]]));
 upsert({ id: "gar_ped_watchdog", type: "ha-api", z: TAB, g: PED, name: "Conferir contingência no HA", server: HA_SERVER, version: 1,
   protocol: "http", method: "get", path: "/api/states/automation.portao_de_pedestres_seguranca_rele_preso_em_on",
   data: "", dataType: "json", responseType: "json", debugenabled: false,

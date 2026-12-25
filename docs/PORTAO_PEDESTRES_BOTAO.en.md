@@ -35,7 +35,8 @@ group ignores the action.
 | Request older than 4 s, without a valid time or dated in the future | ignored, nothing published |
 | Unexpected event or declared origin | blocked, nothing published |
 | Relay `unavailable`, `unknown` or without a state | no pulse and a notice in HA |
-| Relay already on for a valid request outside the lockout | `OFF` only and a notice in HA |
+| Relay already on for a valid request outside the lockout, with the destination verified | `OFF` only and a notice in HA |
+| HA query returns no response or cannot verify the destination | no relay command and no dedicated notice |
 
 The values live in the `Política: pulso 700 ms, bloqueio 5 s, validade 4 s` node
 of the `5. Portão de pedestres` group: `pulse_ms` from 100 to 2,000 in 100 ms steps,
@@ -85,13 +86,18 @@ at 700 ms through the automation's `pedestrian_relay` and `software_pulse_ms`
 attributes. The button is available only with the automation enabled and
 the relay in a known state. The event reports a boolean `watchdog_active`.
 
-Before accepting ON, Node-RED requires a fresh HTTP response from HA
-for the automation. The decision checks the enabled state, ID and,
-in software mode, the duration and the match between the entity
-`switch.<device>` and the private topic `zigbee2mqtt/<device>/set`.
-Verify this mapping in Zigbee2MQTT before deployment. Node-RED's
-cache alone cannot enable ON. HA cannot measure the physical contact. Corrective OFF
-proceeds directly even when the watchdog read is unavailable.
+Before accepting ON or corrective OFF, Node-RED requires a fresh HTTP
+response for the expected automation. Its ID must match the package and
+its `pedestrian_relay` attribute must name the `switch.<device>` entity
+corresponding to the loaded topic `zigbee2mqtt/<device>/set`. Verify the
+mapping in Zigbee2MQTT before deployment. The response confirms the
+declared destination and does not measure the physical contact.
+
+ON also requires an enabled watchdog and 700 ms in software mode.
+Corrective OFF uses the same destination check even when the automation
+is disabled. A tap cannot send corrective OFF if the package is absent,
+the query has no response or the mapping differs. The scheduled OFF of an
+accepted ON uses the topic verified for that pulse, without another GET.
 
 Software mode requires no hardware cutoff record. If
 `roles.garage_gate.pedestrian_cutoff` exists, its three fields
@@ -133,8 +139,8 @@ The generating source is `nodered/tools/configure-garage-gate-flow.mjs`.
 Submit the exact plan
 to both protected reviewers and obtain both high-risk owner confirmations.
 Both owner summaries must describe plain ON and the risk of a lock staying
-energized if both software shutdowns fail. Both must explain that a valid request outside the lockout can
-send only `OFF` and a notice when the relay is already on. Explain that another authorized
+energized if both software shutdowns fail. Both must explain that a valid request outside the lockout,
+with the destination verified, can send only `OFF` and a notice when the relay is already on. Explain that another authorized
 HA producer can mimic the dashboard event. State whether the change preserves
 pending shutdowns and which controls, if any, will be unavailable.
 
