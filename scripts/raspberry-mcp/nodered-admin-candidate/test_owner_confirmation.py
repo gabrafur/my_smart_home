@@ -63,6 +63,28 @@ class OwnerTests(unittest.TestCase):
         result, sent = self.mobile([(0,self.owner),(0,self.owner),(1,self.owner)])
         self.assertEqual((result, len(sent)), ('declined', 2))
 
+    def test_unanswered_notice_comes_back_with_the_same_buttons(self):
+        self.r['level'] = 'high'
+        sent, waits = [], []
+        async def send(msg):
+            sent.append(msg['data'])
+            if len(sent) == 2:
+                raise ValueError('refused reminder')
+        async def receive():
+            steps = [n for n in sent if n['tag'] == sent[-1]['tag']]
+            if len(steps) < 3:  # Two notices lost to a quick tap.
+                waits.append(1)
+                await asyncio.sleep(60)
+            return {'event_type':mobile.EVENT, 'origin':'REMOTE', 'context':{'user_id':self.owner},
+                    'data':{'action':steps[0]['actions'][0]['action']}}
+        with patch.object(mobile, 'REMIND', 0.01):
+            self.assertEqual(asyncio.run(mobile.decide(self.r, self.owner, 'pt-BR', send, receive)), 'approved')
+        self.assertEqual(len(waits), 4)
+        for step in (sent[:3], sent[3:]):
+            self.assertEqual({(n['tag'], n['actions'][0]['action']) for n in step},
+                             {(step[0]['tag'], step[0]['actions'][0]['action'])})
+        self.assertNotEqual(sent[0]['tag'], sent[3]['tag'])
+
     def test_first_response_wins(self):
         with patch.object(mobile, 'STATE', self.folder), patch.object(c, 'OWNER_STATE', self.folder):
             self.assertIsNone(mobile.terminal_vote(self.r, lambda _: ''))

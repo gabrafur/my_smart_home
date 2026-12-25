@@ -21,6 +21,7 @@ import time
 STATE = Path('/var/lib/raspberry-nodered-owner')
 EVENT = 'mobile_app_notification_action'
 URL = 'ws://127.0.0.1:8123/api/websocket'
+REMIND = 60  # A quick tap dismisses the notice on the phone, so it comes back until answered.
 
 
 # A request without a domain comes from the Node-RED coordinator.
@@ -90,14 +91,25 @@ async def decide(r, owner, language, send, receive, clock=time.time, events=None
         copy = notice if language == 'pt-BR' else notice['translations']['en']
         # The second notice is a new one: with the same tag it would replace the
         # notice just answered, which the phone is dismissing, and could be lost.
-        data = {'tag': 'nr-' + r['operation_id'] + ('-2' if final else ''),
-                'push': {'interruption-level': 'time-sensitive'}, 'ttl': max(1, int(r['expires_at'] - clock())),
-                'actions': [{'action': key, 'title': text, 'authenticationRequired': True,
-                             'destructive': final and not i}
-                            for i, (key, text) in enumerate(zip(buttons, copy['labels']))]}
-        await send({'title': copy['title'], 'message': copy['message'], 'data': data})
+        # A reminder keeps the tag and the buttons: it replaces its own notice.
+        async def push():
+            validate_request(r, clock())
+            data = {'tag': 'nr-' + r['operation_id'] + ('-2' if final else ''),
+                    'push': {'interruption-level': 'time-sensitive'}, 'ttl': max(1, int(r['expires_at'] - clock())),
+                    'actions': [{'action': key, 'title': text, 'authenticationRequired': True,
+                                 'destructive': final and not i}
+                                for i, (key, text) in enumerate(zip(buttons, copy['labels']))]}
+            await send({'title': copy['title'], 'message': copy['message'], 'data': data})
+        await push()
+        remind = time.monotonic() + REMIND
         while True:
-            event = await receive()
+            try:
+                event = await asyncio.wait_for(receive(), max(0, remind - time.monotonic()))
+            except TimeoutError:
+                remind = time.monotonic() + REMIND
+                with contextlib.suppress(ValueError):  # A refused reminder never ends the request.
+                    await push()
+                continue
             validate_request(r, clock())
             if (event.get('event_type') != EVENT or event.get('origin') != 'REMOTE' or
                     (event.get('context') or {}).get('user_id') != owner):

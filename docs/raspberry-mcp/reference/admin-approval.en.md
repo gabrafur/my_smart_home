@@ -25,7 +25,9 @@ for the channel test.
 2. `run ID` checks the current state, runs the plan's `precheck` if there is one,
    sends the notice, waits up to 15 minutes and applies only if the owner
    approves. If a request for the same plan is still open, or approved and
-   unused, `run` resumes it instead of asking again.
+   unused, `run` resumes it instead of asking again. While unanswered, the same
+   notice returns to the phone every minute, because a quick tap on an iPhone
+   discards it.
 3. `status ID` shows the state. See [Checking the state](#checking-the-state).
 4. `rollback ID` puts the previous content back, if nobody changed the files
    afterwards. A change applied more than 24 hours ago needs a new plan.

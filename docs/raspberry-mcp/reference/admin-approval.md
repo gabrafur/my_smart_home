@@ -25,7 +25,8 @@ anterior. `test` é reservado ao teste do canal.
 2. `run ID` confere o estado atual, roda o `precheck` do plano, se houver, envia
    o aviso, espera até 15 minutos e aplica apenas se o proprietário aprovar. Se
    já existe um pedido aberto ou aprovado e ainda não usado para o mesmo plano,
-   `run` o retoma em vez de pedir de novo.
+   `run` o retoma em vez de pedir de novo. Sem resposta, o mesmo aviso volta ao
+   celular a cada minuto, porque um toque rápido no iPhone o descarta.
 3. `status ID` mostra o estado. Veja [Consultar o estado](#consultar-o-estado).
 4. `rollback ID` devolve o conteúdo anterior, se ninguém alterou os arquivos
    depois. Após 24 horas de uma mudança aplicada, é preciso um plano novo.
