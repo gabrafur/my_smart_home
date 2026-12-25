@@ -198,6 +198,24 @@ os dois revisores continuam obrigados a usar o mesmo perfil. Aceitar outro model
 ou esforço exige mudar essa lista, com revisão independente e teste real nos
 dois papéis.
 
+### Parecer contrário e decisão do proprietário
+
+A palavra final é do proprietário. Um revisor aprova (`approve`), objeta (`object`)
+ou recusa (`reject`):
+
+- **`object`**: toda discordância, inclusive prova ausente ou divergente. A objeção
+  fica assinada, nunca vira aprovação e segue para o proprietário decidir com duas
+  confirmações no Home Assistant. Antes do pedido, mostre a ele no chat o texto
+  inteiro de cada objeção. O aviso diz quantos revisores são contra.
+- **`reject`**: só quando um arquivo não pode ser lido. Encerra a rodada.
+- Se o resumo do plano e o alerta não cabem juntos no aviso de 240 caracteres, a
+  objeção não é oferecida e a recusa volta a bloquear. Mantenha o resumo curto.
+
+Assinatura, hash, vínculo, prazo ou formato inválido continuam parando a rodada.
+Uma mensagem no chat não prova quem a escreveu, por isso a decisão só vale no canal
+autenticado. Faça no máximo três revisões por entrega. Se ainda houver discordância,
+pare de revisar e leve as objeções ao proprietário.
+
 Uma resposta REJECT sem justificativa bloqueia a implantação mesmo quando todos os arquivos foram lidos. Preserve o parecer original. Registre apenas achados públicos e diferencie erros de ferramenta de uma recusa de conteúdo sem supor sua causa. Inclua valores anteriores suficientes para reconstruir a base, testes com resultados esperados e observados e os caminhos entre nós alterados e efeitos reais. Separe inicialização, callbacks em andamento, ramos existentes e destinos novos. Preserve o inventário canônico de risco. Reconcilie a mesma operação e resolva as objeções antes de submeter evidências atualizadas a nova revisão.
 
 Use `designate` com adaptadores protegidos antes de preparar um plano.

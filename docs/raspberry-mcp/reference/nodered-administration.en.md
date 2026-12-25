@@ -195,6 +195,25 @@ both reviewers must still use the same profile. Accepting another model or
 effort requires changing that list, with independent review and a real test in
 both roles.
 
+### Contrary review and the owner's decision
+
+The owner has the last word. A reviewer approves (`approve`), objects (`object`)
+or rejects (`reject`):
+
+- **`object`**: any disagreement, including missing or divergent evidence. The
+  objection stays signed, never becomes an approval and goes to the owner, who
+  decides with two confirmations in Home Assistant. Before the request, show the
+  owner in the chat the full text of each objection. The notice says how many
+  reviewers are against.
+- **`reject`**: only when a file cannot be read. It ends the round.
+- If the plan summary and the warning do not fit together in the 240-character
+  notice, no objection is offered and a rejection blocks again. Keep it short.
+
+An invalid signature, hash, binding, deadline or format still stops the round. A
+chat message does not prove who wrote it, so the decision only counts in the
+authenticated channel. Run at most three reviews per delivery. If disagreement
+remains, stop reviewing and take the objections to the owner.
+
 A bare REJECT blocks deployment even if all files were read. Preserve the original verdict. Report only public findings and distinguish tool failures from a content rejection without guessing its cause. Include enough prior values to reconstruct the base, tests with expected and observed results, and a trace from edited nodes to actual effects. Explain startup, in-flight callbacks, existing branches and new destinations separately. Keep the canonical risk inventory intact. Reconcile the same operation and resolve objections before submitting changed evidence for fresh review.
 
 Use `designate` with protected adapters before preparing a plan. Require

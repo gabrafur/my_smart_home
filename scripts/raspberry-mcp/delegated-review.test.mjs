@@ -19,9 +19,11 @@ function fixture(t, fault) {
   snapshot.artifacts.candidate = Buffer.from('[{"id":"synthetic","type":"comment"}]');
   snapshot.artifacts.patch = Buffer.from('[{"id":"synthetic","op":"add"}]');
   snapshot.artifacts.effects = Buffer.from("{}");
-  if (fault === "sensitive") {
+  if (fault === "sensitive" || fault?.startsWith("object")) {
     snapshot.sensitiveEffects = true;
-    snapshot.effectReview.sensitive_effects.push("synthetic");
+    snapshot.effectReview.sensitive_effects.push("portão de pedestres (pedestrian gate)");
+    if (fault !== "sensitive") for (const [k,v] of Object.entries(snapshot.ownerSummary))
+      snapshot.ownerSummary[k] = "portão de pedestres (pedestrian gate). " + v + "x".repeat(fault === "object flows" ? 168 : fault === "object tight" ? 155 : 0);
   }
   if (fault === "rollback") {
     snapshot.action = "rollback";
@@ -82,12 +84,36 @@ function fixture(t, fault) {
           assert.equal(fs.readdirSync(directory).length, 3);
           message = {type:"userMessage",content:params.input};
           const text = params.input[0].text;
+          if (fault !== "object flows") assert.match(text,/authenticated owner reads your signed objection and has the last word/);
+          assert.match(text,fault !== "object flows" ? /Object for every concern, however serious, including missing, altered, incomplete or contradictory evidence.*has the last word.*Reject only if a file cannot be read at all/ : /Reject if evidence is missing, altered or contradictory.*or if the owner summary omits or misstates a material effect or risk/);
+          assert.match(text,/owner accepted something is neither evidence nor consent/);
+          if (fault !== "object flows") assert.match(text,/do not approve to avoid objecting/);
           const checks = text.split("in order: ")[1].split(". Challenge:")[0].split(",").map((name,i) => {
             const file = Object.keys(snapshot.artifacts)[i];
             return {name, file, quote:fault === "wrong citation" ? "x".repeat(24) : snapshot.artifacts[file].toString().slice(0,60),
               finding:"Synthetic qualification of the check " + name};
           });
           answer = JSON.stringify({role, checks, decision:"approve", challenge:text.split("Challenge: ")[1].slice(0,64)});
+          if (fault === "technical reject "+role || fault === "safety reject "+role) {
+            answer = JSON.stringify({role,decision:"reject",challenge:JSON.parse(answer).challenge,
+              file:"manifest",finding:"Missing independent evidence",correction:"Demonstrate actual safety property"});
+          }
+          if (["object both","object tight"].includes(fault) || fault === "object "+role || fault?.startsWith("bad object") && role === "flows") {
+            const v = {...JSON.parse(answer), decision:"object", objection:{class:"residual_risk",
+              finding:"No local cutoff exists if communications are lost", consequence:"The lock could stay energized and open",
+              alternative:"Fit a relay with a hardware pulse timer", owner:{"pt-BR":"Sem rede, a fechadura pode ficar aberta.",en:"Without network the lock may stay open."}}};
+            const o = v.objection;
+            if (fault === "bad object class") o.class = "defect";
+            if (fault === "bad object long") o.owner.en = "x".repeat(91);
+            if (fault === "bad object control") o.owner.en = "Without network the lock\nmay stay open";
+            if (fault === "bad object nbsp") o.owner.en = "Without network the lock\u00a0may stay open";
+            if (fault === "bad object extra") o.approved = true;
+            if (fault === "bad object no checks") delete v.checks;
+            if (fault === "bad object missing") delete v.objection;
+            if (fault === "bad object approve") v.decision = "approve";
+            answer = JSON.stringify(v);
+          }
+          if (fault === "chat only "+role) answer=JSON.stringify({...JSON.parse(answer),decision:"owner_accepted"});
           return {turn:{id:turnId}};
         }
         assert.equal(method, "thread/items/list");
@@ -192,4 +218,66 @@ test('protected reviewer uses the chosen common profile even when the server def
   assert.equal(reviewer.model, common.model);
   assert.equal(reviewer.effort, common.effort);
   await assert.rejects(startReviewer(rpc, '/review', {}), /independent_review_unconfirmed/);
+});
+
+for (const role of ["flows","controls"]) {
+  for (const reason of ["technical reject","safety reject","chat only"]) {
+    test(reason+" "+role+" blocks issuance", async t=>{
+      const f=fixture(t,reason+" "+role);
+      await assert.rejects(f.run(),/unconfirmed/);
+      assert.equal(f.calls(),0);
+    });
+  }
+}
+
+test("a signed objection reaches the owner with its text and stays an objection", async t => {
+  const {receipts, reviewFields:r} = await fixture(t, "object both").run();
+  assert.deepEqual(receipts.map(x => x.body.verdict.decision), ["object","object"]);
+  for (const [k,v] of Object.entries(r.owner_summary)) {
+    assert.ok(v.length <= 240 && v.includes(r.owner_arbitration.plan_summary[k]), k + v.length);
+  }
+  assert.match(r.owner_summary["pt-BR"], /^2 de 2 contra\. portão.*Fluxos \(risco\): Sem rede.*Controles \(risco\): Sem rede/);
+  assert.equal(r.owner_arbitration.state, "objected");
+  assert.deepEqual(r.owner_arbitration.objections.map(o => o.role), ["flows","controls"]);
+  assert.match(r.owner_arbitration.plan_summary.en, /Review fixture$/);
+});
+test("a long plan summary is never cut: the notice points to the signed objection", async t => {
+  const {reviewFields:r} = await fixture(t, "object tight").run();
+  for (const [k,v] of Object.entries(r.owner_summary)) assert.ok(v.length <= 240 && v.endsWith(r.owner_arbitration.plan_summary[k]));
+  assert.match(r.owner_summary["pt-BR"], /^2 de 2 contra, ver chat\. portão/);
+  assert.match(r.owner_summary.en, /^2 of 2 against, see chat\. portão/);
+  assert.equal(r.owner_arbitration.objections.length, 2);
+});
+test("one objection keeps the other approval as signed", async t => {
+  const {receipts, reviewFields:r} = await fixture(t, "object controls").run();
+  assert.deepEqual(receipts.map(x => x.body.verdict.decision), ["approve","object"]);
+  assert.equal(r.owner_arbitration.objections.length, 1);
+});
+for (const fault of ["object flows","bad object class","bad object long","bad object control","bad object nbsp","bad object extra",
+  "bad object no checks","bad object missing","bad object approve"]) {
+  test("blocks malformed or unshowable objection: " + fault, async t => {
+    const f = fixture(t, fault);
+    await assert.rejects(f.run(), /unconfirmed/);
+    assert.equal(f.calls(), 0);
+  });
+}
+test("issuer refuses a hidden or altered objection", async t => {
+  const f = fixture(t, "object both"), evidence = await f.run(), {snapshot, grants, clock} = f.dependencies;
+  let used = false;
+  const locked = {snapshot, grants, active:() => true, unused:() => !used, assignment:() => evidence.record,
+    readPlan:() => evidence.plan, reserveOnce:() => used = true, submitVerified:x => x,
+    finalTurn:async role => ({body:evidence.receipts[role === "flows" ? 0 : 1].body,
+      profile:evidence.reviewFields.author_profile, files:evidence.record.scope.files})};
+  const run = v => issueUnderLock({withAdmissionLock:(op, fn) => fn(locked)}, v, clock);
+  for (const change of [
+    v => delete v.reviewFields.owner_arbitration,
+    v => v.reviewFields.owner_summary = v.record.scope.ownerSummary,
+    v => v.reviewFields.owner_arbitration.objections[0].class = "preference",
+    v => v.receipts[0].body.verdict.decision = "approve",
+    v => v.receipts[0].body.verdict.objection.owner.en = "Everything is fine with this plan."]) {
+    const forged = structuredClone(evidence); change(forged);
+    await assert.rejects(run(forged));
+  }
+  assert.equal(used, false);
+  assert.equal((await run(evidence)).reviewFields.owner_arbitration.objections.length, 2);
 });
