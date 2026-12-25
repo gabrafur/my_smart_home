@@ -44,8 +44,10 @@ changes to the approval control.
 - Only the owner's enrolled account decides, with the phone unlocked. No answer
   or an expired request means no change. A refusal closes the plan and blocks
   another one with the same effect for 24 hours.
-- There is one unanswered request at a time in the whole channel, at most three per
-  day for each plan and forty in total. An approval is used once.
+- Only one administrative request can be pending at a time, with up to three
+  requests per plan in 24 hours. Check the installed version. The program in
+  this repository caps the total at forty in that period. Installations with
+  `CHANNEL_DAILY` set to `None` omit only the global cap. Each approval is single-use.
 - Applying takes the house's daily lock. Each swap checks what came out; if it
   was somebody else's change, it goes back and the change stops.
 - A failure while applying or checking restores the previous state. When that is
@@ -104,8 +106,9 @@ on the owner's terminal.
 - A script cannot use the house lock, which is already taken.
 - The `rollback` script can run more than once and after a partial change. Write
   it to tolerate that.
-- A dashboard can hold actions, such as turning a device off. In that case,
-  declare the plan as `high`.
+- Declare dashboards with actions as `high` except for a verified reorder under
+  the site rule below. The program checks paths and metadata. The author and
+  independent reviewer must also check the effects.
 - A crash during the swap can leave `.<file>.admin-approval-<code>` in the
   folder. `rollback` removes it when it holds the content from before or after.
 - Do not leave a background process with the output open: the script would wait
@@ -117,6 +120,34 @@ resources uses the [service account](home-assistant-config.en.md) in its scripts
 If sending to the phone fails, the request stays open.
 `sudo /usr/local/sbin/aprovar-nodered` shows it on the owner's authenticated
 terminal.
+
+## Dashboard section order
+
+This rule applies only where the owner adopted it through an independently
+reviewed high-risk access plan with both confirmations. Check its receipt and
+the installed guide version. Without that evidence keep `high` for dashboards
+with actions.
+
+For a new `home-assistant` plan, use `medium` to **reorder whole sections
+within the same view only** if every file meets the conditions below. The
+owner confirms once. Never reclassify existing plans or reuse approvals.
+
+1. Match the existing house YAML and final candidates to the plan hashes.
+   Preserve paths, owners, groups, modes and all tests. No scripts, other
+   targets, file additions or removals.
+2. Prove full YAML equivalence, preserving types, multiplicity, internal
+   order and the rest of each view. Only section order may change. Reject
+   includes, indirect references or ambiguous interpretation.
+3. Attach the proof to the exact plan review. Check phone and desktop
+   previews, visibility, implicit commands and the position of each sensitive
+   control. Keep `high` for changes to the reach of physical, access or
+   security controls, additional accidental tap risk, operational effects
+   or any uncertainty.
+
+Changes to actions, entities, confirmations or behavior remain `high`.
+Selection of Node-RED review evidence is outside this exception. If the
+identical dossier is already selected and intact, confirm the current baseline
+and policy and skip reinstallation. Flow admission and approvals still apply.
 
 ## Plan
 
