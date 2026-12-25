@@ -30,19 +30,33 @@ const result = {
 result.signature = [stage, requestId, status].join(":");
 const key = TEST_MODE ? "host_update_eva-exposure_last_result_v1__test" : "host_update_eva-exposure_last_result_v1";
 const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
-if (!TEST_MODE && previous?.signature === result.signature) return null;
+const repeated = !TEST_MODE && previous?.signature === result.signature;
+// Eva notice subscription: count and expiry only, decided at 09:00 by its own routine. A
+// result already seen may still give the first reading, always dated by the host. It is
+// judged by the time it was first seen: reading it again never makes a refused one valid.
+const count = text.match(/\bsubscriptions_active=([^ ]*)/)?.[1];
+const finished = Date.parse(result.finished_at ?? "");
+const seenAt = repeated && Number.isFinite(previous.observed_at) ? previous.observed_at : result.observed_at;
+// Date.parse turns 31 November into 1 December: only an exact UTC time counts.
+const dated = Number.isFinite(finished) && finished - seenAt <= 3600000 &&
+    new Date(finished).toISOString() === result.finished_at.replace(/(:\d\d)Z$/, "$1.000Z");
+if (count !== undefined && !TEST_MODE && (dated || !repeated)) {
+    const expires = text.match(/\bsubscription_expires=([^ ]*)/)?.[1] ?? "";
+    const observedAt = dated ? Math.min(finished, seenAt) : seenAt;
+    const stored = flow.get("eva_subscription_lease_v1", "persistent");
+    // A reading that is not newer never replaces the stored one; a stored time ahead of
+    // the clock proves nothing and gives way. Without a sound time or count, not checked.
+    if (!(stored?.observed_at >= observedAt && stored.observed_at <= result.observed_at)) {
+        flow.set("eva_subscription_lease_v1", {
+            observed_at: observedAt,
+            active: dated && /^\d{1,3}$/.test(count) ? Number(count) : null,
+            expires_at: /^\d{1,13}$/.test(expires) && Number(expires) <= 8.64e12 ? Number(expires) * 1000 : null
+        }, "persistent");
+    }
+}
+if (repeated) return null;
 if (TEST_MODE) flow.set(key, result);
 else flow.set(key, result, "persistent");
-// Eva notice subscription: count and expiry only, decided at 09:00 by its own routine.
-const active = text.match(/\bsubscriptions_active=(\d{1,3}|unknown)(?= |$)/)?.[1];
-if (active !== undefined && !TEST_MODE) {
-    const expires = number("subscription_expires");
-    flow.set("eva_subscription_lease_v1", {
-        observed_at: Date.parse(result.finished_at ?? "") || result.observed_at,
-        active: active === "unknown" ? null : Number(active),
-        expires_at: expires === null ? null : expires * 1000
-    }, "persistent");
-}
 const failed = ["failed", "unavailable"].includes(status);
 node.status({
     fill: failed ? "red" : status === "success" ? "green" : "yellow",

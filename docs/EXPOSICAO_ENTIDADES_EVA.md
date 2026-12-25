@@ -142,7 +142,7 @@ lê esse banco, que pertence ao serviço de eventos. Por isso o helper do host l
 
 | Situação | Aviso ao proprietário |
 | --- | --- |
-| Faltam 30, 14, 7, 3, 1 ou 0 dias | uma vez por faixa; voltar à mesma faixa repõe o aviso sem push |
+| Faltam 30, 14, 7, 3, 1 ou 0 dias | uma vez por faixa e data; voltar à mesma faixa com a mesma data repõe o aviso sem push |
 | Nenhuma inscrição válida | uma vez, severidade crítica |
 | Mais de uma inscrição válida | uma vez |
 | Dado ausente ou com mais de 36 h | uma vez |
@@ -151,11 +151,13 @@ lê esse banco, que pertence ao serviço de eventos. Por isso o helper do host l
 As faixas e o limite de 36 h ficam no nó `PARÂMETRO` do grupo. O fluxo só avisa: não renova
 nem altera a inscrição. O alerta não prova que a Eva recebeu ou processou os avisos.
 
-Teste: use o RESET e depois L1 a L5 no grupo de testes da inscrição. L1 não gera aviso se o
-estado de TESTE estiver limpo. L2 a L5 chegam ao dry-run compartilhado, sem push.
+Teste: use o RESET e depois L1 a L5 no grupo de testes da inscrição. L1 não gera aviso:
+com o estado de TESTE limpo, só pede a remoção de um aviso aberto. L1 a L5 chegam ao dry-run compartilhado, sem push.
 
 Ao instalar, atualize primeiro o helper do host e depois o fluxo. Sem a primeira leitura, o
-fluxo espera 36 h antes de avisar. Num host que já tem a revisão noturna, o `install.py`
+fluxo espera 36 h antes de avisar. Se a leitura guardada se perder ou estiver à
+frente do relógio, um aviso aberto continua. Depois de 36 h ele passa a “inscrição não
+conferida”, e só uma leitura válida o remove. Num host que já tem a revisão noturna, o `install.py`
 recusa a instalação por cima: a troca do `reconcile.py` exige um plano administrativo próprio.
 
 ### Testar e operar

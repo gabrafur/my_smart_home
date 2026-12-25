@@ -142,7 +142,7 @@ At 09:00 and on startup, together with the VPN key check, the `atualizacoes_diar
 
 | Situation | Notice to the owner |
 | --- | --- |
-| 30, 14, 7, 3, 1 or 0 days left | once per band; returning to the same band restores the notice without a push |
+| 30, 14, 7, 3, 1 or 0 days left | once per band and date; returning to the same band with the same date restores the notice without a push |
 | No valid subscription | once, critical severity |
 | More than one valid subscription | once |
 | Data missing or older than 36 h | once |
@@ -152,11 +152,13 @@ The bands and the 36 h limit are in the group's `PARÂMETRO` node. The flow only
 not renew or change the subscription. The alert does not prove that Eva received or processed
 the notices.
 
-Test: use RESET and then L1 to L5 in the subscription test group. L1 raises nothing when the
-TESTE state is clean. L2 to L5 reach the shared dry-run, without a push.
+Test: use RESET and then L1 to L5 in the subscription test group. L1 raises no alert:
+with a clean TESTE state it only asks to remove an open notice. L1 to L5 reach the shared dry-run, without a push.
 
 When installing, update the host helper first and the flow second. Without a first reading the
-flow waits 36 h before warning. On a host that already has the nightly review, `install.py`
+flow waits 36 h before warning. If the stored reading is lost or ahead of the
+clock, an open warning stays. After 36 h it becomes “subscription not checked”, and only a
+valid reading removes it. On a host that already has the nightly review, `install.py`
 refuses to install over it: replacing `reconcile.py` needs its own administrative plan.
 
 ### Test and operate

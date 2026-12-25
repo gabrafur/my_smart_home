@@ -19,18 +19,23 @@ if (!days.length || !Number.isInteger(maxAgeHours) || maxAgeHours < 1 || maxAgeH
 }
 
 const now = Number(msg.monitor_now ?? Date.now());
-const previous = read(STATE) ?? {};
+const saved = read(STATE);
+const previous = saved !== null && typeof saved === "object" ? saved : {};
+// Without a readable last situation, a notice may still be open: only a valid reading settles it.
+const known = previous.key === null || /^(inactive|multiple|unverified|band_\d+)$/.test(previous.key ?? "");
 const report = TEST ? msg.eva_lease_report : read("eva_subscription_lease_v1");
 const maxAge = maxAgeHours * 3600000;
 let key = null, waitingSince = null, daysLeft = null, band = null;
-if (!Number.isFinite(report?.observed_at)) {
-    // No reading yet (new install): allow one full window before warning.
-    waitingSince = previous.waiting_since ?? now;
-    if (now - waitingSince > maxAge) key = "unverified";
-} else if (now - report.observed_at > maxAge || !Number.isInteger(report.active)) key = "unverified";
+if (!Number.isFinite(report?.observed_at) || report.observed_at - now > 300000) {
+    // No usable reading (new install, lost state or a time ahead of the clock): allow one
+    // full window before warning. An open warning stays; only a valid reading may resolve it.
+    const since = previous.waiting_since;
+    waitingSince = Number.isInteger(since) && since > 0 && since <= now ? since : now;
+    key = now - waitingSince > maxAge ? "unverified" : known ? previous.key : undefined;
+} else if (now - report.observed_at > maxAge || !Number.isInteger(report.active) || report.active < 0) key = "unverified";
 else if (report.active === 0) key = "inactive";
 else if (report.active > 1) key = "multiple";
-else if (!Number.isFinite(report.expires_at)) key = "unverified";
+else if (!Number.isFinite(report.expires_at) || Math.abs(report.expires_at) > 8.64e15) key = "unverified";
 else if (report.expires_at <= now) key = "inactive";
 else {
     daysLeft = Math.floor((report.expires_at - now) / DAY);
@@ -49,7 +54,10 @@ node.status({
     fill: key ? "yellow" : waitingSince ? "grey" : "green", shape: "dot",
     text: (key ? "aviso: " + key : waitingSince ? "aguardando primeira leitura" : "inscrição válida por " + daysLeft + " dias") + suffix
 });
-if ((previous.key ?? null) === key) return null;
+// A new expiry inside the open band is news: announce it, so a push held by maintenance is replaced.
+const same = known && previous.key === key;
+const redated = same && band !== null && previous.band?.expires_at !== band.expires_at;
+if (key === undefined || (same && !redated)) return null;
 
 let copy;
 if (key === null) {
