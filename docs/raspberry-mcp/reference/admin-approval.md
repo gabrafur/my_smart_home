@@ -136,8 +136,7 @@ terminal do proprietário.
 - Um script não pode usar a trava da casa, pois ela já está em uso.
 - O script `rollback` pode rodar mais de uma vez e após uma aplicação parcial.
   Escreva-o para tolerar isso.
-- Declare painéis com ações como `high`, salvo a reordenação comprovada pela
-  regra local abaixo. O programa confere caminhos e metadados. A autoria e a
+- Declare o risco de painéis pela regra local em [Risco dos painéis](#risco-dos-painéis). O programa confere caminhos e metadados. A autoria e a
   revisão independente também precisam conferir os efeitos.
 - Uma queda durante a troca pode deixar `.<arquivo>.admin-approval-<código>` na
   pasta. O `rollback` o remove quando o conteúdo é o de antes ou o de depois.
@@ -151,39 +150,36 @@ Se o envio ao celular falhar, o pedido continua aberto.
 `sudo /usr/local/sbin/aprovar-nodered` o mostra no terminal autenticado do
 proprietário.
 
-## Ordem das seções de um painel
+## Risco dos painéis
 
 A regra só vale onde o proprietário a adotou em um plano de acesso de risco
 alto, com revisão independente e as duas confirmações. Confira o recibo e a
 versão instalada do guia. Sem essa prova, mantenha `high` em painéis com ações.
 
-Em um novo plano `home-assistant`, use `medium` para mudar **apenas a ordem
-de seções inteiras na mesma vista**, se todos os arquivos atenderem às
-condições abaixo. O proprietário confirma uma vez. Não reclassifique planos
-anteriores nem reaproveite aprovações.
+Em um plano `home-assistant` novo que só altera painéis YAML já existentes, use
+`medium`. O proprietário confirma uma vez. Mantenha `high` só quando a mudança:
 
-1. Compare os YAML existentes na casa e os candidatos finais pelos hashes do
-   plano. Preserve caminhos, proprietários, grupos, permissões e todos os
-   testes. Não inclua scripts, outros alvos, criação ou remoção de arquivo.
-2. Prove a equivalência do YAML completo, preservando tipos, multiplicidade,
-   ordem interna e o restante de cada vista. Só a ordem das seções pode
-   mudar. Recuse inclusões, referências indiretas ou interpretação ambígua.
-3. Anexe a prova à revisão do plano exato. Confira a prévia no celular e no
-   computador, a visibilidade, os comandos implícitos e a posição de cada
-   controle sensível. Mantenha `high` se mudar o alcance de um comando físico,
-   de acesso ou de segurança, se houver risco adicional de toque acidental,
-   efeito operacional ou qualquer dúvida.
+- inclui, altera ou remove um comando **sensível**, sua confirmação ou quem o vê;
+- muda a posição de um comando sensível ou aumenta o risco de tocá-lo sem querer;
+- deixa dúvida sobre qualquer um desses pontos.
 
-Uma mudança de ação, entidade, confirmação ou comportamento continua em
-`high`. A seleção de evidências de revisão do Node-RED não faz parte dessa
-exceção. Se o mesmo dossiê já estiver selecionado e íntegro, confirme a base e
-a política atuais e dispense a reinstalação. As admissões e aprovações do
-fluxo continuam obrigatórias.
+São sensíveis portões, fechadura, alarme, carro, acessos, aprovações, desligar
+ou reiniciar equipamentos e serviços, e apagar dados, inclusive quando acionados
+por script, cena, automação ou arquivo incluído. Luzes, tomadas comuns, clima e
+mídia não são.
+
+A autoria lista no plano todo comando que mudou. A revisão independente confere
+essa lista contra os arquivos, compara cada comando sensível com a base e olha a
+prévia no celular e no computador. O plano não leva scripts nem cria ou remove
+arquivos; assim, o programa também o calcula como `medium`.
+
+Não reclassifique planos anteriores nem reaproveite aprovações. Se o mesmo
+dossiê do Node-RED já estiver selecionado e íntegro, dispense a reinstalação.
 
 ## Troca de dossiê do Node-RED
 
 Trocar só o dossiê que os revisores leem não pede plano nem aprovação. Use
-`ssh raspberry sudo raspberry-nodered-dossier select PERFIL_SHA256 "Claude Code" < perfil.tar.gz`.
+`ssh raspberry sudo raspberry-nodered-dossier select PERFIL_SHA256 "'Claude Code'" < perfil.tar.gz`.
 Sem arquivo (`< /dev/null`), o comando seleciona de novo um dossiê já instalado.
 `status` mostra o selecionado e se ele serve ao fluxo atual.
 

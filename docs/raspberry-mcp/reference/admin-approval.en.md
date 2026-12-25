@@ -139,8 +139,7 @@ on the owner's terminal.
 - A script cannot use the house lock, which is already taken.
 - The `rollback` script can run more than once and after a partial change. Write
   it to tolerate that.
-- Declare dashboards with actions as `high` except for a verified reorder under
-  the site rule below. The program checks paths and metadata. The author and
+- Declare dashboard risk by the site rule in [Dashboard risk](#dashboard-risk). The program checks paths and metadata. The author and
   independent reviewer must also check the effects.
 - A crash during the swap can leave `.<file>.admin-approval-<code>` in the
   folder. `rollback` removes it when it holds the content from before or after.
@@ -154,38 +153,37 @@ If sending to the phone fails, the request stays open.
 `sudo /usr/local/sbin/aprovar-nodered` shows it on the owner's authenticated
 terminal.
 
-## Dashboard section order
+## Dashboard risk
 
 This rule applies only where the owner adopted it through an independently
 reviewed high-risk access plan with both confirmations. Check its receipt and
 the installed guide version. Without that evidence keep `high` for dashboards
 with actions.
 
-For a new `home-assistant` plan, use `medium` to **reorder whole sections
-within the same view only** if every file meets the conditions below. The
-owner confirms once. Never reclassify existing plans or reuse approvals.
+For a new `home-assistant` plan that only changes existing YAML dashboards, use
+`medium`. The owner confirms once. Keep `high` only when the change:
 
-1. Match the existing house YAML and final candidates to the plan hashes.
-   Preserve paths, owners, groups, modes and all tests. No scripts, other
-   targets, file additions or removals.
-2. Prove full YAML equivalence, preserving types, multiplicity, internal
-   order and the rest of each view. Only section order may change. Reject
-   includes, indirect references or ambiguous interpretation.
-3. Attach the proof to the exact plan review. Check phone and desktop
-   previews, visibility, implicit commands and the position of each sensitive
-   control. Keep `high` for changes to the reach of physical, access or
-   security controls, additional accidental tap risk, operational effects
-   or any uncertainty.
+- adds, alters or removes a **sensitive** command, its confirmation or who sees it;
+- moves a sensitive command or raises the risk of tapping it by accident;
+- leaves any doubt about these points.
 
-Changes to actions, entities, confirmations or behavior remain `high`.
-Selection of Node-RED review evidence is outside this exception. If the
-identical dossier is already selected and intact, confirm the current baseline
-and policy and skip reinstallation. Flow admission and approvals still apply.
+Sensitive means gates, the door lock, the alarm, the car, access, approvals,
+turning off or restarting equipment and services, and deleting data, also when
+reached through a script, scene, automation or included file. Lights, ordinary
+plugs, climate and media are not.
+
+The author lists every changed command in the plan. The independent review
+checks that list against the files, compares each sensitive command with the
+baseline and looks at the phone and desktop previews. The plan carries no
+scripts and creates or removes no files, so the program also computes `medium`.
+
+Never reclassify existing plans or reuse approvals. If the identical Node-RED
+dossier is already selected and intact, skip reinstallation.
 
 ## Switching the Node-RED dossier
 
 Switching only the dossier the reviewers read needs no plan or approval. Use
-`ssh raspberry sudo raspberry-nodered-dossier select PROFILE_SHA256 "Claude Code" < profile.tar.gz`.
+`ssh raspberry sudo raspberry-nodered-dossier select PROFILE_SHA256 "'Claude Code'" < profile.tar.gz`.
 Without an archive (`< /dev/null`), it selects an already installed dossier again.
 `status` shows the selected one and whether it matches the live flow.
 
