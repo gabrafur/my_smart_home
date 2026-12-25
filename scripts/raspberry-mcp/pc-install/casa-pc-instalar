@@ -1,0 +1,75 @@
+#!/usr/bin/python3 -ISB
+"""Install on this PC a package the owner approved in Home Assistant.
+
+  sudo casa-pc-instalar PLAN_ID < package.tar
+
+The plan lives on the Raspberry, in raspberry-admin-approval. It writes one record,
+/usr/local/lib/pc-install-<package sha256>.json, so its approval is bound to these
+exact bytes. The plan ID is the digest of the plan, checked here again. The package
+is a plain tar with instalar.sh, which must check its base, verify and undo itself.
+One plan runs once. Nothing runs without an applied, approved plan.
+"""
+import hashlib, io, json, os, re, signal, subprocess, sys, tarfile, tempfile, time
+from pathlib import Path
+
+HOME = Path('/usr/local/lib/casa-pc')
+USED = Path('/var/lib/casa-pc')
+LIMIT = 64_000_000
+
+
+def need(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def remote(command):
+    """The host key is pinned in a root-owned folder. No user configuration is read."""
+    out = subprocess.run(['/usr/bin/ssh', '-F', str(HOME / 'ssh_config'), 'aprovacoes', command],
+                         stdin=subprocess.DEVNULL, capture_output=True, timeout=30, env={'PATH': '/usr/bin:/bin'})
+    need(out.returncode == 0 and len(out.stdout) < 1_000_000, 'raspberry_unavailable')
+    return out.stdout
+
+
+def approved(plan_id, package):
+    state = remote(f'sudo -n /usr/local/sbin/raspberry-admin-approval status {plan_id}').decode().strip()
+    need(state == 'applied', 'not_approved')
+    plan = json.loads(remote(f'sudo -n /bin/cat /var/lib/raspberry-admin-approval/{plan_id}/plan.json'))
+    body = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+    need(hashlib.sha256(body).hexdigest()[:32] == plan_id, 'plan_altered')
+    need(plan['domain'] == 'access' and plan['risk'] == 'high' and plan['scripts'] == {}
+         and [f['path'] for f in plan['files']] == [f'/usr/local/lib/pc-install-{package}.json']
+         and plan['files'][0]['before'] is None and plan['files'][0]['after'], 'plan_for_something_else')
+
+
+def main(args):
+    need(os.geteuid() == 0, 'use_sudo')
+    need(len(args) == 1 and re.fullmatch('[0-9a-f]{32}', args[0]), 'usage')
+    body = sys.stdin.buffer.read(LIMIT + 1)
+    need(0 < len(body) <= LIMIT, 'package_size')
+    approved(args[0], hashlib.sha256(body).hexdigest())
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(prefix='casa-pc-', dir='/run') as folder:
+        with tarfile.open(fileobj=io.BytesIO(body), mode='r:') as package:
+            need(all(m.isreg() or m.isdir() for m in package), 'package_content')
+            package.extractall(folder, filter='data')
+        need(Path(folder, 'instalar.sh').is_file(), 'package_content')
+        for kind in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(kind, signal.SIG_IGN)  # Inherited: the installer finishes or undoes itself.
+        USED.mkdir(mode=0o700, exist_ok=True)
+        try:
+            with open(USED / args[0], 'x') as record:
+                record.write(f'{int(time.time())}\n')
+                record.flush()
+                os.fsync(record.fileno())
+        except FileExistsError:
+            raise ValueError('already_used') from None
+        return subprocess.run(['/bin/bash', folder + '/instalar.sh'], stdin=subprocess.DEVNULL, cwd='/',
+                              env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8', 'HOME': '/root'}).returncode
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as error:
+        text = str(error) if isinstance(error, ValueError) and re.fullmatch('[a-z_]{1,40}', str(error)) else type(error).__name__
+        sys.exit('Recusado: ' + text)
