@@ -44,11 +44,13 @@ always below `lockout_ms`, so a copy of the same request never produces a second
 pulse. The relay topic comes from the private binding
 `garage_gate.topics.pedestrian_command`. Both command topics must be valid and distinct. Commands go out without `retain` and with QoS 0.
 
-The time is recorded when HA processes the tap. The limit keeps a later delay,
-in event delivery or in Node-RED, from opening the gate late. It does not cover
-HA freezing before it processes the tap.
+HA timestamps the tap when it processes it. Node-RED checks request age
+at entry and at the decision, after the HA query when required. The 4 s
+limit applies up to that decision. A subsequent queue delay can cause a
+late command. There is no further check when publishing ON to MQTT.
+Time spent waiting for HA to process the tap is also outside this limit.
 
-The limit is checked again at the decision. The lock starts before `ON`, is kept
+The lock starts before `ON`, is kept
 in persistent context and still holds if the clock steps back. If the last pulse
 was recorded with a fast clock, the button only returns once the real time is
 5 s past that pulse. A restart does not help.

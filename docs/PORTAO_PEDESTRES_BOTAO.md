@@ -45,11 +45,13 @@ tópico do relé vem do binding privado `garage_gate.topics.pedestrian_command`.
 Os dois tópicos de comando devem ser válidos e distintos. Os comandos saem sem `retain`
 e com QoS 0.
 
-O horário é gravado quando o HA processa o toque. A validade impede que um
-atraso depois disso, na entrega do evento ou no Node-RED, abra o portão tarde.
-Ela não cobre um travamento do HA antes de processar o toque.
+O HA registra o horário quando processa o toque. O Node-RED confere a idade
+do pedido na entrada e na decisão, depois da consulta ao HA quando necessária.
+O limite de 4 s vale até essa decisão. Se a fila atrasar depois dela, o
+comando pode sair mais tarde. Não há nova conferência ao publicar o ON no
+MQTT. A contagem também não inclui o tempo até o HA processar o toque.
 
-A validade é conferida de novo na decisão. O bloqueio começa antes do `ON`, fica
+O bloqueio começa antes do `ON`, fica
 em contexto persistente e continua valendo se o relógio recuar. Se o último pulso
 foi gravado com o relógio adiantado, o botão só volta quando a hora real passar
 desse pulso em 5 s. Reiniciar não resolve.
