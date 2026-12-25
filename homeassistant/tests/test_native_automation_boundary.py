@@ -51,16 +51,19 @@ class NativeAutomationBoundaryTests(unittest.TestCase):
         self.assertIn("action: pedestrian_single", code)
         self.assertNotIn("action: single", code)
         self.assertEqual(code.count("- event: portao_garagem_pulso_solicitado"), 1)
-        self.assertIn('for: "00:00:05"', code)
+        watchdog = "is_state('automation.portao_de_pedestres_seguranca_rele_preso_em_on', 'on')"
+        self.assertIn(watchdog, code.split("press:", 1)[0])
+        self.assertIn('watchdog_active: "{{ ' + watchdog + ' }}"', code)
+        self.assertIn('for: "00:00:02"', code)
         # The stuck relay and the retry are the only triggers, and OFF is the only relay action.
         self.assertEqual(re.findall(r"- trigger: (\w+)", code), ["state", "time_pattern"])
-        self.assertIn('minutes: "/1"', code)
+        self.assertIn('seconds: "/10"', code)
         conditions = code.split("    conditions:\n", 1)[1].split("    actions:\n", 1)[0]
         self.assertEqual(conditions, (
             "      - condition: state\n"
             "        entity_id: switch.rele_abertura_portao_pedestre\n"
             '        state: "on"\n'
-            '        for: "00:00:03"\n'
+            '        for: "00:00:02"\n'
         ))
         self.assertEqual(
             re.findall(r"- action: (\S+)", code),

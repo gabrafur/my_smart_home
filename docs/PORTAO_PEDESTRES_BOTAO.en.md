@@ -2,7 +2,7 @@
 
 [Português (principal)](PORTAO_PEDESTRES_BOTAO.md) · [English](PORTAO_PEDESTRES_BOTAO.en.md)
 
-**Plain ON is blocked until an independent hardware cutoff is verified.**
+**The manual button uses a 700 ms Node-RED pulse and backup shutdown in Home Assistant.**
 The Casa dashboard configuration includes
 a button that asks the pedestrian gate relay for one
 pulse. It follows the [garage gate](PORTAO_GARAGEM_BOTAO_PULSO.en.md) pattern.
@@ -15,7 +15,7 @@ automation produces the pulse.
    card only shows the contact sensor status and does not act.
 2. `button.acionar_portao_de_pedestres` fires the
    `portao_garagem_pulso_solicitado` event with `action: pedestrian_single`, the
-   time and the relay state at that moment.
+   time, relay state and watchdog status at that moment.
 3. The Node-RED `garagem` tab checks the request. After clearance it sends
    one plain `{"state":"ON"}`. A separate native delay waits for `pulse_ms`
    (700 ms by default) and sends `{"state":"OFF"}` to the same destination.
@@ -29,8 +29,8 @@ group ignores the action.
 
 | Situation at the tap | Result |
 |---|---|
-| Relay off, local cutoff unverified at the configured duration | blocked, no pulse |
-| Relay off, cutoff verified and no pulse in the last 5 s | one pulse |
+| Relay off, watchdog disabled or settings mismatched | blocked, no pulse |
+| Relay off, checks passed and no pulse in the last 5 s | one pulse |
 | Another tap in less than 5 s | blocked, nothing published |
 | Request older than 4 s, without a valid time or dated in the future | ignored, nothing published |
 | Unexpected event or declared origin | blocked, nothing published |
@@ -76,28 +76,27 @@ state is the command, not the lock: the gate contact cannot confirm that the loc
 - Eva's denial does not reach Assist, the HA voice assistant. The exposure of
   both must be checked before deployment.
 
-## Verifying local cutoff
+## Software pulse
 
-The delay controls the interval between commands. It cannot guarantee contact
-release if the controller, network or relay fails. When a relay powers a lock
-directly, a lost OFF may leave it energized. Keep ON blocked until hardware
-independent of the network limits power even if the relay stays on.
+The HA package explicitly enables software mode for the pedestrian relay
+at 700 ms through the automation's `pedestrian_relay` and `software_pulse_ms`
+attributes. The button is available only with the automation enabled and
+the relay in a known state. The event reports a boolean `watchdog_active`.
 
-In an authorized bench test, a qualified person must verify the independent cutoff with the lock isolated
-and an appropriate test load. Use the same plain ON and delivery path, without
-relying on a second message. Verify that the load stays de-energized after
-cutoff for as long as ON persists. Record the device, firmware, destination, pulse
-duration and measured interruption at the load. An earlier timed-command
-test, a configured timer value or an MQTT status is insufficient.
+Before accepting ON, Node-RED requires a fresh HTTP response from HA
+for the automation. The decision checks the enabled state, ID and,
+in software mode, the duration and the match between the entity
+`switch.<device>` and the private topic `zigbee2mqtt/<device>/set`.
+Verify this mapping in Zigbee2MQTT before deployment. Node-RED's
+cache alone cannot enable ON. HA cannot measure the physical contact. Corrective OFF
+proceeds directly even when the watchdog read is unavailable.
 
-Only after that test may the owner record `command_topic`, integer `pulse_ms`
-and `protection` set to `independent_hardware` under
-`roles.garage_gate.pedestrian_cutoff` in private bindings. The public example
-has no clearance. Legacy two-field records fail closed. Topics and duration must
-match exactly. The flow ignores claims in the event and can still send OFF
-when the relay is already on. Remove the record and repeat the test and review
-before changing hardware, wiring, firmware, converter, binding or timing.
-The topic alone cannot identify equipment changes.
+Software mode requires no hardware cutoff record. If
+`roles.garage_gate.pedestrian_cutoff` exists, its three fields
+`command_topic`, `pulse_ms` and `protection` set to `independent_hardware`
+must match the installation. A conflicting record blocks ON. Never declare
+a hardware cutoff without measuring it. Both Node-RED and HA shutdowns
+rely on MQTT, Zigbee and the relay. If both fail, the lock can stay energized.
 
 ## Backup shutdown in Home Assistant
 
@@ -105,8 +104,8 @@ The topic alone cannot identify equipment changes.
 outside Node-RED because it must work precisely when Node-RED fails in the
 middle of the pulse.
 
-- With HA, MQTT and the relay responding, `OFF` goes out in about 5 s.
-- If the relay stays on, it tries again every minute. This covers a lost `OFF`,
+- With HA, MQTT and the relay responding, `OFF` goes out in about 2 s after HA observes the relay on.
+- If the relay stays on, it tries again every 10 seconds. This covers a lost `OFF`,
   reloaded automations and an HA restart. The notice goes out once, not on every
   attempt; an HA restart, or the relay dropping to unavailable and coming back
   on, may repeat it.
@@ -115,7 +114,7 @@ middle of the pulse.
 ## Tests without effects
 
 The `6. Testes do portão de pedestres — dry-run` group crosses the real path up
-to the last gate with separate state. It simulates verified cutoff even without
+to the last gate with separate state. It simulates the checks without reading HA or requiring
 the private binding. No effects leave the test. Order: reset, accepted, repeated at
 4,999 ms, released at 5,000 ms, relay unavailable, relay already on and an old
 request.
@@ -129,10 +128,10 @@ The generating source is `nodered/tools/configure-garage-gate-flow.mjs`.
 
 ## Deployment
 
-Keep installation blocked until local cutoff is proven. Submit the exact plan
+Submit the exact plan
 to both protected reviewers and obtain both high-risk owner confirmations.
-Both owner summaries must describe plain ON and the dependency on an independent
-hardware cutoff. Both must explain that a valid request outside the lockout can
+Both owner summaries must describe plain ON and the risk of a lock staying
+energized if both software shutdowns fail. Both must explain that a valid request outside the lockout can
 send only `OFF` and a notice when the relay is already on. Explain that another authorized
 HA producer can mimic the dashboard event. Both summaries must also cover
 the temporary block on new pulses at both gates while preserving `OFF`, draining
@@ -154,8 +153,8 @@ Use the separate controls for Eva, bindings, package and dashboards under
 4. Verify the relay is hidden and excluded from Assist before installing the
    Home Assistant package. Verify the button is also excluded before installing
    the dashboards. Read back the HA shutdown protection and confirm it is
-   active. Allow pedestrian pulses only after these checks, proof of local
-   cutoff for the current installation and approval of the exact plan.
+   active. Allow pedestrian pulses only after these checks, verification of the pulse mode
+   and target and approval of the exact plan.
    The first pulse at home requires specific authorization and someone at the gate.
 
 To roll back, block new pulses, drain and verify shutdowns as in step 2.

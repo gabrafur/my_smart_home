@@ -2,7 +2,7 @@
 
 [Português (principal)](PORTAO_PEDESTRES_BOTAO.md) · [English](PORTAO_PEDESTRES_BOTAO.en.md)
 
-**O ON simples fica bloqueado até a comprovação de um corte físico independente.**
+**O botão manual usa pulso de 700 ms no Node-RED e desligamento de contingência no Home Assistant.**
 A configuração do painel Casa inclui
 um botão para pedir um pulso ao relé do portão de pedestres.
 Ele segue o padrão do [portão da garagem](PORTAO_GARAGEM_BOTAO_PULSO.md). Nada
@@ -14,8 +14,8 @@ automação que gere o pulso.
 1. O botão Acionar, no cartão do portão, pede confirmação. O resto do cartão só
    mostra a situação do sensor de contato e não aciona.
 2. `button.acionar_portao_de_pedestres` emite o evento
-   `portao_garagem_pulso_solicitado` com `action: pedestrian_single`, o horário e
-   o estado do relé naquele momento.
+   `portao_garagem_pulso_solicitado` com `action: pedestrian_single`, o horário,
+   o estado do relé e a indicação de contingência habilitada naquele momento.
 3. A aba `garagem` do Node-RED avalia o pedido. Após a liberação, envia
    uma única mensagem `{"state":"ON"}`. O nó de espera dedicado aguarda
    `pulse_ms` (700 ms por padrão) e envia `{"state":"OFF"}` ao mesmo destino.
@@ -29,8 +29,8 @@ Um fluxo sem o grupo de pedestres ignora a ação.
 
 | Situação no toque | Resultado |
 |---|---|
-| Relé desligado, corte local sem comprovação para a duração configurada | bloqueado, sem pulso |
-| Relé desligado, corte comprovado e sem pulso nos últimos 5 s | um pulso |
+| Relé desligado, contingência desativada ou configuração divergente | bloqueado, sem pulso |
+| Relé desligado, verificações aprovadas e sem pulso nos últimos 5 s | um pulso |
 | Outro toque em menos de 5 s | bloqueado, sem publicar nada |
 | Pedido com mais de 4 s, sem horário válido ou com horário futuro | ignorado, sem publicar nada |
 | Evento ou origem declarada diferente do esperado | bloqueado, sem publicar nada |
@@ -76,29 +76,27 @@ o do comando, não o da fechadura: o sensor do portão não comprova o destravam
 - O bloqueio da Eva não alcança o Assist, o assistente de voz do HA. A exposição
   dos dois precisa ser conferida antes da implantação.
 
-## Comprovação do desligamento local
+## Pulso por software
 
-A espera controla o intervalo entre os comandos. Uma falha no controlador,
-na rede ou no relé pode impedir a abertura do contato. Quando o relé alimenta
-a fechadura diretamente, perder o OFF pode deixá-la energizada. Mantenha ON
-bloqueado até que um dispositivo físico independente da rede limite a
-alimentação mesmo se o relé permanecer ligado.
+O pacote do HA habilita explicitamente o modo por software para o relé de
+pedestres e 700 ms pelos atributos `pedestrian_relay` e `software_pulse_ms`
+da automação. O botão só fica disponível com a automação habilitada e o
+relé em estado conhecido. O evento informa `watchdog_active` como booleano.
 
-Em ensaio autorizado, um profissional habilitado deve verificar o corte com a fechadura
-isolada e uma carga de teste adequada. Use o mesmo ON simples e o mesmo caminho
-de envio, sem depender de segunda mensagem. Verifique que a carga permanece
-desenergizada após o corte enquanto ON persistir. Registre equipamento, firmware,
-destino, duração do pulso e interrupção medida na carga. Um ensaio anterior
-com comando temporizado, o valor de um temporizador ou o estado MQTT não bastam.
+Antes de aceitar ON, o Node-RED exige uma nova resposta HTTP do HA sobre
+a automação. A decisão confere o estado habilitado, o ID e,
+no modo por software, a duração e a correspondência entre a entidade
+`switch.<dispositivo>` e o tópico privado `zigbee2mqtt/<dispositivo>/set`.
+Confira esse mapeamento no Zigbee2MQTT antes de instalar. O cache do
+Node-RED não basta. A resposta do HA não mede o contato físico.
+O OFF corretivo segue direto, mesmo sem leitura da contingência.
 
-Só depois do ensaio o proprietário registra `command_topic`, `pulse_ms` inteiro
-e `protection` igual a `independent_hardware` em
-`roles.garage_gate.pedestrian_cutoff` nos vínculos privados. O exemplo público
-não contém a liberação. Registros antigos de dois campos mantêm o bloqueio.
-O tópico e a duração devem coincidir exatamente. O fluxo ignora alegações no
-evento e mantém o OFF corretivo quando o relé já está ligado. Remova o registro
-e repita o ensaio e a revisão antes de trocar equipamento, fiação, firmware,
-conversor, vínculo ou tempo. O tópico sozinho não identifica trocas de equipamento.
+O modo por software dispensa o registro de corte físico. Se existir
+`roles.garage_gate.pedestrian_cutoff`, os três campos `command_topic`,
+`pulse_ms` e `protection` igual a `independent_hardware` precisam corresponder
+à instalação. Um registro divergente bloqueia ON. Nunca declare um corte
+físico sem medição. Os desligamentos do Node-RED e do HA compartilham MQTT,
+Zigbee e o relé. Se ambos falharem, a fechadura pode permanecer energizada.
 
 ## Desligamento de contingência no Home Assistant
 
@@ -106,8 +104,8 @@ conversor, vínculo ou tempo. O tópico sozinho não identifica trocas de equipa
 fica fora do Node-RED porque precisa valer justamente quando ele cai no meio do
 pulso.
 
-- Com HA, MQTT e relé respondendo, o `OFF` sai em cerca de 5 s.
-- Se o relé seguir ligado, há nova tentativa a cada minuto. Isso cobre `OFF`
+- Com HA, MQTT e relé respondendo, o `OFF` sai em cerca de 2 s após o HA observar o relé ligado.
+- Se o relé seguir ligado, há nova tentativa a cada 10 s. Isso cobre `OFF`
   perdido, automações recarregadas e reinício do HA. O aviso sai uma vez, não a
   cada tentativa; um reinício do HA, ou o relé cair para indisponível e voltar
   ligado, pode repeti-lo.
@@ -116,7 +114,7 @@ pulso.
 ## Testes sem efeito
 
 O grupo `6. Testes do portão de pedestres — dry-run` percorre o caminho real até
-o último gate, com estado separado. Simula o corte comprovado mesmo sem o binding privado. Nenhum efeito sai do teste. Ordem: reset, aceito, repetido em 4.999 ms,
+o último gate, com estado separado. Simula as verificações sem consultar o HA ou exigir vínculo privado. Nenhum efeito sai do teste. Ordem: reset, aceito, repetido em 4.999 ms,
 liberado em 5.000 ms, relé indisponível, relé já ligado e pedido velho.
 
 ```bash
@@ -128,10 +126,10 @@ A fonte geradora é `nodered/tools/configure-garage-gate-flow.mjs`.
 
 ## Implantação
 
-Mantenha a instalação bloqueada até comprovar o corte local. Submeta o plano
+Submeta o plano
 exato aos dois revisores protegidos e às duas confirmações do proprietário para
-alto risco. Os dois resumos ao proprietário devem explicar o ON simples e a dependência
-do corte físico independente. Ambos devem dizer que um pedido válido
+alto risco. Os dois resumos ao proprietário devem explicar o ON simples e o risco de a fechadura permanecer energizada se os dois
+desligamentos por software falharem. Ambos devem dizer que um pedido válido
 fora do bloqueio pode enviar apenas `OFF` e um aviso se o relé já estiver ligado.
 Explique que outro produtor autorizado no HA pode imitar o evento do painel.
 Inclua nos dois resumos o bloqueio temporário de novos pulsos nos dois portões,
@@ -155,7 +153,7 @@ a [aprovação administrativa](raspberry-mcp/reference/admin-approval.md).
    do Home Assistant. Confira que o botão também ficou fora do Assist antes
    de instalar os painéis. Releia a proteção de desligamento do HA e confirme
    que está ativa. Só libere pedestres com essas verificações concluídas,
-   comprovação do corte local para a instalação atual e autorização do plano
+   modo de pulso e destino conferidos e autorização do plano
    exato. O primeiro pulso na casa exige autorização específica e alguém no portão.
 
 Para reverter, bloqueie novos pulsos, aguarde e confirme os desligamentos como

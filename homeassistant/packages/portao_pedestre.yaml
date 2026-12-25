@@ -9,18 +9,28 @@
 #
 # Ver docs/PORTAO_PEDESTRES_BOTAO.md.
 
+# Este pacote habilita explicitamente o pulso por software para este relé.
+homeassistant:
+  customize:
+    automation.portao_de_pedestres_seguranca_rele_preso_em_on:
+      pedestrian_relay: switch.rele_abertura_portao_pedestre
+      software_pulse_ms: 700
+
 template:
   - button:
       - name: Acionar Portão de Pedestres
         unique_id: portao_pedestre_botao_pulso
         icon: mdi:door-sliding
-        # Sem relé, o botão aparece indisponível e o toque não é aceito.
-        availability: "{{ states('switch.rele_abertura_portao_pedestre') in ['on', 'off'] }}"
+        # A contingência precisa estar ativa antes do toque.
+        availability: >-
+          {{ states('switch.rele_abertura_portao_pedestre') in ['on', 'off']
+             and is_state('automation.portao_de_pedestres_seguranca_rele_preso_em_on', 'on') }}
         press:
           - event: portao_garagem_pulso_solicitado
             event_data:
               action: pedestrian_single
               origem: botao_dashboard
+              watchdog_active: "{{ is_state('automation.portao_de_pedestres_seguranca_rele_preso_em_on', 'on') }}"
               # O Node-RED ignora pedido sem este horário ou com mais de 4 s.
               requested_at_ms: "{{ (now().timestamp() * 1000) | int }}"
               relay_state: "{{ states('switch.rele_abertura_portao_pedestre') }}"
@@ -32,23 +42,23 @@ automation:
     alias: Portão de pedestres - segurança - relé preso em ON
     description: >-
       Abre o contato do relé do portão de pedestres se ele ficar fechado por
-      mais de 5 s e tenta de novo a cada minuto enquanto ele seguir ligado.
+      2 s e tenta de novo a cada 10 s enquanto ele seguir ligado.
       Só envia OFF; nunca gera um pulso.
     mode: single
     triggers:
       - trigger: state
         entity_id: switch.rele_abertura_portao_pedestre
         to: "on"
-        for: "00:00:05"
+        for: "00:00:02"
       # Cobre OFF perdido, automações recarregadas e reinício do HA com o relé
       # ligado, casos em que o gatilho acima não arma de novo.
       - trigger: time_pattern
-        minutes: "/1"
+        seconds: "/10"
     conditions:
       - condition: state
         entity_id: switch.rele_abertura_portao_pedestre
         state: "on"
-        for: "00:00:03"
+        for: "00:00:02"
     actions:
       # Calculado antes do OFF, que muda last_changed. Verdadeiro só na primeira
       # execução desde que o relé ligou; as novas tentativas não repetem o aviso.
@@ -68,7 +78,7 @@ automation:
           entity_id: switch.rele_abertura_portao_pedestre
           message: >-
             SEGURANÇA - relé ficou ON além do pulso; comando de desligar
-            enviado e repetido a cada minuto se preciso (nenhum ON foi enviado).
+            enviado e repetido a cada 10 s se preciso (nenhum ON foi enviado).
         continue_on_error: true
       - action: persistent_notification.create
         data:
@@ -80,10 +90,10 @@ automation:
             {%- from 'notification_languages.jinja' import notification_text -%}
             {{ notification_text('persistent',
               'O relé do portão de pedestres ficou ligado além do pulso normal, de cerca de 0,7 s, e recebeu o comando de desligar. '
-                ~ 'Se continuar ligado, o comando se repete a cada minuto, sem novo aviso.\n\n'
+                ~ 'Se continuar ligado, o comando se repete a cada 10 s, sem novo aviso.\n\n'
                 ~ '**O que fazer:** confira se o portão está fechado e veja a aba `garagem` do Node-RED e o Zigbee2MQTT.\n\n'
                 ~ '_Origem: Garagem_',
               'The pedestrian gate relay stayed on past the normal pulse of about 0.7 seconds and was sent the off command. '
-                ~ 'If it stays on, the command repeats every minute without another notice.\n\n'
+                ~ 'If it stays on, the command repeats every 10 seconds without another notice.\n\n'
                 ~ '**What to do:** check that the gate is closed, then check the `garagem` tab in Node-RED and Zigbee2MQTT.\n\n'
                 ~ '_Source: Garage_') }}

@@ -86,7 +86,7 @@ const managedIds = [
   "gar_portao_normalizar_click",
   "gar_group_pedestrian", "gar_ped_note", "gar_ped_request_out", "gar_ped_request_in",
   "gar_ped_policy", "gar_ped_evaluate", "gar_ped_decision_switch", "gar_ped_pulse_gate",
-  "gar_ped_request_age", "gar_ped_age_switch", "gar_ped_stale_terminal", "gar_ped_test_stale",
+  "gar_ped_request_age", "gar_ped_age_switch", "gar_ped_stale_terminal", "gar_ped_check_needed", "gar_ped_watchdog", "gar_ped_test_stale",
   "gar_ped_safe_off_gate", "gar_ped_unavailable_gate", "gar_ped_blocked_terminal",
   "gar_ped_pulse_command", "gar_ped_pulse_out", "gar_ped_safe_off_command",
   "gar_ped_safe_off_out", "gar_ped_relay_on_catalog", "gar_ped_unavailable_catalog",
@@ -252,7 +252,23 @@ node.status({
 return null;`;
 
 // Separate timers keep a pending garage OFF independent of pedestrian changes.
-const pedestrianEvaluate = String.raw`const policy = msg.pedestrian_policy ?? {};
+const pedestrianCheck = String.raw`// ha-api accepts overrides from payload. Keep the request outside its input.
+delete msg.gate_event;
+delete msg.pedestrian_policy.watchdog;
+if (msg.test_mode === true || msg.payload?.event?.relay_state !== "off"
+    || msg.payload.event_type !== "portao_garagem_pulso_solicitado"
+    || msg.payload.event.origem !== "botao_dashboard" || "qos" in msg || "retain" in msg) {
+    return [null, msg];
+}
+msg.gate_event = msg.payload;
+msg.payload = {};
+return [msg, null];`;
+
+const pedestrianEvaluate = String.raw`if (msg.gate_event) {
+    msg.payload = msg.gate_event;
+    delete msg.gate_event;
+}
+const policy = msg.pedestrian_policy ?? {};
 const inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 if (!inRange(policy.pulse_ms, 100, 2000) || policy.pulse_ms % 100 !== 0
     || !inRange(policy.lockout_ms, 3000, 60000)
@@ -269,6 +285,10 @@ const fromPanel = msg.payload?.event_type === "portao_garagem_pulso_solicitado"
 const garage = global.get("publicBindings")?.roles?.garage_gate;
 const garageTopic = garage?.topics?.command;
 const cutoff = garage?.pedestrian_cutoff;
+const watchdog = policy.watchdog;
+const details = watchdog?.attributes;
+const relayName = details?.pedestrian_relay;
+const boundDevice = policy.command_topic?.split?.("/");
 const validTopic = topic => typeof topic === "string" && topic.trim() === topic
     && topic.endsWith("/set") && topic.length > 4 && !/[+#\0]/.test(topic);
 if (!testMode && (!validTopic(policy.command_topic) || !validTopic(garageTopic)
@@ -303,10 +323,21 @@ if (!fromPanel && !testMode) {
 } else if (relay !== "off") {
     action = "unavailable";
     reason = "relay_unavailable";
-} else if (!testMode && (cutoff?.command_topic !== policy.command_topic
+} else if (!testMode && (request.watchdog_active !== true || watchdog?.state !== "on"
+    || details?.id !== "portao_pedestre_rele_preso_em_on")) {
+    action = "blocked";
+    reason = "watchdog_inactive";
+} else if (!testMode && cutoff === undefined && (policy.pulse_ms !== 700
+    || details.software_pulse_ms !== 700 || boundDevice.length !== 3
+    || boundDevice[0] !== "zigbee2mqtt" || !boundDevice[1]
+    || relayName !== "switch." + boundDevice[1])) {
+    // The software-only path is limited to the reviewed duration and bound relay.
+    action = "blocked";
+    reason = "software_pulse_mismatch";
+} else if (!testMode && cutoff !== undefined && (cutoff?.command_topic !== policy.command_topic
     || cutoff?.pulse_ms !== policy.pulse_ms
     || cutoff?.protection !== "independent_hardware" || Object.keys(cutoff).length !== 3)) {
-    // Legacy timed-command measurements cannot qualify a plain ON.
+    // Do not silently downgrade an installation with a configured cutoff.
     action = "blocked";
     reason = "local_cutoff_unverified";
 } else {
@@ -472,14 +503,22 @@ const linkIn = (id, g, name, links, x, y, wires) => upsert({ id, type: "link in"
 const testGate = (id, name, x, y, production) => upsert({ id, type: "switch", z: TAB, g: PED, name, property: "test_mode", propertyType: "msg", rules: [{ t: "neq", v: "true", vt: "bool" }, { t: "eq", v: "true", vt: "bool" }], checkall: "true", repair: false, outputs: 2, x, y, wires: [production, ["gar_ped_dry_run_out"]] });
 const copy = (title, message, en) => [{ t: "set", p: "notification_copy", pt: "msg", tot: "json", to: JSON.stringify({ title, message, severity: "warning", translations: { en } }) }];
 
-upsert({ id: "gar_ped_note", type: "comment", z: TAB, g: PED, name: "Pedido manual aceito = um pulso. Esta aba não cria o botão nem agenda abertura.", info: "Edite os valores no nó Política: pulse_ms 100–2.000 em passos de 100 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. O fluxo confere o evento e a origem declarada, mas não distingue um clique de outro produtor autorizado do Home Assistant que envie os mesmos campos. Apenas a saída MQTT é compartilhada na etapa de envio. A espera e o OFF são exclusivos. O ON é simples. O Node-RED aguarda pulse_ms e envia OFF. Exija corte físico independente da rede. O registro privado garage_gate.pedestrian_cutoff deve conter command_topic, pulse_ms e protection igual a independent_hardware. Retire o registro antes de trocar relé, firmware, conversor, vínculo ou tempo. Só libere após medir o corte local e revisar a configuração. TESTE simula essa condição sem acionar o relé.", x: 370, y: 1720, wires: [] });
+upsert({ id: "gar_ped_note", type: "comment", z: TAB, g: PED, name: "Pedido manual aceito = um pulso. Esta aba não cria o botão nem agenda abertura.", info: "Edite os valores no nó Política: pulse_ms 100–2.000 em passos de 100 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. O fluxo confere o evento e a origem declarada, mas não distingue um clique de outro produtor autorizado do Home Assistant que envie os mesmos campos. Apenas a saída MQTT é compartilhada na etapa de envio. A espera e o OFF são exclusivos. O ON é simples. O Node-RED aguarda pulse_ms e envia OFF. Confira no Home Assistant a contingência ativa e o relé configurado no pacote. Sem registro privado de corte, só se aceita o pulso de 700 ms no destino vinculado. Se configurado, o corte deve corresponder ao tópico e à duração. A contingência depende da rede. TESTE simula essa condição sem acionar o relé.", x: 370, y: 1720, wires: [] });
 linkIn("gar_ped_request_in", PED, "Receber pedido de pedestres", ["gar_ped_request_out"], 105, 1800, [["gar_ped_policy"]]);
 change("gar_ped_policy", "Política: pulso 700 ms, bloqueio 5 s, validade 4 s", [{ t: "set", p: "pedestrian_policy", pt: "msg", tot: "json", to: JSON.stringify({ pulse_ms: 700, lockout_ms: 5000, max_request_age_ms: 4000 }) }, { t: "set", p: "pedestrian_policy.command_topic", pt: "msg", to: "publicBindings.roles.garage_gate.topics.pedestrian_command", tot: "global" }], 330, 1800, [["gar_ped_request_age"]]);
 // A delay after Home Assistant fires the event must not open the gate late. A
 // missing or future timestamp yields a negative age, which the switch also refuses.
 change("gar_ped_request_age", "Calcular idade do pedido", [{ t: "set", p: "request_age_ms", pt: "msg", tot: "jsonata", to: pedestrianRequestAge }], 680, 1800, [["gar_ped_age_switch"]]);
-upsert({ id: "gar_ped_age_switch", type: "switch", z: TAB, g: PED, name: "Pedido está na validade?", property: "request_age_ms", propertyType: "msg", rules: [{ t: "btwn", v: "0", vt: "num", v2: "pedestrian_policy.max_request_age_ms", v2t: "msg" }, { t: "else" }], checkall: "true", repair: false, outputs: 2, x: 990, y: 1800, wires: [["gar_ped_evaluate"], ["gar_ped_stale_terminal"]] });
+upsert({ id: "gar_ped_age_switch", type: "switch", z: TAB, g: PED, name: "Pedido está na validade?", property: "request_age_ms", propertyType: "msg", rules: [{ t: "btwn", v: "0", vt: "num", v2: "pedestrian_policy.max_request_age_ms", v2t: "msg" }, { t: "else" }], checkall: "true", repair: false, outputs: 2, x: 990, y: 1800, wires: [["gar_ped_check_needed"], ["gar_ped_stale_terminal"]] });
 upsert(functionNode("gar_ped_stale_terminal", PED, "Diagnóstico: pedido velho ignorado", pedestrianStale, 0, 1330, 1900, []));
+// Read HA only for a possible ON. The corrective OFF must not depend on this read.
+// Synthetic injects use payload directly, not the HA payload.event envelope.
+upsert(functionNode("gar_ped_check_needed", PED, "Relé OFF?", pedestrianCheck, 2, 1060, 1720, [["gar_ped_watchdog"], ["gar_ped_evaluate"]]));
+upsert({ id: "gar_ped_watchdog", type: "ha-api", z: TAB, g: PED, name: "Conferir contingência no HA", server: HA_SERVER, version: 1,
+  protocol: "http", method: "get", path: "/api/states/automation.portao_de_pedestres_seguranca_rele_preso_em_on",
+  data: "", dataType: "json", responseType: "json", debugenabled: false,
+  outputProperties: [{ property: "pedestrian_policy.watchdog", propertyType: "msg", value: "", valueType: "results" }],
+  x: 1290, y: 1720, wires: [["gar_ped_evaluate"]] });
 upsert(functionNode("gar_ped_evaluate", PED, "Avaliar bloqueio e relé (sem efeitos)", pedestrianEvaluate, 1, 1320, 1800, [["gar_ped_decision_switch"]]));
 upsert({ id: "gar_ped_decision_switch", type: "switch", z: TAB, g: PED, name: "Pulso, OFF seguro, indisponível ou bloqueio?", property: "decision.action", propertyType: "msg", rules: [{ t: "eq", v: "pulse", vt: "str" }, { t: "eq", v: "safe_off", vt: "str" }, { t: "eq", v: "unavailable", vt: "str" }, { t: "else" }], checkall: "true", repair: false, outputs: 4, x: 1690, y: 1800, wires: [["gar_ped_pulse_gate"], ["gar_ped_safe_off_gate"], ["gar_ped_unavailable_gate"], ["gar_ped_blocked_terminal"]] });
 testGate("gar_ped_pulse_gate", "Gate final: pulso ou TESTE?", 2070, 1720, ["gar_ped_pulse_command"]);
@@ -506,7 +545,7 @@ change("gar_ped_unavailable_catalog", "Texto pt-BR/en: relé indisponível", cop
 ), 2450, 1900, [["gar_ped_notify"]]);
 upsert({ id: "gar_ped_notify", type: "api-call-service", z: TAB, g: PED, name: "Avisar: relé do portão de pedestres", server: HA_SERVER, version: 7, debugenabled: false, action: "persistent_notification.create", floorId: [], areaId: [], deviceId: [], entityId: [], labelId: [], data: '{"notification_id":"portao_pedestre_rele","title":notification_copy.title,"message":notification_copy.message}', dataType: "jsonata", mergeContext: "", mustacheAltTags: false, outputProperties: [], queue: "all", blockInputOverrides: true, domain: "persistent_notification", service: "create", x: 2810, y: 1870, wires: [[]] });
 linkOut("gar_ped_dry_run_out", PED, "TESTE → terminal dry-run", ["gar_ped_test_dry_run_in"], 2325, 1960);
-upsert(group(PED, "5. Portão de pedestres — pedido, decisão e gates", ["gar_ped_note", "gar_ped_request_in", "gar_ped_policy", "gar_ped_evaluate", "gar_ped_decision_switch", "gar_ped_pulse_gate", "gar_ped_safe_off_gate", "gar_ped_unavailable_gate", "gar_ped_blocked_terminal", "gar_ped_pulse_command", "gar_ped_pulse_out", "gar_ped_safe_off_command", "gar_ped_safe_off_out", "gar_ped_relay_on_catalog", "gar_ped_unavailable_catalog", "gar_ped_notify", "gar_ped_dry_run_out", "gar_ped_request_age", "gar_ped_age_switch", "gar_ped_stale_terminal"], 64, 1679, 3202, 322, "#ea580c", "#ffedd5"));
+upsert(group(PED, "5. Portão de pedestres — pedido, decisão e gates", ["gar_ped_note", "gar_ped_request_in", "gar_ped_policy", "gar_ped_evaluate", "gar_ped_decision_switch", "gar_ped_pulse_gate", "gar_ped_safe_off_gate", "gar_ped_unavailable_gate", "gar_ped_blocked_terminal", "gar_ped_pulse_command", "gar_ped_pulse_out", "gar_ped_safe_off_command", "gar_ped_safe_off_out", "gar_ped_relay_on_catalog", "gar_ped_unavailable_catalog", "gar_ped_notify", "gar_ped_dry_run_out", "gar_ped_request_age", "gar_ped_age_switch", "gar_ped_stale_terminal", "gar_ped_check_needed", "gar_ped_watchdog"], 64, 1679, 3202, 322, "#ea580c", "#ffedd5"));
 
 const pedestrianTest = (id, name, relay, now, x, y, age = 200) => upsert(inject(id, PED_TESTS, name, "", JSON.stringify({ action: "pedestrian_single", origem: "teste", relay_state: relay, requested_at_ms: now - age, test_mode: true, _test_now_ms: now }), "json", x, y, [["gar_ped_test_request_out"]]));
 upsert({ id: "gar_ped_test_instructions", type: "comment", z: TAB, g: PED_TESTS, name: "Ordem: reset → aceito → repetido → liberado; reset → indisponível → relé ligado → velho. Nada é enviado.", info: "Nenhum botão de teste alcança MQTT, Home Assistant, notificação ou relé. O estado de TESTE é separado.", x: 460, y: 2080, wires: [] });

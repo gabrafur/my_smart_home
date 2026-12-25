@@ -7,7 +7,7 @@ import fs from "node:fs";
 import jsonata from "jsonata";
 
 const TAB = "29d64664bf8cbde8";
-const PEDESTRIAN = "test/pedestrian_gate/set";
+const PEDESTRIAN = "zigbee2mqtt/example_pedestrian_gate_relay/set";
 const GARAGE = "test/garage_gate/set";
 const flowSource = process.env.NODE_RED_FLOWS_SOURCE || new URL("../flows.json", import.meta.url);
 const flows = JSON.parse(fs.readFileSync(flowSource, "utf8"));
@@ -15,11 +15,14 @@ const byId = new Map(flows.map((node) => [node.id, node]));
 
 const read = (msg, path) => path.split(".").reduce((value, key) => value?.[key], msg);
 
+const guard = { state: "on", attributes: { id: "portao_pedestre_rele_preso_em_on",
+  pedestrian_relay: "switch.example_pedestrian_gate_relay", software_pulse_ms: 700 } };
+
 function world(overrides = {}) {
   const store = new Map();
   const context = { get: (key) => store.get(key), set: (key, value) => store.set(key, value) };
   const global = new Map([["publicBindings", { roles: { garage_gate: { topics: { command: GARAGE, pedestrian_command: PEDESTRIAN } } } }]]);
-  if (overrides.cutoff) global.get("publicBindings").roles.garage_gate.pedestrian_cutoff = overrides.cutoff;
+  if (overrides.cutoff !== undefined) global.get("publicBindings").roles.garage_gate.pedestrian_cutoff = overrides.cutoff;
   if (overrides.unbound) delete global.get("publicBindings").roles.garage_gate.topics.pedestrian_command;
   const out = { mqtt: [], waits: [], notices: [], other: [], dryRun: [], errors: [], decisions: [], visited: new Set() };
 
@@ -38,9 +41,19 @@ function world(overrides = {}) {
         const result = new Function("msg", "node", "flow", "global", "Date", node.func)(msg, api, context, global, Clock);
         if (id === "gar_ped_evaluate" && result) out.decisions.push(result.decision.reason);
         if (id === "gar_ped_test_dry_run_terminal") out.dryRun.push(msg.payload);
-        if (result) await next(0, result);
+        if (Array.isArray(result)) {
+          for (const [port, value] of result.entries()) if (value) await next(port, value);
+        } else if (result) await next(0, result);
         return;
       }
+      case "ha-api":
+        assert.deepEqual([node.protocol, node.method, node.path, node.data],
+          ["http", "get", "/api/states/automation.portao_de_pedestres_seguranca_rele_preso_em_on", ""]);
+        assert.deepEqual(msg.payload, {}, "never pass payload overrides to ha-api");
+        assert.deepEqual(node.outputProperties, [{ property: "pedestrian_policy.watchdog", propertyType: "msg", value: "", valueType: "results" }]);
+        if (overrides.disconnected) return;
+        msg.pedestrian_policy.watchdog = Object.hasOwn(overrides, "watchdog") ? overrides.watchdog : guard;
+        return next(0, msg);
       case "change":
         for (const rule of node.rules) {
           assert.equal(rule.t, "set");
@@ -101,7 +114,7 @@ function world(overrides = {}) {
 const event = (relay_state, requested_at_ms) => ({
   payload: {
     event_type: "portao_garagem_pulso_solicitado",
-    event: { action: "pedestrian_single", origem: "botao_dashboard", relay_state, requested_at_ms },
+    event: { action: "pedestrian_single", origem: "botao_dashboard", watchdog_active: true, relay_state, requested_at_ms },
   },
 });
 const press = (w, now, relay, requestedAt = now - 200) =>
@@ -112,7 +125,7 @@ const OFF = { topic: PEDESTRIAN, payload: { state: "OFF" } };
 // The public example has a destination but no equipment qualification.
 const measured = { protection: "independent_hardware", command_topic: PEDESTRIAN, pulse_ms: 700 };
 const verifiedWorld = (overrides = {}) => world({ cutoff: measured, ...overrides });
-for (const cutoff of [undefined, {}, { command_topic: measured.command_topic, pulse_ms: 700 },
+for (const cutoff of [null, {}, { command_topic: measured.command_topic, pulse_ms: 700 },
   { ...measured, protection: "on_time" }, { ...measured, pulse_ms: 0 }, { ...measured, pulse_ms: "700" },
   { ...measured, pulse_ms: 600 }, { ...measured, command_topic: "test/different/set" }]) {
   const trial = world({ cutoff });
@@ -135,8 +148,59 @@ for (const policy of [{ pulse_ms: 800 }, { command_topic: "test/replacement/set"
   assert.deepEqual(trial.out.mqtt, []);
 }
 
+// The household uses the 700 ms software pulse and the HA OFF watchdog.
+for (const cutoff of [undefined, measured]) {
+  for (const flag of [undefined, null, false, 1, "true", "on"]) {
+    const trial = world({ cutoff });
+    const input = event("off", 999_900);
+    input.payload.event.watchdog_active = flag;
+    await trial.run("gar_dashboard_request_in", input, 1_000_000);
+    assert.deepEqual(trial.out.decisions, ["watchdog_inactive"]);
+    assert.deepEqual(trial.out.mqtt, []);
+    assert.equal(trial.context.get("pedestrian_gate_state_v1"), undefined);
+    input.payload.event.relay_state = "on";
+    await trial.run("gar_dashboard_request_in", input, 1_000_001);
+    assert.deepEqual(trial.out.mqtt, [OFF]);
+  }
+}
+for (const policy of [{ pulse_ms: 800 }, { command_topic: "test/replacement/set" }]) {
+  const trial = world({ policy });
+  await press(trial, 1_000_000, "off");
+  assert.deepEqual(trial.out.decisions, ["software_pulse_mismatch"]);
+  assert.deepEqual(trial.out.mqtt, []);
+}
+
+// A forged event cannot turn a disabled, absent or mismatched watchdog into a permit.
+for (const watchdog of [null, undefined, { ...guard, state: "off" }, { ...guard, state: "unavailable" },
+  ...[{ id: "other" }, { software_pulse_ms: "700" }, { pedestrian_relay: "switch.other" }]
+    .map(change => ({ ...guard, attributes: { ...guard.attributes, ...change } }))]) {
+  const trial = world({ watchdog });
+  const input = event("off", 999_900);
+  input.pedestrian_policy = { watchdog: guard };
+  input.payload.event.watchdog = guard;
+  await trial.run("gar_dashboard_request_in", input, 1_000_000);
+  assert.deepEqual(trial.out.mqtt, []);
+  assert.ok(trial.out.visited.has("gar_ped_watchdog"));
+  const corrective = world({ watchdog });
+  await press(corrective, 1_000_000, "on");
+  assert.deepEqual(corrective.out.mqtt, [OFF]);
+  assert.ok(!corrective.out.visited.has("gar_ped_watchdog"));
+}
+
+// A stale ON in the HA cache cannot substitute for an HTTP response.
+{
+  const trial = world({ disconnected: true, watchdog: guard });
+  const input = event("off", 999_900);
+  Object.assign(input.payload, { path: "/wrong", method: "post", data: {}, outputProperties: [] });
+  await trial.run("gar_dashboard_request_in", input, 1_000_000);
+  assert.ok(trial.out.visited.has("gar_ped_watchdog"));
+  assert.deepEqual(trial.out.mqtt, []);
+  await press(trial, 1_000_001, "on");
+  assert.deepEqual(trial.out.mqtt, [OFF]);
+}
+
 // One press is one pulse; repeats inside the lock do nothing, even with the relay still ON.
-let w = verifiedWorld();
+let w = world();
 const configured = JSON.parse(byId.get("gar_ped_policy").rules[0].to);
 assert.equal(configured.pulse_ms, 700);
 await press(w, 1_000_000, "off");
@@ -199,7 +263,7 @@ for (const firstAge of [0, 4000]) {
 
 // Only the dashboard event of Home Assistant may pulse. The MQTT inputs of the
 // garage button share the path and always carry qos and retain.
-const request = (extra = {}) => ({ action: "pedestrian_single", origem: "botao_dashboard", relay_state: "off", requested_at_ms: 999_900, ...extra });
+const request = (extra = {}) => ({ action: "pedestrian_single", origem: "botao_dashboard", watchdog_active: true, relay_state: "off", requested_at_ms: 999_900, ...extra });
 const asEvent = (event) => ({ payload: { event_type: "portao_garagem_pulso_solicitado", event } });
 for (const [input, message] of [
   ["45296e246a57590d", { topic: "test/button", qos: 0, retain: false, payload: request() }],
@@ -328,6 +392,7 @@ for (const node of tests) {
 assert.deepEqual(reasons, [[], ["accepted"], [], ["accepted"], ["relay_unavailable"], ["relay_already_on"], []]);
 assert.ok(w.out.dryRun.every((payload) => payload.simulated === true && payload.dispatched === false));
 assert.deepEqual([w.out.mqtt, w.out.waits, w.out.notices, w.out.other], [[], [], [], []]);
+assert.ok(!w.out.visited.has("gar_ped_watchdog"));
 assert.equal(w.context.get("pedestrian_gate_state_v1"), undefined, "TESTE não pode gravar estado de produção");
 }
 

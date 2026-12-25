@@ -124256,7 +124256,7 @@
         "z": "29d64664bf8cbde8",
         "g": "gar_group_pedestrian",
         "name": "Pedido manual aceito = um pulso. Esta aba não cria o botão nem agenda abertura.",
-        "info": "Edite os valores no nó Política: pulse_ms 100–2.000 em passos de 100 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. O fluxo confere o evento e a origem declarada, mas não distingue um clique de outro produtor autorizado do Home Assistant que envie os mesmos campos. Apenas a saída MQTT é compartilhada na etapa de envio. A espera e o OFF são exclusivos. O ON é simples. O Node-RED aguarda pulse_ms e envia OFF. Exija corte físico independente da rede. O registro privado garage_gate.pedestrian_cutoff deve conter command_topic, pulse_ms e protection igual a independent_hardware. Retire o registro antes de trocar relé, firmware, conversor, vínculo ou tempo. Só libere após medir o corte local e revisar a configuração. TESTE simula essa condição sem acionar o relé.",
+        "info": "Edite os valores no nó Política: pulse_ms 100–2.000 em passos de 100 (padrão 700); lockout_ms 3.000–60.000 (padrão 5.000); max_request_age_ms 1.000–10.000 (padrão 4.000), sempre menor que lockout_ms. O tópico vem do binding privado garage_gate.topics.pedestrian_command. Valor inválido bloqueia o pedido. O estado do relé vem do Home Assistant no momento do toque; ausente ou diferente de on/off bloqueia. O fluxo confere o evento e a origem declarada, mas não distingue um clique de outro produtor autorizado do Home Assistant que envie os mesmos campos. Apenas a saída MQTT é compartilhada na etapa de envio. A espera e o OFF são exclusivos. O ON é simples. O Node-RED aguarda pulse_ms e envia OFF. Confira no Home Assistant a contingência ativa e o relé configurado no pacote. Sem registro privado de corte, só se aceita o pulso de 700 ms no destino vinculado. Se configurado, o corte deve corresponder ao tópico e à duração. A contingência depende da rede. TESTE simula essa condição sem acionar o relé.",
         "x": 370,
         "y": 1720,
         "wires": []
@@ -124358,7 +124358,7 @@
         "y": 1800,
         "wires": [
             [
-                "gar_ped_evaluate"
+                "gar_ped_check_needed"
             ],
             [
                 "gar_ped_stale_terminal"
@@ -124388,7 +124388,7 @@
         "z": "29d64664bf8cbde8",
         "g": "gar_group_pedestrian",
         "name": "Avaliar bloqueio e relé (sem efeitos)",
-        "func": "const policy = msg.pedestrian_policy ?? {};\nconst inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;\nif (!inRange(policy.pulse_ms, 100, 2000) || policy.pulse_ms % 100 !== 0\n    || !inRange(policy.lockout_ms, 3000, 60000)\n    || !inRange(policy.max_request_age_ms, 1000, 10000)\n    || policy.max_request_age_ms >= policy.lockout_ms) {\n    node.error(\"Política do portão de pedestres inválida\", msg);\n    return null;\n}\nconst request = msg.payload?.event ?? msg.payload ?? {};\nconst testMode = msg.test_mode === true;\n// Every MQTT input node adds qos and retain. Only the Home Assistant event may pulse.\nconst fromPanel = msg.payload?.event_type === \"portao_garagem_pulso_solicitado\"\n    && request.origem === \"botao_dashboard\" && !(\"qos\" in msg) && !(\"retain\" in msg);\nconst garage = global.get(\"publicBindings\")?.roles?.garage_gate;\nconst garageTopic = garage?.topics?.command;\nconst cutoff = garage?.pedestrian_cutoff;\nconst validTopic = topic => typeof topic === \"string\" && topic.trim() === topic\n    && topic.endsWith(\"/set\") && topic.length > 4 && !/[+#\\0]/.test(topic);\nif (!testMode && (!validTopic(policy.command_topic) || !validTopic(garageTopic)\n    || policy.command_topic === garageTopic)) {\n    node.error(\"Binding MQTT do portão de pedestres ausente, inválido ou igual ao da garagem\", msg);\n    return null;\n}\nconst now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();\nconst stateKey = testMode ? \"pedestrian_gate_test_state_v1\" : \"pedestrian_gate_state_v1\";\n// Only production survives a restart; TESTE stays in memory.\nconst store = testMode ? \"memoryOnly\" : \"persistent\";\nconst last = flow.get(stateKey, store)?.last_pulse_ms;\nconst elapsed = Number.isFinite(last) ? now - last : null;\nconst age = Number.isFinite(request.requested_at_ms) ? now - request.requested_at_ms : -1;\nconst relay = typeof request.relay_state === \"string\" ? request.relay_state.toLowerCase() : \"\";\nlet action = \"pulse\";\nlet reason = \"accepted\";\nif (!fromPanel && !testMode) {\n    action = \"blocked\";\n    reason = \"origin\";\n} else if (age < 0 || age > policy.max_request_age_ms) {\n    // Checked again here: the message may have waited after the first check.\n    action = \"blocked\";\n    reason = \"expired\";\n} else if (elapsed !== null && elapsed < policy.lockout_ms) {\n    // A clock behind the last pulse keeps the lock closed until it catches up.\n    action = \"blocked\";\n    reason = \"repeated\";\n} else if (relay === \"on\") {\n    action = \"safe_off\";\n    reason = \"relay_already_on\";\n} else if (relay !== \"off\") {\n    action = \"unavailable\";\n    reason = \"relay_unavailable\";\n} else if (!testMode && (cutoff?.command_topic !== policy.command_topic\n    || cutoff?.pulse_ms !== policy.pulse_ms\n    || cutoff?.protection !== \"independent_hardware\" || Object.keys(cutoff).length !== 3)) {\n    // Legacy timed-command measurements cannot qualify a plain ON.\n    action = \"blocked\";\n    reason = \"local_cutoff_unverified\";\n} else {\n    // Never forward delay control fields from a request to the OFF timer.\n    delete msg.reset;\n    delete msg.flush;\n    // The lock starts before ON, so a second press cannot overtake the pulse.\n    flow.set(stateKey, { last_pulse_ms: now }, store);\n}\nmsg.decision = { action, reason, decided_at: new Date(now).toISOString(), elapsed_since_pulse_ms: elapsed };\nnode.status({ fill: action === \"pulse\" ? \"green\" : \"yellow\", shape: action === \"pulse\" ? \"dot\" : \"ring\", text: reason });\nreturn msg;",
+        "func": "if (msg.gate_event) {\n    msg.payload = msg.gate_event;\n    delete msg.gate_event;\n}\nconst policy = msg.pedestrian_policy ?? {};\nconst inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;\nif (!inRange(policy.pulse_ms, 100, 2000) || policy.pulse_ms % 100 !== 0\n    || !inRange(policy.lockout_ms, 3000, 60000)\n    || !inRange(policy.max_request_age_ms, 1000, 10000)\n    || policy.max_request_age_ms >= policy.lockout_ms) {\n    node.error(\"Política do portão de pedestres inválida\", msg);\n    return null;\n}\nconst request = msg.payload?.event ?? msg.payload ?? {};\nconst testMode = msg.test_mode === true;\n// Every MQTT input node adds qos and retain. Only the Home Assistant event may pulse.\nconst fromPanel = msg.payload?.event_type === \"portao_garagem_pulso_solicitado\"\n    && request.origem === \"botao_dashboard\" && !(\"qos\" in msg) && !(\"retain\" in msg);\nconst garage = global.get(\"publicBindings\")?.roles?.garage_gate;\nconst garageTopic = garage?.topics?.command;\nconst cutoff = garage?.pedestrian_cutoff;\nconst watchdog = policy.watchdog;\nconst details = watchdog?.attributes;\nconst relayName = details?.pedestrian_relay;\nconst boundDevice = policy.command_topic?.split?.(\"/\");\nconst validTopic = topic => typeof topic === \"string\" && topic.trim() === topic\n    && topic.endsWith(\"/set\") && topic.length > 4 && !/[+#\\0]/.test(topic);\nif (!testMode && (!validTopic(policy.command_topic) || !validTopic(garageTopic)\n    || policy.command_topic === garageTopic)) {\n    node.error(\"Binding MQTT do portão de pedestres ausente, inválido ou igual ao da garagem\", msg);\n    return null;\n}\nconst now = testMode && Number.isFinite(msg._test_now_ms) ? msg._test_now_ms : Date.now();\nconst stateKey = testMode ? \"pedestrian_gate_test_state_v1\" : \"pedestrian_gate_state_v1\";\n// Only production survives a restart; TESTE stays in memory.\nconst store = testMode ? \"memoryOnly\" : \"persistent\";\nconst last = flow.get(stateKey, store)?.last_pulse_ms;\nconst elapsed = Number.isFinite(last) ? now - last : null;\nconst age = Number.isFinite(request.requested_at_ms) ? now - request.requested_at_ms : -1;\nconst relay = typeof request.relay_state === \"string\" ? request.relay_state.toLowerCase() : \"\";\nlet action = \"pulse\";\nlet reason = \"accepted\";\nif (!fromPanel && !testMode) {\n    action = \"blocked\";\n    reason = \"origin\";\n} else if (age < 0 || age > policy.max_request_age_ms) {\n    // Checked again here: the message may have waited after the first check.\n    action = \"blocked\";\n    reason = \"expired\";\n} else if (elapsed !== null && elapsed < policy.lockout_ms) {\n    // A clock behind the last pulse keeps the lock closed until it catches up.\n    action = \"blocked\";\n    reason = \"repeated\";\n} else if (relay === \"on\") {\n    action = \"safe_off\";\n    reason = \"relay_already_on\";\n} else if (relay !== \"off\") {\n    action = \"unavailable\";\n    reason = \"relay_unavailable\";\n} else if (!testMode && (request.watchdog_active !== true || watchdog?.state !== \"on\"\n    || details?.id !== \"portao_pedestre_rele_preso_em_on\")) {\n    action = \"blocked\";\n    reason = \"watchdog_inactive\";\n} else if (!testMode && cutoff === undefined && (policy.pulse_ms !== 700\n    || details.software_pulse_ms !== 700 || boundDevice.length !== 3\n    || boundDevice[0] !== \"zigbee2mqtt\" || !boundDevice[1]\n    || relayName !== \"switch.\" + boundDevice[1])) {\n    // The software-only path is limited to the reviewed duration and bound relay.\n    action = \"blocked\";\n    reason = \"software_pulse_mismatch\";\n} else if (!testMode && cutoff !== undefined && (cutoff?.command_topic !== policy.command_topic\n    || cutoff?.pulse_ms !== policy.pulse_ms\n    || cutoff?.protection !== \"independent_hardware\" || Object.keys(cutoff).length !== 3)) {\n    // Do not silently downgrade an installation with a configured cutoff.\n    action = \"blocked\";\n    reason = \"local_cutoff_unverified\";\n} else {\n    // Never forward delay control fields from a request to the OFF timer.\n    delete msg.reset;\n    delete msg.flush;\n    // The lock starts before ON, so a second press cannot overtake the pulse.\n    flow.set(stateKey, { last_pulse_ms: now }, store);\n}\nmsg.decision = { action, reason, decided_at: new Date(now).toISOString(), elapsed_since_pulse_ms: elapsed };\nnode.status({ fill: action === \"pulse\" ? \"green\" : \"yellow\", shape: action === \"pulse\" ? \"dot\" : \"ring\", text: reason });\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -124849,7 +124849,9 @@
             "gar_ped_dry_run_out",
             "gar_ped_request_age",
             "gar_ped_age_switch",
-            "gar_ped_stale_terminal"
+            "gar_ped_stale_terminal",
+            "gar_ped_check_needed",
+            "gar_ped_watchdog"
         ],
         "x": 64,
         "y": 1679,
@@ -127086,5 +127088,60 @@
                 "gar_relay_mqtt_out"
             ]
         ]
+    },
+    {
+        "id": "gar_ped_check_needed",
+        "type": "function",
+        "z": "29d64664bf8cbde8",
+        "g": "gar_group_pedestrian",
+        "name": "Relé OFF?",
+        "outputs": 2,
+        "x": 1060,
+        "y": 1720,
+        "wires": [
+            [
+                "gar_ped_watchdog"
+            ],
+            [
+                "gar_ped_evaluate"
+            ]
+        ],
+        "func": "// ha-api accepts overrides from payload. Keep the request outside its input.\ndelete msg.gate_event;\ndelete msg.pedestrian_policy.watchdog;\nif (msg.test_mode === true || msg.payload?.event?.relay_state !== \"off\"\n    || msg.payload.event_type !== \"portao_garagem_pulso_solicitado\"\n    || msg.payload.event.origem !== \"botao_dashboard\" || \"qos\" in msg || \"retain\" in msg) {\n    return [null, msg];\n}\nmsg.gate_event = msg.payload;\nmsg.payload = {};\nreturn [msg, null];",
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "gar_ped_watchdog",
+        "type": "ha-api",
+        "z": "29d64664bf8cbde8",
+        "g": "gar_group_pedestrian",
+        "name": "Conferir contingência no HA",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "outputProperties": [
+            {
+                "property": "pedestrian_policy.watchdog",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "results"
+            }
+        ],
+        "x": 1290,
+        "y": 1720,
+        "wires": [
+            [
+                "gar_ped_evaluate"
+            ]
+        ],
+        "protocol": "http",
+        "method": "get",
+        "path": "/api/states/automation.portao_de_pedestres_seguranca_rele_preso_em_on",
+        "data": "",
+        "dataType": "json",
+        "responseType": "json",
+        "debugenabled": false
     }
 ]
