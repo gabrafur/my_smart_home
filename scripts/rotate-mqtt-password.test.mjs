@@ -277,6 +277,18 @@ for (const [stage, name] of [["zigbee2mqtt", "zigbee2mqtt"], ["node-red", "noder
   }
 }
 
+test("B4: finish starts Zigbee2MQTT again after a killed run", async (t) => {
+  const h = house(t);
+  await h.all();
+  h.up.zigbee2mqtt = false;
+  // The connection must be steady for ten seconds, so the command is repeated.
+  await assert.rejects(h.rotation.finish(), /zigbee2mqtt_not_connected_with_new_access/);
+  assert.equal(h.up.zigbee2mqtt, true);
+  h.clock.now += 10_000;
+  await h.rotation.finish();
+  assert.deepEqual([h.up.zigbee2mqtt, h.state().finished], [true, true]);
+});
+
 test("B4: a failed stop or start still leaves the service running", async (t) => {
   for (const crash of ["stop", "start"]) {
     const h = house(t);

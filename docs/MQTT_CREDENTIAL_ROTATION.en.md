@@ -68,8 +68,8 @@ lock is busy: wait for maintenance to end.
 ## If it is interrupted
 
 Ctrl-C or a dropped SSH session only takes effect with the service back. After a power
-cut, a service may stay stopped: repeat the same `apply` or use `rollback`; both start
-the services and wait for them before continuing. If `prepare` stops midway, use
+cut, a service may stay stopped: repeat the same `apply` or `finish`, or use `rollback`; all start
+the services and wait for them before continuing. If `finish` still refuses, repeat it after 10 seconds. If `prepare` stops midway, use
 `rollback`; if it answers `rotation_not_prepared`, nothing changed and `prepare` can
 simply be repeated.
 

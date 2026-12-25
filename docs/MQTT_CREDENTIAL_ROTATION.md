@@ -67,8 +67,8 @@ mensagem, a trava está ocupada: espere a manutenção terminar.
 ## Se for interrompido
 
 Ctrl-C ou a queda do SSH só têm efeito com o serviço de volta. Depois de uma queda de
-energia, um serviço pode ficar parado: repita o mesmo `apply` ou use `rollback`, que
-religam e esperam os serviços antes de continuar. Se `prepare` parar no meio, use
+energia, um serviço pode ficar parado: repita o mesmo `apply` ou `finish`, ou use `rollback`, que
+religam e esperam os serviços antes de continuar. Se `finish` ainda recusar, repita após 10 segundos. Se `prepare` parar no meio, use
 `rollback`; se ele responder `rotation_not_prepared`, nada mudou e basta repetir
 `prepare`.
 

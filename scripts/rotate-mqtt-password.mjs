@@ -340,6 +340,7 @@ export function createRotation({ root, run, request = fetch, now = Date.now, wai
     need(!state.finished, "already_finished");
     need(STAGES.every((stage) => state.done.includes(stage)), "stages_pending");
     need(now() - state.changed_at >= SETTLE_MS, "wait_three_minutes_after_last_stage");
+    await revive(state); // A finish cut by a power loss may have left Zigbee2MQTT stopped.
     await verifyConsumers(target);
     const use = oldUse(state);
     need(use.open === 0 && use.recent === 0, "old_access_still_in_use");
