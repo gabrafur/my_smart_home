@@ -22,8 +22,10 @@ anterior. `test` é reservado ao teste do canal.
 1. `prepare PASTA` valida `plan.json`, confere os arquivos de `source/`,
    inclusive o relatório da revisão, e guarda uma cópia privada. Nada muda na
    casa.
-2. `run ID` confere o estado atual, envia o aviso, espera até 15 minutos e
-   aplica apenas se o proprietário aprovar.
+2. `run ID` confere o estado atual, roda o `precheck` do plano, se houver, envia
+   o aviso, espera até 15 minutos e aplica apenas se o proprietário aprovar. Se
+   já existe um pedido aberto ou aprovado e ainda não usado para o mesmo plano,
+   `run` o retoma em vez de pedir de novo.
 3. `status ID` mostra o estado. Veja [Consultar o estado](#consultar-o-estado).
 4. `rollback ID` devolve o conteúdo anterior, se ninguém alterou os arquivos
    depois. Após 24 horas de uma mudança aplicada, é preciso um plano novo.
@@ -45,9 +47,10 @@ no controle de aprovação.
   Sem resposta ou com prazo vencido, nada muda. Uma recusa encerra o plano e
   bloqueia por 24 horas outro com o mesmo efeito.
 - Só pode haver um pedido administrativo pendente por vez e até três pedidos por
-  plano em 24 horas. Verifique a versão instalada. O programa deste repositório
-  limita o total a quarenta nesse período. Instalações com `CHANNEL_DAILY`
-  definido como `None` dispensam apenas o teto global. Cada aprovação vale uma vez.
+  plano em 24 horas. `CHANNEL_DAILY` definido como `None`, o padrão deste
+  repositório, dispensa apenas o teto global. Cada aprovação vale uma vez.
+- Uma recusa ao mesmo conteúdo, mesmo em outro plano, vence uma aprovação
+  anterior ainda não usada.
 - A aplicação usa a trava diária da casa. Cada troca confere o que saiu do lugar;
   se era a mudança de outra pessoa, ela volta e a aplicação para.
 - Falha na aplicação ou na conferência restaura o estado anterior. Se isso não
@@ -56,6 +59,24 @@ no controle de aprovação.
 - Scripts rodam em unidade própria, com limite de CPU, memória, tarefas, E/S e
   tempo. Antes de reverter, o programa confirma que ela parou. O final da saída
   fica no registro privado do plano.
+
+## Conferência prévia
+
+Use `precheck` para as condições que podem falhar por um instante ou que tornam a
+instalação inútil: serviços saudáveis, leitura de um aparelho, base da casa. Ele
+roda antes do aviso e, depois da aprovação, antes de gastá-la, com novas
+tentativas por até 2 minutos e 60 segundos por execução.
+
+- Se falhar antes do aviso, o proprietário não é chamado.
+- Se falhar depois da aprovação, nada é instalado e a aprovação continua valendo
+  até o fim dos 15 minutos. Corrija a condição e repita `run ID`.
+- A falha do `check`, depois de instalar, continua desfazendo a mudança e gasta a
+  aprovação. Deixe para o `check` só o que depende da instalação.
+
+O `precheck` roda como administrador antes de qualquer aprovação. A revisão
+precisa garantir que ele só lê. Os limites do systemd barram a escrita direta em
+arquivos, mas não uma ação deliberada pelo Docker. Ele não é aceito em planos de
+bloqueio dos portões nem nas etapas de uma liberação conjunta.
 
 ## Consultar o estado
 
@@ -73,7 +94,8 @@ no controle de aprovação.
 | `needs_person` | A volta automática também falhou | Uma pessoa precisa conferir a casa |
 
 `run` termina com `applied`, `rolled_back`, `needs_person`, `declined` ou
-`expired`. Se a conexão cair, use `status`, sem repetir `run`.
+`expired`. Se a conexão cair, use `status` primeiro. Com `waiting_owner`, `run`
+retoma o mesmo pedido.
 
 ## Códigos de recusa
 
@@ -85,6 +107,7 @@ Uma recusa sai como `refused: código`. Estes são os mais comuns:
 | `target_refused`, `domain_refused` | O destino é proibido ou não combina com o domínio. Não contorne |
 | `check_and_rollback_required`, `script_needs_house_lock` | Faltam os scripts de conferência e volta, ou um script usa a trava da casa |
 | `source_changed`, `plan_changed` | O conteúdo não é mais o revisado. Exige novo plano |
+| `precheck_failed` | A conferência prévia falhou. Nada foi instalado e nenhuma aprovação foi gasta. Leia o registro do plano, corrija e repita `run` |
 | `baseline_changed` | Um arquivo da casa mudou depois da preparação. Refaça a base |
 | `container_mount_needs_script` | O arquivo é montado sozinho num contêiner e o plano não tem `apply` |
 | `request_already_active`, `request_limit` | Há outro pedido aberto ou o limite diário acabou. Aguarde |

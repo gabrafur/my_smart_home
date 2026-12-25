@@ -17,6 +17,7 @@ import admin_approval as a  # noqa: E402
 import owner_mobile as mobile  # noqa: E402
 
 OWNER = 'a' * 32
+EXECUTE = a.execute
 ME = [os.getuid(), os.getgid()]
 
 
@@ -98,6 +99,154 @@ class Approval(unittest.TestCase):
         (self.package / 'plan.json').write_text(json.dumps(value))
         return a.prepare(self.package)
 
+    def gate_fixture(self):
+        folder = self.house / 'raspberry-admin-approval'
+        folder.mkdir(mode=0o755)
+        driver = folder / a.GATE_COPY
+        self.enterContext(patch.object(a, 'GATE_DRIVER', driver))
+        self.marker = a.STATE / a.GATE_MARKER
+        ident = self.plan(domain='access', files=[dict(path=str(driver), before=None,
+                          after=[a.sha(b'new\n'), 0o600, 0, 0], source='tool.sh')])
+        self.registration = a.STATE / ident
+        # Simulate the installed root-owned file and its separate deployment.
+        driver.write_bytes(b'new\n')
+        driver.chmod(0o600)
+        owned = {p.stat().st_ino for p in (folder, driver)}
+        original = os.fstat
+
+        def simulated_root(fd):
+            info = original(fd)
+            if info.st_ino in owned:
+                values = list(info)
+                values[4:6] = [0, 0]
+                return os.stat_result(values)
+            return info
+        self.enterContext(patch.object(os, 'fstat', simulated_root))
+        a.write_new(self.registration / 'attempt.json', b'{}')
+        a.write_new(self.registration / 'result.json', b'{"result":"applied"}')
+        self.hold = dict(action='engage', driver_plan=ident, driver_sha256=a.sha(b'new\n'),
+                         baseline_sha256='b' * 64, engagement=None)
+
+    def gate_plan(self, **options):
+        fields = dict(self.hold, **options)
+        ident = self.plan(files=[], gate_hold=fields, schema=2, domain='access',
+                          summary=a.GATE_NOTICE[fields['action']])
+        base, plan = a.load(ident)
+        self.receipt = dict(plan_sha256=a.digest(plan), active=fields['action'] == 'engage',
+                            both_off=True, drained=True, verified=True)
+        self.hooks['gate'] = lambda: a.write_new(base / 'gate-result.json', a.raw(self.receipt))
+        return ident
+
+    def test_gate_two_distinct_high_risk_decisions(self):
+        self.gate_fixture()
+        start = self.gate_plan()
+        ref = self.receipt['plan_sha256']
+        self.assertFalse(self.sent or self.ran or self.marker.exists())
+        self.assertEqual(a.run(start), 'applied')
+        self.assertEqual(len(self.shown), 2)
+        self.assertEqual(a.read_json(self.marker)['engagement'], ref)
+        for ident in (start, self.registration.name):
+            with self.assertRaises(ValueError):
+                a.rollback(ident)
+        with self.assertRaisesRegex(ValueError, 'gate_hold_active'):
+            a.run(self.gate_plan(baseline_sha256='c' * 64))
+        with self.assertRaisesRegex(ValueError, 'gate_hold_mismatch'):
+            a.run(self.gate_plan(action='release', engagement='d' * 64))
+        end = self.gate_plan(action='release', engagement=ref)
+        self.assertEqual(a.run(end), 'applied')
+        self.assertEqual(len(self.shown), 2)
+        self.assertEqual([x['level'] for x in self.sent], ['high', 'high'])
+        self.assertEqual(self.ran, ['gate', 'is-active', 'gate'])
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(a.run(self.gate_plan(baseline_sha256='c' * 64)), 'applied')
+        with self.assertRaisesRegex(ValueError, 'gate_hold_mismatch'):
+            a.run(self.gate_plan(action='release', engagement=ref, baseline_sha256='f' * 64))
+
+    def test_gate_schema_has_no_custom_payload(self):
+        self.gate_fixture()
+        _, plan = a.load(self.gate_plan())
+        for changes in [dict(risk='medium'), dict(domain='maintenance'), dict(schema=1),
+                        dict(summary=a.GATE_NOTICE['release']), dict(files=[{}]), dict(scripts={'apply': {}}),
+                        dict(review=dict(plan['review'], source=a.GATE_COPY))]:
+            with self.assertRaises(ValueError):
+                a.validate(dict(plan, **changes))
+        for changes in [dict(action='pulse'), dict(engagement='c' * 64), dict(path='/tmp'),
+                        dict(baseline_sha256='x'), dict(driver_plan='..'), dict(action='release')]:
+            with self.assertRaises(ValueError):
+                a.validate(dict(plan, gate_hold=dict(self.hold, **changes)))
+        self.assertFalse(self.sent or self.ran)
+
+    def test_gate_driver_drift_never_runs(self):
+        self.gate_fixture()
+        start = self.gate_plan()
+        a.GATE_DRIVER.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, 'gate_driver_refused'):
+            a.ask(start)
+        a.GATE_DRIVER.chmod(0o600)
+        request = a.ask(start)
+        a.GATE_DRIVER.write_bytes(b'other')
+        with self.assertRaisesRegex(ValueError, 'gate_driver_refused'):
+            a.apply(start, request)
+        a.GATE_DRIVER.write_bytes(b'new\n')
+        (self.registration / 'result.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'gate_driver_refused'):
+            a.apply(start, request)
+        (a.STATE / start / 'source' / a.GATE_COPY).write_bytes(b'other')
+        with self.assertRaisesRegex(ValueError, 'source_changed'):
+            a.load(start)
+        self.assertFalse(self.ran or self.marker.exists())
+
+    def test_gate_ambiguous_result_keeps_marker(self):
+        self.gate_fixture()
+        start = self.gate_plan()
+        ref = self.receipt['plan_sha256']
+        self.hooks.clear()
+        self.assertEqual(a.run(start), 'needs_person')
+        self.assertTrue(self.marker.exists())
+        end = self.gate_plan(action='release', engagement=ref)
+        self.receipt['drained'] = 1
+        self.assertEqual(a.run(end), 'needs_person')
+        self.assertTrue(self.marker.exists())
+        with self.assertRaisesRegex(ValueError, 'plan_consumed'):
+            a.run(end)
+        end = self.gate_plan(action='release', engagement=ref, baseline_sha256='e' * 64)
+        with patch.object(a, 'systemd', return_value=subprocess.CompletedProcess([], 0, b'active')):
+            self.assertEqual(a.run(end), 'needs_person')
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(self.ran.count('gate'), 2)
+
+    def test_gate_rechecks_capacity_after_owner_decision(self):
+        self.gate_fixture()
+        start = self.gate_plan()
+        with patch.object(a, 'CHANNEL_DAILY', 3):
+            approval = a.ask(start)
+            a.ask(self.plan())
+            with self.assertRaisesRegex(ValueError, 'gate_release_capacity'):
+                a.apply(start, approval)
+        self.assertFalse(self.marker.exists() or self.ran or (a.STATE / start / 'attempt.json').exists())
+
+    def test_gate_later_refusal_stops_an_approved_request(self):
+        self.gate_fixture()
+        start = self.gate_plan()
+        approval = a.ask(start)
+        self.answer = 'declined'
+        self.assertEqual(a.run(self.gate_plan(baseline_sha256='e' * 64)), 'declined')
+        with self.assertRaisesRegex(ValueError, 'plan_declined'):
+            a.apply(start, approval)
+        self.assertFalse(self.marker.exists() or self.ran or (a.STATE / start / 'attempt.json').exists())
+
+    def test_gate_capacity_and_decline(self):
+        self.gate_fixture()
+        start = self.gate_plan()
+        with patch.object(a, 'CHANNEL_DAILY', 2), self.assertRaisesRegex(ValueError, 'gate_release_capacity'):
+            a.run(start)
+        self.answer = 'declined'
+        self.assertEqual(a.run(start), 'declined')
+        with self.assertRaisesRegex(ValueError, 'plan_declined'):
+            a.run(self.gate_plan(baseline_sha256='d' * 64))
+        self.assertFalse(self.marker.exists() or self.ran)
+        self.assertEqual(len(self.sent), 1)
+
     def test_exact_plan_is_applied_once_after_two_confirmations(self):
         plan = self.plan(('check',))
         self.assertEqual(self.file.read_text(), 'old\n')
@@ -113,6 +262,104 @@ class Approval(unittest.TestCase):
             a.run(plan)
         with self.assertRaisesRegex(ValueError, 'plan_consumed'):
             self.file.write_text('old\n'), a.apply(plan, self.sent[0])
+
+    def test_precheck_failure_never_asks(self):
+        ident = self.plan(scripts=('precheck', 'apply', 'check', 'rollback'))
+        self.codes['precheck'] = 1
+        with self.assertRaisesRegex(ValueError, 'precheck_failed'):
+            a.run(ident)
+        self.assertEqual((self.sent, self.ran, self.file.read_text()), ([], ['precheck'], 'old\n'))
+
+    def test_transient_precheck_after_approval_does_not_spend_it(self):
+        ident = self.plan(scripts=('precheck', 'apply', 'check', 'rollback'))
+        seen = []
+
+        def flaky():
+            seen.append((a.STATE / ident / 'attempt.json').exists())
+            self.codes['precheck'] = 1 if len(seen) in (2, 3) else 0
+        self.hooks['precheck'] = flaky
+        with patch.object(a, 'PRECHECK_PAUSE', 0):
+            self.assertEqual(a.run(ident), 'applied')
+        self.assertEqual((seen, len(self.sent)), ([False] * 4, 1))
+        self.assertEqual(self.ran, ['precheck'] * 4 + ['apply', 'check'])
+
+    def test_lasting_precheck_failure_keeps_the_approval_for_a_later_run(self):
+        ident = self.plan(scripts=('precheck', 'apply', 'check', 'rollback'))
+        self.hooks['precheck'] = lambda: self.codes.update(precheck=int(bool(self.sent)))
+        with patch.multiple(a, PRECHECK_PAUSE=0, PRECHECK_RETRY=0.05), self.assertRaisesRegex(ValueError, 'precheck_failed'):
+            a.run(ident)
+        self.assertFalse((a.STATE / ident / 'attempt.json').exists())
+        self.assertEqual((self.file.read_text(), a.status(ident)), ('old\n', 'waiting_owner:approved'))
+        self.hooks['precheck'] = lambda: self.codes.update(precheck=0)
+        self.assertEqual((a.run(ident), len(self.sent)), ('applied', 1))
+        with self.assertRaisesRegex(ValueError, 'plan_consumed'):
+            a.run(ident)
+
+    def test_drift_during_the_precheck_stops_before_the_attempt(self):
+        ident = self.plan(scripts=('precheck', 'apply', 'check', 'rollback'))
+        self.hooks['precheck'] = lambda: self.file.write_text('other\n') if self.sent else None
+        with self.assertRaisesRegex(ValueError, 'baseline_changed'):
+            a.run(ident)
+        self.assertEqual(self.file.read_text(), 'other\n')
+        self.assertFalse((a.STATE / ident / 'attempt.json').exists())
+
+    def test_window_closing_during_the_precheck_stops(self):
+        ident = self.plan(scripts=('precheck', 'apply', 'check', 'rollback'))
+        late = time.time() + 1000
+        self.hooks['precheck'] = lambda: self.sent and self.enterContext(patch.object(a.time, 'time', lambda: late))
+        with self.assertRaisesRegex(ValueError, 'request_expired'):
+            a.run(ident)
+        self.assertEqual(self.file.read_text(), 'old\n')
+
+    def test_expired_refused_or_foreign_requests_are_not_reused(self):
+        ident = self.plan()
+        self.answer = None
+        request = a.ask(ident)
+        self.assertEqual(a.reusable(ident), request)
+        with patch.object(a, 'binding', lambda plan: ['another program']):
+            self.assertIsNone(a.reusable(ident))
+        with patch.object(a.time, 'time', lambda: request['expires_at'] - 5):
+            self.assertIsNone(a.reusable(ident))
+        self.answer = 'declined'
+        self.push(request)
+        self.assertIsNone(a.reusable(ident))
+
+    def test_a_later_refusal_beats_a_kept_approval(self):
+        scripts = ('precheck', 'apply', 'check', 'rollback')
+        kept = self.plan(scripts=scripts)
+        self.hooks['precheck'] = lambda: self.codes.update(precheck=int(bool(self.sent)))
+        with patch.multiple(a, PRECHECK_PAUSE=0, PRECHECK_RETRY=0.05), self.assertRaisesRegex(ValueError, 'precheck_failed'):
+            a.run(kept)
+        self.hooks['precheck'] = lambda: self.codes.update(precheck=0)
+        self.answer = 'declined'
+        for changes in ({'reason': 'reworded', 'scripts': scripts}, {'scripts': scripts[1:]}):
+            with self.subTest(changes=changes):
+                other = self.plan(**changes)
+                if changes.get('reason'):
+                    self.assertEqual(a.run(other), 'declined')
+                with self.assertRaisesRegex(ValueError, 'plan_declined'):
+                    a.run(other)
+        with self.assertRaisesRegex(ValueError, 'plan_declined'):
+            a.run(kept)
+        self.assertEqual(self.file.read_text(), 'old\n')
+
+    def test_limits_reach_only_the_precheck(self):
+        calls = []
+        base = a.STATE / self.plan()
+        with patch.object(a, 'execute', EXECUTE), patch.object(
+                a, 'systemd', lambda *args: calls.append(args) or subprocess.CompletedProcess(args, 0, b'')):
+            for name in ('precheck', 'apply'):
+                a.execute(base, name, base)
+        # systemd keeps the last value of a repeated property.
+        self.assertEqual([[v for v in c if v.startswith('RuntimeMaxSec')][-1] for c in calls], ['RuntimeMaxSec=60', 'RuntimeMaxSec=240'])
+        self.assertEqual(['ProtectSystem=strict' in c for c in calls], [True, False])
+
+    def test_precheck_alone_or_unknown_script(self):
+        self.plan(scripts=('precheck',))
+        with self.assertRaisesRegex(ValueError, 'check_and_rollback_required'):
+            self.plan(scripts=('precheck', 'apply'))
+        with self.assertRaisesRegex(ValueError, 'plan_refused'):
+            self.plan(scripts=('other',))
 
     def test_silence_changes_nothing_and_blocks_a_second_request(self):
         plan = self.plan()
@@ -137,6 +384,27 @@ class Approval(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'plan_declined'):
                         a.run(again)
         self.assertEqual((self.file.read_text(), len(self.sent)), ('old\n', 1))
+
+    def test_no_shared_daily_ceiling_for_distinct_plans(self):
+        self.assertIsNone(a.CHANNEL_DAILY)
+        large_history = [{'issued_at': time.time() - 3600, 'expires_at': time.time() - 2700}] * 10000
+        with patch.object(a, 'channel_requests', return_value=large_history):
+            self.assertEqual(a.run(self.plan()), 'applied')
+            self.assertEqual(len(self.sent), 1)
+            self.assertEqual(len(self.shown), 2)
+
+    def test_gate_cycle_above_former_shared_ceiling(self):
+        self.gate_fixture()
+        history = [{'issued_at': time.time() - 3600, 'expires_at': time.time() - 2700}] * 41
+        with patch.object(a, 'channel_requests', return_value=history):
+            start = self.gate_plan()
+            ref = self.receipt['plan_sha256']
+            self.assertEqual(a.run(start), 'applied')
+            self.assertTrue(self.marker.exists())
+            end = self.gate_plan(action='release', engagement=ref)
+            self.assertEqual(a.run(end), 'applied')
+            self.assertFalse(self.marker.exists())
+            self.assertEqual([x['level'] for x in self.sent], ['high', 'high'])
 
     def test_requests_are_limited(self):
         plan = self.plan()

@@ -3,6 +3,9 @@
 Reuses the installed owner transport and its receipt checks. This program can
 ask, wait and apply; it has no way to approve. One sealed plan, one exact
 approval, one attempt. No answer, a refusal or any drift means no change.
+A plan may carry a precheck, reviewed to only read. It runs as root before the
+owner is asked and again before the approval is spent. If it fails, nothing is
+installed and the approval stays usable until it expires.
 """
 import contextlib
 import ctypes
@@ -31,7 +34,8 @@ HOUSE = Path('/mnt/data/docker')
 HOUSE_LOCK = HOUSE / '.daily-maintenance.lock'
 DOMAINS = ('backup', 'home-assistant', 'maintenance', 'diagnostics', 'deployment', 'access')
 WAIT = 900
-PLAN_DAILY, CHANNEL_DAILY, DAY = 3, 40, 86400
+PLAN_DAILY, DAY = 3, 86400
+CHANNEL_DAILY = None  # No aggregate quota. The owner still decides each request.
 ROOTS = (HOUSE, Path('/usr/local/lib'), Path('/usr/local/sbin'), Path('/etc/systemd/system'))
 # Flows have their own API and reviewers. HA storage only changes through HA.
 # The rest is credentials, locks, triggers or state written by live services.
@@ -43,7 +47,27 @@ CONTROL = re.compile(r'raspberry-nodered-(admin|owner)|raspberry-admin-approval|
 LOCKED = re.compile(rb'daily-maintenance\.lock|process-git-backup-request|run-daily-host-update|\bflock\b')
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
 SCRIPTS = ('apply', 'check', 'rollback')
+PRECHECK = 'precheck'
+PRECHECK_RETRY, PRECHECK_PAUSE = 120, 10
+PRECHECK_LIMITS = ['-p', 'RuntimeMaxSec=60', '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=read-only', '-p', 'PrivateTmp=yes',
+                   '-p', 'NoNewPrivileges=yes', '-p', 'InaccessiblePaths=-/run/dbus/system_bus_socket -/run/systemd/private']
 LEFT = 'admin-approval'
+
+# Installed separately by an access plan. A request cannot supply the driver.
+GATE_DRIVER = Path('/usr/local/lib/raspberry-admin-approval/gate-hold-v1.sh')
+GATE_COPY = 'gate-hold-v1.sh'
+GATE_MARKER = '.gate-hold-v1'
+GATE_UNIT = 'raspberry-admin-approval-gate-hold-v1.service'
+GATE_NOTICE = {
+    'engage': {
+        'pt-BR': 'Bloquear novos pulsos na garagem e em pedestres durante a manutenção. Manter OFF e leituras. A retirada precisa de outro plano aprovado.',
+        'en': 'Block new pulses at both the garage and pedestrian gates for maintenance. Keep OFF and reads available. Removal requires a separate approved plan.',
+    },
+    'release': {
+        'pt-BR': 'Retirar o bloqueio temporário da garagem e de pedestres após verificar os dois relés desligados e a fila vazia. Sem pulso de teste.',
+        'en': 'Remove the garage and pedestrian gate maintenance hold after verifying both relays off and the queue empty. No test pulse.',
+    },
+}
 
 
 def sha(body):
@@ -155,8 +179,53 @@ def coherent(plan):
         need(domain != 'home-assistant' or HOUSE / 'homeassistant' in path.parents, 'domain_refused')
 
 
+def gate_driver(plan):
+    # A pre-existing regular root-only program, never a caller-selected path.
+    gate = plan['gate_hold']
+    registration = STATE / gate['driver_plan']
+    _, record = load(registration.name)
+    need(record['schema'] == 1 and not record['scripts'] and
+         record['domain'] == 'access' and record['risk'] == 'high' and
+         len(record['files']) == 1 and record['files'][0]['path'] == str(GATE_DRIVER) and
+         record['files'][0]['after'] == [gate['driver_sha256'], 0o600, 0, 0] and
+         outcome(registration) == 'applied', 'gate_driver_refused')
+    with parent(GATE_DRIVER) as folder:
+        directory = os.fstat(folder)
+        need(directory.st_uid == 0 and not directory.st_mode & 0o022, 'gate_driver_refused')
+        body, info = read_regular(GATE_DRIVER.name, folder=folder)
+    need((info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (0, 0, 0o600)
+         and body and sha(body) == plan['gate_hold']['driver_sha256']
+         and not LOCKED.search(body), 'gate_driver_refused')
+    return body
+
+
+def gate_check(plan):
+    marker = STATE / GATE_MARKER
+    if plan['schema'] == 1:
+        # Keep the release path intact during a maintenance window.
+        if os.path.lexists(marker):
+            need(not any(GATE_DRIVER.parent in Path(i['path']).parents or
+                         i['path'] == '/usr/local/sbin/raspberry-admin-approval'
+                         for i in plan['files']), 'gate_hold_active')
+        return
+    gate = plan['gate_hold']
+    if gate['action'] == 'engage':
+        need(not os.path.lexists(marker), 'gate_hold_active')
+    else:
+        need(os.path.lexists(marker) and read_json(marker) == {
+            'engagement': gate['engagement'], 'driver_plan': gate['driver_plan'],
+            'driver_sha256': gate['driver_sha256']
+        }, 'gate_hold_mismatch')
+    gate_driver(plan)
+
+
 def facts(plan):
-    """Computed scope, shown next to the sentence written by the author."""
+    if plan.get('schema') == 2:
+        gate = plan['gate_hold']
+        ref = gate['engagement'] or digest(plan)
+        suffix = f" {GATE_COPY} {gate['driver_sha256'][:12]} / {ref[:12]}."
+        return {'pt-BR': 'Executa como administrador a proteção dos dois portões.' + suffix,
+                'en': 'Runs the two-gate protection as administrator.' + suffix}
     files = plan['files']
     ordered = sorted(files, key=lambda i: (not CONTROL.search(i['path']), HOUSE in Path(i['path']).parents, i['after'] is not None))
     names = [str(Path(i['path']).relative_to(HOUSE)) if HOUSE in Path(i['path']).parents else i['path'] for i in ordered][:3]
@@ -179,8 +248,20 @@ def facts(plan):
 
 
 def validate(plan):
-    exact(plan, ('schema', 'domain', 'risk', 'reason', 'baseline', 'summary', 'review', 'files', 'scripts'))
-    need(plan['schema'] == 1 and plan['domain'] in DOMAINS and plan['risk'] in ('medium', 'high'), 'plan_refused')
+    need(type(plan) is dict and type(plan.get('schema')) is int and plan['schema'] in (1, 2), 'plan_refused')
+    gate_plan = plan['schema'] == 2
+    fields = ('schema', 'domain', 'risk', 'reason', 'baseline', 'summary', 'review', 'files', 'scripts')
+    exact(plan, fields + (('gate_hold',) if gate_plan else ()))
+    need(plan['domain'] in DOMAINS and plan['risk'] in ('medium', 'high'), 'plan_refused')
+    if gate_plan:
+        gate = plan['gate_hold']
+        exact(gate, ('action', 'driver_plan', 'driver_sha256', 'baseline_sha256', 'engagement'))
+        need(plan['domain'] == 'access' and plan['risk'] == 'high' and
+             plan['files'] == [] and plan['scripts'] == {} and
+             gate['action'] in ('engage', 'release') and
+             valid_id(gate['driver_plan']) and valid_id(gate['driver_sha256'], SHA) and valid_id(gate['baseline_sha256'], SHA) and
+             (gate['engagement'] is None if gate['action'] == 'engage' else valid_id(gate['engagement'], SHA)) and
+             plan['summary'] == GATE_NOTICE[gate['action']], 'gate_plan_refused')
     need(all(type(plan[k]) is str and 1 <= len(plan[k].strip()) <= 2000 for k in ('reason', 'baseline')), 'plan_refused')
     exact(plan['summary'], ('pt-BR', 'en'))
     need(all(type(v) is str and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= 240
@@ -191,9 +272,9 @@ def validate(plan):
          and type(review['source']) is str and NAME.fullmatch(review['source']) and valid_id(review['sha256'], SHA),
          'review_missing')
     files, scripts = plan['files'], plan['scripts']
-    need(type(files) is list and len(files) <= 64 and type(scripts) is dict and set(scripts) <= set(SCRIPTS)
-         and (files or 'apply' in scripts), 'plan_refused')
-    need(set(scripts) in (set(), {'check'}, set(SCRIPTS)), 'check_and_rollback_required')
+    need(type(files) is list and len(files) <= 64 and type(scripts) is dict and set(scripts) <= {*SCRIPTS, PRECHECK}
+         and (gate_plan or files or 'apply' in scripts), 'plan_refused')
+    need(set(scripts) - {PRECHECK} in (set(), {'check'}, set(SCRIPTS)), 'check_and_rollback_required')
     seen = set()
     for item in files:
         exact(item, ('path', 'before', 'after', 'source'))
@@ -208,6 +289,7 @@ def validate(plan):
     for item in scripts.values():
         exact(item, ('source', 'sha256'))
         need(NAME.fullmatch(item['source']) and valid_id(item['sha256'], SHA), 'script_refused')
+    need(not gate_plan or review['source'] != GATE_COPY, 'reserved_name')
     coherent(plan)
     # The transport takes one line of up to 4096 bytes.
     need(len(raw([plan['summary'], facts(plan)])) <= 3400, 'summary_refused')
@@ -234,6 +316,7 @@ def prepare(folder):
     if base.exists():
         load(plan_id)
         return plan_id
+    driver = gate_driver(plan) if plan['schema'] == 2 else None
     scripts = {i['source'] for i in plan['scripts'].values()}
     temp = STATE / ('.' + secrets.token_hex(8))
     for name in ('', 'backup', 'requests', 'source'):
@@ -243,6 +326,8 @@ def prepare(folder):
         need(name not in scripts or not LOCKED.search(body), 'script_needs_house_lock')
         if not (temp / 'source' / name).exists():
             write_new(temp / 'source' / name, body)
+    if driver is not None:
+        write_new(temp / 'source' / GATE_COPY, driver)
     write_new(temp / 'plan.json', raw(plan) + b'\n')
     os.rename(temp, base)
     sync_folder(STATE)
@@ -259,6 +344,8 @@ def load(plan_id):
     need(digest(plan)[:32] == plan_id, 'plan_changed')
     for name, expected in sources(plan):
         sealed(base, name, expected)
+    if plan['schema'] == 2:
+        sealed(base, GATE_COPY, plan['gate_hold']['driver_sha256'])
     return base, plan
 
 
@@ -284,6 +371,7 @@ def mounted(paths):
 
 
 def untouched(plan):
+    gate_check(plan)
     need(all(live(target(i['path'])) == i['before'] for i in plan['files']), 'baseline_changed')
     need('apply' in plan['scripts'] or not mounted([i['path'] for i in plan['files']]), 'container_mount_needs_script')
 
@@ -348,16 +436,30 @@ def declined(base):
 
 
 def effect(plan):
-    return digest([plan['files'], plan['scripts']])
+    if plan.get('schema') == 2:
+        # Changing evidence, the binary or the baseline cannot undo a refusal.
+        return digest(['gate-hold-v1', plan['gate_hold']['action']])
+    # Another precheck does not turn refused content into a new plan.
+    return digest([plan['files'], {k: v for k, v in plan['scripts'].items() if k != PRECHECK}])
+
+
+def channel_requests():
+    return [r for folder in STATE.glob('[0-9a-z]*') if (folder / 'requests').is_dir() for r in requests(folder)]
 
 
 def send(base, domain, risk, summary, binding, scope=None):
     now = time.time()
-    sent = [r for folder in STATE.glob('[0-9a-z]*') if (folder / 'requests').is_dir() for r in requests(folder)]
+    sent = channel_requests()
     need(not any(now < r['expires_at'] and answered(r) not in ('approved', 'declined') for r in sent),
          'request_already_active')
-    need(sum(now - r['issued_at'] < DAY for r in sent) < CHANNEL_DAILY
-         and sum(now - r['issued_at'] < DAY for r in requests(base)) < PLAN_DAILY, 'request_limit')
+    if CHANNEL_DAILY is not None:
+        used = sum(now - r['issued_at'] < DAY for r in sent)
+        current = read_json(base / 'plan.json') if (base / 'plan.json').exists() else {}
+        gate = current.get('gate_hold', {})
+        if gate.get('action') == 'engage' or (os.path.lexists(STATE / GATE_MARKER) and gate.get('action') != 'release'):
+            need(used + 3 <= CHANNEL_DAILY, 'gate_release_capacity')
+        need(used < CHANNEL_DAILY, 'request_limit')
+    need(sum(now - r['issued_at'] < DAY for r in requests(base)) < PLAN_DAILY, 'request_limit')
     request = {'operation_id': secrets.token_hex(16), 'level': risk, 'summary': summary, 'domain': domain,
                'issued_at': now, 'expires_at': now + WAIT, 'binding_sha256': digest(binding)}
     if scope:
@@ -377,17 +479,46 @@ def binding(plan):
     return [plan, c.owner_identities(), sha(Path(__file__).read_bytes())]
 
 
+def check_declines(base, plan):
+    now = time.time()
+    for folder in STATE.glob('[0-9a-f]*'):
+        if declined(folder) and (folder == base or effect(read_json(folder / 'plan.json')) == effect(plan)
+                                 and any(now - r['issued_at'] < DAY for r in requests(folder))):
+            raise ValueError('plan_declined')
+
+
 def ask(plan_id):
     with exclusive(time.time() + 10):
         base, plan = load(plan_id)
         need(not (base / 'attempt.json').exists(), 'plan_consumed')
-        now = time.time()
-        for folder in STATE.glob('[0-9a-f]*'):
-            if declined(folder) and (folder == base or effect(read_json(folder / 'plan.json')) == effect(plan)
-                                     and any(now - r['issued_at'] < DAY for r in requests(folder))):
-                raise ValueError('plan_declined')
+        check_declines(base, plan)
         untouched(plan)
+        script(base, plan, PRECHECK)
         return send(base, plan['domain'], level(plan), plan['summary'], binding(plan), facts(plan))
+
+
+def reusable(plan_id):
+    """An unspent request for these exact bytes, still open or already approved."""
+    base, plan = load(plan_id)
+    if (base / 'attempt.json').exists() or declined(base):
+        return None
+    now = time.time()
+    found = [r for r in requests(base) if now < r['expires_at'] - 10 and r['binding_sha256'] == digest(binding(plan))
+             and answered(r) in (None, 'approved')]
+    return max(found, key=lambda r: r['issued_at']) if found else None
+
+
+def ready(base, plan, deadline):
+    """Nothing is spent yet: give a passing condition a moment, never past the window."""
+    if PRECHECK not in plan['scripts']:
+        return
+    limit = min(time.time() + PRECHECK_RETRY, deadline)
+    while True:
+        try:
+            return script(base, plan, PRECHECK)
+        except ValueError as error:
+            need(str(error) == PRECHECK + '_failed' and time.time() + PRECHECK_PAUSE < limit, str(error))
+            time.sleep(PRECHECK_PAUSE)
 
 
 def wait(request, pause=2):
@@ -419,9 +550,14 @@ def stopped(base):
 
 def execute(base, name, path):
     """Capped, so that a reviewed script cannot take the house down by load."""
-    result = systemd('/usr/bin/systemd-run', '--expand-environment=no', '--quiet', '--wait', '--pipe', '--collect', '--unit', unit(base, name),
+    # Even if the client disappears, systemd must not overlap gate operations.
+    service = GATE_UNIT if name == 'gate' else unit(base, name)
+    # The review guarantees that a precheck only reads. These limits stop direct file
+    # writes by mistake; root with the Docker socket could still act on purpose.
+    limits = PRECHECK_LIMITS if name == PRECHECK else []
+    result = systemd('/usr/bin/systemd-run', '--expand-environment=no', '--quiet', '--wait', '--pipe', '--collect', '--unit', service,
                      '-p', 'CPUQuota=50%', '-p', 'MemoryMax=512M', '-p', 'MemorySwapMax=0', '-p', 'TasksMax=64',
-                     '-p', 'IOWeight=20', '-p', 'RuntimeMaxSec=240', '-p', 'TimeoutStopSec=10',
+                     '-p', 'IOWeight=20', '-p', 'RuntimeMaxSec=240', '-p', 'TimeoutStopSec=10', *limits,
                      '/bin/bash', '-o', 'pipefail', '-c', '/bin/bash "$1" 2>&1 | /usr/bin/tail -c 16384', name, str(path))
     write_new(base / f'{name}-{secrets.token_hex(4)}.log', result.stdout[-16384:])
     return result.returncode
@@ -489,6 +625,8 @@ def reversible(plan):
 
 def restore(base, plan):
     """The reviewed way back. Refuses to overwrite somebody else's change."""
+    need(plan['schema'] == 1, 'separate_gate_plan_required')
+    gate_check(plan)
     stopped(base)
     now = reversible(plan)
     for index, item in reversed(list(enumerate(plan['files']))):
@@ -513,50 +651,248 @@ def clear(path, known):
         os.fsync(folder)
 
 
+def apply_gate(base, plan):
+    # Called under both locks after consuming a verified high-risk decision.
+    # The driver reads the sealed plan next to its source, checks the fresh
+    # baseline, acts once and verifies its postconditions before returning 0.
+    # Never drop a hold on a timeout, rollback or ambiguous execution.
+    gate = plan['gate_hold']
+    path = STATE / GATE_MARKER
+    gate_check(plan)
+    need(not os.path.lexists(base / 'gate-result.json'), 'gate_receipt_exists')
+    sealed(base, GATE_COPY, gate['driver_sha256'])
+    if gate['action'] == 'engage':
+        write_new(path, raw({'engagement': digest(plan), 'driver_plan': gate['driver_plan'],
+                             'driver_sha256': gate['driver_sha256']}))
+    else:
+        # Do not race a still-running engagement after an interrupted client.
+        state = systemd('/usr/bin/systemctl', 'is-active', GATE_UNIT).stdout.strip()
+        need(state in (b'inactive', b'failed', b'unknown'), 'gate_still_running')
+    need(execute(base, 'gate', base / 'source' / GATE_COPY) == 0, 'gate_not_verified')
+    receipt = read_json(base / 'gate-result.json')
+    exact(receipt, ('plan_sha256', 'active', 'both_off', 'drained', 'verified'))
+    need(receipt['plan_sha256'] == digest(plan) and receipt['active'] is (gate['action'] == 'engage')
+         and all(receipt[k] is True for k in ('both_off', 'drained', 'verified')), 'gate_not_verified')
+    if gate['action'] == 'release':
+        gate_check(plan)
+        path.unlink()
+        sync_folder(STATE)
+
+
 def apply(plan_id, request):
     deadline = request['expires_at'] - 5
     with exclusive(deadline), house_lock(deadline), uninterrupted():
         base, plan = load(plan_id)
+        # The decision is read before the precheck and again after it.
+        need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
+        need(not (base / 'attempt.json').exists(), 'plan_consumed')
+        ready(base, plan, deadline)
+        need(time.time() < deadline, 'request_expired')
         need(request['binding_sha256'] == digest(binding(plan)) and request['level'] == level(plan)
              and request['summary'] == plan['summary'] and request.get('domain') == plan['domain']
              and request.get('facts') == facts(plan), 'plan_changed')
         need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
         need(not (base / 'attempt.json').exists(), 'plan_consumed')
         untouched(plan)
-        for index, item in enumerate(plan['files']):
-            if item['before'] is not None:
-                body, _ = read_regular(target(item['path']))
-                need(sha(body) == item['before'][0], 'baseline_changed')
-                kept = base / 'backup' / str(index)
-                kept.unlink(missing_ok=True)
-                write_new(kept, body)
-        # From here on the approval is spent, whatever happens next.
-        write_new(base / 'attempt.json', raw({'operation_id': request['operation_id'], 'at': time.time()}) + b'\n')
+        # An unspent approval may be older than a refusal of the same content.
+        check_declines(base, plan)
+        if CHANNEL_DAILY is not None and plan['schema'] == 2 and plan['gate_hold']['action'] == 'engage':
+            # A concurrent request may have used a slot since the phone answered.
+            now = time.time()
+            need(sum(now - r['issued_at'] < DAY for r in channel_requests()) + 2 <= CHANNEL_DAILY,
+                 'gate_release_capacity')
+        return commit_stage(base, plan, request)
+
+
+def commit_stage(base, plan, request, release=None):
+    for index, item in enumerate(plan['files']):
+        if item['before'] is not None:
+            body, _ = read_regular(target(item['path']))
+            need(sha(body) == item['before'][0], 'baseline_changed')
+            kept = base / 'backup' / str(index)
+            kept.unlink(missing_ok=True)
+            write_new(kept, body)
+    # From here on the approval is spent, whatever happens next.
+    write_new(base / 'attempt.json', raw({'operation_id': request['operation_id'], 'at': time.time(), **({'release': release} if release else {})}) + b'\n')
+    if plan['schema'] == 2:
         try:
-            for item in plan['files']:
-                body = None if item['source'] is None else sealed(base, item['source'], item['after'][0])
-                place(target(item['path']), body, item['after'], item['before'])
-            if 'apply' in plan['scripts']:
-                write_new(base / 'script-started', b'')
-            script(base, plan, 'apply')
-            script(base, plan, 'check')
+            apply_gate(base, plan)
             result, why = 'applied', None
-        except Exception as error:
-            why = str(error) if isinstance(error, ValueError) else type(error).__name__
-            try:
-                restore(base, plan)
-                result = 'rolled_back'
-            except Exception as second:
-                result, why = 'needs_person', why + '; ' + (str(second) if isinstance(second, ValueError)
-                                                            else type(second).__name__)
+        except Exception:
+            result, why = 'needs_person', 'gate_not_verified'
         write_new(base / 'result.json', raw({'result': result, 'reason': why, 'at': time.time()}) + b'\n')
+        return result
+    try:
+        for item in plan['files']:
+            body = None if item['source'] is None else sealed(base, item['source'], item['after'][0])
+            place(target(item['path']), body, item['after'], item['before'])
+        if 'apply' in plan['scripts']:
+            write_new(base / 'script-started', b'')
+        script(base, plan, 'apply')
+        script(base, plan, 'check')
+        result, why = 'applied', None
+    except Exception as error:
+        why = str(error) if isinstance(error, ValueError) else type(error).__name__
+        try:
+            restore(base, plan)
+            result = 'rolled_back'
+        except Exception as second:
+            result, why = 'needs_person', why + '; ' + (str(second) if isinstance(second, ValueError)
+                                                        else type(second).__name__)
+    write_new(base / 'result.json', raw({'result': result, 'reason': why, 'at': time.time()}) + b'\n')
     return result
+
+
+# A release is one high-risk administrative request with ordered stages.
+# The separate Node-RED owner decision and both reviews remain mandatory.
+RELEASE_DIR = Path('/usr/local/lib/raspberry-admin-approval')
+PROGRAM = RELEASE_DIR / 'admin_approval.py'
+
+
+# The owner approves the parent plan, whose digest pins this record. The record
+# pins every child manifest, notice, graph, enrolled profile and operation. No
+# new program is needed per delivery, and a stage may be absent, never both.
+# From the parent decision to the last stage. The flow round in between has its
+# own reviews, owner decision and much shorter deadlines.
+RELEASE_WINDOW = 4 * 3600
+STAGES = {'package': ('pacote', 'package'), 'panels': ('painéis', 'dashboards')}
+
+
+def release_record(parent):
+    refs = [f for f in parent['files'] if f['source'] == 'release.json']
+    need(len(refs) == 1 and parent['schema'] == 1 and parent['domain'] == 'access'
+         and parent['risk'] == 'high', 'release_required')
+    ref = refs[0]
+    need(ref['before'] is None and ref['after'][1:] == [0o600, 0, 0], 'release_file')
+    item = read_json(target(ref['path']))
+    exact(item, ('operation', 'policy', 'profile', 'before', 'after', 'package', 'panels', 'summary', 'controller'))
+    need(all(f['before'] and f['after'] == [item['controller'], 0o644, 0, 0]
+             for f in parent['files'] if f['path'] == str(PROGRAM)), 'release_changed')
+    stages = [k for k in STAGES if item[k] is not None]
+    need(stages and valid_id(item['operation'])
+         and all(valid_id(item[k], SHA) for k in item if k not in ('operation', 'summary') and (k not in STAGES or k in stages))
+         and item['before'] != item['after'] and item['package'] != item['panels']
+         and ref['path'] == str(RELEASE_DIR / ('release-' + item['operation'] + '.json'))
+         and live(target(ref['path'])) == ref['after'] and item['summary'] == parent['summary']
+         # The owner reads which exact plans follow, not only that some will.
+         and all(f'{STAGES[k][i]} {item[k][:8]}' in item['summary'][lang]
+                 for k in stages for i, lang in enumerate(('pt-BR', 'en')))
+         and item['controller'] == sha(Path(__file__).read_bytes()), 'release_changed')
+    return item
+
+
+def release_consent(base, parent):
+    item = release_record(parent)
+    need(outcome(base) == 'applied' and not declined(base), 'release_inactive')
+    attempt = read_json(base / 'attempt.json')
+    matches = [r for r in requests(base) if r['operation_id'] == attempt['operation_id']]
+    need(len(matches) == 1, 'release_request')
+    r = matches[0]
+    # The bootstrap was approved under the preceding binary. Bind its exact
+    # backed-up bytes as well as the reviewed replacement, with no version drift.
+    version = item['controller']
+    for i, f in enumerate(parent['files']):
+        need(live(target(f['path'])) == f['after'], 'release_changed')
+        if f['path'] == str(PROGRAM):
+            version = sha(read_regular(base / 'backup' / str(i))[0])
+            need(version == f['before'][0] and f['after'][0] == item['controller'], 'release_changed')
+    now = time.time()
+    need(r['level'] == 'high' and r['domain'] == 'access' and r['summary'] == parent['summary']
+         and r['facts'] == facts(parent) and r['issued_at'] <= attempt['at'] <= now < attempt['at'] + RELEASE_WINDOW
+         and r['binding_sha256'] == digest([parent, c.owner_identities(), version])
+         # The decision was consumed by the parent attempt inside its own deadline.
+         and c.read_owner_decision(r, responder(), attempt['at']) == 'approved', 'release_not_approved')
+    return item, r, attempt['at'] + RELEASE_WINDOW
+
+
+def deployed(item, earliest):
+    op = item['operation']
+    receipt = c.sealed_json(c.JOURNAL / op / 'receipt.json')
+    admission = c.sealed_json(c.ATTESTATIONS / op / 'admission.json')
+    request = c.sealed_json(REQUESTS / (op + '.json'))
+    now = time.time()
+    need(not c.RootCoordinator().revoked()
+         and sha(read_regular(c.POLICY)[0]) == item['policy'] == admission['root_policy_sha256']
+         and receipt['operation_id'] == admission['operation_id'] == op
+         and receipt['state'] == 'applied' and receipt['collection_error'] is None
+         and receipt['action'] == admission['action'] == 'apply' and admission['deploy_type'] == 'nodes'
+         and receipt['before_sha256'] == admission['before_sha256'] == item['before']
+         and receipt['after_sha256'] == admission['after_sha256'] == item['after']
+         and admission['qualification_pack_manifest_sha256'] == item['profile']
+         and receipt['plan_sha256'] == admission['plan_sha256']
+         and all(receipt[k] is True for k in ('loaded_configuration_verified',
+                 'credentials_preservation_verified', 'context_preservation_verified'))
+         and earliest <= admission['observed_at'] <= receipt['completed_at'] <= now
+         and receipt['completed_at'] < admission['expires_at'],
+         'release_flow_unconfirmed')
+    r = request['request']
+    need(request['uid'] == responder() and r['level'] == 'high' and r['operation_id'] == op
+         and r['summary'] == admission['owner_summary']
+         # The deployment consumed this decision inside its own deadline. The
+         # stages have the parent window, and the live graph is compared below.
+         and c.read_owner_decision(r, responder(), min(now, r['expires_at'] - 1)) == 'approved', 'release_flow_unapproved')
+    need(digest(c.decode(read_regular(HOUSE / 'nodered/flows.json')[0])) == item['after'], 'release_flow_changed')
+
+
+def finish_release(plan_id, stage):
+    deadline = time.time() + 30
+    with exclusive(deadline), house_lock(deadline), uninterrupted():
+        base, parent = load(plan_id)
+        item, request, until = release_consent(base, parent)
+        need(stage in STAGES and item[stage] is not None and not os.path.lexists(STATE / GATE_MARKER), 'release_stage')
+        children = {}
+        for key in (k for k in STAGES if item[k] is not None):
+            folder, plan = load(item[key][:32])
+            group = HOUSE / 'homeassistant' / ('packages' if key == 'package' else 'dashboards')
+            need(digest(plan) == item[key] and plan['schema'] == 1 and plan['risk'] == 'high'
+                 and plan['domain'] == 'home-assistant' and plan['files'] and not requests(folder)
+                 and all(group in Path(f['path']).parents and f['path'].endswith('.yaml') and f['after']
+                         for f in plan['files']) and (not plan['scripts'] if key == 'panels'
+                         else set(plan['scripts']) == set(SCRIPTS)), 'release_scope')
+            check_declines(folder, plan)
+            if key == 'package' and stage == 'panels':
+                need(outcome(folder) == 'applied' and read_json(folder / 'attempt.json')['release'] == plan_id
+                     and all(live(target(f['path'])) == f['after'] for f in plan['files']), 'release_package')
+            else:
+                need(not os.path.lexists(folder / 'attempt.json'), 'plan_consumed')
+                untouched(plan)
+            children[key] = folder, plan
+        deployed(item, read_json(base / 'result.json')['at'])
+        need(time.time() + 5 < until, 'release_expired')
+        folder, plan = children[stage]
+        return commit_stage(folder, plan, request, plan_id)
+
+
+def reverse_order(base, plan):
+    child = read_json(base / 'attempt.json').get('release') if (base / 'attempt.json').exists() else None
+    if child:
+        _, parent = load(child)
+        item = release_record(parent)
+        if digest(plan) == item['panels']:
+            return
+        need(digest(plan) == item['package'], 'release_scope')
+        later = ['panels']
+    elif any(f['source'] == 'release.json' and Path(f['path']).parent == RELEASE_DIR for f in plan['files']):
+        # Even a partially completed installation may need to restore the
+        # controller when no child stage has yet been attempted.
+        item = c.decode(sealed(base, 'release.json', next(
+            f['after'][0] for f in plan['files'] if f['source'] == 'release.json')))
+        later = ['package', 'panels']
+    else:
+        return
+    for key in (k for k in later if item[k] is not None):
+        need(valid_id(item[key], SHA), 'release_scope')
+        folder, subplan = load(item[key][:32])
+        need(digest(subplan) == item[key] and outcome(folder) in (None, 'rolled_back'), 'rollback_dependents')
 
 
 def rollback(plan_id):
     deadline = time.time() + 60
     with exclusive(deadline), house_lock(deadline), uninterrupted():
         base, plan = load(plan_id)
+        need(plan['schema'] == 1, 'separate_gate_plan_required')
+        gate_check(plan)
+        reverse_order(base, plan)
         state = outcome(base)
         need(state in ('applied', 'uncertain', 'needs_person'), 'nothing_to_roll_back')
         # The approval covers the way back while the change is recent.
@@ -603,7 +939,7 @@ def status(plan_id):
 
 
 def run(plan_id):
-    decision = wait(request := ask(plan_id))
+    decision = wait(request := reusable(plan_id) or ask(plan_id))
     return apply(plan_id, request) if decision == 'approved' else decision
 
 
@@ -623,7 +959,9 @@ def transport_test(risk):
 def main(args):
     os.umask(0o077)
     need(os.geteuid() == 0, 'root_required')
-    actions = {'prepare': prepare, 'run': run, 'status': status, 'rollback': rollback, 'test': transport_test}
+    actions = {'finish-package': lambda p: finish_release(p, 'package'),
+               'finish-panels': lambda p: finish_release(p, 'panels'),
+               'prepare': prepare, 'run': run, 'status': status, 'rollback': rollback, 'test': transport_test}
     need(len(args) == 2 and args[0] in actions, 'usage')
     print(actions[args[0]](args[1]))
 

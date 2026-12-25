@@ -22,8 +22,10 @@ for the channel test.
 1. `prepare FOLDER` validates `plan.json`, checks the files in `source/`,
    including the review report, and keeps a private copy. Nothing changes in the
    house.
-2. `run ID` checks the current state, sends the notice, waits up to 15 minutes
-   and applies only if the owner approves.
+2. `run ID` checks the current state, runs the plan's `precheck` if there is one,
+   sends the notice, waits up to 15 minutes and applies only if the owner
+   approves. If a request for the same plan is still open, or approved and
+   unused, `run` resumes it instead of asking again.
 3. `status ID` shows the state. See [Checking the state](#checking-the-state).
 4. `rollback ID` puts the previous content back, if nobody changed the files
    afterwards. A change applied more than 24 hours ago needs a new plan.
@@ -45,9 +47,10 @@ changes to the approval control.
   or an expired request means no change. A refusal closes the plan and blocks
   another one with the same effect for 24 hours.
 - Only one administrative request can be pending at a time, with up to three
-  requests per plan in 24 hours. Check the installed version. The program in
-  this repository caps the total at forty in that period. Installations with
-  `CHANNEL_DAILY` set to `None` omit only the global cap. Each approval is single-use.
+  requests per plan in 24 hours. `CHANNEL_DAILY` set to `None`, the default in
+  this repository, omits only the global cap. Each approval is single-use.
+- A refusal of the same content, even in another plan, beats an earlier approval
+  that was not used yet.
 - Applying takes the house's daily lock. Each swap checks what came out; if it
   was somebody else's change, it goes back and the change stops.
 - A failure while applying or checking restores the previous state. When that is
@@ -57,6 +60,24 @@ changes to the approval control.
 - Scripts run in their own unit, with CPU, memory, task, I/O and time limits.
   Before going back, the program confirms that the unit stopped. The end of the
   output stays in the plan's private record.
+
+## Precheck
+
+Use `precheck` for conditions that can fail for a moment or that make the
+installation pointless: healthy services, a device reading, the state of the
+house. It runs before the notice and, after the approval, before using it, with
+retries for up to 2 minutes and 60 seconds per run.
+
+- If it fails before the notice, the owner is not called.
+- If it fails after the approval, nothing is installed and the approval stays
+  valid until the 15 minutes end. Fix the condition and repeat `run ID`.
+- A failed `check`, after installing, still reverts the change and spends the
+  approval. Leave to `check` only what depends on the installation.
+
+The `precheck` runs as administrator before any approval. The review must
+guarantee that it only reads. The systemd limits stop direct file writes, but not
+a deliberate action through Docker. It is not accepted in gate hold plans or in
+the stages of a joint release.
 
 ## Checking the state
 
@@ -74,7 +95,8 @@ changes to the approval control.
 | `needs_person` | The automatic way back failed too | A person must check the house |
 
 `run` ends with `applied`, `rolled_back`, `needs_person`, `declined` or
-`expired`. If the connection drops, use `status` and do not repeat `run`.
+`expired`. If the connection drops, use `status` first. With `waiting_owner`,
+`run` resumes the same request.
 
 ## Refusal codes
 
@@ -86,6 +108,7 @@ A refusal is printed as `refused: code`. These are the most common:
 | `target_refused`, `domain_refused` | The target is forbidden or does not match the domain. Do not work around it |
 | `check_and_rollback_required`, `script_needs_house_lock` | The check and rollback scripts are missing, or a script uses the house lock |
 | `source_changed`, `plan_changed` | The content is no longer the reviewed one. A new plan is required |
+| `precheck_failed` | The precheck failed. Nothing was installed and no approval was used. Read the plan's record, fix the cause and repeat `run` |
 | `baseline_changed` | A file in the house changed after preparation. Redo the baseline |
 | `container_mount_needs_script` | The file is mounted by itself in a container and the plan has no `apply` |
 | `request_already_active`, `request_limit` | Another request is open or the daily limit is used up. Wait |
