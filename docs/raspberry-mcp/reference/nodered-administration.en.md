@@ -282,6 +282,8 @@ only as `INVALID_ARGUMENT`. In the receipt of an uncertain deploy, it comes in
 | `owner_confirmation_missing`, `exact_operation_admission_missing` | The owner's decision or the admission of this operation is missing |
 | `daily_deploy_budget`, `deploy_spacing` | Four attempts were already made in 24 hours, or the last one is under 60 seconds old |
 | `prior_uncertain_deploy_requires_reconciliation` | Reconcile the earlier uncertain deploy |
+| `insufficient_execution_margin` | More than 22 seconds of the 45-second unit had passed before the write. Nothing was sent and no attempt was spent. Run the same plan again while it is valid |
+| `token_still_accepted` (session evidence) | The revocation answered success but Node-RED still accepted the token. The channel stays blocked. Inspect before any new session |
 | `owned_session_cleanup_unconfirmed` | The closing of an own session was not proven. See [automatic revocation](#automatic-revocation-of-the-own-token) |
 | `unrelated_busy_uncertain_or_unknown_work` | Other work is in progress or has no known result. Resolve it first |
 | `transport_outcome_unknown`, `deploy_outcome_unconfirmed` | The response was lost. Check the state and never resend |
@@ -355,13 +357,26 @@ publication in which those files are at different versions.
 
 ### Automatic revocation of the own token
 
-The apply holds the locks for almost the whole 45-second budget of the unit and
-usually finishes around 20 seconds. The revocation reserve also ends 20 seconds
-after the process starts. So it only takes another process holding a lock at
-that moment for the revocation to be refused before sending
-(`shared_lock_busy`). The write token stays valid for 7 days, and the MCP starts
-refusing new sessions with `nodered_admin_operation_unconfirmed`. That happened
-in the applies `b69b5659` and `5cf65c14`.
+Each session takes the shared locks before the login and keeps the same lease
+until its token is revoked. A busy lock therefore refuses the operation before
+any token exists, and no other process can take the locks between the end of the
+operation and the revocation. After Node-RED confirms the revocation, the
+gateway presents the same token once. The answer carries
+`session_absence_verified`:
+
+- `401` proves the absence: `true`;
+- an accepted token never counts as closed: the receipt stays unconfirmed and
+  the channel blocks;
+- an inconclusive check keeps the confirmation of the revocation and returns
+  `false`. The revocation is never resent.
+
+A standalone `preflight` runs the local gates first, so a refusal by policy,
+time, validation or quota opens no session. It is optional: `apply` repeats
+every check.
+
+Until this version is installed, the previous executor releases the locks before
+revoking. From 2026-11-14 to 2026-12-26, that left 5 of 12 applies with an open
+session (`shared_lock_busy`), all closed later by the timer below.
 
 The Root timer `raspberry-nodered-admin-session-cleanup` runs every 10 minutes,
 at second 20 of minutes 3, 13, 23 and so on, and closes that case through the
@@ -390,11 +405,27 @@ unrevoked after 30 minutes, the drift checker starts flagging it.
 
 The shared locks are acquired as a set: contention releases every descriptor
 before waiting. The operation has up to 8 seconds per acquisition and 12
-seconds in total. Revoking a confirmed token uses a separate reserve of up to
-15 seconds, limited to the 20-second mark since the coordination module
-started. The initial acquisition is attempted even when that deadline has
-already passed. With contention, the remaining margin decides the new attempts.
-The lease stays held during the peer proof and the revocation.
+seconds in total. Inside a session, the operation and the revocation reuse the
+lease already held, one at a time, without a new acquisition. The separate
+reserve of up to 15 seconds remains for closings outside a session.
+
+| Deadline | Value |
+| --- | --- |
+| Wait for the locks | 8 seconds per acquisition, 12 in total |
+| Passive peer proof | 10 seconds |
+| Each HTTP request | 12 seconds |
+| Latest start of the write | 22 seconds after the process starts |
+| Whole unit | 45 seconds |
+| Plan | up to 60 minutes, with a 90-second margin to finish |
+| Interval between deploys | 60 seconds; four attempts in 24 hours |
+| Automatic closing | every 10 minutes, for sessions older than 2 minutes |
+
+**After a restart.** The nightly backup restarts Node-RED and the pins of the
+container are renewed. That changes the policy, so plans prepared before it no
+longer apply, and an inventory of startup sources counted earlier (for example
+183 of 183) proves nothing about the new container: count again. The attempts of
+the last 24 hours do not reset. They come from the journal and include rollbacks
+and component repairs.
 
 The passive proof admits at most two observations, within 10 seconds, only for
 the three reviewed transient reasons of reading processes and the listener. It
@@ -552,7 +583,7 @@ The repair does not include running test injects in production.
 The proposed scope lasts 48 hours from activation, limited by the existing
 administrative deadline, without automatic renewal. Limits: four deploys per 24
 hours including rollbacks, a 60-second interval, a plan of up to 60 minutes, up
-to 128 nodes/1 MiB per change, 64 operations and 256 MiB of journal. There is no
+to 128 nodes/1 MiB per change, 64 operations and 256 MiB of journal (512 MiB in the installed executor). There is no
 automatic purge of beforeimages or receipts. Native proofs have an additional
 64 MiB ceiling, up to 32 lock generations per operation; the authentication
 journal admits up to 1,023 sessions per grant, without deleting receipts to free

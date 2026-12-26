@@ -37,6 +37,8 @@ class Backend:
     """Local stand-in for Node-RED's three fixed routes."""
     def __init__(self):
         self.revoke_mode = 'ok'
+        self.revoked = False
+        self.after_revoke = 'refuse'
         self.counts = {}
         self.lock = threading.Lock()
         outer = self
@@ -54,15 +56,24 @@ class Backend:
 
             def do_GET(self):
                 with outer.lock: outer.counts[self.path] = outer.counts.get(self.path, 0) + 1
+                if outer.revoked and outer.after_revoke == 'refuse':
+                    # Node-RED's real shape: 401 with a plain text body.
+                    body = b'Unauthorized'
+                    self.send_response(401); self.send_header('Content-Length', str(len(body)))
+                    self.end_headers(); self.wfile.write(body); return
+                if outer.revoked and outer.after_revoke == 'close':
+                    self.connection.shutdown(2); return
                 self._reply(200, {'rev': 'r1', 'flows': []})
 
             def do_POST(self):
                 self.rfile.read(int(self.headers.get('Content-Length', '0')))
                 with outer.lock: outer.counts[self.path] = outer.counts.get(self.path, 0) + 1
                 if self.path == '/auth/token':
+                    outer.revoked = False
                     return self._reply(200, {'access_token': 'synthetic-token'})
                 mode = outer.revoke_mode
                 if mode == 'ok':
+                    outer.revoked = True
                     return self._reply(200, {})
                 if mode == '401':
                     return self._reply(401, {})
@@ -86,6 +97,25 @@ def holder(path, seconds):
     return process
 
 
+def competitor(paths):
+    """Takes every shared lock the moment it is free, then never lets go."""
+    process = subprocess.Popen([sys.executable, '-c', '''
+import fcntl,os,sys,time
+fds=[os.open(p,os.O_RDONLY) for p in sys.argv[1:]]
+print("polling",flush=True)
+while True:
+    try:
+        for fd in fds: fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        for fd in fds: fcntl.flock(fd,fcntl.LOCK_UN)
+        time.sleep(0.002)
+time.sleep(120)
+''', *paths], stdout=subprocess.PIPE)
+    assert process.stdout.readline().strip() == b'polling'
+    return process
+
+
 class Coordinator:
     """Fake coordinator with the REAL locks()/peer_check() bound from a module."""
     def __init__(self, module, paths, guard_delay=0.2):
@@ -99,6 +129,7 @@ class Coordinator:
             self.document['shared_locks'][p] = [i.st_dev, i.st_ino, i.st_uid, i.st_gid, stat.S_IMODE(i.st_mode)]
         self.locks = types.MethodType(module.RootCoordinator.locks, self)
         self.peer_check = types.MethodType(module.RootCoordinator.peer_check, self)
+        self.session_lease = types.MethodType(module.RootCoordinator.session_lease, self)
         self.guard_delay = guard_delay
         self.guard_calls = 0
         self.fail_guard_from = None
@@ -222,27 +253,68 @@ class Success(Base):
         self.assertTrue(result['security_cleanup_confirmed'])
         self.assertEqual(set(receipt), RECEIPT_KEYS)
         self.assertEqual(receipt['cleanup_basis'], 'authenticated_session_revoked')
-        self.assertEqual(ev['revoke'], {'stage': 'revoked_confirmed', 'http_status': 200})
+        self.assertTrue(result['session_absence_verified'])
+        self.assertEqual(ev['revoke'], {'stage': 'revoked_confirmed', 'http_status': 200,
+                                        'absence_verified': True, 'refusal': None})
         self.assertEqual(self.backend.counts.get('/auth/revoke'), 1)
         self.assertEqual(c.unlocked_guard_calls, 0)
         self.assertFalse(os.path.exists(self.block))
 
 
 class Recurrence(Base):
-    def test_cleanup_waits_for_minute_start_holder_and_confirms(self):
-        _, _, receipt, ev, _ = self.run_once(after=self.hold_after_fetch(1.5))
+    def test_late_operation_with_waiting_competitor_still_revokes(self):
+        # The measured failure: the operation ends past the cleanup reserve while
+        # another holder is polling. Without the single lease it takes the locks first.
+        C.PROCESS_STARTED = time.monotonic() - C.CLEANUP_LOCK_DEADLINE_SECONDS - 1
+        def compete():
+            self.procs.append(competitor(self.paths)); time.sleep(0.3)
+        result, error, receipt, ev, _ = self.run_once(after=compete)
+        self.assertIsNone(error)
         self.assertTrue(receipt['security_cleanup_confirmed'])
-        self.assertGreater(ev['cleanup_lock_wait_seconds'], 1.0)
+        self.assertTrue(result['session_absence_verified'])
+        self.assertEqual(ev['cleanup_lock_wait_seconds'], 0.0)
         self.assertEqual(self.backend.counts.get('/auth/revoke'), 1)
+        self.assertFalse(os.path.exists(self.block))
 
-    def test_cleanup_reserve_independent_of_exhausted_transaction_budget(self):
+    def test_busy_locks_refuse_before_any_session_or_token(self):
+        self.patch(C, 'LOCK_WAIT_SECONDS', 0.3)
+        self.procs.append(holder(self.paths[2], 5.0))
+        c = Coordinator(C, self.paths); t = self.transport(c)
+        with self.assertRaises(BlockingIOError):
+            G.Gateway(Engine(c, t), c, t, G.RootSessionJournal(c)).handle(
+                {'name': 'nodered_admin_verify', 'arguments': {'host': 'raspberry', 'operation_id': 'b' * 32}})
+        self.assertEqual(os.listdir(self.sessions), [])
+        self.assertEqual(self.backend.counts, {})
+        self.assertFalse(os.path.exists(self.block))
+        self.assertFalse(c.locked)
+
+    def test_refused_standalone_preflight_never_logs_in(self):
+        c = Coordinator(C, self.paths); t = self.transport(c)
+        engine = Engine(c, t)
+        def precheck(operation_id): raise ValueError('daily_deploy_budget')
+        engine.precheck = precheck
+        with self.assertRaisesRegex(ValueError, 'daily_deploy_budget'):
+            G.Gateway(engine, c, t, G.RootSessionJournal(c)).handle(
+                {'name': 'nodered_admin_preflight', 'arguments': {'host': 'raspberry', 'operation_id': 'b' * 32,
+                                                                 'approval_id': 'c' * 32}})
+        self.assertEqual((os.listdir(self.sessions), self.backend.counts), ([], {}))
+
+    def test_lease_is_exclusive_reused_one_at_a_time_and_released(self):
         c = Coordinator(C, self.paths)
-        def exhaust():
-            c._lock_wait_spent = C.LOCK_WAIT_TOTAL_SECONDS
-            self.procs.append(holder(self.paths[1], 1.0))
-        _, _, receipt, ev, _ = self.run_once(after=exhaust, coordinator=c)
-        self.assertTrue(receipt['security_cleanup_confirmed'])
-        self.assertEqual(ev['revoke']['stage'], 'revoked_confirmed')
+        with c.session_lease():
+            lease = c.lock_lease_id
+            for cleanup in (False, True):
+                with c.locks(cleanup=cleanup):
+                    self.assertEqual(c.lock_lease_id, lease)
+                    with self.assertRaisesRegex(ValueError, 'nested_coordination_refused'):
+                        with c.locks(): pass
+            with self.assertRaisesRegex(ValueError, 'nested_coordination_refused'):
+                with c.session_lease(): pass
+            self.assertTrue(c.locked)
+        self.assertFalse(c.locked)
+        with self.assertRaises(RuntimeError):
+            with c.session_lease(): raise RuntimeError('crash')
+        with c.locks(): pass
 
     def test_ordinary_locks_wait_bounded_then_refuse(self):
         self.patch(C, 'LOCK_WAIT_SECONDS', 0.3)
@@ -256,33 +328,34 @@ class Recurrence(Base):
 
 
 class PreDispatchRefusal(Base):
-    def test_lock_never_free_records_refused_before_dispatch(self):
-        self.patch(C, 'CLEANUP_LOCK_WAIT_SECONDS', 0.5)
-        _, _, receipt, ev, _ = self.run_once(after=self.hold_after_fetch(3.0))
-        self.assertFalse(receipt['security_cleanup_confirmed'])
-        self.assertEqual(receipt['cleanup_basis'], 'unconfirmed')
-        self.assertEqual(ev['revoke'], {'stage': 'refused_before_dispatch', 'http_status': None})
-        self.assertEqual(ev['cleanup_lock_error'], {'reason': 'shared_lock_busy', 'exception_kind': 'BlockingIOError'})
-        self.assertIsNone(self.backend.counts.get('/auth/revoke'))
-        self.assertTrue(os.path.exists(self.block))
-
-    def test_process_deadline_caps_cleanup_wait(self):
-        C.PROCESS_STARTED = time.monotonic() - C.CLEANUP_LOCK_DEADLINE_SECONDS
-        start = time.monotonic()
-        # The holder outlives any plausible wait (it is killed at teardown), so the bound only
-        # proves the deadline cap and stays valid on a loaded Raspberry (8 s seen in CI parity).
-        _, _, receipt, ev, _ = self.run_once(after=self.hold_after_fetch(60.0))
-        self.assertLess(time.monotonic() - start, 30)
-        self.assertEqual(ev['revoke']['stage'], 'refused_before_dispatch')
-        self.assertFalse(receipt['security_cleanup_confirmed'])
-
     def test_peer_verification_failure_before_revoke_is_pre_dispatch(self):
         c = Coordinator(C, self.paths)
         def fail_next(): c.fail_guard_from = c.guard_calls + 1
         _, _, receipt, ev, _ = self.run_once(after=fail_next, coordinator=c)
         self.assertFalse(receipt['security_cleanup_confirmed'])
         self.assertEqual(ev['revoke']['stage'], 'refused_before_dispatch')
+        self.assertEqual(ev['revoke']['refusal'], {'reason': 'return_peer_identity_unconfirmed',
+                                                   'exception_kind': 'ValueError'})
         self.assertIsNone(self.backend.counts.get('/auth/revoke'))
+        self.assertTrue(os.path.exists(self.block))
+
+
+class Absence(Base):
+    def test_token_still_accepted_after_200_is_never_confirmed(self):
+        self.backend.after_revoke = 'accept'
+        result, _, receipt, ev, _ = self.run_once()
+        self.assertFalse(receipt['security_cleanup_confirmed'])
+        self.assertFalse(result['session_absence_verified'])
+        self.assertEqual((ev['revoke']['stage'], ev['revoke']['http_status']), ('token_still_accepted', 200))
+        self.assertTrue(os.path.exists(self.block))
+
+    def test_inconclusive_check_keeps_confirmation_but_says_so(self):
+        self.backend.after_revoke = 'close'
+        result, _, receipt, ev, _ = self.run_once()
+        self.assertTrue(receipt['security_cleanup_confirmed'])
+        self.assertFalse(result['session_absence_verified'])
+        self.assertIsNone(ev['revoke']['absence_verified'])
+        self.assertEqual(self.backend.counts.get('/auth/revoke'), 1)
 
 
 class Uncertain(Base):
@@ -290,7 +363,7 @@ class Uncertain(Base):
         self.backend.revoke_mode = 'hang'
         _, _, receipt, ev, _ = self.run_once(timeout=0.5)
         self.assertFalse(receipt['security_cleanup_confirmed'])
-        self.assertEqual(ev['revoke'], {'stage': 'dispatch_outcome_unconfirmed', 'http_status': None})
+        self.assertEqual((ev['revoke']['stage'], ev['revoke']['http_status']), ('dispatch_outcome_unconfirmed', None))
         self.assertEqual(self.backend.counts.get('/auth/revoke'), 1)
 
     def test_connection_dropped_is_uncertain(self):
@@ -302,7 +375,7 @@ class Uncertain(Base):
     def test_backend_refusal_is_proven_failure(self):
         self.backend.revoke_mode = '401'
         _, _, receipt, ev, _ = self.run_once()
-        self.assertEqual(ev['revoke'], {'stage': 'backend_refused', 'http_status': 401})
+        self.assertEqual((ev['revoke']['stage'], ev['revoke']['http_status']), ('backend_refused', 401))
         self.assertFalse(receipt['security_cleanup_confirmed'])
 
     def test_existing_block_preserved(self):
@@ -348,17 +421,17 @@ class PartialAndConcurrency(Base):
     def test_concurrent_transactions_exclusive_and_all_confirmed(self):
         state = {'inside': 0, 'max': 0}
         guard = threading.Lock()
-        original = C.RootCoordinator.locks
+        original = C.RootCoordinator.session_lease
         @contextlib.contextmanager
-        def counted(self, cleanup=False):
-            with original(self, cleanup=cleanup):
+        def counted(self):
+            with original(self):
                 with guard:
                     state['inside'] += 1; state['max'] = max(state['max'], state['inside'])
                 try:
                     time.sleep(0.05); yield
                 finally:
                     with guard: state['inside'] -= 1
-        self.patch(C.RootCoordinator, 'locks', counted)
+        self.patch(C.RootCoordinator, 'session_lease', counted)
         results = []
         def one():
             c = Coordinator(C, self.paths)
@@ -383,6 +456,18 @@ class Budget(unittest.TestCase):
         self.assertLessEqual(C.CLEANUP_LOCK_DEADLINE_SECONDS + 10.0 + 12.0 + 2.0, 45)
         self.assertLessEqual(C.CLEANUP_LOCK_WAIT_SECONDS, C.CLEANUP_LOCK_DEADLINE_SECONDS)
         self.assertEqual((C.LOCK_WAIT_SECONDS, C.LOCK_WAIT_TOTAL_SECONDS), (8.0, 12.0))
+        # Last deploy start + request timeout + measured reread, guard, revoke and check.
+        self.assertLessEqual(C.DEPLOY_DISPATCH_DEADLINE_SECONDS + 12.0 + 11.0, 45)
+
+    def test_deploy_margin_closes_at_the_deadline(self):
+        saved = C.PROCESS_STARTED
+        try:
+            C.PROCESS_STARTED = time.monotonic()
+            self.assertTrue(C.RootCoordinator.deploy_margin(None))
+            C.PROCESS_STARTED -= C.DEPLOY_DISPATCH_DEADLINE_SECONDS + 0.1
+            self.assertFalse(C.RootCoordinator.deploy_margin(None))
+        finally:
+            C.PROCESS_STARTED = saved
 
     def test_lock_mode_is_closed(self):
         with self.assertRaises(ValueError):

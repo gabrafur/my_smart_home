@@ -433,7 +433,7 @@ class Engine:
         self.policy = copy.deepcopy(policy)
         self.transport, self.journal, self.coordination, self.clock = transport, journal, coordination, clock
         need(all(callable(getattr(coordination, k, None)) for k in
-                 ('locks', 'revoked', 'validate', 'admit', 'guard')), 'sealed_coordination_unavailable')
+                 ('locks', 'revoked', 'validate', 'admit', 'guard', 'deploy_margin')), 'sealed_coordination_unavailable')
         need(callable(getattr(transport, 'fetch', None)) and callable(getattr(transport, 'deploy', None)), 'sealed_transport_unavailable')
 
     def _policy(self, effect=False):
@@ -558,18 +558,27 @@ class Engine:
         # Persist only proof hash and verdicts, never protected state values.
         return digest(guard)
 
-    def _preflight(self, plan, approval_id):
+    def _local_gates(self, plan):
+        # Everything that needs neither a login nor the live flows.
         self._policy(effect=True)
         need(self.clock() < plan['expires_at'], 'prepared_plan_expired')
         need(not self.journal.uncertain_operations(), 'prior_uncertain_deploy_requires_reconciliation')
         validated = self.journal.read(plan['operation_id'], 'validation.json')
         need(validated and validated.get('plan_sha256') == digest(plan), 'validation_required')
-        current = snapshot(self.transport.fetch())
-        need(current['rev'] == plan['before_revision']
-             and digest(current['flows']) == plan['before_sha256'], 'global_compare_swap_conflict')
         attempts = self.journal.attempts(self.clock() - 86400)
         need(len(attempts) < self.policy['maximum_deploys_per_24h'], 'daily_deploy_budget')
         need(not attempts or self.clock() - max(a['attempted_at'] for a in attempts) >= 60, 'deploy_spacing')
+
+    def precheck(self, operation_id):
+        """Refuse a hopeless preflight before any session exists. Grants nothing."""
+        with self.coordination.locks():
+            self._local_gates(self._plan(operation_id))
+
+    def _preflight(self, plan, approval_id):
+        self._local_gates(plan)
+        current = snapshot(self.transport.fetch())
+        need(current['rev'] == plan['before_revision']
+             and digest(current['flows']) == plan['before_sha256'], 'global_compare_swap_conflict')
         need(valid_id(approval_id), 'exact_approval_reference_required')
         binding = {'operation_id': plan['operation_id'], 'plan_sha256': digest(plan),
                    'policy_sha256': plan['policy_sha256'], 'action': plan['action'],
@@ -604,6 +613,8 @@ class Engine:
                 return {'operation_id': operation_id, 'state': 'uncertain',
                         'collection_error': 'existing_deploy_intent_no_retry', 'automatic_retry': False}
             preflight = self._preflight(plan, approval_id)
+            # Before the intent: a refusal here has no effect and spends no attempt.
+            need(self.coordination.deploy_margin() is True, 'insufficient_execution_margin')
             # Completion of this fsync precedes the only write RPC. Crashes or
             # response loss leave a durable uncertain intent, never a replay.
             self.journal.write(operation_id, 'intent.json', {'operation_id': operation_id,

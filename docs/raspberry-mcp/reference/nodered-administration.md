@@ -284,6 +284,8 @@ só como `INVALID_ARGUMENT`. No recibo de um deploy incerto, ele vem em
 | `owner_confirmation_missing`, `exact_operation_admission_missing` | Falta a decisão do proprietário ou a admissão desta operação |
 | `daily_deploy_budget`, `deploy_spacing` | Já houve quatro tentativas em 24 horas, ou a última tem menos de 60 segundos |
 | `prior_uncertain_deploy_requires_reconciliation` | Reconcilie o deploy incerto anterior |
+| `insufficient_execution_margin` | Passaram mais de 22 dos 45 segundos da unidade antes da escrita. Nada foi enviado e nenhuma tentativa foi gasta. Execute o mesmo plano de novo enquanto ele valer |
+| `token_still_accepted` (evidência da sessão) | A revogação respondeu sucesso, mas o Node-RED ainda aceitou o token. O canal fica bloqueado. Inspecione antes de qualquer sessão nova |
 | `owned_session_cleanup_unconfirmed` | Uma sessão própria não teve o encerramento comprovado. Veja a [revogação automática](#revogação-automática-do-token-próprio) |
 | `unrelated_busy_uncertain_or_unknown_work` | Há outro trabalho em curso ou sem resultado conhecido. Resolva-o antes |
 | `transport_outcome_unknown`, `deploy_outcome_unconfirmed` | A resposta se perdeu. Consulte o estado e nunca reenvie |
@@ -357,13 +359,25 @@ diferentes.
 
 ### Revogação automática do token próprio
 
-O apply segura os locks durante quase todo o orçamento de 45 segundos da
-unidade e costuma terminar por volta de 20 segundos. A reserva de revogação
-também termina 20 segundos após o início do processo. Por isso, basta que outro
-processo esteja com um lock nesse instante para a revogação ser recusada antes
-do envio (`shared_lock_busy`). O token de escrita continua válido por 7 dias, e o
-MCP passa a recusar novas sessões com `nodered_admin_operation_unconfirmed`.
-Isso aconteceu nos applies `b69b5659` e `5cf65c14`.
+Cada sessão pega as travas compartilhadas antes do login e mantém o mesmo lease
+até o token ser revogado. Assim, uma trava ocupada recusa a operação antes de
+existir token, e nenhum outro processo consegue pegar as travas entre o fim da
+operação e a revogação. Depois que o Node-RED confirma a revogação, o gateway
+apresenta o mesmo token uma vez. A resposta traz `session_absence_verified`:
+
+- `401` prova a ausência: `true`;
+- um token aceito nunca conta como encerrado: o recibo fica sem confirmação e o
+  canal bloqueia;
+- uma conferência inconclusiva mantém a confirmação da revogação e devolve
+  `false`. A revogação nunca é reenviada.
+
+O `preflight` avulso passa antes pelas verificações locais, então uma recusa por
+política, prazo, validação ou cota não abre sessão. Ele é opcional: o `apply`
+repete todas as verificações.
+
+Até esta versão ser instalada, o executor anterior solta as travas antes de
+revogar. De 14/11 a 26/12/2026, isso deixou 5 de 12 applies com sessão aberta
+(`shared_lock_busy`), todas fechadas depois pelo timer abaixo.
 
 O timer Root `raspberry-nodered-admin-session-cleanup` roda a cada 10 minutos,
 no segundo 20 dos minutos 3, 13, 23 e seguintes, e fecha esse caso pela mesma
@@ -392,11 +406,27 @@ revogação depois de 30 minutos, o verificador de defasagem passa a acusar.
 
 Os locks compartilhados são adquiridos como um conjunto: a contenção libera
 todos os descritores antes de esperar. A operação dispõe de até 8 segundos por
-aquisição e 12 segundos acumulados. A revogação de um token confirmado usa uma
-reserva separada de até 15 segundos, limitada ao instante de 20 segundos desde
-a inicialização do módulo de coordenação. A aquisição inicial é tentada mesmo
-quando esse prazo já passou. Havendo contenção, a margem restante determina
-as novas tentativas. O lease permanece durante a prova do peer e a revogação.
+aquisição e 12 segundos acumulados. Dentro de uma sessão, a operação e a
+revogação reutilizam o lease já obtido, uma de cada vez, sem nova aquisição. A
+reserva separada de até 15 segundos continua para encerramentos fora de sessão.
+
+| Prazo | Valor |
+| --- | --- |
+| Espera pelas travas | 8 segundos por aquisição, 12 no total |
+| Prova passiva do peer | 10 segundos |
+| Cada requisição HTTP | 12 segundos |
+| Início mais tardio da escrita | 22 segundos após o início do processo |
+| Unidade inteira | 45 segundos |
+| Plano | até 60 minutos, com margem de 90 segundos para concluir |
+| Intervalo entre deploys | 60 segundos; quatro tentativas em 24 horas |
+| Encerramento automático | a cada 10 minutos, para sessões com mais de 2 minutos |
+
+**Depois de um reinício.** O backup da madrugada reinicia o Node-RED e os pinos
+do container são renovados. Isso muda a política: planos preparados antes deixam
+de valer, e um inventário de fontes de partida contado antes (por exemplo, 183
+de 183) nada prova sobre o container novo: conte de novo. As tentativas das
+últimas 24 horas não zeram. Elas vêm do diário e incluem voltas e reparos de
+componentes.
 
 A prova passiva admite no máximo duas observações, dentro de 10 segundos,
 somente para os três motivos transitórios revisados de leitura de processos e
@@ -552,7 +582,8 @@ Node-RED. O reparo não inclui execução de injects de teste em produção.
 O escopo proposto dura 48 horas a partir da ativação, limitado pelo prazo
 administrativo existente, sem renovação automática. Limites: quatro deploys
 por 24 horas incluindo reversões, intervalo de 60 segundos, plano de até
-60 minutos, até 128 nós/1 MiB por mudança, 64 operações e 256 MiB de journal.
+60 minutos, até 128 nós/1 MiB por mudança, 64 operações e 256 MiB de journal
+(512 MiB no executor instalado).
 Não há purge automático de beforeimages ou recibos. Provas nativas têm teto adicional de 64 MiB, até 32 gerações de locks por operação; o journal de autenticação admite até 1.023 sessões por concessão, sem apagar recibos para liberar cota.
 
 O [arquivo de registros](evidence-archive.md) move para fora dos diretórios ativos os planos nunca tentados, as sessões encerradas e as provas não citadas. Isso libera a cota ativa e preserva todos os registros.

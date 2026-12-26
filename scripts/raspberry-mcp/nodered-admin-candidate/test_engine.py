@@ -62,6 +62,7 @@ class Coordinator:
         self.locked = False
         self.force_busy = False
         self.logical_restore = True
+        self.margin = True
 
     @contextlib.contextmanager
     def locks(self):
@@ -88,6 +89,9 @@ class Coordinator:
                 'reviewed_startup_and_sensitive_effects': self.approved,
                 'resources_available': True, 'shared_locks_held': self.locked,
                 'expires_at': self.clock() + 200}
+
+    def deploy_margin(self):
+        return self.margin
 
     def guard(self, plan, phase='before'):
         valid = self.guarded and (phase != 'after' or self.post_guarded)
@@ -230,6 +234,25 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(self.engine.status(OP)['state'], 'uncertain')
         self.engine.apply(OP, plan['plan_sha256'], APPROVAL)
         self.assertEqual(len(self.transport.calls), 1)
+
+    def test_no_time_left_refuses_before_intent_and_spends_no_attempt(self):
+        plan = self.approved()
+        self.coord.margin = False
+        with self.assertRaisesRegex(ValueError, 'insufficient_execution_margin'):
+            self.engine.apply(plan['operation_id'], plan['plan_sha256'], APPROVAL)
+        self.assertEqual(self.transport.calls, [])
+        self.assertIsNone(self.store.read(plan['operation_id'], 'intent.json'))
+        self.assertEqual(self.store.uncertain_operations(), [])
+        self.coord.margin = True
+        self.assertEqual(self.engine.apply(plan['operation_id'], plan['plan_sha256'], APPROVAL)['state'], 'applied')
+
+    def test_precheck_refuses_local_blocks_without_fetch_and_grants_nothing(self):
+        plan = self.approved()
+        self.transport.fetch = lambda: self.fail('precheck must not need the network')
+        self.assertIsNone(self.engine.precheck(plan['operation_id']))
+        self.now += 901
+        with self.assertRaisesRegex(ValueError, 'prepared_plan_expired'):
+            self.engine.precheck(plan['operation_id'])
 
     def test_real_intent_is_durable_before_only_deploy(self):
         plan = self.approved()

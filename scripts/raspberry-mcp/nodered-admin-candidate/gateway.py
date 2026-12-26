@@ -24,7 +24,7 @@ from fixed_transport import FixedTransport
 
 CLEANUP_EVIDENCE = NATIVE_STATE / 'session-cleanup-evidence'
 REVOKE_STAGES = ('no_client', 'no_token', 'revoked_confirmed', 'refused_before_dispatch',
-                 'backend_refused', 'dispatch_outcome_unconfirmed')
+                 'backend_refused', 'dispatch_outcome_unconfirmed', 'token_still_accepted')
 
 
 CLEANUP_EVIDENCE_REASONS = frozenset({
@@ -176,7 +176,7 @@ COORDINATION_EXECUTION_REASONS = frozenset({
 
 SAFE_REASONS=COORDINATION_EXECUTION_REASONS|frozenset({
  'review_profile_unconfirmed','owner_confirmation_missing','owner_graph_changed','owner_channel_unconfirmed','owner_policy_invalid',
- 'owner_response_invalid','owner_summary_required','owner_plan_inactive',
+ 'owner_response_invalid','owner_summary_required','owner_plan_inactive','insufficient_execution_margin',
  'global_compare_swap_conflict','node_compare_swap_conflict','operation_id_conflict',
  'validation_required','validation_attestation_binding_changed','validation_attestation_incomplete',
  'policy_not_activated','policy_revoked','policy_expired_or_completion_margin','prepared_plan_expired',
@@ -307,8 +307,15 @@ class Gateway:
                     result['owner_confirmation'] = self.coordinator.owner_gate(args['operation_id'], notify=True)
             return result
         # No credentials are read or token requested before active policy proof.
-        self.engine._policy(effect=method == 'apply')
         need(self.sessions is not None, 'session_receipt_adapter_required')
+        with self.coordinator.session_lease():
+            self.engine._policy(effect=method == 'apply')
+            if method == 'preflight':
+                self.engine.precheck(args['operation_id'])
+            return self._in_session(method, args)
+
+    def _in_session(self, method, args):
+        """Runs whole under one lease: no token outlives the locks that revoke it."""
         session = self.sessions.begin(method, args.get('operation_id'))
         login_attempted = False
         login_confirmed = False
@@ -380,7 +387,9 @@ class Gateway:
             else:
                 self.sessions.finish(session, cleanup, login_confirmed)
         need(type(result) is dict, 'structured_result_required')
+        view = getattr(self.transport, 'revoke_evidence', None)
         return {**result, 'session_revoked': cleanup,
+                'session_absence_verified': type(view) is dict and view.get('absence_verified') is True,
                 'security_cleanup_confirmed': cleanup,
                 'administrative_cycle_complete': cleanup and result.get('state') != 'uncertain'}
 
@@ -486,17 +495,25 @@ class CredentialSessionTransport:
         had_token = self.token_received
         before = self._http['connections']
         self._http['last_status'] = None
-        result = None
+        result = revoke_status = absence = error = None
         try:
             result = self.client.revoke()
+            revoke_status = self._http['last_status']
+            error = getattr(self.client, 'revoke_error', None)
+            if result is True and had_token:
+                absence = self.client.verify_revoked()
+                if absence is False:
+                    result = False
             return result
         finally:
             self.client = None
             self.token_received = False
             opened = self._http['connections'] - before
-            status = self._http['last_status'] if opened else None
+            status = revoke_status if opened else None
             if not had_token:
                 stage = 'no_token'
+            elif absence is False:
+                stage = 'token_still_accepted'
             elif result is True:
                 stage = 'revoked_confirmed'
             elif opened == 0:
@@ -505,7 +522,8 @@ class CredentialSessionTransport:
                 stage = 'backend_refused'
             else:
                 stage = 'dispatch_outcome_unconfirmed'
-            self.revoke_evidence = {'stage': stage, 'http_status': status}
+            self.revoke_evidence = {'stage': stage, 'http_status': status,
+                                    'absence_verified': absence, 'refusal': evidence_reason(error)}
 
     def discard(self):
         # Locks for cleanup were never acquired: no revoke request exists.

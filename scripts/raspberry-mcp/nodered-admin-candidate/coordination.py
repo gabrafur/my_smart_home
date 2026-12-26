@@ -39,6 +39,10 @@ LOCK_WAIT_TOTAL_SECONDS = 12.0
 CLEANUP_LOCK_WAIT_SECONDS = 15.0
 CLEANUP_LOCK_DEADLINE_SECONDS = 20.0
 PROCESS_STARTED = time.monotonic()
+# Latest start of the only write: after it, the deploy (<=12 s), the reread, the
+# guard, the revoke and its check must still fit RuntimeMaxSec=45. A killed unit would
+# leave an uncertain deploy and a session without a receipt.
+DEPLOY_DISPATCH_DEADLINE_SECONDS = 22.0
 LOCKS = (
     '/tmp/my-smart-home-public-validation.lock',
     '/mnt/data/docker/.daily-maintenance.lock',
@@ -271,8 +275,35 @@ class RootCoordinator:
              'policy_changed_during_operation')
 
     @contextlib.contextmanager
+    def session_lease(self):
+        """One lease from before the login until the own token is revoked.
+
+        The operation and the cleanup reuse these descriptors, one at a time, so no
+        other holder can take the locks while an own token is valid.
+        """
+        need(getattr(self, '_session_lease', None) is None, 'nested_coordination_refused')
+        with self.locks():
+            self._session_lease = 'idle'
+            try:
+                yield
+            finally:
+                self._session_lease = None
+
+    def deploy_margin(self):
+        return time.monotonic() - PROCESS_STARTED <= DEPLOY_DISPATCH_DEADLINE_SECONDS
+
+    @contextlib.contextmanager
     def locks(self, cleanup=False):
         need(cleanup is False or cleanup is True, 'fixed_lock_mode_required')
+        if getattr(self, '_session_lease', None) == 'idle':
+            need(self.locked and len(self._held_lock_fds) == len(LOCKS), 'current_lock_lease_unavailable')
+            self._unchanged()
+            self._session_lease, self.last_lock_wait_seconds = 'busy', 0.0
+            try:
+                yield
+            finally:
+                self._session_lease = 'idle'
+            return
         need(not self.locked, 'nested_coordination_refused')
         self._unchanged()
         held = []

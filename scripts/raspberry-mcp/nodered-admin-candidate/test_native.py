@@ -34,6 +34,12 @@ def request(method, **args):
     return {'name': 'nodered_admin_' + method, 'arguments': {'host': 'raspberry', **args}}
 
 
+class Lease:
+    """Coordinator stand-in for gateways whose adapters take no locks."""
+    def session_lease(self):
+        return contextlib.nullcontext()
+
+
 class NativeTests(unittest.TestCase):
     def test_public_errors_are_closed_codes_not_underlying_private_messages(self):
         self.assertEqual(G.safe_reason(ValueError('global_compare_swap_conflict')),'global_compare_swap_conflict')
@@ -127,7 +133,7 @@ class NativeTests(unittest.TestCase):
                 return OP
             def finish(self, session, cleanup, confirmed):
                 seen.append(('finish', cleanup, confirmed))
-        gateway = G.Gateway(Engine(), object(), Transport(), Sessions())
+        gateway = G.Gateway(Engine(), Lease(), Transport(), Sessions())
         result = gateway.handle(request('read', view='node_field', operation_id=None,
             offset=8192, expected_sha256=SHA, node_id='f1', field='func'))
         self.assertIn(('login', False), seen)
@@ -378,7 +384,7 @@ class NativeTests(unittest.TestCase):
             def finish(self, session, cleanup, confirmed):
                 self.proof = (session, cleanup, confirmed)
         sessions = Sessions()
-        gateway = G.Gateway(Engine(), object(), Auth(), sessions)
+        gateway = G.Gateway(Engine(), Lease(), Auth(), sessions)
         with self.assertRaises(TimeoutError):
             gateway.handle(request('read', view='runtime', operation_id=None, offset=0, expected_sha256=None))
         self.assertEqual(sessions.proof, (OP, False, False))
@@ -398,7 +404,7 @@ class NativeTests(unittest.TestCase):
         old=G.CredentialSessionTransport.login
         G.CredentialSessionTransport.login=lambda self,write=False:self.client.login(write=write)
         try:
-            handler=G.Gateway(Engine(),object(),wrapper,sessions)
+            handler=G.Gateway(Engine(),Lease(), wrapper,sessions)
             with self.assertRaises(ValueError):
                 handler.handle(request('read',view='runtime',operation_id=None,offset=0,expected_sha256=None))
             self.assertEqual(sessions.proof,(True,False))
@@ -421,7 +427,7 @@ class NativeTests(unittest.TestCase):
         old=G.CredentialSessionTransport.login
         G.CredentialSessionTransport.login=lambda self,write=False:self.client.login(write=write)
         try:
-            handler=G.Gateway(Engine(),object(),wrapper,sessions)
+            handler=G.Gateway(Engine(),Lease(), wrapper,sessions)
             with self.assertRaisesRegex(ValueError,'transport_outcome_unknown'):
                 handler.handle(request('read',view='runtime',operation_id=None,offset=0,expected_sha256=None))
             self.assertIsNone(wrapper.client)  # revoke cleared it after snapshot.
@@ -440,7 +446,7 @@ class NativeTests(unittest.TestCase):
             def finish(self,session,cleanup,confirmed):self.proof=(cleanup,confirmed)
         sessions=Sessions()
         with self.assertRaises(TimeoutError):
-            G.Gateway(Engine(),object(),Forged(),sessions).handle(request('read',view='runtime',
+            G.Gateway(Engine(),Lease(), Forged(),sessions).handle(request('read',view='runtime',
                 operation_id=None,offset=0,expected_sha256=None))
         self.assertEqual(sessions.proof,(False,False))
 

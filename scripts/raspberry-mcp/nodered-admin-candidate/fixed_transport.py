@@ -59,6 +59,8 @@ class FixedTransport:
         self._login_success_confirmed=False
         self._scope = None
         self._login_dispatch_attempted = False
+        self._revoked_token = None
+        self.revoke_error = None
 
     @property
     def login_success_confirmed(self):return self._login_success_confirmed
@@ -100,7 +102,10 @@ class FixedTransport:
             try:
                 data = decode(raw) if raw else None
             except (ValueError, UnicodeError):
-                raise Refused('bounded_response_invalid') from None
+                # Node-RED answers 401 in plain text. The status alone is the refusal.
+                if response.status != 401:
+                    raise Refused('bounded_response_invalid') from None
+                data = None
             return response.status, data
         except (OSError, http.client.HTTPException, TimeoutError):
             # A lost POST can have taken effect. No transparent retry.
@@ -150,9 +155,30 @@ class FixedTransport:
             return True
         try:
             status, _ = self._request('POST','/auth/revoke', {'token':self._token})
-            return 200 <= status < 300
-        except (ValueError,OSError):
+            if not 200 <= status < 300:
+                return False
+            self._revoked_token = self._token
+            return True
+        except (ValueError,OSError) as error:
+            self.revoke_error = error
             return False
         finally:
             self._token = None
             self._scope = None
+
+    def verify_revoked(self):
+        """Present the revoked token once to the same proven backend.
+
+        True: refused (401). False: still accepted. None: no conclusive answer.
+        Never resends the revocation.
+        """
+        if self._revoked_token is None:
+            return None
+        self._token, self._revoked_token = self._revoked_token, None
+        try:
+            status, _ = self._request('GET','/flows')
+        except (ValueError,OSError):
+            return None
+        finally:
+            self._token = None
+        return True if status == 401 else False if 200 <= status < 300 else None
