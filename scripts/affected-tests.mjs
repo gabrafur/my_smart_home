@@ -26,6 +26,9 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { records } from "./memory-evidence.mjs";
+import { scanEntries } from "./privacy-check.mjs";
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const BROAD_LIMIT = 12;
 const TEST_FILE = /(^|\/)(test-[^/]+\.mjs|[^/]+\.test\.(?:mjs|js)|test_[^/]+\.py)$/;
@@ -164,8 +167,37 @@ export function quickChecks(files) {
   return checks;
 }
 
-// The workstation can install this selector outside Git and target an older
-// checkout. Commands and Git inputs always come from that same checkout.
+// Catch the same drift that would otherwise first be seen by pre-push.
+// Never refresh a record automatically: changed evidence needs semantic review.
+export function referencedByMemory(root, tracked, changed) {
+  const paths = new Set(changed);
+  return tracked.some(file => {
+    if (!file.startsWith(".codex/memories/") || !file.endsWith(".md")) return false;
+    const markdown = source(root, file);
+    return markdown !== null && records(markdown).some(({ metadata }) =>
+      metadata.evidence?.some(({ file }) => paths.has(file)));
+  });
+}
+
+// Read only changed files present in this checkout. Never print matched data.
+// This early diagnostic does not replace the staged or full publication scan.
+export function changedPrivacy(root, tracked, changed) {
+  const selected = new Set(changed);
+  const denylist = process.env.PRIVACY_DENYLIST_FILE
+    ? fs.readFileSync(process.env.PRIVACY_DENYLIST_FILE, "utf8").split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith("#"))
+    : [];
+  const findings = [];
+  for (const file of new Set(tracked)) {
+    if (!selected.has(file)) continue;
+    const target = path.join(root, file);
+    if (!fs.lstatSync(target, { throwIfNoEntry: false })?.isFile()) continue;
+    if (fs.realpathSync(target) !== path.join(fs.realpathSync(root), file)) throw new Error("unexpected linked input");
+    findings.push(...scanEntries([{ file, buffer: fs.readFileSync(target) }], { denylist }));
+  }
+  return findings;
+}
+
+// A single pass for a finished diff. The quick mode remains useful while editing.
 export function main(root, argv) {
   const run = argv.includes("--run");
   const quick = argv.includes("--quick");
@@ -177,7 +209,10 @@ export function main(root, argv) {
   }
   const tracked = git(["ls-files", "--cached", "--others", "--exclude-standard"], root);
   const { tests, broad } = affectedTests(changed, loadTestSources(root, tracked), tracked, loadOperators(root, tracked));
-  const checks = quick ? quickChecks(changed) : new Map();
+  const checks = quick || run ? quickChecks(changed) : new Map();
+  if (run && !checks.has("memory") && referencedByMemory(root, tracked, changed)) {
+    checks.set("memory", ["node", ["scripts/public-memory-check.mjs"]]);
+  }
   const aggregates = new Map([["scripts/test-all.mjs", "validate-scripts"], ["nodered/tools/test-all.mjs", "validate-node-red"]]);
   for (const test of tests) {
     if (test.startsWith("-")) throw new Error("unsafe test path");
@@ -191,8 +226,13 @@ export function main(root, argv) {
     if (!quick || changed.includes(test) || test.startsWith("homeassistant/tests/")) checks.set(test, commandFor(test));
   }
   console.log(JSON.stringify({ changed: changed.length, tests, broad,
-    ...(quick && { diagnosticOnly: true, selected: [...checks.keys()] }) }, null, 1));
+    ...((quick || run) && { diagnosticOnly: quick, selected: [...checks.keys()] }) }, null, 1));
   if (!run && !quick) process.exit(0);
+  if (run) {
+    const issues = changedPrivacy(root, tracked, changed);
+    for (const { rule, file, line } of issues) console.error(`privacy: ${rule} ${JSON.stringify(file)}:${line}`);
+    if (issues.length) process.exit(1);
+  }
   if (!checks.size) console.error("Nenhuma verificação selecionada. Confira os alvos da área.");
   if (quick && !checks.size) process.exit(2);
   const failed = [];

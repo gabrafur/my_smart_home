@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BROAD_LIMIT, affectedTests, changedFiles, commandFor, declaredInputs, quickChecks } from "./affected-tests.mjs";
+import { BROAD_LIMIT, affectedTests, changedPrivacy, referencedByMemory, changedFiles, commandFor, declaredInputs, quickChecks } from "./affected-tests.mjs";
 
 test("a test is affected by path, by a unique file name, or by being changed itself", () => {
   const sources = new Map([
@@ -123,4 +123,40 @@ test("an installed selector reads the requested checkout and reports broad targe
     {cwd: root, stdio: ["ignore","pipe","pipe"]}));
   assert.deepEqual(result.broad, [{file: "scripts/test-all.mjs", target: "validate-scripts"}]);
   assert.ok(result.tests.includes("scripts/example.test.mjs"));
+});
+
+test("privacy and evidence are checked on the working copy before publication", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "changed-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const memo = ".codex/memories/demo/test.md";
+  const tracked = [memo, "sensor.js", "old.js", "unrelated.js"];
+  fs.mkdirSync(path.dirname(path.join(root, memo)), { recursive: true });
+  fs.writeFileSync(path.join(root, memo),
+    '<!-- memory-record {"evidence":[{"file":"sensor.js"},{"file":"old.js"}]} -->\nBody\n<!-- /memory-record -->');
+  fs.writeFileSync(path.join(root, "sensor.js"), ["zigbee2mqtt", "synthetic_test", "set"].join("/"));
+  assert.equal(referencedByMemory(root, tracked, ["sensor.js"]), true);
+  assert.equal(referencedByMemory(root, tracked, ["old.js"]), true);
+  assert.equal(referencedByMemory(root, tracked, ["unrelated.js"]), false);
+  assert.deepEqual(changedPrivacy(root, tracked, ["old.js"]), []);
+  const found = changedPrivacy(root, tracked, ["sensor.js"]);
+  assert.ok(found.some(hit => hit.rule === "residential-device-topic"));
+  assert.ok(!JSON.stringify(found).includes("synthetic_test"));
+});
+
+test("the final pass includes quick checks and executes overlapping tests once", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "overlap-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  fs.mkdirSync(path.join(root, "scripts"));
+  const trace = 'require("node:fs").appendFileSync("trace", "1")';
+  fs.writeFileSync(path.join(root, "scripts/docs-check.mjs"),
+    'import fs from "node:fs"; fs.appendFileSync("trace", "D")');
+  fs.writeFileSync(path.join(root, "demo.test.js"), '// affected-by: docs/\n' + trace);
+  const module = new URL("./affected-tests.mjs", import.meta.url);
+  const run = `import {main} from ${JSON.stringify(module.href)};main(process.cwd(),["--run","docs/test.md","demo.test.js"])`;
+  // Node 22 skips nested --test runs inside a test worker.
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  execFileSync(process.execPath, ["--input-type=module", "-e", run], { cwd: root, env, stdio: "pipe" });
+  assert.equal(fs.readFileSync(path.join(root, "trace"), "utf8"), "D1");
 });

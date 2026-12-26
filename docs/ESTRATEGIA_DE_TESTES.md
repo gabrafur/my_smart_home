@@ -52,8 +52,11 @@ enquanto manifestos, arquivos de versões e ambiente coincidirem. Rode
 caminhos opcionais do repositório para diagnóstico. Ele seleciona documentação,
 memória, grafo e disposição, traduções, testes pertinentes do HA, contrato do
 backlog e testes diretamente alterados. Confira a lista selecionada. Seleção
-vazia termina com código 2. Use `--run` sem caminhos para os testes afetados
-finais. Entradas amplas, leituras indiretas e lacunas exigem verificação da área.
+vazia termina com código 2. Para o diff final, use `--run` uma vez sem caminhos.
+O comando inclui as verificações rápidas, elimina testes duplicados, verifica
+a privacidade dos arquivos alterados e confere a memória pública quando muda
+uma evidência. Revalide os fatos afetados antes de atualizar a evidência.
+Dispense o modo rápido se o diff final já estiver pronto. Entradas amplas, leituras indiretas e lacunas exigem verificação da área.
 Execute a validação completa uma vez em cada etapa obrigatória. O publicador
 aciona o hook. Se o envio for incerto, use `observe` e confira remoto e CI antes
 de qualquer nova tentativa.

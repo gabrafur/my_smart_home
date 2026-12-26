@@ -364,13 +364,17 @@ class Approval(unittest.TestCase):
     def test_silence_changes_nothing_and_blocks_a_second_request(self):
         plan = self.plan()
         self.answer = None
-        with patch.object(a, 'WAIT', 0.2):
+        # The short polling window ends before the request expires. Hold the
+        # clock still while preparing the second plan, even on a busy runner.
+        with patch.object(a, 'WAIT', 1), patch.object(a.time, 'time', return_value=time.time()) as clock:
             self.assertEqual(a.run(plan), 'expired')
+            self.assertEqual(a.status(plan), 'waiting_owner:pending')
             with self.assertRaisesRegex(ValueError, 'request_already_active'):
                 a.run(self.plan(reason='second'))
-        time.sleep(0.25)
+            self.assertEqual(len(self.sent), 1)
+            clock.return_value = self.sent[0]['expires_at']
+            self.assertEqual(a.status(plan), 'prepared')
         self.assertEqual(self.file.read_text(), 'old\n')
-        self.assertEqual(a.status(plan), 'prepared')
 
     def test_refusal_is_final_also_when_the_plan_is_reworded(self):
         plan = self.plan()

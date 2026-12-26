@@ -51,7 +51,11 @@ dependencies while manifests, lockfiles and runtime match. Run
 optional repository paths for a diagnostic pass. It selects documentation,
 memory, graph and layout, dashboard translations, matching HA tests, the
 backlog contract and directly changed tests. Check the selected list. An empty
-selection exits 2. Use `--run` without paths for final affected tests. A broad
+selection exits 2. For a finished diff, run `--run` once without paths.
+It includes the quick checks, deduplicates the selected tests, scans changed
+files for privacy issues and checks public memory when evidence changes.
+Revalidate the affected facts before refreshing evidence. Do not run both
+modes on an unchanged final diff. A broad
 input, indirect read or missing test needs its area check. Run full validation
 once per required boundary. The publisher invokes the hook. After an uncertain
 push use `observe` and verify the remote and CI before another attempt.
