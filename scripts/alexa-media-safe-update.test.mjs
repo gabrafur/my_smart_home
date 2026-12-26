@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -139,6 +140,34 @@ test("candidate memory permits version metadata and behavior test refuses a brok
   const apply = code.slice(code.indexOf("async function apply(target)"));
   assert.ok(apply.indexOf("checkCandidateMemory(") < apply.indexOf("const token = readHaToken()"));
   assert.match(statusLine({ state: "blocked", reason: "public_memory_invalid" }), /reason=public_memory_invalid/);
+});
+
+test("candidate memory validates the committed tree instead of pending checkout contents", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const candidate = path.join(root, "homeassistant/custom_components/alexa_media");
+  const metadata = JSON.parse(fs.readFileSync(path.join(root, "scripts/alexa-media-upstream.json")));
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "alexa-memory-test-"));
+  const git = (args) => execFileSync("git", args, { cwd: fixture, encoding: "utf8" }).trim();
+  try {
+    git(["clone", "--quiet", "--shared", "--no-checkout", root, "."]);
+    git(["update-ref", "refs/remotes/origin/main", git(["rev-parse", "HEAD"])]);
+    git(["read-tree", "HEAD"]);
+    fs.writeFileSync(path.join(fixture, "MEMORY.md"), "Incomplete local memory\n");
+    git(["add", "--", "MEMORY.md"]);
+    assert.deepEqual(checkCandidateMemory(candidate, metadata, fixture).errors, []);
+
+    const snapshot = git(["write-tree"]);
+    const parent = git(["rev-parse", "HEAD"]);
+    const commit = git([
+      "-c", "user.name=Test Fixture", "-c", "user.email=test@example.invalid",
+      "commit-tree", snapshot, "-p", parent, "-m", "synthetic invalid public memory",
+    ]);
+    git(["update-ref", "HEAD", commit, parent]);
+    const { errors } = checkCandidateMemory(candidate, metadata, fixture);
+    assert.ok(errors.includes("MEMORY.md: canonical index is not declared: .codex/memories/projeto/indice.md"));
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
 });
 
 test("candidate behavior test runs the Kids regression against the staged tree only", () => {

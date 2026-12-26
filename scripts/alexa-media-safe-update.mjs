@@ -8,7 +8,6 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkPublicMemory } from "./public-memory-check.mjs";
 import { scanEntries } from "./privacy-check.mjs";
 import { copyTreeSync } from "./copy-tree.mjs";
 import { STOP_ARGS, announcePlannedRestart } from "./home-assistant-planned-stop.mjs";
@@ -294,18 +293,64 @@ function validateMerged(root, metadata, target, expectedLicenseHash) {
 // Validate the proposed public tree, before HACS or any runtime mutation.
 // Memory fingerprints are never refreshed automatically: changed facts need review.
 export function checkCandidateMemory(mergedRoot, metadata, root = repoRoot) {
-  const trackedFiles = execFileSync("git", ["ls-files", "-z"], {
-    cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
-  }).split("\0").filter(Boolean);
-  const prefix = "homeassistant/custom_components/alexa_media/";
-  const contentsOverrides = new Map([
-    ["scripts/alexa-media-upstream.json", `${JSON.stringify(metadata, null, 2)}\n`],
-  ]);
-  for (const file of trackedFiles.filter((file) => file.startsWith(prefix))) {
-    const candidate = path.join(mergedRoot, file.slice(prefix.length));
-    contentsOverrides.set(file, fs.existsSync(candidate) ? fs.readFileSync(candidate, "utf8") : "");
+  const git = (args) => execFileSync("git", ["--no-replace-objects", ...args], {
+    cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
+  });
+  // Reconcile the proposed update against a committed tree. Files in the live
+  // checkout can belong to an earlier release that is still awaiting activation.
+  const head = git(["rev-parse", "--verify", "HEAD^{commit}"]).trim();
+  const published = git(["rev-parse", "--verify", "refs/remotes/origin/main^{commit}"]).trim();
+  const ancestor = git(["merge-base", published, head]).trim();
+  if (ancestor !== published && ancestor !== head) throw new Error("Alexa Media public projection has diverged");
+  const revision = ancestor === head ? published : head;
+  const checker = "scripts/public-memory-check.mjs";
+  // Execute the published validator and dependencies, using the corresponding
+  // instruction set and evidence. The local snapshot can carry service data.
+  git(["diff", "--quiet", published, revision, "--",
+    checker, "scripts/memory-evidence.mjs", "scripts/language-detect.mjs"]);
+  const entries = git(["ls-tree", "-rlz", "--full-tree", revision]).split("\0").filter(Boolean);
+  const size = entries.reduce((total, entry) => total + (Number(entry.split("\t", 1)[0].trim().split(/\s+/).at(-1)) || 0), 0);
+  if (size > 128 * 1024 * 1024) throw new Error("Alexa Media public projection exceeds size limit");
+
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "alexa-media-safe-update-"));
+  try {
+    const archive = path.join(workspace, "public.tar");
+    const snapshot = path.join(workspace, "public");
+    fs.mkdirSync(snapshot);
+    git(["archive", "--format=tar", "--output", archive, revision]);
+    execFileSync("tar", ["-xf", archive, "-C", snapshot, "--no-same-owner", "--no-same-permissions"]);
+    fs.unlinkSync(archive);
+
+    const prefix = "homeassistant/custom_components/alexa_media/";
+    const stagedComponent = path.join(snapshot, prefix.slice(0, -1));
+    const metadataFile = "scripts/alexa-media-upstream.json";
+    for (const file of [stagedComponent, path.join(snapshot, metadataFile)]) {
+      const parent = path.dirname(file);
+      if (fs.realpathSync(parent) !== parent) throw new Error("Alexa Media public projection path is a symlink");
+      fs.rmSync(file, { recursive: true, force: true });
+    }
+    copyComponent(mergedRoot, stagedComponent);
+    fs.writeFileSync(path.join(snapshot, metadataFile), `${JSON.stringify(metadata, null, 2)}\n`);
+    const trackedFiles = entries.map((entry) => entry.slice(entry.indexOf("\t") + 1))
+      .filter((file) => !file.startsWith(prefix));
+    for (const entry of fs.readdirSync(stagedComponent, { withFileTypes: true, recursive: true })) {
+      if (entry.isDirectory()) continue;
+      if (!entry.isFile()) throw new Error("Alexa Media candidate file is not regular");
+      const relative = path.relative(stagedComponent, path.join(entry.parentPath, entry.name));
+      trackedFiles.push(prefix + relative.split(path.sep).join("/"));
+    }
+    return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", `
+      import fs from "node:fs";
+      import { checkPublicMemory } from "./${checker}";
+      const trackedFiles = JSON.parse(fs.readFileSync(0, "utf8"));
+      process.stdout.write(JSON.stringify(checkPublicMemory({ trackedFiles })));
+    `], {
+      cwd: snapshot, input: JSON.stringify(trackedFiles), encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    }));
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
   }
-  return checkPublicMemory({ repoRoot: root, trackedFiles, contentsOverrides });
 }
 
 // The pre-push privacy check gates every Git backup. A release that adds a file it
