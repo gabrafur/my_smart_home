@@ -94,14 +94,14 @@ Com recibo antigo ou sem correspondência, a causa fica desconhecida.
 
 ### Cópia criptografada com publicação adiada
 
-A ponte registra o primeiro ID observado no minuto das 01:00 locais.
-Pedidos manuais e novas observações usam o mesmo comando e a origem é
-indistinguível nesse minuto. Até as 01:20 locais, o worker Git pode admitir
-uma única execução avulsa de `run-daily-host-update.sh offsite-backup` para
-esse ID após adiamento explícito e recente por validação. Ele adquire as
-travas diária e de backup externo e verifica tentativas existentes antes de
-registrar a intenção. A etapa normal mantém resultado próprio. Um pedido
-tardio após admissão fica retido.
+O fluxo agendado `backup_git` reserva o ciclo. Após um adiamento recente
+`validation_busy` com código 75, `atualizacoes_diarias` admite uma única
+cópia externa e mantém fechadas as etapas de atualização. O host confere
+que o recibo Git tinha até 90 segundos no momento de enfileirar. O worker
+pode começar em até dois minutos contados da fila, dentro da janela local de
+01:00–01:20. O Git mantém a trava diária até atualizar o resultado e o
+registro do pedido em processamento. A etapa normal mantém resultado
+próprio. Um segundo pedido após a admissão fica retido.
 
 Consulte `.local-state/offsite-backup-evidence/git-deferred-YYYY-MM-DD/`.
 Confronte intenção, detalhe e resultado com o recibo de execução

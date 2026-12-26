@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,11 +103,18 @@ def admit(root, now):
     if not ID.fullmatch(request) or not ID.fullmatch(identity):
         raise ValueError("invalid identity")
     completed = instant(result["finished_at"])
-    if (not 0 <= (now - completed).total_seconds() <= 90
-            or completed.date() != now.date() or reservation(root, now.date()).exists()
+    requested = datetime.strptime(request.split("-", 1)[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    start = now.replace(hour=1, minute=0, second=0, microsecond=0)
+    # Apply receipt freshness at enqueue time, then bound the cron wait
+    # independently. A minute tick plus its 55 s lock wait can exceed 90 s.
+    # The request bridge only coalesces while this processing claim exists.
+    if (not start <= completed <= requested <= now < start + timedelta(minutes=20)
+            or not 0 <= (requested - completed).total_seconds() <= 90
+            or not 0 <= (now - requested).total_seconds() <= 120
+            or reservation(root, now.date()).exists()
             or any(daily.glob("offsite-backup-unresolved-*"))
-            or any((git / k).exists() for k in ("requested","processing","copy-requested","copy-processing"))
-            or any((daily / ("offsite-backup-" + k)).exists() for k in ("requested","request.lock"))):
+            or any((git / k).exists() for k in ("requested", "processing", "copy-requested", "copy-processing"))
+            or (daily / "offsite-backup-requested").exists()):
         raise ValueError("conflicting or stale request")
     prior = fields(daily / "offsite-backup-result")
     last = fields(daily / "offsite-backup-last-success")

@@ -97,13 +97,14 @@ or unmatched receipt leaves the cause unknown.
 
 ### Encrypted copy while publication is deferred
 
-The bridge records the first request ID it observes in the 01:00 local minute.
-Manual requests and retries use the same command, so their origin cannot be
-distinguished within that minute. Until 01:20 local time the Git worker can
-admit one standalone `run-daily-host-update.sh offsite-backup` for that ID
-after a fresh, explicit validation deferral. It takes the daily and offsite
-locks and checks for existing work before recording the intent. The normal
-stage retains its own result. A late request after admission is held.
+The scheduled `backup_git` flow reserves the cycle. With a fresh Git
+`validation_busy` deferral and exit code 75, `atualizacoes_diarias` admits
+one external copy and keeps the update stages closed. The host checks the
+Git receipt was at most 90 seconds old when queued. The worker can begin
+within two minutes of enqueue, within the 01:00–01:20 local window. Git
+holds the daily lock through the result and processing-claim updates.
+The normal stage retains its own result. A second request after admission
+is held.
 
 Inspect `.local-state/offsite-backup-evidence/git-deferred-YYYY-MM-DD/`.
 Match the intent, detail and result against the runtime receipt

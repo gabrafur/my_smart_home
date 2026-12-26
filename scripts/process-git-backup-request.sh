@@ -82,22 +82,17 @@ backup_output=""
 # serialization. Do not leak that private lock into git push: the pre-push
 # hook starts the canonical validation through run-resource-safe.sh and must
 # use the independent public-validation lock.
-run_serialized_backup() {
-  # Only this entrypoint acquires the shared lock: container-update workers
-  # already hold it when they invoke git-backup.sh as part of their transaction.
-  exec 8>"${GIT_BACKUP_MAINTENANCE_LOCK_PATH:-$repo_root/.daily-maintenance.lock}"
-  # Allow short minute-worker contention, but bound lock acquisition to 55s.
-  if ! flock -w 55 8; then
-    printf 'git-backup-reason=maintenance_busy\n'
-    return 75
-  fi
-  unset RESOURCE_SAFE_LOCK_FILE
-  GIT_BACKUP_REQUEST_ID="$request_id" "$backup_script"
-}
-if backup_output=$(run_serialized_backup 2>&1); then
-  :
+# Own the daily lock in this shell so the offsite worker cannot start
+# between the Git result rename and completion of the processing claim.
+# Container-update workers already hold it when they invoke git-backup.sh.
+exec 8>"${GIT_BACKUP_MAINTENANCE_LOCK_PATH:-$repo_root/.daily-maintenance.lock}"
+if flock -w 55 8; then
+  backup_output=$(env -u RESOURCE_SAFE_LOCK_FILE GIT_BACKUP_REQUEST_ID="$request_id" "$backup_script" 2>&1) || exit_code=$?
 else
-  exit_code=$?
+  backup_output="git-backup-reason=maintenance_busy"
+  exit_code=75
+fi
+if [ "$exit_code" -ne 0 ]; then
   reason=$(printf '%s\n' "$backup_output" |
     sed -n 's/^git-backup-reason=\([a-z0-9_][a-z0-9_]*\)$/\1/p' |
     tail -n 1)

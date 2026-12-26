@@ -220,11 +220,70 @@ for(const code of ['1','75']) test('no retry after stage exit '+code,t=>{
   assert.equal(f.run(stage,['offsite-backup']),0);
   assert.equal(f.starts(),1);
 });
-for(const name of ['lock','ambiguous','stale','wrong-id','legacy','unresolved','late','prior','no-reason','other','failure','bad-code']) test('refuse '+name,t=>{
+test("Git holds the daily lock through the visible result and deferred claim", t => {
+  const f = fixture(t);
+  f.write(path.join(f.root, "scripts/mv"), `#!/bin/sh
+set -eu
+case "$*" in
+  *result.tmp.*|*held-*)
+    /usr/bin/flock -n .daily-maintenance.lock /bin/true && exit 91
+    echo held >> lock-trace
+    ;;
+esac
+exec /usr/bin/mv "$@"
+`);
+  assert.equal(f.run(worker), 75);
+  assert.equal(f.read(path.join(f.root, "lock-trace")), "held\nheld\n");
+  assert.equal(f.run(worker), 0);
+});
+
+test("fresh nightly request survives the cron wait and the request publisher releasing its lock", t => {
+  const f = fixture(t);
+  assert.equal(f.run(worker), 75);
+  queue(f);
+  fs.mkdirSync(path.join(f.daily, "offsite-backup-request.lock"));
+  assert.equal(f.run(stage, ["offsite-backup"], {CLOCK: "2026-12-18T04:01:55Z"}), 0);
+  assert.equal(f.run(stage, ["offsite-backup"]), 0);
+  assert.equal(f.starts(), 1);
+});
+
+for (const [label, request, clock, expected] of [
+  ["last valid enqueue and worker second", "040131", "04:03:31", 0],
+  ["Git receipt expired before enqueue", "040132", "04:03:31", 75],
+  ["worker wait expired", "040131", "04:03:32", 75],
+  ["request timestamp in the future", "040131", "04:01:30", 75],
+]) test("offsite UTC boundary: " + label, t => {
+  const f = fixture(t);
+  assert.equal(f.run(worker), 75);
+  const processing = path.join(f.daily, "offsite-backup-processing");
+  const result = path.join(f.git, "result");
+  f.write(processing, "20261218T" + request + "Z-57\n");
+  const stamp = fs.statSync(result).ctimeMs / 1000 + 1;
+  fs.utimesSync(processing, stamp, stamp);
+  const args = ["-IB", path.join(f.root, "scripts/offsite-continuity.py"), "admit"];
+  assert.equal(f.run("/usr/bin/python3", args, {CLOCK: "2026-12-18T" + clock + "Z"}), expected);
+  assert.equal(fs.existsSync(f.claim), expected === 0);
+  assert.equal(f.starts(), 0);
+});
+
+test("a later receipt cannot authorize captures outside the nightly window", t => {
+  const f = fixture(t);
+  assert.equal(f.run(worker), 75);
+  const result = path.join(f.git, "result");
+  f.write(result, f.read(result).replace("04:00:01Z", "04:20:01Z"));
+  queue(f);
+  const request = path.join(f.daily, "offsite-backup-requested");
+  f.write(request, "20261218T042002Z-57\n");
+  const stamp = fs.statSync(result).ctimeMs / 1000 + 1;
+  fs.utimesSync(request, stamp, stamp);
+  assert.equal(f.run(stage, ["offsite-backup"], {CLOCK: "2026-12-18T04:20:05Z"}), 70);
+  assert.equal(f.starts(), 0);
+});
+
+for(const name of ['ambiguous','stale','wrong-id','legacy','unresolved','late','prior','no-reason','other','failure','bad-code']) test('refuse '+name,t=>{
   const f=fixture(t);
   assert.equal(f.run(worker,[],{CODE:name==='failure'?'1':'75',REASON:name==='no-reason'?'':name==='other'?'maintenance_busy':'validation_busy'}),name==='failure'?1:75);
   queue(f);
-  if(name==='lock') fs.mkdirSync(path.join(f.daily,'offsite-backup-request.lock'));
   if(name==='ambiguous') f.write(path.join(f.git,'requested'),id);
   if(name==='wrong-id') f.write(path.join(f.git,'held-'+id),'mismatch');
   if(name==='legacy') fs.mkdirSync(f.claim);
@@ -232,7 +291,7 @@ for(const name of ['lock','ambiguous','stale','wrong-id','legacy','unresolved','
   if(name==='late') fs.mkdirSync(path.join(path.dirname(f.claim),'offsite-stage-2026-12-18'));
   if(name==='prior') f.write(path.join(f.daily,'offsite-backup-result'),'status=failed finished_at=2026-12-18T04:00:00Z');
   if(name==='bad-code') f.write(path.join(f.git,'result'),f.read(path.join(f.git,'result')).replace('exit_code=75','exit_code=1'));
-  assert.equal(f.run(stage,['offsite-backup'],name==='stale'?{CLOCK:'2026-12-18T04:03:00Z'}:{}),70);
+  assert.equal(f.run(stage,['offsite-backup'],name==='stale'?{CLOCK:'2026-12-18T04:03:01Z'}:{}),70);
   assert.equal(f.starts(),0);
 });
 
