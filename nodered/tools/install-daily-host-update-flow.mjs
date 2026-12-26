@@ -78,7 +78,9 @@ if (!status) {
     if (!TEST_MODE) node.error("offsite_backup_result_unrecognized", msg);
     return [null, null];
 }
-const validSuccess = status === "success" && [13, 14].includes(components) && captureVerified && remoteVerified && protectedBackup
+// The worker emits exit_code only for a nonzero exit; success uses stage_exit=0.
+const hasExitCode = /(?:^| )exit_code=/.test(text);
+const validSuccess = status === "success" && !hasExitCode && [13, 14].includes(components) && captureVerified && remoteVerified && protectedBackup
     && ["verified", "not_installed"].includes(mqttCoordination);
 const normalizedStatus = status === "success" && !validSuccess ? "failed" : status;
 const signature = [requestId, normalizedStatus, components, captureVerified, remoteVerified, protectedBackup, mqttCoordination].join(":");

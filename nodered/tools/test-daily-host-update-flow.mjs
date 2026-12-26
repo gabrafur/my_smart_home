@@ -255,10 +255,10 @@ const parseOffsite = new Function("msg", "node", "flow", node("daily_update_offs
 const ackOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_ack").func);
 const doneOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_complete").func);
 const gitId="20261218T040001Z-41", stageId="20261218T040100Z-42";
-for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn","receiptBeforeAck","failureBeforeBridge","failureBeforeSuccess","interleavedFailures","correctedEarlyFailure","otherFailureBeforeBridge","lost","coalesced","wrong","wrongGit","noAck","noReturn","failure","badReceipt","reversed","late","terminal","stderr","missingBinding"]) {
+for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn","receiptBeforeAck","failureBeforeBridge","failureBeforeSuccess","interleavedFailures","correctedEarlyFailure","otherFailureBeforeBridge","errorExit","copyErrorExit","duplicateExit","zeroExit","lost","coalesced","wrong","wrongGit","noAck","noReturn","failure","badReceipt","reversed","late","terminal","stderr","missingBinding"]) {
   const local=new Map();
   const ctx={get:(k,s)=>local.get(s+k),set:(k,v,s)=>local.set(s+k,structuredClone(v))};
-  const copy=["copy","copyBeforeReturn"].includes(scenario);
+  const copy=["copy","copyBeforeReturn","copyErrorExit"].includes(scenario);
   const msg={copy_only:copy,git_deadline:Date.now()+60000,payload:{origin:"scheduled",request_id:gitId,
     event:copy?"git_backup_deferred_copy":"git_backup_completed",status:copy?"deferred":"success",
     reason:copy?"validation_busy":"none",bridge_deferred:copy}};
@@ -282,6 +282,10 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
   if(scenario==="wrong") receipt=receipt.replace(stageId,stageId+"2");
   if(scenario==="wrongGit") receipt=receipt.replace(gitId,gitId+"2");
   if(scenario==="badReceipt") receipt+=" success_receipt_error=unavailable";
+  const contradiction = ["errorExit", "copyErrorExit", "duplicateExit", "zeroExit"].includes(scenario);
+  if (scenario === "errorExit" || scenario === "copyErrorExit") receipt += " exit_code=75";
+  if (scenario === "duplicateExit") receipt += " exit_code=0 exit_code=75";
+  if (scenario === "zeroExit") receipt += " exit_code=0";
   if(scenario==="late") receipt=receipt.replace(now,"2020-01-01T00:00:00Z");
   if(scenario==="terminal") parseOffsite({payload:receipt.replace("status=success","status=failed")},offsiteRuntimeNode,after);
   if(scenario==="missingBinding") receipt=receipt.replace(" git_request="+gitId,"");
@@ -310,7 +314,11 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
     assert.equal(after.get("offsite_intent_v2", "persistent").phase, "blocked");
     assert.equal(parseOffsite({payload:receipt},offsiteRuntimeNode,after)[1], null, scenario);
   }
-  if(["normal","reversed","receiptBeforeBridge","receiptBeforeAck","otherFailureBeforeBridge"].includes(scenario)){
+  if (contradiction) {
+    assert.equal(output, null, scenario);
+    assert.equal(after.get("offsite_intent_v2", "persistent").phase, "blocked");
+    assert.equal(after.get("offsite_backup_last_result_v1", "persistent").status, "failed");
+  } else if (["normal","reversed","receiptBeforeBridge","receiptBeforeAck","otherFailureBeforeBridge"].includes(scenario)) {
     assert.ok(output, scenario);
     assert.equal(output.offsite_release,true);
     const check = new Function("msg","node","flow",node("daily_update_check_offsite_check").func);
