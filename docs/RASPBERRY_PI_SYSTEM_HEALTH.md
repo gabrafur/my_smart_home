@@ -689,16 +689,20 @@ Uma leitura por minuto do ar, da porta e do helper de emergência decide tudo:
   temperatura ficar 1 hora sem leitura, também devolve.
 - **Não interfere** se o ar já estiver ligado. Se alguém desligar o ar ou mudar o modo
   ou a temperatura, a regra solta o controle e só volta a valer no dia seguinte, ou
-  depois de a sala ficar 10 minutos abaixo de 26 °C. Mudar só a ventilação não conta.
+  depois de a sala ficar 10 minutos abaixo de 26 °C. Vale também para quem desliga um ar
+  que ele mesmo tinha ligado. Mudar só a ventilação não conta.
 - **A emergência da CPU tem prioridade.** Enquanto ela controla o ar, esta regra só
   observa. No fim, a emergência devolve os 23 °C e a regra decide de novo. Cada uma
   guarda o próprio estado anterior: a da sala fica no contexto persistente
   `rpi_office_cooling_v1`. Um comando da sala enviado há menos de 30 segundos faz a
   emergência esperar 60 segundos, para não guardar um estado que ainda vai mudar.
 
-Entre duas partidas há 5 minutos de descanso. Cada comando é conferido e repetido até
-três vezes, com 2 minutos de intervalo. Se o ar não confirmar, a falha aparece no
-monitor global do Node-RED. O início e a devolução normais não geram aviso. Uma pausa
+Entre uma devolução confirmada e a partida seguinte há 5 minutos de descanso. Cada
+comando é conferido e repetido até três vezes, com 2 minutos de intervalo. A partida só
+se repete com a porta fechada e a sala ainda quente. Se a resposta do primeiro comando do
+par demorar mais de 25 segundos, o segundo não sai e a próxima leitura completa o par. Se
+o ar não confirmar, a falha aparece no monitor global do Node-RED; o desligamento continua
+sendo pedido a cada 10 minutos. O início e a devolução normais não geram aviso. Uma pausa
 de mais de 3 minutos do Node-RED recomeça a contagem de tempo.
 
 Os limites ficam em `nodered/tools/office-cooling-policy.mjs`, aplicados pelo mesmo

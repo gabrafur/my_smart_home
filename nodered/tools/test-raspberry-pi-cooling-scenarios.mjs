@@ -87,7 +87,8 @@ class House {
 
   async set(entity, state, attributes) {
     const before = this.states[entity];
-    this.states[entity] = { state: String(state), attributes: attributes ?? before.attributes };
+    const last_changed = before.state === String(state) ? before.last_changed : new Date(this.now).toISOString();
+    this.states[entity] = { state: String(state), attributes: attributes ?? before.attributes, last_changed };
     for (const node of nodes.values()) {
       if (node.type === "server-state-changed" && node.entities.entity.includes(entity)) {
         await this.changed(node, entity, before, this.states[entity], false);
@@ -186,9 +187,10 @@ class House {
         return;
       case "link in": return this.emit(node, 0, msg);
       case "switch": {
-        const value = node.property.split(".").reduce((item, key) => item?.[key], msg);
+        const value = node.propertyType === "jsonata" ? await this.jsonata(node.property, msg)
+          : node.property.split(".").reduce((item, key) => item?.[key], msg);
         const index = node.rules.findIndex((rule) => rule.t === "else" || (rule.t === "true" && value === true)
-          || (rule.t === "eq" && value === rule.v) || (rule.t === "neq" && value !== rule.v));
+          || (rule.t === "lt" && rule.vt === "num" && value < Number(rule.v)) || (rule.t === "eq" && value === rule.v) || (rule.t === "neq" && value !== rule.v));
         return index < 0 ? undefined : this.emit(node, index, msg);
       }
       case "change":
@@ -885,6 +887,71 @@ await scenario("escritório: sensor da sala mudo por 1 hora devolve o ar", async
   assert.deepEqual(house.ac, OFFICE);
   await house.run(5);
   assert.deepEqual(house.ac, OFF);
+});
+
+await scenario("escritório: quem desliga o próprio ar com a sala quente não o vê religar no mesmo dia", async () => {
+  const house = await office({ ac: ["cool", 20, "auto"] });
+  await house.user("off", null, "auto");
+  await house.run(120);
+  assert.deepEqual([house.ac, house.commands], [OFF, []]);
+  await house.room(25);
+  await house.run(12);
+  await house.room(29);
+  await house.run(12);
+  assert.deepEqual(house.ac, OFFICE, "sala fria por 10 minutos encerra a pausa");
+});
+
+await scenario("escritório: quem desliga durante a emergência não o vê religar no mesmo dia", async () => {
+  const house = await office({ ac: ["cool", 20, "auto"] });
+  await flag(house);
+  await house.run(5);
+  await house.user("off", null, "auto");
+  await house.run(90);
+  assert.deepEqual([house.ac, house.owned, house.commands.includes("set_temperature:23")], [OFF, "off", false]);
+});
+
+await scenario("escritório: quem desliga em qualquer segundo da partida encontra o ar desligado", async () => {
+  for (let second = 5; second <= 175; second += 10) {
+    const house = new House(HOT);
+    for (let step = 0; house.ac[1] !== 23 && step < 1200; step++) await house.run(1 / 60);
+    await house.run(second / 60);
+    const count = house.commands.length;
+    await house.user("off", null, "auto");
+    await house.run(120);
+    assert.deepEqual([house.ac, house.commands.length, house.errors], [OFF, count, []], `segundo ${second}`);
+  }
+});
+
+await scenario("escritório: a partida não se repete com a porta aberta", async () => {
+  const house = new House(HOT);
+  house.ignore.add("climate.set_hvac_mode");
+  for (let step = 0; !house.commands.length && step < 1200; step++) await house.run(1 / 60);
+  await house.door("on");
+  house.ignore.clear();
+  await house.run(20);
+  assert.deepEqual([house.ac, house.commands.filter((item) => item === "set_hvac_mode:cool").length, house.errors], [OFF, 1, []]);
+});
+
+await scenario("escritório: resposta atrasada de um comando não envia o seguinte por cima da emergência", async () => {
+  for (const phase of ["start", "stop"]) {
+    const house = phase === "start" ? new House(HOT) : await office();
+    if (phase === "stop") await house.room(25);
+    const receive = house.receive.bind(house);
+    let late = 0;
+    const after = ["rpi_office_cool", "rpi_office_restore"].map((id) => nodes.get(id).wires[0][0]);
+    // The first command takes effect at once, but its answer only arrives 90 s later.
+    house.receive = async (node, msg) => late === 0 && after.includes(node?.id)
+      ? void (late = house.later(90000, () => receive(node, msg))) : receive(node, msg);
+    for (let second = 0; !late && second < 1200; second++) await house.run(1 / 60);
+    await flag(house);
+    const seen = [];
+    for (let second = 0; (house.owned !== "on" || house.ac[1] !== 16) && second < 240; second++) await house.run(1 / 60);
+    for (let second = 0; second < 120; second++) { await house.run(1 / 60); seen.push(house.ac.slice(0, 2).join("/")); }
+    assert.deepEqual([...new Set(seen)], ["cool/16"], phase);
+    await house.room(25);
+    await house.run(45);
+    assert.deepEqual([house.ac, house.owned], [OFF, "off"], phase);
+  }
 });
 
 console.log(`Raspberry Pi cooling scenarios: ${scenarios} OK`);

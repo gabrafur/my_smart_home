@@ -83,11 +83,11 @@ export function applyCoolingNoticeCatalogs(flows, byId = new Map(flows.map((node
         ($exists(${startOrigin("en")}) ? ${startOrigin("en")} : start_source) &
         ". The previous settings will be restored after the CPU stays ${normalEn}. What to do: nothing now; if it repeats, check the Raspberry Pi fan and airflow."`),
     recovered: notice("Raspberry Pi - temperatura normalizada",
-      `(stop_source = "start_cancelled" ? "A CPU esfriou antes de o resfriamento ser confirmado." : "A CPU permaneceu ${normalPt}.") &
+      `(stop_source = "start_cancelled" ? "A CPU esfriou antes de o resfriamento ser confirmado." : stop_source = "temperature_window" ? "A CPU permaneceu ${normalPt}." : "A CPU está abaixo de ${celsiusText(RPI_COOLING.stopBelowCelsius)} °C.") &
         (${numeric} ? " Agora está em " & ${temperature} & " °C. " : " ") & ${restoredPt} &
         ($exists(${stopOriginPt}) ? " Origem: " & ${stopOriginPt} & "." : "")`,
       "resolved", "Raspberry Pi: temperature back to normal",
-      `(stop_source = "start_cancelled" ? "The CPU cooled down before the cooling was confirmed." : "The CPU stayed ${normalEn}.") &
+      `(stop_source = "start_cancelled" ? "The CPU cooled down before the cooling was confirmed." : stop_source = "temperature_window" ? "The CPU stayed ${normalEn}." : "The CPU is below ${RPI_COOLING.stopBelowCelsius} °C.") &
         (${numeric} ? " It is now at " & ${temperature} & " °C. " : " ") & ${restoredEn} &
         ($exists(${stopOriginEn}) ? " Trigger: " & ${stopOriginEn} & "." : "")`),
     failed: notice("Raspberry Pi - falha no resfriamento automático",

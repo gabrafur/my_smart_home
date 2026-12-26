@@ -114732,7 +114732,7 @@
                 "t": "set",
                 "p": "cooling_notice",
                 "pt": "msg",
-                "to": "{\"title\":\"Raspberry Pi - temperatura normalizada\",\"message\":(stop_source = \"start_cancelled\" ? \"A CPU esfriou antes de o resfriamento ser confirmado.\" : \"A CPU permaneceu abaixo de 62 °C por 10 minutos.\") &\n        ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" Agora está em \" & $string(trigger_temperature) & \" °C. \" : \" \") & (release_partial and restore.state = \"off\" ? \"O ar-condicionado estava desligado antes, mas não confirmou o desligamento e pode ter ficado ligado. O que fazer: verifique e desligue-o, se não precisar.\" :\n    release_partial ? \"O ar-condicionado respondeu, mas não confirmou todos os ajustes de antes. O que fazer: confira o ajuste dele.\" :\n    left_off ? \"O ar-condicionado foi desligado por alguém durante o resfriamento e continua desligado.\" : restore.state = \"off\" ? \"O ar-condicionado foi desligado, como estava antes da emergência.\" :\n    \"O estado anterior do ar-condicionado foi restaurado (modo \" & restore.state & \", \" & $string(restore.temperature) & \" °C, ventilação \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" O estado anterior não estava disponível, então o ar ficou ligado. O que fazer: desligue-o se não precisar.\" : \"\") &\n        ($exists($lookup({\"temperature_window\":\"temperatura normal sustentada\",\n    \"thermal_limit_window\":\"fim do tempo mínimo de resfriamento\",\"startup_reconciliation\":\"conferência na inicialização\",\n    \"start_cancelled\":\"início cancelado\"}, stop_source)) ? \" Origem: \" & $lookup({\"temperature_window\":\"temperatura normal sustentada\",\n    \"thermal_limit_window\":\"fim do tempo mínimo de resfriamento\",\"startup_reconciliation\":\"conferência na inicialização\",\n    \"start_cancelled\":\"início cancelado\"}, stop_source) & \".\" : \"\"),\"severity\":\"resolved\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: temperature back to normal\",\"message\":(stop_source = \"start_cancelled\" ? \"The CPU cooled down before the cooling was confirmed.\" : \"The CPU stayed below 62 °C for 10 minutes.\") &\n        ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" It is now at \" & $string(trigger_temperature) & \" °C. \" : \" \") & (release_partial and restore.state = \"off\" ? \"The air conditioner was off before, but it did not confirm turning off and may still be on. What to do: check it and turn it off if you do not need it.\" :\n    release_partial ? \"The air conditioner answered but did not confirm all its previous settings. What to do: check its settings.\" :\n    left_off ? \"Someone turned the air conditioner off during the cooling, and it stays off.\" : restore.state = \"off\" ? \"The air conditioner was turned off, as it was before the emergency.\" :\n    \"The air conditioner's previous settings were restored (\" & restore.state & \" mode, \" & $string(restore.temperature) & \" °C, fan speed \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" The previous settings were unavailable, so the air conditioner was left on. What to do: turn it off if you do not need it.\" : \"\") &\n        ($exists($lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"thermal_limit_window\":\"end of the minimum cooling time\",\"startup_reconciliation\":\"startup check\",\"start_cancelled\":\"start cancelled\"}, stop_source)) ? \" Trigger: \" & $lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"thermal_limit_window\":\"end of the minimum cooling time\",\"startup_reconciliation\":\"startup check\",\"start_cancelled\":\"start cancelled\"}, stop_source) & \".\" : \"\")}}}",
+                "to": "{\"title\":\"Raspberry Pi - temperatura normalizada\",\"message\":(stop_source = \"start_cancelled\" ? \"A CPU esfriou antes de o resfriamento ser confirmado.\" : stop_source = \"temperature_window\" ? \"A CPU permaneceu abaixo de 62 °C por 10 minutos.\" : \"A CPU está abaixo de 62 °C.\") &\n        ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" Agora está em \" & $string(trigger_temperature) & \" °C. \" : \" \") & (release_partial and restore.state = \"off\" ? \"O ar-condicionado estava desligado antes, mas não confirmou o desligamento e pode ter ficado ligado. O que fazer: verifique e desligue-o, se não precisar.\" :\n    release_partial ? \"O ar-condicionado respondeu, mas não confirmou todos os ajustes de antes. O que fazer: confira o ajuste dele.\" :\n    left_off ? \"O ar-condicionado foi desligado por alguém durante o resfriamento e continua desligado.\" : restore.state = \"off\" ? \"O ar-condicionado foi desligado, como estava antes da emergência.\" :\n    \"O estado anterior do ar-condicionado foi restaurado (modo \" & restore.state & \", \" & $string(restore.temperature) & \" °C, ventilação \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" O estado anterior não estava disponível, então o ar ficou ligado. O que fazer: desligue-o se não precisar.\" : \"\") &\n        ($exists($lookup({\"temperature_window\":\"temperatura normal sustentada\",\n    \"thermal_limit_window\":\"fim do tempo mínimo de resfriamento\",\"startup_reconciliation\":\"conferência na inicialização\",\n    \"start_cancelled\":\"início cancelado\"}, stop_source)) ? \" Origem: \" & $lookup({\"temperature_window\":\"temperatura normal sustentada\",\n    \"thermal_limit_window\":\"fim do tempo mínimo de resfriamento\",\"startup_reconciliation\":\"conferência na inicialização\",\n    \"start_cancelled\":\"início cancelado\"}, stop_source) & \".\" : \"\"),\"severity\":\"resolved\",\n    \"translations\":{\"en\":{\"title\":\"Raspberry Pi: temperature back to normal\",\"message\":(stop_source = \"start_cancelled\" ? \"The CPU cooled down before the cooling was confirmed.\" : stop_source = \"temperature_window\" ? \"The CPU stayed below 62 °C for 10 minutes.\" : \"The CPU is below 62 °C.\") &\n        ($contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/) ? \" It is now at \" & $string(trigger_temperature) & \" °C. \" : \" \") & (release_partial and restore.state = \"off\" ? \"The air conditioner was off before, but it did not confirm turning off and may still be on. What to do: check it and turn it off if you do not need it.\" :\n    release_partial ? \"The air conditioner answered but did not confirm all its previous settings. What to do: check its settings.\" :\n    left_off ? \"Someone turned the air conditioner off during the cooling, and it stays off.\" : restore.state = \"off\" ? \"The air conditioner was turned off, as it was before the emergency.\" :\n    \"The air conditioner's previous settings were restored (\" & restore.state & \" mode, \" & $string(restore.temperature) & \" °C, fan speed \" & $string(restore.fan_mode) & \").\") &\n    (restore_fallback ? \" The previous settings were unavailable, so the air conditioner was left on. What to do: turn it off if you do not need it.\" : \"\") &\n        ($exists($lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"thermal_limit_window\":\"end of the minimum cooling time\",\"startup_reconciliation\":\"startup check\",\"start_cancelled\":\"start cancelled\"}, stop_source)) ? \" Trigger: \" & $lookup({\"temperature_window\":\"sustained lower temperature\",\n    \"thermal_limit_window\":\"end of the minimum cooling time\",\"startup_reconciliation\":\"startup check\",\"start_cancelled\":\"start cancelled\"}, stop_source) & \".\" : \"\")}}}",
                 "tot": "jsonata"
             }
         ],
@@ -127162,15 +127162,17 @@
             "rpi_office_read",
             "rpi_office_decide",
             "rpi_office_cool",
+            "rpi_office_target_guard",
             "rpi_office_target",
             "rpi_office_restore",
+            "rpi_office_off_guard",
             "rpi_office_off",
             "rpi_office_catch",
             "rpi_office_refused"
         ],
         "x": 64,
         "y": 1539,
-        "w": 1792,
+        "w": 2052,
         "h": 222
     },
     {
@@ -127256,7 +127258,7 @@
         "id": "rpi_office_decide",
         "type": "function",
         "name": "> 28 °C por 10 min liga; < 26 °C ou porta aberta devolve",
-        "func": "const KEY = \"rpi_office_cooling_v1\";\nconst STORE = \"persistent\";\nconst MINUTE = 60000;\nconst now = Date.now();\nconst s = { ...(flow.get(KEY, STORE) ?? {}) };\nconst mode = msg.office_ac?.state;\nconst attributes = msg.office_ac?.attributes ?? {};\nconst target = Number.parseFloat(attributes.temperature);\nconst room = Number.parseFloat(attributes.current_temperature);\nconst known = Boolean(mode) && ![\"unknown\", \"unavailable\"].includes(mode);\n\n// Uma pausa longa (Node-RED ou Home Assistant fora) recomeça a contagem.\nif (now - Number(s.tick || 0) > 3 * MINUTE) s.hot = s.cool = s.open = s.blind = s.changed = null;\ns.tick = now;\nconst since = (key, active) => { s[key] = active ? s[key] ?? now : null; };\nconst lasted = (key, minutes) => Boolean(s[key]) && now - s[key] >= minutes * MINUTE - 5000;\nsince(\"hot\", known && room > 28);\nsince(\"cool\", known && room < 26);\nsince(\"open\", msg.office_door === \"on\");\nsince(\"blind\", !known || !Number.isFinite(room));\nconst today = new Date(now).toDateString();\nif (s.manual !== today || lasted(\"cool\", 10)) s.manual = null;\n\nconst finish = (text, output = null, color = \"grey\") => {\n    flow.set(KEY, s, STORE);\n    if (output !== null) flow.set(\"rpi_office_cooling_command_at\", now);\n    node.status({ fill: color, shape: s.phase ? \"dot\" : \"ring\", text });\n    const out = [null, null];\n    if (output !== null) out[output] = { office_previous: s.previous };\n    return out;\n};\nconst leave = (text) => {\n    s.phase = s.changed = null;\n    s.manual = today;\n    return finish(text, null, \"blue\");\n};\nconst send = (phase, attempt) => {\n    Object.assign(s, { phase, attempt, at: now, changed: null });\n    return finish(phase === \"start\" ? \"ligando em 23 °C\" : \"devolvendo o ar\", phase === \"start\" ? 0 : 1, \"yellow\");\n};\n\n// A emergência da CPU tem prioridade: aqui só se observa.\nif (msg.cooling_owner !== \"off\" || flow.get(\"rpi_emergency_cooling_operation\")) {\n    s.changed = null;\n    return finish(\"emergência da CPU no controle\", null, \"red\");\n}\nconst ours = mode === \"cool\" && target === 23;\n// Entre os dois comandos o ar pode estar em frio ainda com o ajuste anterior.\nconst halfway = mode === \"cool\" && target === s.previous;\n\nif (!s.phase) {\n    if (!lasted(\"hot\", 10)) return finish(\"temperatura normal\", null, \"green\");\n    if (mode !== \"off\") return finish(\"ar já ligado: sem ação\");\n    if (s.manual) return finish(\"alguém mexeu no ar hoje: sem ação\", null, \"blue\");\n    if (msg.office_door !== \"off\") return finish(\"porta aberta ou sem leitura\");\n    if (now - Number(s.released || 0) < 5 * MINUTE) return finish(\"descanso do compressor\");\n    const last = Number.parseFloat(msg.last_set?.temperature);\n    // 16 °C pode ser sobra de uma emergência.\n    s.previous = last > 16 && last <= 30 ? last : 23;\n    return send(\"start\", 1);\n}\n\nif (!known) return finish(\"ar sem resposta: aguardando\", null, \"red\");\nconst waited = now - s.at;\n\nif (s.phase === \"start\") {\n    if (ours) s.phase = \"on\";\n    else if (mode !== \"off\" && !halfway) return leave(\"alguém mexeu no ar: controle solto\");\n    else if (waited < 2 * MINUTE - 5000) return finish(\"confirmando\", null, \"yellow\");\n    else if (s.attempt < 3) return send(\"start\", s.attempt + 1);\n    else {\n        node.error(\"O ar do escritório não confirmou frio a 23 °C após 3 tentativas.\", msg);\n        s.manual = today;\n        return send(\"stop\", 1);\n    }\n}\n\nif (s.phase === \"on\") {\n    if (!ours) {\n        s.changed = s.changed ?? now;\n        return lasted(\"changed\", 1) ? leave(\"alguém mexeu no ar: controle solto\") : finish(\"ajuste diferente: conferindo\", null, \"yellow\");\n    }\n    s.changed = null;\n    if (lasted(\"cool\", 10) || lasted(\"open\", 1) || lasted(\"blind\", 60)) return send(\"stop\", 1);\n    return finish(\"resfriando o escritório\", null, \"green\");\n}\n\nif (mode === \"off\") {\n    s.phase = null;\n    s.released = now;\n    return finish(\"devolvido: desligado\", null, \"green\");\n}\nif (!ours && !halfway) return leave(\"alguém mexeu no ar: controle solto\");\nif (waited < (s.attempt < 3 ? 2 : 10) * MINUTE - 5000) return finish(\"confirmando\", null, \"yellow\");\nif (s.attempt === 3) node.error(\"O ar do escritório não confirmou o desligamento após 3 tentativas. Nova tentativa a cada 10 minutos.\", msg);\nreturn send(\"stop\", s.attempt + 1);",
+        "func": "const KEY = \"rpi_office_cooling_v1\";\nconst STORE = \"persistent\";\nconst MINUTE = 60000;\nconst now = Date.now();\nconst s = { ...(flow.get(KEY, STORE) ?? {}) };\nconst mode = msg.office_ac?.state;\nconst attributes = msg.office_ac?.attributes ?? {};\nconst target = Number.parseFloat(attributes.temperature);\nconst room = Number.parseFloat(attributes.current_temperature);\nconst known = Boolean(mode) && ![\"unknown\", \"unavailable\"].includes(mode);\n\n// Uma pausa longa (Node-RED ou Home Assistant fora) recomeça a contagem.\nif (now - Number(s.tick || 0) > 3 * MINUTE) s.hot = s.cool = s.open = s.blind = s.changed = null;\ns.tick = now;\nconst since = (key, active) => { s[key] = active ? s[key] ?? now : null; };\nconst lasted = (key, minutes) => Boolean(s[key]) && now - s[key] >= minutes * MINUTE - 5000;\nsince(\"hot\", known && room > 28);\nsince(\"cool\", known && room < 26);\nsince(\"open\", msg.office_door === \"on\");\nsince(\"blind\", !known || !Number.isFinite(room));\nconst today = new Date(now).toDateString();\nif (s.manual !== today || lasted(\"cool\", 10)) s.manual = null;\nconst previousMode = s.mode;\n\nconst finish = (text, output = null, color = \"grey\") => {\n    flow.set(KEY, s, STORE);\n    if (output !== null) flow.set(\"rpi_office_cooling_command_at\", now);\n    node.status({ fill: color, shape: s.phase ? \"dot\" : \"ring\", text });\n    const out = [null, null];\n    if (output !== null) out[output] = { office_previous: s.previous, office_sent_at: now };\n    return out;\n};\nconst leave = (text) => {\n    s.phase = s.changed = null;\n    s.manual = today;\n    return finish(text, null, \"blue\");\n};\nconst send = (phase, attempt) => {\n    Object.assign(s, { phase, attempt, at: now, changed: null, interrupted: null });\n    return finish(phase === \"start\" ? \"ligando em 23 °C\" : \"devolvendo o ar\", phase === \"start\" ? 0 : 1, \"yellow\");\n};\n\n// A emergência da CPU tem prioridade: aqui só se observa.\nif (msg.cooling_owner !== \"off\" || flow.get(\"rpi_emergency_cooling_operation\")) {\n    s.changed = null;\n    s.interrupted = true;\n    return finish(\"emergência da CPU no controle\", null, \"red\");\n}\nif (known) s.mode = mode;\nconst ours = mode === \"cool\" && target === 23;\n// Entre os dois comandos o ar pode estar em frio ainda com o ajuste anterior.\nconst halfway = mode === \"cool\" && target === s.previous;\n\nif (!s.phase) {\n    // Alguém desligou o próprio ar: a sala quente não o religa no mesmo dia.\n    if (mode === \"off\" && previousMode && previousMode !== \"off\") s.manual = today;\n    if (!lasted(\"hot\", 10)) return finish(\"temperatura normal\", null, \"green\");\n    if (mode !== \"off\") return finish(\"ar já ligado: sem ação\");\n    if (s.manual) return finish(\"alguém mexeu no ar hoje: sem ação\", null, \"blue\");\n    if (msg.office_door !== \"off\") return finish(\"porta aberta ou sem leitura\");\n    if (now - Number(s.released || 0) < 5 * MINUTE) return finish(\"descanso do compressor\");\n    const last = Number.parseFloat(msg.last_set?.temperature);\n    // 16 °C pode ser sobra de uma emergência.\n    s.previous = last > 16 && last <= 30 ? last : 23;\n    return send(\"start\", 1);\n}\n\nif (!known) return finish(\"ar sem resposta: aguardando\", null, \"red\");\nconst waited = now - s.at;\n\nif (s.phase === \"start\") {\n    if (ours) s.phase = \"on\";\n    else if (mode !== \"off\" && !halfway) return leave(\"alguém mexeu no ar: controle solto\");\n    // Ligou e voltou a desligar depois do comando, sem emergência no meio: foi alguém.\n    else if (mode === \"off\" && !s.interrupted && Date.parse(msg.office_ac.last_changed) > s.at) return leave(\"alguém desligou o ar: controle solto\");\n    else if (waited < 2 * MINUTE - 5000) return finish(\"confirmando\", null, \"yellow\");\n    else if (msg.office_door !== \"off\" || !(room >= 26)) return send(\"stop\", 1);\n    else if (s.attempt < 3) return send(\"start\", s.attempt + 1);\n    else {\n        node.error(\"O ar do escritório não confirmou frio a 23 °C após 3 tentativas.\", msg);\n        s.manual = today;\n        return send(\"stop\", 1);\n    }\n}\n\nif (s.phase === \"on\") {\n    if (!ours) {\n        s.changed = s.changed ?? now;\n        return lasted(\"changed\", 1) ? leave(\"alguém mexeu no ar: controle solto\") : finish(\"ajuste diferente: conferindo\", null, \"yellow\");\n    }\n    s.changed = null;\n    if (lasted(\"cool\", 10) || lasted(\"open\", 1) || lasted(\"blind\", 60)) return send(\"stop\", 1);\n    return finish(\"resfriando o escritório\", null, \"green\");\n}\n\nif (mode === \"off\") {\n    s.phase = null;\n    s.released = now;\n    return finish(\"devolvido: desligado\", null, \"green\");\n}\nif (!ours && !halfway) return leave(\"alguém mexeu no ar: controle solto\");\nif (waited < (s.attempt < 3 ? 2 : 10) * MINUTE - 5000) return finish(\"confirmando\", null, \"yellow\");\nif (s.attempt === 3) node.error(\"O ar do escritório não confirmou o desligamento após 3 tentativas. Nova tentativa a cada 10 minutos.\", msg);\nreturn send(\"stop\", s.attempt + 1);",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -127302,7 +127304,7 @@
         "version": 7,
         "wires": [
             [
-                "rpi_office_target"
+                "rpi_office_target_guard"
             ]
         ],
         "x": 1280,
@@ -127337,7 +127339,7 @@
         "wires": [
             []
         ],
-        "x": 1530,
+        "x": 1830,
         "y": 1580
     },
     {
@@ -127368,7 +127370,7 @@
         "version": 7,
         "wires": [
             [
-                "rpi_office_off"
+                "rpi_office_off_guard"
             ]
         ],
         "x": 1290,
@@ -127403,7 +127405,7 @@
         "wires": [
             []
         ],
-        "x": 1560,
+        "x": 1850,
         "y": 1660,
         "outputs": 1
     },
@@ -127445,6 +127447,58 @@
         "y": 1720,
         "wires": [
             []
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "id": "rpi_office_target_guard",
+        "type": "switch",
+        "name": "Resposta em até 25 s?",
+        "property": "$millis() - office_sent_at",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "lt",
+                "v": "25000",
+                "vt": "num"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 1560,
+        "y": 1580,
+        "wires": [
+            [
+                "rpi_office_target"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "id": "rpi_office_off_guard",
+        "type": "switch",
+        "name": "Resposta em até 25 s?",
+        "property": "$millis() - office_sent_at",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "lt",
+                "v": "25000",
+                "vt": "num"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 1560,
+        "y": 1660,
+        "wires": [
+            [
+                "rpi_office_off"
+            ]
         ]
     }
 ]

@@ -18,6 +18,8 @@ const AC = "climate.ar_condicionado_escritorio";
 // Read by the emergency start lock: a command of this rule may still be on its way to the air conditioner.
 export const OFFICE_BUSY = '"rpi_office_cooling_command_at"';
 export const OFFICE_BUSY_MS = 30000;
+// The second command of a pair is dropped after this, so it never lands on top of the emergency.
+const PAIR_MS = 25000;
 const R = OFFICE_COOLING;
 
 const DECISION = `const KEY = "rpi_office_cooling_v1";
@@ -42,13 +44,14 @@ since("open", msg.office_door === "on");
 since("blind", !known || !Number.isFinite(room));
 const today = new Date(now).toDateString();
 if (s.manual !== today || lasted("cool", ${R.forMinutes})) s.manual = null;
+const previousMode = s.mode;
 
 const finish = (text, output = null, color = "grey") => {
     flow.set(KEY, s, STORE);
     if (output !== null) flow.set(${OFFICE_BUSY}, now);
     node.status({ fill: color, shape: s.phase ? "dot" : "ring", text });
     const out = [null, null];
-    if (output !== null) out[output] = { office_previous: s.previous };
+    if (output !== null) out[output] = { office_previous: s.previous, office_sent_at: now };
     return out;
 };
 const leave = (text) => {
@@ -57,20 +60,24 @@ const leave = (text) => {
     return finish(text, null, "blue");
 };
 const send = (phase, attempt) => {
-    Object.assign(s, { phase, attempt, at: now, changed: null });
+    Object.assign(s, { phase, attempt, at: now, changed: null, interrupted: null });
     return finish(phase === "start" ? "ligando em ${R.setPointCelsius} °C" : "devolvendo o ar", phase === "start" ? 0 : 1, "yellow");
 };
 
 // A emergência da CPU tem prioridade: aqui só se observa.
 if (msg.cooling_owner !== "off" || flow.get("rpi_emergency_cooling_operation")) {
     s.changed = null;
+    s.interrupted = true;
     return finish("emergência da CPU no controle", null, "red");
 }
+if (known) s.mode = mode;
 const ours = mode === "cool" && target === ${R.setPointCelsius};
 // Entre os dois comandos o ar pode estar em frio ainda com o ajuste anterior.
 const halfway = mode === "cool" && target === s.previous;
 
 if (!s.phase) {
+    // Alguém desligou o próprio ar: a sala quente não o religa no mesmo dia.
+    if (mode === "off" && previousMode && previousMode !== "off") s.manual = today;
     if (!lasted("hot", ${R.forMinutes})) return finish("temperatura normal", null, "green");
     if (mode !== "off") return finish("ar já ligado: sem ação");
     if (s.manual) return finish("alguém mexeu no ar hoje: sem ação", null, "blue");
@@ -88,7 +95,10 @@ const waited = now - s.at;
 if (s.phase === "start") {
     if (ours) s.phase = "on";
     else if (mode !== "off" && !halfway) return leave("alguém mexeu no ar: controle solto");
+    // Ligou e voltou a desligar depois do comando, sem emergência no meio: foi alguém.
+    else if (mode === "off" && !s.interrupted && Date.parse(msg.office_ac.last_changed) > s.at) return leave("alguém desligou o ar: controle solto");
     else if (waited < 2 * MINUTE - 5000) return finish("confirmando", null, "yellow");
+    else if (msg.office_door !== "off" || !(room >= ${R.stopBelowCelsius})) return send("stop", 1);
     else if (s.attempt < 3) return send("start", s.attempt + 1);
     else {
         node.error("O ar do escritório não confirmou frio a ${R.setPointCelsius} °C após 3 tentativas.", msg);
@@ -132,7 +142,7 @@ export function applyOfficeCooling(flows) {
   });
   const group = {
     id: GROUP, type: "group", z: TAB, name: "5. Escritório quente: ar preventivo (a emergência da CPU tem prioridade)",
-    style: { ...byId.get("rpi_thermal_group").style }, nodes: members, x: 64, y: 1539, w: 1792, h: 222,
+    style: { ...byId.get("rpi_thermal_group").style }, nodes: members, x: 64, y: 1539, w: 2052, h: 222,
   };
   if (byId.has(GROUP)) Object.assign(byId.get(GROUP), group);
   else { flows.push(group); byId.set(GROUP, group); }
@@ -149,10 +159,15 @@ export function applyOfficeCooling(flows) {
     name: `> ${R.startAboveCelsius} °C por ${R.forMinutes} min liga; < ${R.stopBelowCelsius} °C ou porta aberta devolve`,
     func: DECISION, outputs: 2, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x: 860, y: 1620,
     wires: [["rpi_office_cool"], ["rpi_office_restore"]] });
-  service("rpi_office_cool", "Ligar em modo frio", "2e77d30f5abbb9e8", "climate.set_hvac_mode", '{"hvac_mode":"cool"}', 1280, 1580, [["rpi_office_target"]]);
-  service("rpi_office_target", `Ajustar ${R.setPointCelsius} °C`, "cc598d0965e30fe5", "climate.set_temperature", `{"temperature":${R.setPointCelsius}}`, 1530, 1580, [[]]);
-  service("rpi_office_restore", "Devolver ajuste anterior", "abef0869bb9f8954", "climate.set_temperature", '{"temperature":office_previous}', 1290, 1660, [["rpi_office_off"]]);
-  service("rpi_office_off", "Desligar, como estava", "58fc2938de8879ce", "climate.turn_off", byId.get("58fc2938de8879ce").data, 1560, 1660, [[]]);
+  // A late answer drops the second command; the next reading completes the pair.
+  const guard = (id, y, next) => put({ id, type: "switch", name: "Resposta em até 25 s?", property: "$millis() - office_sent_at",
+    propertyType: "jsonata", rules: [{ t: "lt", v: String(PAIR_MS), vt: "num" }], checkall: "true", repair: false, outputs: 1, x: 1560, y, wires: [[next]] });
+  service("rpi_office_cool", "Ligar em modo frio", "2e77d30f5abbb9e8", "climate.set_hvac_mode", '{"hvac_mode":"cool"}', 1280, 1580, [["rpi_office_target_guard"]]);
+  guard("rpi_office_target_guard", 1580, "rpi_office_target");
+  service("rpi_office_target", `Ajustar ${R.setPointCelsius} °C`, "cc598d0965e30fe5", "climate.set_temperature", `{"temperature":${R.setPointCelsius}}`, 1830, 1580, [[]]);
+  service("rpi_office_restore", "Devolver ajuste anterior", "abef0869bb9f8954", "climate.set_temperature", '{"temperature":office_previous}', 1290, 1660, [["rpi_office_off_guard"]]);
+  guard("rpi_office_off_guard", 1660, "rpi_office_off");
+  service("rpi_office_off", "Desligar, como estava", "58fc2938de8879ce", "climate.turn_off", byId.get("58fc2938de8879ce").data, 1850, 1660, [[]]);
   put({ id: "rpi_office_catch", type: "catch", name: "Comando recusado", scope: ["rpi_office_cool", "rpi_office_target", "rpi_office_restore", "rpi_office_off"],
     uncaught: false, x: 180, y: 1720, wires: [["rpi_office_refused"]] });
   put({ id: "rpi_office_refused", type: "function", name: "Registrar: a próxima leitura tenta de novo",
