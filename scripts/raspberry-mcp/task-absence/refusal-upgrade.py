@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TARGET = Path('/var/lib/raspberry-mcp/root/app/task-absence-route.mjs')
 V1_SHA256 = 'ac7ce5db10154e8d7955d8d39d1e38e04acfb3134d625b9a488fb53ca7f12fb1'
-V2_SHA256 = '554a4a9b6c83a33732b97548ab756d944efdcb523823b2dd368c8019be86f9b3'
+V2_SHA256 = '0f8a61325cf1e7f4dc654ef324f0b14608e12ef6c21284e073d251ea4482eaf2'
 SAVED = HERE / 'BEFORE-REFUSAL' / TARGET.name
 
 

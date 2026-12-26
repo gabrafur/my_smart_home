@@ -4,7 +4,9 @@ One request per socket connection (systemd Accept=yes). Opens two existing store
 writes, retries or sends anything:
   - the MCP event registry (Home Assistant notification events: object_id, revision, phase, time; task
     terminal events), retained rows and the archive;
-  - the task-control job store (tasks, sends, audit with the authenticated incident binding, results).
+  - the two task registries (tasks, sends, audit with the authenticated incident binding, results): the one
+    Eva's tasks use since 2026-12-22 and the one of the retired connector, which only holds earlier tasks.
+    Results older than a day move to an archive beside each registry and are read from there.
 
 Link basis, strongest first: `authenticated_incident_binding` (audit row incident_binding_v1:<object>:<revision>
 written by the adapter before the send), then `identity_recipe` (task_key eva-workspace-<object prefix 32>, send id =
@@ -20,9 +22,13 @@ import re
 import sqlite3
 import sys
 import time
+import zlib
+from pathlib import Path
 
 EVENTS_DB = '/var/lib/raspberry-mcp-events/events.sqlite3'
-JOBS_DB = '/var/lib/raspberry-mcp-operations/task-control/jobs.sqlite3'
+# Oldest first: adopted tasks exist in both and the current registry wins.
+JOBS_DBS = ('/var/lib/raspberry-mcp-operations/task-control/jobs.sqlite3',
+            '/var/lib/raspberry-eva-tasks-private/ledger/tasks.sqlite')
 TOOL = 'incident_chain_read'
 OBJECT = re.compile(r'[0-9a-f]{64}')
 OPERATION = re.compile(r'[0-9a-f]{32}')
@@ -107,19 +113,40 @@ def load_events(db, since):
     return objects, terminals
 
 
-def load_jobs(db, since):
+def archived_send(db, path, sid):
+    """Settled sends keep a marker in the registry; the row itself is in task-history.sqlite3."""
+    ref = db.execute("SELECT version FROM history_refs WHERE kind='sends' AND id=?", (sid,)).fetchone()
+    if not ref:
+        return {}
+    archive = connect(Path(path).with_name('task-history.sqlite3'))
+    try:
+        body = archive.execute("SELECT body FROM snapshots WHERE kind='sends' AND id=? AND version=?", (sid, ref[0])).fetchone()
+        value = json.loads(zlib.decompressobj().decompress(body[0], 1048576)) if body else {}
+        return value if value.get('id') == sid else {}
+    except (ValueError, zlib.error):
+        return {}
+    finally:
+        archive.close()
+
+
+def load_jobs(db, since, path=None):
     tasks = {tid: {'task_key': key, 'created': created} for tid, key, created in
              db.execute('SELECT id, task_key, created FROM tasks WHERE updated >= ? OR created >= ?', (since, since))}
-    sends = {}
+    sends, bindings = {}, {}
     for sid, task, state, created, updated, result in db.execute(
             'SELECT id, task, state, created, updated, result FROM sends WHERE updated >= ? OR created >= ?', (since, since)):
         try:
             value = json.loads(result) if result else {}
         except ValueError:
             value = {}
+        if path and value == {'history_archive': True}:
+            old = archived_send(db, path, sid)
+            value = json.loads((old.get('row') or {}).get('result') or '{}')
+            bound = old.get('incident_binding') or {}
+            if OBJECT.fullmatch(str(bound.get('object_id'))) and OBJECT.fullmatch(str(bound.get('revision'))):
+                bindings[sid] = (bound['object_id'], bound['revision'])
         sends[sid] = {'task': task, 'state': state, 'created': created, 'updated': updated,
                       'result': value if isinstance(value, dict) else {}}
-    bindings = {}
     for sid, state in db.execute("SELECT id, state FROM audit WHERE state LIKE 'incident_binding_v1:%'"):
         match = BINDING.fullmatch(state)
         if match:
@@ -170,6 +197,8 @@ def verify(phases, sends):
     removed = [at for at, phase, _ in phases if phase == 'removed']
     last_phase = phases[-1][1] if phases else None
     done = [s for s in sends if s['completed_at']]
+    if not sends:
+        return {'state': 'no_task_linked', 'at': iso(phases[-1][0]) if phases else None, 'basis': 'last_retained_notification_event'}
     if not done:
         return {'state': 'no_completion_yet', 'at': None, 'basis': 'task_not_completed'}
     completed = max(stamp(s['completed_at']) for s in done)
@@ -183,9 +212,12 @@ def verify(phases, sends):
     return {'state': 'unknown', 'at': None, 'basis': 'no_retained_notification_event'}
 
 
-def build(objects, terminals, tasks, sends, bindings):
+def build(objects, terminals, tasks, sends, bindings, wanted=None):
     out = []
-    for obj, linked in link(objects, tasks, sends, bindings).items():
+    linked_objects = link(objects, tasks, sends, bindings)
+    if wanted in objects:
+        linked_objects.setdefault(wanted, {})  # asked for by ID: show the notification even without a task
+    for obj, linked in linked_objects.items():
         phases = objects.get(obj, [])
         rows = [send_row(sid, basis, rev, sends[sid], tasks.get(sends[sid]['task']), terminals.get(sid))
                 for sid, (basis, rev) in sorted(linked.items(), key=lambda kv: sends[kv[0]]['created'])]
@@ -208,7 +240,7 @@ def build(objects, terminals, tasks, sends, bindings):
     return out
 
 
-def handle(request, events_db=EVENTS_DB, jobs_db=JOBS_DB, clock=time.time):
+def handle(request, events_db=EVENTS_DB, jobs_dbs=JOBS_DBS, clock=time.time):
     now = clock()
     base = {'source': 'read_only_event_registry_and_task_store', 'observed_at': iso(now), 'automatic_retry': False,
             'coverage': ['retained_events_and_archive_only', 'link_proves_origin_not_cause',
@@ -228,21 +260,28 @@ def handle(request, events_db=EVENTS_DB, jobs_db=JOBS_DB, clock=time.time):
     hours = args.get('window_hours') or 72
     since = now - hours * 3600
     try:
-        ev, jb = connect(events_db), connect(jobs_db)
-        objects, terminals = load_events(ev, since)
-        tasks, sends, bindings = load_jobs(jb, since)
+        objects, terminals = load_events(connect(events_db), since)
+        tasks, sends, bindings = {}, {}, {}
+        for path in jobs_dbs:
+            for merged, rows in zip((tasks, sends, bindings), load_jobs(connect(path), since, path)):
+                merged.update(rows)
     except sqlite3.Error:
         return dict(base, state='unknown', collection_error='store_unavailable', window_hours=hours)
-    chains = build(objects, terminals, tasks, sends, bindings)
-    if args.get('incident_id'):
-        chains = [c for c in chains if c['incident_id'] == args['incident_id']]
+    wanted = args.get('incident_id')
+    chains = build(objects, terminals, tasks, sends, bindings, wanted)
+    unlinked = sum(1 for o in objects if o not in {c['incident_id'] for c in chains if c['sends']})
+    if wanted:
+        chains = [c for c in chains if c['incident_id'] == wanted]
+        result = 'not_in_window' if not chains else 'found_with_task' if chains[0]['sends'] else 'found_without_task'
+        base['lookup'] = {'incident_id': wanted, 'result': result, 'next_step': 'repeat_with_window_hours_168'
+                          if result == 'not_in_window' and hours < 168 else None}
     if args.get('operation_id'):
         chains = [c for c in chains if any(s['operation_id'] == args['operation_id'] for s in c['sends'])]
     offset, size = args.get('offset') or 0, args.get('page_size') or 10
     page = chains[offset:offset + size]
     return dict(base, state='observed', window_hours=hours, total=len(chains), offset=offset,
                 next_offset=offset + size if offset + size < len(chains) else None, chains=page,
-                unlinked_notifications=sum(1 for o in objects if o not in {c['incident_id'] for c in chains}))
+                unlinked_notifications=unlinked)
 
 
 def main():

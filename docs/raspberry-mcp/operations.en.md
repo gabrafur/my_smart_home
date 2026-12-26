@@ -299,6 +299,11 @@ See the derivation and tests under
 
 ### Exact task lookup by incident
 
+`codex_task_find_incident` reads only the registry of the old connector, retired
+on December 22, 2026. Its `absent` says nothing about newer tasks. To find an
+incident, use `incident_chain_read` with `incident_id`, which reads both
+registries ([incident chain](reference/incident-chain.en.md)).
+
 Call `codex_task_find_incident` with `host=raspberry` and both full notice
 hashes, `object_id` and `revision`. The lookup checks the authenticated
 binding of receipts retained in `/mnt/data/docker`, including the adapter's

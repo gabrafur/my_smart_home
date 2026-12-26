@@ -53,6 +53,31 @@ for (const [response, request] of [
 const listed = {jsonrpc: '2.0', id: 1, result: {tools: []}};
 assert.equal(await via(listed, {jsonrpc: '2.0', id: 1, method: 'tools/list'}), listed);
 
+// The task service's own refusals are readable too.
+for (const reason of ['rate_limited', 'access_closed', 'resources_busy', 'prior_send_requires_reconciliation']) {
+  const v = (await via(error(reason), create)).result.structuredContent;
+  assert.deepEqual([v.state, v.reason, v.task_created, v.instruction_sent], ['refused', reason, false, false]);
+}
+// The capability list says what the task service would refuse now; silence is unknown, not open.
+{
+  const capabilities = {jsonrpc: '2.0', id: 7, method: 'tools/call', params: {name: 'maintenance_capabilities', arguments: {host: 'raspberry'}}};
+  const listing = () => ({jsonrpc: '2.0', id: 7, result: {structuredContent: {evidence: {data: {tool_names: ['x']}}}, content: [{type: 'text', text: '{}'}]}});
+  const read = async ask => {
+    const r = (await makeTaskAbsenceRoute(async () => listing(), ask)(capabilities)).result;
+    assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent);
+    assert.deepEqual(r.structuredContent.evidence.data.tool_names, ['x']);
+    return r.structuredContent.evidence.data.eva_task_admission;
+  };
+  const seen = {state: 'observed', create: {open: false, blocked_by: ['created_task_reserved']}};
+  assert.deepEqual(await read(async () => seen), seen);
+  for (const ask of [async () => { throw Error('scope_refused'); }, async () => null, undefined]) {
+    const v = await read(ask);
+    assert.deepEqual([v.state, v.collection_error, v.grants_permission], ['unknown', 'eva_task_admission_unavailable', false]);
+  }
+  const failed = {jsonrpc: '2.0', id: 7, result: {isError: true, content: []}};
+  assert.equal(await makeTaskAbsenceRoute(async () => failed, async () => seen)(capabilities), failed);
+}
+
 // The operator pins exactly the reviewed sources of this repository.
 const here = fileURLToPath(new URL('.', import.meta.url));
 const check = spawnSync('python3', ['-B', here + 'task-absence/install.py', 'selftest'], {encoding: 'utf8'});

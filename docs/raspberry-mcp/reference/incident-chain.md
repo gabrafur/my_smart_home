@@ -41,6 +41,7 @@ e `answer_withheld` continua indicando quando ela foi retida.
 | `resolved_before_completion` | O aviso sumiu antes do fim da tarefa |
 | `still_open` | O último evento retido do aviso é `added`/`updated` |
 | `no_completion_yet` | Nenhum envio terminou |
+| `no_task_linked` | O aviso existe, mas nenhuma tarefa está ligada a ele |
 | `unknown` | Não há evento retido do aviso |
 
 O vínculo prova a origem do pedido, não a causa. A remoção do aviso também não é prova
@@ -52,8 +53,15 @@ contados em `unlinked_notifications`, sem inventar vínculo.
 `incident_id` ou `operation_id` filtram. `window_hours` aceita 24, 72 ou 168 (padrão 72).
 `offset`/`page_size` vão até 20 cadeias por página.
 
+Com `incident_id`, `lookup.result` responde `found_with_task`, `found_without_task`
+ou `not_in_window`. O último vale só para a janela consultada: repita com 168 horas
+quando `next_step` pedir.
+
+A leitura cobre o registro atual das tarefas da Eva, o do conector antigo e o arquivo
+de cada um, para onde os resultados vão depois de um dia.
+
 O broker roda por conexão com usuário dinâmico e só a capacidade `CAP_DAC_READ_SEARCH`
-para abrir os dois bancos do dono em modo `ro`. Não tem rede nem escrita e não lê histórico
+para abrir os bancos de eventos e de tarefas em modo `ro`. Não tem rede nem escrita e não lê histórico
 bruto de thread.
 
 Código em [`scripts/raspberry-mcp/incident-chain/`](../../../scripts/raspberry-mcp/incident-chain/broker.py)

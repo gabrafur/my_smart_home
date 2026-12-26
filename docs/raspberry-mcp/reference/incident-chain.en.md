@@ -44,6 +44,7 @@ one the task-control filter already released (no link, IP or secret), and
 | `resolved_before_completion` | The notice went away before the task ended |
 | `still_open` | The last retained event of the notice is `added`/`updated` |
 | `no_completion_yet` | No send has ended |
+| `no_task_linked` | The notice exists, but no task is linked to it |
 | `unknown` | There is no retained event for the notice |
 
 The link proves where the request came from, not the cause. Removing the notice
@@ -56,8 +57,15 @@ without inventing a link.
 `incident_id` or `operation_id` filter. `window_hours` accepts 24, 72 or 168
 (default 72). `offset`/`page_size` go up to 20 chains per page.
 
+With `incident_id`, `lookup.result` answers `found_with_task`,
+`found_without_task` or `not_in_window`. The last one covers only the window
+read: repeat with 168 hours when `next_step` asks for it.
+
+The read covers the current registry of Eva's tasks, the one of the old
+connector and the archive of each, where results move after a day.
+
 The broker runs per connection with a dynamic user and only the
-`CAP_DAC_READ_SEARCH` capability to open the owner's two databases in `ro` mode.
+`CAP_DAC_READ_SEARCH` capability to open the event and task databases in `ro` mode.
 It has no network or write access and does not read raw thread history.
 
 Code in [`scripts/raspberry-mcp/incident-chain/`](../../../scripts/raspberry-mcp/incident-chain/broker.py)

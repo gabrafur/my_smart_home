@@ -143,6 +143,26 @@ filtro do broker. Um link `https://`, IP privado ou segredo em `summary`/`next_s
 retém a resposta inteira (`answer_withheld=true`); por isso as instruções das
 threads da Eva (`.codex/instructions/eva-threads.md`) proíbem links nessa resposta.
 
+## Resposta e admissão das tarefas da Eva
+
+As tarefas da Eva passam por `scripts/raspberry-mcp/eva-tasks/server.py`.
+`codex_task_status` com `kind=turn` separa três fatos:
+
+- **Conclusão:** `state` diz como o turno terminou.
+- **Conteúdo:** `reply.state` é `available`, `withheld` ou `none`, com `reason` nos dois
+  últimos. O texto (`summary`, `next_step`) vem com operação, turno, horário, limites e
+  `result_hash`, o valor pedido por `codex_task_reconcile`. É igual antes e depois de
+  reconciliar e depois do arquivamento.
+- **Prova funcional:** `functional_recovery_proven` é sempre `false`. Confira o efeito
+  na casa por outra leitura.
+
+`maintenance_capabilities` traz `evidence.data.eva_task_admission`: se `create` e `send`
+seriam aceitos agora, os motivos em `blocked_by`, a hora do próximo envio e as operações
+pendentes. É só leitura e não autoriza nada. Conta, cota e conversa só são conferidas no
+pedido. `unknown` não significa liberado.
+
+O arquivo do repositório usa `${EVA_PROJECT_ID}` no lugar do ID do projeto.
+
 ## Vínculo de incidente e diagnóstico de admissão
 
 A exportação atual em `scripts/raspberry-mcp/runtime-source/task-control/`

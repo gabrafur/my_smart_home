@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+import zlib
 
 import broker as B
 
@@ -65,7 +66,7 @@ class ChainTests(unittest.TestCase):
         self.ev, self.jb = make_stores(self.tmp.name, events, tasks, sends, audit)
 
     def read(self, **args):
-        return B.handle({'name': B.TOOL, 'arguments': dict(host='raspberry', **args)}, self.ev, self.jb, clock=lambda: NOW)
+        return B.handle({'name': B.TOOL, 'arguments': dict(host='raspberry', **args)}, self.ev, (self.jb,), clock=lambda: NOW)
 
     def chains(self, **args):
         return {c['incident_id']: c for c in self.read(**args)['chains']}
@@ -108,10 +109,41 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(B.verify([(NOW - 100, 'removed', 'r')], [{'completed_at': B.iso(NOW - 50)}])['state'],
                          'resolved_before_completion')
 
+    def test_incident_asked_by_id_without_task_or_outside_the_window(self):
+        r = self.read(incident_id=OBJ_C)
+        self.assertEqual((r['total'], r['lookup']['result']), (1, 'found_without_task'))
+        chain = r['chains'][0]
+        self.assertEqual((chain['event']['last_phase'], chain['sends'], chain['verification']['state']), ('added', [], 'no_task_linked'))
+        r = self.read(incident_id='7' * 64)
+        self.assertEqual((r['total'], r['lookup']['result'], r['lookup']['next_step']), (0, 'not_in_window', 'repeat_with_window_hours_168'))
+        self.assertIsNone(self.read(incident_id='7' * 64, window_hours=168)['lookup']['next_step'])
+        r = self.read(incident_id=OBJ_A)
+        self.assertEqual((r['lookup']['result'], r['unlinked_notifications']), ('found_with_task', 1))
+
+    def test_current_registry_and_its_archive_are_read_too(self):
+        folder = os.path.join(self.tmp.name, 'current')
+        os.mkdir(folder)
+        _, current = make_stores(folder, [], [('t3', 'eva-workspace-' + OBJ_C[:32], NOW - 900)], [(OP_C, 't3', NOW - 900, {'history_archive': True})], [])
+        row = {'id': OP_C, 'row': {'result': json.dumps(answer('complete', 'Causa: teste'))},
+               'incident_binding': {'object_id': OBJ_C, 'revision': '8' * 64}}
+        db = sqlite3.connect(current)
+        db.execute('CREATE TABLE history_refs(kind TEXT, id TEXT, version TEXT)')
+        db.execute("INSERT INTO history_refs VALUES ('sends', ?, 'v')", (OP_C,))
+        db.commit()
+        db = sqlite3.connect(os.path.join(folder, 'task-history.sqlite3'))
+        db.execute('CREATE TABLE snapshots(kind TEXT, id TEXT, version TEXT, body BLOB)')
+        db.execute("INSERT INTO snapshots VALUES ('sends', ?, 'v', ?)", (OP_C, zlib.compress(json.dumps(row).encode())))
+        db.commit()
+        r = B.handle({'name': B.TOOL, 'arguments': {'host': 'raspberry'}}, self.ev, (self.jb, current), clock=lambda: NOW)
+        chains = {c['incident_id']: c for c in r['chains']}
+        self.assertEqual(set(chains), {OBJ_A, OBJ_B, OBJ_C})
+        send = chains[OBJ_C]['sends'][0]
+        self.assertEqual((send['link_basis'], send['answer']['report']['cause']), ('authenticated_incident_binding', 'teste'))
+
     def test_bad_arguments_and_missing_store(self):
         for args in ({'incident_id': 'x'}, {'operation_id': 'G' * 32}, {'window_hours': 5}, {'page_size': 21}, {'raw': True}):
             self.assertEqual(self.read(**args)['state'], 'refused', args)
-        r = B.handle({'name': B.TOOL, 'arguments': {'host': 'raspberry'}}, '/nonexistent/e.sqlite3', self.jb, clock=lambda: NOW)
+        r = B.handle({'name': B.TOOL, 'arguments': {'host': 'raspberry'}}, '/nonexistent/e.sqlite3', (self.jb,), clock=lambda: NOW)
         self.assertEqual((r['state'], r['collection_error']), ('unknown', 'store_unavailable'))
 
     def test_stores_are_never_written(self):

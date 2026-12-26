@@ -477,7 +477,7 @@ controllable.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"root-helper-preserva-modo-das-politicas","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-08","evidence":[{"file":"scripts/codex-model-reconcile-root.py","sha256":"afa89a01efed09c95aa285835498c4d5a93513b4cca9ce7f42483c4da8d459f5"},{"file":"scripts/codex-models.test.mjs","sha256":"523e2aa2b3efd4eaa2c43012b3dbc375156699f9537b13eadfad43eb575e6e83"},{"file":"docs/raspberry-mcp/reference/task-control.md","sha256":"c5d2516ba29dbdcd439fe1436778ce00fb75c54110d2e42755afaef63a8f8707"}]} -->
+<!-- memory-record {"id":"root-helper-preserva-modo-das-politicas","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-08","evidence":[{"file":"scripts/codex-model-reconcile-root.py","sha256":"afa89a01efed09c95aa285835498c4d5a93513b4cca9ce7f42483c4da8d459f5"},{"file":"scripts/codex-models.test.mjs","sha256":"523e2aa2b3efd4eaa2c43012b3dbc375156699f9537b13eadfad43eb575e6e83"},{"file":"docs/raspberry-mcp/reference/task-control.md","sha256":"fddaa85cfabe5e0011cba9957b447e92a8c0addfb4fc6cf0b8d6f16f6315babc"}]} -->
 ## Sealed policy modes and the event worker
 
 Root helpers that rewrite sealed policies must preserve the original mode with
@@ -884,7 +884,7 @@ A Eva controla toda a casa pelo broker da política Root (desde 20/11/2026, a pe
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"root-helper-preserva-modo-das-politicas-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-08","evidence":[{"file":"scripts/codex-model-reconcile-root.py","sha256":"afa89a01efed09c95aa285835498c4d5a93513b4cca9ce7f42483c4da8d459f5"},{"file":"scripts/codex-models.test.mjs","sha256":"523e2aa2b3efd4eaa2c43012b3dbc375156699f9537b13eadfad43eb575e6e83"},{"file":"docs/raspberry-mcp/reference/task-control.md","sha256":"c5d2516ba29dbdcd439fe1436778ce00fb75c54110d2e42755afaef63a8f8707"}]} -->
+<!-- memory-record {"id":"root-helper-preserva-modo-das-politicas-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-08","evidence":[{"file":"scripts/codex-model-reconcile-root.py","sha256":"afa89a01efed09c95aa285835498c4d5a93513b4cca9ce7f42483c4da8d459f5"},{"file":"scripts/codex-models.test.mjs","sha256":"523e2aa2b3efd4eaa2c43012b3dbc375156699f9537b13eadfad43eb575e6e83"},{"file":"docs/raspberry-mcp/reference/task-control.md","sha256":"fddaa85cfabe5e0011cba9957b447e92a8c0addfb4fc6cf0b8d6f16f6315babc"}]} -->
 ## Modo das políticas seladas e worker de eventos
 
 Helpers Root que reescrevem políticas seladas precisam preservar o modo original com `fchmod`: `os.open(..., mode)` sob `sudo` aplica a umask 027 e grava 0640. O leitor da política de reparo exige exatamente 0644; sem isso `maintenance_capabilities` e `codex_repair_*` aparecem apenas como recusa genérica do broker. O worker de eventos é uma das quatro fontes gerenciadas do pacote cliente: instalá-lo fora do ciclo de pacote registrado revoga a continuidade do cliente e bloqueia toda entrega de eventos à Eva; uma rota nova do worker exige novo pacote registrado e cutover pela Eva.

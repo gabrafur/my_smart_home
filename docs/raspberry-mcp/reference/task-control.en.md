@@ -153,6 +153,27 @@ broker's filter. An `https://` link, private IP or secret in
 is why the instructions for Eva's threads (`.codex/instructions/eva-threads.md`)
 forbid links in that answer.
 
+## Reply and admission of Eva's tasks
+
+Eva's tasks go through `scripts/raspberry-mcp/eva-tasks/server.py`.
+`codex_task_status` with `kind=turn` separates three facts:
+
+- **Ending:** `state` says how the turn ended.
+- **Content:** `reply.state` is `available`, `withheld` or `none`, with a `reason`
+  in the last two. The text (`summary`, `next_step`) comes with the operation, turn,
+  time, limits and `result_hash`, the value `codex_task_reconcile` asks for. It is
+  the same before and after reconciling and after archiving.
+- **Functional proof:** `functional_recovery_proven` is always `false`. Check the
+  effect in the house with another read.
+
+`maintenance_capabilities` includes `evidence.data.eva_task_admission`: whether
+`create` and `send` would be accepted now, the reasons in `blocked_by`, the time of
+the next send and the pending operations. It only reads and authorizes nothing.
+Account, quota and conversation are checked only on request. `unknown` does not
+mean open.
+
+The repository file uses `${EVA_PROJECT_ID}` in place of the project ID.
+
 ## Incident binding and admission diagnosis
 
 The current export in `scripts/raspberry-mcp/runtime-source/task-control/`

@@ -9,7 +9,7 @@ const cwd = fileURLToPath(new URL("./incident-chain/", import.meta.url));
 test("incident chain broker passes its synthetic suite", () => {
   const result = spawnSync("python3", ["-B", "-m", "unittest", "test_broker"], { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Ran 7 tests/);
+  assert.match(result.stderr, /Ran 9 tests/);
 });
 
 test("root operator pins exactly the reviewed sources of this repository", () => {

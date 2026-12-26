@@ -274,6 +274,11 @@ verdadeiro. A derivação e os testes estão em
 
 ### Busca exata de tarefa por incidente
 
+`codex_task_find_incident` consulta só o registro do conector antigo, encerrado
+em 22/12/2026. Um `absent` dele nada diz sobre tarefas mais novas. Para achar um
+incidente use `incident_chain_read` com `incident_id`, que lê os dois registros
+([cadeia de incidente](reference/incident-chain.md)).
+
 Use `codex_task_find_incident` com `host=raspberry` e os dois hashes completos
 `object_id` e `revision` do aviso. A consulta verifica o vínculo autenticado
 dos recibos retidos em `/mnt/data/docker`, incluindo o arquivo histórico do

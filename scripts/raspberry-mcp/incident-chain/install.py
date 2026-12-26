@@ -30,7 +30,7 @@ WRAPPED = ("// Read-only incident chain (incident_chain_read); see chain-route.m
            "  return makeChainRoute(makeRouterRoute(makeObservationRoute(makePreviousPrivateContentRoute(...args), args[2], args[3]), undefined, args[3]), undefined, args[3]);\n}\n")
 # name -> (target, sha256 of the reviewed source)
 FILES = {
-    'broker.py': (LIB / 'broker.py', '538b9e1d3b523786af9a716505a3b146bc741f34fc82ca93f925a9e1e903d2da'),
+    'broker.py': (LIB / 'broker.py', '046b73df9f520531e9676dbc5d9365c8d37b780d37a9fe3c097a9efafabe07c0'),
     'chain-route.mjs': (APP / 'chain-route.mjs', 'e42004c050fbe9fb5f3a79b4a5c9154533aaf2ab3caded36d7659244eb9c9e3c'),
     'raspberry-incident-chain.socket': (UNITS / 'raspberry-incident-chain.socket', 'da254a9300a32207010e30e73fb1a616382a1c7c6c81f8c4a071954ee3e8ad23'),
     'raspberry-incident-chain@.service': (UNITS / 'raspberry-incident-chain@.service', '2243c21a80b0a5dc91b8d31aeeac5bd5c31616e0a7a79659cb9f3efca1e1e7f5'),

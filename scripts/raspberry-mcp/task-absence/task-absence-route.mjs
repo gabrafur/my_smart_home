@@ -41,6 +41,10 @@ const BEFORE_INTENT = {
   result_requires_central_reconciliation: 'a finished result awaits codex_task_reconcile',
   send_scope_refused: 'arguments must be exactly host, operation_id, task_id and text',
   task_not_admitted: 'task_id is not a created task that accepts instructions',
+  prior_send_requires_reconciliation: 'an earlier instruction is still running, uncertain or not acknowledged; observe and reconcile it first',
+  access_closed: 'task access is closed or revoked by the owner',
+  rate_limited: 'under 60 s since the last instruction, or 48 instructions in 24 h; see eva_task_admission.next_send_at in maintenance_capabilities',
+  resources_busy: 'the host is short of memory, disk or CPU; try later',
   other_task_reserved: 'another created task is still reserved; reconcile it first',
 };
 const REFUSABLE = new Set(['codex_task_create', 'codex_task_send']);
@@ -62,9 +66,30 @@ export function refusal(request, response) {
   }
   return value;
 }
-export function makeTaskAbsenceRoute(prior) {
+
+// maintenance_capabilities lists the task tools but not what the task service would refuse now. The
+// service answers from its registry alone; a missing answer is unknown, never open.
+const askAdmission = async () => {
+  const {evaCall} = await import('./eva-task-client.mjs');
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('late')), 5000); });
+  try { return await Promise.race([evaCall({name: 'codex_task_admission', arguments: {host: 'raspberry'}}), late]); }
+  finally { clearTimeout(timer); }
+};
+async function withAdmission(response, ask) {
+  const result = response?.result, data = result?.structuredContent?.evidence?.data;
+  if (result?.isError === true || !plain(data)) return response;
+  let value;
+  try { value = await ask(); if (!plain(value) || value.state !== 'observed') throw Error(); }
+  catch { value = {state: 'unknown', collection_error: 'eva_task_admission_unavailable', grants_permission: false, automatic_retry: false}; }
+  data.eva_task_admission = value;
+  result.content = [{type: 'text', text: JSON.stringify(result.structuredContent)}];
+  return response;
+}
+export function makeTaskAbsenceRoute(prior, ask = askAdmission) {
   return async (request, ...rest) => {
     const response = await prior(request, ...rest);
+    if (request?.method === 'tools/call' && request.params?.name === 'maintenance_capabilities') return withAdmission(response, ask);
     const value = absence(request, response) ?? refusal(request, response);
     if (!value) return response;
     return {jsonrpc: '2.0', id: response.id, result: {content: [{type: 'text', text: JSON.stringify(value)}], structuredContent: value, isError: false}};
