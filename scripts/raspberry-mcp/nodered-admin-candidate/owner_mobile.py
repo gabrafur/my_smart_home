@@ -38,6 +38,10 @@ def check(ok):
         raise ValueError('unconfirmed_mobile_review')
 
 
+class RequestExpired(ValueError):
+    """A well-formed owner request reached its decision deadline."""
+
+
 def validate_request(r, now):
     check(set(r) - {'domain', 'facts'} == {'operation_id', 'level', 'summary', 'issued_at', 'expires_at', 'binding_sha256'})
     check(type(r.get('domain', 'node-red')) is str and r.get('domain', 'node-red') in DOMAINS)
@@ -49,7 +53,9 @@ def validate_request(r, now):
     check(all(isinstance(v, str) and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= (1450 if r['level']=='high' and hashlib.sha256(json.dumps([r['summary']['pt-BR'],r['summary']['en']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()=='3c104aecfe2e674cd0492b3fc272c0e3f5508787ceb12a58d5b5154ce3965edd' else 240)
               for v in r['summary'].values()))
     check(all(type(r[k]) in (int, float) and math.isfinite(r[k]) for k in ('issued_at', 'expires_at')))
-    check(r['issued_at'] <= now < r['expires_at'] <= r['issued_at'] + 900)
+    check(r['issued_at'] <= now and r['issued_at'] < r['expires_at'] <= r['issued_at'] + 900)
+    if now >= r['expires_at']:
+        raise RequestExpired('owner_request_expired')
 
 
 def prompt(r, final=False):
@@ -107,8 +113,12 @@ async def decide(r, owner, language, send, receive, clock=time.time, events=None
                 event = await asyncio.wait_for(receive(), max(0, remind - time.monotonic()))
             except TimeoutError:
                 remind = time.monotonic() + REMIND
-                with contextlib.suppress(ValueError):  # A refused reminder never ends the request.
+                try:
                     await push()
+                except RequestExpired:
+                    raise
+                except ValueError:  # A refused reminder never ends the request.
+                    pass
                 continue
             validate_request(r, clock())
             if (event.get('event_type') != EVENT or event.get('origin') != 'REMOTE' or
@@ -169,6 +179,27 @@ async def exchange(request, credentials, events):
             return await decide(request, owner, credentials['language'], send, receive, events=events)
 
 
+async def exchange_until_expiry(request, credentials, events):
+    remaining = request['expires_at'] - time.time()
+    if remaining <= 0:
+        return None
+    deadline = asyncio.timeout(remaining)
+    transport_timeout = None
+    try:
+        async with deadline:
+            try:
+                decision = await exchange(request, credentials, events)
+            except TimeoutError as error:
+                transport_timeout = error
+                raise
+    except TimeoutError as error:
+        # The transport can raise its own timeout while handling cancellation.
+        if error is transport_timeout or not deadline.expired():
+            raise
+        return None
+    return None if deadline.expired() else decision
+
+
 def save(path, record):
     temp = path.with_name('.' + secrets.token_hex(16))
     with temp.open('x', encoding='utf8') as stream:
@@ -196,19 +227,23 @@ def serve():
         line = peer.makefile('rb').readline(4097)
         check(len(line) <= 4096 and line.endswith(b'\n'))
     request = json.loads(line)
-    validate_request(request, time.time())
+    try:
+        validate_request(request, time.time())
+    except RequestExpired:
+        return
     key = request['operation_id']
     binding = hashlib.sha256(line[:-1]).hexdigest()
     # An interruption never causes a new push on a repeated validation.
     save(STATE / (key + '.claim'), {'request_sha256': binding})
-    result = None
     events = []
+    credentials = json.loads((Path(os.environ['CREDENTIALS_DIRECTORY']) / 'mobile').read_text())
     try:
-        credentials = json.loads((Path(os.environ['CREDENTIALS_DIRECTORY']) / 'mobile').read_text())
-        result = asyncio.run(asyncio.wait_for(exchange(request, credentials, events), request['expires_at'] - time.time()))
-    finally:
+        result = asyncio.run(exchange_until_expiry(request, credentials, events))
         if result is not None:
             record_decision(request, result, 'ha', credentials['owner'].encode(), events)
+    except RequestExpired:
+        # Expiry preserves the claim and leaves the request undecided.
+        pass
 
 
 def decision_record(request, decision, channel=None, identity=None, events=None):

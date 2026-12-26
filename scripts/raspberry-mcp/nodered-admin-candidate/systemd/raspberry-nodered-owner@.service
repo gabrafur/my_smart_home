@@ -20,5 +20,6 @@ PrivateDevices=yes
 RestrictAddressFamilies=AF_UNIX AF_INET
 IPAddressDeny=any
 IPAddressAllow=127.0.0.1/32
-RuntimeMaxSec=900
+# Keep a margin for transport shutdown after the 900-second request deadline.
+RuntimeMaxSec=915
 MemoryMax=96M

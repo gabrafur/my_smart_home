@@ -1,12 +1,13 @@
 """Isolated approval tests. No network, tokens, admin service or actual device."""
 import asyncio
 import copy
+import io
 import os
 from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import coordination as c
 import engine
@@ -84,6 +85,84 @@ class OwnerTests(unittest.TestCase):
             self.assertEqual({(n['tag'], n['actions'][0]['action']) for n in step},
                              {(step[0]['tag'], step[0]['actions'][0]['action'])})
         self.assertNotEqual(sent[0]['tag'], sent[3]['tag'])
+
+    def serve_mobile(self):
+        credentials = self.folder / 'mobile'
+        credentials.write_text('{}')
+        with (
+            patch.object(mobile, 'STATE', self.folder),
+            patch.dict(os.environ, CREDENTIALS_DIRECTORY=str(self.folder)),
+            patch.object(mobile.os, 'geteuid', return_value=1234),
+            patch.object(mobile.os, 'umask'),
+            patch.object(mobile.time, 'time', return_value=self.now),
+            patch.object(mobile, 'socket', MagicMock()) as transport,
+        ):
+            peer = transport.socket.return_value.__enter__.return_value
+            peer.getsockopt.return_value = mobile.struct.pack('3i', 1, 0, 0)
+            peer.makefile.return_value = io.BytesIO(mobile.json.dumps(self.r).encode() + b'\n')
+            mobile.serve()
+
+    def test_unanswered_request_exits_cleanly_with_claim_and_no_decision(self):
+        async def no_answer(request, credentials, events):
+            await asyncio.Future()
+
+        self.r['expires_at'] = self.now + 0.01
+        with patch.object(mobile, 'exchange', side_effect=no_answer) as exchange:
+            self.serve_mobile()
+        exchange.assert_awaited_once()
+        self.assertTrue((self.folder / (self.r['operation_id'] + '.claim')).exists())
+        self.assertFalse((self.folder / (self.r['operation_id'] + '.json')).exists())
+
+    def test_expired_arrival_exits_without_claim_or_transport(self):
+        self.r['expires_at'] = self.now
+        with patch.object(mobile, 'exchange') as exchange:
+            self.serve_mobile()
+            self.r['binding_sha256'] = ''
+            with self.assertRaisesRegex(ValueError, 'unconfirmed_mobile_review'):
+                self.serve_mobile()
+        exchange.assert_not_awaited()
+        self.assertFalse(list(self.folder.glob(self.r['operation_id'] + '.*')))
+
+    def test_transport_timeout_is_not_owner_deadline(self):
+        with patch.object(mobile, 'exchange', side_effect=TimeoutError('transport_timeout')):
+            with self.assertRaisesRegex(TimeoutError, 'transport_timeout'):
+                asyncio.run(mobile.exchange_until_expiry(self.r, {}, []))
+
+    def test_transport_cleanup_timeout_survives_owner_deadline(self):
+        async def cleanup_fails(request, credentials, events):
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                raise TimeoutError('transport_cleanup_timeout') from None
+
+        self.r['expires_at'] = self.now + 0.01
+        with (
+            patch.object(mobile.time, 'time', return_value=self.now),
+            patch.object(mobile, 'exchange', side_effect=cleanup_fails),
+        ):
+            with self.assertRaisesRegex(TimeoutError, 'transport_cleanup_timeout'):
+                asyncio.run(mobile.exchange_until_expiry(self.r, {}, []))
+
+    def test_transport_cannot_return_a_vote_after_deadline_cancellation(self):
+        async def late_response(request, credentials, events):
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                return 'approved'
+
+        self.r['expires_at'] = self.now + 0.01
+        with (
+            patch.object(mobile.time, 'time', return_value=self.now),
+            patch.object(mobile, 'exchange', side_effect=late_response),
+        ):
+            self.assertIsNone(asyncio.run(mobile.exchange_until_expiry(self.r, {}, [])))
+
+    def test_expired_request_cannot_record_vote(self):
+        self.r['expires_at'] = self.now
+        with patch.object(mobile, 'STATE', self.folder):
+            with self.assertRaises(mobile.RequestExpired):
+                mobile.record_decision(self.r, 'approved', 'ha', self.owner.encode(), ['c'*64])
+        self.assertFalse((self.folder / (self.r['operation_id'] + '.json')).exists())
 
     def test_first_response_wins(self):
         with patch.object(mobile, 'STATE', self.folder), patch.object(c, 'OWNER_STATE', self.folder):
