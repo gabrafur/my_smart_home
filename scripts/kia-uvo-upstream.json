@@ -1,7 +1,7 @@
 {
   "repository": "Hyundai-Kia-Connect/kia_uvo",
-  "base_version": "v4.3.0",
-  "base_commit": "470bfe449e0fd262426abd6dff98b042ccdca72d",
+  "base_version": "v4.3.1",
+  "base_commit": "1e560615febd627f47ef7891a15f232daef6049f",
   "component_path": "homeassistant/custom_components/kia_uvo",
   "hacs_repository_id": "356385629"
 }
