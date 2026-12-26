@@ -72,8 +72,8 @@ test("off-site plan classifies every private component and is explicitly active"
     ...plan.surfaces.compose_bundle.coverage,
     ...plan.surfaces.separate_approval.coverage,
   ];
-  assert.equal(coverage.length, 19);
-  assert.equal(new Set(coverage).size, 19);
+  assert.equal(coverage.length, 20);
+  assert.equal(new Set(coverage).size, 20);
   assert.equal(plan.active, true);
   assert.equal(plan.copies_private_data, false);
   assert.equal(plan.configures_credentials, false);
@@ -323,7 +323,7 @@ test("daily cycle is ready after the approved deployment and scoped retention", 
   assert.deepEqual(readiness, {
     ready: true,
     reason: "approved",
-    components: 13,
+    components: 14,
     capture_verified: false,
     remote_verified: false,
     protected: false,
@@ -800,6 +800,71 @@ test("capture refuses to copy while a required service is running", (t) => {
   }), /requires stopped services: nodered/);
 });
 
+// The house policy moves from 13 to 14 without rewriting the receipt of its last manual round trip.
+function policyAwaitingFlows() {
+  const policy = JSON.parse(fs.readFileSync(syntheticPolicyFile, "utf8"));
+  policy.compose_bundle.last_verified_external_backup.components = 13;
+  policy.compose_bundle.added_since_last_verified = ["nodered_flows"];
+  return policy;
+}
+
+test("the active Node-RED flows are captured stopped and restored beside the versioned file", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "offsite-bundle-flows-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const policy = policyAwaitingFlows();
+  const policyFile = path.join(root, "policy.json");
+  fs.writeFileSync(policyFile, JSON.stringify(policy), { mode: 0o600 });
+  createSyntheticPrivateSources(root, loadManifest(), policy.compose_bundle.coverage);
+  const active = path.join(root, "nodered/flows.json");
+  fs.writeFileSync(active, '[{"id":"active","type":"tab"}]\n', { mode: 0o644 });
+  const options = { root, policyFile, repositoryCommit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim() };
+  assert.throws(() => captureOffsiteBundle(path.join(root, "running"), { ...options, runningServices: new Set(["nodered"]) }), /nodered/);
+  const bundle = path.join(root, "bundle");
+  assert.equal(captureOffsiteBundle(bundle, { ...options, runningServices: new Set() }).components, 14);
+  const destination = path.join(root, "restore-test-target");
+  assert.equal(restoreOffsiteBundle(bundle, destination, { policyFile, repositoryRoot: root }).components, 14);
+  const staged = path.join(destination, ".local-state/nodered-flows-restored/flows.json");
+  assert.deepEqual(fs.readFileSync(staged), fs.readFileSync(active));
+  assert.equal(fs.statSync(staged).mode & 0o777, 0o600);
+  assert.equal(fs.existsSync(path.join(destination, "nodered/flows.json")), false);
+});
+
+test("a policy that has not approved the flows keeps the previous thirteen-component copy", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "offsite-bundle-previous-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const policy = policyAwaitingFlows();
+  delete policy.compose_bundle.added_since_last_verified;
+  policy.compose_bundle.coverage = policy.compose_bundle.coverage.filter((name) => name !== "nodered_flows");
+  const policyFile = path.join(root, "policy.json");
+  fs.writeFileSync(policyFile, JSON.stringify(policy), { mode: 0o600 });
+  createSyntheticPrivateSources(root, loadManifest(), policy.compose_bundle.coverage);
+  assert.equal(dailyCycleReadiness({ policyFile }).components, 13);
+  const bundle = path.join(root, "bundle");
+  const options = { root, policyFile, runningServices: new Set(), repositoryCommit: "0".repeat(40) };
+  assert.equal(captureOffsiteBundle(bundle, options).components, 13);
+  assert.equal(verifyOffsiteBundle(bundle, { policyFile }).components, 13);
+  assert.equal(fs.existsSync(path.join(bundle, "components/nodered_flows")), false);
+  policy.compose_bundle.coverage = policy.compose_bundle.coverage.filter((name) => name !== "zigbee_database");
+  fs.writeFileSync(policyFile, JSON.stringify(policy), { mode: 0o600 });
+  assert.throws(() => dailyCycleReadiness({ policyFile }), /classify|receipt/);
+});
+
+test("a component without a receipt is accepted only when reviewed, declared and covered", () => {
+  const manifest = loadManifest();
+  validateOffsitePolicy(policyAwaitingFlows(), manifest);
+  for (const change of [
+    (bundle) => { delete bundle.added_since_last_verified; },
+    (bundle) => { bundle.added_since_last_verified = ["zigbee_database"]; },
+    (bundle) => { bundle.added_since_last_verified = ["nodered_flows", "nodered_flows"]; },
+    (bundle) => { bundle.last_verified_external_backup.components = 14; },
+    (bundle) => { bundle.coverage = bundle.coverage.filter((name) => name !== "nodered_flows"); },
+  ]) {
+    const policy = policyAwaitingFlows();
+    change(policy.compose_bundle);
+    assert.throws(() => validateOffsitePolicy(policy, manifest));
+  }
+});
+
 for(const closed of [false,true])test(`explicit optional MQTT component (${closed?'closed unknown cut':'coordinated cut'}) is checksummed and restored only as private staged data`,t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'offsite-bundle-mqtt-component-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const base=loadManifest(),policy=JSON.parse(fs.readFileSync(syntheticPolicyFile,'utf8'));
@@ -807,7 +872,7 @@ for(const closed of [false,true])test(`explicit optional MQTT component (${close
   policy.compose_bundle.mqtt_metadata={schema_version:1,enabled:true,component_manifest_sha256:mqttMetadataItemSha256,restore_authority:'data_only_disabled'};
   policy.compose_bundle.coverage.push(mqttMetadataComponent);
   // Synthetic fixture declarations only. Live historical receipts stay intact.
-  policy.compose_bundle.last_verified_external_backup.components=14;
+  policy.compose_bundle.last_verified_external_backup.components=15;
   const manifest=offsiteManifest(base,policy);assert.equal(manifest.items.length,base.items.length+1);
   validateOffsitePolicy(policy,manifest);
   const policyFile=path.join(root,'policy.json');fs.writeFileSync(policyFile,JSON.stringify(policy),{mode:0o600});
@@ -824,10 +889,10 @@ for(const closed of [false,true])test(`explicit optional MQTT component (${close
     full24h_proven:false,current_authority_included:false,files};
   fs.writeFileSync(path.join(directory,'backup-snapshot.json'),JSON.stringify(stable(snapshot)),{mode:0o600});
   const bundle=path.join(root,'bundle'),options={root,policyFile,runningServices:new Set(),repositoryCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),mqttSnapshot:{directory,operation_id}};
-  assert.equal(captureOffsiteBundle(bundle,options).components,14);
-  assert.equal(verifyOffsiteBundle(bundle,{policyFile}).components,14);
+  assert.equal(captureOffsiteBundle(bundle,options).components,15);
+  assert.equal(verifyOffsiteBundle(bundle,{policyFile}).components,15);
   const restoredRoot=path.join(root,'restore-test-target');const restored=restoreOffsiteBundle(bundle,restoredRoot,{policyFile,repositoryRoot:root});
-  assert.equal(restored.components,14);assert.equal(restored.functional_services_tested,false);
+  assert.equal(restored.components,15);assert.equal(restored.functional_services_tested,false);
   const staged=path.join(restoredRoot,'.local-state/mqtt-observation-restored-data');
   assert.equal(fs.readFileSync(path.join(staged,'backup-snapshot.json'),'utf8'),JSON.stringify(stable(snapshot)));
   assert.equal(fs.existsSync(path.join(staged,'authorization.json')),false);
@@ -858,20 +923,20 @@ function firstMetadataFixture(t) {
   const options={plan,root,runningServices:new Set(),repositoryCommit,repositoryBranch:'main',mqttSnapshot:{directory,operation_id:operationId}};
   return {root,policy,policyRaw,policyFile,state,operationId,planOptions,plan,options,sha,canonical,bundle:path.join(root,'bundle')};
 }
-test('first fourteen-component data capture preserves the existing thirteen-component baseline without granting execution',t=>{
-  const f=firstMetadataFixture(t);assert.equal(f.policy.compose_bundle.last_verified_external_backup.components,13);
-  assert.equal(f.plan.baseline_components,13);assert.equal(f.plan.target_components,14);assert.equal(f.plan.live_operations_authorized,false);
+test('first metadata capture preserves the existing Compose baseline without granting execution',t=>{
+  const f=firstMetadataFixture(t);assert.equal(f.policy.compose_bundle.last_verified_external_backup.components,14);
+  assert.equal(f.plan.baseline_components,14);assert.equal(f.plan.target_components,15);assert.equal(f.plan.live_operations_authorized,false);
   assert.equal(f.plan.requires_specific_approval,true);assert(Object.isFrozen(f.plan));
-  assert.equal(captureMetadataBootstrapBundle(f.bundle,f.options).components,14);
-  assert.equal(verifyMetadataBootstrapBundle(f.bundle,{plan:f.plan}).components,14);
+  assert.equal(captureMetadataBootstrapBundle(f.bundle,f.options).components,15);
+  assert.equal(verifyMetadataBootstrapBundle(f.bundle,{plan:f.plan}).components,15);
   assert.deepEqual(fs.readFileSync(f.policyFile),f.policyRaw);
-  assert.equal(JSON.parse(fs.readFileSync(f.policyFile)).compose_bundle.last_verified_external_backup.components,13);
+  assert.equal(JSON.parse(fs.readFileSync(f.policyFile)).compose_bundle.last_verified_external_backup.components,14);
   const metadata=JSON.parse(fs.readFileSync(path.join(f.bundle,'bundle.json')));
   assert.equal(metadata.bootstrap.baseline_receipt_sha256,f.sha(f.canonical(f.policy.compose_bundle.last_verified_external_backup)));
   assert.equal(metadata.bootstrap.authority_from_artifact,false);
-  assert.throws(()=>verifyOffsiteBundle(f.bundle,{policyFile:f.policyFile}),'ordinary verification must keep its approved thirteen-component contract');
+  assert.throws(()=>verifyOffsiteBundle(f.bundle,{policyFile:f.policyFile}),'ordinary verification must keep its approved contract');
   const restored=restoreMetadataBootstrapBundle(f.bundle,path.join(f.root,'restore-test-target'),{plan:f.plan,repositoryRoot:f.root});
-  assert.equal(restored.components,14);assert.equal(restored.functional_services_tested,false);
+  assert.equal(restored.components,15);assert.equal(restored.functional_services_tested,false);
   const fence=path.join(f.state,fs.readdirSync(f.state)[0]),before=fs.readFileSync(fence),info=fs.statSync(fence);
   const result=reconcileMetadataBootstrapCapture({plan:f.plan});assert.equal(result.remote_dispatch_authorized,false);assert.equal(result.automatic_retry,false);
   assert.deepEqual(fs.readFileSync(fence),before);assert.equal(fs.statSync(fence).ino,info.ino);
@@ -883,6 +948,9 @@ test('bootstrap refuses a forged context, wrong policy pin, changed baseline and
   assert.throws(()=>captureMetadataBootstrapBundle(f.bundle,{...f.options,plan:structuredClone(f.plan)}));
   assert.throws(()=>prepareMetadataBootstrap({...f.planOptions,expectedPolicySha256:'0'.repeat(64)}));
   assert.throws(()=>captureMetadataBootstrapBundle(f.bundle,{...f.options,mqttSnapshot:{...f.options.mqttSnapshot,operation_id:'d'.repeat(32)}}));
+  // A baseline that still waits for a receipt is not verified.
+  const waiting=JSON.stringify(policyAwaitingFlows()),waitingFile=path.join(f.root,'waiting.json');fs.writeFileSync(waitingFile,waiting,{mode:0o600});
+  assert.throws(()=>prepareMetadataBootstrap({...f.planOptions,policyFile:waitingFile,expectedPolicySha256:f.sha(waiting)}),/fully verified/);
   fs.writeFileSync(f.policyFile,JSON.stringify({...f.policy,active:false}));
   assert.throws(()=>captureMetadataBootstrapBundle(f.bundle,f.options));assert.deepEqual(fs.readdirSync(f.state),[]);assert.equal(fs.existsSync(f.bundle),false);
 });
@@ -899,7 +967,7 @@ test('complete bootstrap artifact after lost completion is reconciled without re
   const f=firstMetadataFixture(t),original=fs.renameSync;
   fs.renameSync=(source,destination)=>{if(destination.endsWith(`metadata-bootstrap-${f.operationId}.json`))throw new Error('synthetic lost completion');return original(source,destination);};
   try{assert.throws(()=>captureMetadataBootstrapBundle(f.bundle,f.options),/synthetic lost completion/);}finally{fs.renameSync=original;}
-  assert.equal(verifyMetadataBootstrapBundle(f.bundle,{plan:f.plan}).components,14);
+  assert.equal(verifyMetadataBootstrapBundle(f.bundle,{plan:f.plan}).components,15);
   const plan=prepareMetadataBootstrap(f.planOptions),copy=fs.cpSync;fs.cpSync=()=>assert.fail('reconciliation cannot recopy data');
   try{const result=reconcileMetadataBootstrapCapture({plan});assert.equal(result.state,'bootstrap_data_capture_complete');assert.equal(result.policy_promoted,false);}finally{fs.cpSync=copy;}
   assert.deepEqual(fs.readFileSync(f.policyFile),f.policyRaw);
@@ -907,13 +975,13 @@ test('complete bootstrap artifact after lost completion is reconciled without re
 test('bootstrap lineage or authority tampering cannot be verified or restored',t=>{
   const f=firstMetadataFixture(t);captureMetadataBootstrapBundle(f.bundle,f.options);
   const file=path.join(f.bundle,'bundle.json'),original=fs.readFileSync(file);
-  for(const change of [{baseline_receipt_sha256:'f'.repeat(64)},{authority_from_artifact:true},{target_components:15}]){
+  for(const change of [{baseline_receipt_sha256:'f'.repeat(64)},{authority_from_artifact:true},{target_components:16}]){
     const value=JSON.parse(original);Object.assign(value.bootstrap,change);fs.writeFileSync(file,JSON.stringify(value));
     assert.throws(()=>verifyMetadataBootstrapBundle(f.bundle,{plan:f.plan}));
     assert.throws(()=>restoreMetadataBootstrapBundle(f.bundle,path.join(f.root,'restore-test-tamper'),{plan:f.plan,repositoryRoot:f.root}));
     assert.equal(fs.existsSync(path.join(f.root,'restore-test-tamper')),false);
   }
-  fs.writeFileSync(file,original);assert.equal(verifyMetadataBootstrapBundle(f.bundle,{plan:f.plan}).components,14);
+  fs.writeFileSync(file,original);assert.equal(verifyMetadataBootstrapBundle(f.bundle,{plan:f.plan}).components,15);
 });
 test('bootstrap preparation rejects public, linked or changing baseline files',t=>{
   const f=firstMetadataFixture(t);fs.chmodSync(f.policyFile,0o644);

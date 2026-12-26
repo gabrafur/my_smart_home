@@ -62,7 +62,7 @@ test("criteria agree with the canonical offsite runtime gate, including failures
 test("planning cannot turn file verification or approval flags into recovery proof", () => {
   assert.equal(recoveryDependencies().blockers.length, 5);
   const planned = recoveryDependencies({ fullHA: { protected: true, authenticated: true, homeassistant_database_included: true },
-    compose: { canonical_thirteen_components: true, authenticated: true },
+    compose: { canonical_components_complete: true, authenticated: true },
     extraKeyReadApproved: true, radioLeaseApproved: true, componentIdentitiesVerified: true });
   assert.equal(planned.prerequisites_satisfied, true);
   assert.equal(planned.service_recovery_proven, false);

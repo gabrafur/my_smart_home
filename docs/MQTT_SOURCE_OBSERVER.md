@@ -645,8 +645,8 @@ pacote de ativação.
 O contrato Root v2 fixa os hashes do helper e da definição de componente em
 `restore/mqtt-observation-private-state.json`, além do escopo e prazo do
 snapshot. A política privada precisa declarar explicitamente a inclusão
-opcional; sem ela, o manifesto atual continua com seus 13 componentes de
-Compose. Com ela, `mqtt_observation_metadata` entra como 14º componente no
+opcional; sem ela, o manifesto atual continua com os componentes de
+Compose aprovados na política. Com ela, `mqtt_observation_metadata` entra como mais um componente no
 manifesto e na mesma lista completa de checksums. Um observador instalado sem
 esse contrato completo é bloqueado antes de qualquer parada. A fonte declarada
 desse componente representa o export gerado na captura, nunca um fallback para
@@ -709,6 +709,10 @@ hashes em prova de origem autenticada e não comprova as sete aplicações, a
 continuidade residencial de 24 horas nem a primeira cópia externa real.
 
 ### Preparo da primeira captura de 14 componentes
+
+As contagens abaixo supõem uma política sem `nodered_flows`. Com ele, a base é
+14 e o alvo é 15. O recibo da base precisa já comprovar todos os componentes: o
+preparo recusa uma política com `added_since_last_verified`.
 
 O caminho recorrente continua exigindo um recibo compatível com a cobertura
 aprovada. `prepareMetadataBootstrap` prepara outro contexto para a primeira

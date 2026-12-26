@@ -101,6 +101,7 @@ the `homeassistant` service and disable sensors that depend on it.
 | `mosquitto/config/password.txt` | create with `mosquitto_passwd` | restore or rotate |
 | `zigbee2mqtt/configuration.yaml` | copy the example | restore with existing network |
 | Zigbee2MQTT database and coordinator backup | service-created | restore |
+| `.local-state/nodered-flows-restored/flows.json` | not needed; Git has `nodered/flows.json` | active graph, compare before use |
 | `nodered/flows_cred.json` | created when credentials are configured | restore with the same credential secret |
 | `matter-server/` | service-created | restore whole volume |
 | `portainer/` | new onboarding | restore whole volume |

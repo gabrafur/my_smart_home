@@ -117,6 +117,15 @@ test('Pi retains the original dependency ID without running an installer',t=>{
   assert.equal(f.read(pending),id+'\njoi\n');
   assert(!fs.existsSync(path.join(f.root,'dependency-starts')));
 });
+for(const [stageCount,receiptCount,code] of [[13,13,94],[14,14,94],[14,13,75],[12,12,75]])
+test(`component counts ${stageCount}/${receiptCount} ${code===94?'release':'hold'} the dependency stage`,t=>{
+  const f=fixture(t),count=(text,n)=>text.replace('components=13','components='+n);
+  f.write(path.join(f.daily,'repository-dependency-requested'),id+'\njoi\n');
+  assert.equal(f.run(worker,[],{CODE:'0',REASON:'none'}),0);
+  f.write(path.join(f.daily,'offsite-backup-last-success'),count(receipt,receiptCount));
+  f.write(path.join(f.daily,'offsite-backup-result'),count(`host-update stage=offsite-backup status=success request_id=${id} started_at=2026-12-18T04:01:05Z finished_at=2026-12-18T04:02:20Z ${detail}`,stageCount));
+  assert.equal(f.run('process-repository-dependency-update-request.sh',[],{CLOCK:'2026-12-18T04:03:00Z'}),code);
+});
 test('normal receipt permits only verified, ordered, current prerequisites', t=>{
   const f=fixture(t);
   const dep='process-repository-dependency-update-request.sh';

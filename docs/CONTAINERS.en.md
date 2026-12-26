@@ -259,7 +259,8 @@ scripts/install-git-backup-nodered-bridge.sh
 ```
 
 The prepared `atualizacoes_diarias` tree receives the successful Git backup,
-then requires a protected external-backup receipt for all 13 components before it runs
+then requires a protected external-backup receipt for every component in the policy (13, or 14 with the
+active Node-RED flows) before it runs
 four independent serialized host subflows: `DietPi`, `Home Assistant Core`,
 `other containers`, and `Codex CLI`. The first uses the root-owned helper for
 apt and DietPi.

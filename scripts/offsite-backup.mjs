@@ -27,7 +27,16 @@ function requireMetadataPolicy(config) {
     config.schema_version!==1||config.enabled!==true||config.component_manifest_sha256!==mqttMetadataItemSha256||config.restore_authority!=='data_only_disabled')
     fail('protected MQTT metadata backup policy is unconfirmed');
 }
-export function offsiteManifest(base,policy) {
+// The private policy decides when the active flows join the copy. Until then the
+// contract stays as it was, so the manifest and the policy never have to change together.
+const nodeRedFlowsComponent = 'nodered_flows';
+function withApprovedFlows(manifest,policy) {
+  const surfaces=[policy?.homeassistant?.coverage,policy?.compose_bundle?.coverage,policy?.separate_approval?.coverage];
+  if(surfaces.some(names=>Array.isArray(names)&&names.includes(nodeRedFlowsComponent)))return manifest;
+  return {...manifest,items:manifest.items.filter(item=>item.logical_name!==nodeRedFlowsComponent)};
+}
+export function offsiteManifest(fullManifest,policy) {
+  const base=withApprovedFlows(fullManifest,policy);
   const config=policy?.compose_bundle?.mqtt_metadata;
   if(config===undefined)return base;
   requireMetadataPolicy(config);
@@ -67,8 +76,12 @@ export function prepareMetadataBootstrap({manifestFile=path.join(repoRoot,'resto
   if(crypto.createHash('sha256').update(policyRaw).digest('hex')!==expectedPolicySha256)fail('bootstrap baseline policy changed');
   const raw=JSON.parse(policyRaw),baseManifest=offsiteManifest(validateManifest(JSON.parse(manifestRaw)),raw);
   const baseline={manifest:baseManifest,policy:validateOffsitePolicy(raw,baseManifest)};
-  if(baseline.policy.compose_bundle.coverage.length!==13||baseline.policy.compose_bundle.mqtt_metadata!==undefined||
-    baseline.policy.compose_bundle.coverage.includes(mqttMetadataComponent))fail('bootstrap requires the verified thirteen-component baseline');
+  // 13 before the Node-RED flows joined the bundle, 14 after. A baseline whose
+  // receipt does not yet prove every component is not a verified baseline.
+  const baselineComponents=baseline.policy.compose_bundle.coverage.length;
+  if(![13,14].includes(baselineComponents)||baseline.policy.compose_bundle.last_verified_external_backup.components!==baselineComponents||
+    baseline.policy.compose_bundle.mqtt_metadata!==undefined||
+    baseline.policy.compose_bundle.coverage.includes(mqttMetadataComponent))fail('bootstrap requires a fully verified Compose baseline');
   const target=structuredClone(baseline.policy);
   target.compose_bundle.coverage.push(mqttMetadataComponent);
   target.compose_bundle.mqtt_metadata={schema_version:1,enabled:true,component_manifest_sha256:mqttMetadataItemSha256,restore_authority:'data_only_disabled'};
@@ -80,7 +93,7 @@ export function prepareMetadataBootstrap({manifestFile=path.join(repoRoot,'resto
   const descriptor={schema_version:1,scope:'mqtt_metadata_first_backup_v1',operation_id:operationId,
     baseline_policy_sha256:expectedPolicySha256,baseline_manifest_sha256:crypto.createHash('sha256').update(manifestRaw).digest('hex'),
     baseline_receipt_sha256:bootstrapDigest(baseline.policy.compose_bundle.last_verified_external_backup),
-    metadata_component_manifest_sha256:mqttMetadataItemSha256,baseline_components:13,target_components:14,
+    metadata_component_manifest_sha256:mqttMetadataItemSha256,baseline_components:baselineComponents,target_components:baselineComponents+1,
     authority_from_artifact:false};
   const plan=Object.freeze({...descriptor,requires_specific_approval:true,live_operations_authorized:false});
   bootstrapPlans.set(plan,{manifest,policy:target,descriptor,manifestFile,policyFile,stateDirectory});return plan;
@@ -103,7 +116,7 @@ export function captureMetadataBootstrapBundle(outputDir,{plan,...options}={}) {
   bootstrapConfiguration(plan,{checkBaseline:true});
   completeCapture(config.stateDirectory,plan.operation_id,bootstrapDigest(config.descriptor),target);
   return {...capture,operation:'offsite-metadata-bootstrap-capture',operation_id:plan.operation_id,
-    baseline_components:13,policy_promoted:false,remote_dispatch_authorized:false};
+    baseline_components:plan.baseline_components,policy_promoted:false,remote_dispatch_authorized:false};
 }
 export function verifyMetadataBootstrapBundle(backupDir,{plan}={}) {
   const config=bootstrapConfiguration(plan);const result=verifyConfiguredBundle(backupDir,config);
@@ -116,7 +129,7 @@ export function reconcileMetadataBootstrapCapture({plan}={}) {
   const config=bootstrapConfiguration(plan),record=readCapture(config.stateDirectory,plan.operation_id,bootstrapDigest(config.descriptor));
   verifyMetadataBootstrapBundle(record.target,{plan});
   completeCapture(config.stateDirectory,plan.operation_id,bootstrapDigest(config.descriptor),record.target);
-  return {state:'bootstrap_data_capture_complete',operation_id:plan.operation_id,components:14,
+  return {state:'bootstrap_data_capture_complete',operation_id:plan.operation_id,components:plan.target_components,
     automatic_retry:false,remote_dispatch_authorized:false,policy_promoted:false};
 }
 export function restoreMetadataBootstrapBundle(backupDir,destination,{plan,...options}={}) {
@@ -436,6 +449,7 @@ function secureTree(target) {
 const containerSnapshotSources = {
   private_bindings: ["homeassistant", "/run/private-bindings/.", "directory"],
   nodered_credentials: ["nodered", "/data/flows_cred.json", "file"],
+  nodered_flows: ["nodered", "/data/flows.json", "file"],
   nodered_context: ["nodered", "/data/context/.", "directory"],
   mosquitto_credentials: ["mosquitto", "/mosquitto/config/password.txt", "file"],
   mosquitto_persistence: ["mosquitto", "/mosquitto/data/.", "directory"],
@@ -720,6 +734,19 @@ export async function retentionDryRun({
   };
 }
 
+// Components that joined the coverage after the receipt recorded in the policy.
+// The receipt keeps the count it really proved. Only reviewed names may wait.
+const componentsAwaitingReceipt = new Set([nodeRedFlowsComponent]);
+
+function unprovenComponents(bundle) {
+  const names = bundle.added_since_last_verified ?? [];
+  if (!Array.isArray(names) || new Set(names).size !== names.length
+      || names.some((name) => !componentsAwaitingReceipt.has(name) || !bundle.coverage?.includes(name))) {
+    fail("off-site policy declares an unreviewed component without a receipt");
+  }
+  return names.length;
+}
+
 function assertStringArray(value, label) {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string" || !entry)) {
     fail(`${label} must be a non-empty string array`);
@@ -878,7 +905,7 @@ export function validateOffsitePolicy(policy, manifest) {
       || composeBackup.homeassistant_included !== true
       || composeBackup.database_included !== false
       || !Array.isArray(policy.compose_bundle.coverage)
-      || composeBackup.components !== policy.compose_bundle.coverage.length
+      || composeBackup.components !== policy.compose_bundle.coverage.length - unprovenComponents(policy.compose_bundle)
       || !positive(composeBackup.files) || composeBackup.files < composeBackup.components
       || !positive(composeBackup.payload_bytes)
       || composeBackup.checksums_verified !== true

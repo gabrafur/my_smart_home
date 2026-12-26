@@ -322,7 +322,7 @@ continua exigindo revisão própria antes de admitir dados privados.
 ## Preparação de backup externo no OneDrive
 
 O exemplo público desativado fica em
-`restore/offsite-backup-policy.example.json` e classifica os 19 itens do
+`restore/offsite-backup-policy.example.json` e classifica os 20 itens do
 manifesto em três superfícies. A política efetiva de cada instalação fica em
 `.local-secrets/offsite-backup-policy.json`, ignorada pelo Git e com modo 0600.
 Sem ativação explícita e comprovantes de verificação, o ciclo falha fechado.
@@ -415,6 +415,38 @@ essa dependência enquanto bundles simples forem pequenos e verificáveis.
 O kit de emergência e a senha do backup do HA precisam permanecer fora do host
 e do OneDrive protegido por eles. Perder a chave impede decriptar backups
 compatíveis antigos. Nunca guardar esse material dentro do próprio bundle.
+
+### Fluxos ativos do Node-RED na cópia
+
+`nodered_flows` copia o `nodered/flows.json` ativo. O arquivo versionado pode
+ser diferente do grafo instalado, então só o Git não recupera a casa. A captura
+acontece com o Node-RED parado, junto de `nodered_credentials` e
+`nodered_context`.
+
+A política privada decide quando ele entra. Enquanto `compose_bundle.coverage`
+não lista `nodered_flows`, o ciclo mantém os 13 componentes anteriores. Quando
+lista, o bundle tem 14. O `last_verified_external_backup` registrado não é
+reescrito: a política declara a diferença em
+`compose_bundle.added_since_last_verified: ["nodered_flows"]`. Qualquer outro
+nome, ou uma contagem que não feche, interrompe o ciclo. Remova esse campo
+quando um novo teste manual de ida e volta registrar 14 componentes.
+
+Ative nesta ordem. Cada etapa mantém o ciclo da noite funcionando:
+
+1. O Node-RED aceita 13 ou 14 componentes em `atualizacoes_diarias`.
+2. Os arquivos do host: `offsite-backup.mjs`, o manifesto,
+   `offsite-continuity.py` e `backup_results_status.py`. A cópia segue com 13.
+3. A política privada. A próxima cópia tem 14.
+
+Para voltar, desfaça na ordem inversa. Guarde a política anterior: um bundle é
+conferido pela cobertura com que foi capturado, então um bundle antigo de 13
+componentes precisa da política de 13.
+
+A restauração grava `.local-state/nodered-flows-restored/flows.json` e nunca
+substitui o `nodered/flows.json` versionado. Para recuperar o grafo exato, pare
+o Node-RED, compare os dois arquivos, copie o restaurado sobre
+`nodered/flows.json` com o mesmo dono e modo e inicie com as credenciais do
+mesmo bundle.
 
 ### Ponto exato de ação do responsável
 

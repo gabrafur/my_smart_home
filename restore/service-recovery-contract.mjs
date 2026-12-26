@@ -30,7 +30,7 @@ export function recoveryDependencies({ fullHA, compose, extraKeyReadApproved = f
   if (fullHA?.protected !== true || fullHA?.authenticated !== true ||
       fullHA?.homeassistant_database_included !== true)
     blockers.push("authenticated_full_HA_backup_with_Recorder_required");
-  if (compose?.canonical_thirteen_components !== true || compose?.authenticated !== true)
+  if (compose?.canonical_components_complete !== true || compose?.authenticated !== true)
     blockers.push("authenticated_canonical_Compose_bundle_required");
   if (componentIdentitiesVerified !== true) blockers.push("cross_surface_identity_verification_required");
   if (extraKeyReadApproved !== true) blockers.push("consumed_key_scope_not_renewed");

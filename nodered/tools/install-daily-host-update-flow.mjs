@@ -73,7 +73,7 @@ if (!status) {
     if (!TEST_MODE) node.error("offsite_backup_result_unrecognized", msg);
     return [null, null];
 }
-const validSuccess = status === "success" && components === 13 && captureVerified && remoteVerified && protectedBackup
+const validSuccess = status === "success" && [13, 14].includes(components) && captureVerified && remoteVerified && protectedBackup
     && ["verified", "not_installed"].includes(mqttCoordination);
 const normalizedStatus = status === "success" && !validSuccess ? "failed" : status;
 const signature = [requestId, normalizedStatus, components, captureVerified, remoteVerified, protectedBackup, mqttCoordination].join(":");
@@ -110,7 +110,7 @@ if (validSuccess) {
         fields.request_id===requestId && fields.git_request===state.git && fields.status==="success" &&
         fields.stage==="offsite-backup" && fields.stage_exit==="0" && fields.reason==="completed" &&
         fields.mode==="production" && fields.readiness==="ok" && !("success_receipt_error" in fields) &&
-        fields.components==="13" && fields.capture_verified==="true" && fields.remote_verified==="true" &&
+        ["13","14"].includes(fields.components) && fields.capture_verified==="true" && fields.remote_verified==="true" &&
         fields.recorder_included==="true" && fields.protected==="true" && fields.mqtt_coordination===mqttCoordination &&
         start>=state.at-999 && start<=end && end<=now && state.day===new Date(now).toISOString().slice(0,10);
     if (!bound || !((state.mode==="normal" && fields.git_status==="success") ||
@@ -2487,7 +2487,7 @@ node.status({fill:summary.candidate_count?"yellow":"green",shape:"dot",text:summ
   {
     id: "daily_update_offsite_architecture", type: "comment", z: TAB, g: offsiteBackupGroup,
     name: "Backup Git → snapshot consistente → OneDrive protegido → updates",
-    info: "Git adiado permite apenas cópia. Só o ciclo normal com aceite explícito, código zero e recibo correspondente libera atualizações. O worker do host confirma 13 componentes, checksums, proteção, presença remota e mqtt_coordination. Sem observador instalado, o estado é not_installed. Com ele instalado, o plano Root fixo e limitado para MQTT → drena ACKs → para Node-RED → captura → retoma Node-RED → confirma checkpoint novo → retoma MQTT → confirma a nova origem, sem depender do Node-RED durante sua parada. Somente verified ou not_installed liberam updates; estado ausente, falha ou adiamento bloqueiam. O perfil Root precisa preservar o orçamento de indisponibilidade aprovado. TESTE 0A solicita; depois use sucesso ou falha e confira o terminal dry-run compartilhado. Nenhum teste aciona serviços residenciais.",
+    info: "Git adiado permite apenas cópia. Só o ciclo normal com aceite explícito, código zero e recibo correspondente libera atualizações. O worker do host confirma os componentes da política (13, ou 14 com o arquivo de fluxos), checksums, proteção, presença remota e mqtt_coordination. Sem observador instalado, o estado é not_installed. Com ele instalado, o plano Root fixo e limitado para MQTT → drena ACKs → para Node-RED → captura → retoma Node-RED → confirma checkpoint novo → retoma MQTT → confirma a nova origem, sem depender do Node-RED durante sua parada. Somente verified ou not_installed liberam updates; estado ausente, falha ou adiamento bloqueiam. O perfil Root precisa preservar o orçamento de indisponibilidade aprovado. TESTE 0A solicita; depois use sucesso ou falha e confira o terminal dry-run compartilhado. Nenhum teste aciona serviços residenciais.",
     x: 690, y: 8560, wires: [],
   },
   {
@@ -2703,7 +2703,7 @@ const copy = fields.stage !== "offsite-backup" ||
     (/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack?.git) && fields.reason === "completed" &&
      fields.git_status === "success" && fields.git_request === ack.git &&
      ack.phase === "verified" && ack.mode === "normal" && ack.rc === true &&
-     fields.components === "13" && fields.capture_verified === "true" && fields.remote_verified === "true" &&
+     ["13","14"].includes(fields.components) && fields.capture_verified === "true" && fields.remote_verified === "true" &&
      fields.recorder_included === "true" && fields.protected === "true" && !("success_receipt_error" in fields) &&
      ["verified","not_installed"].includes(fields.mqtt_coordination));
 const keys = ${JSON.stringify(evidenceKeys[stage] ?? [])};

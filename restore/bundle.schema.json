@@ -24,8 +24,8 @@
         "baseline_manifest_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "baseline_receipt_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "metadata_component_manifest_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "baseline_components": { "const": 13 },
-        "target_components": { "const": 14 },
+        "baseline_components": { "enum": [13, 14] },
+        "target_components": { "enum": [14, 15] },
         "authority_from_artifact": { "const": false }
       }
     },

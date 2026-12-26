@@ -276,6 +276,7 @@ for (const scenario of ["normal","copy","lost","coalesced","wrong","wrongGit","n
   const after={get:(k,s)=>restored.get(s+k),set:(k,v,s)=>restored.set(s+k,v)};
   let receipt="host-update stage=offsite-backup status=success request_id="+stageId+" started_at="+now+" finished_at="+now+
     " git_request="+gitId+" git_status="+(copy?"deferred":"success")+" stage=offsite-backup stage_exit=0 components=13 recorder_included=true capture_verified=true remote_verified=true protected=true reason=completed mqtt_coordination=verified readiness=ok mode=production";
+  if(scenario==="reversed") receipt=receipt.replace("components=13","components=14");
   if(scenario==="wrong") receipt=receipt.replace(stageId,stageId+"2");
   if(scenario==="wrongGit") receipt=receipt.replace(gitId,gitId+"2");
   if(scenario==="badReceipt") receipt+=" success_receipt_error=unavailable";
@@ -296,6 +297,13 @@ for (const scenario of ["normal","copy","lost","coalesced","wrong","wrongGit","n
     assert.equal(prepare(output,runtimeNode,after),null);
   } else assert.equal(output,null,scenario);
   assert.equal(parseOffsite({payload:receipt},offsiteRuntimeNode,after)[1],null);
+}
+for (const [components, status] of [["13", "success"], ["14", "success"], ["12", "failed"], ["15", "failed"], ["", "failed"]]) {
+  const sample = parseOffsite({ _offsite_backup_test: true,
+    payload: "offsite-backup status=success request_id=count-" + components + " components=" + components
+      + " capture_verified=true remote_verified=true protected=true mqtt_coordination=not_installed",
+  }, offsiteRuntimeNode, flow);
+  assert.equal(sample[0].payload.status, status, "components=" + components);
 }
 assert.deepEqual(node("daily_update_offsite_release").wires,[["daily_update_offsite_success_out"],["daily_update_offsite_copy_done"]]);
 for (const state of ["verified", "failed", "unknown", ""]) {

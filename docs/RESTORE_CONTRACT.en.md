@@ -273,7 +273,7 @@ synthetic success or an existing file never replaces that receipt.
 ## OneDrive off-site backup preparation
 
 The disabled public example is
-`restore/offsite-backup-policy.example.json`; it classifies all 19 private-state
+`restore/offsite-backup-policy.example.json`; it classifies all 20 private-state
 items into three surfaces. Each installation's effective policy belongs in the
 Git-ignored `.local-secrets/offsite-backup-policy.json` with mode 0600. Without
 explicit activation and verified receipts, the cycle fails closed. The `plan`
@@ -365,6 +365,37 @@ simple bundles remain small and directly verifiable.
 Keep the HA emergency kit and backup password away from both this host and the
 OneDrive data they protect. Losing the key prevents decryption of matching older
 backups. Never include that material in the bundle itself.
+
+### Active Node-RED flows in the copy
+
+`nodered_flows` copies the active `nodered/flows.json`. The versioned file may
+differ from the installed graph, so Git alone does not recover the house. The
+capture happens with Node-RED stopped, together with `nodered_credentials` and
+`nodered_context`.
+
+The private policy decides when it joins. While `compose_bundle.coverage` does
+not list `nodered_flows`, the cycle keeps the previous 13 components. When it
+does, the bundle has 14. The recorded `last_verified_external_backup` is not
+rewritten: the policy declares the difference in
+`compose_bundle.added_since_last_verified: ["nodered_flows"]`. Any other name,
+or a count that does not match, stops the cycle. Remove that field when a new
+manual round trip records 14 components.
+
+Activate in this order. Each step keeps the nightly cycle working:
+
+1. Node-RED accepts 13 or 14 components in `atualizacoes_diarias`.
+2. The host files: `offsite-backup.mjs`, the manifest, `offsite-continuity.py`
+   and `backup_results_status.py`. The copy still has 13.
+3. The private policy. The next copy has 14.
+
+To go back, undo in the reverse order. Keep the previous policy: a bundle is
+verified against the coverage it was captured with, so an old 13-component
+bundle needs the 13-component policy.
+
+The restore writes `.local-state/nodered-flows-restored/flows.json` and never
+replaces the versioned `nodered/flows.json`. To recover the exact graph, stop
+Node-RED, compare both files, copy the restored one over `nodered/flows.json`
+with its owner and mode, and start with the credentials from the same bundle.
 
 ### Exact owner action boundary
 

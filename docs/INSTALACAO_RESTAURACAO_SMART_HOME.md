@@ -103,6 +103,7 @@ dependem desse comando.
 | `mosquitto/config/password.txt` | criar com `mosquitto_passwd` | restaurar ou rotacionar |
 | `zigbee2mqtt/configuration.yaml` | copiar do exemplo | restaurar junto da rede existente |
 | `zigbee2mqtt/database.db` e `coordinator_backup.json` | criados pelo serviço | restaurar |
+| `.local-state/nodered-flows-restored/flows.json` | dispensável; o Git tem `nodered/flows.json` | grafo ativo, comparar antes de usar |
 | `nodered/flows_cred.json` | criado ao configurar credenciais | restaurar com o mesmo `credentialSecret` |
 | `matter-server/` | criado pelo serviço | restaurar inteiro |
 | `portainer/` | onboarding novo | restaurar inteiro |

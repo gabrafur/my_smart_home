@@ -93,6 +93,8 @@ class BackupResultsStatusTest(unittest.TestCase):
         self.assertEqual((row["state"], row["reason"]), ("confirmed", "verified_separate_copy"))
         self.assertEqual(row["last_attempt_at"], row["last_confirmed_at"])
         self.assertEqual(self.offsite.read_text(), failed)
+        receipt.write_text(proof.replace("components=13", "components=14"))
+        self.assertEqual(MODULE.result("offsite", NOW)["reason"], "verified_separate_copy")
         for invalid in (proof.replace("10:42", "04:01"), proof.replace("10:42", "10:44"),
                         proof.replace("13 ", "12 "), proof[:-1], proof.replace("protected=true", "protected=false")):
             receipt.write_text(invalid)

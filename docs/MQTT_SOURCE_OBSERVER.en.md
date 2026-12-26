@@ -660,8 +660,8 @@ downtime budget.
 The root-owned v2 contract pins the hashes of the helper and component
 definition in `restore/mqtt-observation-private-state.json`, and the scope and
 deadline of the snapshot. The private policy must explicitly opt in to the
-component. Without it, the current manifest retains all 13 Compose components.
-With it, `mqtt_observation_metadata` becomes the 14th component of the
+component. Without it, the current manifest retains the Compose components approved in the policy.
+With it, `mqtt_observation_metadata` becomes one more component of the
 manifest and the same complete checksum list. An installed observer without
 a complete contract blocks this operation before any stop. The component's
 declared source is the export generated during capture. Current authority
@@ -727,6 +727,10 @@ authentication, the seven applications, 24 hours of residential continuity
 and the first real offsite copy unverified by these hashes and tests.
 
 ### Preparing the first 14-component capture
+
+The counts below assume a policy without `nodered_flows`. With it, the baseline
+is 14 and the target is 15. The baseline receipt must already prove every
+component: preparation refuses a policy with `added_since_last_verified`.
 
 The recurring path still requires a receipt compatible with the approved
 coverage. `prepareMetadataBootstrap` prepares a different context for the first

@@ -62,7 +62,7 @@ def last_offsite_copy(path: Path, now: datetime) -> tuple[datetime | None, datet
             and all(receipt.get(key) == "true" for key in ("capture_verified", "remote_verified", "protected"))):
         captured = timestamp(receipt.get("bundle_capture_at"))
         digest = receipt.get("bundle_sha256", "")
-        linked = (captured and captured <= copied and receipt.get("components") == "13"
+        linked = (captured and captured <= copied and receipt.get("components") in {"13", "14"}
                   and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest))
         return verified, captured if linked else None
     return None, None

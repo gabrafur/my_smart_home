@@ -9,7 +9,10 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ZoneInfo("America/Sao_Paulo")
 ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9]+")
-VERIFIED = dict(components="13", recorder_included="true", capture_verified="true", remote_verified="true", protected="true")
+# 13 before the Node-RED flows joined the bundle, 14 after. The coverage itself is
+# checked at capture. Stage and receipt must report the same count.
+COMPONENTS = ("13", "14")
+VERIFIED = dict(recorder_included="true", capture_verified="true", remote_verified="true", protected="true")
 
 
 def fields(path):
@@ -38,6 +41,7 @@ def verified(stage, receipt, start, end):
                  mode="production", reason="completed").items() <= stage.items()
             and stage.get("mqtt_coordination") in ("not_installed", "verified")
             and "success_receipt_error" not in stage
+            and stage.get("components") in COMPONENTS and receipt.get("components") == stage["components"]
             and dict(VERIFIED, status="success").items() <= receipt.items()
             and re.fullmatch("[0-9a-f]{64}", receipt["bundle_sha256"])
             # HA supplies microseconds with an offset. JS records milliseconds in UTC.

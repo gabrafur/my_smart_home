@@ -30,6 +30,7 @@
       "environment_config",
       "private_bindings",
       "nodered_credentials",
+      "nodered_flows",
       "nodered_context",
       "mosquitto_credentials",
       "mosquitto_persistence",

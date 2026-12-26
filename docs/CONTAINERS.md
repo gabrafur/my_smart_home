@@ -263,8 +263,8 @@ scripts/install-git-backup-nodered-bridge.sh
 ```
 
 A árvore preparada da aba `atualizacoes_diarias` recebe o sucesso do backup Git,
-exige em seguida um recibo de backup externo protegido dos 13 componentes e só
-então executa quatro
+exige em seguida um recibo de backup externo protegido de todos os componentes da política
+(13, ou 14 com os fluxos ativos do Node-RED) e só então executa quatro
 subfluxos de host serializados e independentes: `DietPi`, `Home Assistant Core`,
 `demais containers` e `Codex CLI`. O primeiro usa o helper root-owned para
 `apt-get update`,
