@@ -249,9 +249,20 @@
       "reason": "Pedido aceito, duplicidade, cooldown, limite exato e relé já ligado atravessam adaptação, política, decisão e gates reais; MQTT, Logbook e notificação terminam no terminal dry-run."
     },
     "shared_integrations_tab": {
-      "strategy": "not_applicable",
-      "evidence_node_ids": [],
-      "reason": "Tab de infraestrutura compartilhada sem automação ou efeito próprio."
+      "strategy": "manual_full_dry_run",
+      "evidence_node_ids": [
+        "bedroom_ac_test",
+        "bedroom_ac_reset",
+        "bedroom_ac_offline",
+        "bedroom_ac_cool",
+        "bedroom_ac_light",
+        "bedroom_ac_off"
+      ],
+      "automated_test": "test-bedroom-ac-flow.mjs",
+      "dry_run_terminal_ids": [
+        "bedroom_ac_dry"
+      ],
+      "reason": "A simulação percorre disponibilidade, codificação, deduplicação e bloqueio final sem transmitir IR."
     },
     "ce258dec9814b96b": {
       "strategy": "manual_full_dry_run",

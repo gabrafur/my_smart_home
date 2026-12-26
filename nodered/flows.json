@@ -129923,5 +129923,532 @@
         "x": 865,
         "y": 330,
         "z": "monitoramento_vpn_tab"
+    },
+    {
+        "id": "bedroom_ac_input",
+        "z": "shared_integrations_tab",
+        "type": "group",
+        "name": "1. Ar do quarto principal • disponibilidade e pedidos manuais",
+        "x": 90,
+        "y": 270,
+        "w": 660,
+        "h": 210,
+        "nodes": [
+            "bedroom_ac_availability",
+            "bedroom_ac_state",
+            "bedroom_ac_request",
+            "bedroom_ac_live"
+        ],
+        "style": {
+            "label": true,
+            "color": "#0f766e"
+        }
+    },
+    {
+        "id": "bedroom_ac_availability",
+        "type": "mqtt in",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_input",
+        "name": "Moes • disponibilidade",
+        "x": 245,
+        "y": 330,
+        "wires": [
+            [
+                "bedroom_ac_state"
+            ]
+        ],
+        "broker": "721c47f31046b8bc",
+        "qos": "0",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "topic": "${BINDING_BEDROOM_IR_AVAILABILITY_TOPIC}",
+        "datatype": "json"
+    },
+    {
+        "id": "bedroom_ac_state",
+        "type": "function",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_input",
+        "name": "Estado do emissor",
+        "x": 555,
+        "y": 330,
+        "wires": [],
+        "func": "flow.set(\"ac_online\", msg.payload?.state === \"online\");\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "flow.set(\"ac_online\", false);",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "bedroom_ac_request",
+        "type": "mqtt in",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_input",
+        "name": "Quarto • comando",
+        "x": 245,
+        "y": 420,
+        "wires": [
+            [
+                "bedroom_ac_live"
+            ]
+        ],
+        "broker": "721c47f31046b8bc",
+        "qos": "0",
+        "nl": false,
+        "rap": true,
+        "rh": 2,
+        "inputs": 0,
+        "topic": "home/bedroom/ac/intent",
+        "datatype": "utf8"
+    },
+    {
+        "id": "bedroom_ac_live",
+        "type": "switch",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_input",
+        "name": "Somente novos",
+        "x": 555,
+        "y": 420,
+        "wires": [
+            [
+                "bedroom_ac_online"
+            ]
+        ],
+        "property": "retain",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "false"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1
+    },
+    {
+        "id": "bedroom_ac_commands",
+        "z": "shared_integrations_tab",
+        "type": "group",
+        "name": "2. Emissor online • protocolo Coolix • uma transmissão por toque",
+        "x": 800,
+        "y": 270,
+        "w": 1330,
+        "h": 290,
+        "nodes": [
+            "bedroom_ac_online",
+            "bedroom_ac_encode",
+            "bedroom_ac_unique",
+            "bedroom_ac_gate",
+            "bedroom_ac_dry",
+            "bedroom_ac_transmit",
+            "bedroom_ac_test_in"
+        ],
+        "style": {
+            "label": true,
+            "color": "#0f766e"
+        }
+    },
+    {
+        "id": "bedroom_ac_online",
+        "type": "switch",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_commands",
+        "name": "Emissor online?",
+        "x": 950,
+        "y": 420,
+        "wires": [
+            [
+                "bedroom_ac_encode"
+            ]
+        ],
+        "property": "test_mode = true ? available = true : $flowContext('ac_online') = true",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1
+    },
+    {
+        "id": "bedroom_ac_encode",
+        "type": "function",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_commands",
+        "name": "Codificar Coolix",
+        "x": 1190,
+        "y": 420,
+        "wires": [
+            [
+                "bedroom_ac_unique"
+            ]
+        ],
+        "func": "// COOLIX sends three bytes, each followed by its complement, twice.\n// The temperature nibble is non-linear. Keep the captured cool/auto fan fields.\n// https://github.com/crankyoldgit/IRremoteESP8266/blob/master/src/ir_Coolix.h\nconst temperatures = [0, 1, 3, 2, 6, 7, 5, 4, 12, 13, 9, 8, 10, 11];\nlet bytes;\nif (msg.payload === \"off\") bytes = [0xb2, 0x7b, 0xe0];\nelse if (msg.payload === \"light\") bytes = [0xb5, 0xf5, 0xa5];\nelse if (typeof msg.payload === \"string\" && /^(1[7-9]|2[0-9]|30)$/.test(msg.payload)) {\n    bytes = [0xb2, 0xbf, temperatures[Number(msg.payload) - 17] << 4];\n} else return null;\n\nconst frame = [4398, -4398];\nfor (const byte of bytes) {\n    for (const value of [byte, byte ^ 255]) {\n        for (let mask = 128; mask; mask >>= 1) frame.push(553, value & mask ? -1624 : -553);\n    }\n}\nframe.push(553);\nmsg.intent = msg.payload;\nmsg.payload = { ir_code_to_send: { modulation: 38000, timings: [...frame, -5214, ...frame] } };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "bedroom_ac_unique",
+        "type": "function",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_commands",
+        "name": "Duplicatas • 1 s",
+        "x": 1430,
+        "y": 420,
+        "wires": [
+            [
+                "bedroom_ac_gate"
+            ]
+        ],
+        "func": "const key = msg.test_mode === true ? \"ac_test_last\" : \"ac_last\";\nconst last = flow.get(key, \"memoryOnly\");\nconst now = Date.now();\nif (last?.intent === msg.intent && now - last.at < 1000) return null;\nflow.set(key, { intent: msg.intent, at: now }, \"memoryOnly\");\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "bedroom_ac_gate",
+        "type": "switch",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_commands",
+        "name": "Simulação?",
+        "x": 1650,
+        "y": 420,
+        "wires": [
+            [
+                "bedroom_ac_dry"
+            ],
+            [
+                "bedroom_ac_transmit"
+            ]
+        ],
+        "property": "test_mode = true ? 'test' : (retain = false ? 'live' : 'invalid')",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "test",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "live",
+                "vt": "str"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2
+    },
+    {
+        "id": "bedroom_ac_dry",
+        "type": "function",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_commands",
+        "name": "Somente simulação",
+        "x": 1940,
+        "y": 350,
+        "wires": [],
+        "func": "const result = { simulated: true, dispatched: false, intent: msg.intent };\nflow.set(\"ac_test_result\", result, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE \" + result.intent });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "bedroom_ac_transmit",
+        "type": "mqtt out",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_commands",
+        "name": "Moes • emitir IR",
+        "x": 1940,
+        "y": 480,
+        "wires": [],
+        "broker": "721c47f31046b8bc",
+        "topic": "${BINDING_BEDROOM_IR_COMMAND_TOPIC}",
+        "qos": "0",
+        "retain": "false",
+        "expiry": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": ""
+    },
+    {
+        "id": "bedroom_ac_test",
+        "z": "shared_integrations_tab",
+        "type": "group",
+        "name": "TESTE • sem emissão IR",
+        "x": 90,
+        "y": 550,
+        "w": 660,
+        "h": 360,
+        "nodes": [
+            "bedroom_ac_reset",
+            "bedroom_ac_offline",
+            "bedroom_ac_cool",
+            "bedroom_ac_light",
+            "bedroom_ac_off",
+            "bedroom_ac_clear",
+            "bedroom_ac_test_out",
+            "bedroom_ac_instructions"
+        ],
+        "style": {
+            "label": true,
+            "color": "#0f766e"
+        }
+    },
+    {
+        "id": "bedroom_ac_reset",
+        "type": "inject",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "TESTE 1. Limpar teste",
+        "x": 260,
+        "y": 610,
+        "wires": [
+            [
+                "bedroom_ac_clear"
+            ]
+        ],
+        "once": false,
+        "repeat": "",
+        "crontab": "",
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "reset",
+        "payloadType": "str",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "available",
+                "v": "true",
+                "vt": "bool"
+            }
+        ]
+    },
+    {
+        "id": "bedroom_ac_offline",
+        "type": "inject",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "TESTE 2. Indisponível",
+        "x": 260,
+        "y": 670,
+        "wires": [
+            [
+                "bedroom_ac_test_out"
+            ]
+        ],
+        "once": false,
+        "repeat": "",
+        "crontab": "",
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "22",
+        "payloadType": "str",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "available",
+                "v": "false",
+                "vt": "bool"
+            }
+        ]
+    },
+    {
+        "id": "bedroom_ac_cool",
+        "type": "inject",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "TESTE 3. Ligar a 22 °C",
+        "x": 260,
+        "y": 730,
+        "wires": [
+            [
+                "bedroom_ac_test_out"
+            ]
+        ],
+        "once": false,
+        "repeat": "",
+        "crontab": "",
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "22",
+        "payloadType": "str",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "available",
+                "v": "true",
+                "vt": "bool"
+            }
+        ]
+    },
+    {
+        "id": "bedroom_ac_light",
+        "type": "inject",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "TESTE 4. Luz",
+        "x": 260,
+        "y": 790,
+        "wires": [
+            [
+                "bedroom_ac_test_out"
+            ]
+        ],
+        "once": false,
+        "repeat": "",
+        "crontab": "",
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "light",
+        "payloadType": "str",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "available",
+                "v": "true",
+                "vt": "bool"
+            }
+        ]
+    },
+    {
+        "id": "bedroom_ac_off",
+        "type": "inject",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "TESTE 5. Desligar",
+        "x": 260,
+        "y": 850,
+        "wires": [
+            [
+                "bedroom_ac_test_out"
+            ]
+        ],
+        "once": false,
+        "repeat": "",
+        "crontab": "",
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "off",
+        "payloadType": "str",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "available",
+                "v": "true",
+                "vt": "bool"
+            }
+        ]
+    },
+    {
+        "id": "bedroom_ac_clear",
+        "type": "function",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "Limpar simulação",
+        "x": 570,
+        "y": 610,
+        "wires": [],
+        "func": "flow.set(\"ac_test_last\", undefined, \"memoryOnly\");\nflow.set(\"ac_test_result\", undefined, \"memoryOnly\");\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "bedroom_ac_test_out",
+        "type": "link out",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "Teste → pedido",
+        "x": 615,
+        "y": 760,
+        "wires": [],
+        "mode": "link",
+        "links": [
+            "bedroom_ac_test_in"
+        ]
+    },
+    {
+        "id": "bedroom_ac_test_in",
+        "type": "link in",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_commands",
+        "name": "Pedido de teste",
+        "x": 855,
+        "y": 500,
+        "wires": [
+            [
+                "bedroom_ac_online"
+            ]
+        ],
+        "links": [
+            "bedroom_ac_test_out"
+        ]
+    },
+    {
+        "id": "bedroom_ac_instructions",
+        "type": "comment",
+        "z": "shared_integrations_tab",
+        "g": "bedroom_ac_test",
+        "name": "Sequência de teste",
+        "x": 535,
+        "y": 875,
+        "wires": [],
+        "info": "IR unidirecional. Cada temperatura liga em refrigeração. Luz alterna o painel. TESTE: reset, indisponível, 22 °C, luz e desligar. Repetir o mesmo botão em menos de um segundo testa duplicatas. Conferir o status do simulador."
     }
 ]

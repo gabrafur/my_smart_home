@@ -1333,15 +1333,18 @@ for (const recover of [true, false]) {
   }
 }
 
-// The RTX metrics tab participates in the real observer path, ending in dry-run.
-{
+// Replay node failure and MQTT outage through the shared dry-run terminal.
+for (const [tab, encoder, output] of [
+  ["rtx_metrics_tab", "rtx_metrics_periods", "rtx_metrics_mqtt"],
+  ["shared_integrations_tab", "bedroom_ac_encode", "bedroom_ac_transmit"],
+]) {
   const memoryStore = memory();
-  const annotation = { flow_id: "rtx_metrics_tab", flow_label: "metricas_rtx" };
+  const annotation = { flow_id: tab, flow_label: byId.get(tab).label };
   const error = runIngest({ ...baseError(), _global_observer: annotation,
-    error: { message: "synthetic metrics failure", source: { id: "rtx_metrics_periods", type: "function", name: "Métricas" } },
+    error: { message: "synthetic failure", source: { id: encoder, type: "function", name: encoder } },
   }, memoryStore);
   const status = { _global_observer_test: true, observer_now: 200000, _global_observer: annotation,
-    status: { fill: "red", text: "disconnected", source: { id: "rtx_metrics_mqtt", type: "mqtt out", name: "Métricas MQTT" } } };
+    status: { fill: "red", text: "disconnected", source: { id: output, type: "mqtt out", name: output } } };
   runIngest(status, memoryStore);
   const alerts = runEvaluate({ _global_observer_test: true, observer_now: 261000 }, memoryStore)[0];
   assert.ok(error);

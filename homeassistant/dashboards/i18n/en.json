@@ -12,6 +12,10 @@
     "/painel-seguranca": "/seguranca-en"
   },
   "exact": {
+    "Desligar": "Off",
+    "Painel": "Display",
+    "Escolha a temperatura para ligar ou ajustar": "Select a temperature to turn on or adjust",
+    "Ar do quarto principal": "Main bedroom AC",
     "APs Omada EAP650": "Omada EAP650 APs",
     "Pedestres": "Pedestrian gate",
     "Escritório · Não fechada": "Office door · Not closed",
@@ -715,6 +719,20 @@
     "Aviso crítico SMART do SSD": "SSD SMART critical warning"
   },
   "keep": [
+    "17 °C",
+    "18 °C",
+    "19 °C",
+    "20 °C",
+    "21 °C",
+    "22 °C",
+    "23 °C",
+    "24 °C",
+    "25 °C",
+    "26 °C",
+    "27 °C",
+    "28 °C",
+    "29 °C",
+    "30 °C",
     "01 Portões Frontais",
     "02 Rua Visão Esquerda",
     "03 Rua Visão Direita",

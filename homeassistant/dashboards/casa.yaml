@@ -813,6 +813,253 @@ views:
               columns: 12
             navigation_path: /home/areas-bedroom
           - type: heading
+            heading: Ar do quarto principal
+            icon: mdi:air-conditioner
+            heading_style: title
+          - type: heading
+            heading: Escolha a temperatura para ligar ou ajustar
+            heading_style: subtitle
+          - type: button
+            name: 17 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "17"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 18 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "18"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 19 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "19"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 20 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "20"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 21 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "21"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 22 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "22"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 23 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "23"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 24 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "24"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 25 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "25"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 26 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "26"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 27 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "27"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 28 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "28"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 29 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "29"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: 30 °C
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "30"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: Painel
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "light"
+                retain: false
+            hold_action:
+              action: none
+          - type: button
+            name: Desligar
+            show_icon: false
+            grid_options:
+              columns: 3
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: mqtt.publish
+              data:
+                topic: home/bedroom/ac/intent
+                payload: "off"
+                retain: false
+            hold_action:
+              action: none
+          - type: heading
             heading: Toda a casa
             icon: mdi:speaker-multiple
             heading_style: subtitle

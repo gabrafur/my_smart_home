@@ -180,6 +180,15 @@ class DashboardNumberFormattingTest(unittest.TestCase):
                 self.assertNotIn(derived, block, entity)
         return blocks
 
+    def test_bedroom_ac_setpoints_are_whole_degrees_and_fit_four_columns(self):
+        for lang in ("", "en"):
+            text = (DASHBOARDS / lang / "casa.yaml").read_text()
+            rooms = text.split("    path: ambientes", 1)[1].split("  - title:", 1)[0]
+            section = rooms.rsplit("      - type: grid", 1)[1]
+            self.assertEqual(re.findall(r"name: (\d+) °C", section), [str(n) for n in range(17, 31)])
+            self.assertEqual(section.count("columns: 3\n              rows: 1"), 16)
+            self.assertEqual(section.count("topic: home/bedroom/ac/intent"), 16)
+
     def test_home_security_uses_native_times_and_formatted_probe_counts(self):
         for lang in ("", "en"):
             home = (DASHBOARDS / lang / "casa.yaml").read_text().split("\n      - type: grid\n")[1]
