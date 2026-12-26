@@ -1,0 +1,1179 @@
+{
+    "entity": {
+        "binary_sensor": {
+            "direction": {
+                "default": "mdi:arrow-left-right",
+                "state": {
+                    "off": "mdi:home-import-outline",
+                    "on": "mdi:home-export-outline"
+                }
+            },
+            "defrost": {
+                "default": "mdi:circle-outline",
+                "state": {
+                    "on": "mdi:snowflake-melt"
+                }
+            },
+            "delayed_fan_operation": {
+                "default": "mdi:fan-clock",
+                "state": {
+                    "off": "mdi:fan-off"
+                }
+            },
+            "tank_empty": {
+                "default": "mdi:water",
+                "state": {
+                    "on": "mdi:water-alert-outline"
+                }
+            },
+            "tank_full": {
+                "default": "mdi:water-outline",
+                "state": {
+                    "on": "mdi:water-alert"
+                }
+            },
+            "wake": {
+                "default": "mdi:weather-sunny",
+                "state": {
+                    "off": "mdi:weather-night"
+                }
+            },
+            "rinse_aid": {
+                "default": "mdi:silverware-clean"
+            },
+            "salt": {
+                "default": "mdi:salt"
+            },
+            "water_flow": {
+                "default": "mdi:water-pump",
+                "state": {
+                    "off": "mdi:water-pump-off"
+                }
+            }
+        },
+        "button": {
+            "factory_reset": {
+                "default": "mdi:cog-refresh"
+            },
+            "filter_reset": {
+                "default": "mdi:history"
+            },
+            "alarm_snooze": {
+                "default": "mdi:alarm-snooze"
+            },
+            "alarm_off": {
+                "default": "mdi:alarm-off"
+            },
+            "alarm_x_reset": {
+                "default": "mdi:alarm-check"
+            },
+            "radio_seek": {
+                "default": "mdi:fast-forward"
+            },
+            "radio_stop": {
+                "default": "mdi:stop"
+            }
+        },
+        "climate": {
+            "aircon_extra": {
+                "default": "mdi:air-conditioner",
+                "state_attributes": {
+                    "fan_mode": {
+                        "state": {
+                            "health": "mdi:heart-pulse",
+                            "medhigh": "mdi:fan-chevron-up",
+                            "medlow": "mdi:fan-chevron-down",
+                            "natural": "mdi:leaf",
+                            "quiet": "mdi:weather-night",
+                            "sleep": "mdi:sleep",
+                            "strong": "mdi:weather-hurricane"
+                        }
+                    },
+                    "swing_mode": {
+                        "state": {
+                            "topmost": "mdi:arrow-up",
+                            "top": "mdi:arrow-top-right",
+                            "middle": "mdi:arrow-right",
+                            "down": "mdi:arrow-bottom-right",
+                            "downmost": "mdi:arrow-down",
+                            "upper_half": "mdi:arrow-expand-up",
+                            "lower_half": "mdi:arrow-expand-down",
+                            "surround": "mdi:cached"
+                        }
+                    },
+                    "swing_horizontal_mode": {
+                        "state": {
+                            "leftmost": "mdi:arrow-left",
+                            "left": "mdi:arrow-bottom-left",
+                            "middle": "mdi:arrow-down",
+                            "right": "mdi:arrow-bottom-right",
+                            "rightmost": "mdi:arrow-right",
+                            "left_half": "mdi:arrow-expand-left",
+                            "right_half": "mdi:arrow-expand-right",
+                            "surround": "mdi:sync"
+                        }
+                    }
+                }
+            },
+            "cold_water": {
+                "default": "mdi:snowflake",
+                "state": {
+                    "off": "mdi:snowflake-off"
+                }
+            },
+            "combo_floor": {
+                "default": "mdi:heating-coil",
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "cool": "mdi:snowflake",
+                            "fan_only": "mdi:fan",
+                            "heat": "mdi:fire",
+                            "floor_cool": "mdi:snowflake-melt",
+                            "floor_heat": "mdi:heat-wave"
+                        }
+                    }
+                }
+            },
+            "fireplace": {
+                "default": "mdi:fireplace",
+                "state": {
+                    "off": "mdi:fireplace-off"
+                },
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "low": "mdi:signal-cellular-1",
+                            "medium": "mdi:signal-cellular-2",
+                            "high": "mdi:signal-cellular-3",
+                            "flame_only": "mdi:fireplace"
+                        }
+                    }
+                }
+            },
+            "heater": {
+                "default": "mdi:radiator",
+                "state": {
+                    "off": "mdi:radiator-off"
+                },
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "low": "mdi:signal-cellular-1",
+                            "medium": "mdi:signal-cellular-2",
+                            "high": "mdi:signal-cellular-3",
+                            "program_1": "mdi:numeric-1-circle",
+                            "program_2": "mdi:numeric-2-circle",
+                            "program_3": "mdi:numeric-3-circle",
+                            "standby": "mdi:power-standby",
+                            "fan_only": "mdi:fan",
+                            "program": "mdi:calendar-clock",
+                            "anti_frost": "mdi:snowflake-alert"
+                        }
+                    }
+                }
+            },
+            "swing_as_powerlevel": {
+                "default": "mdi:radiator",
+                "state": {
+                    "off": "mdi:radiator-off"
+                },
+                "state_attributes": {
+                    "swing_mode": {
+                        "state": {
+                            "stop": "mdi:stop",
+                            "auto": "mdi:auto-mode"
+                        }
+                    }
+                }
+            },
+            "oven": {
+                "default": "mdi:stove",
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "healthy_steam": "mdi:pot-steam",
+                            "fresh_steam": "mdi:pot-steam",
+                            "high_temp_steam": "mdi:pot-steam",
+                            "stew": "mdi:pot-steam",
+                            "bake_up_and_down": "mdi:stove",
+                            "bbq": "mdi:grill",
+                            "bottom_hot_air": "mdi:stove",
+                            "on_strong_roast": "mdi:stove",
+                            "3d_hot_air": "mdi:stove",
+                            "air_fry": "mdi:weather-hurricane",
+                            "steam_frying": "mdi:pot-steam",
+                            "one_click_bread": "mdi:baguette",
+                            "quick_heat": "mdi:flash",
+                            "keep_warm": "mdi:heat-wave",
+                            "unfreeze": "mdi:snowflake-melt",
+                            "fermentation": "mdi:yeast",
+                            "descale": "mdi:scale-bathroom",
+                            "local_recipes": "mdi:script-text",
+                            "drying": "mdi:tumble-dryer",
+                            "custom": "mdi:shape",
+                            "low_steaming": "mdi:pot-steam",
+                            "medium_steaming": "mdi:pot-steam",
+                            "high_steaming": "mdi:pot-steam",
+                            "steaming": "mdi:pot-steam",
+                            "hot_air_baking": "mdi:stove",
+                            "disinfect": "mdi:sun-wireless"
+                        }
+                    }
+                }
+            },
+            "pool_heatpump": {
+                "default": "mdi:pool",
+                "state": {
+                    "heat": "mdi:hot-tub",
+                    "cool": "mdi:snowflake"
+                },
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "smart_heat": "mdi:fire",
+                            "smart_cool": "mdi:snowflake",
+                            "quick_heat": "mdi:fire-alert",
+                            "quick_cool": "mdi:snowflake-alert",
+                            "quiet_heat": "mdi:fire-circle",
+                            "quiet_cool": "mdi:snowflake-check",
+                            "auto": "mdi:auto-mode",
+                            "smart": "mdi:home-automation",
+                            "quick": "mdi:flash",
+                            "quiet": "mdi:sleep"
+                        }
+                    }
+                }
+            },
+            "thermostat": {
+                "default": "mdi:thermostat",
+                "state_attributes": {
+                    "fan_mode": {
+                        "state": {
+                            "cycle": "mdi:auto-renew"
+                        }
+                    },
+                    "preset_mode": {
+                        "state": {
+                            "manual": "mdi:thermostat-cog",
+                            "program": "mdi:thermostat-auto",
+                            "temp_override": "mdi:calendar-lock",
+                            "perm_override": "mdi:calendar-lock-open"
+                        }
+                    }
+                }
+            },
+            "thermo_switch": {
+                "default": "mdi:thermostat",
+                "state": {
+                    "off": "mdi:thermostat-off"
+                },
+                "state_attributes": {
+                    "hvac_mode": {
+                        "state": {
+                            "fan_only": "mdi:pause"
+                        }
+                    }
+                }
+            }
+        },
+        "fan": {
+            "air_purifier": {
+                "default": "mdi:air-purifier",
+                "state": {
+                    "off": "mdi:air-purifier-off"
+                },
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "auto": "mdi:fan-auto",
+                            "manual": "mdi:hand-back-left",
+                            "sleep": "mdi:sleep",
+                            "low": "mdi:fan-speed-1",
+                            "medium": "mdi:fan-speed-2",
+                            "high": "mdi:fan-speed-3",
+                            "strong": "mdi:weather-hurricane",
+                            "displayoff": "mdi:monitor-off"
+                        }
+                    }
+                }
+            },
+            "aroma_diffuser": {
+                "default": "mdi:scent",
+                "state": {
+                    "off": "mdi:scent-off"
+                },
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "low": "mdi:signal-cellular-1",
+                            "medium": "mdi:signal-cellular-2",
+                            "high": "mdi:signal-cellular-3",
+                            "continuous": "mdi:clock-start",
+                            "intermittent": "mdi:timer-settings-outline",
+                            "timer": "mdi:timer"
+                        }
+                    }
+                }
+            },
+            "dehumidifier": {
+                "default": "mdi:water-percent",
+                "state": {
+                    "off": "mdi:water-off"
+                },
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "purify": "mdi:air-filter",
+                            "dehumidify": "mdi:water-percent"
+                        }
+                    }
+                }
+            },
+            "fan_with_presets": {
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "baby": "mdi:baby-carriage",
+                            "fresh": "mdi:weather-windy",
+                            "nature": "mdi:palm-tree",
+                            "normal": "mdi:fan",
+                            "sleep": "mdi:sleep",
+                            "smart": "mdi:auto-mode",
+                            "strong": "mdi:weather-hurricane",
+                            "displayoff": "mdi:monitor-off",
+                            "custom": "mdi:shape",
+                            "auto": "mdi:fan-auto",
+                            "manual": "mdi:hand-back-left",
+                            "program": "mdi:calendar-clock",
+                            "high": "mdi:fan-speed-3",
+                            "medium": "mdi:fan-speed-2",
+                            "low": "mdi:fan-speed-1",
+                            "off": "mdi:fan-off"
+                        }
+                    }
+                }
+            },
+            "ventilation": {
+                "default": "mdi:hvac",
+                "state": {
+                    "off": "mdi:hvac-off"
+                },
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "fresh": "mdi:air-filter",
+                            "circulate": "mdi:cached",
+                            "sleep": "mdi:sleep",
+                            "auto": "mdi:auto-mode",
+                            "manual": "mdi:hand-back-left",
+                            "eco": "mdi:leaf",
+                            "anti_condensation": "mdi:water-off",
+                            "extractor": "mdi:hvac",
+                            "heat_recovery": "mdi:recycle",
+                            "timer": "mdi:timer",
+                            "on": "mdi:hvac",
+                            "off": "mdi:hvac-off"
+                        }
+                    }
+                }
+            }
+        },
+        "event": {
+            "alarm": {
+                "default": "mdi:alarm-bell"
+            },
+            "notification": {
+                "default": "mdi:message-alert"
+            }
+        },
+        "humidifier": {
+            "extended": {
+                "state_attributes": {
+                    "mode": {
+                        "state": {
+                            "laundry": "mdi:tshirt-crew",
+                            "purify": "mdi:air-filter",
+                            "continuous": "mdi:fan"
+                        }
+                    }
+                }
+            }
+        },
+        "light": {
+            "backlight": {
+                "default": "mdi:television-ambient-light"
+            },
+            "display": {
+                "default": "mdi:clock-digital"
+            },
+            "embers": {
+                "default": "mdi:campfire"
+            },
+            "flame": {
+                "default": "mdi:fire"
+            },
+            "indicator": {
+                "default": "mdi:led-on",
+                "state": {
+                    "off": "mdi:led-off"
+                }
+            },
+            "laser": {
+                "default": "mdi:laser-pointer"
+            },
+            "logs": {
+                "default": "mdi:campfire"
+            },
+            "nightlight": {
+                "default": "mdi:lightbulb-night"
+            },
+            "oven_light": {
+                "default": "mdi:stove"
+            },
+            "rangehood_light": {
+                "default": "mdi:ceiling-fan-light"
+            },
+            "color_light": {
+                "default": "mdi:lightbulb"
+            },
+            "ambient_light": {
+                "default": "mdi:lamps"
+            }
+        },
+        "lock": {
+            "child_lock": {
+                "default": "mdi:hand-back-right",
+                "state": {
+                    "on": "mdi:hand-back-right-off"
+                }
+            }
+        },
+        "number": {
+            "flame_level": {
+                "default": "mdi:fire"
+            },
+            "manual_feed": {
+                "default": "mdi:food-drumstick"
+            },
+            "maximum_temperature": {
+                "default": "mdi:thermometer-chevron-up"
+            },
+            "minimum_temperature": {
+                "default": "mdi:thermometer-chevron-down"
+            },
+            "sensor_threshold": {
+                "default": "mdi:arrow-collapse-up"
+            },
+            "temperature_calibration": {
+                "default": "mdi:thermometer-check"
+            },
+            "timer": {
+                "default": "mdi:timer",
+                "range": {
+                    "0": "mdi:timer-cancel",
+                    "1": "mdi:timer"
+                }
+            },
+            "timer_x": {
+                "default": "mdi:timer",
+                "range": {
+                    "0": "mdi:timer-cancel",
+                    "1": "mdi:timer"
+                }
+            },
+            "volume": {
+                "default": "mdi:volume-high",
+                "range": {
+                    "0": "mdi:volume-mute",
+                    "1": "mdi:volume-low",
+                    "34": "mdi:volume-medium",
+                    "67": "mdi:volume-high"
+                }
+            },
+            "bottom_temperature": {
+                "default": "mdi:thermometer-chevron-down"
+            },
+            "top_temperature": {
+                "default": "mdi:thermometer-chevron-up"
+            },
+            "radio_frequency": {
+                "default": "mdi:radio-tower"
+            },
+            "alarm_x_snooze_duration": {
+                "default": "mdi:timer-sand"
+            },
+            "alarm_x_wake_light_lead_time": {
+                "default": "mdi:weather-sunset-up"
+            },
+            "snooze_duration": {
+                "default": "mdi:alarm-snooze"
+            }
+        },
+        "select": {
+            "currency": {
+                "default": "mdi:cash",
+                "state": {
+                    "usd": "mdi:currency-usd",
+                    "eur": "mdi:currency-eur",
+                    "cny": "mdi:currency-cny",
+                    "cad": "mdi:currency-usd",
+                    "gbp": "mdi:currency-gbp"
+                }
+            },
+            "heat_pump_mode": {
+                "default": "mdi:heat-pump",
+                "state": {
+                    "heat": "mdi:fire",
+                    "cool": "mdi:snowflake",
+                    "auto": "mdi:auto-mode",
+                    "hotwater": "mdi:water-boiler",
+                    "hotwater_heat": "mdi:fire-circle",
+                    "hotwater_cool": "mdi:snowflake-melt",
+                    "hotwater_auto": "mdi:water-boiler"
+                }
+            },
+            "initial_state": {
+                "default": "mdi:toggle-switch"
+            },
+            "language": {
+                "default": "mdi:translate"
+            },
+            "kettle_mode": {
+                "default": "mdi:kettle",
+                "state": {
+                    "keep_warm": "mdi:heat-wave",
+                    "boil": "mdi:kettle-steam",
+                    "quick_boil": "mdi:kettle-steam",
+                    "black_tea": "mdi:tea",
+                    "green_tea": "mdi:tea",
+                    "white_tea": "mdi:tea",
+                    "oolong_tea": "mdi:tea",
+                    "coffee": "mdi:coffee",
+                    "infant_formula": "mdi:baby-bottle",
+                    "water": "mdi:water"
+                }
+            },
+            "light_mode": {
+                "default": "mdi:circle-double"
+            },
+            "mopping": {
+                "default": "mdi:water"
+            },
+            "motion_sensitivity": {
+                "default": "mdi:motion-sensor"
+            },
+            "night_vision": {
+                "default": "mdi:theme-light-dark",
+                "state": {
+                    "off": "mdi:weather-sunny",
+                    "on": "mdi:weather-night",
+                    "auto": "mdi:theme-light-dark"
+                }
+            },
+            "recipe": {
+                "default": "mdi:nutrition",
+                "state": {
+                    "pizza": "mdi:pizza",
+                    "fries": "mdi:french-fries",
+                    "chicken": "mdi:food-turkey",
+                    "shrimp": "mdi:sausage",
+                    "fish": "mdi:food-fish",
+                    "chicken_drumsticks": "mdi:food-drumstick",
+                    "chicken_wings": "mdi:food-drumstick",
+                    "vegetables": "mdi:leek",
+                    "desserts": "mdi:cupcake",
+                    "steak": "mdi:food-steak",
+                    "onion_rings": "mdi:bullseye",
+                    "bacon": "mdi:food-steak",
+                    "cake": "mdi:cake-variant",
+                    "bread": "mdi:baguette",
+                    "toast": "mdi:bread-slice",
+                    "custom": "mdi:food-fork-drink",
+                    "cloud_recipe": "mdi:cloud-print",
+                    "keep_warm": "mdi:heat-wave",
+                    "preheat": "mdi:fire"
+                }
+            },
+            "recording_mode": {
+                "default": "mdi:file-video",
+                "state": {
+                    "event": "mdi:movie-open",
+                    "continuous": "mdi:record-rec"
+                }
+            },
+            "scene": {
+                "default": "mdi:palette",
+                "state": {
+                    "relax": "mdi:meditation",
+                    "movie": "mdi:filmstrip",
+                    "party": "mdi:party-popper",
+                    "romantic": "mdi:heart",
+                    "night": "mdi:weather-night",
+                    "morning": "mdi:weather-sunny",
+                    "working": "mdi:briefcase",
+                    "leisure": "mdi:airballoon",
+                    "vacation": "mdi:beach",
+                    "reading": "mdi:book-open",
+                    "twinkle": "mdi:shimmer",
+                    "gaming": "mdi:gamepad-variant"
+                }
+            },
+            "timer": {
+                "default": "mdi:timer",
+                "state": {
+                    "cancel": "mdi:timer-cancel"
+                }
+            },
+            "temperature_unit": {
+                "default": "mdi:temperature-celsius",
+                "state": {
+                    "fahrenheit": "mdi:temperature-fahrenheit"
+                }
+            },
+            "breaker_trigger_action": {
+                "default": "mdi:electric-switch-closed",
+                "state": {
+                    "ignore": "mdi:electric-switch-closed",
+                    "alarm": "mdi:bell-alert",
+                    "trip_breaker": "mdi:electric-switch"
+                }
+            },
+            "mode": {
+                "default": "mdi:shape",
+                "state": {
+                    "auto": "mdi:auto-mode",
+                    "manual": "mdi:hand",
+                    "off": "mdi:power-off",
+                    "low": "mdi:signal-cellular-1",
+                    "medium": "mdi:signal-cellular-2",
+                    "high": "mdi:signal-cellular-3",
+                    "rapid_clean": "mdi:broom",
+                    "schedule": "mdi:calendar-clock",
+                    "sleep": "mdi:sleep"
+                }
+            },
+            "activation_mode": {
+                "default": "mdi:play-circle",
+                "state": {
+                    "normal": "mdi:play-circle",
+                    "smart": "mdi:auto-mode",
+                    "night": "mdi:weather-night",
+                    "motion": "mdi:run"
+                }
+            },
+            "bidet_mode": {
+                "default": "mdi:toilet",
+                "state": {
+                    "normal": "mdi:human-handsdown",
+                    "child": "mdi:human-child",
+                    "dry": "mdi:hair-dryer"
+                }
+            },
+            "curtain_mode": {
+                "default": "mdi:curtains",
+                "state": {
+                    "morning": "mdi:weather-sunny",
+                    "night": "mdi:weather-night"
+                }
+            },
+            "chlorination_mode": {
+                "default": "mdi:chemical-weapon",
+                "state": {
+                    "inverter": "mdi:chemical-weapon",
+                    "auto_ph": "mdi:ph",
+                    "smart": "mdi:auto-mode",
+                    "manual": "mdi:hand"
+                }
+            },
+            "alarm_mode": {
+                "default": "mdi:alarm",
+                "state": {
+                    "sound": "mdi:alarm-bell",
+                    "light": "mdi:alarm-light-outline",
+                    "sound_and_light": "mdi:alarm-light"
+                }
+            },
+            "air_mode": {
+                "default": "mdi:air-filter",
+                "state": {
+                    "dehumidify": "mdi:water-percent",
+                    "purify": "mdi:air-filter",
+                    "dehumidify_and_purify": "mdi:air-humidifier"
+                }
+            },
+            "cleaning_mode": {
+                "default": "mdi:broom",
+                "state": {
+                    "sweep": "mdi:broom",
+                    "mop": "mdi:brush-outline",
+                    "sweep_and_mop": "mdi:brush"
+                }
+            },
+            "washing_mode": {
+                "default": "mdi:dishwasher",
+                "state": {
+                    "fruit": "mdi:apple",
+                    "intensive": "mdi:water-boiler",
+                    "rapid": "mdi:timer-sand",
+                    "eco": "mdi:leaf",
+                    "standard": "mdi:dishwasher",
+                    "neutral": "mdi:water-percent",
+                    "90_minute": "mdi:timer-sand",
+                    "glass": "mdi:glass-fragile",
+                    "auto": "mdi:refresh-auto",
+                    "soak": "mdi:cup-water",
+                    "self_clean": "mdi:broom",
+                    "hygiene": "mdi:shield-check",
+                    "party": "mdi:party-popper",
+                    "baby_care": "mdi:baby-bottle",
+                    "hour_wash": "mdi:timer-sand",
+                    "dry": "mdi:hair-dryer",
+                    "storage": "mdi:tray-full",
+                    "light": "mdi:dishwasher",
+                    "pots": "mdi:pot-steam"
+                }
+            },
+            "water_hardness": {
+                "default": "mdi:water-opacity"
+            },
+            "rinse_aid_level": {
+                "default": "mdi:silverware-clean"
+            },
+            "rack": {
+                "default": "mdi:dishwasher",
+                "state": {
+                    "lower": "mdi:format-vertical-align-bottom",
+                    "upper": "mdi:format-vertical-align-top",
+                    "both": "mdi:arrow-expand-vertical"
+                }
+            },
+            "rangehood_mode": {
+                "default": "mdi:ceiling-fan",
+                "state": {
+                    "steaming": "mdi:pot-steam",
+                    "regular": "mdi:ceiling-fan",
+                    "strong": "mdi:weather-hurricane"
+                }
+            },
+            "rangehood_fan_speed": {
+                "default": "mdi:ceiling-fan",
+                "state": {
+                    "off": "mdi:fan-off",
+                    "low": "mdi:fan-speed-1",
+                    "medium": "mdi:fan-speed-2",
+                    "high": "mdi:fan-speed-3",
+                    "quickfry": "mdi:weather-hurricane"
+                }
+            },
+            "rangehood_delayed_shutdown": {
+                "default": "mdi:fan-clock",
+                "state": {
+                    "disabled": "mdi:fan-off"
+                }
+            },
+            "menu": {
+                "default": "mdi:menu",
+                "state": {
+                    "home": "mdi:home-outline",
+                    "mode": "mdi:shape",
+                    "recode": "mdi:history",
+                    "settings": "mdi:cogs"
+                }
+            },
+            "charging_mode": {
+                "default": "mdi:ev-station",
+                "state": {
+                    "immediate": "mdi:flash",
+                    "charge_to_percent": "mdi:battery-charging-80",
+                    "fixed_charge": "mdi:ev-station",
+                    "scheduled_charge": "mdi:calendar-clock",
+                    "delayed_charge": "mdi:timer-sand"
+                }
+            },
+            "display_brightness": {
+                "default": "mdi:brightness-5"
+            },
+            "seconds_dot": {
+                "default": "mdi:timer"
+            },
+            "alarm_x_snooze_action": {
+                "default": "mdi:alarm-snooze"
+            },
+            "alarm_x_sound_effect": {
+                "default": "mdi:sine-wave"
+            },
+            "alarm_x_wake_light_mode": {
+                "default": "mdi:weather-sunset-up"
+            },
+            "time_format": {
+                "default": "mdi:hours-24"
+            },
+            "snooze_action": {
+                "default": "mdi:alarm-snooze"
+            }
+        },
+        "sensor": {
+            "ambient_temperature": {
+                "default": "mdi:sun-thermometer"
+            },
+            "inlet_temperature": {
+                "default": "mdi:water-thermometer"
+            },
+            "outlet_temperature": {
+                "default": "mdi:water-thermometer"
+            },
+            "cleanliness": {
+                "default": "mdi:biohazard",
+                "state": {
+                    "poor": "mdi:emoticon-sad",
+                    "good": "mdi:emoticon-happy",
+                    "great": "mdi:emoticon-excited"
+                }
+            },
+            "air_quality": {
+                "default": "mdi:weather-dust",
+                "state": {
+                    "excellent": "mdi:emoticon-excited",
+                    "good": "mdi:emoticon-happy",
+                    "moderate": "mdi:emoticon-neutral",
+                    "poor": "mdi:emoticon-sad",
+                    "severe": "mdi:emoticon-sick",
+                    "danger": "mdi:emoticon-dead"
+                }
+            },
+            "cooking_status": {
+                "default": "mdi:information-variant-circle"
+            },
+            "filter_life": {
+                "default": "mdi:air-filter"
+            },
+            "days_stored": {
+                "default": "mdi:calendar"
+            },
+            "water_level": {
+                "default": "mdi:gauge",
+                "state": {
+                    "empty": "mdi:gauge-empty",
+                    "low": "mdi:gauge-low",
+                    "full": "mdi:gauge-full"
+                }
+            },
+            "sd_status": {
+                "default": "mdi:micro-sd",
+                "state": {
+                    "fault": "mdi:content-save-alert",
+                    "missing": "mdi:content-save-off",
+                    "formatting": "mdi:content-save-cog",
+                    "unformatted": "mdi:content-save-alert",
+                    "full": "mdi:content-save-all"
+                }
+            },
+            "status": {
+                "default": "mdi:information-variant-circle",
+                "state": {
+                    "available": "mdi:check-circle",
+                    "plugged_in": "mdi:ev-plug-type2",
+                    "fault_unplugged": "mdi:alert-circle",
+                    "charging": "mdi:ev-station",
+                    "waiting": "mdi:timer-sand",
+                    "charged": "mdi:battery-charging-100",
+                    "fault": "mdi:alert-circle",
+                    "paused": "mdi:pause-circle",
+                    "waiting_for_authorization": "mdi:credit-card-clock-outline",
+                    "standby": "mdi:power-standby",
+                    "heating": "mdi:fire",
+                    "cooling": "mdi:snowflake",
+                    "keeping_warm": "mdi:heat-wave",
+                    "no_water": "mdi:water-off",
+                    "boiling": "mdi:kettle-steam",
+                    "reserve_only": "mdi:car-coolant-level",
+                    "unknown": "mdi:help-circle",
+                    "idle": "mdi:power-sleep",
+                    "auto": "mdi:auto-mode",
+                    "manual": "mdi:hand",
+                    "rain_delay": "mdi:weather-rainy",
+                    "off": "mdi:power-off",
+                    "on": "mdi:power-on",
+                    "cooking": "mdi:toaster-oven",
+                    "done": "mdi:check-circle",
+                    "door_open": "mdi:door-open",
+                    "setting": "mdi:cogs",
+                    "pre_heating": "mdi:fire",
+                    "scheduled": "mdi:calendar-clock",
+                    "at_temperature": "mdi:thermometer",
+                    "done_stage_1": "mdi:numeric-1-box",
+                    "done_stage_2": "mdi:numeric-2-box-multiple",
+                    "done_stage_3": "mdi:numeric-3-box-multiple",
+                    "done_stage_4": "mdi:numeric-4-box-multiple",
+                    "done_stage_5": "mdi:numeric-5-box-multiple",
+                    "done_stage_6": "mdi:numeric-6-box-multiple",
+                    "done_stage_7": "mdi:numeric-7-box-multiple",
+                    "done_stage_8": "mdi:numeric-8-box-multiple",
+                    "done_stage_9": "mdi:numeric-9-box-multiple",
+                    "done_stage_10": "mdi:numeric-10-box-multiple",
+                    "no_food": "mdi:food-off",
+                    "jammed": "mdi:alert-circle",
+                    "blocked": "mdi:alert-circle",
+                    "feeding": "mdi:food",
+                    "feeding_complete": "mdi:check-circle",
+                    "caking": "mdi:biohazard",
+                    "cleaning": "mdi:spray-bottle",
+                    "sleep": "mdi:sleep",
+                    "sterilizing": "mdi:sun-wireless",
+                    "deodorizing": "mdi:spray",
+                    "occupied": "mdi:toilet",
+                    "normal": "mdi:check-circle",
+                    "low": "mdi:alert-outline",
+                    "high": "mdi:alert",
+                    "unwashed": "mdi:close-circle",
+                    "pre_washing": "mdi:water-polo",
+                    "washing": "mdi:dishwasher",
+                    "rinsing": "mdi:water",
+                    "drying": "mdi:tumble-dryer",
+                    "air_purging": "mdi:air-filter",
+                    "anti_freeze": "mdi:snowflake-melt",
+                    "close": "mdi:close-circle",
+                    "monitor": "mdi:eye-check",
+                    "working": "mdi:hammer-wrench",
+                    "warning": "mdi:alert-circle",
+                    "starting": "mdi:play-circle",
+                    "emptying": "mdi:arrow-down-bold-circle-outline",
+                    "restting": "mdi:restart",
+                    "reverse": "mdi:swap-horizontal",
+                    "full": "mdi:tray-full",
+                    "empty": "mdi:tray",
+                    "missing": "mdi:alert-circle-outline",
+                    "formatting": "mdi:database-refresh",
+                    "unformatted": "mdi:database-alert",
+                    "maintenance_required": "mdi:tools",
+                    "dry": "mdi:hair-dryer",
+                    "comfortable": "mdi:emoticon-happy-outline",
+                    "damp": "mdi:water-percent",
+                    "smoothing": "mdi:iron",
+                    "cleaned": "mdi:silverware-clean",
+                    "cold_water_unavailable": "mdi:water-off",
+                    "drain": "mdi:pipe-valve",
+                    "drain_cold_water": "mdi:pipe-valve",
+                    "drain_hot_water": "mdi:pipe-valve",
+                    "drain_normal_water": "mdi:pipe-valve",
+                    "high_temperature_emptying": "mdi:thermometer-high",
+                    "high_temperature_emptied": "mdi:thermometer-check",
+                    "storage": "mdi:tray-full"
+                }
+            },
+            "time_remaining": {
+                "default": "mdi:timer",
+                "state": {
+                    "0": "mdi:timer-stop"
+                }
+            },
+            "energy_consumed": {
+                "default": "mdi:flash"
+            },
+            "energy_produced": {
+                "default": "mdi:solar-power"
+            },
+            "energy_consumed_x": {
+                "default": "mdi:flash"
+            },
+            "energy_produced_x": {
+                "default": "mdi:solar-power"
+            },
+            "wireless_charging": {
+                "default": "mdi:battery-charging-wireless"
+            },
+            "active_lights": {
+                "default": "mdi:lightbulb-group"
+            }
+        },
+        "siren": {
+            "alarm_x": {
+                "default": "mdi:alarm"
+            }
+        },
+        "switch": {
+            "empty_tank": {
+                "default": "mdi:water-minus"
+            },
+            "fill_tank": {
+                "default": "mdi:water-plus"
+            },
+            "timer": {
+                "default": "mdi:timer"
+            },
+            "anti_frost": {
+                "default": "mdi:snowflake-melt"
+            },
+            "auto_clean": {
+                "default": "mdi:autorenew"
+            },
+            "auto_light": {
+                "default": "mdi:lightbulb-auto",
+                "state": {
+                    "off": "mdi:lightbulb-off"
+                }
+            },
+            "breaker": {
+                "default": "mdi:fuse",
+                "state": {
+                    "on": "mdi:fuse",
+                    "off": "mdi:fuse-off"
+                }
+            },
+            "camera_record": {
+                "default": "mdi:record-rec"
+            },
+            "do_not_disturb": {
+                "default": "mdi:bell-sleep",
+                "state": {
+                    "off": "mdi:bell-ring"
+                }
+            },
+            "electrolytic_sterilization": {
+                "default": "mdi:flash"
+            },
+            "evaporator_cleaning": {
+                "default": "mdi:shimmer"
+            },
+            "flip_image": {
+                "default": "mdi:flip-horizontal"
+            },
+            "ionizer": {
+                "default": "mdi:creation"
+            },
+            "keytone": {
+                "default": "mdi:bell-ring"
+            },
+            "sleep": {
+                "default": "mdi:power-sleep"
+            },
+            "sound": {
+                "default": "mdi:volume-high",
+                "state": {
+                    "off": "mdi:volume-mute"
+                }
+            },
+            "uv_sterilization": {
+                "default": "mdi:sun-wireless"
+            },
+            "auto_storage": {
+                "default": "mdi:auto-download"
+            },
+            "auto_dry": {
+                "default": "mdi:auto-mode"
+            },
+            "oven": {
+                "default": "mdi:stove",
+                "state": {
+                    "off": "mdi:stove-off"
+                }
+            },
+            "rangehood": {
+                "default": "mdi:ceiling-fan"
+            },
+            "music_playback": {
+                "default": "mdi:music"
+            },
+            "radio": {
+                "default": "mdi:radio"
+            },
+            "network_time": {
+                "default": "mdi:web-clock"
+            },
+            "night_mode": {
+                "default": "mdi:weather-night"
+            },
+            "alarm_x_snooze_enabled": {
+                "default": "mdi:alarm-snooze"
+            },
+            "alarm_x_day_monday": {
+                "default": "mdi:calendar-today"
+            },
+            "alarm_x_day_tuesday": {
+                "default": "mdi:calendar-today"
+            },
+            "alarm_x_day_wednesday": {
+                "default": "mdi:calendar-today"
+            },
+            "alarm_x_day_thursday": {
+                "default": "mdi:calendar-today"
+            },
+            "alarm_x_day_friday": {
+                "default": "mdi:calendar-today"
+            },
+            "alarm_x_day_saturday": {
+                "default": "mdi:calendar-today"
+            },
+            "alarm_x_day_sunday": {
+                "default": "mdi:calendar-today"
+            },
+            "alarm_x": {
+                "default": "mdi:alarm"
+            },
+            "snooze": {
+                "default": "mdi:alarm-snooze"
+            },
+            "watermark": {
+                "default": "mdi:watermark"
+            },
+            "motion_detection": {
+                "default": "mdi:motion-sensor",
+                "state": {
+                    "off": "mdi:motion-sensor-off"
+                }
+            }
+        },
+        "text": {
+            "meal_plan": {
+                "default": "mdi:calendar-clock"
+            },
+            "scene": {
+                "default": "mdi:palette"
+            },
+            "schedule": {
+                "default": "mdi:calendar-clock"
+            },
+            "alarm_settings": {
+                "default": "mdi:alarm"
+            },
+            "sleep_settings": {
+                "default": "mdi:sleep"
+            },
+            "station_list": {
+                "default": "mdi:playlist-music"
+            }
+        },
+        "time": {
+            "reservation_time": {
+                "default": "mdi:calendar-clock"
+            },
+            "cooking_time": {
+                "default": "mdi:timer-sand"
+            },
+            "timer": {
+                "default": "mdi:timer"
+            },
+            "timer_x": {
+                "default": "mdi:timer"
+            },
+            "clock_time": {
+                "default": "mdi:clock-outline"
+            },
+            "alarm_x_time": {
+                "default": "mdi:alarm"
+            }
+        },
+        "water_heater": {
+            "kettle": {
+                "default": "mdi:kettle",
+                "state": {
+                    "off": "mdi:kettle-off"
+                }
+            }
+        }
+    },
+    "services": {
+        "send_learned_ir_command": "mdi:remote"
+    }
+}

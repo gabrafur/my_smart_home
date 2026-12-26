@@ -1,0 +1,53 @@
+# LOCAL FILE, not upstream. Based on rojeco_pet_feeder_paf186b_2l_single.yaml of the same family.
+# The factory reset of that file was left out on purpose.
+name: Pet feeder
+products:
+  - id: zbr0vczj0zcxae7g
+    model: PAF-A07
+entities:
+  - entity: number
+    translation_key: manual_feed
+    dps:
+      - id: 3
+        type: integer
+        optional: true
+        name: value
+        unit: portions
+        range:
+          min: 1
+          max: 20
+  - entity: text
+    translation_key: meal_plan
+    category: config
+    hidden: true
+    dps:
+      - id: 1
+        type: base64
+        name: value
+        optional: true
+  - entity: sensor
+    translation_key: status
+    class: enum
+    icon: "mdi:paw"
+    dps:
+      - id: 4
+        type: string
+        optional: true
+        name: sensor
+        mapping:
+          - dps_val: standby
+            value: standby
+          - dps_val: feeding
+            value: feeding
+          - dps_val: done
+            value: feeding_complete
+  - entity: sensor
+    icon: "mdi:paw"
+    name: Feed report
+    category: diagnostic
+    dps:
+      - id: 15
+        type: integer
+        optional: true
+        name: sensor
+        unit: portions

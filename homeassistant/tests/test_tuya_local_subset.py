@@ -1,0 +1,49 @@
+"""Contract of the reduced Tuya Local copy: pinned files, two devices and guarded commands."""
+
+import hashlib
+import json
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "tuya_local"
+DEVICES = ROOT / "devices"
+
+
+def entities(name):
+    return (DEVICES / name).read_text().split("\n  - entity: ")[1:]
+
+
+class TuyaLocalSubsetTests(unittest.TestCase):
+    def test_every_file_is_pinned(self):
+        pinned = json.loads((ROOT / "upstream.json").read_text())["files"]
+        found = {
+            str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in ROOT.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts and path.name != "upstream.json"
+        }
+        self.assertEqual(found, pinned)
+
+    def test_only_the_two_devices_and_every_platform_they_need(self):
+        names = sorted(path.name for path in DEVICES.glob("*.yaml"))
+        self.assertEqual(names, ["dewin_kws306wf_energymeter.yaml", "paf_a07_petfeeder.yaml"])
+        for name in names:
+            for entity in entities(name):
+                self.assertTrue((ROOT / (entity.split("\n")[0] + ".py")).is_file(), entity)
+
+    def test_meter_commands_stay_out_of_voice_assistants(self):
+        # Home Assistant exposes new switches by default, except in the config category.
+        for entity in entities("dewin_kws306wf_energymeter.yaml"):
+            if entity.split("\n")[0] in ("switch", "button", "number", "time"):
+                self.assertRegex(entity, r"\n    category: config\n", entity)
+
+    def test_feeder_has_no_factory_reset(self):
+        self.assertNotIn("entity: button", (DEVICES / "paf_a07_petfeeder.yaml").read_text())
+
+    def test_no_periodic_network_scan(self):
+        text = re.sub(r"(?m)^\s*#.*$", "", (ROOT / "discovery.py").read_text())
+        self.assertNotIn("= async_track_time_interval(", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,6 +14,7 @@ identificado. O trabalho original do repositório está sob
 | Alexa Media Player | `v5.17.0` / `8a9c03ed7c84be90fe4bf76a8eafcd496f4d048f` | Apache-2.0 | `homeassistant/custom_components/alexa_media/**` | guard do coordenador incorporado upstream; sem delta local de código |
 | HACS | `2.0.5` / `c0dfd8b44297c3673c21973e2539375a53687a9c` | MIT | `homeassistant/custom_components/hacs/**` | metadata de versão e HA mínimo alterada localmente |
 | Kia Uvo / Hyundai Bluelink | `v3.17.1` / `417f6ac5fe65521e7948015a278c82ee5a584a71` | MIT | `homeassistant/custom_components/kia_uvo/**` | modificado; consulte a origem imobilizada |
+| Tuya Local | `2026.12.0` / `49439103bc465f6b99dd70203b4863e10f295c22` | MIT | `homeassistant/custom_components/tuya_local/**` | subconjunto modificado; consulte `upstream.json` |
 
 O texto de cada licença foi preservado como `LICENSE.upstream` no diretório do
 componente. Copyright continua com os autores upstream. Nomes e marcas são
