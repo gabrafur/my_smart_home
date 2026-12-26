@@ -270,7 +270,7 @@ export const SOURCES = [
       // Instance names can embed process and account numbers; group by template.
       const families = {};
       for (const unit of units) {
-        const family = unit.replace(/@[^.]*\./, "@.");
+        const family = unit.replace(/@.*(?=\.[^.]+$)/, "@");
         families[family] = (families[family] ?? 0) + 1;
       }
       return { failed_count: units.length, families };
@@ -720,7 +720,7 @@ export const SOURCES = [
   },
   {
     id: "nodered.published_gap",
-    origin: "published nodered/flows.json (origin/main) compared with the flows Node-RED has active",
+    origin: "published nodered/flows.json (origin/main) compared with the saved local flows",
     collect(ctx) {
       // 22/12/2026: corrected notification texts were on GitHub, green in CI, while production
       // kept sending the old ones. Only tab names and counts leave this source.
@@ -816,12 +816,15 @@ export function evaluate(evidence, policy) {
 
   const units = data("host.failed_units");
   if (units?.failed_count > 0) {
+    const families = Object.entries(units.families).sort(([a], [b]) => a.localeCompare(b));
+    const shown = families.slice(0, 3).map(([name, count]) => `${name} (${count})`).join(", ");
+    const additional = families.length > 3 ? ` e mais ${families.length - 3} família(s)` : "";
     add({
       key: "host.failed_units", priority: "P3", risk: "baixo",
-      title: `${units.failed_count} unidade(s) systemd em estado failed`,
+      title: `${units.failed_count} unidade(s) systemd em estado failed · ${shown}${additional}`,
       benefit: "Remove ruído do diagnóstico e revela falhas reais de serviços por instância.",
       proposed_action: "Ler o journal de cada família, corrigir a causa e só então limpar o estado failed.",
-      bucket: Object.keys(units.families).sort().join(","), evidence: ["host.failed_units"],
+      bucket: `family-summary-v2:${Object.keys(units.families).sort().join(",")}`, evidence: ["host.failed_units"],
       detail: units.families,
     });
   }
@@ -1225,12 +1228,12 @@ export function evaluate(evidence, policy) {
     const more = gap.tabs.length > 5 ? ` e mais ${gap.tabs.length - 5} aba(s)` : "";
     add({
       key: "nodered.published_not_deployed", priority: "P2", risk: "médio",
-      title: `Publicado e ainda não implantado no Node-RED: ${gap.pending} nó(s)`,
-      benefit: "Evita dar por concluída uma correção que a casa ainda não recebeu.",
-      proposed_action: `Encaminhar pela rota oficial de implantação: ${names}${more}. ` +
-        "Detalhe com node scripts/flow-delivery-gap.mjs. Publicação no GitHub não conclui a implantação.",
+      title: `Node-RED: ${gap.pending} nó(s) com diferenças entre GitHub e arquivo local`,
+      benefit: `${gap.missing} ausentes no arquivo local, ${gap.changed} com campos diferentes e ${gap.extra} só no arquivo local.`,
+      proposed_action: `Conferir grafo carregado e revisar as diferenças antes de implantar: ${names}${more}. ` +
+        "Use node scripts/flow-delivery-gap.mjs para conferir a lista por nó.",
       // A new tab in the gap is worth announcing again; a different count is not.
-      bucket: gap.tabs.map((tab) => tab.name).sort().join("|").slice(0, 400), evidence: ["nodered.published_gap"],
+      bucket: `saved-graph-v2:${gap.tabs.map((tab) => tab.name).sort().join("|")}`.slice(0, 400), evidence: ["nodered.published_gap"],
     });
   }
 

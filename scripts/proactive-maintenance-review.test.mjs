@@ -975,7 +975,7 @@ test("weekly digest goes out once on Sunday morning with open items and near mis
     assert.equal(review.weeklyDigestKey(emptyLedger(), value, Date.parse("2026-01-10T12:23:00Z")), null, "Saturday");
     assert.equal(review.weeklyDigestKey(emptyLedger(), value, sunday), "2026-01-11");
     // Saturday: a weak link opens and a failed unit appears; Sunday: the unit is gone (near miss).
-    const failed = replace(replace(healthy(), "host.failed_units", { failed_count: 1, families: { x: 1 } }), "repo.limits_headroom",
+    const failed = replace(replace(healthy(), "host.failed_units", { failed_count: 1, families: { "raspberry-nodered-owner@.service": 1 } }), "repo.limits_headroom",
       { items: [{ id: "tab/fn", used: 1900, limit: 2000, percent: 95, test: "t" }] });
     const saturday = await patchedRun(fixture, failed, sunday - 20 * HOUR, { policy: value, send });
     assert.equal(saturday.weekly_digest.state, "not_due");
@@ -984,22 +984,66 @@ test("weekly digest goes out once on Sunday morning with open items and near mis
     assert.deepEqual(first.weekly_digest, { state: "published", open: 1, near_misses: 1 });
     const notice = sent.find(([, body]) => body.notification_id === "maintenance_weekly_digest")[1];
     assert.match(notice.message, /Pendências abertas[\s\S]*Perto do limite de publicação: tab\/fn \(95%\) \(nova nesta semana\)/);
-    assert.match(notice.message, /Quase problemas da semana[\s\S]*unidade\(s\) systemd/);
+    assert.match(notice.message, /Quase problemas da semana[\s\S]*unidade\(s\) systemd[^\n]*raspberry-nodered-owner@\.service \(1\)/);
     const again = await patchedRun(fixture, healthy(), sunday + 6 * HOUR, { policy: value, send });
     assert.equal(again.weekly_digest.state, "not_due", "only once per Sunday");
   } finally { fixture.cleanup(); }
 });
 
-test("a published flow that production has not received is reported until it is deployed", () => {
-  const gap = { pending: 7, missing: 1, changed: 6, extra: 0, layout_only: 2, commit: "abcdef12",
+test("failed systemd instances are grouped without exposing instance identifiers", () => {
+  const source = SOURCES.find((item) => item.id === "host.failed_units");
+  const ctx = createContext({ policy: policy(), run: (command) => {
+    assert.equal(command, "systemctl");
+    return { status: 0, stdout: [
+      "raspberry-nodered-owner@id.with.periods.service loaded failed failed",
+      "raspberry-nodered-owner@second.service loaded failed failed",
+      "raspberry-mcp-collect.service loaded failed failed",
+    ].join("\n") };
+  } });
+  assert.deepEqual(source.collect(ctx), { failed_count: 3, families: {
+    "raspberry-nodered-owner@.service": 2, "raspberry-mcp-collect.service": 1,
+  } });
+});
+
+test("corrected scope and family summaries refresh previous notices just once", async () => {
+  const fixture = fixtureRepo();
+  try {
+    const data = replace(replace(healthy(), "host.failed_units", { failed_count: 1,
+      families: { "raspberry-nodered-owner@.service": 1 } }), "nodered.published_gap",
+    { pending: 1, missing: 0, changed: 0, extra: 1, tabs: [{ name: "backup_git", nodes: 1 }] });
+    const first = await patchedRun(fixture, data, NOW);
+    assert.equal(first.publication.state, "published");
+    const ledger = readLedger(fixture.stateDir);
+    const previous = {
+      "host.failed_units": "raspberry-nodered-owner@.service",
+      "nodered.published_not_deployed": "backup_git",
+    };
+    for (const record of openRecommendations(ledger)) {
+      record.signature = crypto.createHash("sha256")
+        .update(`${record.key}|${record.priority}|${previous[record.key]}`).digest("hex").slice(0, 16);
+    }
+    ledger.notification.digest = notificationDigest(ledger);
+    fs.writeFileSync(path.join(fixture.stateDir, "ledger.json"), JSON.stringify(ledger), { mode: 0o600 });
+    const refreshed = await patchedRun(fixture, data, NOW + HOUR);
+    assert.equal(refreshed.publication.state, "published");
+    assert.deepEqual(refreshed.announcements, []);
+    assert.match(privateNotice(fixture).message, /só no arquivo local/);
+    assert.match(privateNotice(fixture).message, /raspberry-nodered-owner@\.service/);
+    assert.equal((await patchedRun(fixture, data, NOW + 2 * HOUR)).publication.state, "unchanged");
+  } finally { fixture.cleanup(); }
+});
+
+test("a flow comparison names each kind of mismatch without claiming deployment", () => {
+  const gap = { pending: 7, missing: 1, changed: 5, extra: 1, layout_only: 2, commit: "abcdef12",
     tabs: [{ name: "observabilidade_global", nodes: 6 }, { name: "monitoramento_cftv", nodes: 1 }] };
   const find = (data) => evaluate(replace(healthy(), "nodered.published_gap", data), policy()).filter((f) => f.key === "nodered.published_not_deployed");
   const [finding] = find(gap);
   assert.equal(finding.priority, "P2");
-  assert.match(finding.title, /ainda não implantado no Node-RED: 7 nó/);
+  assert.match(finding.title, /7 nó\(s\) com diferenças entre GitHub e arquivo local/);
+  assert.match(finding.benefit, /1 ausentes no arquivo local, 5 com campos diferentes e 1 só no arquivo local/);
   assert.match(finding.proposed_action, /observabilidade_global \(6\), monitoramento_cftv \(1\)/);
   assert.equal(finding.auto_action, null, "a gap never deploys anything by itself");
-  assert.equal(find({ ...gap, pending: 9, changed: 8 })[0].bucket, finding.bucket, "a different count alone is not news");
+  assert.equal(find({ ...gap, pending: 9, changed: 7 })[0].bucket, finding.bucket, "a different count alone is not news");
   assert.deepEqual(find({ ...gap, pending: 0, tabs: [] }), [], "layout-only differences are not a missing deployment");
   assert.deepEqual(find(null), []);
 });

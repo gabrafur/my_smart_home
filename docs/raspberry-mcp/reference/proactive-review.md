@@ -68,7 +68,7 @@ ao executor que registre o acompanhamento com `ack`.
 | `zigbee.devices_offline` | Tempo sem contato de cada módulo Zigbee (nomes e idades; nunca chaves ou endereços) |
 | `docker.update_recovery` | Existência e estado do registro privado de recuperação do Docker (nunca o conteúdo) |
 | `ci.public` | Últimas execuções da validação pública em `main` (GitHub Actions) |
-| `nodered.published_gap` | Fluxos publicados em `origin/main` que o Node-RED ainda não tem ativos (só abas e contagens) |
+| `nodered.published_gap` | Nós com diferenças entre o último `origin/main` buscado e o arquivo local salvo (só abas e contagens) |
 
 Instâncias por conexão (`Accept=yes`) do executor admin e do leitor de avisos
 privados usam `CollectMode=inactive-or-failed`
@@ -160,7 +160,9 @@ fonte negociava só 900 mA havia semanas sem ninguém saber):
   `zigbee.devices_offline`, e P3 `zigbee.route_map_stale` quando o mapa passa de
   `zigbee_map_max_age_hours`.
 - `nodered.published_gap` usa `scripts/flow-delivery-gap.mjs`, que compara nó
-  a nó o `nodered/flows.json` publicado com o ativo. Abre P2
+  a nó o `nodered/flows.json` publicado com o arquivo local salvo. Conta os
+  nós ausentes, alterados e presentes só no arquivo local. Consulte o grafo
+  carregado pelo MCP antes de preparar a implantação. Abre P2
   `nodered.published_not_deployed` enquanto houver diferença e volta a avisar
   quando uma aba nova entra na lista. Diferença só de disposição não conta. Não
   implanta nada. O lado publicado é o último `origin/main` buscado neste host.
