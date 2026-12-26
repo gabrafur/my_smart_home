@@ -1,0 +1,4 @@
+allowManaged=192.0.2.0/24
+allowGlobal=0
+allowDefault=0
+allowDNS=0

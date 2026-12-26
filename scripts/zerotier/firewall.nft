@@ -1,0 +1,22 @@
+# ZeroTier interfaces reach only SSH and Home Assistant (docs/VPN_HEALTH_NOTIFICATIONS.md).
+# The host INPUT policy is accept, so without this table every listening port would be exposed.
+# Loaded before zerotier-one starts; other interfaces never match.
+table inet smart_home_zerotier
+delete table inet smart_home_zerotier
+table inet smart_home_zerotier {
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname != "zt*" accept
+    ct state established,related accept
+    ct state invalid drop
+    icmp type echo-request limit rate 5/second accept
+    meta nfproto ipv6 icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert } limit rate 20/second accept
+    tcp dport { 22, 8123 } accept
+    drop
+  }
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    iifname "zt*" drop
+    oifname "zt*" drop
+  }
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const VPN_HEALTH_TOPIC = "nodered/infrastructure/vpn/host-health";
@@ -72,10 +73,49 @@ export function summarizeKeyExpiry(raw) {
   ].filter(Boolean).sort((a, b) => a.expires_at.localeCompare(b.expires_at));
 }
 
+const ZEROTIER_REASONS = new Map([
+  ["access_denied", "authentication_required"],
+  ["authentication_required", "authentication_required"],
+  ["ok", "running"],
+]);
+
+// The Root helper already removed IDs, names and addresses; only its state codes are read.
+export function evaluateZerotierStatus(result, checkedAt = new Date().toISOString()) {
+  let reason = "invalid_status";
+  if (result?.error?.code === "ETIMEDOUT") reason = "status_timeout";
+  else if (result?.error || result?.status !== 0) reason = "status_command_failed";
+  else {
+    let status = null;
+    try {
+      status = JSON.parse(result.stdout);
+    } catch {
+      // Keep invalid_status.
+    }
+    if (status?.schema_version === 1) {
+      if (status.daemon === "inactive") reason = "backend_stopped";
+      else if (status.daemon !== "active") reason = "backend_unavailable";
+      else if (status.online !== true) reason = "not_online";
+      else reason = ZEROTIER_REASONS.get(status.network_state) ?? "not_online";
+    }
+  }
+  const healthy = reason === "running";
+  return {
+    role: "vpn_backup",
+    kind: "zerotier",
+    installed: true,
+    healthy,
+    status: healthy ? "online" : "offline",
+    reason,
+    checked_at: checkedAt,
+  };
+}
+
 export function collectVpnHealth({
   tailscaleBin = process.env.VPN_HEALTH_TAILSCALE_BIN || "tailscale",
+  zerotierHelper = process.env.VPN_HEALTH_ZEROTIER_HELPER || "/usr/local/sbin/smart-home-zerotier-status",
   now = new Date(),
   run = spawnSync,
+  exists = existsSync,
 } = {}) {
   const checkedAt = now.toISOString();
   const result = run(tailscaleBin, ["status", "--json"], {
@@ -103,6 +143,14 @@ export function collectVpnHealth({
         checked_at: checkedAt,
       });
     }
+  }
+
+  if (exists(zerotierHelper)) {
+    vpns.push(evaluateZerotierStatus(run("sudo", ["-n", zerotierHelper], {
+      encoding: "utf8",
+      timeout: 20_000,
+      windowsHide: true,
+    }), checkedAt));
   }
 
   return {
