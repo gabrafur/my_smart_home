@@ -985,4 +985,39 @@ await scenario("escritório: o aparelho religa em 16 °C, sobra da emergência, 
   assert.deepEqual([house.ac[0], house.target, house.errors], ["off", 23, []]);
 });
 
+await scenario("escritório: o aparelho religa em 16 °C com outro ajuste registrado e não fica sem controle", async () => {
+  const house = new House(HOT);
+  house.target = 16;
+  await house.run(15);
+  assert.deepEqual([house.ac, house.errors], [OFFICE, []]);
+});
+
+for (const room of [25, null]) {
+  await scenario(`escritório: partida ignorada não se repete com a sala em ${room}`, async () => {
+    const house = new House(HOT);
+    house.ignore.add("climate.set_hvac_mode");
+    for (let second = 0; !house.commands.length && second < 1200; second++) await house.run(1 / 60);
+    const count = house.commands.length;
+    house.ignore.clear();
+    await house.room(room);
+    await house.run(8);
+    assert.deepEqual([house.ac.slice(0, 1), house.commands.length, house.errors], [["off"], count, []]);
+  });
+}
+
+await scenario("escritório: devolução que alterna entre ajustar e desligar registra um erro e espaça os pedidos", async () => {
+  const house = await office();
+  house.ignore.add("climate.turn_off");
+  const count = house.commands.length;
+  await house.room(25);
+  // After every request to turn off, the device goes back to the setting of the rule.
+  for (let minute = 0, seen = count; minute < 80; minute++) {
+    await house.run(1);
+    if (house.commands.length > seen && house.commands.at(-1).includes("turn_off")) await house.user("cool", 23, "auto");
+    seen = house.commands.length;
+  }
+  assert.equal(house.errors.length, 1);
+  assert.ok(house.commands.length - count <= 20, String(house.commands.length - count));
+});
+
 console.log(`Raspberry Pi cooling scenarios: ${scenarios} OK`);

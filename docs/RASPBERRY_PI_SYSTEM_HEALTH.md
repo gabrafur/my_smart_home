@@ -701,7 +701,7 @@ Entre uma devolução confirmada e a partida seguinte há 5 minutos de descanso.
 máximo um comando por leitura: ligar e ajustar, ou devolver o ajuste e desligar, ficam em
 leituras seguidas, e a segunda só age depois de reler o ar, a porta e a emergência. Cada
 comando é conferido e repetido até três vezes, com 2 minutos de intervalo. A partida só
-se repete com a porta fechada e a sala ainda quente. Se o ar não confirmar, a falha
+se repete, e só ajusta os 23 °C, com a porta fechada e leitura da sala de 26 °C ou mais. Se o ar não confirmar, a falha
 aparece no monitor global do Node-RED; a devolução continua sendo pedida a cada 10
 minutos. Se o ar perder a conexão e voltar desligado durante a partida, a regra entende
 que alguém o desligou e espera o dia seguinte: na dúvida, vale quem desligou. O início e

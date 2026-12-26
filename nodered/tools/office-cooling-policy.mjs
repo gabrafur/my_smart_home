@@ -79,7 +79,10 @@ if (msg.cooling_owner !== "off" || flow.get("rpi_emergency_cooling_operation")) 
 if (known) s.mode = mode;
 const ours = mode === "cool" && target === ${R.setPointCelsius};
 // Entre os dois comandos o ar está em frio com o ajuste anterior ou com aquele em que o aparelho religou.
-const halfway = mode === "cool" && (target === s.previous || target === s.resume);
+// Ele pode religar nos 16 °C da emergência mesmo com outro ajuste registrado.
+const halfway = mode === "cool" && [s.previous, s.resume, 16].includes(target);
+// Sala fria, sem leitura ou porta aberta: a partida não insiste nem ajusta.
+const wanted = msg.office_door === "off" && room >= ${R.stopBelowCelsius};
 
 if (!s.phase) {
     // Alguém desligou o próprio ar: a sala quente não o religa no mesmo dia.
@@ -104,7 +107,7 @@ if (s.phase === "start") {
     else if (mode !== "off" && !halfway) return leave("alguém mexeu no ar: controle solto");
     // O estado mudou depois do comando e o ar está desligado, sem emergência no meio: na dúvida, vale quem desligou.
     else if (mode === "off" && !s.interrupted && Date.parse(msg.office_ac.last_changed) >= s.at) return leave("alguém desligou o ar: controle solto");
-    else if (msg.office_door !== "off" && (halfway || waited >= 2 * MINUTE - 5000) || lasted("cool", ${R.forMinutes})) return giveBack();
+    else if (!wanted && (halfway || waited >= 2 * MINUTE - 5000)) return giveBack();
     else if (halfway && s.step === "cool") return command("target");
     else if (waited < 2 * MINUTE - 5000) return finish("confirmando", null, "yellow");
     else if (s.attempt < 3) return command(halfway ? "target" : "cool", s.attempt + 1);
@@ -128,7 +131,7 @@ if (s.phase === "on") {
 if (mode === "off") return release("devolvido: desligado");
 if (!ours && !halfway) return leave("alguém mexeu no ar: controle solto");
 // O ajuste anterior foi confirmado: falta só desligar.
-if (s.step === "restore" && target === s.previous) return command("off");
+if (s.step === "restore" && target === s.previous) return command("off", s.attempt);
 if (waited < (s.attempt < 3 ? 2 : 10) * MINUTE - 5000) return finish("confirmando", null, "yellow");
 if (s.attempt === 3) node.error("O ar do escritório não confirmou a devolução após 3 tentativas. Nova tentativa a cada 10 minutos.", msg);
 return command(target === s.previous ? "off" : "restore", s.attempt + 1);`;

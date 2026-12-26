@@ -720,8 +720,8 @@ There is a 5-minute rest between a confirmed release and the next start. At most
 command leaves per reading: turning on and setting, or restoring the set point and turning
 off, take consecutive readings, and the second only acts after reading the air
 conditioner, the door and the emergency again. Each command is checked and repeated up to
-three times, 2 minutes apart. The start is only repeated with the door closed and the room
-still hot. If the air conditioner does not confirm, the failure shows in the global
+three times, 2 minutes apart. The start is only repeated, and only sets the 23 °C, with the
+door closed and a room reading of 26 °C or more. If the air conditioner does not confirm, the failure shows in the global
 Node-RED monitor; the release is still requested every 10 minutes. If the air conditioner
 loses its connection and comes back off during the start, the rule takes it as someone
 turning it off and waits for the next day: in doubt, that person wins. Normal starts and
