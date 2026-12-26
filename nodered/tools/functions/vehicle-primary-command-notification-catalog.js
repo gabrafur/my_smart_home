@@ -1,7 +1,7 @@
-const elapsedText = (total, locale) => {
+const elapsedText = (total, locale, units = 3) => {
     const parts = [["day", Math.floor(total / 1440)], ["hour", Math.floor(total / 60) % 24], ["minute", total % 60]]
         .filter(([unit, value]) => value > 0 || (total === 0 && unit === "minute"))
-        .map(([unit, value]) => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value));
+        .map(([unit, value]) => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value)).slice(0, units);
     return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
 };
 const { command, climate, confirmed, reason, failureStage, blockers, telemetryAgeMinutes } = msg.vehicle_command_notice;
@@ -66,10 +66,23 @@ if (climate) {
     pt = `${endSentence(pt)} O que fazer: confira a condição informada antes de repetir o comando.`;
     en = `${endSentence(en)} What to do: check the reported condition before retrying the command.`;
 }
+// Phone text: the first cause with the age of its reading, the reason cut to what fits, and the action.
+const short = (full, [failed, cause, old, more, why, action], reasonText, index) => {
+    if ([...full].length <= 238) return full;
+    const listed = blockers.slice(0, reasonText ? 1 : 2).map((key) => conditions[key][index]).join(", ");
+    const rest = blockers.length - (reasonText ? 1 : 2);
+    const head = failed + (blockers.length ? ` ${cause}${telemetryAgeMinutes > 5 ? old : ""}: ${listed}${rest > 0 ? more(rest) : ""}.` : "");
+    const room = 236 - [...head + why + action].length;
+    const detail = String(reasonText ?? "").replace(/[.\s]+$/, "");
+    return head + (detail ? ` ${why} ${[...detail].length > room ? [...detail].slice(0, room - 1).join("").trimEnd() + "…" : detail}.`.replace("….", "…") : "") + " " + action;
+};
+const shortPt = short(pt, [`Não foi possível ${ptCommand}.`, "Possível causa", ` (leitura de ${elapsedText(telemetryAgeMinutes, "pt-BR", 1)} atrás)`, (rest) => ` e mais ${rest}`, "Motivo:", "O que fazer: confira o carro antes de repetir."], reason, 0);
+const shortEn = short(en, [`Could not ${enCommand}.`, "Possible cause", ` (reading from ${elapsedText(telemetryAgeMinutes, "en", 1)} ago)`, (rest) => ` and ${rest} more`, "Reason:", "What to do: check the car before retrying."], translatedReason, 1);
 msg.alert = {
     severity: "critical", title: climate ? `${prefix}Creta: falha no comando remoto`
         : test ? "TESTE — falha no comando do Creta" : "Falha no comando remoto do Creta", message: pt,
-    translations: { en: { title: `${prefix}Creta: remote command failed`, message: en } }
+    translations: { "pt-BR": { mobile_message: shortPt },
+        en: { title: `${prefix}Creta: remote command failed`, message: en, mobile_message: shortEn } }
 };
 Object.assign(msg.notification, msg.alert);
 return msg;

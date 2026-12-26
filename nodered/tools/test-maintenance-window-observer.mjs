@@ -27,7 +27,8 @@ assert.deepEqual(node("global_observer_maintenance_gate").wires, [["global_obser
 assert.deepEqual(node("global_observer_notification_copy_out").links, ["global_observer_notification_copy_in"]);
 assert.deepEqual(node("global_observer_notification_copy_in").wires, [["global_observer_operational_copy"]]);
 assert.deepEqual(node("global_observer_operational_copy").wires, [["global_observer_notification_copy"]]);
-assert.deepEqual(node("global_observer_notification_copy").wires, [["global_observer_dispatch_guard"]]);
+assert.deepEqual(node("global_observer_notification_copy").wires, [["global_observer_mobile_copy"]]);
+assert.deepEqual(node("global_observer_mobile_copy").wires, [["global_observer_dispatch_guard"]]);
 for (const id of ["global_observer_maintenance_release_out", "global_observer_maintenance_test_alert_out"]) {
   assert.deepEqual(node(id).links, ["global_observer_alert_to_dispatch_in"]);
   assert.ok(dispatchIn.links.includes(id));
@@ -206,7 +207,10 @@ function nodeError(flow, now, message, observerAlert) {
   const released = deliver(flow, state.released[0], at(26));
   assert.ok(released.outputs[0], "condição ainda ativa ao fim da janela vai ao celular");
   assert.equal(released.outputs[0].payload.maintenance_released, true);
-  assert.match(released.outputs[0].alert.message, /retido durante a manutenção/);
+  // Only Home Assistant explains why the push came late.
+  const explained = run("global_observer_mobile_copy", clone(released.outputs[0]), flow).result.alert;
+  assert.match(explained.message, /retido durante a manutenção/);
+  assert.equal(explained.translations["pt-BR"].mobile_message, "z");
   assert.deepEqual(tick(flow, at(27), []).released, [], "liberação ocorre uma única vez");
 }
 
@@ -324,7 +328,9 @@ function nodeError(flow, now, message, observerAlert) {
   const morning = run("global_observer_maintenance_classify", injected("global_observer_maintenance_test_morning"), flow).result;
   const [due] = run("global_observer_maintenance_release", morning, flow).result;
   assert.equal(due.length, 1);
-  assert.match(due[0].alert.message, /retido durante a madrugada/);
+  const late = run("global_observer_mobile_copy", clone(due[0]), flow).result.alert;
+  assert.match(late.message, /retido durante a madrugada/);
+  assert.doesNotMatch(late.translations["pt-BR"].mobile_message, /madrugada/);
   const morningReceipt = dryRun(run("global_observer_maintenance_gate", due[0], flow).result);
   assert.equal(morningReceipt.maintenance_context, "released");
   assert.equal(morningReceipt.dispatched, false);
@@ -363,7 +369,7 @@ function nodeError(flow, now, message, observerAlert) {
   assert.equal(state.released.length, 1, "07:00 entrega o push");
   sent = deliver(flow, state.released[0], at(359));
   assert.ok(sent.outputs[0], "push matinal entregue");
-  assert.match(sent.gated.alert.message, /retido durante a madrugada/);
+  assert.match(run("global_observer_mobile_copy", clone(sent.gated), flow).result.alert.message, /retido durante a madrugada/);
   assert.deepEqual(tick(flow, at(360), []).released, [], "uma entrega por incidente");
 
   // Degraded readiness keeps the push immediate, even at night.

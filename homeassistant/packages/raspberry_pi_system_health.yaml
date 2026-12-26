@@ -1950,6 +1950,25 @@ automation:
               {%- endif %}
               What to do: {{ firmware_action_en }}
             {%- endif %}
+          # The phone cuts text after about 240 characters: reason and first action only.
+          mobile_message: >-
+            {%- set full = firmware_message_pt or message -%}
+            {%- if full | length <= 240 -%}
+              {{ full }}
+            {%- elif firmware_notice -%}
+              {{ host }}: o firmware indicou {{ firmware_label_pt }} {{ 'agora' if firmware_notice == 'active' else 'desde o boot' }} (flags {{ trigger.to_state.attributes.current_value }}). O que fazer: {{ firmware_action_pt }}
+            {%- else -%}
+              {{ host }}: {{ metric }} {{ level }}. Valor atual: {{ current_value }}. O que fazer: {{ (action_text | string).split('. ')[0].rstrip('.') }}.
+            {%- endif -%}
+          mobile_message_en: >-
+            {%- set full = firmware_message_en or message_en -%}
+            {%- if full | length <= 240 -%}
+              {{ full }}
+            {%- elif firmware_notice -%}
+              {{ host }}: the firmware reported {{ firmware_label_en }} {{ 'now' if firmware_notice == 'active' else 'since boot' }} (flags {{ trigger.to_state.attributes.current_value }}). What to do: {{ firmware_action_en }}
+            {%- else -%}
+              {{ host }}: {{ metric_en }} {{ 'is critical' if severity == 'critical' else 'has reached a warning level' }}. Current value: {{ current_value_en }}. What to do: {{ (action_text_en | string).split('. ')[0].rstrip('.') }}.
+            {%- endif -%}
       - action: persistent_notification.create
         data:
           title: >-
@@ -1971,7 +1990,7 @@ automation:
               {{ marker }} {{ notification_text('resident_primary', title_pt, title_en) }}
             message: >-
               {%- from 'notification_languages.jinja' import notification_text -%}
-              {{ notification_text('resident_primary', firmware_message_pt or message, firmware_message_en or message_en) }}
+              {{ notification_text('resident_primary', mobile_message, mobile_message_en) }}
       - action: public_bindings.call
         continue_on_error: true
         data:
@@ -1983,7 +2002,7 @@ automation:
               {{ marker }} {{ notification_text('resident_secondary', title_pt, title_en) }}
             message: >-
               {%- from 'notification_languages.jinja' import notification_text -%}
-              {{ notification_text('resident_secondary', firmware_message_pt or message, firmware_message_en or message_en) }}
+              {{ notification_text('resident_secondary', mobile_message, mobile_message_en) }}
 
   - id: raspberry_pi_health_recovery_notification
     alias: Raspberry Pi - recuperacao de saude
@@ -2157,6 +2176,19 @@ automation:
             {% if sample.get('psi_some_percent') is number %}
               Time spent waiting for memory in the measured window: {{ "{:,.0f}".format(sample.psi_some_percent) }}%.
             {% endif %}
+          # The phone cuts text after about 240 characters: reason and first action only.
+          mobile_message: >-
+            {%- if recovered -%}
+              {{ message }}
+            {%- else -%}
+              A RAM ficou baixa e {{ 'por períodos todas as tarefas' if sample.get('severity') == 'critical' else 'tarefas' }} esperaram por memória na janela de 10 minutos. Os serviços podem ficar lentos. O que fazer: compare RAM disponível, PSI e paginação no painel Servidor.
+            {%- endif -%}
+          mobile_message_en: >-
+            {%- if recovered -%}
+              {{ message_en }}
+            {%- else -%}
+              RAM ran low and {{ 'at times all tasks' if sample.get('severity') == 'critical' else 'tasks' }} waited for memory in the 10-minute window. Services may respond more slowly. What to do: compare available RAM, PSI, and paging on the Server dashboard.
+            {%- endif -%}
       - if:
           - condition: template
             value_template: "{{ recovered }}"
@@ -2194,7 +2226,7 @@ automation:
                     {{ marker }} {{ notification_text(repeat.item.recipient, title, title_en) }}
                   message: >-
                     {%- from 'notification_languages.jinja' import notification_text -%}
-                    {{ notification_text(repeat.item.recipient, message, message_en) }}
+                    {{ notification_text(repeat.item.recipient, mobile_message, mobile_message_en) }}
 
   - id: raspberry_pi_home_assistant_started
     alias: Raspberry Pi - Home Assistant iniciado

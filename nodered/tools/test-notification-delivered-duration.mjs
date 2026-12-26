@@ -129,9 +129,14 @@ for (const [id, input] of Object.entries(others)) for (const [minutes, pt, en] o
     const copy = out.operational_alert ?? out.alert ?? out.notification, body = copy.message ?? out.payload;
     for (const [entry, extra] of [["notification_hub_persistent_in", {operation: "create", delivery: "queued", notification_id: "synthetic"}],
         ["notification_hub_mobile_in", {recipients: ["resident_primary"], profile: "simple"}]]) {
+        // The disk notice stays in Home Assistant; its full text does not fit the phone.
+        if (id === "sd_card_alert_notification_catalog" && entry === "notification_hub_mobile_in") continue;
         const {sent} = await deliver((h, reader) => inBoth(h, reader, entry, {payload: body, notification: {source: "synthetic",
             title: copy.title, translations: copy.translations, severity: copy.severity, ...extra}}));
-        check(sent, pt, en, `${id} ${minutes} ${entry}`);
+        // The phone shows only the largest unit in the car command notice.
+        const short = id === "vehicle_visual_command_notification_catalog" && entry === "notification_hub_mobile_in";
+        const shown = value => short ? value.split(/,| e | and /)[0] : value;
+        check(sent, shown(pt), shown(en), `${id} ${minutes} ${entry}`);
         assert.equal(sent.length, 2);
     }
 }

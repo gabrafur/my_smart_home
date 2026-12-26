@@ -59,7 +59,19 @@ function describe(entry, expiresAt) {
     const fix = entry.shared
         ? "O dono desse aparelho precisa entrar de novo no app do Tailscale ou desativar o vencimento na conta dele."
         : "Para evitar: login.tailscale.com → Machines → ⋯ → Disable key expiry, ou entre de novo no app do Tailscale.";
+    // Phone text; Home Assistant keeps the full one.
+    const [due, dueEn] = left <= 0 ? ["venceu", "expired"] : daysLeft === 0 ? ["vence hoje", "expires today"]
+        : daysLeft === 1 ? ["vence amanhã", "expires tomorrow"] : [`vence em ${daysLeft} dias`, `expires in ${daysLeft} days`];
+    const [short, shortEn] = entry.scope === "host"
+        ? [`A chave do Tailscale do Raspberry Pi ${due}. Sem ela, o acesso remoto à casa para. O que fazer: em login.tailscale.com, abra Machines → ⋯ → Disable key expiry.`,
+            `The Raspberry Pi Tailscale key ${dueEn}. Without it, remote access to the home stops. What to do: at login.tailscale.com, open Machines → ⋯ → Disable key expiry.`]
+        : entry.shared
+            ? [`A chave do Tailscale de um aparelho de outra conta ${due}. Sem ela, ele não acessa a casa de fora. O que fazer: peça ao dono para entrar de novo no app do Tailscale.`,
+                `The Tailscale key of a device from another account ${dueEn}. Without it, the device cannot reach the home from outside. What to do: ask its owner to sign in to Tailscale again.`]
+            : [`A chave do Tailscale ${who} ${due}. Sem ela, ele não acessa a casa de fora. O que fazer: entre de novo no app do Tailscale nesse aparelho.`,
+                `The Tailscale key of one of your devices ${dueEn}. Without it, the device cannot reach the home from outside. What to do: sign in again in its Tailscale app.`];
     return {
+        translations: { "pt-BR": { mobile_message: short }, en: { mobile_message: shortEn } },
         title: left <= 0 ? "VPN: chave do Tailscale venceu" : "VPN: chave do Tailscale " + when.replace(/ \(.*\)$/, ""),
         message: "A chave do Tailscale " + who + " " + when + ". " + effect + " " + fix,
         expired: left <= 0
@@ -94,7 +106,7 @@ for (const entry of report.entries) {
     out.push({
         ...msg,
         payload: base(incident, text.expired ? "vpn_key_expired" : "vpn_key_expiring"),
-        alert: { title: text.title, message: text.message, copy_kind: "vpn_key_expiry",
+        alert: { title: text.title, message: text.message, translations: text.translations, copy_kind: "vpn_key_expiry",
             copy_facts: { now, expiresAt, scope: entry.scope, platform: entry.platform, shared: entry.shared === true } }
     });
 }

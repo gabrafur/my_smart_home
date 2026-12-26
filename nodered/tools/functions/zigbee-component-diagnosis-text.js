@@ -3,8 +3,8 @@ if (!diagnosis || msg.zigbee_component_event === "recovery") return msg;
 const { code, outages_24h: outages, silent, rebooted } = diagnosis;
 const text = {
     sinal: [
-        `${outages} quedas em 24 h e ${silent} retornos sem o módulo reiniciar. Isso indica que ele tem energia e perde o sinal Zigbee; religar não resolve, reforce a malha.`,
-        `${outages} outages in 24 hours and ${silent} recoveries without rebooting indicate that the module has power but loses its Zigbee signal. What to do: Strengthen the Zigbee mesh. Power cycling will not help.`
+        `${outages} quedas em 24 h e ${silent} retornos sem o módulo reiniciar. Ele tem energia e perde o sinal Zigbee. O que fazer: reforce a malha; religar não resolve.`,
+        `${outages} outages in 24 hours and ${silent} recoveries without rebooting: it has power but loses its Zigbee signal. What to do: Strengthen the Zigbee mesh. Power cycling will not help.`
     ],
     energia: [
         "o módulo reiniciou ao voltar, o que indica falta de energia (interruptor, tomada ou disjuntor).",
@@ -15,10 +15,16 @@ const text = {
         `${rebooted} recoveries involved a reboot and ${silent} did not. Check power and the Zigbee mesh.`
     ],
     indefinido: [
-        "ainda sem retornos suficientes para separar energia de sinal.",
-        "There have been too few recoveries to distinguish a power issue from a signal issue."
+        "ainda sem retornos suficientes para separar energia de sinal. Verifique ambos.",
+        "There have been too few recoveries to distinguish a power issue from a signal issue. Check both."
     ]
 }[code];
-msg.notification.message += ` Diagnóstico: ${text[0]}`;
-msg.notification.translations.en.message += `\n\nDiagnosis: ${text[1]}`;
+const { message, translations: { en } } = msg.notification;
+const still = msg.zigbee_component_event === "reminder";
+const name = `“${msg.zigbee_component}”`;
+msg.notification.message = `${message} Diagnóstico: ${text[0]}`;
+msg.notification.translations = {
+    "pt-BR": { mobile_message: `${name} ${still ? "continua" : "ficou"} indisponível. Diagnóstico: ${text[0]}` },
+    en: { ...en, message: `${en.message}\n\nDiagnosis: ${text[1]}`, mobile_message: `${name} ${still ? "is still" : "went"} offline. ${text[1]}` }
+};
 return msg;

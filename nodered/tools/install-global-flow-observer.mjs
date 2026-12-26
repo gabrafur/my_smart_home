@@ -388,6 +388,7 @@ const observerNodes = [
       "global_observer_notification_copy_in",
       "global_observer_operational_copy",
       "global_observer_notification_copy",
+      "global_observer_mobile_copy",
       "global_observer_dispatch_guard",
       "global_observer_eva_private_out",
       "global_observer_dry_run_out",
@@ -676,7 +677,12 @@ const observerNodes = [
   functionNode(
     "global_observer_notification_copy", productionGroup,
     "Catálogo de alertas pt-BR / en", source("global-flow-observer-notification-copy.js"),
-    1, 2660, 230, [["global_observer_dispatch_guard"]],
+    1, 2660, 230, [["global_observer_mobile_copy"]],
+  ),
+  functionNode(
+    "global_observer_mobile_copy", productionGroup,
+    "Textos curtos do celular PT / EN", source("global-flow-observer-mobile-copy.js"),
+    1, 2790, 180, [["global_observer_dispatch_guard"]],
   ),
   functionNode(
     "global_observer_dispatch_guard",
@@ -834,6 +840,7 @@ const observerNodes = [
       "global_observer_evaluate_alert",
       "global_observer_operational_copy",
       "global_observer_notification_copy",
+      "global_observer_mobile_copy",
       "global_observer_dispatch_guard",
       "global_observer_eva_private_export",
       "global_observer_eva_private_status",

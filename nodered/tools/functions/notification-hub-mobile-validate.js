@@ -47,9 +47,11 @@ msg._notification_hub_recipient_count = recipients.length;
 // Presentation only (docs/NOTIFICACOES_PADRAO.md): pt-BR and en versions;
 // the delivery node picks the recipient's language. Commands/dismiss carry no text.
 if (notification.profile !== "background_command") {
+    // Short phone text, when the producer sends one; Home Assistant keeps the full message.
+    const short = (copy) => typeof copy?.mobile_message === "string" && copy.mobile_message ? copy.mobile_message : undefined;
     msg._notification_hub_formatted = notificationFormatBoth({
-        channel: "mobile", title: notification.title, message: msg.payload,
-        translations: validTranslation ? notification.translations : undefined, severity: notification.severity,
+        channel: "mobile", title: notification.title, message: short(notification.translations?.["pt-BR"]) ?? msg.payload,
+        translations: validTranslation ? { en: { ...translationEn, message: short(translationEn) ?? translationEn.message } } : undefined, severity: notification.severity,
         source: notification.source, test: notification.test_mode === true
     });
 } else delete msg._notification_hub_formatted;

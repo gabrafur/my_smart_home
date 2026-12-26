@@ -46,30 +46,26 @@ const START_ORIGINS = {
   en: { temperature_threshold: "temperature threshold", temperature_peak: "temperature peak",
     firmware_thermal_limit: "firmware thermal limit", startup_reconciliation: "startup check" },
 };
-const notice = (title, message, severity, titleEn, messageEn) =>
+// phone: [pt-BR, en] short text for the push when Home Assistant also shows the full message.
+const notice = (title, message, severity, titleEn, messageEn, phone) =>
   `{"title":${JSON.stringify(title)},"message":${message},"severity":"${severity}",
-    "translations":{"en":{"title":${JSON.stringify(titleEn)},"message":${messageEn}}}}`;
+    "translations":{${phone ? `"pt-BR":{"mobile_message":${phone[0]}},` : ""}"en":{"title":${JSON.stringify(titleEn)},"message":${messageEn}${phone ? `,"mobile_message":${phone[1]}` : ""}}}}`;
 
 export function applyCoolingNoticeCatalogs(flows, byId = new Map(flows.map((node) => [node.id, node]))) {
   const normalPt = `abaixo de ${celsiusText(RPI_COOLING.stopBelowCelsius)} °C por ${RPI_COOLING.stopForMinutes} minutos`;
   const normalEn = `below ${RPI_COOLING.stopBelowCelsius} °C for ${RPI_COOLING.stopForMinutes} minutes`;
   const temperature = "$string(trigger_temperature)";
   const numeric = "$contains($string(trigger_temperature), /^-?[0-9]+([.][0-9]+)?$/)";
-  const restoredPt = `(release_partial and restore.state = "off" ? "O ar-condicionado estava desligado antes, mas não confirmou o desligamento e pode ter ficado ligado. O que fazer: verifique e desligue-o, se não precisar." :
+  const restoredPt = `(release_partial and restore.state = "off" ? "O ar-condicionado não confirmou o desligamento e pode ter ficado ligado. O que fazer: verifique e desligue-o, se não precisar." :
     release_partial ? "O ar-condicionado respondeu, mas não confirmou todos os ajustes de antes. O que fazer: confira o ajuste dele." :
-    left_off ? "O ar-condicionado foi desligado por alguém durante o resfriamento e continua desligado." : restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." :
-    "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").") &
-    (restore_fallback ? " O estado anterior não estava disponível, então o ar ficou ligado. O que fazer: desligue-o se não precisar." : "")`;
-  const restoredEn = `(release_partial and restore.state = "off" ? "The air conditioner was off before, but it did not confirm turning off and may still be on. What to do: check it and turn it off if you do not need it." :
+    left_off ? "O ar-condicionado foi desligado por alguém durante o resfriamento e continua desligado." :
+    restore_fallback ? "O estado anterior do ar-condicionado não estava disponível, então ele ficou ligado. O que fazer: desligue-o se não precisar." : restore.state = "off" ? "O ar-condicionado foi desligado, como estava antes da emergência." :
+    "O estado anterior do ar-condicionado foi restaurado (modo " & restore.state & ", " & $string(restore.temperature) & " °C, ventilação " & $string(restore.fan_mode) & ").")`;
+  const restoredEn = `(release_partial and restore.state = "off" ? "The air conditioner did not confirm turning off and may still be on. What to do: check it and turn it off if you do not need it." :
     release_partial ? "The air conditioner answered but did not confirm all its previous settings. What to do: check its settings." :
-    left_off ? "Someone turned the air conditioner off during the cooling, and it stays off." : restore.state = "off" ? "The air conditioner was turned off, as it was before the emergency." :
-    "The air conditioner's previous settings were restored (" & restore.state & " mode, " & $string(restore.temperature) & " °C, fan speed " & $string(restore.fan_mode) & ").") &
-    (restore_fallback ? " The previous settings were unavailable, so the air conditioner was left on. What to do: turn it off if you do not need it." : "")`;
-  const stopOriginPt = `$lookup({"temperature_window":"temperatura normal sustentada",
-    "thermal_limit_window":"fim do tempo mínimo de resfriamento","startup_reconciliation":"conferência na inicialização",
-    "start_cancelled":"início cancelado"}, stop_source)`;
-  const stopOriginEn = `$lookup({"temperature_window":"sustained lower temperature",
-    "thermal_limit_window":"end of the minimum cooling time","startup_reconciliation":"startup check","start_cancelled":"start cancelled"}, stop_source)`;
+    left_off ? "Someone turned the air conditioner off during the cooling, and it stays off." :
+    restore_fallback ? "The air conditioner's previous settings were unavailable, so it was left on. What to do: turn it off if you do not need it." : restore.state = "off" ? "The air conditioner was turned off, as it was before the emergency." :
+    "The air conditioner's previous settings were restored (" & restore.state & " mode, " & $string(restore.temperature) & " °C, fan speed " & $string(restore.fan_mode) & ").")`;
   const startOrigin = (language) => `$lookup(${JSON.stringify(START_ORIGINS[language])}, start_source)`;
   const status = {
     started: notice("Raspberry Pi: resfriamento de emergência",
@@ -81,15 +77,17 @@ export function applyCoolingNoticeCatalogs(flows, byId = new Map(flows.map((node
       `(start_source = "firmware_thermal_limit" ? "The firmware recorded a thermal limit." & (${numeric} ? " The CPU is at " & ${temperature} & " °C." : "") :
         "The CPU reached " & ${temperature} & " °C.") & " The office air conditioner was set to 16 °C in cooling mode with the fan at maximum speed. Trigger: " &
         ($exists(${startOrigin("en")}) ? ${startOrigin("en")} : start_source) &
-        ". The previous settings will be restored after the CPU stays ${normalEn}. What to do: nothing now; if it repeats, check the Raspberry Pi fan and airflow."`),
+        ". The previous settings will be restored after the CPU stays ${normalEn}. What to do: nothing now; if it repeats, check the Raspberry Pi fan and airflow."`,
+      [`(start_source = "firmware_thermal_limit" ? "O firmware registrou limite térmico." & (${numeric} ? " A CPU está em " & ${temperature} & " °C." : "") :
+        "A CPU chegou a " & ${temperature} & " °C.") & " O ar do escritório foi ligado em 16 °C até a CPU ficar ${normalPt}. O que fazer: nada agora; se repetir, confira a ventoinha do Raspberry Pi."`,
+      `(start_source = "firmware_thermal_limit" ? "The firmware recorded a thermal limit." & (${numeric} ? " The CPU is at " & ${temperature} & " °C." : "") :
+        "The CPU reached " & ${temperature} & " °C.") & " The office air conditioner is on at 16 °C until the CPU stays ${normalEn}. What to do: nothing now; if it repeats, check the Raspberry Pi fan."`]),
     recovered: notice("Raspberry Pi - temperatura normalizada",
       `(stop_source = "start_cancelled" ? "A CPU esfriou antes de o resfriamento ser confirmado." : stop_source = "temperature_window" ? "A CPU permaneceu ${normalPt}." : "A CPU está abaixo de ${celsiusText(RPI_COOLING.stopBelowCelsius)} °C.") &
-        (${numeric} ? " Agora está em " & ${temperature} & " °C. " : " ") & ${restoredPt} &
-        ($exists(${stopOriginPt}) ? " Origem: " & ${stopOriginPt} & "." : "")`,
+        (${numeric} ? " Agora está em " & ${temperature} & " °C. " : " ") & ${restoredPt}`,
       "resolved", "Raspberry Pi: temperature back to normal",
       `(stop_source = "start_cancelled" ? "The CPU cooled down before the cooling was confirmed." : stop_source = "temperature_window" ? "The CPU stayed ${normalEn}." : "The CPU is below ${RPI_COOLING.stopBelowCelsius} °C.") &
-        (${numeric} ? " It is now at " & ${temperature} & " °C. " : " ") & ${restoredEn} &
-        ($exists(${stopOriginEn}) ? " Trigger: " & ${stopOriginEn} & "." : "")`),
+        (${numeric} ? " It is now at " & ${temperature} & " °C. " : " ") & ${restoredEn}`),
     failed: notice("Raspberry Pi - falha no resfriamento automático",
       `"Operação " & failure_operation & " falhou após " & $string(attempt) & " tentativa(s): " & failure_reason &
         (${numeric} ? ". Temperatura observada: " & ${temperature} & " °C" : "") & ". Ownership: " & $string(cooling_owner) & ". O que fazer: verifique o Node-RED e climate.ar_condicionado_escritorio."`,

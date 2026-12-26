@@ -23,8 +23,7 @@ return [due.map((entry) => ({
     _maintenance_morning: Number.isFinite(entry.release_at),
     payload: { ...entry.payload, maintenance_released: true,
         maintenance_deferred_at: new Date(entry.deferred_at).toISOString() },
+    // The late-push note goes only to Home Assistant (mobile-copy node).
     alert: { ...entry.alert, title: String(entry.alert?.title ?? "Aviso do Node-RED"),
-        message: String(entry.alert?.message ?? "") + (Number.isFinite(entry.release_at)
-            ? " Aviso retido durante a madrugada; a notificação no Home Assistant foi criada na hora da falha."
-            : " Aviso retido durante a manutenção noturna; a condição continuava ativa ao fim da janela.") }
+        message: String(entry.alert?.message ?? "") }
 }))];

@@ -54,7 +54,7 @@ for (const n of tabNodes) assert.ok(n.id === P+"access_publish" || allowed.has(n
 assert.ok(!tabNodes.some((n) => /^notification_hub_wire_/.test(n.id)), "no generated shortcut wires");
 assert.doesNotMatch(JSON.stringify(tabNodes), /rtsp:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|password|senha/i, "no address, URL or credential");
 for (const n of tabNodes.filter((n) => n.type === "function")) {
-  assert.ok(n.func.length <= (n.id === P + "alert_copy" ? 6000 : 3000), "small function " + n.id);
+  assert.ok(n.func.length <= (n.id === P + "alert_copy" ? 7000 : 3000), "small function " + n.id);
   assert.doesNotMatch(n.func, /\brequire\(|structuredClone|global\.get\(|node\.error\(|msg\.error/, "sandbox-only and no fake node error in " + n.id);
   for (const m of n.func.matchAll(/text:\s*[`"]([^`"]*)/g)) {
     assert.doesNotMatch(m[1].toLowerCase(), /^(?:offline|unavailable|indispon|disconnected|sem conexão)|error|failed|falhou|timeout/, "status text " + n.id);

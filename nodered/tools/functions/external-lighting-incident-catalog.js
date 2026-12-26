@@ -34,6 +34,7 @@ const expected = targetNotice?.expected ?? msg.external_confirmation?.devices[0]
 const intention = expected === "on" ? "on" : "off";
 let title;
 let message;
+let short; // phone text; Home Assistant keeps the state of each light
 if (recovered) {
     title = "Outdoor lighting: state confirmed";
     message = "All affected devices reported the expected state after the latest command.";
@@ -43,11 +44,15 @@ if (recovered) {
         .map((device) => `${labels[device.id]} reported ${device.state} instead of ${device.expected}`);
     message = `The command to turn ${intention} could not be confirmed. ${mismatch.join(". ")}. ` +
         "The command was not repeated. What to do: check the affected device.";
+    const wrong = msg.external_confirmation.devices.filter((device) => device.reason === "mismatch");
+    short = [`Estas luzes não confirmaram o comando de ${intention === "on" ? "ligar" : "desligar"}: ${wrong.map((device) => device.label).join(", ")}. O comando não foi repetido. O que fazer: confira os aparelhos.`,
+        `These lights did not confirm the command to turn ${intention}: ${wrong.map((device) => labels[device.id]).join(", ")}. The command was not repeated. What to do: check them.`];
 }
 if (msg.payload.test_mode === true && msg.alert.title.startsWith("TESTE")) {
     title = "TESTE — " + title;
     message = "TESTE: " + message;
+    short = short?.map((text) => "TESTE: " + text);
 }
 msg.alert.severity = recovered ? "resolved" : "warning";
-msg.alert.translations = { en: { title, message } };
+msg.alert.translations = { ...(short && { "pt-BR": { mobile_message: short[0] } }), en: { title, message, ...(short && { mobile_message: short[1] }) } };
 return msg;

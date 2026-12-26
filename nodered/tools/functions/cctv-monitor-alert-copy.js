@@ -39,11 +39,20 @@ const copy = {
         ["CCTV: recorder probe back", "Camera monitoring receives the recorder Ping reading again."]]
 }[key];
 const [pt, en] = typeof copy === "function" ? copy() : copy;
+// Phone text for the copies that do not fit; Home Assistant keeps the full one.
+const numbers = (and) => join(ids, and);
+const short = {
+    "channels:open": [`Sem resposta desde ${iso(first)}: ${many ? "câmeras" : "câmera"} ${numbers("e")}. ${many ? "Podem" : "Pode"} não estar gravando. O que fazer: confira a alimentação e o cabo de rede ${many ? "das câmeras" : "da câmera"}.`,
+        `Not responding since ${iso(first)}: ${many ? "cameras" : "camera"} ${numbers("and")}. Recording may have stopped. What to do: check the power and network cable of ${many ? "these cameras" : "this camera"}.`],
+    "probe:open": [`Sem leitura do Ping do gravador desde ${iso(first)}: uma queda do NVR não gera aviso. O que fazer: confira a integração Ping (ICMP) do NVR no Home Assistant.`,
+        `No reading from the recorder Ping since ${iso(first)}: an NVR outage raises no notice. What to do: check the NVR Ping (ICMP) integration in Home Assistant.`]
+}[key];
 const mark = (title) => a.test ? "TESTE — " + title : title;
 const severity = !open ? "resolved" : a.target === "nvr" ? "critical" : "warning";
 const body = {
     audience: "owner", severity, title: mark(pt[0]), message: pt[1],
-    translations: { en: { title: mark(en[0]), message: en[1] } }
+    translations: { ...(short && { "pt-BR": { mobile_message: short[0] } }),
+        en: { title: mark(en[0]), message: en[1], ...(short && { mobile_message: short[1] }) } }
 };
 const quiet = a.event === "shrunk" || a.event === "retired" || (a.target === "probe" && !open);
 return {

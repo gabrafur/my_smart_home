@@ -139,6 +139,72 @@ class NativeNoticeRendering(unittest.TestCase):
             self.assertIn("I/O errors 1, timeouts 2, disconnects 3, USB resets 4 since boot", message)
             self.assertNotIn("desconexões", message)
 
+    def test_phone_text_fits_in_both_languages_with_the_longest_facts(self):
+        package = self.package("raspberry_pi_system_health")
+        automations = {item["id"]: item for item in package["automation"]}
+        sensors = {}
+        for block in package["template"]:
+            for sensor in block.get("binary_sensor", []):
+                sensors["binary_sensor." + sensor["name"].lower().replace(" ", "_")] = sensor.get("attributes", {})
+        longest_values = {
+            "binary_sensor.raspberry_pi_system_disk_errors": "I/O 9999, timeouts 9999, desconexões 9999, resets USB 9999 desde o boot",
+        }
+        before = Counter()
+
+        def phones(automation, facts):
+            for step in automation["actions"][-2:]:
+                if "repeat" in step:
+                    for item in step["repeat"]["for_each"]:
+                        call = step["repeat"]["sequence"][0]["data"]
+                        yield self.pair(call["data"], {**facts, "repeat": {"item": item}})[1]
+                elif step.get("action") == "public_bindings.call":
+                    yield self.pair(step["data"]["data"], facts)[1]
+
+        def check(name, automation, facts, action):
+            facts = dict(facts)
+            for key, template in automation["actions"][0]["variables"].items():
+                facts[key] = self.render(template, facts) if isinstance(template, str) else template
+            full = [facts.get("firmware_message_pt") or facts["message"], facts.get("firmware_message_en") or facts["message_en"]]
+            for text, language in zip(phones(automation, facts), ("en", "pt")):
+                with self.subTest(notice=name, language=language):
+                    self.assertLessEqual(len(text), 240, text)
+                    if action:
+                        self.assertIn("What to do: " if language == "en" else "O que fazer: ", text)
+            before[any(len(text) > 240 for text in full)] += 1
+            return full
+
+        for kind in ("problem", "recovery"):
+            automation = automations[f"raspberry_pi_health_{kind}_notification"]
+            for entity in automation["triggers"][0]["entity_id"]:
+                declared = sensors[entity]
+                attributes = {(entity, key): value for key, value in declared.items() if "{" not in str(value)}
+                attributes[(entity, "current_value")] = longest_values.get(entity, "100.0%")
+                attributes[("sensor.raspberry_pi_health", "hostname")] = "servidor-da-casa"
+                self.setup_rendering("resident_primary", attributes=attributes)
+                for cause in ("thermal", "undervoltage", "thermal_and_undervoltage", "undetermined"):
+                    sample = {"cause": cause, "reading_status": "ok", "current_value": "0xf000f",
+                              "collected_at": "2026-12-11T17:29:59+00:00", "first_seen_at": "2026-12-11T17:29:59+00:00"}
+                    facts = {"trigger": {"entity_id": entity, "to_state": {"name": "Raspberry Pi", "state": "on", "attributes": sample}}}
+                    check(f"{kind} {entity} {cause}", automation, facts, kind == "problem")
+                    if "hardware" not in entity:
+                        break
+        automation = automations["raspberry_pi_memory_pressure_notification"]
+        for transition in ("pressure_started", "pressure_aggravated", "pressure_recovered"):
+            for severity in ("warning", "critical"):
+                self.setup_rendering("resident_primary")
+                self.env.globals.update(as_datetime=datetime.fromisoformat, as_local=lambda value: value,
+                                        is_number=lambda value: isinstance(value, (int, float)))
+                facts = {"transition": transition, "sample": {"collected_at": "2026-12-11T17:29:59", "severity": severity, "psi_some_percent": 99.9}}
+                automation_facts = dict(facts, recovered=transition == "pressure_recovered")
+                variables = {key: value for key, value in automation["actions"][0]["variables"].items() if key != "recovered"}
+                full = check(f"memory {transition} {severity}", {"actions": [{"variables": variables}, automation["actions"][-1]]},
+                             automation_facts, transition != "pressure_recovered")
+                # Home Assistant keeps the measured facts that the phone leaves out.
+                if transition != "pressure_recovered":
+                    self.assertIn("Espera por memória na janela medida", full[0])
+        self.assertGreater(before[True], 0, "the full texts no longer pass the limit; drop the phone variants")
+        print(f"native phone notices: {sum(before.values())}; full text above 240: {before[True]}")
+
     def raspberry_hardware_notice(self, entity, snapshot, previous=None):
         self.setup_rendering("resident_secondary", attributes={
             (entity, "current_value"): "0x10",

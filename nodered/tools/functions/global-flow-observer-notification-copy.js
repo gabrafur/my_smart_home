@@ -120,8 +120,5 @@ const title = alert.title.startsWith("TESTE — ") && !en.title.startsWith("TEST
 const since = alert.audience_escalated_since ?? facts?.escalatedAt;
 const escalation = since ?
     ` Eva has been receiving reports of this error since ${since}, and it is still occurring.` : "";
-const deferral = !msg._maintenance_released ? "" : msg._maintenance_morning
-    ? " The push was held overnight. The Home Assistant notice was created when the failure occurred."
-    : " The push was held during overnight maintenance. The condition was still active when the window ended.";
-msg.alert = { ...alert, severity, translations: { en: { title, message: en.message + escalation + deferral } } };
+msg.alert = { ...alert, severity, translations: { ...alert.translations, en: { ...en, title, message: en.message + escalation } } };
 return msg;

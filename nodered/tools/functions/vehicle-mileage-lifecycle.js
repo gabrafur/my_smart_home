@@ -53,8 +53,8 @@ const copy = (en) => {
     const tab = "quilometragem_carro";
     const t = (pt, english) => (en ? english : pt);
     if (error === "odometer_decreased") return [t("Carro: hodômetro diminuiu", "Car: odometer went down"), t(
-        `O carro informa ${fmt(state.decrease.value)} km, abaixo da maior leitura (${fmt(state.decrease.highest)} km). A quilometragem segue pela maior leitura. O que fazer: confira o hodômetro no painel do carro. Se ele foi trocado, use "Aceitar hodômetro atual" na aba ${tab} do Node-RED.`,
-        `The car reports ${fmt(state.decrease.value, true)} km, below the highest reading (${fmt(state.decrease.highest, true)} km). Mileage keeps using the highest reading. What to do: check the odometer on the car's dashboard. If it was replaced, use "Aceitar hodômetro atual" in the ${tab} Node-RED tab.`)];
+        `O carro informa ${fmt(state.decrease.value)} km, abaixo da maior leitura (${fmt(state.decrease.highest)} km), que continua valendo. O que fazer: confira o hodômetro no painel. Se ele foi trocado, use "Aceitar hodômetro atual" na aba ${tab} do Node-RED.`,
+        `The car reports ${fmt(state.decrease.value, true)} km, below the highest reading (${fmt(state.decrease.highest, true)} km), which stays in use. What to do: check the car's odometer. If it was replaced, use "Aceitar hodômetro atual" in the ${tab} Node-RED tab.`)];
     if (error === "odometer_stale") return [t("Carro: hodômetro sem leitura", "Car: no odometer reading"), t(
         `O carro não envia uma leitura válida do hodômetro desde ${when(silentSince)}. Os quilômetros do mês e do ano podem estar desatualizados. O que fazer: confira a integração Bluelink e o estado no painel do carro.`,
         `The car has not sent a valid odometer reading since ${when(silentSince, true)}. Month and year mileage may be out of date. What to do: check the Bluelink integration and the status on the car dashboard.`)];

@@ -538,8 +538,8 @@ assert.deepEqual(
   const unreadFailure = await coolingNotice("failed", { failure_operation: "start", failure_reason: "x", attempt: 3, cooling_owner: "on", trigger_temperature: "unavailable" });
   assert.doesNotMatch(unreadFailure.message + unreadFailure.translations.en.message, /unavailable °C/);
   const released = await coolingNotice("recovered", { stop_source: "thermal_limit_window", trigger_temperature: 58, restore: { state: "off" } });
-  assert.match(released.message, /Origem: fim do tempo mínimo de resfriamento\.$/);
-  assert.match(released.translations.en.message, /Trigger: end of the minimum cooling time\.$/);
+  assert.match(released.message, /Agora está em 58 °C\./);
+  assert.doesNotMatch(released.message + released.translations.en.message, /Origem|Trigger/); // phone only: must fit in 240 characters
   assert.deepEqual(logicalTargets("rpi_thermal_window_out"), ["a35f9d7d54ac6026"]);
   const holding = () => memoryFlow({ rpi_emergency_cooling_hold_until: Date.now() + 60000 });
   for (const stop_source of ["temperature_window", "thermal_limit_window"]) {

@@ -55,6 +55,10 @@ negrito, assim como rótulos no início de parágrafo (`Ocorrência:`,
   se houver; 3) `O que fazer:` com a ação concreta, quando o morador precisa
   agir. Frases completas, com acentos, sem jargão de código quando houver
   palavra comum.
+- **Limite do celular:** 240 caracteres no corpo, em cada idioma, com os
+  valores mais longos. O celular corta o resto. Deixe o motivo e a primeira
+  ação; o texto completo fica no Home Assistant. Se um só texto não servir aos
+  dois, envie também `mobile_message`.
 - Não escreva emoji, marcador nem horário ISO no texto: o hub cuida disso.
 - Horário em texto: prefira deixar o ISO para o hub converter; se formatar no
   produtor, use `dd/mm/aaaa, HH:MM` local.
@@ -70,6 +74,7 @@ Campos opcionais de `msg.notification`, aceitos pelos hubs móvel e persistente:
 | `severity` | `critical`, `warning`, `resolved` ou `info`; também aceita os vocabulários existentes (`high`→crítico, `medium`→atenção, `normal`/`low`→informativo, `recovery`→resolvido). Sem valor válido, o hub infere pelo título. |
 | `translations.en.title` | título em inglês |
 | `translations.en.message` | mensagem em inglês (obrigatória quando `translations` existe) |
+| `translations["pt-BR"].mobile_message`, `translations.en.mobile_message` | texto curto só do celular, em cada idioma; sem ele, o celular usa a mensagem completa |
 
 O texto em `msg.payload` e `notification.title` é o pt-BR. O hub gera as duas
 versões (`_notification_hub_formatted["pt-BR"]` e `.en`) e o nó de envio de
@@ -93,6 +98,16 @@ Para um novo morador que prefira inglês, mapeie o papel lógico para `"en"`,
 regenere com `npm --prefix nodered run flows:update-notification-hubs` e
 `node nodered/tools/generate-native-notification-languages.mjs`. Faça o deploy
 dos nós afetados e recarregue os templates do Home Assistant.
+
+### Limite no caminho até o celular
+
+- No monitor global, `global_observer_mobile_copy` escolhe o texto curto quando
+  o completo não cabe. Também acrescenta, só no Home Assistant, a frase que
+  explica a retenção do push na madrugada ou na manutenção.
+- No hub, `notification_hub_mobile_fit` é a última proteção. Ele mantém a
+  primeira frase do motivo e da ação, corta o resto e registra
+  `NOTIFICATION_MOBILE_TRIMMED`. Esse registro indica um texto a encurtar na
+  origem.
 
 ## Regra para notificações novas
 
@@ -143,7 +158,13 @@ contrato de textos de celular e HA.
 node nodered/tools/test-notification-format.mjs
 node nodered/tools/test-notification-hubs.mjs
 node nodered/tools/test-notification-history.mjs
+node nodered/tools/test-mobile-notification-length.mjs
 ```
+
+`test-mobile-notification-length.mjs` mede o texto final de cada rota até o
+celular e falha acima de 240 caracteres. Rota nova precisa de um caso ali. Os
+avisos nativos do Home Assistant são medidos em
+`homeassistant/tests/test_native_notice_localization.py`.
 
 `TESTE` dos hubs continua terminando no dry-run, agora com o texto formatado
 nas duas línguas; nenhum teste deste padrão envia push real.

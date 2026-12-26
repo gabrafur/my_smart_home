@@ -1,6 +1,6 @@
 // Translate the facts without changing the incident or delivery policy.
 const alert = msg.alert;
-if (!alert?.copy_kind || alert.translations?.en) return msg;
+if (!alert?.copy_kind || alert.translations?.en?.title) return msg;
 const payload = msg.payload ?? {};
 const reasonText = (reason) => reason ?? "not reported";
 const where = " What to do: check the result in the atualizacoes_diarias tab.";
@@ -103,5 +103,5 @@ const templates = {
 if (!Object.hasOwn(templates, alert.copy_kind)) return msg;
 const [severity, title, message] = templates[alert.copy_kind](alert.copy_facts ?? {});
 const prefix = typeof alert.title === "string" && alert.title.startsWith("TESTE — ") ? "TESTE — " : "";
-msg.alert = { ...alert, severity, translations: { ...alert.translations, en: { title: prefix + title, message } } };
+msg.alert = { ...alert, severity, translations: { ...alert.translations, en: { ...alert.translations?.en, title: prefix + title, message } } };
 return msg;

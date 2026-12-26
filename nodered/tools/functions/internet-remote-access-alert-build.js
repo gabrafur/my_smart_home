@@ -7,7 +7,10 @@ msg.payload = {
 };
 msg.alert = {
     severity: "warning",
-    translations: { en: {
+    translations: { "pt-BR": {
+        mobile_message: "A internet está online, mas o acesso SSH ou o App Server do Codex não ficou pronto. A recuperação automática do Codex foi pedida, quando segura. O que fazer: se continuar, confira esses acessos na casa."
+    }, en: {
+        mobile_message: "The internet is online, but SSH or the Codex App Server did not become ready. Automatic Codex recovery was requested when safe. What to do: if it continues, check both at home.",
         title: "Raspberry Pi: remote access unavailable",
         message: "The internet is online, but SSH or the Codex App Server did not become ready within the configured confirmation period. Automatic Codex recovery was requested when safe. The VPN monitor handles Tailscale separately."
     } },

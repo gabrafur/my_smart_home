@@ -247,8 +247,8 @@ The `global_observer_maintenance_gate` gate, before
   `vpn_unavailable` and `weekly_docs_worker_unavailable` still reach the history
   and the HA persistent notification immediately; the push is held. If the
   recovery (or `dismiss`) of the same incident arrives inside the window, the
-  push is cancelled; otherwise it is sent once at the end of the window, marked
-  as held during maintenance.
+  push is cancelled; otherwise it is sent once at the end of the window. Only the
+  Home Assistant text explains that the push was held during maintenance.
 - A transient `node_error` (`timeout`, `interrupção` — a bridge ended by
   `SIGTERM`/`SIGKILL` — or `indisponibilidade`) without the producer's own
   diagnosis stays in HA and the history only; dedupe does not consume the
@@ -256,8 +256,8 @@ The `global_observer_maintenance_gate` gate, before
 - An `atualizacoes_diarias` stage failure whose core-service readiness is `ok`
   is not urgent: the producer sets `push_timing=morning`, the HA persistent
   notification is created at once and, between the quiet start (22:00) and the
-  morning hour (07:00), the push waits for that hour and is sent once, marked as
-  held overnight. Degraded, unconfirmed or missing readiness keeps the push
+  morning hour (07:00), the push waits for that hour and is sent once. Only the
+  Home Assistant text explains the hold. Degraded, unconfirmed or missing readiness keeps the push
   immediate, as does the same failure outside the quiet hours.
 - Other failures with the producer's diagnosis, a non-transient error, other
   kinds and Eva's private audience are unchanged.

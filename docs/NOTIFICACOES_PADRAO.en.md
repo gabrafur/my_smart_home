@@ -57,6 +57,10 @@ labels at the start of a paragraph (`Ocorrência:`, `Detectado em`,
   house, if any; 3) `O que fazer:` (`What to do:` in English) with the concrete
   action, when the resident needs to act. Complete sentences, with accents in
   Portuguese, without code jargon when there is a common word.
+- **Phone limit:** 240 characters in the body, in each language, with the
+  longest values. The phone cuts the rest. Keep the reason and the first
+  action; the full text stays in Home Assistant. If one text cannot serve both,
+  also send `mobile_message`.
 - Do not write an emoji, marker or ISO time in the text: the hub takes care of
   that.
 - Time in text: prefer leaving ISO for the hub to convert; if the producer
@@ -74,6 +78,7 @@ hubs:
 | `severity` | `critical`, `warning`, `resolved` or `info`; also accepts the existing vocabularies (`high`→critical, `medium`→warning, `normal`/`low`→info, `recovery`→resolved). Without a valid value, the hub infers it from the title. |
 | `translations.en.title` | title in English |
 | `translations.en.message` | message in English (required when `translations` exists) |
+| `translations["pt-BR"].mobile_message`, `translations.en.mobile_message` | short text for the phone only, in each language; without it, the phone uses the full message |
 
 The text in `msg.payload` and `notification.title` is the pt-BR one. The hub
 generates both versions (`_notification_hub_formatted["pt-BR"]` and `.en`) and
@@ -99,6 +104,16 @@ For a new resident who prefers English, map the logical role to `"en"`,
 regenerate with `npm --prefix nodered run flows:update-notification-hubs` and
 `node nodered/tools/generate-native-notification-languages.mjs`. Deploy the
 affected nodes and reload the Home Assistant templates.
+
+### Limit on the way to the phone
+
+- In the global observer, `global_observer_mobile_copy` picks the short text
+  when the full one does not fit. It also adds, only in Home Assistant, the
+  sentence that explains why the push was held overnight or during maintenance.
+- In the hub, `notification_hub_mobile_fit` is the last resort. It keeps the
+  first sentence of the reason and of the action, cuts the rest and logs
+  `NOTIFICATION_MOBILE_TRIMMED`. That log points to a text to shorten at the
+  source.
 
 ## Rule for new notifications
 
@@ -149,7 +164,13 @@ contract.
 node nodered/tools/test-notification-format.mjs
 node nodered/tools/test-notification-hubs.mjs
 node nodered/tools/test-notification-history.mjs
+node nodered/tools/test-mobile-notification-length.mjs
 ```
+
+`test-mobile-notification-length.mjs` measures the final text of every route to
+the phone and fails above 240 characters. A new route needs a case there. Native
+Home Assistant notices are measured in
+`homeassistant/tests/test_native_notice_localization.py`.
 
 The hubs' `TESTE` still ends in the dry-run, now with the text formatted in both
 languages; no test of this standard sends a real push.

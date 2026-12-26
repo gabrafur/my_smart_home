@@ -238,6 +238,7 @@ const addGrouped = (nodes, groups, node) => {
   return node;
 };
 
+const MOBILE_FIT = "notification_hub_mobile_fit";
 function mobileHubNodes() {
   const z = NOTIFICATION_HUBS.mobile.tab;
   const nodes = [{ id: z, type: "tab", label: "hub_notificacoes_moveis", disabled: false,
@@ -251,7 +252,8 @@ function mobileHubNodes() {
   add(linkIn(NOTIFICATION_HUBS.mobile.input, z, main.id, "Entrada canônica móvel", [], 120, 160, [["notification_hub_mobile_mark_channel"]]));
   add(linkIn("notification_hub_mobile_test_in", z, main.id, "Receber TESTE do próprio hub", ["notification_hub_mobile_test_out"], 120, 220, [["notification_hub_mobile_mark_channel"]]));
   add(change("notification_hub_mobile_mark_channel", z, main.id, "Identificar canal móvel", [setRule("_notification_hub_channel", "mobile", "str")], 350, 190, [["notification_hub_mobile_validate"]]));
-  add(fn("notification_hub_mobile_validate", z, main.id, "Validar contrato móvel", "notification-hub-mobile-validate.js", 2, 590, 190, [["notification_hub_mobile_test_gate"], ["notification_hub_mobile_invalid_test_gate"]]));
+  add(fn("notification_hub_mobile_validate", z, main.id, "Validar contrato móvel", "notification-hub-mobile-validate.js", 2, 590, 190, [[MOBILE_FIT], ["notification_hub_mobile_invalid_test_gate"]]));
+  add(fn(MOBILE_FIT, z, main.id, "Caber no celular (240)", "notification-hub-mobile-fit.js", 1, 700, 130, [["notification_hub_mobile_test_gate"]]));
   add(sw("notification_hub_mobile_invalid_test_gate", z, main.id, "Inválido pertence a TESTE?", "notification.test_mode", "msg", [{ t: "true" }, { t: "else" }], 840, 300, [["notification_hub_mobile_dry_out"], ["notification_hub_mobile_reject_early_out"]]));
   add(sw("notification_hub_mobile_test_gate", z, main.id, "Produção, teste real ou dry-run?", "notification.test_mode = true and $not(notification.delivery_under_test = true)", "jsonata", [{ t: "true" }, { t: "else" }], 850, 175, [["notification_hub_mobile_dry_out"], ["notification_hub_mobile_count"]]));
   add(linkOut("notification_hub_mobile_dry_out", z, main.id, "TESTE seguro → terminal", ["notification_hub_mobile_dry_in"], 1090, 330));
@@ -1069,7 +1071,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
     "notification_hub_mobile_dry_run_terminal", "notification_hub_alexa_dry_run_terminal", "notification_hub_persistent_dry_run_terminal",
     "notification_hub_mobile_dry_run_assert", "notification_hub_alexa_dry_run_assert", "notification_hub_persistent_dry_run_assert"]);
   const owned = (node) => historyNode(node) || startupIds.has(node.id) || timingAdapters.has(node.id) || node.id.startsWith("notification_hub_alexa_probe_");
-  const reconciled = reconcileGeneratedFlows(flows, migrated, { isOwned: owned, shouldUpdate: (node) => owned(node) || changedIds.has(node.id), preserveLayout: true });
+  const reconciled = reconcileGeneratedFlows(flows, migrated, { isOwned: (node) => owned(node) || node.id === MOBILE_FIT, shouldUpdate: (node) => owned(node) || node.id === MOBILE_FIT || changedIds.has(node.id), preserveLayout: true });
   for (const node of reconciled) {
     if (node.type === "link call" && Object.values(NOTIFICATION_HUBS).some(hub => node.links?.includes(hub.input))) {
       // install-alarm-house-flow owns the longer timeout for both persistent calls.
@@ -1077,7 +1079,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
         ["alarm_alert_create_call", "alarm_alert_dismiss_call"].includes(node.id);
       node.timeout = alarmPersistent || node.links.includes(NOTIFICATION_HUBS.mobile.input) ? "180" : "30";
     }
-    if (startupIds.has(node.id) && node.g) {
+    if ((startupIds.has(node.id) || node.id === MOBILE_FIT) && node.g) {
       const owner = reconciled.find((candidate) => candidate.id === node.g);
       if (owner && !owner.nodes.includes(node.id)) owner.nodes.push(node.id);
     }

@@ -241,8 +241,8 @@ O gate `global_observer_maintenance_gate`, antes de
   `vpn_unavailable` e `weekly_docs_worker_unavailable` continuam no histórico e
   na notificação persistente do HA imediatamente; o push fica retido. Se a
   recuperação (ou `dismiss`) do mesmo incidente chegar dentro da janela, o push
-  é cancelado; caso contrário, sai uma única vez ao fim da janela, marcado como
-  retido durante a manutenção.
+  é cancelado; caso contrário, sai uma única vez ao fim da janela. Só o texto do
+  Home Assistant explica que o push foi retido durante a manutenção.
 - `node_error` transitório (`timeout`, `interrupção` — ponte encerrada por
   `SIGTERM`/`SIGKILL` — ou `indisponibilidade`) sem diagnóstico próprio do
   produtor fica só no HA e no histórico; o dedupe não consome o lembrete, então
@@ -251,7 +251,7 @@ O gate `global_observer_maintenance_gate`, antes de
   principais `ok` não é urgente: o produtor marca `push_timing=morning`, a
   notificação persistente do HA sai na hora e, entre o início do silêncio
   (22 h) e o horário matinal (7 h), o push espera até esse horário e sai uma
-  única vez, marcado como retido durante a madrugada. Prontidão degradada, não
+  única vez. Só o texto do Home Assistant explica a retenção. Prontidão degradada, não
   confirmada ou ausente continua com push imediato, assim como a mesma falha
   fora do silêncio.
 - Demais falhas com diagnóstico do produtor, erro não transitório, outros tipos

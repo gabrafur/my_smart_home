@@ -9,7 +9,7 @@ const facts = alert.guardian_notice;
 const en = alert.translations?.en;
 if (facts?.overdue) {
     alert.title = "Guardião de memória do host sem resultado";
-    alert.message = `O guardião de memória do host está sem resultado há ${elapsedText(facts.minutes, "pt-BR")}; a memória não está sendo avaliada. ` +
+    alert.message = `O guardião de memória está sem resultado há ${elapsedText(facts.minutes, "pt-BR")}; a memória não é avaliada. ` +
         `Isto não indica falta de memória (última leitura: ${facts.available} MiB livres). ` +
         "Lentidão do cartão SD tem aviso próprio. Motivo: stale_result.";
     alert.severity = "warning";

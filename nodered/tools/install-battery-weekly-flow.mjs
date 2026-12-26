@@ -102,26 +102,28 @@ const noticeCatalog = `(
     "car_12v": ["Bateria 12 V do carro", "Car 12 V battery"],
     "car_key": ["Chave presencial do carro", "Car key fob"]
   };
-  $items := function($language) {
+  $items := function($language, $dates) {
     $join($map($issues, function($issue) {
       $lookup($labels, $issue.key)[$language] & ": " & (
         $issue.kind = "low" ? $string($issue.percent) & "%" :
         $issue.kind = "warning" ? ["bateria fraca", "low battery"][$language] :
         ["sem leitura", "no reading"][$language] &
-          ($issue.since != "" ? [" desde ", " since "][$language] & $issue.since : "")
+          ($dates and $issue.since != "" ? [" desde ", " since "][$language] & $issue.since : "")
       )
     }), "; ")
   };
   $titlePrefix := $test ? "TESTE — " : "";
   $bodyPrefix := $test ? "[TESTE] " : "";
+  /* Without the dates when the text does not fit the phone; the dashboard shows them. */
+  $fit := function($text) { $length($text(true)) <= 238 ? $text(true) : $text(false) };
   {
     "title": $titlePrefix & "Baterias da semana",
-    "message": $bodyPrefix & "Precisam de atenção: " & $items(0) &
-      ". Detalhes na aba Baterias do painel Sistema.",
+    "message": $fit(function($dates) { $bodyPrefix & "Precisam de atenção: " & $items(0, $dates) &
+      ". Detalhes na aba Baterias do painel Sistema." }),
     "translations": { "en": {
       "title": $titlePrefix & "Batteries: weekly check",
-      "message": $bodyPrefix & "Needs attention: " & $items(1) &
-        ". Where to look: the Baterias tab on the Sistema dashboard."
+      "message": $fit(function($dates) { $bodyPrefix & "Needs attention: " & $items(1, $dates) &
+        ". Where to look: the Baterias tab on the Sistema dashboard." })
     } }
   }
 )`;

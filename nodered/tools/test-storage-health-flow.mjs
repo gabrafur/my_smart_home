@@ -296,7 +296,8 @@ assert.equal(byId.has("storage_evaluate"), false);
 assert.equal(byId.has("storage_notify_secondary"), false);
 assert.equal(byId.has("storage_notify_secondary__hub_call"), false);
 for (const node of tabNodes.filter((entry) => entry.type === "function" && !["storage_discovery", "storage_visual_history_analyze"].includes(entry.id))) {
-  assert.ok(node.func.length < 2000, `JavaScript residual grande: ${node.id}`);
+  // The notice text also has a short phone version (docs/NOTIFICACOES_PADRAO.md).
+  assert.ok(node.func.length < (node.id === "storage_visual_notification_prepare" ? 3000 : 2000), `JavaScript residual grande: ${node.id}`);
 }
 // Run contract: service liveness and the latest run outcome stay separate facts.
 {
