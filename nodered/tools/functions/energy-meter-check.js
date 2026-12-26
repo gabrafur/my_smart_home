@@ -38,8 +38,8 @@ if (energy !== null && (!last || energy !== last.kwh)) {
         let kind = null;
         advanced = delta > 0;
         if (delta < 0) kind = "counter_reset";
-        else if (minutes > p.max_gap_min) kind = "gap";
         else if (delta / (minutes / 60) > p.max_kw) kind = "jump";
+        else if (minutes > p.max_gap_min) kind = "gap";
         if (kind === "jump") advanced = false;
         if (kind) {
             // The energy of a gap is real, but its time inside the gap is unknown.

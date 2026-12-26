@@ -20,7 +20,7 @@ const source = (name) => fs.readFileSync(new URL(`./functions/energy-meter-${nam
 export function installEnergyMeter(flows) {
   const nodes = [{
     id: TAB, type: "tab", label: "medidor_energia", disabled: false,
-    info: "Confere o medidor da casa pelo contador de energia, único dado que a nuvem Tuya atualiza. Calcula a potência média pela diferença do contador, marca o canal de potência sem dado e avisa uma vez quando o contador para com o medidor conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
+    info: "Confere o medidor da casa pelo contador de energia, único dado que a nuvem Tuya atualiza. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
     env: [],
   }];
   const groups = new Map();
@@ -59,7 +59,7 @@ export function installEnergyMeter(flows) {
   add("policy_notes", "policy", "comment", "Limites e unidades dos parâmetros", 230, 60, [], {
     info: [
       "max_gap_min: maior intervalo, em minutos, entre avanços do contador para calcular a média (padrão 45, 20..120; o medidor envia a cada 15).",
-      "frozen_min: minutos sem avanço, com o medidor conectado, que abrem o aviso (padrão 180, 60..1440; maior que max_gap_min).",
+      "frozen_min: o aviso abre depois de mais que estes minutos de leituras numéricas no cache sem avanço do contador (padrão 180, 60..1440; maior que max_gap_min).",
       "window_min: janela da potência média, em minutos (padrão 60, 30..180).",
       "max_kw: potência média acima da qual um avanço é tratado como salto do contador (padrão 75, 5..150).",
     ].join("\n"),
