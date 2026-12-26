@@ -3879,6 +3879,23 @@ views:
       - type: grid
         cards:
           - type: heading
+            heading: Omada EAP650 APs
+            icon: mdi:access-point
+          - type: markdown
+            content: |
+              {% set ap = 'sensor.ap_eap650_firmware' %}
+              {% set consulta = as_timestamp(state_attr(ap, 'consultado_em'), none) %}
+              | Firmware | Version |
+              | :--- | :--- |
+              | Installed | {{ state_attr(ap, 'versao_instalada') or 'no reading' }} |
+              | Available, hardware V1 | {{ state_attr(ap, 'disponivel_v1') or 'no reading' }} |
+              | Available, hardware V2 | {{ state_attr(ap, 'disponivel_v2') or 'no reading' }} |
+              | Available, hardware V3 | {{ state_attr(ap, 'disponivel_v3') or 'no reading' }} |
+
+              Official check: **{% if consulta is none %}no reading{% else %}{{ consulta | timestamp_custom('%d/%m/%Y %H:%M', true) }}{% endif %}**
+      - type: grid
+        cards:
+          - type: heading
             heading: Reading details
             icon: mdi:clipboard-list-outline
           - type: entities

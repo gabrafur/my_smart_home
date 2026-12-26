@@ -62,6 +62,7 @@ The English runbooks link back to the primary Brazilian Portuguese versions.
 - [Resume after a power loss](NODERED_STARTUP_RECOVERY.en.md) — canonical authorization to resume external tasks
 - [Canonical Codex alerts](CODEX_ALERTAS_NODERED.en.md) — level and delivery of Codex usage alerts
 - [Zigbee coordinator recovery](ZIGBEE_COORDINATOR_RECOVERY.en.md) — validated backup, bounded reconnection, last-good copy
+- [Omada EAP650 APs](OMADA_AP_FIRMWARE.en.md) — official versions, missing installed reading and read-only daily check
 - [SLZB coordinator](SLZB_COORDINATOR.en.md) — applied settings, credentials, coverage diagnosis and proposed improvements
 - [Canvas style guide](node-red/CANVAS_STYLE_GUIDE.en.md) and [visual migration inventory](NODERED_VISUAL_MIGRATION_INVENTORY.en.md)
 - [Manual iCloud re-authentication](ICLOUD_MANUAL_AUTH.en.md) (English) · [Português](ICLOUD_MANUAL_AUTH.md)

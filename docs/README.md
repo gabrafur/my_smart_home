@@ -30,6 +30,7 @@ placeholders.
 | [Auditoria de armazenamento — fase 2](operations/storage-audit-phase-2.md) | Limpeza de ferramentas de desenvolvimento, caches, PM2, Docker e análise do recorder | resumo no [índice em inglês](README.en.md) |
 | [Monitoramento de infraestrutura](ZIGBEE_HEALTH_NOTIFICATIONS.md) | Queda e recuperação de Zigbee, Tuya e Internet no Node-RED | [English](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
 | [Recuperação do coordenador Zigbee](ZIGBEE_COORDINATOR_RECOVERY.md) | Backup validado, reconexão limitada e preservação da última cópia boa | [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
+| [APs Omada EAP650](OMADA_AP_FIRMWARE.md) | Versões oficiais, falta de leitura da instalada e consulta diária só leitura | [English](OMADA_AP_FIRMWARE.en.md) |
 | [Coordenador SLZB](SLZB_COORDINATOR.md) | Configuração aplicada, credenciais, diagnóstico de cobertura e melhorias propostas | [English summary](ZIGBEE_HEALTH_NOTIFICATIONS.en.md) |
 | [Recuperação do acesso remoto ao Codex](CODEX_REMOTE_RECOVERY.md) | Detecção de SSH/App Server, recuperação automática idempotente e separação do Tailscale | Português |
 | [Exposição de entidades para a Eva](EXPOSICAO_ENTIDADES_EVA.md) | Padrão é expor; regras de exclusão, revisão noturna em atualizacoes_diarias e falha fechada | [English](EXPOSICAO_ENTIDADES_EVA.en.md) |

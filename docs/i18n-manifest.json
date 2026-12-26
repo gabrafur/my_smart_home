@@ -143,6 +143,7 @@
 
     { "id": "zigbee-coordinator-recovery", "area": "operations", "strategy": "full pair", "pt": "docs/ZIGBEE_COORDINATOR_RECOVERY.md", "en": "docs/ZIGBEE_COORDINATOR_RECOVERY.en.md" },
     { "id": "slzb-coordinator", "area": "operations", "strategy": "full pair", "pt": "docs/SLZB_COORDINATOR.md", "en": "docs/SLZB_COORDINATOR.en.md" },
+    { "id": "omada-ap-firmware", "area": "operations", "strategy": "full pair", "pt": "docs/OMADA_AP_FIRMWARE.md", "en": "docs/OMADA_AP_FIRMWARE.en.md" },
     { "id": "nodered-startup-recovery", "area": "operations", "strategy": "full pair", "pt": "docs/NODERED_STARTUP_RECOVERY.md", "en": "docs/NODERED_STARTUP_RECOVERY.en.md" },
     { "id": "alarme-desarme-chegada-nodered", "area": "features", "strategy": "full pair", "pt": "docs/ALARME_DESARME_CHEGADA_NODERED.md", "en": "docs/ALARME_DESARME_CHEGADA_NODERED.en.md" },
     { "id": "bluetooth-matter", "area": "troubleshooting", "strategy": "full pair", "pt": "docs/BLUETOOTH_MATTER.md", "en": "docs/BLUETOOTH_MATTER.en.md" },

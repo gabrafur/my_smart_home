@@ -25885,7 +25885,8 @@
             "daily_update_check_containers_dry",
             "daily_update_check_containers_hold_dry",
             "daily_update_check_codex_cli_dry",
-            "daily_update_check_codex_cli_hold_dry"
+            "daily_update_check_codex_cli_hold_dry",
+            "daily_update_omada_ap_dry_out"
         ],
         "name": "Receber efeito TESTE",
         "type": "link in",
@@ -128417,6 +128418,515 @@
         ],
         "x": 2085,
         "y": 130,
+        "wires": []
+    },
+    {
+        "id": "daily_update_omada_ap_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "APs Omada EAP650: versão oficial por geração de hardware → painel Sistema (só leitura)",
+        "style": {
+            "label": true,
+            "stroke": "#0f766e",
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.2"
+        },
+        "nodes": [
+            "daily_update_omada_ap_architecture",
+            "daily_update_omada_ap_daily",
+            "daily_update_omada_ap_startup",
+            "daily_update_omada_ap_manual",
+            "daily_update_omada_ap_test_in",
+            "daily_update_omada_ap_prepare",
+            "daily_update_omada_ap_source",
+            "daily_update_omada_ap_fetch",
+            "daily_update_omada_ap_parse",
+            "daily_update_omada_ap_join",
+            "daily_update_omada_ap_build",
+            "daily_update_omada_ap_gate",
+            "daily_update_omada_ap_dry_out",
+            "daily_update_omada_ap_publish"
+        ],
+        "x": 64,
+        "y": 17950,
+        "w": 1980,
+        "h": 300
+    },
+    {
+        "id": "daily_update_omada_ap_tests_group",
+        "type": "group",
+        "z": "daily_host_updates_tab",
+        "name": "TESTES dos APs Omada — mesmo caminho até dry-run",
+        "style": {
+            "label": true,
+            "stroke": "#0891b2"
+        },
+        "nodes": [
+            "daily_update_omada_ap_test_nominal",
+            "daily_update_omada_ap_test_nominal_out",
+            "daily_update_omada_ap_test_failure",
+            "daily_update_omada_ap_test_failure_out",
+            "daily_update_omada_ap_test_reset",
+            "daily_update_omada_ap_test_reset_apply"
+        ],
+        "x": 64,
+        "y": 18310,
+        "w": 1980,
+        "h": 160
+    },
+    {
+        "id": "daily_update_omada_ap_architecture",
+        "type": "comment",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Só leitura: versão instalada fica “sem leitura” e a atualização é feita pelo proprietário no app Omada",
+        "info": "Todo dia às 06:40 e ao subir, lê as páginas públicas da TP-Link para o EAP650 V1, V2 e V3 (região US). A casa não tem fonte para a versão instalada nem para a geração do hardware: ninguém compara versões, nada é declarado em dia e não existe caminho de instalação. Falha na consulta mantém o último valor por até 72 h, com a data dele. Detalhes: docs/OMADA_AP_FIRMWARE.md.",
+        "x": 760,
+        "y": 17990,
+        "wires": []
+    },
+    {
+        "id": "daily_update_omada_ap_daily",
+        "type": "inject",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Todo dia às 06:40",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "40 06 * * *",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 190,
+        "y": 18050,
+        "wires": [
+            [
+                "daily_update_omada_ap_prepare"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_startup",
+        "type": "inject",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Ao subir (após 180 s)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 180,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 200,
+        "y": 18110,
+        "wires": [
+            [
+                "daily_update_omada_ap_prepare"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_manual",
+        "type": "inject",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Consultar versões agora",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 210,
+        "y": 18170,
+        "wires": [
+            [
+                "daily_update_omada_ap_prepare"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_test_in",
+        "type": "link in",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Receber TESTE",
+        "links": [
+            "daily_update_omada_ap_test_nominal_out",
+            "daily_update_omada_ap_test_failure_out"
+        ],
+        "x": 300,
+        "y": 18220,
+        "wires": [
+            [
+                "daily_update_omada_ap_prepare"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_prepare",
+        "type": "function",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Uma consulta por geração",
+        "func": "// One request per hardware generation: each has its own firmware line on the official site.\nconst now = Number(msg.monitor_now ?? Date.now());\nconst id = `omada-ap-${now}-${msg._msgid ?? \"\"}`;\nconst test = msg._daily_update_test === true;\nconst generations = [\"v1\", \"v2\", \"v3\"];\nreturn [generations.map((generation, index) => ({\n    _daily_update_test: test, omada_now: now, omada_generation: generation,\n    method: \"GET\", url: `https://support.omadanetworks.com/us/product/eap650/${generation}/`,\n    ...(test ? { statusCode: msg.omada_test_status ?? 200, payload: msg.omada_test_pages?.[generation] ?? \"\" } : {}),\n    parts: { id, type: \"array\", count: generations.length, index }\n}))];\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 480,
+        "y": 18110,
+        "wires": [
+            [
+                "daily_update_omada_ap_source"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_source",
+        "type": "switch",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Fonte é TESTE?",
+        "property": "_daily_update_test",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 700,
+        "y": 18110,
+        "wires": [
+            [
+                "daily_update_omada_ap_parse"
+            ],
+            [
+                "daily_update_omada_ap_fetch"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_fetch",
+        "type": "http request",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "FONTE: página oficial TP-Link",
+        "method": "use",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 850,
+        "y": 18180,
+        "wires": [
+            [
+                "daily_update_omada_ap_parse"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_parse",
+        "type": "function",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Extrair versão estável",
+        "func": "// The page lists release notes titled \"EAP650(US)_V3_1.5.6 Build 20260629\". The closing quote\n// right after the build leaves out beta and pre-release titles.\nconst wanted = msg.omada_generation.slice(1);\nconst pattern = /\"EAP650\\(US\\)_V(\\d)(?:\\.\\d+)?_(\\d+)\\.(\\d+)\\.(\\d+) Build (\\d{8})\"/g;\nlet best = null;\nif (msg.statusCode === 200 && typeof msg.payload === \"string\") {\n    for (const [, generation, a, b, c, build] of msg.payload.matchAll(pattern)) {\n        if (generation !== wanted) continue;\n        const rank = [a, b, c, build].map(Number);\n        const step = best ? rank.map((part, i) => part - best.rank[i]).find((part) => part !== 0) ?? 0 : 1;\n        if (step > 0) best = { rank, version: `${a}.${b}.${c} Build ${build}` };\n    }\n}\nmsg.payload = { generation: msg.omada_generation, version: best?.version ?? null };\ndelete msg.headers;\ndelete msg.responseUrl;\ndelete msg.url;\nreturn msg;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1090,
+        "y": 18110,
+        "wires": [
+            [
+                "daily_update_omada_ap_join"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_join",
+        "type": "join",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Juntar gerações",
+        "mode": "auto",
+        "build": "object",
+        "property": "payload",
+        "propertyType": "msg",
+        "key": "topic",
+        "joiner": "\\n",
+        "joinerType": "str",
+        "useparts": false,
+        "accumulate": false,
+        "timeout": "",
+        "count": "",
+        "reduceRight": false,
+        "reduceExp": "",
+        "reduceInit": "",
+        "reduceInitType": "",
+        "reduceFixup": "",
+        "x": 1290,
+        "y": 18110,
+        "wires": [
+            [
+                "daily_update_omada_ap_build"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_build",
+        "type": "function",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Montar leitura do painel",
+        "func": "// No source in the house reports the installed version or the hardware generation: the state stays\n// \"sem leitura\", missing readings are null and nothing here compares versions or offers an installation.\nconst KEEP_MS = 72 * 3600000;\nconst test = msg._daily_update_test === true;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = \"omada_ap_official_v1\" + (test ? \"__test\" : \"\");\nconst now = msg.omada_now;\nconst known = { ...(flow.get(key, store) ?? {}) };\nconst missing = [];\nfor (const { generation, version } of msg.payload) {\n    if (version) known[generation] = { version, at: now };\n    else missing.push(generation);\n}\nflow.set(key, known, store);\nconst shown = {};\nfor (const generation of [\"v1\", \"v2\", \"v3\"]) {\n    const entry = known[generation];\n    if (entry && now - entry.at >= 0 && now - entry.at <= KEEP_MS) shown[generation] = entry;\n}\nconst dates = Object.values(shown).map((entry) => entry.at);\nconst attributes = {\n    versao_instalada: null,\n    motivo_sem_leitura: \"Nenhuma integração da casa lê os APs\",\n    disponivel_v1: shown.v1?.version ?? null,\n    disponivel_v2: shown.v2?.version ?? null,\n    disponivel_v3: shown.v3?.version ?? null,\n    // The oldest reading on display, so a partly failed query never looks fresher than it is.\n    consultado_em: dates.length ? new Date(Math.min(...dates)).toISOString() : null,\n    ultima_tentativa: new Date(now).toISOString(),\n    consulta: missing.length === 0 ? \"completa\" : missing.length === msg.payload.length ? \"falhou\" : \"parcial\",\n    fonte: \"support.omadanetworks.com/us/product/eap650\"\n};\nconst topic = \"smart_home/updates/omada_ap\";\nnode.status(missing.length\n    ? { fill: \"yellow\", shape: \"ring\", text: `sem versão oficial: ${missing.join(\", \")}` }\n    : { fill: \"green\", shape: \"dot\", text: \"versões oficiais lidas\" });\nconst base = { _daily_update_test: test, retain: true };\nreturn [[\n    { ...base, topic: \"homeassistant/sensor/ap_eap650_firmware/config\", payload: JSON.stringify({\n        name: \"Firmware dos APs EAP650\", unique_id: \"node_red_ap_eap650_firmware\",\n        default_entity_id: \"sensor.ap_eap650_firmware\", icon: \"mdi:access-point\",\n        state_topic: `${topic}/state`, json_attributes_topic: `${topic}/attributes`\n    }) },\n    { ...base, topic: `${topic}/attributes`, payload: JSON.stringify(attributes) },\n    { ...base, topic: `${topic}/state`, payload: \"sem leitura\" }\n]];\n",
+        "outputs": 1,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1500,
+        "y": 18110,
+        "wires": [
+            [
+                "daily_update_omada_ap_gate"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_gate",
+        "type": "switch",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "GATE FINAL: TESTE?",
+        "property": "_daily_update_test",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1740,
+        "y": 18110,
+        "wires": [
+            [
+                "daily_update_omada_ap_dry_out"
+            ],
+            [
+                "daily_update_omada_ap_publish"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_dry_out",
+        "type": "link out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "TESTE → dry-run",
+        "mode": "link",
+        "links": [
+            "daily_update_dry_run_in"
+        ],
+        "x": 1890,
+        "y": 18060,
+        "wires": []
+    },
+    {
+        "id": "daily_update_omada_ap_publish",
+        "type": "mqtt out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_group",
+        "name": "Publicar no HA",
+        "topic": "",
+        "qos": "1",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "721c47f31046b8bc",
+        "x": 1930,
+        "y": 18170,
+        "wires": []
+    },
+    {
+        "id": "daily_update_omada_ap_test_nominal",
+        "type": "inject",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_tests_group",
+        "name": "TESTE A1: três versões oficiais",
+        "props": [
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "omada_test_pages",
+                "v": "{\"v1\":\"<script>[\\\"EAP650(US)_V1_1.3.13 Build 20260828\\\"]</script>\",\"v2\":\"<script>[\\\"EAP650(US)_V2_1.5.6 Build 20260629\\\"]</script>\",\"v3\":\"<script>[\\\"EAP650(US)_V3_1.5.6 Build 20260629\\\"]</script>\"}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 220,
+        "y": 18370,
+        "wires": [
+            [
+                "daily_update_omada_ap_test_nominal_out"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_test_nominal_out",
+        "type": "link out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_tests_group",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_omada_ap_test_in"
+        ],
+        "x": 260,
+        "y": 18430,
+        "wires": []
+    },
+    {
+        "id": "daily_update_omada_ap_test_failure",
+        "type": "inject",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_tests_group",
+        "name": "TESTE A2: site fora do ar",
+        "props": [
+            {
+                "p": "_daily_update_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "omada_test_status",
+                "v": "503",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 560,
+        "y": 18370,
+        "wires": [
+            [
+                "daily_update_omada_ap_test_failure_out"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_test_failure_out",
+        "type": "link out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_tests_group",
+        "name": "→ subfluxo",
+        "mode": "link",
+        "links": [
+            "daily_update_omada_ap_test_in"
+        ],
+        "x": 600,
+        "y": 18430,
+        "wires": []
+    },
+    {
+        "id": "daily_update_omada_ap_test_reset",
+        "type": "inject",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_tests_group",
+        "name": "RESET: somente estado de TESTE",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 900,
+        "y": 18370,
+        "wires": [
+            [
+                "daily_update_omada_ap_test_reset_apply"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_omada_ap_test_reset_apply",
+        "type": "function",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_omada_ap_tests_group",
+        "name": "Limpar estado de TESTE",
+        "func": "flow.set('omada_ap_official_v1__test', undefined, 'memoryOnly');node.status({fill:'grey',shape:'ring',text:'TESTE limpo'});return null;",
+        "outputs": 0,
+        "noerr": 0,
+        "timeout": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1180,
+        "y": 18370,
         "wires": []
     }
 ]

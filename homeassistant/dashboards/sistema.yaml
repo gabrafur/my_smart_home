@@ -3997,6 +3997,25 @@ views:
             tap_action:
               action: more-info
 
+      # Só leitura: o Node-RED publica as versões oficiais; a atualização é feita no app Omada.
+      - type: grid
+        cards:
+          - type: heading
+            heading: APs Omada EAP650
+            icon: mdi:access-point
+          - type: markdown
+            content: |
+              {% set ap = 'sensor.ap_eap650_firmware' %}
+              {% set consulta = as_timestamp(state_attr(ap, 'consultado_em'), none) %}
+              | Firmware | Versão |
+              | :--- | :--- |
+              | Instalada | {{ state_attr(ap, 'versao_instalada') or 'sem leitura' }} |
+              | Disponível, hardware V1 | {{ state_attr(ap, 'disponivel_v1') or 'sem leitura' }} |
+              | Disponível, hardware V2 | {{ state_attr(ap, 'disponivel_v2') or 'sem leitura' }} |
+              | Disponível, hardware V3 | {{ state_attr(ap, 'disponivel_v3') or 'sem leitura' }} |
+
+              Consulta oficial: **{% if consulta is none %}sem leitura{% else %}{{ consulta | timestamp_custom('%d/%m/%Y %H:%M', true) }}{% endif %}**
+
       - type: grid
         cards:
           - type: heading

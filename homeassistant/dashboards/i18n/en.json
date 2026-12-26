@@ -12,6 +12,7 @@
     "/painel-seguranca": "/seguranca-en"
   },
   "exact": {
+    "APs Omada EAP650": "Omada EAP650 APs",
     "Pedestres": "Pedestrian gate",
     "Escritório · Não fechada": "Office door · Not closed",
     "NVR · Ping": "NVR · Ping",
@@ -764,6 +765,12 @@
   ],
   "phrases": [
     ["'pt_security'", "'en'"],
+    ["| Firmware | Versão |", "| Firmware | Version |"],
+    ["| Instalada |", "| Installed |"],
+    ["Disponível, hardware V", "Available, hardware V"],
+    ["'sem leitura'", "'no reading'"],
+    ["%}sem leitura{%", "%}no reading{%"],
+    ["Consulta oficial:", "Official check:"],
     ["Lacuna de coleta", "Collection gap"],
     ["Sem medição no mapa", "No map reading"],
     ["Aguardando o mesmo mapa", "Waiting for matching map data"],

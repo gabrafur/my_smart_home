@@ -11,6 +11,7 @@ import { installEvaLeaseFlow } from "./install-eva-lease-flow.mjs";
 import { installCodexModelsFlow } from "./install-codex-models-flow.mjs";
 import { installTailscaleUpdateFlow } from "./install-tailscale-update-flow.mjs";
 import { installVaultUpdateFlow } from "./install-vault-update-flow.mjs";
+import { installOmadaApFirmwareFlow } from "./install-omada-ap-firmware-flow.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourcePath = path.resolve(process.argv[2] ?? path.resolve(here, "..", "flows.json"));
@@ -2910,6 +2911,7 @@ return [messages.map(m=>({...m,_daily_update_test:test}))];`,"route");
     style:{label:true,stroke:"#497690",fill:"#eaf5ff"},nodes:ids,x:64,y:16900,w:1570,h:330});
 }
 installEvaLeaseFlow(nodes, flows);
+installOmadaApFirmwareFlow(nodes, flows);
 
 const replacements = new Map(nodes.map((node) => [node.id, node]));
 // Preserve approved named routes when they still lead to the generated target.
