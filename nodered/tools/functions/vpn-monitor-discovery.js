@@ -9,36 +9,41 @@ const device = {
     manufacturer: "Node-RED",
     model: "Disponibilidade de túneis privados"
 };
-return [[
-    {
-        topic: "homeassistant/binary_sensor/vpn_primary_connection/config",
-        payload: JSON.stringify({
-            name: "Conexão VPN principal",
-            object_id: "vpn_primary_connection",
-            default_entity_id: "binary_sensor.vpn_primary_connection",
-            unique_id: "node_red_vpn_primary_connection",
-            device_class: "connectivity",
-            state_topic: "nodered/infrastructure/vpn/vpn_primary/connection",
-            json_attributes_topic: "nodered/infrastructure/vpn/vpn_primary/attributes",
-            payload_on: "ON",
-            payload_off: "OFF",
-            ...availability,
-            device
-        })
-    },
-    {
-        topic: "homeassistant/sensor/vpn_primary_connection_state/config",
-        payload: JSON.stringify({
-            name: "Estado da VPN principal",
-            object_id: "vpn_primary_connection_state",
-            default_entity_id: "sensor.vpn_primary_connection_state",
-            unique_id: "node_red_vpn_primary_connection_state",
-            icon: "mdi:vpn",
-            entity_category: "diagnostic",
-            state_topic: "nodered/infrastructure/vpn/vpn_primary/state",
-            json_attributes_topic: "nodered/infrastructure/vpn/vpn_primary/attributes",
-            ...availability,
-            device
-        })
-    }
-]];
+const VPNS = [["vpn_primary", "Conexão VPN principal", "Estado da VPN principal"],
+    ["vpn_backup", "Conexão VPN reserva", "Estado da VPN reserva"]];
+return [VPNS.flatMap(([role, connection, state]) => {
+    const base = `nodered/infrastructure/vpn/${role}`;
+    return [
+        {
+            topic: `homeassistant/binary_sensor/${role}_connection/config`,
+            payload: JSON.stringify({
+                name: connection,
+                object_id: `${role}_connection`,
+                default_entity_id: `binary_sensor.${role}_connection`,
+                unique_id: `node_red_${role}_connection`,
+                device_class: "connectivity",
+                state_topic: `${base}/connection`,
+                json_attributes_topic: `${base}/attributes`,
+                payload_on: "ON",
+                payload_off: "OFF",
+                ...availability,
+                device
+            })
+        },
+        {
+            topic: `homeassistant/sensor/${role}_connection_state/config`,
+            payload: JSON.stringify({
+                name: state,
+                object_id: `${role}_connection_state`,
+                default_entity_id: `sensor.${role}_connection_state`,
+                unique_id: `node_red_${role}_connection_state`,
+                icon: "mdi:vpn",
+                entity_category: "diagnostic",
+                state_topic: `${base}/state`,
+                json_attributes_topic: `${base}/attributes`,
+                ...availability,
+                device
+            })
+        }
+    ];
+})];

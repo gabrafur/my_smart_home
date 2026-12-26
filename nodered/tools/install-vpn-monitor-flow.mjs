@@ -69,7 +69,7 @@ fn("vpn_monitor_policy_reject", groups.policy, "Rejeitar sem substituir", "vpn-m
 grouped(groups.input, { id: "vpn_monitor_health_in", type: "mqtt in", z: TAB, g: groups.input, name: "Saúde sanitizada das VPNs",
   topic: "nodered/infrastructure/vpn/host-health", qos: "1", datatype: "auto-detect", broker: BROKER, nl: false, rap: true, rh: 0,
   inputs: 0, x: 1210, y: 100, wires: [["vpn_monitor_report_ingest"]] });
-linkIn("vpn_monitor_test_report_in", groups.input, "Receber relatório TESTE", "vpn_monitor_test_report_out", "vpn_monitor_report_ingest", 1160, 150);
+linkIn("vpn_monitor_test_report_in", groups.input, "Receber relatório TESTE", ["vpn_monitor_test_report_out", "vpn_monitor_test_backup_out"], "vpn_monitor_report_ingest", 1160, 150);
 fn("vpn_monitor_report_ingest", groups.input, "Validar e guardar relatório", "vpn-monitor-report-ingest.js", 1, 1490, 120, [["vpn_monitor_report_eval_out"]]);
 linkOut("vpn_monitor_report_eval_out", groups.input, "Relatório → decisão", "vpn_monitor_evaluate_in", 1760, 120);
 grouped(groups.input, { id: "vpn_monitor_internet_in", type: "mqtt in", z: TAB, g: groups.input, name: "Estado canônico da internet",
@@ -87,7 +87,7 @@ linkIn("vpn_monitor_evaluate_in", groups.decision, "Receber fato, agenda ou TEST
 fn("vpn_monitor_policy_load", groups.decision, "Carregar política canônica", "vpn-monitor-policy-load.js", 1, 2880, 350, [["vpn_monitor_policy_available"]]);
 sw("vpn_monitor_policy_available", groups.decision, "Existe política válida?", "policy_available", "msg", [{ t: "true" }, { t: "else" }], 3120, 350, [["vpn_monitor_facts_read"], ["vpn_monitor_policy_missing"]]);
 terminal("vpn_monitor_policy_missing", groups.decision, "Falha fechada sem política", { fill: "red", shape: "ring", text: "política ausente" }, 3370, 260);
-fn("vpn_monitor_facts_read", groups.decision, "Ler fatos e estado anterior", "vpn-monitor-facts-read.js", 1, 3390, 350, [["vpn_monitor_internet_online"]]);
+fn("vpn_monitor_facts_read", groups.decision, "Ler fatos de cada VPN", "vpn-monitor-facts-read.js", 1, 3390, 350, [["vpn_monitor_internet_online"]]);
 sw("vpn_monitor_internet_online", groups.decision, "Internet está online?", "vpn.internet_online", "msg", [{ t: "true" }, { t: "else" }], 3650, 350, [["vpn_monitor_healthy"], ["vpn_monitor_suppress"]]);
 fn("vpn_monitor_suppress", groups.decision, "Suprimir pela causa internet", "vpn-monitor-suppress.js", 1, 3930, 220, [["vpn_monitor_suppressed_out"]]);
 statePath("vpn_monitor_suppressed_out", "Supressão → persistir", 4180, 220);
@@ -130,7 +130,7 @@ fn("vpn_monitor_discovery", groups.publish, "Criar sensores diagnósticos", "vpn
 grouped(groups.publish, { id: "vpn_monitor_discovery_out", type: "mqtt out", z: TAB, g: groups.publish, name: "Publicar discovery retained", topic: "", qos: "1", retain: "true", respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: BROKER, x: 7040, y: 610, wires: [] });
 
 grouped(groups.test, { id: "vpn_monitor_test_instructions", type: "comment", z: TAB, g: groups.test,
-  name: "Ordem: reset → internet online → VPN offline → +121 s → VPN online → +61 s. Negativo: internet offline suprime a queda.",
+  name: "Ordem: reset → internet online → VPN offline → +121 s → VPN online → +61 s. ZeroTier: 3B e 5B no lugar de 3 e 5. Negativo: internet offline suprime.",
   info: "Entradas sintéticas percorrem a política e terminam no dry-run; nenhuma notificação ou publicação MQTT é enviada.", x: 1000, y: 800, wires: [] });
 inject("vpn_monitor_test_reset", groups.test, "TESTE 1: reset", [{ p: "payload" }], 180, 870, [["vpn_monitor_test_reset_state"]]);
 fn("vpn_monitor_test_reset_state", groups.test, "Resetar estado sintético", "vpn-monitor-reset-test.js", 1, 440, 870, []);
@@ -141,6 +141,10 @@ inject("vpn_monitor_test_vpn_down", groups.test, "TESTE 3: VPN offline", testPro
 inject("vpn_monitor_test_confirm_down", groups.test, "TESTE 4: avaliar +121 s", testProps("evaluate", 221000, ""), 210, 1050, [["vpn_monitor_test_router"]]);
 inject("vpn_monitor_test_vpn_up", groups.test, "TESTE 5: VPN online", testProps("report", 230000, '{"schema_version":1,"checked_at":"1970-01-01T00:03:50.000Z","vpns":[{"role":"vpn_primary","kind":"tailscale","installed":true,"healthy":true,"reason":"running","checked_at":"1970-01-01T00:03:50.000Z"}]}', "json"), 210, 1090, [["vpn_monitor_test_router"]]);
 inject("vpn_monitor_test_confirm_up", groups.test, "TESTE 6: avaliar +61 s", testProps("evaluate", 291000, ""), 210, 1130, [["vpn_monitor_test_router"]]);
+// The approved canvas moved this group; these buttons use its coordinates, in the free area.
+inject("vpn_monitor_test_backup_down", groups.test, "TESTE 3B: ZeroTier offline", testProps("report", 100000, '{"schema_version":1,"checked_at":"1970-01-01T00:01:40.000Z","vpns":[{"role":"vpn_primary","kind":"tailscale","installed":true,"healthy":true,"reason":"running","checked_at":"1970-01-01T00:01:40.000Z"},{"role":"vpn_backup","kind":"zerotier","installed":true,"healthy":false,"reason":"backend_stopped","checked_at":"1970-01-01T00:01:40.000Z"}]}', "json"), 1130, 597, [["vpn_monitor_test_backup_out"]]);
+inject("vpn_monitor_test_backup_up", groups.test, "TESTE 5B: ZeroTier online", testProps("report", 230000, '{"schema_version":1,"checked_at":"1970-01-01T00:03:50.000Z","vpns":[{"role":"vpn_primary","kind":"tailscale","installed":true,"healthy":true,"reason":"running","checked_at":"1970-01-01T00:03:50.000Z"},{"role":"vpn_backup","kind":"zerotier","installed":true,"healthy":true,"reason":"running","checked_at":"1970-01-01T00:03:50.000Z"}]}', "json"), 1130, 647, [["vpn_monitor_test_backup_out"]]);
+linkOut("vpn_monitor_test_backup_out", groups.test, "ZeroTier TESTE → normalização", "vpn_monitor_test_report_in", 1390, 622);
 fn("vpn_monitor_test_router", groups.test, "Rotear estado sintético", "vpn-monitor-test-router.js", 3, 520, 1020, [["vpn_monitor_test_internet_out"], ["vpn_monitor_test_report_out"], ["vpn_monitor_test_evaluate_out"]]);
 linkOut("vpn_monitor_test_internet_out", groups.test, "Internet TESTE → normalização", "vpn_monitor_test_internet_in", 800, 960);
 linkOut("vpn_monitor_test_report_out", groups.test, "VPN TESTE → normalização", "vpn_monitor_test_report_in", 800, 1020);

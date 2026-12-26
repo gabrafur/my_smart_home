@@ -25,7 +25,7 @@ const call = (fn, msg, flow) => fn(msg, flow, nodeMock, Buffer);
 const f = Object.fromEntries([
   "policy_validate", "policy_store", "policy_load", "report_ingest", "internet_ingest", "facts_read",
   "suppress", "failure_update", "offline_update", "down_build", "online_update", "recovery_update",
-  "recovery_build", "notification_catalog", "state_write", "publications_build"
+  "recovery_build", "notification_catalog", "state_write", "publications_build", "discovery"
 ].map((name) => [name, compile(`vpn_monitor_${name}`)]));
 f.guard = compile("vpn_monitor_notify_guard");
 f.dry_run = compile("vpn_monitor_dry_run_terminal");
@@ -59,9 +59,17 @@ const report = (healthy, now, reason = healthy ? "running" : "backend_stopped") 
     vpns: [{ role: "vpn_primary", kind: "tailscale", installed: true, healthy, reason, checked_at: new Date(now).toISOString() }],
   },
 });
+// One cycle for every VPN, in the order the flow sends them.
+function cycle(target, now) {
+  const loaded = call(f.policy_load, { _vpn_test: true, vpn_now: now, payload: { test_mode: true } }, target);
+  return call(f.facts_read, loaded, target)[0].map((message) => evaluateOne(message, target));
+}
 function evaluate(target, now) {
-  let current = call(f.policy_load, { _vpn_test: true, vpn_now: now, payload: { test_mode: true } }, target);
-  current = call(f.facts_read, current, target);
+  const results = cycle(target, now);
+  assert.equal(results.length, 1, "sem relato do host, a VPN reserva não aparece");
+  return results[0];
+}
+function evaluateOne(current, target) {
   let notification = null;
   if (!current.vpn.internet_online) current = call(f.suppress, current, target);
   else if (!current.vpn.healthy) {
@@ -125,6 +133,49 @@ evaluate(stale, 400000);
 result = evaluate(stale, 520000);
 assert.match(result.notification.notification.message, /deixou de atualizar/);
 
+// Backup VPN: own incident, own identifiers, never mixed with Tailscale.
+const both = (primary, backup, now) => {
+  const message = report(primary, now);
+  message.payload.vpns.push({ role: "vpn_backup", kind: "zerotier", installed: true, healthy: backup,
+    reason: backup ? "running" : "backend_stopped", checked_at: new Date(now).toISOString() });
+  return message;
+};
+const pair = context();
+call(f.policy_store, call(f.policy_validate, { payload: defaults }, pair), pair);
+call(f.internet_ingest, internet("online", 100000), pair);
+call(f.report_ingest, both(true, false, 100000), pair);
+assert.deepEqual(cycle(pair, 100000).map((entry) => entry.notification), [null, null]);
+let [main, backup] = cycle(pair, 220000);
+assert.equal(main.notification, null, "queda do ZeroTier não abre incidente do Tailscale");
+assert.match(backup.notification.notification.title, /TESTE.*ZeroTier.*indisponível/);
+assert.match(backup.notification.notification.message, /a VPN reserva ZeroTier permanece/);
+assert.match(backup.notification.notification.translations.en.message, /the backup ZeroTier VPN has been down/);
+assert.match(JSON.stringify(backup.notification), /vpn_vpn_backup_failure/);
+assert.doesNotMatch(JSON.stringify(backup.notification.notification), /vpn_vpn_primary_failure/);
+assert.deepEqual(backup.publications.map((entry) => entry.topic.split("/").slice(-2).join("/")).sort(),
+  ["vpn_backup/attributes", "vpn_backup/connection", "vpn_backup/state"]);
+let saved = pair.stores.default.get("vpn_monitor_state_v1__test");
+assert.deepEqual([saved.vpn_primary.phase, saved.vpn_backup.phase], ["online", "offline"], "um estado não apaga o outro");
+call(f.report_ingest, both(false, true, 230000), pair);
+cycle(pair, 230000);
+[main, backup] = cycle(pair, 350000);
+assert.match(main.notification.notification.title, /Tailscale.*indisponível/);
+assert.match(backup.notification.notification.title, /ZeroTier.*recuperada/);
+assert.match(JSON.stringify(backup.notification), /vpn_vpn_backup_failure/, "a recuperação encerra o aviso da própria VPN");
+call(f.report_ingest, report(true, 360000), pair);
+assert.equal(cycle(pair, 360000).length, 2, "ZeroTier que some do relato continua acompanhado");
+assert.equal(cycle(pair, 360000)[1].current.vpn.failure_reason, "vpn_not_detected");
+const discovery = call(f.discovery, {}, pair)[0];
+assert.deepEqual(discovery.map((entry) => JSON.parse(entry.payload).default_entity_id), [
+  "binary_sensor.vpn_primary_connection", "sensor.vpn_primary_connection_state",
+  "binary_sensor.vpn_backup_connection", "sensor.vpn_backup_connection_state",
+]);
+for (const id of ["vpn_monitor_test_backup_down", "vpn_monitor_test_backup_up"]) {
+  assert.ok(byId.get(id).props.some((prop) => prop.p === "_vpn_test" && prop.v === "true"));
+  assert.deepEqual(byId.get(id).wires, [["vpn_monitor_test_backup_out"]]);
+}
+assert.deepEqual(byId.get("vpn_monitor_test_backup_out").links, ["vpn_monitor_test_report_in"]);
+
 assert.equal(byId.get("vpn_monitor_notify_dispatch")?.type, "change");
 assert.match(byId.get("vpn_monitor_notify_dispatch__mobile_prepare")?.rules?.find((rule) => rule.p === "notification")?.to ?? "", /"recipients":\["resident_primary"\]/);
 assert.equal(byId.has("vpn_monitor_notify_dispatch__mobile_secondary_prepare"), false);
@@ -138,4 +189,4 @@ assert.equal(byId.get("vpn_monitor_internet_in")?.topic, "nodered/infrastructure
 for (const node of tabNodes.filter((entry) => entry.type === "function" && entry.id !== "vpn_monitor_discovery")) {
   assert.ok(node.func.length < 2000, `JavaScript residual grande: ${node.id} (${node.func.length})`);
 }
-console.log("VPN visual flow: policy bounds, suppression, failure, recovery, dedupe and dry-run passed.");
+console.log("VPN visual flow: policy bounds, suppression, failure, recovery, dedupe, backup VPN and dry-run passed.");

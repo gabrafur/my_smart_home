@@ -3,15 +3,15 @@
 [Português (principal)](VPN_HEALTH_NOTIFICATIONS.md) · [English](VPN_HEALTH_NOTIFICATIONS.en.md)
 
 O tab `monitoramento_vpn` acompanha as VPNs instaladas no host residencial e
-notifica quando um túnel deixa de operar mesmo com a internet disponível. No
-inventário de implantação de 2026-08-30, a única VPN instalada é o Tailscale,
-representado publicamente pelo papel lógico `vpn_primary`.
+notifica quando um túnel deixa de operar mesmo com a internet disponível. São
+duas: o Tailscale, papel lógico `vpn_primary`, e o ZeroTier, reserva, papel
+`vpn_backup`. Cada uma tem incidente, avisos e sensores próprios.
 
 ## Arquitetura
 
 O Node-RED roda em container e não recebe acesso privilegiado ao serviço de VPN
 do host. O publicador `scripts/vpn-health-publisher.mjs` executa no host uma vez
-por minuto, consulta somente o estado local do Tailscale e publica no tópico
+por minuto, consulta somente o estado local das VPNs e publica no tópico
 retained <code>nodered&#47;infrastructure&#47;vpn&#47;host-health</code> um documento
 sanitizado.
 
@@ -48,7 +48,35 @@ Home Assistant, duas chamadas móveis com um destinatário explícito em cada um
 e anúncio no target lógico Alexa. Na recuperação, o hub persistente apenas
 remove o alerta da queda; nenhum aviso de "recuperada" fica no Home Assistant. O estado também é publicado via MQTT Discovery como
 `binary_sensor.vpn_primary_connection` e
-`sensor.vpn_primary_connection_state`.
+`sensor.vpn_primary_connection_state`, com os equivalentes `vpn_backup` para o
+ZeroTier. A VPN reserva só entra na avaliação depois do primeiro relatório do
+host que a cita.
+
+## ZeroTier, a VPN reserva
+
+O ZeroTier dá um segundo caminho ao SSH e ao Home Assistant quando o Tailscale
+falha. O programa lê configuração que vem de um controlador externo, então roda
+com o mínimo de acesso. Os arquivos ficam em `scripts/zerotier/`:
+
+- `zerotier-one.service` substitui a unidade do pacote: usuário próprio, sem
+  root, só `CAP_NET_ADMIN` e `CAP_NET_RAW`, sem acesso aos arquivos da casa nem
+  ao socket do Docker;
+- `firewall.nft` só deixa passar TCP 22 e 8123 nas interfaces `zt*` e bloqueia
+  encaminhamento. Sem essa tabela, o programa não inicia;
+- `network.local.conf` (modelo em `network.local.conf.example`; a faixa real fica só
+  no host) limita endereços e rotas do controlador à faixa do
+  ZeroTier. O programa regrava esse arquivo e perde o limite, por isso a
+  unidade o restaura a cada início;
+- `scripts/zerotier-status-root.py` é o helper root de leitura, chamado pelo
+  publicador com `sudo -n` e sem argumentos. Devolve só códigos de estado, sem
+  ID de rede, endereço ou nome.
+
+O pacote fica em hold. Um aparelho novo só entra depois que o proprietário marca
+**Auth** na rede, no site do ZeroTier. O ID da rede não vai para o Git.
+
+Regressões: `node nodered/tools/test-vpn-monitor-flow.mjs`,
+`node --test scripts/vpn-health-publisher.test.mjs` e
+`python3 -m unittest scripts/test_zerotier_status_root.py`.
 
 ## Validade das chaves do Tailscale
 

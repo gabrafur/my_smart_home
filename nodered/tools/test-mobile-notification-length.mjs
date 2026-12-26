@@ -302,9 +302,9 @@ for (const command of ["unlock", "lock", "climate_on", "climate_off", "hazard_li
 }
 for (const command of ["climate_on", "climate_off"]) direct(`Comando do carro confirmado ${command}`, ["vehicle_primary_remote_command_notify_primary_v1"], () =>
   chain(["vehicle_visual_command_notification_catalog"], { vehicle_command_notice: { command, climate: true, confirmed: true } }));
-for (const reason of ["authentication_required", "backend_stopped", "backend_unavailable", "status_command_failed", "status_timeout", "invalid_status", "vpn_not_detected", "telemetry_stale", "not_online"]) for (const dismiss_id of [undefined, "x"]) {
-  direct(`VPN ${reason} ${dismiss_id ? "recuperada" : ""}`, ["vpn_monitor_notify_dispatch", "vpn_monitor_notify_dispatch__mobile_prepare"], () =>
-    chain(["vpn_monitor_notification_catalog"], { vpn: { failure_reason: reason }, policy: { failure_confirm_s: 3600, recovery_confirm_s: 3600 }, notification: { dismiss_id } }));
+for (const reason of ["authentication_required", "backend_stopped", "backend_unavailable", "status_command_failed", "status_timeout", "invalid_status", "vpn_not_detected", "telemetry_stale", "not_online"]) for (const dismiss_id of [undefined, "x"]) for (const [role, label] of [["vpn_primary", "Tailscale"], ["vpn_backup", "ZeroTier"]]) {
+  direct(`VPN ${label} ${reason} ${dismiss_id ? "recuperada" : ""}`, ["vpn_monitor_notify_dispatch", "vpn_monitor_notify_dispatch__mobile_prepare"], () =>
+    chain(["vpn_monitor_notification_catalog"], { vpn: { role, current: { label }, failure_reason: reason }, policy: { failure_confirm_s: 3600, recovery_confirm_s: 3600 }, notification: { dismiss_id } }));
 }
 for (const adapter of ["3b95712a74512929", "370622ddaaf3fcab"]) direct("Alarme: confirmar desarme", [adapter], () => chain(["alarm_arrival_notification_catalog"], { arrival_source: "Residente Com Nome Composto", notification_tag: "t",
   confirm_action: "a", confirm_action_title: "a", cancel_action: "b", cancel_action_title: "b" }));

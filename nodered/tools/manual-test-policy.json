@@ -383,7 +383,9 @@
         "vpn_monitor_test_vpn_down",
         "vpn_monitor_test_confirm_down",
         "vpn_monitor_test_vpn_up",
-        "vpn_monitor_test_confirm_up"
+        "vpn_monitor_test_confirm_up",
+        "vpn_monitor_test_backup_down",
+        "vpn_monitor_test_backup_up"
       ],
       "dry_run_terminal_ids": [
         "vpn_monitor_dry_run_terminal"

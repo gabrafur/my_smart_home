@@ -390,7 +390,8 @@ class DashboardNumberFormattingTest(unittest.TestCase):
                 dashboard = (DASHBOARDS / filename).read_text(encoding="utf-8")
                 health = dashboard.split("    path: servidor\n", 1)[0]
                 details = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: uso-codex\n", 1)[0]
-                for entity in ("internet_connection_state", "vpn_primary_connection_state", "zigbee_network_state"):
+                for entity in ("internet_connection_state", "vpn_primary_connection_state",
+                               "vpn_backup_connection_state", "zigbee_network_state"):
                     source = f"entity: sensor.{entity}\n"
                     # One indicator per connection: its colour variants partition the monitor phases,
                     # and nothing else in the lobby or in the details repeats the current phase.

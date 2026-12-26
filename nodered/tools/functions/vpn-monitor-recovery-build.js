@@ -1,4 +1,4 @@
-const { current, now, test_mode: testMode } = msg.vpn;
+const { role, current, now, test_mode: testMode } = msg.vpn;
 current.phase = "online";
 current.incident_open = false;
 current.last_recovery_at = new Date(now).toISOString();
@@ -7,9 +7,9 @@ current.last_notification_at = null;
 current.recovery_started_at = null;
 const notification = {
     ...msg, _vpn_test: testMode, _vpn_side_effect: "notification",
-    payload: { test_mode: testMode, observer_kind: "vpn_recovered", vpn_role: "vpn_primary" },
+    payload: { test_mode: testMode, observer_kind: "vpn_recovered", vpn_role: role },
     notification: {
-        id: "vpn_vpn_primary_recovered", dismiss_id: "vpn_vpn_primary_failure"
+        id: `vpn_${role}_recovered`, dismiss_id: `vpn_${role}_failure`
     }
 };
 return [notification, msg];

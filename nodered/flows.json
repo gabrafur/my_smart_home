@@ -2124,7 +2124,10 @@
             "vpn_monitor_test_report_out",
             "vpn_monitor_test_evaluate_out",
             "vpn_monitor_dry_in",
-            "vpn_monitor_dry_run_terminal"
+            "vpn_monitor_dry_run_terminal",
+            "vpn_monitor_test_backup_down",
+            "vpn_monitor_test_backup_up",
+            "vpn_monitor_test_backup_out"
         ],
         "style": {
             "color": "#1f2937",
@@ -3231,26 +3234,6 @@
         "x": 1383,
         "y": 59,
         "z": "daily_host_updates_tab"
-    },
-    {
-        "h": 142,
-        "id": "global_observer_coverage__monitoramento_vpn_tab__group",
-        "name": "Observabilidade global: erros e indisponibilidade",
-        "nodes": [
-            "global_observer_coverage__monitoramento_vpn_tab__catch",
-            "global_observer_coverage__monitoramento_vpn_tab__status",
-            "global_observer_coverage__monitoramento_vpn_tab__annotate",
-            "global_observer_coverage__monitoramento_vpn_tab__out"
-        ],
-        "style": {
-            "color": "#d97b72",
-            "label": true
-        },
-        "type": "group",
-        "w": 722,
-        "x": 184,
-        "y": 259,
-        "z": "monitoramento_vpn_tab"
     },
     {
         "h": 142,
@@ -31925,7 +31908,8 @@
         "g": "vpn_monitor_input_group",
         "id": "vpn_monitor_test_report_in",
         "links": [
-            "vpn_monitor_test_report_out"
+            "vpn_monitor_test_report_out",
+            "vpn_monitor_test_backup_out"
         ],
         "name": "Receber relatório TESTE",
         "type": "link in",
@@ -32177,12 +32161,12 @@
     },
     {
         "finalize": "",
-        "func": "const testMode = msg._vpn_test === true || msg.payload?.test_mode === true;\nconst suffix = testMode ? \"__test\" : \"\";\nconst store = testMode ? undefined : \"persistent\";\nconst get = (key) => store ? flow.get(`${key}${suffix}`, store) : flow.get(`${key}${suffix}`);\nconst now = Number(msg.vpn_now ?? Date.now());\nconst report = get(\"vpn_monitor_report_v1\") ?? { checked_at: null, received_at: 0, vpns: [] };\nconst internet = get(\"vpn_monitor_internet_v1\") ?? { phase: \"unknown\" };\nconst states = get(\"vpn_monitor_state_v1\") ?? {};\nconst previous = states.vpn_primary ?? {\n    phase: \"checking\", incident_open: false, failure_started_at: null,\n    recovery_started_at: null, last_notification_at: null\n};\nconst checkedAt = Date.parse(report.checked_at ?? \"\");\nconst reportFresh = Number.isFinite(checkedAt) && now - checkedAt <= msg.policy.report_stale_s * 1000;\nconst sample = (report.vpns ?? []).find((item) => item.role === \"vpn_primary\");\nconst failureReason = !reportFresh ? \"telemetry_stale\" : sample ? String(sample.reason ?? \"not_online\") : \"vpn_not_detected\";\nmsg.vpn = {\n    test_mode: testMode, suffix, store, now, report, internet, states,\n    current: { ...previous, kind: \"tailscale\", label: \"Tailscale\" },\n    internet_online: internet.phase === \"online\",\n    healthy: reportFresh && sample?.healthy === true,\n    failure_reason: failureReason\n};\nreturn msg;",
+        "func": "// One message per VPN, so each keeps its own incident. The backup joins once the host has reported it.\nconst testMode = msg._vpn_test === true || msg.payload?.test_mode === true;\nconst suffix = testMode ? \"__test\" : \"\";\nconst store = testMode ? undefined : \"persistent\";\nconst get = (key) => store ? flow.get(`${key}${suffix}`, store) : flow.get(`${key}${suffix}`);\nconst now = Number(msg.vpn_now ?? Date.now());\nconst report = get(\"vpn_monitor_report_v1\") ?? { checked_at: null, received_at: 0, vpns: [] };\nconst internet = get(\"vpn_monitor_internet_v1\") ?? { phase: \"unknown\" };\nconst states = get(\"vpn_monitor_state_v1\") ?? {};\nconst checkedAt = Date.parse(report.checked_at ?? \"\");\nconst reportFresh = Number.isFinite(checkedAt) && now - checkedAt <= msg.policy.report_stale_s * 1000;\nconst find = (role) => (report.vpns ?? []).find((item) => item.role === role);\nconst roles = [[\"vpn_primary\", \"tailscale\", \"Tailscale\"], [\"vpn_backup\", \"zerotier\", \"ZeroTier\"]]\n    .filter(([role]) => role === \"vpn_primary\" || find(role) || states[role]);\nreturn [roles.map(([role, kind, label]) => {\n    const previous = states[role] ?? {\n        phase: \"checking\", incident_open: false, failure_started_at: null,\n        recovery_started_at: null, last_notification_at: null\n    };\n    const sample = find(role);\n    return {\n        ...msg,\n        vpn: {\n            role, test_mode: testMode, suffix, store, now, report, internet,\n            current: { ...previous, kind, label },\n            internet_online: internet.phase === \"online\",\n            healthy: reportFresh && sample?.healthy === true,\n            failure_reason: !reportFresh ? \"telemetry_stale\" : sample ? String(sample.reason ?? \"not_online\") : \"vpn_not_detected\"\n        }\n    };\n})];",
         "g": "vpn_monitor_decision_group",
         "id": "vpn_monitor_facts_read",
         "initialize": "",
         "libs": [],
-        "name": "Ler fatos e estado anterior",
+        "name": "Ler fatos de cada VPN",
         "noerr": 0,
         "outputs": 1,
         "timeout": 0,
@@ -32423,7 +32407,7 @@
     },
     {
         "finalize": "",
-        "func": "const { current, now, test_mode: testMode } = msg.vpn;\ncurrent.incident_open = true;\ncurrent.last_notification_at = now;\ncurrent.last_outage_at = current.last_outage_at ?? new Date(current.failure_started_at).toISOString();\nconst notification = {\n    ...msg, _vpn_test: testMode, _vpn_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: \"vpn_unavailable\", vpn_role: \"vpn_primary\" },\n    notification: { id: \"vpn_vpn_primary_failure\" }\n};\nreturn [notification, msg];",
+        "func": "const { role, current, now, test_mode: testMode } = msg.vpn;\ncurrent.incident_open = true;\ncurrent.last_notification_at = now;\ncurrent.last_outage_at = current.last_outage_at ?? new Date(current.failure_started_at).toISOString();\nconst notification = {\n    ...msg, _vpn_test: testMode, _vpn_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: \"vpn_unavailable\", vpn_role: role },\n    notification: { id: `vpn_${role}_failure` }\n};\nreturn [notification, msg];",
         "g": "vpn_monitor_decision_group",
         "id": "vpn_monitor_down_build",
         "initialize": "",
@@ -32605,7 +32589,7 @@
     },
     {
         "finalize": "",
-        "func": "const { current, now, test_mode: testMode } = msg.vpn;\ncurrent.phase = \"online\";\ncurrent.incident_open = false;\ncurrent.last_recovery_at = new Date(now).toISOString();\ncurrent.last_outage_at = null;\ncurrent.last_notification_at = null;\ncurrent.recovery_started_at = null;\nconst notification = {\n    ...msg, _vpn_test: testMode, _vpn_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: \"vpn_recovered\", vpn_role: \"vpn_primary\" },\n    notification: {\n        id: \"vpn_vpn_primary_recovered\", dismiss_id: \"vpn_vpn_primary_failure\"\n    }\n};\nreturn [notification, msg];",
+        "func": "const { role, current, now, test_mode: testMode } = msg.vpn;\ncurrent.phase = \"online\";\ncurrent.incident_open = false;\ncurrent.last_recovery_at = new Date(now).toISOString();\ncurrent.last_outage_at = null;\ncurrent.last_notification_at = null;\ncurrent.recovery_started_at = null;\nconst notification = {\n    ...msg, _vpn_test: testMode, _vpn_side_effect: \"notification\",\n    payload: { test_mode: testMode, observer_kind: \"vpn_recovered\", vpn_role: role },\n    notification: {\n        id: `vpn_${role}_recovered`, dismiss_id: `vpn_${role}_failure`\n    }\n};\nreturn [notification, msg];",
         "g": "vpn_monitor_decision_group",
         "id": "vpn_monitor_recovery_build",
         "initialize": "",
@@ -32680,7 +32664,7 @@
     },
     {
         "finalize": "",
-        "func": "const value = msg.vpn;\nvalue.states.vpn_primary = value.current;\nif (value.store) flow.set(`vpn_monitor_state_v1${value.suffix}`, value.states, value.store);\nelse flow.set(`vpn_monitor_state_v1${value.suffix}`, value.states);\nreturn msg;",
+        "func": "// Read again before writing: the other VPN is evaluated in the same cycle.\nconst { role, current, store, suffix } = msg.vpn;\nconst key = `vpn_monitor_state_v1${suffix}`;\nconst states = { ...((store ? flow.get(key, store) : flow.get(key)) ?? {}), [role]: current };\nif (store) flow.set(key, states, store);\nelse flow.set(key, states);\nreturn msg;",
         "g": "vpn_monitor_decision_group",
         "id": "vpn_monitor_state_write",
         "initialize": "",
@@ -33071,7 +33055,7 @@
     },
     {
         "finalize": "",
-        "func": "const { current, report, internet, test_mode: testMode } = msg.vpn;\ncurrent.last_checked_at = report.checked_at ?? null;\nconst online = current.phase === \"online\" || current.phase === \"recovering\";\nconst attributes = {\n    state: current.phase, reason: current.reason,\n    internet_state: internet.phase ?? \"unknown\",\n    last_checked_at: current.last_checked_at,\n    last_outage: current.last_outage_at ?? null,\n    last_recovery: current.last_recovery_at ?? null\n};\nconst publications = [\n    [`nodered/infrastructure/vpn/vpn_primary/connection`, online ? \"ON\" : \"OFF\"],\n    [`nodered/infrastructure/vpn/vpn_primary/state`, current.phase],\n    [`nodered/infrastructure/vpn/vpn_primary/attributes`, JSON.stringify(attributes)]\n].map(([topic, payload]) => ({\n    _vpn_test: testMode, _vpn_side_effect: \"mqtt\",\n    _vpn_payload_meta: { test_mode: testMode, observer_kind: \"vpn_mqtt\" }, topic, payload\n}));\nnode.status({\n    fill: current.phase === \"online\" ? \"green\" : current.phase === \"offline\" ? \"red\" : \"yellow\",\n    shape: current.phase === \"online\" ? \"dot\" : \"ring\", text: current.phase\n});\nreturn [publications];",
+        "func": "const { role, current, report, internet, test_mode: testMode } = msg.vpn;\ncurrent.last_checked_at = report.checked_at ?? null;\nconst online = current.phase === \"online\" || current.phase === \"recovering\";\nconst attributes = {\n    state: current.phase, reason: current.reason,\n    internet_state: internet.phase ?? \"unknown\",\n    last_checked_at: current.last_checked_at,\n    last_outage: current.last_outage_at ?? null,\n    last_recovery: current.last_recovery_at ?? null\n};\nconst publications = [\n    [`nodered/infrastructure/vpn/${role}/connection`, online ? \"ON\" : \"OFF\"],\n    [`nodered/infrastructure/vpn/${role}/state`, current.phase],\n    [`nodered/infrastructure/vpn/${role}/attributes`, JSON.stringify(attributes)]\n].map(([topic, payload]) => ({\n    _vpn_test: testMode, _vpn_side_effect: \"mqtt\",\n    _vpn_payload_meta: { test_mode: testMode, observer_kind: \"vpn_mqtt\" }, topic, payload\n}));\nnode.status({\n    fill: current.phase === \"online\" ? \"green\" : current.phase === \"offline\" ? \"red\" : \"yellow\",\n    shape: current.phase === \"online\" ? \"dot\" : \"ring\", text: `${current.label}: ${current.phase}`\n});\nreturn [publications];",
         "g": "vpn_monitor_publish_group",
         "id": "vpn_monitor_publications_build",
         "initialize": "",
@@ -33175,7 +33159,7 @@
     },
     {
         "finalize": "",
-        "func": "const availability = {\n    availability_topic: \"nodered/status\",\n    payload_available: \"online\",\n    payload_not_available: \"offline\"\n};\nconst device = {\n    identifiers: [\"node_red_vpn_monitoring\"],\n    name: \"Monitoramento de VPN\",\n    manufacturer: \"Node-RED\",\n    model: \"Disponibilidade de túneis privados\"\n};\nreturn [[\n    {\n        topic: \"homeassistant/binary_sensor/vpn_primary_connection/config\",\n        payload: JSON.stringify({\n            name: \"Conexão VPN principal\",\n            object_id: \"vpn_primary_connection\",\n            default_entity_id: \"binary_sensor.vpn_primary_connection\",\n            unique_id: \"node_red_vpn_primary_connection\",\n            device_class: \"connectivity\",\n            state_topic: \"nodered/infrastructure/vpn/vpn_primary/connection\",\n            json_attributes_topic: \"nodered/infrastructure/vpn/vpn_primary/attributes\",\n            payload_on: \"ON\",\n            payload_off: \"OFF\",\n            ...availability,\n            device\n        })\n    },\n    {\n        topic: \"homeassistant/sensor/vpn_primary_connection_state/config\",\n        payload: JSON.stringify({\n            name: \"Estado da VPN principal\",\n            object_id: \"vpn_primary_connection_state\",\n            default_entity_id: \"sensor.vpn_primary_connection_state\",\n            unique_id: \"node_red_vpn_primary_connection_state\",\n            icon: \"mdi:vpn\",\n            entity_category: \"diagnostic\",\n            state_topic: \"nodered/infrastructure/vpn/vpn_primary/state\",\n            json_attributes_topic: \"nodered/infrastructure/vpn/vpn_primary/attributes\",\n            ...availability,\n            device\n        })\n    }\n]];",
+        "func": "const availability = {\n    availability_topic: \"nodered/status\",\n    payload_available: \"online\",\n    payload_not_available: \"offline\"\n};\nconst device = {\n    identifiers: [\"node_red_vpn_monitoring\"],\n    name: \"Monitoramento de VPN\",\n    manufacturer: \"Node-RED\",\n    model: \"Disponibilidade de túneis privados\"\n};\nconst VPNS = [[\"vpn_primary\", \"Conexão VPN principal\", \"Estado da VPN principal\"],\n    [\"vpn_backup\", \"Conexão VPN reserva\", \"Estado da VPN reserva\"]];\nreturn [VPNS.flatMap(([role, connection, state]) => {\n    const base = `nodered/infrastructure/vpn/${role}`;\n    return [\n        {\n            topic: `homeassistant/binary_sensor/${role}_connection/config`,\n            payload: JSON.stringify({\n                name: connection,\n                object_id: `${role}_connection`,\n                default_entity_id: `binary_sensor.${role}_connection`,\n                unique_id: `node_red_${role}_connection`,\n                device_class: \"connectivity\",\n                state_topic: `${base}/connection`,\n                json_attributes_topic: `${base}/attributes`,\n                payload_on: \"ON\",\n                payload_off: \"OFF\",\n                ...availability,\n                device\n            })\n        },\n        {\n            topic: `homeassistant/sensor/${role}_connection_state/config`,\n            payload: JSON.stringify({\n                name: state,\n                object_id: `${role}_connection_state`,\n                default_entity_id: `sensor.${role}_connection_state`,\n                unique_id: `node_red_${role}_connection_state`,\n                icon: \"mdi:vpn\",\n                entity_category: \"diagnostic\",\n                state_topic: `${base}/state`,\n                json_attributes_topic: `${base}/attributes`,\n                ...availability,\n                device\n            })\n        }\n    ];\n})];",
         "g": "vpn_monitor_publish_group",
         "id": "vpn_monitor_discovery",
         "initialize": "",
@@ -33217,7 +33201,7 @@
         "g": "vpn_monitor_test_group",
         "id": "vpn_monitor_test_instructions",
         "info": "Entradas sintéticas percorrem a política e terminam no dry-run; nenhuma notificação ou publicação MQTT é enviada.",
-        "name": "Ordem: reset → internet online → VPN offline → +121 s → VPN online → +61 s. Negativo: internet offline suprime a queda.",
+        "name": "Ordem: reset → internet online → VPN offline → +121 s → VPN online → +61 s. ZeroTier: 3B e 5B no lugar de 3 e 5. Negativo: internet offline suprime.",
         "type": "comment",
         "wires": [],
         "x": 1050,
@@ -33627,72 +33611,6 @@
         "wires": [],
         "x": 1810,
         "y": 690,
-        "z": "monitoramento_vpn_tab"
-    },
-    {
-        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
-        "id": "global_observer_coverage__monitoramento_vpn_tab__catch",
-        "name": "Capturar erros de toda a aba",
-        "scope": null,
-        "type": "catch",
-        "uncaught": false,
-        "wires": [
-            [
-                "global_observer_coverage__monitoramento_vpn_tab__annotate"
-            ]
-        ],
-        "x": 340,
-        "y": 300,
-        "z": "monitoramento_vpn_tab"
-    },
-    {
-        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
-        "id": "global_observer_coverage__monitoramento_vpn_tab__status",
-        "name": "Observar indisponibilidade da aba",
-        "scope": null,
-        "type": "status",
-        "wires": [
-            [
-                "global_observer_coverage__monitoramento_vpn_tab__annotate"
-            ]
-        ],
-        "x": 350,
-        "y": 360,
-        "z": "monitoramento_vpn_tab"
-    },
-    {
-        "finalize": "",
-        "func": "msg._global_observer = {\"flow_id\":\"monitoramento_vpn_tab\",\"flow_label\":\"monitoramento_vpn\"};\nreturn msg;",
-        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
-        "id": "global_observer_coverage__monitoramento_vpn_tab__annotate",
-        "initialize": "",
-        "libs": [],
-        "name": "Identificar fluxo observado",
-        "noerr": 0,
-        "outputs": 1,
-        "timeout": 0,
-        "type": "function",
-        "wires": [
-            [
-                "global_observer_coverage__monitoramento_vpn_tab__out"
-            ]
-        ],
-        "x": 620,
-        "y": 330,
-        "z": "monitoramento_vpn_tab"
-    },
-    {
-        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
-        "id": "global_observer_coverage__monitoramento_vpn_tab__out",
-        "links": [
-            "global_observer_events_in"
-        ],
-        "mode": "link",
-        "name": "Falha da aba → monitor global",
-        "type": "link out",
-        "wires": [],
-        "x": 865,
-        "y": 330,
         "z": "monitoramento_vpn_tab"
     },
     {
@@ -114585,7 +114503,7 @@
     },
     {
         "finalize": "",
-        "func": "const reasons = {\n    authentication_required: [\"a VPN requer nova autenticação\", \"the VPN requires sign-in again\"],\n    backend_stopped: [\"o serviço da VPN está parado\", \"the VPN service is stopped\"],\n    backend_unavailable: [\"o backend da VPN não está operacional\", \"the VPN backend is unavailable\"],\n    status_command_failed: [\"a consulta local de estado falhou\", \"the local status check failed\"],\n    status_timeout: [\"a consulta local de estado excedeu o tempo limite\", \"the local status check timed out\"],\n    invalid_status: [\"o serviço retornou estado inválido\", \"the service returned an invalid status\"],\n    vpn_not_detected: [\"a VPN instalada não foi detectada pelo publicador\", \"the reporter did not detect the installed VPN\"],\n    telemetry_stale: [\"o monitor do host deixou de atualizar o estado\", \"the host monitor stopped reporting status\"],\n    not_online: [\"a VPN não está conectada\", \"the VPN is disconnected\"]\n};\nconst prefix = msg._vpn_test ? \"TESTE — \" : \"\";\nconst [reason, reasonEn] = reasons[msg.vpn.failure_reason] ?? reasons.not_online;\nconst { failure_confirm_s: down, recovery_confirm_s: up } = msg.policy;\nconst [severity, title, message, titleEn, messageEn] = msg.notification.dismiss_id\n    ? [\"resolved\", \"VPN Tailscale recuperada\", `A VPN Tailscale voltou a ficar online e permaneceu estável por ${up} segundos.`,\n        \"Tailscale VPN: restored\", `The Tailscale VPN is back online and stayed stable for ${up} seconds.`]\n    : [\"warning\", \"VPN Tailscale indisponível\", `A internet está disponível, mas a VPN Tailscale permanece fora do ar há pelo menos ${down} segundos: ${reason}.`,\n        \"Tailscale VPN: unavailable\", `The internet is online, but the Tailscale VPN has been down for at least ${down} seconds: ${reasonEn}.`];\nObject.assign(msg.notification, {\n    title: prefix + title, message, severity,\n    translations: { en: { title: prefix + titleEn, message: messageEn } }\n});\nreturn msg;",
+        "func": "const reasons = {\n  authentication_required: [\"a VPN requer nova autenticação\", \"the VPN requires sign-in again\"],\n  backend_stopped: [\"o serviço da VPN está parado\", \"the VPN service is stopped\"],\n  backend_unavailable: [\"o backend da VPN não responde\", \"the VPN backend is unavailable\"],\n  status_command_failed: [\"a consulta local de estado falhou\", \"the local status check failed\"],\n  status_timeout: [\"a consulta local de estado excedeu o tempo limite\", \"the local status check timed out\"],\n  invalid_status: [\"o serviço retornou estado inválido\", \"the service returned an invalid status\"],\n  vpn_not_detected: [\"a VPN não foi detectada no host\", \"the VPN was not detected on the host\"],\n  telemetry_stale: [\"o monitor do host deixou de atualizar o estado\", \"the host monitor stopped reporting status\"],\n  not_online: [\"a VPN não está conectada\", \"the VPN is disconnected\"]\n};\nconst prefix = msg._vpn_test ? \"TESTE — \" : \"\";\nconst [reason, reasonEn] = reasons[msg.vpn.failure_reason] ?? reasons.not_online;\nconst { role, current: { label } } = msg.vpn;\nconst [note, noteEn] = role === \"vpn_backup\" ? [\" reserva\", \" backup\"] : [\"\", \"\"];\nconst { failure_confirm_s: down, recovery_confirm_s: up } = msg.policy;\nconst [severity, title, message, titleEn, messageEn] = msg.notification.dismiss_id\n  ? [\"resolved\", `VPN ${label} recuperada`, `A VPN ${label} voltou a ficar online e permaneceu estável por ${up} segundos.`,\n  `${label} VPN: restored`, `The ${label} VPN is back online and stayed stable for ${up} seconds.`]\n  : [\"warning\", `VPN ${label} indisponível`, `A internet está disponível, mas a VPN${note} ${label} permanece fora do ar há pelo menos ${down} segundos: ${reason}.`,\n  `${label} VPN: unavailable`, `The internet is online, but the${noteEn} ${label} VPN has been down for at least ${down} seconds: ${reasonEn}.`];\nObject.assign(msg.notification, {\n  title: prefix + title, message, severity,\n  translations: { en: { title: prefix + titleEn, message: messageEn } }\n});\nreturn msg;",
         "g": "vpn_monitor_notify_group",
         "id": "vpn_monitor_notification_catalog",
         "initialize": "",
@@ -129819,5 +129737,191 @@
                 "storage_visual_history_fetch"
             ]
         ]
+    },
+    {
+        "id": "vpn_monitor_test_backup_down",
+        "type": "inject",
+        "z": "monitoramento_vpn_tab",
+        "g": "vpn_monitor_test_group",
+        "name": "TESTE 3B: ZeroTier offline",
+        "props": [
+            {
+                "p": "_vpn_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vpn_test_kind",
+                "v": "report",
+                "vt": "str"
+            },
+            {
+                "p": "vpn_now",
+                "v": "100000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "{\"schema_version\":1,\"checked_at\":\"1970-01-01T00:01:40.000Z\",\"vpns\":[{\"role\":\"vpn_primary\",\"kind\":\"tailscale\",\"installed\":true,\"healthy\":true,\"reason\":\"running\",\"checked_at\":\"1970-01-01T00:01:40.000Z\"},{\"role\":\"vpn_backup\",\"kind\":\"zerotier\",\"installed\":true,\"healthy\":false,\"reason\":\"backend_stopped\",\"checked_at\":\"1970-01-01T00:01:40.000Z\"}]}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1130,
+        "y": 597,
+        "wires": [
+            [
+                "vpn_monitor_test_backup_out"
+            ]
+        ]
+    },
+    {
+        "id": "vpn_monitor_test_backup_up",
+        "type": "inject",
+        "z": "monitoramento_vpn_tab",
+        "g": "vpn_monitor_test_group",
+        "name": "TESTE 5B: ZeroTier online",
+        "props": [
+            {
+                "p": "_vpn_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "_vpn_test_kind",
+                "v": "report",
+                "vt": "str"
+            },
+            {
+                "p": "vpn_now",
+                "v": "230000",
+                "vt": "num"
+            },
+            {
+                "p": "payload",
+                "v": "{\"schema_version\":1,\"checked_at\":\"1970-01-01T00:03:50.000Z\",\"vpns\":[{\"role\":\"vpn_primary\",\"kind\":\"tailscale\",\"installed\":true,\"healthy\":true,\"reason\":\"running\",\"checked_at\":\"1970-01-01T00:03:50.000Z\"},{\"role\":\"vpn_backup\",\"kind\":\"zerotier\",\"installed\":true,\"healthy\":true,\"reason\":\"running\",\"checked_at\":\"1970-01-01T00:03:50.000Z\"}]}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1130,
+        "y": 647,
+        "wires": [
+            [
+                "vpn_monitor_test_backup_out"
+            ]
+        ]
+    },
+    {
+        "id": "vpn_monitor_test_backup_out",
+        "type": "link out",
+        "z": "monitoramento_vpn_tab",
+        "g": "vpn_monitor_test_group",
+        "name": "ZeroTier TESTE → normalização",
+        "mode": "link",
+        "links": [
+            "vpn_monitor_test_report_in"
+        ],
+        "x": 1390,
+        "y": 622,
+        "wires": []
+    },
+    {
+        "h": 142,
+        "id": "global_observer_coverage__monitoramento_vpn_tab__group",
+        "name": "Observabilidade global: erros e indisponibilidade",
+        "nodes": [
+            "global_observer_coverage__monitoramento_vpn_tab__catch",
+            "global_observer_coverage__monitoramento_vpn_tab__status",
+            "global_observer_coverage__monitoramento_vpn_tab__annotate",
+            "global_observer_coverage__monitoramento_vpn_tab__out"
+        ],
+        "style": {
+            "color": "#d97b72",
+            "label": true
+        },
+        "type": "group",
+        "w": 722,
+        "x": 184,
+        "y": 259,
+        "z": "monitoramento_vpn_tab"
+    },
+    {
+        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
+        "id": "global_observer_coverage__monitoramento_vpn_tab__catch",
+        "name": "Capturar erros de toda a aba",
+        "scope": null,
+        "type": "catch",
+        "uncaught": false,
+        "wires": [
+            [
+                "global_observer_coverage__monitoramento_vpn_tab__annotate"
+            ]
+        ],
+        "x": 340,
+        "y": 300,
+        "z": "monitoramento_vpn_tab"
+    },
+    {
+        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
+        "id": "global_observer_coverage__monitoramento_vpn_tab__status",
+        "name": "Observar indisponibilidade da aba",
+        "scope": null,
+        "type": "status",
+        "wires": [
+            [
+                "global_observer_coverage__monitoramento_vpn_tab__annotate"
+            ]
+        ],
+        "x": 350,
+        "y": 360,
+        "z": "monitoramento_vpn_tab"
+    },
+    {
+        "finalize": "",
+        "func": "msg._global_observer = {\"flow_id\":\"monitoramento_vpn_tab\",\"flow_label\":\"monitoramento_vpn\"};\nreturn msg;",
+        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
+        "id": "global_observer_coverage__monitoramento_vpn_tab__annotate",
+        "initialize": "",
+        "libs": [],
+        "name": "Identificar fluxo observado",
+        "noerr": 0,
+        "outputs": 1,
+        "timeout": 0,
+        "type": "function",
+        "wires": [
+            [
+                "global_observer_coverage__monitoramento_vpn_tab__out"
+            ]
+        ],
+        "x": 620,
+        "y": 330,
+        "z": "monitoramento_vpn_tab"
+    },
+    {
+        "g": "global_observer_coverage__monitoramento_vpn_tab__group",
+        "id": "global_observer_coverage__monitoramento_vpn_tab__out",
+        "links": [
+            "global_observer_events_in"
+        ],
+        "mode": "link",
+        "name": "Falha da aba → monitor global",
+        "type": "link out",
+        "wires": [],
+        "x": 865,
+        "y": 330,
+        "z": "monitoramento_vpn_tab"
     }
 ]

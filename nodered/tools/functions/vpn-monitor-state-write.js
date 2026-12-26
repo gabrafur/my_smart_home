@@ -1,5 +1,7 @@
-const value = msg.vpn;
-value.states.vpn_primary = value.current;
-if (value.store) flow.set(`vpn_monitor_state_v1${value.suffix}`, value.states, value.store);
-else flow.set(`vpn_monitor_state_v1${value.suffix}`, value.states);
+// Read again before writing: the other VPN is evaluated in the same cycle.
+const { role, current, store, suffix } = msg.vpn;
+const key = `vpn_monitor_state_v1${suffix}`;
+const states = { ...((store ? flow.get(key, store) : flow.get(key)) ?? {}), [role]: current };
+if (store) flow.set(key, states, store);
+else flow.set(key, states);
 return msg;

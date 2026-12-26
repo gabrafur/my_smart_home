@@ -723,6 +723,85 @@ views:
                   - recovering
                   - suppressed_internet
           - type: tile
+            entity: sensor.vpn_backup_connection_state
+            name: ZeroTier
+            icon: mdi:shield-link-variant
+            color: green
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_backup_connection_state
+                state: online
+          - type: tile
+            entity: sensor.vpn_backup_connection_state
+            name: ZeroTier
+            icon: mdi:shield-link-variant
+            color: amber
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_backup_connection_state
+                state:
+                  - checking
+                  - recovering
+          - type: tile
+            entity: sensor.vpn_backup_connection_state
+            name: ZeroTier
+            icon: mdi:shield-link-variant
+            color: grey
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_backup_connection_state
+                state: suppressed_internet
+          - type: tile
+            entity: sensor.vpn_backup_connection_state
+            name: ZeroTier
+            icon: mdi:shield-link-variant
+            color: red
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 6
+            tap_action:
+              action: navigate
+              navigation_path: /painel-sistema/rede-backups
+            hold_action:
+              action: more-info
+            visibility:
+              - condition: state
+                entity: sensor.vpn_backup_connection_state
+                state_not:
+                  - online
+                  - checking
+                  - recovering
+                  - suppressed_internet
+          - type: tile
             entity: binary_sensor.nodered_runtime
             name: Node-RED
             icon: mdi:sitemap-outline
@@ -3148,6 +3227,36 @@ views:
                   entity: sensor.vpn_primary_connection_state
                   attribute: last_recovery
                   name: Last recovery — VPN
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.vpn_backup_connection_state
+                        attribute: last_outage
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.vpn_backup_connection_state
+                  attribute: last_outage
+                  name: Last outage — ZeroTier
+                  time_format: relative
+              - type: conditional
+                conditions:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.vpn_backup_connection_state
+                        attribute: last_recovery
+                        state:
+                          - null
+                row:
+                  type: attribute
+                  entity: sensor.vpn_backup_connection_state
+                  attribute: last_recovery
+                  name: Last recovery — ZeroTier
                   time_format: relative
               - type: conditional
                 conditions:
