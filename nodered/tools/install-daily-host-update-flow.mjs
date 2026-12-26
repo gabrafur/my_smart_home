@@ -55,7 +55,7 @@ if (!ack || Date.now()-state.at > 30000 || state.id) {
     flow.set(key,{...state,phase:"blocked"},"persistent");
     node.error("offsite_acceptance_unconfirmed",msg); return null;
 }
-if (state.early_terminal_request_id===ack[1]) {
+if (state.early_terminal_request_ids?.includes(ack[1])) {
     flow.set(key,{...state,id:ack[1],phase:"blocked"},"persistent");
     return null;
 }
@@ -85,8 +85,10 @@ const signature = [requestId, normalizedStatus, components, captureVerified, rem
 const key = TEST_MODE ? "offsite_backup_last_result_v1__test" : "offsite_backup_last_result_v1";
 const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
 const state = TEST_MODE ? null : flow.get("offsite_intent_v2", "persistent");
-// A poll can observe a terminal receipt before the bridge acknowledgement or exit.
-const awaitsTerminalReceipt = state?.phase === "accepted" && state.id === requestId && normalizedStatus !== "running";
+// The display signature cannot determine whether an open intent can accept a receipt.
+const collecting = state?.phase === "pending" && (state.id === requestId || !state.id && Date.now()-state.at<=30000);
+const accepting = state?.phase === "accepted" && state.id === requestId;
+const awaitsTerminalReceipt = normalizedStatus !== "running" && (collecting || accepting);
 if (!TEST_MODE && previous?.signature === signature && !awaitsTerminalReceipt) return [null, null];
 const result = {
     version: 1, signature, status: normalizedStatus, request_id: requestId,
@@ -140,14 +142,16 @@ if (validSuccess) {
 if (normalizedStatus !== "running") {
     if (state?.id===requestId && ["pending","accepted"].includes(state.phase)) {
         flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
-    } else if (state?.phase==="pending" && !state.id) {
-        // Bind an early terminal result when the acknowledgement supplies its request ID.
+    } else if (state?.phase==="pending" && !state.id && result.observed_at-state.at<=30000) {
+        // Retain terminal observations until the acknowledgement supplies the matched ID.
         const receipt = /^host-update stage=offsite-backup status=[a-z]+ request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)(?= |$)/.exec(text);
         const finished = Date.parse(result.finished_at);
         const gitRequest = text.match(/(?:^| )git_request=([^ ]+)(?= |$)/)?.[1];
         if (rawSize<=700 && receipt?.[1]===requestId && finished>=state.at-999 &&
             finished<=result.observed_at && (!gitRequest || gitRequest===state.git)) {
-            flow.set("offsite_intent_v2",{...state,early_terminal_request_id:requestId},"persistent");
+            const ids = [...new Set([...(state.early_terminal_request_ids ?? []),requestId])];
+            const next = ids.length<=8 ? {...state,early_terminal_request_ids:ids} : {...state,phase:"blocked"};
+            flow.set("offsite_intent_v2",next,"persistent");
         }
     }
     if (normalizedStatus === "deferred") return [null,null];
