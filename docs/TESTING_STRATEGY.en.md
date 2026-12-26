@@ -58,6 +58,7 @@ A Python test run inside a wrapper counts once only when that wrapper
 passes and reports successful discovery for the same invocation, working
 directory, command and environment. A missing or different receipt keeps
 the direct test. Isolated and privileged tests stay separate.
+The joint release uses its canonical wrapper even when selected alone. It runs the declared release cases with a root-owned temporary fixture. Plain discovery would also run inherited cases against the wrong fixture.
 Revalidate the affected facts before refreshing evidence. Do not run both
 modes on an unchanged final diff. A broad
 input, indirect read or missing test needs its area check. Run full validation

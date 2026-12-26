@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BROAD_LIMIT, affectedTests, changedPrivacy, referencedByMemory, changedFiles, commandFor, declaredInputs, quickChecks } from "./affected-tests.mjs";
+import { runnerFor, BROAD_LIMIT, affectedTests, changedPrivacy, referencedByMemory, changedFiles, commandFor, declaredInputs, quickChecks } from "./affected-tests.mjs";
 
 test("a test is affected by path, by a unique file name, or by being changed itself", () => {
   const sources = new Map([
@@ -201,4 +201,14 @@ test("only a successful matching nested discovery covers a direct invocation", t
     execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env, stdio: "pipe" });
     assert.equal(fs.readFileSync(path.join(root, "trace"), "utf8"), expected);
   }
+});
+
+test("joint release uses its canonical isolated runner even when selected alone", () => {
+  const folder = "scripts/raspberry-mcp/admin-approval";
+  const release = folder + "/test_release.py";
+  const wrapper = folder + ".test.mjs";
+  const ordinary = folder + "/test_admin_approval.py";
+  assert.equal(runnerFor(release), wrapper);
+  assert.deepEqual([...new Set([wrapper, release, ordinary].map(runnerFor))], [wrapper, ordinary]);
+  assert.equal(runnerFor("other/test_release.py"), "other/test_release.py");
 });

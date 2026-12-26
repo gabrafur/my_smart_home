@@ -59,6 +59,7 @@ uma evidência. O teste Python chamado por outro teste conta uma vez apenas
 se o teste externo passar e comprovar descoberta bem-sucedida na mesma
 execução, pasta, comando e ambiente. Sem essa prova, a execução direta
 continua. Testes isolados ou privilegiados seguem separados. Revalide os fatos afetados antes de atualizar a evidência.
+O teste da entrega conjunta usa seu executor canônico mesmo quando selecionado sozinho. Ele executa os casos próprios com arquivos temporários pertencentes ao root. A descoberta comum também rodaria casos herdados com a preparação errada.
 Dispense o modo rápido se o diff final já estiver pronto. Entradas amplas, leituras indiretas e lacunas exigem verificação da área.
 Execute a validação completa uma vez em cada etapa obrigatória. O publicador
 aciona o hook. Se o envio for incerto, use `observe` e confira remoto e CI antes

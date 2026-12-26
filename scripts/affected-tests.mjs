@@ -114,6 +114,14 @@ export function affectedTests(changed, testSources, tracked = changed, operators
   return { tests: [...tests].sort(), broad };
 }
 
+// Joint releases need a root-owned fixture in a user namespace. Discovery
+// also picks up the inherited Approval cases with an incompatible fixture.
+// The canonical wrapper runs the module's explicit defaultTest selection.
+export function runnerFor(test) {
+  return test === "scripts/raspberry-mcp/admin-approval/test_release.py"
+    ? "scripts/raspberry-mcp/admin-approval.test.mjs" : test;
+}
+
 export function commandFor(test) {
   if (test.endsWith(".py")) return discovery(test);
   if (/\.test\.m?js$/.test(test)) return ["node", ["--test", "--test-concurrency=1", test]];
@@ -225,7 +233,10 @@ export function main(root, argv) {
       broad.push({ file: test, target: aggregates.get(test) });
       continue;
     }
-    if (!quick || changed.includes(test) || test.startsWith("homeassistant/tests/")) checks.set(test, commandFor(test));
+    if (!quick || changed.includes(test) || test.startsWith("homeassistant/tests/")) {
+      const runner = runnerFor(test);
+      checks.set(runner, commandFor(runner));
+    }
   }
   console.log(JSON.stringify({ changed: changed.length, tests, broad,
     ...((quick || run) && { diagnosticOnly: quick, selected: [...checks.keys()] }) }, null, 1));
