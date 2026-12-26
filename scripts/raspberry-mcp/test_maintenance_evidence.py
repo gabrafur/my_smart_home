@@ -20,6 +20,29 @@ class EvidenceTests(unittest.TestCase):
   row=e.result_file(path,'fixture',self.now)
   self.assertEqual(row['data']['reason'],'maintenance_busy');self.assertEqual(row['age_seconds'],60)
   self.assertNotIn('PRIVATE',json.dumps(row));self.assertNotIn('private-request',json.dumps(row))
+ def test_external_validation_requires_a_matching_current_deferral_receipt(self):
+  request = '20261019T135800Z-123'
+  result = self.root / 'result'
+  result.write_text(f'request_id={request}\nstatus=deferred\nexit_code=75\n'
+                    'reason=validation_busy\nfinished_at=2026-10-19T13:59:00Z\n')
+  receipt = e.result_file(result, 'git_backup.result', self.now)
+  log = self.root / '.git-backup.log'
+  marker = ('[2026-10-19T13:58:59+00:00] backup deferral receipt: '
+            f'cause=external_validation_required request_id={request}\n')
+  log.write_text(marker)
+  evidence = e.git_deferral(self.root, receipt)
+  self.assertEqual(evidence['data'], {'cause': 'external_validation_required'})
+  self.assertNotIn(request, json.dumps(evidence))
+  for invalid in (marker * 2, marker.replace('-123', '-456'),
+                  marker.replace('13:58:59', '13:58:50'), marker.replace('13:58:59', '13:59:01'),
+                  marker.replace('external_validation_required', 'other_guard'), ''):
+   with self.subTest(log=invalid):
+    log.write_text(invalid)
+    self.assertIsNone(e.git_deferral(self.root, receipt)['data'])
+  log.write_text(marker)
+  receipt['data']['exit_code'] = 1
+  self.assertIsNone(e.git_deferral(self.root, receipt)['data'])
+
  def test_validation_receipts_keep_completed_cycles_and_project_public_test_ids(self):
   raw = """[2026-10-19T13:00:00+00:00] backup started
 not ok 91 - demo images are the digests pinned for the real stack
@@ -137,11 +160,18 @@ make[1]: *** [Makefile:254: validate-scripts] Error 1
   old=dt.datetime.fromtimestamp(self.now-27*3600,dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
   path.write_text('status=success finished_at='+old)
   self.assertEqual(e.result_file(path,'git_backup.result',self.now)['state'],'stale')
- def test_unscheduled_restore_test_is_never_stale_by_time(self):
-  path=self.root/'result';path.write_text('status=success finished_at=2026-09-01T00:00:00Z')
-  row=e.result_file(path,'offsite.last_restore_test',self.now)
-  self.assertEqual(row['state'],'unknown');self.assertEqual(row['freshness']['basis'],'unscheduled_age_only')
-  self.assertGreater(row['age_seconds'],0)
+ def test_restore_result_uses_monthly_cadence_plus_tolerance(self):
+  path = self.root / 'result'
+  limit = 32 * 86400
+  for age, expected_state in ((4 * 86400, 'unknown'), (limit, 'unknown'), (limit + 1, 'stale')):
+   with self.subTest(age=age):
+    path.write_text(f'status=success components=13 finished_at={e.d.utc(self.now - age)}')
+    row = e.result_file(path, 'offsite.last_restore_test', self.now)
+    self.assertEqual(row['state'], expected_state)
+    self.assertEqual(row['data']['status'], 'success')
+    self.assertEqual(row['age_seconds'], age)
+    self.assertEqual(row['freshness'], {'policy': 'producer_cadence_v1', 'max_age_seconds': limit,
+                                       'basis': 'restore_cycle_plus_tolerance'})
  def test_vehicle_and_nodered_templates_omit_payload(self):
   raw=('2026-10-19T13:59:00Z WARNING (SyncWorker_1) [custom_components.kia_uvo.coordinator] MODELX_DATA_ANOMALY future_vehicle_timestamp_corrected\n'
        '2026-10-19T13:59:01Z WARNING (SyncWorker_2) [custom_components.kia_uvo.coordinator] MODELX_REFRESH_RECHECK_EXHAUSTED no fresh semantic timestamp\n')

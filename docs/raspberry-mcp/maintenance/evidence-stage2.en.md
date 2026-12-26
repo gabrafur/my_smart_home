@@ -9,7 +9,7 @@
 
 The 16 tools and the four pre-existing operations were kept. This update enables no new write operations and does not change groups, device access, network, credentials, the editable catalog or broker permissions. The already validated task limit stays at 32.
 
-`backup_results` now queries the results of the Git and offsite producers, keeping `data.git` and `data.offsite`. It adds a sanitized reason, exit code, original times, age, request/processing state, a correlatable ID derived from the request, observation of the locks and the last verifiable Git success in the limited stretch of the log. Since 02/12/2026 freshness follows the producer's cadence (`freshness.policy=producer_cadence_v1`): the daily Git and offsite results stay valid for 26 h (the 04:00 cycle plus tolerance) and only then become stale; the restore test, with no schedule, reports its age without ever going stale by time; sources without a known cadence keep the generic 1 h window. The next retry stays unknown when the current schedule was not proven; the worker's comment about running every minute is not treated as proof of the schedule.
+`backup_results` now queries the results of the Git and offsite producers, keeping `data.git` and `data.offsite`. It adds a sanitized reason, exit code, original times, age, request/processing state, a correlatable ID derived from the request, observation of the locks and the last verifiable Git success in the limited stretch of the log. Freshness follows the producer's cadence (`freshness.policy=producer_cadence_v1`). The daily Git and offsite results stay valid for 26 h, including tolerance. The isolated restore test has a 32-day window, comprising 28 days between tests and four days of tolerance (`freshness.basis=restore_cycle_plus_tolerance`). Sources without a known cadence keep the generic 1 h window. The next retry stays unknown when the current schedule was not proven; the worker's comment about running every minute is not treated as proof of the schedule.
 
 The Git result showed `deferred`, `reason: maintenance_busy`, code 75. There is a request in processing with mtime 19/10/2026 at 12:56:02 UTC. The last success found in the limited log was on 19/10/2026 at 12:16:03 UTC, of type `no_changes`. That evidence does not mean a proven restore nor a new data upload.
 
@@ -74,10 +74,12 @@ carries time, source and freshness limit. The external agent may report the
 copy time with a time zone offset. The broker converts that time to UTC before
 comparing it with the end of the job.
 
-`restoration` reports the last explicit `restore-test` run to an isolated
-destination. A missing receipt leaves the verification unknown. A successful
-structural test covers restored files and components, with scope
-`isolated_file_restore_test`. Testing the services requires its own evidence.
+`restoration` reports the last test run to an isolated destination. A
+missing receipt leaves the verification unknown. A successful structural test
+covers files and components of the tested bundle, with scope
+`isolated_file_restore_test`. The historical result remains visible when
+the receipt exceeds 32 days. Coverage of the latest backup depends on the
+digests in `restore_linkage`. Testing the services requires its own evidence.
 
 When handling a backup notice, use the event's full object and revision to find
 the linked send with `codex_task_find_incident`. Check the exact turn and its

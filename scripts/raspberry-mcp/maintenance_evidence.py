@@ -81,20 +81,20 @@ def fixed_tail(path,limit=131072):
         return text.split('\n',1)[-1] if start else text
     finally:os.close(fd)
 
-# Freshness by producer cadence (B3, 02/12/2026). The generic window marked a daily result stale an hour after it
-# finished. A scheduled producer stays current for one cycle plus a tolerance; a producer without a schedule (the
-# manual restore test) reports its age but is never stale by time. Unknown sources keep the old one hour window.
-DAILY_SECONDS = 26 * 3600  # 04:00 daily cycle plus two hours of tolerance
-FRESHNESS = {'git_backup.result': DAILY_SECONDS, 'git_backup.bounded_log': DAILY_SECONDS,
-             'offsite.stage_result': DAILY_SECONDS, 'offsite.last_success': DAILY_SECONDS,
-             'offsite.last_restore_test': None}
+# Use each producer's cadence. The monthly offsite test is due after 28 days;
+# match the Home Assistant status producer's four-day tolerance.
+DAILY_FRESHNESS = (26 * 3600, 'daily_cycle_plus_tolerance')
+FRESHNESS = {
+    'git_backup.result': DAILY_FRESHNESS,
+    'git_backup.bounded_log': DAILY_FRESHNESS,
+    'offsite.stage_result': DAILY_FRESHNESS,
+    'offsite.last_success': DAILY_FRESHNESS,
+    'offsite.last_restore_test': (32 * 86400, 'restore_cycle_plus_tolerance'),
+}
 
 def freshness(source):
-    limit = FRESHNESS.get(source, 3600)
-    return (float('inf') if limit is None else limit,
-            {'policy': 'producer_cadence_v1', 'max_age_seconds': limit,
-             'basis': 'unscheduled_age_only' if limit is None else 'daily_cycle_plus_tolerance' if limit == DAILY_SECONDS
-             else 'generic_window'})
+    limit, basis = FRESHNESS.get(source, (3600, 'generic_window'))
+    return limit, {'policy': 'producer_cadence_v1', 'max_age_seconds': limit, 'basis': basis}
 
 def result_file(path, source, now=None):
     now=time.time() if now is None else now
@@ -216,6 +216,37 @@ def validation_receipts(log):
                                  'exit_code_scope': 'git_push' if exit_code is not None else None})
             started = None
     return receipts[-8:]
+
+
+GIT_EXTERNAL_VALIDATION_RECEIPT = re.compile(
+    r'^\[([^\]]+)\] backup deferral receipt: cause=external_validation_required '
+    r'request_id=(\d{8}T\d{6}Z-\d{1,20})$', re.M)
+
+
+def git_deferral(root, result):
+    source = 'git_backup.bounded_log.deferral_receipt'
+    coverage = ['exact_worker_request_only', 'no_external_runner_or_publication_proof']
+    row = result['data']
+    if (result.get('collection_error') or row.get('status') != 'deferred'
+            or row.get('reason') != 'validation_busy' or row.get('exit_code') != 75
+            or not row.get('operation_id')):
+        return d.evidence(source, None, coverage=coverage)
+    finished = timestamp(row.get('finished_at'))
+    if finished is None or finished > time.time() + 1:
+        return d.evidence(source, None, coverage=coverage)
+    try:
+        observations = []
+        for match in GIT_EXTERNAL_VALIDATION_RECEIPT.finditer(fixed_tail(root / '.git-backup.log')):
+            operation_id = hashlib.sha256(match[2].encode()).hexdigest()[:32]
+            when = timestamp(match[1], allow_offset=True)
+            if operation_id == row['operation_id'] and when is not None and 0 <= finished - when <= 5:
+                observations.append(when)
+        if len(observations) == 1:
+            return d.evidence(source, {'cause': 'external_validation_required'}, state='observed',
+                              observed=observations[0], coverage=coverage, ttl=DAILY_FRESHNESS[0])
+        return d.evidence(source, None, coverage=coverage)
+    except (OSError, ValueError) as error:
+        return d.evidence(source, None, error=cause(error), coverage=coverage)
 
 
 def git_validations(root):
@@ -405,6 +436,7 @@ def backups(root=ROOT):
     gitdata=dict(git['data']);offdata=dict(offsite['data'])
     gitdata.update(evidence=git,requested=queue(gitdir/'requested','git_backup.requested'),processing=queue(gitdir/'processing','git_backup.processing'),
       locks=locks(root),last_success=git_last_success(root),validation_receipts=git_validations(root),
+      validation_deferral=git_deferral(root, git),
       next_retry={'at':None,'reason':'worker_documented_minutely_schedule_not_verified'})
     offdata.update(evidence=offsite,
       requested=queue(update/'offsite-backup-requested','offsite.requested'),processing=queue(update/'offsite-backup-processing','offsite.processing'),

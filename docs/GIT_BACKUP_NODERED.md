@@ -87,6 +87,10 @@ MQTT, Matter ou das credenciais.
 No Raspberry Pi, o backup preserva os commits locais e adia a publicação com
 `validation_busy` e saída 75. O hook também bloqueia antes de inspecionar a
 árvore de trabalho. Validação integral e publicação exigem executor isolado.
+Quando o host registra o bloqueio do Pi para aquele pedido exato, o diagnóstico
+de backup mostra `validation_deferral.data.cause=external_validation_required`.
+O código distingue a exigência de executar fora do Pi da disputa por recursos.
+Com recibo antigo ou sem correspondência, a causa fica desconhecida.
 
 ### Cópia criptografada com publicação adiada
 

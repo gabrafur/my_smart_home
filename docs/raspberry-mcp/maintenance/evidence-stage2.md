@@ -9,7 +9,7 @@
 
 As 16 ferramentas e as quatro operações preexistentes foram preservadas. Esta atualização não habilita novas operações de escrita, não altera grupos, acesso a dispositivos, rede, credenciais, catálogo editável ou permissões do broker. O limite de tarefas já validado permanece 32.
 
-`backup_results` agora consulta os resultados dos produtores Git e offsite, mantendo `data.git` e `data.offsite`. Acrescenta motivo sanitizado, código de saída, horários originais, idade, estado de pedido/processing, ID correlacionável derivado do pedido, observação dos locks e último sucesso Git verificável no trecho limitado do log. Desde 02/12/2026 a frescura segue a cadência do produtor (`freshness.policy=producer_cadence_v1`): os resultados diários Git e offsite ficam válidos por 26 h (ciclo das 04:00 mais tolerância) e só depois viram stale; o teste de restauração, sem agenda, informa a idade sem nunca ficar stale por tempo; fontes sem cadência conhecida mantêm a janela genérica de 1 h. O próximo retry permanece desconhecido quando a agenda vigente não foi comprovada; o comentário do worker sobre execução por minuto não é tratado como prova da agenda.
+`backup_results` agora consulta os resultados dos produtores Git e offsite, mantendo `data.git` e `data.offsite`. Acrescenta motivo sanitizado, código de saída, horários originais, idade, estado de pedido/processing, ID correlacionável derivado do pedido, observação dos locks e último sucesso Git verificável no trecho limitado do log. A idade é avaliada pela cadência do produtor (`freshness.policy=producer_cadence_v1`). Os resultados diários Git e offsite ficam válidos por 26 h, incluindo a tolerância. O teste isolado de restauração tem uma janela de 32 dias, formada pelos 28 dias entre testes e quatro dias de tolerância (`freshness.basis=restore_cycle_plus_tolerance`). Fontes sem cadência conhecida mantêm a janela genérica de 1 h. O próximo retry permanece desconhecido quando a agenda vigente não foi comprovada; o comentário do worker sobre execução por minuto não é tratado como prova da agenda.
 
 O resultado Git mostrou `deferred`, `reason: maintenance_busy`, código 75. Há um pedido em processing com mtime de 19/10/2026 às 12:56:02 UTC. O último sucesso encontrado no log limitado foi em 19/10/2026 às 12:16:03 UTC, do tipo `no_changes`. Essa evidência não significa restauração comprovada nem novo envio de dados.
 
@@ -74,10 +74,13 @@ Cada evidência traz horário, fonte e limite de frescor.
 O agente externo pode informar o horário da cópia com um deslocamento de fuso.
 O broker converte esse horário para UTC antes de compará-lo com o fim do job.
 
-`restoration` relata a última execução explícita de `restore-test` em destino
-isolado. Ausência de recibo deixa a verificação desconhecida. Um teste
-estrutural bem-sucedido cobre arquivos e componentes restaurados, com escopo
-`isolated_file_restore_test`. Testar os serviços requer evidência própria.
+`restoration` relata o último teste em destino isolado. Ausência de recibo
+deixa a verificação desconhecida. Um teste estrutural bem-sucedido cobre
+arquivos e componentes do pacote testado, com escopo
+`isolated_file_restore_test`. O resultado histórico permanece visível
+quando o recibo passa dos 32 dias. A relação com a última cópia depende
+dos hashes consultados por `restore_linkage`. Testar os serviços requer
+evidência própria.
 
 Ao tratar um aviso do backup, use o objeto e a revisão completos do evento
 para localizar o envio vinculado com `codex_task_find_incident`. Verifique o

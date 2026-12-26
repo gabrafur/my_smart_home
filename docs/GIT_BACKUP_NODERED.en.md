@@ -89,7 +89,11 @@ or the credentials.
 
 On the Raspberry Pi the backup retains local commits and defers publication
 with `validation_busy` and exit 75. The hook also blocks before inspecting the
-worktree. Full validation and publication require an isolated runner.
+worktree. Full validation and publication require an isolated runner. When
+the host records the Pi guard for that exact request, the backup diagnostics
+expose `validation_deferral.data.cause=external_validation_required`.
+This code distinguishes mandatory offload from resource contention. A legacy
+or unmatched receipt leaves the cause unknown.
 
 ### Encrypted copy while publication is deferred
 

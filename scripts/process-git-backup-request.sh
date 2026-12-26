@@ -92,7 +92,7 @@ run_serialized_backup() {
     return 75
   fi
   unset RESOURCE_SAFE_LOCK_FILE
-  "$backup_script"
+  GIT_BACKUP_REQUEST_ID="$request_id" "$backup_script"
 }
 if backup_output=$(run_serialized_backup 2>&1); then
   :

@@ -284,6 +284,23 @@ test("backup retries an existing local commit after validation contention", () =
   assert.equal(git("rev-list", "--count", "origin/main..HEAD").stdout.trim(), "0");
   assert.match(fs.readFileSync(path.join(repo, ".git-backup.log"), "utf8"), /backup deferred/);
 
+  const guard = path.join(repo, "scripts", "run-resource-safe.sh");
+  const originalGuard = fs.readFileSync(guard);
+  assert.equal(git("update-index", "--assume-unchanged", "scripts/run-resource-safe.sh").status, 0);
+  fs.writeFileSync(guard, "#!/bin/sh\necho 'resource-safe: refusing validation; full validation requires an isolated PC or CI' >&2\nexit 75\n");
+  const requestId = "20261019T135800Z-123";
+  const deferralEnv = { ...process.env, GIT_BACKUP_REQUEST_ID: requestId };
+  fs.writeFileSync(path.join(repo, "state.txt"), "requires isolated validation\n");
+  const deferred = spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo, env: deferralEnv, encoding: "utf8" });
+  assert.equal(deferred.status, 75, deferred.stderr);
+  assert.match(deferred.stdout, /git-backup-reason=validation_busy/);
+  assert.match(fs.readFileSync(path.join(repo, ".git-backup.log"), "utf8"),
+    /backup deferral receipt: cause=external_validation_required request_id=20261019T135800Z-123/);
+  assert.equal(git("rev-list", "--count", "origin/main..HEAD").stdout.trim(), "1");
+  fs.writeFileSync(guard, originalGuard);
+  assert.equal(git("update-index", "--no-assume-unchanged", "scripts/run-resource-safe.sh").status, 0);
+  assert.equal(spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo }).status, 0);
+
   fs.writeFileSync(
     hook,
     "#!/bin/sh\necho 'ssh: connect to host github.com port 443: Connection timed out' >&2\nexit 1\n",

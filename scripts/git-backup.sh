@@ -576,8 +576,15 @@ defer_development_paths() {
 
   # Keep the local commit. Without full external evidence, defer before
   # contacting the push endpoint, even when Git would skip a missing hook.
-  if ! "$SCRIPT_DIR/run-resource-safe.sh" --pre-push "$REPO_DIR"; then
-    log "backup deferred: external validation required or guard unavailable reason=validation_busy"
+  if ! guard_output=$("$SCRIPT_DIR/run-resource-safe.sh" --pre-push "$REPO_DIR" 2>&1); then
+    if [[ "$guard_output" == 'resource-safe: refusing validation; full validation requires an isolated PC or CI' ]]; then
+      log "backup deferred: isolated validation required reason=validation_busy"
+      if [[ "${GIT_BACKUP_REQUEST_ID:-}" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]{1,20}$ ]]; then
+        log "backup deferral receipt: cause=external_validation_required request_id=$GIT_BACKUP_REQUEST_ID"
+      fi
+    else
+      log "backup deferred: validation guard unavailable reason=validation_busy"
+    fi
     emit_reason "validation_busy"
     exit 75
   fi
