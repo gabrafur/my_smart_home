@@ -21,7 +21,7 @@ return [roles.map(([role, kind, label]) => {
     return {
         ...msg,
         vpn: {
-            role, test_mode: testMode, suffix, store, now, report, internet,
+            role, rev: previous.rev ?? 0, test_mode: testMode, suffix, store, now, report, internet,
             current: { ...previous, kind, label },
             internet_online: internet.phase === "online",
             healthy: reportFresh && sample?.healthy === true,

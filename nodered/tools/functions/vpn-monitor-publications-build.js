@@ -1,4 +1,5 @@
-const { role, current, report, internet, test_mode: testMode } = msg.vpn;
+const { role, current, report, internet, store, suffix, test_mode: testMode } = msg.vpn;
+if (!role) return null;
 current.last_checked_at = report.checked_at ?? null;
 const online = current.phase === "online" || current.phase === "recovering";
 const attributes = {
@@ -16,8 +17,14 @@ const publications = [
     _vpn_test: testMode, _vpn_side_effect: "mqtt",
     _vpn_payload_meta: { test_mode: testMode, observer_kind: "vpn_mqtt" }, topic, payload
 }));
-node.status({
-    fill: current.phase === "online" ? "green" : current.phase === "offline" ? "red" : "yellow",
-    shape: current.phase === "online" ? "dot" : "ring", text: `${current.label}: ${current.phase}`
-});
+// One line for every VPN, so the status does not flap between them. TESTE must not reach the observer.
+if (!testMode) {
+    const phases = Object.values(flow.get(`vpn_monitor_state_v1${suffix}`, store) ?? {});
+    const all = (phase) => phases.every((item) => item.phase === phase);
+    node.status({
+        fill: all("online") ? "green" : phases.some((item) => item.phase === "offline") ? "red" : "yellow",
+        shape: all("online") ? "dot" : "ring",
+        text: phases.map((item) => `${item.label ?? "VPN"}: ${item.phase}`).join(" · ")
+    });
+}
 return [publications];

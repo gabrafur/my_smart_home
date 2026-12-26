@@ -33,7 +33,10 @@ The tab combines the host report with the retained state produced by the
 - host report without an update for three minutes: opens a telemetry incident,
   as long as the internet stays online;
 - VPN healthy for one minute after an incident: sends the recovery;
-- an open incident is deduplicated and only repeats after 24 hours.
+- an open incident is deduplicated and only repeats after 24 hours;
+- two simultaneous evaluations of the same VPN produce a single notice: each
+  notice advances the state revision (`rev`), and an evaluation that began before
+  it stops without writing.
 
 These times are defined once in the visual policy group: failure 120 s (limit
 1–600), recovery 60 s (1–300), stale report 180 s (30–900) and reminder

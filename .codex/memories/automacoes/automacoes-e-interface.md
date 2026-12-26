@@ -436,14 +436,14 @@ In the Sistema dashboard's Rede e backups detail, link Zigbee firmware to the ra
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"tailscale-etapa-propria-com-hold","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/tailscale-upgrade-root.py","sha256":"af9d58158d0ad9571d369964116ce406f7930308610ede5d555c5340bb507ca0"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"318ab58140f1a7ce287ff5883d1f8528d32368b18a7dcbcb836914a13d646778"}]} -->
+<!-- memory-record {"id":"tailscale-etapa-propria-com-hold","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/tailscale-upgrade-root.py","sha256":"af9d58158d0ad9571d369964116ce406f7930308610ede5d555c5340bb507ca0"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"1529a2dd9819ac7edd754917c22b79478defc83a97ee911ba7012f727e27c08f"}]} -->
 ## Tailscale has its own stage and stays on hold
 
 The `tailscale` package deliberately stays in `apt-mark hold`, so the DietPi stage cannot change it. Only the `tailscale` stage of the atualizacoes_diarias canvas updates it through the root helper `smart-home-tailscale-upgrade`. The helper installs only a newer candidate version and requires the daemon `Running` on the new version with the same serve/funnel configuration. It reinstalls the previous version if any condition fails. Preserve the apt hold so upgrades continue to include remote access verification.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"zerotier-vpn-reserva-isolada","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/zerotier/zerotier-one.service","sha256":"382d0a102306662ef515f5365bee549ac95633170aecc7df944b4c6bd95b40d2"},{"file":"scripts/zerotier/firewall.nft","sha256":"f0ca69a48c12e73b5b52f0a4013c3ceda52aec78200d5350ffd0bba967b3355b"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"318ab58140f1a7ce287ff5883d1f8528d32368b18a7dcbcb836914a13d646778"}]} -->
+<!-- memory-record {"id":"zerotier-vpn-reserva-isolada","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/zerotier/zerotier-one.service","sha256":"382d0a102306662ef515f5365bee549ac95633170aecc7df944b4c6bd95b40d2"},{"file":"scripts/zerotier/firewall.nft","sha256":"f0ca69a48c12e73b5b52f0a4013c3ceda52aec78200d5350ffd0bba967b3355b"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"1529a2dd9819ac7edd754917c22b79478defc83a97ee911ba7012f727e27c08f"}]} -->
 ## ZeroTier is the isolated backup VPN
 
 ZeroTier runs beside Tailscale with its own systemd unit in place of the packaged one, which runs as root. It has a dedicated user, network capabilities only, and does not start without the nftables table that lets TCP 22 and 8123 through. The daemon rewrites the file that limits controller routes to "any", so the unit restores it before every start. The network range and ID stay out of Git. After reinstalling or upgrading the package, confirm that the unit in use is still the one in /etc/systemd/system.
@@ -994,14 +994,14 @@ No detalhamento Rede e backups do Sistema, vincule o firmware Zigbee ao rádio i
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"tailscale-etapa-propria-com-hold-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/tailscale-upgrade-root.py","sha256":"af9d58158d0ad9571d369964116ce406f7930308610ede5d555c5340bb507ca0"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"318ab58140f1a7ce287ff5883d1f8528d32368b18a7dcbcb836914a13d646778"}]} -->
+<!-- memory-record {"id":"tailscale-etapa-propria-com-hold-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/tailscale-upgrade-root.py","sha256":"af9d58158d0ad9571d369964116ce406f7930308610ede5d555c5340bb507ca0"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"1529a2dd9819ac7edd754917c22b79478defc83a97ee911ba7012f727e27c08f"}]} -->
 ## Tailscale tem etapa própria e fica em hold
 
 O pacote `tailscale` fica em `apt-mark hold` de propósito: a etapa DietPi não o troca. Só a etapa `tailscale` do canvas atualizacoes_diarias atualiza, pelo helper root `smart-home-tailscale-upgrade`. Ela instala só candidata mais nova, exige daemon `Running` na versão nova com a mesma configuração serve/funnel e, se algo faltar, reinstala a versão anterior. Não remova o hold para "destravar" o apt: o upgrade genérico perderia a conferência do acesso remoto.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"zerotier-vpn-reserva-isolada-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/zerotier/zerotier-one.service","sha256":"382d0a102306662ef515f5365bee549ac95633170aecc7df944b4c6bd95b40d2"},{"file":"scripts/zerotier/firewall.nft","sha256":"f0ca69a48c12e73b5b52f0a4013c3ceda52aec78200d5350ffd0bba967b3355b"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"318ab58140f1a7ce287ff5883d1f8528d32368b18a7dcbcb836914a13d646778"}]} -->
+<!-- memory-record {"id":"zerotier-vpn-reserva-isolada-pt-br","category":"LONG_LIVED_DECISION","kind":"PROJECT_DECISION","last_verified":"2026-12-26","evidence":[{"file":"scripts/zerotier/zerotier-one.service","sha256":"382d0a102306662ef515f5365bee549ac95633170aecc7df944b4c6bd95b40d2"},{"file":"scripts/zerotier/firewall.nft","sha256":"f0ca69a48c12e73b5b52f0a4013c3ceda52aec78200d5350ffd0bba967b3355b"},{"file":"docs/VPN_HEALTH_NOTIFICATIONS.md","sha256":"1529a2dd9819ac7edd754917c22b79478defc83a97ee911ba7012f727e27c08f"}]} -->
 ## ZeroTier é a VPN reserva isolada
 
 O ZeroTier roda ao lado do Tailscale com unidade systemd própria no lugar da que vem no pacote, que roda como root. Tem usuário dedicado, só capacidades de rede e não inicia sem a tabela nftables que deixa passar TCP 22 e 8123. O programa regrava o arquivo que limita as rotas do controlador para "qualquer", então a unidade o restaura antes de cada início. A faixa e o ID da rede ficam fora do Git. Depois de reinstalar ou atualizar o pacote, confirme que a unidade em uso ainda é a de /etc/systemd/system.

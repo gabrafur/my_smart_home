@@ -102,7 +102,7 @@ assert.equal(evaluate(store, 219000).notification, null, "119 s não confirma");
 let result = evaluate(store, 220000);
 assert.match(result.notification.notification.title, /TESTE.*Tailscale.*indisponível/);
 assert.equal(result.notification.notification.severity, "warning");
-assert.match(result.notification.notification.translations.en.message, /120 seconds: the VPN service is stopped/);
+assert.match(result.notification.notification.translations.en.message, /for at least 120 seconds: the service is stopped\. .+ What to do: /);
 assert.equal(result.publications.length, 3);
 assert.equal(evaluate(store, 221000).notification, null, "incidente aberto é deduplicado");
 let guarded = call(f.guard, result.notification, store);
@@ -131,7 +131,7 @@ call(f.internet_ingest, internet("online", 100000), stale);
 call(f.report_ingest, report(true, 100000), stale);
 evaluate(stale, 400000);
 result = evaluate(stale, 520000);
-assert.match(result.notification.notification.message, /deixou de atualizar/);
+assert.match(result.notification.notification.message, /o host deixou de informar/);
 
 // Backup VPN: own incident, own identifiers, never mixed with Tailscale.
 const both = (primary, backup, now) => {
@@ -148,8 +148,8 @@ assert.deepEqual(cycle(pair, 100000).map((entry) => entry.notification), [null, 
 let [main, backup] = cycle(pair, 220000);
 assert.equal(main.notification, null, "queda do ZeroTier não abre incidente do Tailscale");
 assert.match(backup.notification.notification.title, /TESTE.*ZeroTier.*indisponível/);
-assert.match(backup.notification.notification.message, /a VPN reserva ZeroTier permanece/);
-assert.match(backup.notification.notification.translations.en.message, /the backup ZeroTier VPN has been down/);
+assert.match(backup.notification.notification.message, /O acesso reserva pode falhar\. O que fazer: confira o ZeroTier/);
+assert.match(backup.notification.notification.translations.en.message, /Backup access may fail\. What to do: check ZeroTier/);
 assert.match(JSON.stringify(backup.notification), /vpn_vpn_backup_failure/);
 assert.doesNotMatch(JSON.stringify(backup.notification.notification), /vpn_vpn_primary_failure/);
 assert.deepEqual(backup.publications.map((entry) => entry.topic.split("/").slice(-2).join("/")).sort(),
@@ -176,6 +176,65 @@ for (const id of ["vpn_monitor_test_backup_down", "vpn_monitor_test_backup_up"])
 }
 assert.deepEqual(byId.get("vpn_monitor_test_backup_out").links, ["vpn_monitor_test_report_in"]);
 
+// Overlapping evaluations: only the first one announces and writes; the other stops.
+for (const [phase, healthy, build] of [["queda", false, "down_build"], ["volta", true, "recovery_build"]]) {
+  const race = context();
+  call(f.policy_store, call(f.policy_validate, { payload: defaults }, race), race);
+  call(f.internet_ingest, internet("online", 100000), race);
+  call(f.report_ingest, both(true, false, 100000), race);
+  cycle(race, 100000);
+  if (healthy) {
+    cycle(race, 220000);
+    call(f.report_ingest, both(true, true, 230000), race);
+    cycle(race, 230000);
+  }
+  const now = healthy ? 300000 : 220000;
+  const start = () => {
+    const loaded = call(f.policy_load, { _vpn_test: true, vpn_now: now, payload: { test_mode: true } }, race);
+    const message = call(f.facts_read, loaded, race)[0][1];
+    return healthy ? call(f.recovery_update, message, race) : call(f.offline_update, call(f.failure_update, message, race), race);
+  };
+  const [first, second] = [start(), start()];
+  const announced = call(f[build], first, race);
+  assert.equal(announced[0].payload.vpn_role, "vpn_backup", phase);
+  assert.equal(call(f[build], second, race), null, `${phase}: a segunda avaliação não avisa`);
+  assert.equal(call(f.state_write, structuredClone(second), race), null, `${phase}: a segunda não sobrescreve`);
+  assert.ok(call(f.state_write, announced[1], race));
+  assert.equal(race.stores.default.get("vpn_monitor_state_v1__test").vpn_backup.incident_open, !healthy);
+}
+// A routine check that ends first must not cancel the notice decided beside it.
+{
+  const race = context();
+  call(f.policy_store, call(f.policy_validate, { payload: defaults }, race), race);
+  call(f.internet_ingest, internet("online", 100000), race);
+  call(f.report_ingest, both(true, false, 100000), race);
+  cycle(race, 100000);
+  const read = (now) => call(f.failure_update, call(f.facts_read, call(f.policy_load, { _vpn_test: true, vpn_now: now, payload: { test_mode: true } }, race), race)[0][1], race);
+  const [check, confirmed] = [read(219999), read(220000)];
+  assert.ok(call(f.state_write, check, race));
+  const announced = call(f.down_build, call(f.offline_update, confirmed, race), race);
+  assert.equal(announced[0].notification.id, "vpn_vpn_backup_failure");
+  assert.equal(call(f.state_write, structuredClone(check), race), null, "a checagem antiga não apaga o incidente");
+  assert.ok(call(f.state_write, announced[1], race));
+  assert.equal(race.stores.default.get("vpn_monitor_state_v1__test").vpn_backup.incident_open, true);
+}
+// A message of the previous version, caught by the swap, changes nothing and keeps the right name.
+const older = () => ({ policy: defaults, vpn: { test_mode: true, suffix: "__test", now: 1, current: { phase: "offline" }, report: {}, internet: {} } });
+const before = structuredClone(pair.stores.default.get("vpn_monitor_state_v1__test"));
+for (const name of ["down_build", "recovery_build", "state_write", "publications_build"]) assert.equal(call(f[name], older(), pair), null, name);
+assert.deepEqual(pair.stores.default.get("vpn_monitor_state_v1__test"), before);
+assert.match(call(f.notification_catalog, { ...older(), notification: {} }, pair).notification.title, /^VPN Tailscale: indisponível$/);
+// Status: silent in TESTE, one line for every VPN in production.
+const shown = [];
+const live = context();
+live.set("vpn_monitor_state_v1", { vpn_primary: { phase: "online", label: "Tailscale" }, vpn_backup: { phase: "offline", label: "ZeroTier" } }, "persistent");
+const status = (testMode) => f.publications_build({ vpn: { role: "vpn_backup", test_mode: testMode, suffix: testMode ? "__test" : "", store: testMode ? undefined : "persistent",
+  current: { phase: "offline" }, report: {}, internet: {} } }, live, { status: (value) => shown.push(value) }, Buffer);
+status(true);
+assert.deepEqual(shown, []);
+status(false);
+assert.deepEqual(shown, [{ fill: "red", shape: "ring", text: "Tailscale: online · ZeroTier: offline" }]);
+
 assert.equal(byId.get("vpn_monitor_notify_dispatch")?.type, "change");
 assert.match(byId.get("vpn_monitor_notify_dispatch__mobile_prepare")?.rules?.find((rule) => rule.p === "notification")?.to ?? "", /"recipients":\["resident_primary"\]/);
 assert.equal(byId.has("vpn_monitor_notify_dispatch__mobile_secondary_prepare"), false);
@@ -189,4 +248,4 @@ assert.equal(byId.get("vpn_monitor_internet_in")?.topic, "nodered/infrastructure
 for (const node of tabNodes.filter((entry) => entry.type === "function" && entry.id !== "vpn_monitor_discovery")) {
   assert.ok(node.func.length < 2000, `JavaScript residual grande: ${node.id} (${node.func.length})`);
 }
-console.log("VPN visual flow: policy bounds, suppression, failure, recovery, dedupe, backup VPN and dry-run passed.");
+console.log("VPN visual flow: policy bounds, suppression, failure, recovery, dedupe, backup VPN, overlap, version swap and dry-run passed.");

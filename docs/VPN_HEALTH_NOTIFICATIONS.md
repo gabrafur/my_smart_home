@@ -33,7 +33,9 @@ O tab combina o relatório do host com o estado retained produzido pelo tab
 - relatório do host sem atualização por três minutos: abre incidente de
   telemetria, desde que a internet permaneça online;
 - VPN saudável por um minuto após incidente: envia recuperação;
-- incidente aberto é deduplicado e só repete após 24 horas.
+- incidente aberto é deduplicado e só repete após 24 horas;
+- duas avaliações simultâneas da mesma VPN geram um só aviso: cada aviso avança
+  a revisão (`rev`) do estado, e a avaliação que começou antes dele para sem gravar.
 
 Esses tempos são definidos uma única vez no grupo visual de política: falha
 120 s (limite 1–600), recovery 60 s (1–300), relatório stale 180 s (30–900) e
