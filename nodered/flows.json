@@ -413,7 +413,11 @@
             "storage_visual_manual_exec_out",
             "storage_visual_manual_host_out",
             "storage_visual_manual_status_out",
-            "storage_visual_retry_read_in"
+            "storage_visual_retry_read_in",
+            "notification_hub_wire_out_9434625bff46",
+            "notification_hub_wire_out_769df7f216d2",
+            "notification_hub_wire_in_0a8fddc8154d",
+            "notification_hub_wire_in_1e4e53fb145e"
         ],
         "style": {
             "color": "#3fadb5",
@@ -6099,7 +6103,9 @@
             "arrival_context_cycle_input_out",
             "45cb8ce559f5a522",
             "9f9a1fe3c4afc387",
-            "arrival_context_snapshot_out"
+            "arrival_context_snapshot_out",
+            "notification_hub_wire_out_ec8f33819a2e",
+            "notification_hub_wire_in_425c2f77413d"
         ],
         "style": {
             "color": "#1f2937",
@@ -18547,7 +18553,7 @@
         "type": "inject",
         "wires": [
             [
-                "storage_read_ha"
+                "notification_hub_wire_out_9434625bff46"
             ]
         ],
         "x": 480,
@@ -52327,7 +52333,7 @@
         "type": "inject",
         "wires": [
             [
-                "arrival_context_periodic_request_out"
+                "notification_hub_wire_out_ec8f33819a2e"
             ]
         ],
         "x": 289,
@@ -65803,13 +65809,13 @@
         "crontab": "",
         "g": "startup_control_group",
         "id": "startup_policy_default",
-        "name": "CONFIG: 180 s boot; 120 s conexões; liberar a cada 10 s",
+        "name": "CONFIG: 180 s boot; 120 s conexões; liberar a cada 10 s; HA carregando até 180 s",
         "once": true,
         "onceDelay": 0.1,
         "props": [
             {
                 "p": "payload",
-                "v": "{\"boot_grace_s\":180,\"connection_stable_s\":120,\"source_fresh_s\":120,\"release_spacing_s\":10,\"pending_ttl_s\":1800}",
+                "v": "{\"boot_grace_s\":180,\"connection_stable_s\":120,\"source_fresh_s\":120,\"release_spacing_s\":10,\"pending_ttl_s\":1800,\"ha_loading_max_s\":180}",
                 "vt": "json"
             }
         ],
@@ -65827,7 +65833,7 @@
     },
     {
         "finalize": "",
-        "func": "const p = msg.payload;\nconst limits = { boot_grace_s: [30, 900], connection_stable_s: [30, 600], source_fresh_s: [60, 600], release_spacing_s: [1, 60], pending_ttl_s: [60, 3600] };\nmsg.policy_valid = !!p && Object.entries(limits).every(([key, [min, max]]) => Number.isInteger(p[key]) && p[key] >= min && p[key] <= max);\nif (msg.policy_valid) msg.policy_candidate = { version: 1, ...Object.fromEntries(Object.keys(limits).map(k => [k, p[k]])) };\nreturn msg;",
+        "func": "const p = msg.payload;\nconst limits = { boot_grace_s: [30, 900], connection_stable_s: [30, 600], source_fresh_s: [60, 600], release_spacing_s: [1, 60], pending_ttl_s: [60, 3600], ha_loading_max_s: [30, 900] };\nmsg.policy_valid = !!p && Object.entries(limits).every(([key, [min, max]]) => Number.isInteger(p[key]) && p[key] >= min && p[key] <= max);\nif (msg.policy_valid) msg.policy_candidate = { version: 1, ...Object.fromEntries(Object.keys(limits).map(k => [k, p[k]])) };\nreturn msg;",
         "g": "startup_control_group",
         "id": "startup_policy_validate",
         "initialize": "",
@@ -66404,7 +66410,7 @@
     },
     {
         "finalize": "",
-        "func": "flow.set(\"startup_observations_v1__test\", {}, \"memoryOnly\"); flow.set(\"startup_lifecycle_v1__test\", {boot_at: 1000000, stable_since:null}, \"memoryOnly\"); return null;",
+        "func": "flow.set(\"startup_observations_v1__test\", {}, \"memoryOnly\"); flow.set(\"startup_lifecycle_v1__test\", {boot_at: 1000000, stable_since:null}, \"memoryOnly\"); flow.set(\"startup_ha_connected_at__test\", undefined, \"memoryOnly\"); return null;",
         "g": "startup_test_group",
         "id": "startup_reset",
         "initialize": "",
@@ -66681,6 +66687,11 @@
                 "name": "STARTUP_ORDER",
                 "type": "num",
                 "value": "0"
+            },
+            {
+                "name": "STARTUP_NEEDS",
+                "type": "str",
+                "value": "internet_vpn"
             }
         ],
         "id": "startup_readiness_gate",
@@ -66695,7 +66706,7 @@
                 "y": 100
             }
         ],
-        "info": "Fila volátil de uma intenção, coalescida. Não usar para comandos de dispositivos ou decisões já autorizadas. Revalida negócio após liberar.",
+        "info": "Fila volátil de uma intenção, coalescida. Não usar para comandos de dispositivos ou decisões já autorizadas. Revalida negócio após liberar. STARTUP_NEEDS=home_assistant espera somente o Home Assistant e não expira.",
         "name": "Aguardar internet e VPN estáveis",
         "out": [
             {
@@ -66741,7 +66752,7 @@
     },
     {
         "finalize": "",
-        "func": "// Latest intent only. Business decisions are made downstream again on release.\nconst test = msg._startup_test === true;\nconst suffix = test ? \"__test\" : \"\";\nconst now = Number(msg.startup_now ?? os.uptime() * 1000);\nif (msg._startup_tick !== true) {\n    const revision = Number(flow.get(\"startup_sequence\" + suffix, \"memoryOnly\") || 0) + 1;\n    flow.set(\"startup_sequence\" + suffix, revision, \"memoryOnly\");\n    flow.set(\"startup_pending\" + suffix, { message: msg, created_at: now, revision }, \"memoryOnly\");\n}\nconst pending = flow.get(\"startup_pending\" + suffix, \"memoryOnly\");\nconst ready = test ? flow.get(\"startup_test_readiness\", \"memoryOnly\") : global.get(\"startup_readiness_v1\", \"memoryOnly\");\nconst policy = global.get(\"startup_policy_v1\", \"memoryOnly\");\nmsg = { _startup_test: test, startup_now: now, pending, readiness: ready, policy,\n    startup_order: Number(env.get(\"STARTUP_ORDER\") || 0) };\nreturn msg;",
+        "func": "// Latest intent only. Business decisions are made downstream again on release.\nconst test = msg._startup_test === true;\nconst suffix = test ? \"__test\" : \"\";\nconst now = Number(msg.startup_now ?? os.uptime() * 1000);\nif (msg._startup_tick !== true) {\n    const revision = Number(flow.get(\"startup_sequence\" + suffix, \"memoryOnly\") || 0) + 1;\n    flow.set(\"startup_sequence\" + suffix, revision, \"memoryOnly\");\n    flow.set(\"startup_pending\" + suffix, { message: msg, created_at: now, revision }, \"memoryOnly\");\n}\nconst pending = flow.get(\"startup_pending\" + suffix, \"memoryOnly\");\nconst needsHa = env.get(\"STARTUP_NEEDS\") === \"home_assistant\";\nconst ready = test ? flow.get(\"startup_test_readiness\", \"memoryOnly\") : global.get(needsHa ? \"startup_ha_v1\" : \"startup_readiness_v1\", \"memoryOnly\");\nlet policy = global.get(\"startup_policy_v1\", \"memoryOnly\");\n// A startup read is still wanted after a long Home Assistant outage.\nif (needsHa && policy) policy = { ...policy, pending_ttl_s: Number.MAX_SAFE_INTEGER };\nmsg = { _startup_test: test, startup_now: now, pending, readiness: ready, policy,\n    startup_order: Number(env.get(\"STARTUP_ORDER\") || 0) };\nreturn msg;",
         "g": "startup_gate_group",
         "id": "startup_gate_buffer",
         "initialize": "",
@@ -69324,7 +69335,9 @@
             "rtx_metrics_live",
             "rtx_metrics_history",
             "rtx_metrics_host",
-            "rtx_metrics_snapshot_out"
+            "rtx_metrics_snapshot_out",
+            "startup_return_in_rtx_metrics_tick",
+            "notification_hub_wire_out_f455f84a3ccb"
         ],
         "style": {
             "color": "#1f2937",
@@ -69359,7 +69372,7 @@
         "type": "inject",
         "wires": [
             [
-                "rtx_metrics_usage"
+                "notification_hub_wire_out_f455f84a3ccb"
             ]
         ],
         "x": 230,
@@ -102512,7 +102525,7 @@
         "type": "inject",
         "wires": [
             [
-                "storage_visual_history_fetch"
+                "notification_hub_wire_out_769df7f216d2"
             ]
         ],
         "x": 300,
@@ -128928,5 +128941,838 @@
         "x": 1180,
         "y": 18370,
         "wires": []
+    },
+    {
+        "id": "startup_ha_group",
+        "type": "group",
+        "z": "startup_readiness_tab",
+        "name": "3. Home Assistant pronto: libera as leituras da partida uma vez por processo",
+        "style": {
+            "label": true,
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.35",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "notification_hub_wire_in_20342f71844c",
+            "notification_hub_wire_in_95734785f686",
+            "notification_hub_wire_out_20342f71844c",
+            "notification_hub_wire_out_95734785f686",
+            "startup_ha_dry",
+            "startup_ha_due",
+            "startup_ha_facts",
+            "startup_ha_probe",
+            "startup_ha_release",
+            "startup_ha_test_gate",
+            "startup_ha_tick",
+            "startup_ha_waiting",
+            "startup_test_ha_loading",
+            "startup_test_ha_running",
+            "startup_test_ha_timeout"
+        ],
+        "x": 64,
+        "y": 1200,
+        "w": 2300,
+        "h": 300
+    },
+    {
+        "id": "startup_ha_tick",
+        "type": "inject",
+        "name": "Verificar o Home Assistant — 5 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "5",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "x": 270,
+        "y": 1280,
+        "wires": [
+            [
+                "startup_ha_waiting"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_ha_waiting",
+        "type": "switch",
+        "name": "Já liberado neste processo?",
+        "property": "#:(memoryOnly)::startup_ha_v1.ready",
+        "propertyType": "global",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 610,
+        "y": 1280,
+        "wires": [
+            [],
+            [
+                "startup_ha_probe"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_ha_probe",
+        "type": "ha-api",
+        "name": "FONTE: estado do Home Assistant",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "debugenabled": false,
+        "protocol": "websocket",
+        "method": "get",
+        "path": "",
+        "data": "{\"type\":\"get_config\"}",
+        "dataType": "json",
+        "responseType": "json",
+        "outputProperties": [
+            {
+                "property": "payload",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "results"
+            }
+        ],
+        "x": 940,
+        "y": 1300,
+        "wires": [
+            [
+                "startup_ha_facts"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_ha_facts",
+        "type": "function",
+        "name": "Medir tempo de carga desde a conexão",
+        "func": "const test = msg._startup_test === true;\nconst key = \"startup_ha_connected_at\" + (test ? \"__test\" : \"\");\nconst maxSeconds = flow.get(\"startup_policy_v1\", \"persistent\")?.ha_loading_max_s;\nif (!Number.isInteger(maxSeconds)) return null;\nconst now = Number(msg.startup_now ?? os.uptime() * 1000);\nconst connectedAt = flow.get(key, \"memoryOnly\") ?? now;\nflow.set(key, connectedAt, \"memoryOnly\");\n// Entities load after the connection opens; a stuck integration must not hold the reads forever.\nconst running = msg.payload?.state === \"RUNNING\";\nconst ready = running || now - connectedAt >= maxSeconds * 1000;\nconst reason = running ? \"running\" : ready ? \"loading_timeout\" : \"loading\";\nif (!test) node.status({ fill: ready ? \"green\" : \"yellow\", shape: ready ? \"dot\" : \"ring\", text: reason });\n// The configuration reply also carries the house location; keep only the decision.\nreturn { _startup_test: test, payload: reason, startup_ha: { version: 1, ready, reason, ready_since: ready ? now : null } };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [
+            {
+                "var": "os",
+                "module": "os"
+            }
+        ],
+        "x": 1270,
+        "y": 1300,
+        "wires": [
+            [
+                "startup_ha_due"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_ha_due",
+        "type": "switch",
+        "name": "Em execução ou prazo de carga vencido?",
+        "property": "startup_ha.ready",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1610,
+        "y": 1300,
+        "wires": [
+            [
+                "startup_ha_test_gate"
+            ],
+            []
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_ha_test_gate",
+        "type": "switch",
+        "name": "TESTE sem liberar?",
+        "property": "_startup_test = true",
+        "propertyType": "jsonata",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1910,
+        "y": 1300,
+        "wires": [
+            [
+                "startup_ha_dry"
+            ],
+            [
+                "startup_ha_release"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_ha_release",
+        "type": "change",
+        "name": "Liberar leituras da partida",
+        "rules": [
+            {
+                "t": "set",
+                "p": "#:(memoryOnly)::startup_ha_v1",
+                "pt": "global",
+                "to": "startup_ha",
+                "tot": "msg"
+            }
+        ],
+        "x": 2180,
+        "y": 1340,
+        "wires": [],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_ha_dry",
+        "type": "function",
+        "name": "TESTE FINAL: liberação simulada",
+        "func": "msg.payload = { simulated: true, dispatched: false, decision: msg.payload ?? msg.startup_decision ?? \"release\" };\nflow.set(\"startup_last_dry_run\", msg.payload, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: \"TESTE: sem efeito externo\" });\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2180,
+        "y": 1260,
+        "wires": [],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_test_ha_loading",
+        "type": "inject",
+        "name": "TESTE: HA carregando",
+        "props": [
+            {
+                "p": "_startup_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"state\":\"STARTING\"}",
+                "vt": "json"
+            },
+            {
+                "p": "startup_now",
+                "v": "1000000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 1,
+        "topic": "",
+        "x": 300,
+        "y": 1420,
+        "wires": [
+            [
+                "notification_hub_wire_out_95734785f686"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_test_ha_timeout",
+        "type": "inject",
+        "name": "TESTE: HA ainda carregando após 180 s",
+        "props": [
+            {
+                "p": "_startup_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"state\":\"STARTING\"}",
+                "vt": "json"
+            },
+            {
+                "p": "startup_now",
+                "v": "1180000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 1,
+        "topic": "",
+        "x": 680,
+        "y": 1420,
+        "wires": [
+            [
+                "notification_hub_wire_out_20342f71844c"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_test_ha_running",
+        "type": "inject",
+        "name": "TESTE: HA em execução",
+        "props": [
+            {
+                "p": "_startup_test",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "payload",
+                "v": "{\"state\":\"RUNNING\"}",
+                "vt": "json"
+            },
+            {
+                "p": "startup_now",
+                "v": "1010000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 1,
+        "topic": "",
+        "x": 1080,
+        "y": 1420,
+        "wires": [
+            [
+                "startup_ha_facts"
+            ]
+        ],
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group"
+    },
+    {
+        "id": "startup_callers_62bb822e033d1623",
+        "type": "group",
+        "z": "62bb822e033d1623",
+        "name": "Partida: leituras aguardam o Home Assistant",
+        "style": {
+            "label": true,
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.35",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "notification_hub_wire_in_ec8f33819a2e",
+            "notification_hub_wire_out_425c2f77413d",
+            "startup_caller_95b96f6148078491"
+        ],
+        "x": 64,
+        "y": 2891,
+        "w": 1700,
+        "h": 160,
+        "startup_managed": true
+    },
+    {
+        "id": "startup_caller_95b96f6148078491",
+        "type": "subflow:startup_readiness_gate",
+        "name": "Contexto aguarda o HA",
+        "env": [
+            {
+                "name": "STARTUP_NEEDS",
+                "value": "home_assistant",
+                "type": "str"
+            }
+        ],
+        "x": 350,
+        "y": 2976,
+        "wires": [
+            [
+                "notification_hub_wire_out_425c2f77413d"
+            ]
+        ],
+        "startup_managed": true,
+        "startup_original_wires": [
+            [
+                "notification_hub_wire_out_425c2f77413d"
+            ]
+        ],
+        "z": "62bb822e033d1623",
+        "g": "startup_callers_62bb822e033d1623"
+    },
+    {
+        "id": "startup_callers_rtx_metrics_tab",
+        "type": "group",
+        "z": "rtx_metrics_tab",
+        "name": "Partida: leituras aguardam o Home Assistant",
+        "style": {
+            "label": true,
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.35",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "notification_hub_wire_in_f455f84a3ccb",
+            "startup_caller_rtx_metrics_tick",
+            "startup_return_out_rtx_metrics_tick"
+        ],
+        "x": 64,
+        "y": 1510,
+        "w": 1700,
+        "h": 160,
+        "startup_managed": true
+    },
+    {
+        "id": "startup_caller_rtx_metrics_tick",
+        "type": "subflow:startup_readiness_gate",
+        "name": "Métricas RTX aguardam o HA",
+        "env": [
+            {
+                "name": "STARTUP_NEEDS",
+                "value": "home_assistant",
+                "type": "str"
+            }
+        ],
+        "x": 350,
+        "y": 1595,
+        "wires": [
+            [
+                "startup_return_out_rtx_metrics_tick"
+            ]
+        ],
+        "startup_managed": true,
+        "startup_original_wires": [
+            [
+                "rtx_metrics_usage"
+            ]
+        ],
+        "z": "rtx_metrics_tab",
+        "g": "startup_callers_rtx_metrics_tab"
+    },
+    {
+        "id": "startup_return_out_rtx_metrics_tick",
+        "type": "link out",
+        "name": "Liberado",
+        "mode": "link",
+        "links": [
+            "startup_return_in_rtx_metrics_tick"
+        ],
+        "x": 570,
+        "y": 1595,
+        "wires": [],
+        "startup_managed": true,
+        "z": "rtx_metrics_tab",
+        "g": "startup_callers_rtx_metrics_tab"
+    },
+    {
+        "id": "startup_return_in_rtx_metrics_tick",
+        "type": "link in",
+        "z": "rtx_metrics_tab",
+        "g": "rtx_metrics_sources_group",
+        "name": "Liberado",
+        "links": [
+            "startup_return_out_rtx_metrics_tick"
+        ],
+        "x": 400,
+        "y": 415,
+        "wires": [
+            [
+                "rtx_metrics_usage"
+            ]
+        ],
+        "startup_managed": true
+    },
+    {
+        "id": "startup_callers_storage_health_tab",
+        "type": "group",
+        "z": "storage_health_tab",
+        "name": "Partida: leituras aguardam o Home Assistant",
+        "style": {
+            "label": true,
+            "fill": "#ccfbf1",
+            "fill-opacity": "0.35",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "notification_hub_wire_in_769df7f216d2",
+            "notification_hub_wire_in_9434625bff46",
+            "notification_hub_wire_out_0a8fddc8154d",
+            "notification_hub_wire_out_1e4e53fb145e",
+            "startup_caller_storage_health_tick",
+            "startup_caller_storage_visual_history_seed_tick"
+        ],
+        "x": 64,
+        "y": 3150,
+        "w": 1700,
+        "h": 160,
+        "startup_managed": true
+    },
+    {
+        "id": "startup_caller_storage_health_tick",
+        "type": "subflow:startup_readiness_gate",
+        "name": "Storage aguarda o HA",
+        "env": [
+            {
+                "name": "STARTUP_NEEDS",
+                "value": "home_assistant",
+                "type": "str"
+            }
+        ],
+        "x": 350,
+        "y": 3235,
+        "wires": [
+            [
+                "notification_hub_wire_out_0a8fddc8154d"
+            ]
+        ],
+        "startup_managed": true,
+        "startup_original_wires": [
+            [
+                "notification_hub_wire_out_0a8fddc8154d"
+            ]
+        ],
+        "z": "storage_health_tab",
+        "g": "startup_callers_storage_health_tab"
+    },
+    {
+        "id": "startup_caller_storage_visual_history_seed_tick",
+        "type": "subflow:startup_readiness_gate",
+        "name": "Histórico aguarda o HA",
+        "env": [
+            {
+                "name": "STARTUP_NEEDS",
+                "value": "home_assistant",
+                "type": "str"
+            }
+        ],
+        "x": 950,
+        "y": 3235,
+        "wires": [
+            [
+                "notification_hub_wire_out_1e4e53fb145e"
+            ]
+        ],
+        "startup_managed": true,
+        "startup_original_wires": [
+            [
+                "notification_hub_wire_out_1e4e53fb145e"
+            ]
+        ],
+        "z": "storage_health_tab",
+        "g": "startup_callers_storage_health_tab"
+    },
+    {
+        "id": "notification_hub_wire_out_9434625bff46",
+        "type": "link out",
+        "z": "storage_health_tab",
+        "g": "storage_group_health",
+        "name": "Encurtar: POLÍTICA: coletar a cada 15 min",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_9434625bff46"
+        ],
+        "x": 660,
+        "y": 590,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_9434625bff46",
+        "type": "link in",
+        "z": "storage_health_tab",
+        "g": "startup_callers_storage_health_tab",
+        "name": "Continuar: Storage aguarda o HA",
+        "links": [
+            "notification_hub_wire_out_9434625bff46"
+        ],
+        "x": 170,
+        "y": 3235,
+        "wires": [
+            [
+                "startup_caller_storage_health_tick"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_ec8f33819a2e",
+        "type": "link out",
+        "z": "62bb822e033d1623",
+        "g": "arrival_context_input_group",
+        "name": "Encurtar: POLÍTICA: reavaliar a cada 30 s",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_ec8f33819a2e"
+        ],
+        "x": 469,
+        "y": 250,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_ec8f33819a2e",
+        "type": "link in",
+        "z": "62bb822e033d1623",
+        "g": "startup_callers_62bb822e033d1623",
+        "name": "Continuar: Contexto aguarda o HA",
+        "links": [
+            "notification_hub_wire_out_ec8f33819a2e"
+        ],
+        "x": 170,
+        "y": 2976,
+        "wires": [
+            [
+                "startup_caller_95b96f6148078491"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_f455f84a3ccb",
+        "type": "link out",
+        "z": "rtx_metrics_tab",
+        "g": "rtx_metrics_sources_group",
+        "name": "Encurtar: Atualizar a cada 2 s",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_f455f84a3ccb"
+        ],
+        "x": 370,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_f455f84a3ccb",
+        "type": "link in",
+        "z": "rtx_metrics_tab",
+        "g": "startup_callers_rtx_metrics_tab",
+        "name": "Continuar: Métricas RTX aguardam o HA",
+        "links": [
+            "notification_hub_wire_out_f455f84a3ccb"
+        ],
+        "x": 170,
+        "y": 1595,
+        "wires": [
+            [
+                "startup_caller_rtx_metrics_tick"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_769df7f216d2",
+        "type": "link out",
+        "z": "storage_health_tab",
+        "g": "storage_group_health",
+        "name": "Encurtar: Recompor histórico ao iniciar e diariamente",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_769df7f216d2"
+        ],
+        "x": 480,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_769df7f216d2",
+        "type": "link in",
+        "z": "storage_health_tab",
+        "g": "startup_callers_storage_health_tab",
+        "name": "Continuar: Histórico aguarda o HA",
+        "links": [
+            "notification_hub_wire_out_769df7f216d2"
+        ],
+        "x": 770,
+        "y": 3235,
+        "wires": [
+            [
+                "startup_caller_storage_visual_history_seed_tick"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_95734785f686",
+        "type": "link out",
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group",
+        "name": "Encurtar: TESTE: HA carregando",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_95734785f686"
+        ],
+        "x": 480,
+        "y": 1420,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_95734785f686",
+        "type": "link in",
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group",
+        "name": "Continuar: Medir tempo de carga desde a conexão",
+        "links": [
+            "notification_hub_wire_out_95734785f686"
+        ],
+        "x": 930,
+        "y": 1400,
+        "wires": [
+            [
+                "startup_ha_facts"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_20342f71844c",
+        "type": "link out",
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group",
+        "name": "Encurtar: TESTE: HA ainda carregando após 180 s",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_20342f71844c"
+        ],
+        "x": 860,
+        "y": 1420,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_20342f71844c",
+        "type": "link in",
+        "z": "startup_readiness_tab",
+        "g": "startup_ha_group",
+        "name": "Continuar: Medir tempo de carga desde a conexão",
+        "links": [
+            "notification_hub_wire_out_20342f71844c"
+        ],
+        "x": 1270,
+        "y": 1400,
+        "wires": [
+            [
+                "startup_ha_facts"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_425c2f77413d",
+        "type": "link out",
+        "z": "62bb822e033d1623",
+        "g": "startup_callers_62bb822e033d1623",
+        "name": "Encurtar: Contexto aguarda o HA",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_425c2f77413d"
+        ],
+        "x": 530,
+        "y": 2976,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_425c2f77413d",
+        "type": "link in",
+        "z": "62bb822e033d1623",
+        "g": "arrival_context_input_group",
+        "name": "Continuar: Agenda → ciclo canônico",
+        "links": [
+            "notification_hub_wire_out_425c2f77413d"
+        ],
+        "x": 409,
+        "y": 350,
+        "wires": [
+            [
+                "arrival_context_periodic_request_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_0a8fddc8154d",
+        "type": "link out",
+        "z": "storage_health_tab",
+        "g": "startup_callers_storage_health_tab",
+        "name": "Encurtar: Storage aguarda o HA",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_0a8fddc8154d"
+        ],
+        "x": 530,
+        "y": 3235,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_0a8fddc8154d",
+        "type": "link in",
+        "z": "storage_health_tab",
+        "g": "storage_group_health",
+        "name": "Continuar: Ler storage e categorias no HA",
+        "links": [
+            "notification_hub_wire_out_0a8fddc8154d"
+        ],
+        "x": 590,
+        "y": 420,
+        "wires": [
+            [
+                "storage_read_ha"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_1e4e53fb145e",
+        "type": "link out",
+        "z": "storage_health_tab",
+        "g": "startup_callers_storage_health_tab",
+        "name": "Encurtar: Histórico aguarda o HA",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_1e4e53fb145e"
+        ],
+        "x": 1130,
+        "y": 3235,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_1e4e53fb145e",
+        "type": "link in",
+        "z": "storage_health_tab",
+        "g": "storage_group_health",
+        "name": "Continuar: Recorder · 8 dias",
+        "links": [
+            "notification_hub_wire_out_1e4e53fb145e"
+        ],
+        "x": 388,
+        "y": 450,
+        "wires": [
+            [
+                "storage_visual_history_fetch"
+            ]
+        ]
     }
 ]

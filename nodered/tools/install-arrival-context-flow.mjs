@@ -15,7 +15,9 @@ const flows = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
 const originalFlows = structuredClone(flows);
 const source = (name) => fs.readFileSync(path.join(functionsDir, name), "utf8").replace(/\r\n/g, "\n").trimEnd();
 const isObserverCoverage = (id) => typeof id === "string" && id.startsWith("global_observer_coverage__");
-const owned = (node) => node.id === TAB || (node.z === TAB && !isObserverCoverage(node.id));
+// The startup gate and its routes belong to install-startup-readiness.mjs, which runs last.
+const isStartupGate = (node) => node.startup_managed === true || node.id.startsWith("notification_hub_wire_");
+const owned = (node) => node.id === TAB || (node.z === TAB && !isObserverCoverage(node.id) && !isStartupGate(node));
 const removed = new Set(flows.filter(owned).map((node) => node.id));
 const next = flows.filter((node) => !owned(node));
 for (const node of next) {

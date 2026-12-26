@@ -685,11 +685,15 @@
         "startup_test_internet",
         "startup_test_vpn",
         "startup_test_offline",
-        "startup_test_unknown"
+        "startup_test_unknown",
+        "startup_test_ha_loading",
+        "startup_test_ha_timeout",
+        "startup_test_ha_running"
       ],
       "automated_test": "test-startup-readiness.mjs",
       "dry_run_terminal_ids": [
-        "startup_dry"
+        "startup_dry",
+        "startup_ha_dry"
       ],
       "reason": "Reset, internet sem VPN, ambas online, oscilação e unknown atravessam a mesma confirmação canônica; dry-run não altera prontidão de produção nem executa tarefas."
     },

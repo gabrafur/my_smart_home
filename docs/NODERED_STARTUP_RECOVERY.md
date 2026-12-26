@@ -17,6 +17,7 @@ watchdogs e os próprios monitores de internet/VPN continuam independentes.
 | `source_fresh_s` | 120 s | 60–600 s | Validade da publicação dos monitores |
 | `release_spacing_s` | 10 s | 1–60 s | Espaçamento entre classes de tarefa na retomada |
 | `pending_ttl_s` | 1.800 s | 60–3.600 s | Validade máxima de uma intenção pendente |
+| `ha_loading_max_s` | 180 s | 30–900 s | Espera máxima por um Home Assistant conectado que ainda carrega |
 
 Valores inválidos preservam a última política válida. A contagem usa o uptime
 monotônico do sistema, pelo módulo nativo `os`, para que o ajuste do relógio
@@ -55,6 +56,24 @@ intenção vencida é descartada; agendas e polling posteriores continuam normai
 Um restart perde apenas essas intenções voláteis, não o estado persistente dos
 incidentes. Não há promessa de execução retroativa de agendas perdidas enquanto
 o servidor esteve desligado.
+
+## Leituras que esperam o Home Assistant
+
+Na partida, o Node-RED conecta antes de o Home Assistant criar as entidades.
+As leituras em `STARTUP_HA_GUARDS` esperam apenas por ele, sem depender de
+internet ou VPN: contexto de chegadas (30 s), métricas RTX (2 s), coleta de
+armazenamento (15 min) e recomposição do histórico. Usam o mesmo subflow com
+`STARTUP_NEEDS=home_assistant`: guardam a última intenção, sem espaçamento nem
+validade, e liberam assim que o Home Assistant informa `RUNNING`.
+
+- Conectado e ainda carregando: libera após `ha_loading_max_s`.
+- Sem conexão: nada é lido. A consulta de estado falha a cada 5 s com
+  `NoConnectionError` e alimenta o incidente compartilhado do
+  [monitor global](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md), que avisa após a
+  confirmação de 60 s. O aviso só chega quando o Home Assistant volta. A espera
+  continua e as leituras retomam sozinhas.
+- A liberação vale até o Node-RED reiniciar. Um reinício só do Home Assistant
+  não bloqueia as leituras, porque os estados continuam em memória.
 
 Os demais tabs foram revisados: políticas, discovery, leitura local de
 resultados, histórico de notificações, saúde local e decisões residenciais
@@ -142,6 +161,9 @@ geometria aprovada e nós de outros domínios. Os adaptadores de mutação de ro
 e leitura de rede excedem 2.000 caracteres por manterem atômicos a comparação de
 versão e a recomposição de histórico; os testes limitam essas duas exceções a
 4.000 caracteres e as demais funções Zigbee a 2.000.
+
+No grupo do Home Assistant: reset, carregando, ainda carregando após 180 s e em
+execução; só os dois últimos chegam ao dry-run.
 
 No tab de retomada: reset, internet online, VPN online, renovação das duas
 observações em +120 s, offline e unknown. Confira o terminal dry-run. Os testes

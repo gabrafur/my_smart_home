@@ -17,6 +17,7 @@ watchdogs and the internet/VPN monitors themselves stay independent.
 | `source_fresh_s` | 120 s | 60–600 s | Validity of the monitors' publication |
 | `release_spacing_s` | 10 s | 1–60 s | Spacing between task classes on resume |
 | `pending_ttl_s` | 1,800 s | 60–3,600 s | Maximum validity of a pending intent |
+| `ha_loading_max_s` | 180 s | 30–900 s | Longest wait for a connected Home Assistant that is still loading |
 
 Invalid values keep the last valid policy. The count uses the system's
 monotonic uptime, through the native `os` module, so that the clock adjustment
@@ -57,6 +58,24 @@ open, disarm, lock or unlock. An expired intent is discarded; later schedules
 and polling continue normally. A restart only loses these volatile intents, not
 the persistent state of the incidents. There is no promise of retroactive
 execution of schedules missed while the server was off.
+
+## Reads that wait for Home Assistant
+
+At startup, Node-RED connects before Home Assistant creates its entities. The
+reads in `STARTUP_HA_GUARDS` wait only for it, regardless of internet or VPN:
+arrival context (30 s), RTX metrics (2 s), storage collection (15 min) and the
+history rebuild. They use the same subflow with `STARTUP_NEEDS=home_assistant`:
+they keep the latest intent, without spacing or expiry, and release it as soon
+as Home Assistant reports `RUNNING`.
+
+- Connected and still loading: released after `ha_loading_max_s`.
+- No connection: nothing is read. The state query fails every 5 s with
+  `NoConnectionError` and feeds the shared incident of the
+  [global monitor](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md), which alerts
+  after its 60 s confirmation. The alert only arrives when Home Assistant
+  returns. The wait goes on and the reads resume by themselves.
+- The release lasts until Node-RED restarts. A restart of Home Assistant alone
+  does not hold the reads, because the states stay in memory.
 
 The other tabs were reviewed: policies, discovery, local reading of results,
 notification history, local health and residential decisions start normally.
@@ -144,6 +163,9 @@ and nodes of other domains. The route mutation and network read adapters go over
 2,000 characters because they keep the version comparison and the history
 rebuild atomic; the tests limit those two exceptions to 4,000 characters and
 the other Zigbee functions to 2,000.
+
+In the Home Assistant group: reset, loading, still loading after 180 s and
+running; only the last two reach the dry-run.
 
 On the resume tab: reset, internet online, VPN online, renewal of both
 observations at +120 s, offline and unknown. Check the dry-run terminal. The
