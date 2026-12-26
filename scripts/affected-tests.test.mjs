@@ -160,3 +160,45 @@ test("the final pass includes quick checks and executes overlapping tests once",
   execFileSync(process.execPath, ["--input-type=module", "-e", run], { cwd: root, env, stdio: "pipe" });
   assert.equal(fs.readFileSync(path.join(root, "trace"), "utf8"), "D1");
 });
+
+test("nested Python success is scoped to this run, arguments, directory and environment", async () => {
+  const { discovery, receipt } = await import("./affected-python.mjs");
+  const cmd = discovery("tests/test_example.py");
+  const env = { PATH: "/bin", PYTHONPATH: "one" };
+  const proof = receipt("run", "/repo", cmd, env);
+  assert.equal(receipt("run", "/repo", cmd, { PYTHONPATH: "one", PATH: "/bin" }), proof);
+  assert.notEqual(receipt("run", "/repo", cmd, { ...env, PYTHONPATH: "two" }), proof);
+  assert.notEqual(receipt("run", "/repo", ["python3", ["-I", ...cmd[1]]], env), proof);
+  assert.notEqual(receipt("run", "/other", cmd, env), proof);
+  assert.notEqual(receipt("retry", "/repo", cmd, env), proof);
+});
+
+test("only a successful matching nested discovery covers a direct invocation", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "nested-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const file = "tests/test_probe.py";
+  fs.mkdirSync(path.join(root, "tests"));
+  fs.writeFileSync(path.join(root, file), [
+    "import pathlib,unittest", "class Probe(unittest.TestCase):", " def test_once(self):",
+    "  with pathlib.Path('trace').open('a') as f: f.write('1')"
+  ].join("\n"));
+  const helper = new URL("./affected-python.mjs", import.meta.url).href;
+  const selector = new URL("./affected-tests.mjs", import.meta.url).href;
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.AFFECTED_NONCE;
+  for (const [mutation, expected] of [["", "1"], ["process.env.TEST_DIFFERENT='1';", "11"]]) {
+    fs.writeFileSync(path.join(root, "trace"), "");
+    fs.writeFileSync(path.join(root, "a.test.mjs"), `
+      import test from "node:test";
+      import { nestedDiscovery } from ${JSON.stringify(helper)};
+      test("wrapper", t => {
+        ${mutation}
+        if (nestedDiscovery(t, "${file}").status !== 0) throw Error("failed");
+      });`);
+    const script = `import {main} from ${JSON.stringify(selector)};main(process.cwd(),["--run","a.test.mjs","${file}"])`;
+    execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env, stdio: "pipe" });
+    assert.equal(fs.readFileSync(path.join(root, "trace"), "utf8"), expected);
+  }
+});

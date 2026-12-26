@@ -1,3 +1,4 @@
+import { nestedDiscovery } from "../affected-python.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -9,8 +10,10 @@ const python = (prefix, file) => {
   return spawnSync(command, args, { encoding: "utf8", timeout: 60000 });
 };
 
-test("administrative approval applies only the exact approved plan", () => {
-  const run = python([], "test_admin_approval.py");
+test("administrative approval applies only the exact approved plan", t => {
+  const run = process.env.AFFECTED_NONCE && process.env.PYTHONDONTWRITEBYTECODE === "1"
+    ? nestedDiscovery(t, "scripts/raspberry-mcp/admin-approval/test_admin_approval.py")
+    : python([], "test_admin_approval.py");
   assert.equal(run.status, 0, run.stderr);
 });
 

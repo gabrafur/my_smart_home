@@ -26,6 +26,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { randomUUID } from "node:crypto";
+import { discovery, receipt } from "./affected-python.mjs";
 import { records } from "./memory-evidence.mjs";
 import { scanEntries } from "./privacy-check.mjs";
 
@@ -113,7 +115,7 @@ export function affectedTests(changed, testSources, tracked = changed, operators
 }
 
 export function commandFor(test) {
-  if (test.endsWith(".py")) return ["python3", ["-m", "unittest", "discover", "-s", path.dirname(test), "-p", path.basename(test)]];
+  if (test.endsWith(".py")) return discovery(test);
   if (/\.test\.m?js$/.test(test)) return ["node", ["--test", "--test-concurrency=1", test]];
   return ["node", [test]];
 }
@@ -236,11 +238,24 @@ export function main(root, argv) {
   if (!checks.size) console.error("Nenhuma verificação selecionada. Confira os alvos da área.");
   if (quick && !checks.size) process.exit(2);
   const failed = [];
+  const completed = new Set();
+  const nonce = randomUUID();
+  const paired = [...checks.keys()].some(file => file.endsWith(".py")) &&
+    !process.env.NODE_TEST_CONTEXT && !("AFFECTED_NONCE" in process.env);
   for (const [test, [command, args]] of checks) {
     // One test at a time, at low priority, as the host safety rules require.
+    if (command === "python3" && completed.has(receipt(nonce, root, [command, args], process.env))) {
+      console.error(`incluído em teste anterior: ${test}`);
+      continue;
+    }
+    const env = paired && command === "node" && args[0] === "--test"
+      ? { ...process.env, AFFECTED_NONCE: nonce } : process.env;
     const start = performance.now();
-    const result = spawnSync("nice", ["-n", "10", command, ...args], { cwd: root, encoding: "utf8", timeout: 300000 });
+    const result = spawnSync("nice", ["-n", "10", command, ...args], { cwd: root, env, encoding: "utf8", timeout: 300000 });
     const ok = result.status === 0;
+    if (ok && env !== process.env) {
+      for (const [, proof] of result.stdout.matchAll(/^# (affected-python-[0-9a-f]{64})$/gm)) completed.add(proof);
+    }
     console.error(`${ok ? "ok  " : "FAIL"} ${test} ${Math.round(performance.now() - start)}ms`);
     if (result.error) console.error(result.error.message);
     if (!ok) { failed.push(test); console.error(String(result.stdout ?? "").slice(-1500), String(result.stderr ?? "").slice(-1500)); }
