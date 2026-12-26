@@ -1,0 +1,93 @@
+name: nightly-image-publication
+run-name: image ${{ inputs.mode }} ${{ fromJSON(inputs.proposal).id }} ${{ fromJSON(inputs.proposal).sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      proposal:
+        description: Exact v1 image facts from the enrolled producer
+        required: true
+        type: string
+      mode:
+        description: Validate the commit in an isolated runner
+        required: true
+        type: choice
+        options: [check]
+        default: check
+
+permissions: {}
+
+jobs:
+  admit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require an enrolled dispatch on current main
+        env:
+          ACTOR: ${{ vars.NIGHTLY_IMAGE_ACTOR }}
+          INITIATOR: ${{ github.triggering_actor }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test -n "$ACTOR"
+          test "$GITHUB_ACTOR" = "$ACTOR"
+          test "$INITIATOR" = "$ACTOR"
+          test "$MODE" = check
+
+  check:
+    needs: admit
+    if: inputs.mode == 'check' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Validate sealed integration contracts against their historical revisions.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            nodered/package-lock.json
+            validation/package-lock.json
+
+      # Same interpreter as the Raspberry host (Debian trixie); ubuntu-latest moved to 3.14.
+      - name: Use Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install deterministic Chrome for layout checks
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          install-chromedriver: true
+
+      - name: Install the versioned hooks
+        run: make install-git-hooks
+
+      - name: Reconstruct the exact image-only commit
+        env:
+          IMAGE_PROPOSAL: ${{ inputs.proposal }}
+          IMAGE_NAME: ${{ secrets.NIGHTLY_IMAGE_NAME }}
+          IMAGE_EMAIL: ${{ secrets.NIGHTLY_IMAGE_EMAIL }}
+        run: python3 -ISB scripts/nightly-image-publication/hosted.py
+
+      - name: Run the canonical pre-push checks without a push
+        env:
+          CODEX_BROWSER: ${{ steps.setup-chrome.outputs.chrome-path }}
+          CODEX_CHROMEDRIVER: ${{ steps.setup-chrome.outputs.chromedriver-path }}
+        run: |
+          set -euo pipefail
+          printf 'refs/heads/main %s refs/heads/main %s\n' "$(git rev-parse HEAD)" "$GITHUB_SHA" |
+            .githooks/pre-push origin "$(git remote get-url origin)"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
