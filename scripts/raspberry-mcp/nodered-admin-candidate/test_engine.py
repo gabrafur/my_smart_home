@@ -519,7 +519,7 @@ class CandidateTests(unittest.TestCase):
         self.assertNotIn('d', self.transport.current['flows'][-1])
         self.assertEqual(len(self.transport.calls), 1)
 
-    def test_shared_daily_budget_and_spacing_apply_to_reverse_changes(self):
+    def test_spacing_applies_to_reverse_changes_without_a_daily_ceiling(self):
         self.apply()
         reverse = self.engine.rollback(OP, ROLLBACK)
         self.engine.validate(ROLLBACK)
@@ -527,15 +527,15 @@ class CandidateTests(unittest.TestCase):
             self.engine.apply(ROLLBACK, reverse['plan_sha256'], APPROVAL)
         self.now += 61
         self.engine.apply(ROLLBACK, reverse['plan_sha256'], APPROVAL)
-        for i in range(2):
+        for i in range(5):
             self.now += 61
             op = str(i + 4) * 32
             self.apply(op, self.approved(op, self.edits('return {...msg, payload: ' + str(i) + '};')))
-        self.now += 61
-        plan = self.approved('6' * 32, self.edits('return {...msg, payload: 7};'))
-        with self.assertRaisesRegex(ValueError, 'daily_deploy_budget'):
-            self.engine.apply('6' * 32, plan['plan_sha256'], APPROVAL)
-        self.assertEqual(len(self.transport.calls), 4)
+        self.now += 59
+        plan = self.approved('c' * 32, self.edits('return {...msg, payload: 7};'))
+        with self.assertRaisesRegex(ValueError, 'deploy_spacing'):
+            self.engine.apply('c' * 32, plan['plan_sha256'], APPROVAL)
+        self.assertEqual(len(self.transport.calls), 7)
 
     def test_symlink_receipt_and_directory_are_rejected(self):
         self.prepare()

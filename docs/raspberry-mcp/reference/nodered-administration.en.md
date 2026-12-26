@@ -280,7 +280,7 @@ only as `INVALID_ARGUMENT`. In the receipt of an uncertain deploy, it comes in
 | `validation_required`, `required_sealed_evidence_unavailable` | The exact plan is not validated or protected evidence is missing |
 | `review_profile_unconfirmed` | The author and the reviewers do not have the same recorded profile |
 | `owner_confirmation_missing`, `exact_operation_admission_missing` | The owner's decision or the admission of this operation is missing |
-| `daily_deploy_budget`, `deploy_spacing` | Four attempts were already made in 24 hours, or the last one is under 60 seconds old |
+| `deploy_spacing` | The last attempt is under 60 seconds old |
 | `prior_uncertain_deploy_requires_reconciliation` | Reconcile the earlier uncertain deploy |
 | `insufficient_execution_margin` | More than 22 seconds of the 45-second unit had passed before the write. Nothing was sent and no attempt was spent. Run the same plan again while it is valid |
 | `token_still_accepted` (session evidence) | The revocation answered success but Node-RED still accepted the token. The channel stays blocked. Inspect before any new session |
@@ -293,7 +293,7 @@ The read with `view=policy` shows a general block in `execution_blocker`. The
 reference list is `SAFE_REASONS`, in
 `scripts/raspberry-mcp/nodered-admin-candidate/gateway.py`. The installed executor
 recognizes more codes, such as `operation_missing`, `permission_denied` and
-`fixed_operation_timeout`, and counts component repairs toward the limit of four attempts.
+`fixed_operation_timeout`, and counts component repairs in the 60-second interval.
 
 ## Compatibility of the coordination records
 
@@ -417,7 +417,7 @@ reserve of up to 15 seconds remains for closings outside a session.
 | Latest start of the write | 22 seconds after the process starts |
 | Whole unit | 45 seconds |
 | Plan | up to 60 minutes, with a 90-second margin to finish |
-| Interval between deploys | 60 seconds; four attempts in 24 hours |
+| Interval between deploys | 60 seconds, with no daily limit |
 | Automatic closing | every 10 minutes, for sessions older than 2 minutes |
 
 **After a restart.** The nightly backup restarts Node-RED and the pins of the
@@ -581,9 +581,11 @@ The repair does not include running test injects in production.
 ## Activation and acceptance
 
 The proposed scope lasts 48 hours from activation, limited by the existing
-administrative deadline, without automatic renewal. Limits: four deploys per 24
-hours including rollbacks, a 60-second interval, a plan of up to 60 minutes, up
-to 128 nodes/1 MiB per change, 64 operations and 256 MiB of journal (512 MiB in the installed executor). There is no
+administrative deadline, without automatic renewal. There is no daily limit on
+deploys, by the owner's decision of 26/12/2026. The field
+`maximum_deploys_per_24h` stays in the policy without effect, because the
+reviewer keys are signed over it. Limits: a 60-second interval, also for
+rollbacks, a plan of up to 60 minutes, up to 128 nodes/1 MiB per change, 64 operations and 256 MiB of journal (512 MiB in the installed executor). There is no
 automatic purge of beforeimages or receipts. Native proofs have an additional
 64 MiB ceiling, up to 32 lock generations per operation; the authentication
 journal admits up to 1,023 sessions per grant, without deleting receipts to free

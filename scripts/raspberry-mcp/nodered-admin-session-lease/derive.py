@@ -42,7 +42,7 @@ EDITS = {
         need(not attempts or self.clock() - max(a['attempted_at'] for a in attempts) >= 60, 'deploy_spacing')
 """, """        need(validated and validated.get('plan_sha256') == digest(plan), 'validation_required')
         attempts = self.journal.attempts(self.clock() - 86400)
-        need(len(attempts) < self.policy['maximum_deploys_per_24h'], 'daily_deploy_budget')
+        # No daily ceiling (owner decision, 2026-12-26). The policy keeps the field because reviewer keys are signed over it.
         need(not attempts or self.clock() - max(a['attempted_at'] for a in attempts) >= 60, 'deploy_spacing')
 
     def precheck(self, operation_id):

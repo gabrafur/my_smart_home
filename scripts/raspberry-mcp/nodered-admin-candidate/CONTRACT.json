@@ -10,6 +10,9 @@
     "minimum_deploy_spacing_seconds": 60,
     "maximum_plan_age_seconds": 3600
   },
+  "policy_field_notes": {
+    "maximum_deploys_per_24h": "no effect since 2026-12-26: the engine has no daily ceiling; the value stays because reviewer keys are signed over this block"
+  },
   "transport_contract": {
     "fetch": "returns exact {rev: opaque nonempty string, flows: bounded full private node array}",
     "deploy": "deploy(revision,flows) sends NodeRED v2/nodes through sealed transport; returns {state:accepted,rev} or {state:conflict,effect_proven_absent:true}; all other outcomes uncertain",
