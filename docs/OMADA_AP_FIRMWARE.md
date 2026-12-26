@@ -25,7 +25,8 @@ modelo ou de outra região são ignorados. A página do Brasil não lista firmwa
 a consulta usa a região US: confira a região na etiqueta do AP antes de instalar.
 
 - Agenda: 06:40, 180 s depois de o Node-RED subir e pelo botão "Consultar versões agora" do canvas.
-- Falha na consulta: o último valor continua por até 72 h, com a data dele. Depois vira `sem leitura`.
+- Falha na consulta: o último valor continua, com a data dele, até a primeira consulta que o encontrar com mais de 48 h (até 72 h no total). Depois vira `sem leitura`. Sem publicação nova por 25 h, o sensor fica indisponível.
+- Endereço final ou produto diferente do pedido: `sem leitura`.
 - Data exibida: a mais antiga entre as versões mostradas.
 - Mudança no formato da página: `sem leitura`, sem aviso no celular.
 

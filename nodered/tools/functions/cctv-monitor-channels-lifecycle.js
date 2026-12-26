@@ -17,7 +17,7 @@ let shrank = false;
 let retired = false;
 for (const [id, channel] of Object.entries(c.channels)) {
     const since = channel.since === null ? null : Math.max(channel.since, c.nvr.since);
-    const elapsed = since === null ? null : (c.now - since) / 1000;
+    const elapsed = since === null ? null : Math.min((c.now - since) / 1000, channel.elapsed_s);
     if (!members[id] && channel.state === "offline" && elapsed >= c.policy.channel_offline_confirm_s) {
         members[id] = since;
         grew = true;

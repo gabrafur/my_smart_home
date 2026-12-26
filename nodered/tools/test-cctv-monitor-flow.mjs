@@ -264,17 +264,22 @@ assert.ok(alert.alert.message.includes(`desde ${at(1000)} foi encerrado`), "reco
 step("uplink", 3000, null, "offline");
 step("state", 3010, "nvr", "off");
 assert.deepEqual(step("evaluate", 3400), [], "no outage without the local network confirmed");
-alert = one(step("uplink", 3500, null, "online"), "cctv_nvr_offline", "create");
-assert.deepEqual(step("evaluate", 3510), [], "no duplicate once confirmed");
+assert.deepEqual(step("uplink", 3500, null, "online"), [], "an old off waits the whole confirmation once the network is confirmed");
+assert.deepEqual(step("evaluate", 3600), []);
+step("uplink", 3610, null, "offline");
+step("uplink", 3620, null, "online");
+assert.deepEqual(step("evaluate", 3700), [], "a prerequisite that drops restarts the count");
+alert = one(step("evaluate", 3800), "cctv_nvr_offline", "create");
+assert.deepEqual(step("evaluate", 3810), [], "no duplicate once confirmed");
 assert.equal(alert.payload.first_detected_at, at(3010));
-step("state", 3600, "nvr", "on");
-one(step("evaluate", 3721), "cctv_nvr_offline", "dismiss");
+step("state", 3820, "nvr", "on");
+one(step("evaluate", 3941), "cctv_nvr_offline", "dismiss");
 // A channel removed from the policy leaves silently, never as "all back".
-step("state", 3800, "07", "off");
-one(step("evaluate", 4101), "cctv_channels_offline", "create");
+step("state", 3950, "07", "off");
+one(step("evaluate", 4251), "cctv_channels_offline", "create");
 const { "07": _removed, ...withoutGarage } = POLICY_DEFAULTS.channels;
 run(P + "policy_store", { payload: { ...POLICY_DEFAULTS, channels: withoutGarage } });
-alert = one(step("evaluate", 4200), "cctv_channels_offline", "dismiss");
+alert = one(step("evaluate", 4260), "cctv_channels_offline", "dismiss");
 assert.equal(alert.payload.reason, "retired");
 assert.equal(alert.payload.mobile_notification, false);
 run(P + "policy_store", { payload: POLICY_DEFAULTS });
@@ -293,6 +298,16 @@ const tick = (when, live = true) => {
   return delivered;
 };
 const base = Date.parse("2026-12-22T01:00:00Z");
+const haUp = () => run(P + "observe", { status: { fill: "green", shape: "dot", text: "home-assistant.status.running" } });
+// First evaluation after a start: an old "off" in the cache is not an outage yet.
+haCache = [state("nvr", "off", base - 9 * 3600e3)];
+assert.deepEqual(tick(base - 8 * 3600e3), [], "Home Assistant still unknown");
+assert.deepEqual(tick(base - 8 * 3600e3 + 600e3), [], "an unconfirmed Home Assistant never opens an incident");
+haUp();
+assert.deepEqual(tick(base - 8 * 3600e3 + 630e3), []);
+assert.deepEqual(tick(base - 8 * 3600e3 + 780e3), [], "180 s count from the first confirmed reading");
+assert.equal(tick(base - 8 * 3600e3 + 811e3).length, 2);
+contexts.get(TAB).maps.persistent.delete("cctv_monitor_incidents_v1");
 // No probe yet (owner has not created it): silent until the liveness window.
 haCache = [];
 assert.deepEqual(tick(base), [], "missing probe is unknown and silent");
@@ -330,6 +345,7 @@ run(P + "observe", { status: { fill: "green", shape: "dot", text: "home-assistan
 haCache[0] = state("nvr", "off", later + 100e3);
 contexts.get(TAB).maps.memoryOnly.clear();
 contexts.get(TAB).maps.default.clear();
+haUp();
 assert.deepEqual(tick(later + 1000e3, false), [], "restart before the live internet state: unknown, silent");
 assert.deepEqual(tick(later + 1030e3), [], "no duplicate after the restart");
 uplink("online", true);
@@ -361,6 +377,7 @@ for (const copy of [alert.alert, sent[0].msg.alert]) {
   assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(copy.title + copy.message), "no manual emoji");
   assert.ok(copy.title.replace(/^TESTE — /, "").length <= 45, "title within the standard");
 }
+assert.doesNotMatch(sent[0].msg.alert.message, /volta a mostrar/, "a ping does not prove video");
 console.log("cctv monitor flow: structure, TESTE sequence, prerequisites, probe liveness, channels and production lifecycle ok");
 
 // Access projection and owner notifications use the real dispatch guard.

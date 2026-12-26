@@ -1,6 +1,7 @@
 // No source in the house reports the installed version or the hardware generation: the state stays
 // "sem leitura", missing readings are null and nothing here compares versions or offers an installation.
-const KEEP_MS = 72 * 3600000;
+// Checked at each daily attempt: 48 h here keeps any value on display under 72 h.
+const KEEP_MS = 48 * 3600000;
 const test = msg._daily_update_test === true;
 const store = test ? "memoryOnly" : "persistent";
 const key = "omada_ap_official_v1" + (test ? "__test" : "");
@@ -39,6 +40,7 @@ return [[
     { ...base, topic: "homeassistant/sensor/ap_eap650_firmware/config", payload: JSON.stringify({
         name: "Firmware dos APs EAP650", unique_id: "node_red_ap_eap650_firmware",
         default_entity_id: "sensor.ap_eap650_firmware", icon: "mdi:access-point",
+        expire_after: 90000,
         state_topic: `${topic}/state`, json_attributes_topic: `${topic}/attributes`
     }) },
     { ...base, topic: `${topic}/attributes`, payload: JSON.stringify(attributes) },

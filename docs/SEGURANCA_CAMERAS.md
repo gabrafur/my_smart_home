@@ -240,6 +240,8 @@ A fonte é a integração nativa **Ping (ICMP)** do Home Assistant:
   rede local, para uma falha de rede do Raspberry Pi não parecer queda do NVR.
   Ausente, `unavailable`, `unknown`, rede não confirmada ou Home Assistant
   desconectado = `unknown`. `unknown` nunca abre nem fecha incidente.
+- **Contagem:** o tempo só corre com o Home Assistant confirmado e, para
+  `offline`, com a rede local também. Se um deles cair, a contagem recomeça.
 - **NVR:** `offline` por 180 s abre um incidente crítico; `online` por 120 s o
   encerra com aviso de retorno.
 - **Canais:** só são julgados com o NVR confirmado `online` (pré-requisito).

@@ -35,7 +35,7 @@ export function installOmadaApFirmwareFlow(nodes, previous) {
   const isTest = { property: "_daily_update_test", propertyType: "msg", rules: [{ t: "true" }, { t: "else" }], checkall: "true", repair: false, outputs: 2 };
 
   put(group, "architecture", "comment", "Só leitura: versão instalada fica “sem leitura” e a atualização é feita pelo proprietário no app Omada", 760, y + 40, [], {
-    info: "Todo dia às 06:40 e ao subir, lê as páginas públicas da TP-Link para o EAP650 V1, V2 e V3 (região US). A casa não tem fonte para a versão instalada nem para a geração do hardware: ninguém compara versões, nada é declarado em dia e não existe caminho de instalação. Falha na consulta mantém o último valor por até 72 h, com a data dele. Detalhes: docs/OMADA_AP_FIRMWARE.md.",
+    info: "Todo dia às 06:40 e ao subir, lê as páginas públicas da TP-Link para o EAP650 V1, V2 e V3 (região US). A casa não tem fonte para a versão instalada nem para a geração do hardware: ninguém compara versões, nada é declarado em dia e não existe caminho de instalação. Falha na consulta mantém o último valor, com a data dele, até a primeira consulta que o encontrar com mais de 48 h, ou seja, até 72 h. Detalhes: docs/OMADA_AP_FIRMWARE.md.",
   });
   inject(group, "daily", "Todo dia às 06:40", [{ p: "payload" }], 190, y + 100, "prepare", { crontab: "40 06 * * *" });
   inject(group, "startup", "Ao subir (após 180 s)", [{ p: "payload" }], 200, y + 160, "prepare", { once: true, onceDelay: 180 });
@@ -60,7 +60,7 @@ export function installOmadaApFirmwareFlow(nodes, previous) {
     topic: "", qos: "1", retain: "", respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: mqtt.broker,
   });
 
-  const page = (title) => `<script>["${title}"]</script>`;
+  const page = (title) => `<title>EAP650 | Omada Network Support</title><script>["${title}"]</script>`;
   const pages = {
     v1: page("EAP650(US)_V1_1.3.13 Build 20260828"),
     v2: page("EAP650(US)_V2_1.5.6 Build 20260629"),

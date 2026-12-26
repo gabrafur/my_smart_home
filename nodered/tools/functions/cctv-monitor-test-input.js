@@ -7,6 +7,7 @@ const now = Number(msg.cctv_now);
 const event = msg.cctv_test_event;
 if (event === "reset") {
     flow.set(OBS, { ha_link: "up", uplink_sim: "online", entities: {} }, "memoryOnly");
+    flow.set("cctv_monitor_test_ready", {}, "memoryOnly");
     flow.set("cctv_monitor_test_incidents_v1", { nvr: null, channels: null }, "memoryOnly");
     node.status({ fill: "blue", shape: "dot", text: "TESTE CFTV: estado sintético zerado" });
     return null;

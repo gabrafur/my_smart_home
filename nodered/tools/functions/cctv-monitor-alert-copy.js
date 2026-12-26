@@ -18,17 +18,17 @@ const cams = (word) => ids.map((id) => `${word} ${id} (${a.labels[id] ?? id})`);
 const open = !["closed", "retired"].includes(a.event);
 const key = `${a.target}:${open ? "open" : a.event}`;
 const copy = {
-    "nvr:open": [["CFTV: gravador sem resposta", `O gravador das câmeras (NVR) não responde na rede desde ${iso(first)}. O painel Segurança fica sem imagem ao vivo e a gravação pode ter parado. O que fazer: confira se o NVR está ligado e com o cabo de rede conectado.`],
-        ["CCTV: recorder not responding", `The camera recorder (NVR) has not responded on the network since ${iso(first)}. The Security dashboard has no live video and recording may have stopped. What to do: check that the NVR is powered on and its network cable is connected.`]],
+    "nvr:open": [["CFTV: gravador sem resposta", `O gravador das câmeras (NVR) não responde na rede desde ${iso(first)}. O vídeo ao vivo e a gravação podem ter parado. O que fazer: confira se o NVR está ligado e com o cabo de rede conectado.`],
+        ["CCTV: recorder not responding", `The camera recorder (NVR) has not responded on the network since ${iso(first)}. Live video and recording may have stopped. What to do: check that the NVR is powered on and its network cable is connected.`]],
     "nvr:closed": () => {
         const minutes = Math.max(1, Math.round((a.recovered_at - first) / 60000));
-        return [["CFTV: gravador voltou a responder", `O gravador das câmeras (NVR) responde de novo. Ficou ${elapsedText(minutes, "pt-BR")} sem resposta, a partir de ${iso(first)}. O painel Segurança volta a mostrar as câmeras.`],
-            ["CCTV: recorder responding again", `The camera recorder (NVR) is responding again. It went ${elapsedText(minutes, "en")} without response, starting ${iso(first)}. The Security dashboard shows the cameras again.`]];
+        return [["CFTV: gravador voltou a responder", `O gravador das câmeras (NVR) responde de novo. Ficou ${elapsedText(minutes, "pt-BR")} sem resposta, a partir de ${iso(first)}. Isso não confirma vídeo nem gravação: confira o painel Segurança.`],
+            ["CCTV: recorder responding again", `The camera recorder (NVR) is responding again. It went ${elapsedText(minutes, "en")} without response, starting ${iso(first)}. This does not prove video or recording: check the Security dashboard.`]];
     },
     "channels:open": () => [[many ? `CFTV: ${ids.length} câmeras sem resposta` : "CFTV: câmera sem resposta",
-        `Sem resposta desde ${iso(first)}: ${join(cams("câmera"), "e")}. O gravador segue respondendo, mas ${many ? "esses canais ficam" : "esse canal fica"} sem imagem ao vivo e ${many ? "podem" : "pode"} não estar gravando. O que fazer: confira a alimentação e o cabo de rede ${many ? "das câmeras" : "da câmera"}.`],
+        `Sem resposta desde ${iso(first)}: ${join(cams("câmera"), "e")}. O gravador segue respondendo, mas ${many ? "esses canais podem" : "esse canal pode"} estar sem imagem e sem gravar. O que fazer: confira a alimentação e o cabo de rede ${many ? "das câmeras" : "da câmera"}.`],
         [many ? `CCTV: ${ids.length} cameras not responding` : "CCTV: camera not responding",
-        `Not responding since ${iso(first)}: ${join(cams("camera"), "and")}. The recorder is still responding, but ${many ? "these channels have" : "this channel has"} no live video and may not be recording. What to do: check the power and network cable of ${many ? "these cameras" : "this camera"}.`]],
+        `Not responding since ${iso(first)}: ${join(cams("camera"), "and")}. The recorder is still responding, but ${many ? "these channels" : "this channel"} may have no live video or recording. What to do: check the power and network cable of ${many ? "these cameras" : "this camera"}.`]],
     "channels:closed": [["CFTV: câmeras voltaram a responder", `Todas as câmeras monitoradas voltaram a responder. O incidente aberto desde ${iso(first)} foi encerrado.`],
         ["CCTV: cameras responding again", `Every monitored camera is responding again. The incident open since ${iso(first)} was closed.`]],
     "channels:retired": [["CFTV: aviso de câmera removido", "O canal saiu da política do monitoramento e o aviso foi removido."],

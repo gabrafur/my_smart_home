@@ -237,6 +237,8 @@ The source is Home Assistant's native **Ping (ICMP)** integration:
   Raspberry Pi network fault does not look like an NVR outage. Missing,
   `unavailable`, `unknown`, an unconfirmed network or a disconnected Home
   Assistant = `unknown`. `unknown` never opens or closes an incident.
+- **Count:** time runs only while Home Assistant is confirmed and, for
+  `offline`, the local network too. If one of them drops, the count restarts.
 - **NVR:** `offline` for 180 s opens a critical incident; `online` for 120 s
   closes it with a recovery notice.
 - **Channels:** judged only while the NVR is confirmed `online`

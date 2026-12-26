@@ -18,7 +18,7 @@ const flow = {
   set: (k, v, s) => memory.set(`${s}:${k}`, structuredClone(v)),
 };
 const run = (id, msg) => new Function("msg", "flow", "node", at(id).func)(msg, flow, { status() {} });
-const page = (...titles) => `<script id="__NUXT_DATA__">${JSON.stringify(titles)}</script>`;
+const page = (...titles) => `<title>EAP650 | Omada Network Support</title><script id="__NUXT_DATA__">${JSON.stringify(titles)}</script>`;
 const NOW = Date.parse("2026-12-26T09:40:00Z");
 const good = {
   v1: page("EAP650(US)_V1_1.3.11 Build 20260703", "EAP650(US)_V1_1.3.13 Build 20260828"),
@@ -28,7 +28,7 @@ const good = {
 // Prepare → parse → join → build, with the reply of each page supplied by the case.
 function consult(now, reply, test = false) {
   const [requests] = run("prepare", { monitor_now: now, _msgid: "x", _daily_update_test: test });
-  const parsed = requests.map((r) => run("parse", { ...r, ...reply(r.omada_generation) }).payload);
+  const parsed = requests.map((r) => run("parse", { ...r, responseUrl: r.url, ...reply(r.omada_generation) }).payload);
   const [messages] = run("build", { ...requests[2], payload: parsed });
   const find = (suffix) => messages.find((m) => m.topic.endsWith(suffix)).payload;
   return { messages, requests, state: find("/state"), attributes: JSON.parse(find("/attributes")), config: JSON.parse(find("/config")) };
@@ -59,6 +59,9 @@ assert.equal(later.attributes.consulta, "falhou");
 const partial = consult(NOW + 48 * 3600000, (g) => (g === "v1" ? down() : { statusCode: 200, payload: good[g] }));
 assert.equal(partial.attributes.consulta, "parcial");
 assert.equal(partial.attributes.consultado_em, "2026-12-26T09:40:00.000Z");
+assert.equal(partial.attributes.disponivel_v1, "1.3.13 Build 20260828");
+assert.equal(consult(NOW + 49 * 3600000, down).attributes.disponivel_v1, null, "no daily attempt can leave a value beyond 72 h");
+assert.equal(first.config.expire_after, 90000, "without new publications the sensor expires");
 const expired = consult(NOW + 73 * 3600000, (g) => (g === "v1" ? down() : { statusCode: 200, payload: good[g] }));
 assert.equal(expired.attributes.disponivel_v1, null);
 assert.equal(expired.attributes.disponivel_v3, "1.5.6 Build 20260629");
@@ -72,6 +75,11 @@ const odd = consult(NOW, ok({
 }));
 assert.deepEqual([odd.attributes.disponivel_v1, odd.attributes.disponivel_v2, odd.attributes.disponivel_v3], [null, null, null]);
 assert.equal(odd.attributes.consultado_em, null);
+
+// Another final address or another product is no reading, even with a matching title.
+memory.clear();
+const moved = consult(NOW, (g) => ({ statusCode: 200, payload: good[g], ...(g === "v1" ? { responseUrl: "https://support.omadanetworks.com/us/" } : g === "v2" ? { payload: good.v2.replace("EAP650 |", "EAP653 |") } : {}) }));
+assert.deepEqual([moved.attributes.disponivel_v1, moved.attributes.disponivel_v2, moved.attributes.disponivel_v3], [null, null, "1.5.6 Build 20260629"]);
 
 // The TESTE injects cross the same functions, keep their own state and stop at the dry-run.
 memory.clear();
