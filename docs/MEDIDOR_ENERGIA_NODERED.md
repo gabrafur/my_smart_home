@@ -27,7 +27,7 @@ variação de tensão nem falta de uma fase.
 - **Canal de potência**: `no_data` quando a potência é 0 e a média chega a
   0,1 kW; abaixo disso, `unknown`.
 - **Situação**: `ok`, `late` (mais de 45 min sem avanço), `frozen` (mais de 3 h
-  sem avanço, com o medidor visto conectado por todo esse tempo) ou `offline`.
+  sem avanço, com leituras numéricas por todo esse tempo) ou `offline`.
 - **Descontinuidade**: intervalo longo, salto ou contador menor. A energia de um
   intervalo é real, mas o horário dela é desconhecido. Um salto
   grande depois de semanas sem atualizar é registrado assim; o histórico bruto
@@ -36,7 +36,7 @@ variação de tensão nem falta de uma fase.
 ## Avisos
 
 `frozen` abre um único aviso ao proprietário e se encerra quando o contador
-volta a avançar; um contador zerado não encerra. Reinício e reconexão recomeçam
+volta a avançar; um contador zerado ou um salto não encerra. Reinício e reconexão recomeçam
 a contagem das 3 h. Sem atualização por 30 min, os sensores ficam indisponíveis.
 O medidor desconectado continua com `monitoramento_tuya`.
 Desconexão não é tratada como falta de energia.

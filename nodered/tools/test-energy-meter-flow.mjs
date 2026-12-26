@@ -106,6 +106,7 @@ assert.deepEqual([msg.payload.status, msg.payload.transition], ["frozen", null],
 msg = read("2026-03-03T14:30:00-03:00", "948.01");
 assert.deepEqual([msg.payload.average_power_kw, msg.payload.discontinuity.kind], [null, "gap"], "947 kWh never becomes a power peak");
 assert.equal(run("alert", msg).payload.persistent_notification_operation, "dismiss");
+assert.doesNotMatch(opened.observer_alert.message, /conectado/, "a number in the cache does not prove a connection");
 msg = read("2026-03-03T14:45:00-03:00", "948.20");
 msg = read("2026-03-03T15:00:00-03:00", "948.40");
 assert.deepEqual([msg.payload.average_power_kw, msg.payload.average_span_min, msg.payload.power_channel], [0.78, 30, "no_data"]);
@@ -117,8 +118,17 @@ msg = read("2026-03-03T15:19:00-03:00", "1500.3", undefined, "1.25");
 assert.deepEqual([msg.payload.power_channel, msg.payload.raw_power_kw], ["ok", 1.25], "a real power value is recognised");
 const published = run("publish", msg);
 assert.equal(published[0].length, 5, "four discovery configs and the state");
+assert.deepEqual(plain(published[0].map(({ retain }) => retain)), [true, true, true, true, false], "an old state is never replayed");
+assert.equal(get("mqtt").retain, "");
 assert.equal(JSON.parse(published[0][0].payload).default_entity_id, "sensor.house_energy_meter_average_power");
 assert.equal(JSON.parse(published[0][0].payload).expire_after, 1800, "sensors expire when the tab stops");
 assert.equal(run("publish", msg)[0].length, 1, "discovery once per start");
+
+// A jump during an open incident.
+values.set("persistent:energy_meter_state_v1", { ...values.get("persistent:energy_meter_state_v1"), incident: { since: clock } });
+msg = read("2026-03-03T15:24:00-03:00", "1900");
+assert.deepEqual([msg.payload.discontinuity.kind, msg.payload.transition], ["jump", null], "a jump is a new reference, not a recovery");
+msg = read("2026-03-03T15:29:00-03:00", "1900.1");
+assert.equal(msg.payload.transition, "close", "a valid advance closes");
 
 console.log("energy meter flow: structure, TESTE replay, long silence and jump, restart and alert ok");

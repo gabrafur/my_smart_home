@@ -1,7 +1,7 @@
 // Evaluate the meter from its only live fact, the accumulated energy.
 // A repeated value after a restart is not a new report, so the age counts
 // from the last change of the counter. Never turn a missing value into zero.
-// The alert needs frozen_min of connected time seen by this process: a cached
+// The alert needs frozen_min of numeric readings seen by this process: a cached
 // value, a restart or a reconnection starts that count again.
 const test = msg.test_mode === true;
 if (!test && msg.test_mode !== false) return null;
@@ -40,6 +40,7 @@ if (energy !== null && (!last || energy !== last.kwh)) {
         if (delta < 0) kind = "counter_reset";
         else if (minutes > p.max_gap_min) kind = "gap";
         else if (delta / (minutes / 60) > p.max_kw) kind = "jump";
+        if (kind === "jump") advanced = false;
         if (kind) {
             // The energy of a gap is real, but its time inside the gap is unknown.
             state.discontinuity = { kind, from: last.kwh, to: energy, since: last.at, at };
@@ -69,7 +70,7 @@ if (power !== null && power !== 0) channel = "ok";
 else if (power === 0 && average !== null && average >= 0.1) channel = "no_data";
 
 // monitoramento_tuya already announces "offline"; here only a frozen counter opens.
-// Only a real advance closes: a reset counter is a new reference, not an advance.
+// Only a real advance closes: a reset or a jump is a new reference, not an advance.
 let transition = null;
 if (status === "frozen" && !state.incident) { state.incident = { since: newest.at }; transition = "open"; }
 else if (state.incident && advanced) { state.incident = null; transition = "close"; }

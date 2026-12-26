@@ -99,7 +99,7 @@ ${Object.entries(ENTITIES).map(([field, entity]) => `      "${field}": meter_ent
   });
   fn("publish", "effect", "Descoberta MQTT e estado", 620, 640, source("publish"), [["mqtt"]]);
   add("mqtt", "effect", "mqtt out", "Publicar medidor conferido", 900, 640, [], {
-    topic: "", qos: "1", retain: "true", respTopic: "", contentType: "application/json",
+    topic: "", qos: "1", retain: "", respTopic: "", contentType: "application/json",
     userProps: "", correl: "", expiry: "", broker: BROKER,
   });
   fn("alert", "effect", "Aviso único: contador parado ou de volta", 660, 700, source("alert"), [["alert_out"]]);

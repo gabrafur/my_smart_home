@@ -1,4 +1,4 @@
-// Production only: MQTT discovery (once per start) and the retained state.
+// Production only: retained MQTT discovery (once per start) and the state, not retained.
 if (msg.payload?.test_mode !== false) return null;
 const STATE = "homeassistant/house_energy_meter/state";
 const common = { state_topic: STATE, availability_topic: "nodered/status",
@@ -23,5 +23,5 @@ if (!flow.get("energy_meter_discovery_sent")) {
     }
     flow.set("energy_meter_discovery_sent", true);
 }
-out.push({ topic: STATE, retain: true, qos: 1, payload: JSON.stringify(msg.payload) });
+out.push({ topic: STATE, retain: false, qos: 1, payload: JSON.stringify(msg.payload) });
 return [out];

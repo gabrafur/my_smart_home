@@ -27,7 +27,7 @@ way to announce a voltage variation or the loss of one phase.
 - **Power channel**: `no_data` when power is 0 and the average reaches
   0.1 kW; below that, `unknown`.
 - **Status**: `ok`, `late` (more than 45 min without an advance), `frozen` (more
-  than 3 h without an advance, with the meter seen connected for all that time) or `offline`.
+  than 3 h without an advance, with numeric readings for all that time) or `offline`.
 - **Discontinuity**: long gap, jump or lower counter. The energy of a gap is
   real, but its time is unknown. A large jump after
   weeks without updates is recorded this way; the raw history is not changed.
@@ -35,7 +35,7 @@ way to announce a voltage variation or the loss of one phase.
 ## Alerts
 
 `frozen` opens a single alert to the owner and closes when the counter advances
-again; a counter that goes back to zero does not close it. A restart or a
+again; a counter that goes back to zero or jumps does not close it. A restart or a
 reconnection starts the 3 h again. Without an update for 30 min the sensors
 become unavailable. A disconnected meter stays with `monitoramento_tuya`. A disconnection is
 not treated as a power outage.

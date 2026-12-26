@@ -7,11 +7,11 @@ const when = (locale) => new Date(p.last_report_at).toLocaleString(locale, {
 const alert = {
     audience: "owner", severity: open ? "warning" : "resolved",
     title: open ? "Energia: medidor parado" : "Energia: medidor voltou a contar",
-    message: open ? `O Home Assistant não observa avanço do contador de energia desde ${when("pt-BR")}, embora o medidor apareça conectado. O que fazer: abra o medidor no aplicativo Tuya e veja se os valores mudam; confira também o Wi-Fi dele.`
+    message: open ? `O Home Assistant não observa avanço do contador de energia desde ${when("pt-BR")}. O que fazer: abra o medidor no aplicativo Tuya e veja se os valores mudam; confira também o Wi-Fi dele.`
         : "O contador de energia voltou a avançar.",
     translations: { en: {
         title: open ? "Energy: meter stopped" : "Energy: meter counting again",
-        message: open ? `Home Assistant has seen no advance of the energy counter since ${when("en-US")}, although the meter appears connected. What to do: open the meter in the Tuya app and see whether its values change; also check its Wi-Fi.`
+        message: open ? `Home Assistant has seen no advance of the energy counter since ${when("en-US")}. What to do: open the meter in the Tuya app and see whether its values change; also check its Wi-Fi.`
             : "The energy counter is advancing again.",
     } },
 };
