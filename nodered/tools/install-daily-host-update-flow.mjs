@@ -55,6 +55,10 @@ if (!ack || Date.now()-state.at > 30000 || state.id) {
     flow.set(key,{...state,phase:"blocked"},"persistent");
     node.error("offsite_acceptance_unconfirmed",msg); return null;
 }
+if (state.early_terminal_request_id===ack[1]) {
+    flow.set(key,{...state,id:ack[1],phase:"blocked"},"persistent");
+    return null;
+}
 flow.set(key,{...state,id:ack[1],phase:state.rc?"accepted":"pending"},"persistent");
 node.status({fill:"blue",shape:"dot",text:"Aceito · conferir ID"});
 return null;`;
@@ -134,8 +138,18 @@ if (validSuccess) {
     return [null,msg];
 }
 if (normalizedStatus !== "running") {
-    if (state?.id===requestId && ["pending","accepted"].includes(state.phase))
+    if (state?.id===requestId && ["pending","accepted"].includes(state.phase)) {
         flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
+    } else if (state?.phase==="pending" && !state.id) {
+        // Bind an early terminal result when the acknowledgement supplies its request ID.
+        const receipt = /^host-update stage=offsite-backup status=[a-z]+ request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)(?= |$)/.exec(text);
+        const finished = Date.parse(result.finished_at);
+        const gitRequest = text.match(/(?:^| )git_request=([^ ]+)(?= |$)/)?.[1];
+        if (rawSize<=700 && receipt?.[1]===requestId && finished>=state.at-999 &&
+            finished<=result.observed_at && (!gitRequest || gitRequest===state.git)) {
+            flow.set("offsite_intent_v2",{...state,early_terminal_request_id:requestId},"persistent");
+        }
+    }
     if (normalizedStatus === "deferred") return [null,null];
     node.error("offsite_backup_blocked_updates status=" + normalizedStatus + " request_id=" + requestId, msg);
 }

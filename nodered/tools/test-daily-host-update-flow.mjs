@@ -255,7 +255,7 @@ const parseOffsite = new Function("msg", "node", "flow", node("daily_update_offs
 const ackOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_ack").func);
 const doneOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_complete").func);
 const gitId="20261218T040001Z-41", stageId="20261218T040100Z-42";
-for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn","receiptBeforeAck","failureBeforeBridge","lost","coalesced","wrong","wrongGit","noAck","noReturn","failure","badReceipt","reversed","late","terminal","stderr","missingBinding"]) {
+for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn","receiptBeforeAck","failureBeforeBridge","failureBeforeSuccess","otherFailureBeforeBridge","lost","coalesced","wrong","wrongGit","noAck","noReturn","failure","badReceipt","reversed","late","terminal","stderr","missingBinding"]) {
   const local=new Map();
   const ctx={get:(k,s)=>local.get(s+k),set:(k,v,s)=>local.set(s+k,structuredClone(v))};
   const copy=["copy","copyBeforeReturn"].includes(scenario);
@@ -268,9 +268,9 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
   assert.equal(prepareOffsite(structuredClone(msg),offsiteRuntimeNode,ctx),null);
   const ack=()=>ackOffsite({...request,payload:"host-update-request stage=offsite-backup status="+(scenario==="coalesced"?"coalesced":"accepted")+" request_id="+stageId},offsiteRuntimeNode,ctx);
   const done=()=>doneOffsite({...request,payload:{code:scenario==="failure"?1:0}},offsiteRuntimeNode,ctx);
-  const earlyReceipt = ["receiptBeforeBridge", "copyBeforeReturn", "receiptBeforeAck", "failureBeforeBridge"].includes(scenario);
+  const earlyReceipt = ["receiptBeforeBridge", "copyBeforeReturn", "receiptBeforeAck", "failureBeforeBridge", "failureBeforeSuccess", "otherFailureBeforeBridge"].includes(scenario);
   if(["reversed", "receiptBeforeAck"].includes(scenario)) done();
-  if(!["noAck", "receiptBeforeBridge", "receiptBeforeAck", "failureBeforeBridge"].includes(scenario)) ack();
+  if(!["noAck", "receiptBeforeBridge", "receiptBeforeAck", "failureBeforeBridge", "failureBeforeSuccess", "otherFailureBeforeBridge"].includes(scenario)) ack();
   if(!["reversed", "noReturn"].includes(scenario) && !earlyReceipt) done();
   if(scenario==="stderr") new Function("msg","node","flow",node("daily_update_offsite_request_error").func)({...request,payload:"synthetic"},offsiteRuntimeNode,ctx);
   const restored=new Map(JSON.parse(JSON.stringify([...local])));
@@ -285,9 +285,12 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
   if(scenario==="late") receipt=receipt.replace(now,"2020-01-01T00:00:00Z");
   if(scenario==="terminal") parseOffsite({payload:receipt.replace("status=success","status=failed")},offsiteRuntimeNode,after);
   if(scenario==="missingBinding") receipt=receipt.replace(" git_request="+gitId,"");
-  const terminalReceipt = scenario === "failureBeforeBridge" ? receipt.replace("status=success", "status=failed") : receipt;
+  const earlyFailure = ["failureBeforeBridge", "failureBeforeSuccess", "otherFailureBeforeBridge"].includes(scenario);
+  let initialReceipt = earlyFailure ? receipt.replace("status=success", "status=failed") : receipt;
+  if (scenario === "otherFailureBeforeBridge") initialReceipt = initialReceipt.replace(stageId, stageId + "8");
+  const terminalReceipt = scenario === "failureBeforeBridge" ? initialReceipt : receipt;
   if (earlyReceipt) {
-    assert.equal(parseOffsite({payload:terminalReceipt},offsiteRuntimeNode,ctx)[1], null, scenario);
+    assert.equal(parseOffsite({payload:initialReceipt},offsiteRuntimeNode,ctx)[1], null, scenario);
     if (scenario !== "copyBeforeReturn") ack();
     if (scenario !== "receiptBeforeAck") done();
     // Both the first observation and the later acceptance survive a context reload.
@@ -295,11 +298,11 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
     for (const [key, value] of local) restored.set(key, structuredClone(value));
   }
   const output=parseOffsite({payload:terminalReceipt,rc:{code:0}},offsiteRuntimeNode,after)[1];
-  if (scenario === "failureBeforeBridge") {
+  if (["failureBeforeBridge", "failureBeforeSuccess"].includes(scenario)) {
     assert.equal(after.get("offsite_intent_v2", "persistent").phase, "blocked");
     assert.equal(parseOffsite({payload:receipt},offsiteRuntimeNode,after)[1], null, scenario);
   }
-  if(["normal","reversed","receiptBeforeBridge","receiptBeforeAck"].includes(scenario)){
+  if(["normal","reversed","receiptBeforeBridge","receiptBeforeAck","otherFailureBeforeBridge"].includes(scenario)){
     assert.ok(output, scenario);
     assert.equal(output.offsite_release,true);
     const check = new Function("msg","node","flow",node("daily_update_check_offsite_check").func);
