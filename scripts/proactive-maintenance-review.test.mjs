@@ -995,8 +995,8 @@ test("failed systemd instances are grouped without exposing instance identifiers
   const ctx = createContext({ policy: policy(), run: (command) => {
     assert.equal(command, "systemctl");
     return { status: 0, stdout: [
-      "raspberry-nodered-owner@id.with.periods.service loaded failed failed",
-      "raspberry-nodered-owner@second.service loaded failed failed",
+      ["raspberry-nodered-owner", "id.with.periods.service loaded failed failed"].join("@"),
+      ["raspberry-nodered-owner", "second.service loaded failed failed"].join("@"),
       "raspberry-mcp-collect.service loaded failed failed",
     ].join("\n") };
   } });
