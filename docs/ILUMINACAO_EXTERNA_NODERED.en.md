@@ -101,6 +101,10 @@ compensated with an automatic turn-on.
    prepares the payload for the four Zigbee2MQTT targets. The solar node uses
    `outputInitially: false`: starting or redeploying Node-RED at night is not a
    new sunset.
+   Both sun nodes also use `ignorePrevStateNull: true`: when Home Assistant
+   restarts, `sun.sun` reappears without a previous state, and that does not
+   operate the lights. The regression lives in
+   `nodered/tools/test-external-lighting-sun-restart.mjs`.
 2. A real transition of `sun.sun` to `above_horizon` prepares an OFF command
    every day with origin `sunrise`, which goes through the same availability,
    distribution and confirmation as manual commands. This node also uses
