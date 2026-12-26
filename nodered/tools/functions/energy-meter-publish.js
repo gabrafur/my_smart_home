@@ -3,6 +3,7 @@ if (msg.payload?.test_mode !== false) return null;
 const STATE = "homeassistant/house_energy_meter/state";
 const common = { state_topic: STATE, availability_topic: "nodered/status",
     payload_available: "online", payload_not_available: "offline",
+    expire_after: 1800, // the tab publishes every 5 min; without it the values would look current
     device: { identifiers: ["house_energy_meter_check"], name: "Medidor de energia conferido",
         manufacturer: "Node-RED", model: "medidor_energia" } };
 const sensors = [

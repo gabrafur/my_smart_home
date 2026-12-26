@@ -22,11 +22,12 @@ variação de tensão nem falta de uma fase.
 
 ## O que o fluxo calcula
 
-- **Potência média**: diferença do contador na última hora. Não é potência
-  instantânea e fica sem valor depois de um intervalo longo.
-- **Canal de potência**: `no_data` quando a potência é 0 e o contador avança.
+- **Potência média**: diferença do contador entre leituras, em um trecho de até
+  uma hora que termina no último avanço. Não é potência instantânea e fica sem valor depois de um intervalo longo.
+- **Canal de potência**: `no_data` quando a potência é 0 e a média chega a
+  0,1 kW; abaixo disso, `unknown`.
 - **Situação**: `ok`, `late` (mais de 45 min sem avanço), `frozen` (mais de 3 h
-  sem avanço, com o medidor conectado) ou `offline`.
+  sem avanço, com o medidor visto conectado por todo esse tempo) ou `offline`.
 - **Descontinuidade**: intervalo longo, salto ou contador menor. A energia de um
   intervalo é real, mas o horário dela é desconhecido. Um salto
   grande depois de semanas sem atualizar é registrado assim; o histórico bruto
@@ -35,7 +36,9 @@ variação de tensão nem falta de uma fase.
 ## Avisos
 
 `frozen` abre um único aviso ao proprietário e se encerra quando o contador
-volta a avançar. O medidor desconectado continua com `monitoramento_tuya`.
+volta a avançar; um contador zerado não encerra. Reinício e reconexão recomeçam
+a contagem das 3 h. Sem atualização por 30 min, os sensores ficam indisponíveis.
+O medidor desconectado continua com `monitoramento_tuya`.
 Desconexão não é tratada como falta de energia.
 
 ## Entidades

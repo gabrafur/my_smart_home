@@ -1,12 +1,15 @@
 // Evaluate the meter from its only live fact, the accumulated energy.
 // A repeated value after a restart is not a new report, so the age counts
 // from the last change of the counter. Never turn a missing value into zero.
+// The alert needs frozen_min of connected time seen by this process: a cached
+// value, a restart or a reconnection starts that count again.
 const test = msg.test_mode === true;
 if (!test && msg.test_mode !== false) return null;
 const store = test ? "memoryOnly" : "persistent";
 const key = test ? "energy_meter_test_state_v1" : "energy_meter_state_v1";
+const watchKey = test ? "energy_meter_test_watch_v1" : "energy_meter_watch_v1";
 if (test && msg.meter_event === "reset") {
-    for (const name of [key, "energy_meter_test_last_dry_run"]) flow.set(name, null, "memoryOnly");
+    for (const name of [key, watchKey, "energy_meter_test_last_dry_run"]) flow.set(name, null, "memoryOnly");
     node.status({ fill: "blue", shape: "ring", text: "TESTE: estado sintético limpo" });
     return null;
 }
@@ -21,6 +24,11 @@ const energy = num(raw.energy), power = num(raw.power), frequency = num(raw.freq
 const parsed = Date.parse(raw.energy_changed_at);
 const state = flow.get(key, store) ?? { samples: [], incident: null, discontinuity: null };
 const last = state.samples[state.samples.length - 1];
+const seen = flow.get(watchKey, "memoryOnly");
+const lapse = !test && seen && now - seen.last > 15 * MIN;
+const watch = { since: energy === null ? null : seen?.since && !lapse ? seen.since : now, last: now };
+flow.set(watchKey, watch, "memoryOnly");
+let advanced = false;
 
 if (energy !== null && (!last || energy !== last.kwh)) {
     let at = Number.isFinite(parsed) && parsed <= now ? parsed : now;
@@ -28,6 +36,7 @@ if (energy !== null && (!last || energy !== last.kwh)) {
     if (last) {
         const minutes = (at - last.at) / MIN, delta = energy - last.kwh;
         let kind = null;
+        advanced = delta > 0;
         if (delta < 0) kind = "counter_reset";
         else if (minutes > p.max_gap_min) kind = "gap";
         else if (delta / (minutes / 60) > p.max_kw) kind = "jump";
@@ -43,15 +52,16 @@ const newest = state.samples[state.samples.length - 1];
 const age = newest ? (now - newest.at) / MIN : null;
 let status = "ok";
 if (energy === null) status = "offline";
-else if (age > p.frozen_min) status = "frozen";
+else if (age > p.frozen_min && (state.incident || (now - watch.since) / MIN > p.frozen_min)) status = "frozen";
 else if (age > p.max_gap_min) status = "late";
 
 // Average over the window, from counter differences only.
 let average = null, span = null;
 if (status === "ok") {
     const window = state.samples.filter((s) => newest.at - s.at <= p.window_min * MIN);
-    span = Math.round((newest.at - window[0].at) / MIN);
-    if (span >= 10) average = Math.round((newest.kwh - window[0].kwh) / (span / 60) * 100) / 100;
+    const exact = (newest.at - window[0].at) / MIN;
+    span = Math.round(exact);
+    if (exact >= 10) average = Math.round((newest.kwh - window[0].kwh) / (exact / 60) * 100) / 100;
 }
 // Zero power while the counter advances is an unfilled channel, not a reading.
 let channel = "unknown";
@@ -59,9 +69,10 @@ if (power !== null && power !== 0) channel = "ok";
 else if (power === 0 && average !== null && average >= 0.1) channel = "no_data";
 
 // monitoramento_tuya already announces "offline"; here only a frozen counter opens.
+// Only a real advance closes: a reset counter is a new reference, not an advance.
 let transition = null;
 if (status === "frozen" && !state.incident) { state.incident = { since: newest.at }; transition = "open"; }
-else if (state.incident && (status === "ok" || status === "late")) { state.incident = null; transition = "close"; }
+else if (state.incident && advanced) { state.incident = null; transition = "close"; }
 flow.set(key, state, store);
 
 const iso = (t) => (t === null || t === undefined ? null : new Date(t).toISOString());
