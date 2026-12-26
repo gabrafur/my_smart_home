@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
 // medidor_energia: what the house meter really reports. The Tuya cloud updates
-// only the accumulated energy; power stays at zero and no phase data exists.
+// only the accumulated energy; in Home Assistant power stays at zero and no phase data arrives.
 const TAB = "energy_meter_tab";
 const PREFIX = "energy_meter_";
 const SERVER = "4126427d5e161a03";
@@ -20,7 +20,7 @@ const source = (name) => fs.readFileSync(new URL(`./functions/energy-meter-${nam
 export function installEnergyMeter(flows) {
   const nodes = [{
     id: TAB, type: "tab", label: "medidor_energia", disabled: false,
-    info: "Confere o medidor da casa pelo contador de energia, único dado que a nuvem Tuya atualiza. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
+    info: "Confere o medidor da casa pelo contador de energia, único dado que chega atualizado ao Home Assistant; o aplicativo da Tuya também mostra tensão, corrente e potência por fase. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
     env: [],
   }];
   const groups = new Map();

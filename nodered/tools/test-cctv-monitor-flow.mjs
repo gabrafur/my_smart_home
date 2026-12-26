@@ -259,6 +259,7 @@ step("state", 1900, "06", "unavailable");
 assert.deepEqual(step("evaluate", 2500), []);
 step("state", 2600, "06", "on");
 alert = one(step("evaluate", 2721), "cctv_channels_offline", "dismiss");
+assert.doesNotMatch(alert.alert.message, /Todas/, "other channels can still have no reading");
 assert.ok(alert.alert.message.includes(`desde ${at(1000)} foi encerrado`), "recovery cites the real incident start");
 // Local network not confirmed: an NVR "off" is unknown; the alert waits.
 step("uplink", 3000, null, "offline");
@@ -306,7 +307,15 @@ assert.deepEqual(tick(base - 8 * 3600e3 + 600e3), [], "an unconfirmed Home Assis
 haUp();
 assert.deepEqual(tick(base - 8 * 3600e3 + 630e3), []);
 assert.deepEqual(tick(base - 8 * 3600e3 + 780e3), [], "180 s count from the first confirmed reading");
-assert.equal(tick(base - 8 * 3600e3 + 811e3).length, 2);
+// A drop and return between two evaluations also starts the count again.
+run(P + "observe", { status: { fill: "red", shape: "ring", text: "home-assistant.status.disconnected" } });
+haUp();
+assert.deepEqual(tick(base - 8 * 3600e3 + 811e3), [], "Home Assistant dropped between ticks");
+clock += 150e3;
+uplink("offline"); uplink();
+assert.deepEqual(tick(clock + 40e3), [], "internet dropped between ticks");
+assert.deepEqual(tick(clock + 170e3), []);
+assert.equal(tick(clock + 11e3).length, 2);
 contexts.get(TAB).maps.persistent.delete("cctv_monitor_incidents_v1");
 // No probe yet (owner has not created it): silent until the liveness window.
 haCache = [];

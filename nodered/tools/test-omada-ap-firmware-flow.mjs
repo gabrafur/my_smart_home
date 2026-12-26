@@ -56,11 +56,11 @@ assert.equal(later.attributes.disponivel_v3, "1.5.6 Build 20260629");
 assert.equal(later.attributes.consultado_em, "2026-12-26T09:40:00.000Z");
 assert.equal(later.attributes.consulta, "falhou");
 // The date shown is the oldest one on display.
-const partial = consult(NOW + 48 * 3600000, (g) => (g === "v1" ? down() : { statusCode: 200, payload: good[g] }));
+const partial = consult(NOW + 46 * 3600000, (g) => (g === "v1" ? down() : { statusCode: 200, payload: good[g] }));
 assert.equal(partial.attributes.consulta, "parcial");
 assert.equal(partial.attributes.consultado_em, "2026-12-26T09:40:00.000Z");
 assert.equal(partial.attributes.disponivel_v1, "1.3.13 Build 20260828");
-assert.equal(consult(NOW + 49 * 3600000, down).attributes.disponivel_v1, null, "no daily attempt can leave a value beyond 72 h");
+assert.equal(consult(NOW + 48 * 3600000, down).attributes.disponivel_v1, null, "no daily attempt can leave a value beyond 72 h");
 assert.equal(first.config.expire_after, 90000, "without new publications the sensor expires");
 const expired = consult(NOW + 73 * 3600000, (g) => (g === "v1" ? down() : { statusCode: 200, payload: good[g] }));
 assert.equal(expired.attributes.disponivel_v1, null);

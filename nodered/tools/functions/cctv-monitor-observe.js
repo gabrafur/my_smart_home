@@ -9,12 +9,15 @@ if (msg.status) {
     const text = String(msg.status.text ?? "").toLowerCase();
     if (/^(?:home-assistant\.status\.(?:disconnected|error)|disconnected|not connected|connection (?:lost|error|failed|timed out))(?:$|: )/.test(text)) {
         memo.ha_link = "lost";
+        flow.set("cctv_monitor_ready", {}, "memoryOnly"); // the count restarts even if it returns before the tick
     } else if (/^(?:home-assistant\.status\.)?(?:connected|running)$/.test(text)) {
         memo.ha_link = "up";
     } else return null;
 } else if (msg.topic === "nodered/infrastructure/internet/state") {
     if (msg.retain === true) return null;
     memo.uplink = { state: String(msg.payload), received_at: now };
+    if (memo.uplink.state !== "online") flow.set("cctv_monitor_ready",
+        { ...flow.get("cctv_monitor_ready", "memoryOnly"), both: null }, "memoryOnly");
 } else if (/^binary_sensor\.cftv_(?:nvr|0[1-9]|1[0-5])_online$/.test(String(msg.data?.entity_id ?? ""))) {
     memo.ha_link = "up";
 } else return null;

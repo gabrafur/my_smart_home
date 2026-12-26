@@ -14,10 +14,11 @@ Conferido em 26/12/2026 no banco do Home Assistant:
 | Energia acumulada | chega a cada 15 minutos |
 | Frequência | chega raramente, em hertz inteiros |
 | Potência total | sempre 0; só foi gravada quando o Home Assistant reiniciou ou o medidor reconectou |
-| Tensão, corrente, potência e fator de potência por fase | não chegam; não há entidade |
+| Tensão, corrente, potência e fator de potência por fase | o aparelho mede e o aplicativo mostra; não chegam ao Home Assistant |
 
 A integração lê fases pelos campos `phase_a`, `phase_b` e `phase_c`. O aparelho
-não gerou nenhuma entidade deles. Sem tensão por fase, não há como avisar
+não gerou nenhuma entidade deles, embora o aplicativo da Tuya mostre as três
+fases. Falta descobrir por que a integração não os recebe. Sem tensão por fase, não há como avisar
 variação de tensão nem falta de uma fase.
 
 ## O que o fluxo calcula

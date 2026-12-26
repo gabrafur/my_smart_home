@@ -14,10 +14,11 @@ Checked on 2026-12-26 in the Home Assistant database:
 | Accumulated energy | arrives every 15 minutes |
 | Frequency | arrives rarely, in whole hertz |
 | Total power | always 0; recorded only when Home Assistant restarted or the meter reconnected |
-| Voltage, current, power and power factor per phase | do not arrive; there is no entity |
+| Voltage, current, power and power factor per phase | measured by the device and shown by the app; do not reach Home Assistant |
 
 The integration reads phases from the `phase_a`, `phase_b` and `phase_c` fields.
-The device created no entity from them. Without voltage per phase there is no
+The device created no entity from them, although the Tuya app shows the three
+phases. Why the integration does not receive them is still open. Without voltage per phase there is no
 way to announce a voltage variation or the loss of one phase.
 
 ## What the flow calculates

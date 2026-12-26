@@ -1,7 +1,7 @@
 // No source in the house reports the installed version or the hardware generation: the state stays
 // "sem leitura", missing readings are null and nothing here compares versions or offers an installation.
-// Checked at each daily attempt: 48 h here keeps any value on display under 72 h.
-const KEEP_MS = 48 * 3600000;
+// Checked at each daily attempt: 47 h here plus the 25 h expiry of the sensor never pass 72 h.
+const KEEP_MS = 47 * 3600000;
 const test = msg._daily_update_test === true;
 const store = test ? "memoryOnly" : "persistent";
 const key = "omada_ap_official_v1" + (test ? "__test" : "");
