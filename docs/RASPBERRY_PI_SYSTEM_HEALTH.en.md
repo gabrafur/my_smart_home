@@ -716,13 +716,16 @@ decides everything:
   `rpi_office_cooling_v1`. A room command sent less than 30 seconds ago makes the
   emergency wait 60 seconds, so it does not save a state that is about to change.
 
-There is a 5-minute rest between a confirmed release and the next start. Each command is
-checked and repeated up to three times, 2 minutes apart. The start is only repeated with
-the door closed and the room still hot. If the first command of a pair takes more than 25
-seconds to answer, the second is not sent and the next reading completes the pair. If the
-air conditioner does not confirm, the failure shows in the global Node-RED monitor; the
-turn-off is still requested every 10 minutes. Normal starts and releases send no notice. A Node-RED
-pause longer than 3 minutes restarts the time count.
+There is a 5-minute rest between a confirmed release and the next start. At most one
+command leaves per reading: turning on and setting, or restoring the set point and turning
+off, take consecutive readings, and the second only acts after reading the air
+conditioner, the door and the emergency again. Each command is checked and repeated up to
+three times, 2 minutes apart. The start is only repeated with the door closed and the room
+still hot. If the air conditioner does not confirm, the failure shows in the global
+Node-RED monitor; the release is still requested every 10 minutes. If the air conditioner
+loses its connection and comes back off during the start, the rule takes it as someone
+turning it off and waits for the next day: in doubt, that person wins. Normal starts and
+releases send no notice. A Node-RED pause longer than 3 minutes restarts the time count.
 
 The limits live in `nodered/tools/office-cooling-policy.mjs`, applied by the same
 `flows:update-raspberry-cooling-thresholds` command, and the scenarios run in

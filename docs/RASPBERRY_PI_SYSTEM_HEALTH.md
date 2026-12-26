@@ -697,13 +697,16 @@ Uma leitura por minuto do ar, da porta e do helper de emergência decide tudo:
   `rpi_office_cooling_v1`. Um comando da sala enviado há menos de 30 segundos faz a
   emergência esperar 60 segundos, para não guardar um estado que ainda vai mudar.
 
-Entre uma devolução confirmada e a partida seguinte há 5 minutos de descanso. Cada
+Entre uma devolução confirmada e a partida seguinte há 5 minutos de descanso. Sai no
+máximo um comando por leitura: ligar e ajustar, ou devolver o ajuste e desligar, ficam em
+leituras seguidas, e a segunda só age depois de reler o ar, a porta e a emergência. Cada
 comando é conferido e repetido até três vezes, com 2 minutos de intervalo. A partida só
-se repete com a porta fechada e a sala ainda quente. Se a resposta do primeiro comando do
-par demorar mais de 25 segundos, o segundo não sai e a próxima leitura completa o par. Se
-o ar não confirmar, a falha aparece no monitor global do Node-RED; o desligamento continua
-sendo pedido a cada 10 minutos. O início e a devolução normais não geram aviso. Uma pausa
-de mais de 3 minutos do Node-RED recomeça a contagem de tempo.
+se repete com a porta fechada e a sala ainda quente. Se o ar não confirmar, a falha
+aparece no monitor global do Node-RED; a devolução continua sendo pedida a cada 10
+minutos. Se o ar perder a conexão e voltar desligado durante a partida, a regra entende
+que alguém o desligou e espera o dia seguinte: na dúvida, vale quem desligou. O início e
+a devolução normais não geram aviso. Uma pausa de mais de 3 minutos do Node-RED recomeça
+a contagem de tempo.
 
 Os limites ficam em `nodered/tools/office-cooling-policy.mjs`, aplicados pelo mesmo
 comando `flows:update-raspberry-cooling-thresholds`, e os cenários rodam em
