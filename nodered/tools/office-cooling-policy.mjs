@@ -28,7 +28,8 @@ const s = { ...(flow.get(KEY, STORE) ?? {}) };
 const mode = msg.office_ac?.state;
 const attributes = msg.office_ac?.attributes ?? {};
 const target = Number.parseFloat(attributes.temperature);
-const room = Number.parseFloat(attributes.current_temperature);
+const measured = Number.parseFloat(attributes.current_temperature);
+const room = Number.isFinite(measured) ? measured : NaN;
 const known = Boolean(mode) && !["unknown", "unavailable"].includes(mode);
 
 // Uma pausa longa (Node-RED ou Home Assistant fora) recomeça a contagem.
@@ -79,8 +80,9 @@ if (msg.cooling_owner !== "off" || flow.get("rpi_emergency_cooling_operation")) 
 if (known) s.mode = mode;
 const ours = mode === "cool" && target === ${R.setPointCelsius};
 // Entre os dois comandos o ar está em frio com o ajuste anterior ou com aquele em que o aparelho religou.
-// Ele pode religar nos 16 °C da emergência mesmo com outro ajuste registrado.
-const halfway = mode === "cool" && [s.previous, s.resume, 16].includes(target);
+// Ele pode religar nos 16 °C da emergência mesmo com outro ajuste registrado: só vale na resposta ao comando de ligar.
+if (s.phase === "start" && s.step === "cool" && mode === "cool" && target === 16) s.resume = 16;
+const halfway = mode === "cool" && (target === s.previous || target === s.resume);
 // Sala fria, sem leitura ou porta aberta: a partida não insiste nem ajusta.
 const wanted = msg.office_door === "off" && room >= ${R.stopBelowCelsius};
 

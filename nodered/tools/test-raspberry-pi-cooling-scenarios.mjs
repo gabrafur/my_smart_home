@@ -1020,4 +1020,26 @@ await scenario("escritório: devolução que alterna entre ajustar e desligar re
   assert.ok(house.commands.length - count <= 20, String(house.commands.length - count));
 });
 
+await scenario("escritório: 16 °C escolhidos à mão valem depois do ajuste e na devolução", async () => {
+  for (const phase of ["start", "stop"]) {
+    const house = phase === "start" ? new House(HOT) : await office();
+    const step = phase === "start" ? "set_temperature" : "turn_off";
+    house.ignore.add(`climate.${step}`);
+    if (phase === "stop") await house.room(25);
+    for (let second = 0; !house.commands.at(-1)?.startsWith(step) && second < 1500; second++) await house.run(1 / 60);
+    house.ignore.clear();
+    await house.user("cool", 16, "auto");
+    const count = house.commands.length;
+    await house.run(30);
+    assert.deepEqual([house.ac.slice(0, 2), house.commands.length], [["cool", 16], count], phase);
+  }
+});
+
+await scenario("escritório: temperatura sem valor finito não liga o ar", async () => {
+  const house = new House(HOT);
+  await house.room("Infinity");
+  await house.run(30);
+  assert.deepEqual(house.commands, []);
+});
+
 console.log(`Raspberry Pi cooling scenarios: ${scenarios} OK`);
