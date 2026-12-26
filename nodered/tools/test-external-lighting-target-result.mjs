@@ -30,8 +30,9 @@ function harness(schedule = ['sunrise', 'sunset']) {
     const verdict = build('external-lighting-target-verdict'), close = build('external-lighting-target-close');
     const allowed = build('external-lighting-command-allowed');
     const policy = { confirmation_settle_seconds: 5, confirmation_window_seconds: 60 };
-    const command = (id, testMode = false, expected = 'on', source = 'sunset', recoveryConfirmed = false) => {
+    const command = (id, testMode = false, expected = 'on', source = 'sunset', recoveryConfirmed = false, voice = undefined) => {
         const msg = { _msgid: id, expected_state: expected, source, external_lighting_recovery_confirmed: recoveryConfirmed,
+            ...(voice === undefined ? {} : { voice_request: voice }),
             _external_command: { test_mode: testMode, zigbee_state: "online", policy } };
         assert.equal(allowed(msg), msg);
         return msg;
@@ -139,8 +140,8 @@ test('every per-target verdict combination fits the Alexa hub contract', () => {
     const h = harness();
     const verdicts = ['confirmed', 'failed', 'mismatch', 'no_report'];
     const combinations = targets.reduce(rows => rows.flatMap(row => verdicts.map(verdict => [...row, verdict])), [[]]);
-    for (const states of combinations) {
-        const { notify_text } = h.announcement({ external_sunset_result: {
+    for (const states of combinations) for (const [voice, expected] of [[false, 'on'], [true, 'on'], [true, 'off']]) {
+        const { notify_text } = h.announcement({ external_voice_request: voice, external_sunset_result: { expected,
             outcome: states.every(state => state === 'confirmed') ? 'all_confirmed' : 'partial_evidence',
             targets: targets.map((id, index) => ({ id, verdict: states[index] }))
         } });
@@ -151,7 +152,7 @@ test('every per-target verdict combination fits the Alexa hub contract', () => {
     }
 });
 
-test('manual and recovery commands retain their own announcements and sunrise reconciliation stays quiet', () => {
+test('the recovery command keeps its own announcement; editor commands and sunrise reconciliation stay quiet', () => {
     for (const [source, recoveryConfirmed, expected] of [
         ['manual', false, 'on'], ['sunset', true, 'on'], ['sunrise', false, 'off']
     ]) {
@@ -161,7 +162,7 @@ test('manual and recovery commands retain their own announcements and sunrise re
         const observed_at = new Date(h.now()).toISOString();
         const [earlySpeech] = h.confirm({ ...cmd, source: 'state_reconciliation', payload: { observations: Object.fromEntries(
             targets.map(id => [id, { state: expected, observed_at }])) } });
-        assert.equal(Boolean(earlySpeech), source !== 'sunrise');
+        assert.equal(Boolean(earlySpeech), source === 'sunset');
         h.advance(wait.delay - 6000);
         assert.equal(h.close(wait), null);
     }
@@ -232,6 +233,113 @@ test('restart closes a window from the previous runtime but never a live one', (
     assert.equal(mixed.persistent.get('external_operation_result_v1').operation_id, 'newer');
 });
 
+// Requests by Alexa. `voice` is what the canvas rule derives from the Alexa directive.
+const ask = (h, id, expected, voice = true) => h.command(id, false, expected, 'manual', false, voice);
+const answer = (h, id, expected) => h.evidence(report(id, expected.toUpperCase()));
+const spoken = (h, closed) => closed?.[1] ? h.announcement(closed[1]).notify_text : null;
+const NAMES = 'a luz da varanda, as luzes da garagem e os refletores do jardim';
+
+for (const [expected, all, action, opposite] of [['on', 'ligada', 'acendimento', 'desligado'], ['off', 'desligada', 'desligamento', 'ligado']]) {
+    test(`Alexa request ${expected}: full, partial and total failure speak the real result once`, () => {
+        const full = harness();
+        ask(full, 'v-full', expected);
+        full.advance(1500);
+        let done = null;
+        for (const id of targets) done = answer(full, id, expected) ?? done;
+        assert.equal(spoken(full, full.close(done)), `A iluminação externa foi ${all}.`);
+        assert.equal(full.close(done), null, 'speaks once');
+
+        const partial = harness();
+        ask(partial, 'v-partial', expected);
+        partial.advance(1500);
+        for (const id of targets.slice(0, 3)) answer(partial, id, expected);
+        assert.equal(spoken(partial, partial.close(partial.evidence(failure(targets[3], expected)))),
+            `O ${action} foi confirmado para ${NAMES}. Houve falha no comando para o abajur da sala.`);
+
+        const none = harness();
+        ask(none, 'v-none', expected);
+        none.advance(1500);
+        let closed = null;
+        for (const id of targets) closed = none.evidence(failure(id, expected)) ?? closed;
+        const text = spoken(none, none.close(closed));
+        assert.match(text, new RegExp(`^Nenhuma luz teve o ${action} confirmado\\. Houve falha no comando para `));
+        assert.doesNotMatch(text, /foi (des)?ligada/);
+
+        const differs = harness(), cmd = ask(differs, 'v-differs', expected);
+        differs.advance(1500);
+        answer(differs, targets[0], expected === 'on' ? 'off' : 'on');
+        const wait = differs.deadline(cmd);
+        differs.advance(wait.delay);
+        assert.match(spoken(differs, differs.close(wait)), new RegExp(`Foi informado o estado ${opposite} para a luz da varanda\\.`));
+    });
+}
+
+test('Alexa request: silence until the deadline is reported by lamp, never before it', () => {
+    const h = harness(), cmd = ask(h, 'v-late', 'off');
+    h.advance(1500);
+    for (const id of targets.slice(0, 2)) assert.equal(answer(h, id, 'off'), null);
+    const wait = h.deadline(cmd);
+    assert.equal(h.close(wait), null, 'not before the window ends');
+    h.advance(wait.delay);
+    assert.equal(spoken(h, h.close(wait)), 'O desligamento foi confirmado para a luz da varanda e as luzes da garagem. ' +
+        'Fiquei sem confirmação para os refletores do jardim e o abajur da sala.');
+});
+
+test('Alexa request: a lamp out of service is named, and a new failure beside it is not hidden', () => {
+    for (const garden of ['ok', 'fail']) {
+        const h = harness();
+        h.persistent.set('external_service_v1', { version: 1, events: [], devices: { abajour_sala_de_estar: { state: 'out_of_service', count: 4, entered_at: h.now() - 9e6 } } });
+        ask(h, 'v-out', 'off');
+        h.advance(1500);
+        answer(h, targets[0], 'off'); answer(h, targets[1], 'off');
+        if (garden === 'ok') answer(h, targets[2], 'off'); else h.evidence(failure(targets[2], 'off'));
+        const text = spoken(h, h.close(h.evidence(failure(targets[3], 'off'))));
+        assert.equal(text, garden === 'ok'
+            ? `O desligamento foi confirmado para ${NAMES}. Sem resposta e fora de serviço: o abajur da sala.`
+            : 'O desligamento foi confirmado para a luz da varanda e as luzes da garagem. Houve falha no comando para os refletores do jardim. Sem resposta e fora de serviço: o abajur da sala.');
+    }
+});
+
+test('Alexa request repeated: only the latest command speaks', () => {
+    const h = harness(), first = ask(h, 'v-1', 'on'), wait = h.deadline(first);
+    h.advance(2000);
+    answer(h, targets[0], 'on');
+    ask(h, 'v-2', 'on');
+    h.advance(1500);
+    let done = null;
+    for (const id of targets) done = answer(h, id, 'on') ?? done;
+    assert.equal(spoken(h, h.close(done)), 'A iluminação externa foi ligada.');
+    h.advance(60_000);
+    assert.equal(h.close(wait), null, 'the replaced command stays silent');
+});
+
+test('a manual command that did not come from Alexa, and sunrise, never speak', () => {
+    for (const [source, voice] of [['manual', undefined], ['manual', false], ['sunrise', undefined], ['sunrise', true]]) {
+        const h = harness(), cmd = h.command('quiet', false, 'off', source, false, voice);
+        h.advance(6000);
+        const observed_at = new Date(h.now()).toISOString();
+        const [early] = h.confirm({ ...cmd, notify_success: 'x', payload: { observations: Object.fromEntries(targets.map(id => [id, { state: 'off', observed_at }])) } });
+        assert.equal(early, null, `${source}/${voice} by Home Assistant reading`);
+        let done = null;
+        for (const id of targets) done = answer(h, id, 'off') ?? done;
+        assert.equal(spoken(h, h.close(done)), null, `${source}/${voice} by result`);
+    }
+});
+
+test('a voice request interrupted by a restart closes silently and the Home Assistant reading never speaks twice', () => {
+    const h = harness();
+    ask(h, 'v-restart', 'on');
+    h.restart();
+    h.advance(90_000);
+    assert.equal(spoken(h, h.close({ external_close_reason: 'runtime_restarted' })), null);
+    const twice = harness(), cmd = ask(twice, 'v-ha', 'on'), wait = twice.deadline(cmd);
+    twice.advance(6000);
+    const observed_at = new Date(twice.now()).toISOString();
+    assert.equal(twice.confirm({ ...cmd, notify_success: 'x', payload: { observations: Object.fromEntries(targets.map(id => [id, { state: 'on', observed_at }])) } })[0], null);
+    twice.advance(54_000);
+    assert.equal(spoken(twice, twice.close(wait)), 'A iluminação externa foi ligada.');
+});
+
 test('TEST evidence crosses the same nodes with separate keys and ends in a test alert', () => {
     const h = harness();
     assert.equal(h.synth({ _external_lighting_test: true }), null, 'needs a TEST command first');
@@ -266,6 +374,14 @@ test('canvas: the command path schedules the deadline, Zigbee2MQTT feeds the rec
         assert.deepEqual(node(id).wires, [['external_confirmation_target_evidence']]);
     assert.equal(node('external_confirmation_restart_close').once, true);
     assert.deepEqual(node('external_confirmation_target_verdict').wires, [['external_confirmation_target_close']]);
+    // The Alexa directive is recognized before its payload is replaced; the editor injects share the nodes without it.
+    assert.deepEqual(node('1002cd64ca2b5824').wires, [['d940e2132bca7ecc'], ['c7fe1a52ffe5091d']]);
+    for (const id of ['d940e2132bca7ecc', 'c7fe1a52ffe5091d']) {
+        assert.deepEqual([node(id).rules[0].p, node(id).rules[0].to, node(id).rules[0].tot],
+            ['voice_request', '$exists(payload.components.PowerController.powerState)', 'jsonata']);
+        assert.ok(node(id).rules.some(r => r.p === 'source' && r.to === 'manual'));
+    }
+    assert.deepEqual(node('external_visual_test_voice_in').wires, [['1002cd64ca2b5824']]);
     assert.deepEqual(node('external_confirmation_target_close').wires, [['external_confirmation_target_alert_catalog'],
         ['external_confirmation_sunset_result_out']]);
     assert.deepEqual(node('external_confirmation_target_alert_catalog').wires, [['external_confirmation_target_alert_out']]);

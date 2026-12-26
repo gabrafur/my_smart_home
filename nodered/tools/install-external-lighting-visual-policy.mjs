@@ -60,6 +60,16 @@ main.nodes = main.nodes.filter((id) => !generated.has(id));
 for (const id of ["d940e2132bca7ecc", "c7fe1a52ffe5091d", "943c87e6b17f0d68"]) {
   required(id).wires = [["ext_zigbee_command_gate"]];
 }
+// Only the Alexa directive carries this path; the editor injects share these nodes and stay silent. It must run
+// before the rule that replaces the payload.
+for (const id of ["d940e2132bca7ecc", "c7fe1a52ffe5091d"]) {
+  const node = required(id);
+  node.rules = [{ t: "set", p: "voice_request", pt: "msg",
+    to: "$exists(payload.components.PowerController.powerState)", tot: "jsonata" },
+  ...node.rules.filter((rule) => rule.p !== "voice_request")];
+}
+linkIn("external_visual_test_voice_in", main.id, "Receber pedido Alexa TESTE",
+  ["external_visual_test_voice_out"], "1002cd64ca2b5824", 435, 120);
 const commandFacts = required("ext_zigbee_command_gate");
 Object.assign(commandFacts, { name: "Ler política e disponibilidade Zigbee",
   func: source("external-lighting-command-facts.js"), outputs: 1, x: 1180, y: 160,
@@ -233,7 +243,7 @@ const tests = group("external_visual_test_group", "3. TESTES — pipeline real a
   1220, 619, 1700, 342, "#4b93d1");
 grouped(tests.id, { id: "external_visual_test_note", type: "comment", z: TAB, g: tests.id,
   name: "Ordem: reset; 2 e aguarde o prazo; 8 e 9 dentro da janela. TESTE sem MQTT, push ou Alexa.",
-  info: "TESTE 2: pôr do sol com as quatro luzes confirmadas. TESTES 8 e 9: pôr do sol com falha de rota no abajur. Confira o texto de cada anúncio na saída TESTE FINAL. Os demais cenários são independentes.",
+  info: "TESTE 2: pôr do sol com as quatro luzes confirmadas. TESTES 8 e 9: pôr do sol com falha de rota no abajur. TESTE 11: pedido de desligar pela Alexa; aguarde o prazo ou use o 9 para falha parcial. Confira o texto de cada anúncio na saída TESTE FINAL. Os demais cenários são independentes.",
   x: 2020, y: 660, wires: [] });
 grouped(tests.id, { id: "external_visual_test_reset", type: "inject", z: TAB, g: tests.id,
   name: "TESTE 1: reset", props: [{ p: "payload" }], repeat: "", crontab: "", once: false,
@@ -293,6 +303,14 @@ grouped(tests.id, { id: "external_visual_test_route_failure", type: "inject", z:
   x: 2620, y: 900, wires: [["external_visual_test_route_failure_out"]] });
 linkOut("external_visual_test_route_failure_out", tests.id, "Cenário TESTE → pipeline", "external_visual_test_command_in", 2850, 900);
 required("external_visual_test_command_in").links.push("external_visual_test_route_failure_out");
+grouped(tests.id, { id: "external_visual_test_voice", type: "inject", z: TAB, g: tests.id,
+  name: "TESTE 11: Alexa pede desligar", props: [
+    { p: "payload", v: JSON.stringify({ components: { PowerController: { powerState: "OFF" } } }), vt: "json" },
+    { p: "_external_lighting_test", v: "true", vt: "bool" }, { p: "_external_test_zigbee_state", v: "online", vt: "str" }],
+  repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
+  x: 1390, y: 900, wires: [["external_visual_test_voice_out"]] });
+linkOut("external_visual_test_voice_out", tests.id, "Pedido Alexa TESTE → reconhecimento",
+  "external_visual_test_voice_in", 1680, 900);
 grouped(tests.id, { id: "external_visual_test_zigbee_evidence", type: "inject", z: TAB, g: tests.id,
   name: "TESTE 9: evidência Zigbee sintética",
   props: [{ p: "_external_lighting_test", v: "true", vt: "bool" }],
@@ -371,7 +389,7 @@ incidentInput.links = [...new Set([...(incidentInput.links ?? []), "external_con
 
 linkOut("external_confirmation_sunset_result_out", targets.id, "Resultado do pôr do sol → anúncio",
   "external_confirmation_sunset_result_in", 1260, 1230);
-const sunsetSpeech = group("external_confirmation_sunset_group", "5. Pôr do sol — anúncio do resultado",
+const sunsetSpeech = group("external_confirmation_sunset_group", "5. Pôr do sol e pedido pela Alexa — anúncio do resultado",
   1425, 1079, 1050, 202, "#7c3aed");
 linkIn("external_confirmation_sunset_result_in", sunsetSpeech.id, "Receber resultado do pôr do sol",
   ["external_confirmation_sunset_result_out"], "external_confirmation_sunset_announcement", 1490, 1190);

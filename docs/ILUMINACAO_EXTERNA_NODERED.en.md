@@ -182,6 +182,30 @@ names of the unconfirmed lights. The separate Zigbee
 failure notice still goes to the global observer. Closing the sunrise turn-off
 command does not produce this announcement.
 
+### Request through Alexa
+
+When a request to turn the lights on or off arrives through Alexa, the same
+per-bulb result is spoken in both directions, at any time, with no quiet hours.
+It says the lights were turned on or off only if every bulb confirmed. Otherwise
+it confirms the ones that answered and names those that failed, reported the
+opposite state, did not answer or are out of service. It speaks when every bulb
+has concluded or at the end of the 60 s window. A radio failure usually takes
+close to 30 s.
+
+The flow recognizes the request by the DuloNode `PowerController` directive and
+records `voice_request` in the operation. The editor buttons use the same nodes
+without that mark and stay silent. Tapping the device in the Alexa app or using it
+in an Alexa routine produces the same directive and also speaks. The directive
+does not identify the Echo device, so the answer always goes to the
+`voice_assistant_primary` target. A repeated request replaces the previous one and
+only the last one speaks. A Node-RED restart during the window closes the request
+without speech. With the Zigbee network down, the immediate notice that the
+command was not executed applies.
+
+On the canvas, use `TESTE 1` and `TESTE 11`. Wait for the deadline for the full
+confirmation, or trigger `TESTE 9` right after for the partial failure. The text is
+kept in `external_lighting_last_dry_run_v1`, without Alexa or MQTT.
+
 The hub monitors Alexa availability. See
 [Alexa connector availability](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md#alexa-connector-availability).
 
@@ -197,6 +221,9 @@ The hub monitors Alexa availability. See
 - 2026-08-19: all coupling with Moni Mobile was removed. The automatic
   re-evaluation at boot was replaced by confirmation on the phone, also
   announced on Alexa, only on the same local date as the missed sunset.
+- 2026-12-26: the confirmation of an Alexa request now uses the per-bulb result.
+  It used to require a fresh Home Assistant reading of all four bulbs and stayed
+  silent when one was off the network or when the result closed first.
 - 2026-10-07: added a daily turn-off at sunrise through the same canonical
   pipeline as the manual commands, with automated coverage and a dry-run test.
 

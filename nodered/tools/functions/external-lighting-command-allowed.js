@@ -26,9 +26,11 @@ if (typeof epoch !== 'string') {
 const TRIGGERS = ['manual', 'sunset', 'sunrise'];
 const trigger = testMode ? 'test' : (TRIGGERS.includes(msg.source) ? msg.source : 'unrecorded');
 const sunset = msg.source === 'sunset' && msg.external_lighting_recovery_confirmed !== true;
+const voice = msg.source === 'manual' && msg.voice_request === true;
+const announcement = { ...(sunset ? { sunset_announcement: true } : {}), ...(voice ? { voice_request: true } : {}) };
 const pending = { version: 2, expected: msg.expected_state, issued_at: msg.external_issued_at,
     verify_after: msg.external_verify_after, expires_at: msg.external_expires_at,
-    operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger, ...(sunset ? { sunset_announcement: true } : {}) };
+    operation_id: msg.external_operation_id, runtime_epoch: epoch, trigger, ...announcement };
 if (testMode) flow.set('external_pending_v1__test', pending);
 else flow.set('external_pending_v1', pending, 'persistent');
 // Durable record of the last command for read-only audits: confirmation closes the pending expectation,
@@ -36,7 +38,7 @@ else flow.set('external_pending_v1', pending, 'persistent');
 // expires_at and runtime_epoch let the per-target result close by its deadline or after a restart.
 const lastOperation = { version: 1, operation_id: msg.external_operation_id, issued_at: msg.external_issued_at,
     expected: msg.expected_state, trigger, expires_at: msg.external_expires_at, runtime_epoch: epoch,
-    ...(sunset ? { sunset_announcement: true } : {}) };
+    ...announcement };
 const schedule = flow.get('external_schedule', 'memoryOnly');
 if (Array.isArray(schedule) && schedule.includes(msg.source) && !msg.external_lighting_recovery_confirmed &&
     !Object.keys(flow.get('external_collection_down' + (testMode ? '__test' : ''), 'memoryOnly') ?? {}).length &&

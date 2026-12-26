@@ -180,6 +180,28 @@ resultado observado e termina com os nomes das lâmpadas sem confirmação. O
 aviso de falha Zigbee continua seguindo o observador global. O encerramento
 do comando de desligar ao amanhecer não gera esse anúncio.
 
+### Pedido pela Alexa
+
+Quando o pedido de ligar ou desligar chega pela Alexa, o mesmo resultado por
+lâmpada é falado nos dois sentidos, a qualquer hora, sem horário de silêncio. Só
+há "foi ligada" ou "foi desligada" se todas as lâmpadas confirmaram. Senão, a fala
+confirma as que responderam e cita as que falharam, informaram o estado contrário,
+ficaram sem resposta ou estão fora de serviço. A fala sai quando todas concluem ou
+no fim da janela de 60 s. Uma falha de rádio costuma levar perto de 30 s.
+
+O fluxo reconhece o pedido pela diretiva `PowerController` do DuloNode e grava
+`voice_request` na operação. Os botões do editor passam pelos mesmos nós sem essa
+marca e ficam em silêncio. Tocar no dispositivo no aplicativo Alexa ou usá-lo em
+uma rotina da Alexa gera a mesma diretiva e também fala. A diretiva não identifica
+o aparelho Echo, então a resposta sai sempre no destino `voice_assistant_primary`.
+Um pedido repetido substitui o anterior e só o último fala. Um reinício do
+Node-RED durante a janela encerra o pedido sem fala. Com a rede Zigbee fora, vale
+o aviso imediato de comando não executado.
+
+No canvas, use `TESTE 1` e `TESTE 11`. Aguarde o prazo para a confirmação completa
+ou acione o `TESTE 9` em seguida para a falha parcial. O texto fica em
+`external_lighting_last_dry_run_v1`, sem Alexa nem MQTT.
+
 A disponibilidade do canal Alexa é monitorada pelo próprio hub. Veja
 [Disponibilidade do conector Alexa](NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md#disponibilidade-do-conector-alexa).
 
@@ -195,6 +217,9 @@ A disponibilidade do canal Alexa é monitorada pelo próprio hub. Veja
 - 2026-08-19: removido todo acoplamento com o Moni Mobile. A reavaliacao
   automatica no boot foi substituida por confirmacao no celular, anunciada
   tambem na Alexa, somente na mesma data local do por do sol perdido.
+- 2026-12-26: a confirmação do pedido pela Alexa passou a usar o resultado por
+  lâmpada. Antes exigia leitura nova das quatro lâmpadas no Home Assistant e
+  ficava muda com uma delas fora da rede ou quando o resultado fechava primeiro.
 - 2026-10-07: adicionado desligamento diario no amanhecer pelo mesmo pipeline
   canonico dos comandos manuais, com cobertura automatizada e teste dry-run.
 

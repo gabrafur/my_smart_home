@@ -98,9 +98,9 @@ if (actionable.length && !duplicate || recovered) {
         alert: { title: recovered ? 'Iluminação externa confirmada' : 'Iluminação externa com estado diferente', message } };
     return [null, alertMsg];
 }
-// Sunset speech uses the per-target result.
+// Sunset and Alexa requests speak from the per-target result.
 if (failed.length || duplicate || pending.trigger === 'sunrise' || msg.source === 'sunrise' ||
-    pending.sunset_announcement === true) return [null, null];
+    pending.sunset_announcement === true || pending.trigger === 'manual' || pending.voice_request === true) return [null, null];
 if (testMode) return [null, { ...msg, _global_observer_test: true, payload: { test_mode: true, observer_kind: 'external_lighting_confirmation', simulated: true, dispatched: false } }];
 msg.notify_text = msg.notify_success || 'O estado informado da iluminação externa foi confirmado';
 return [msg, null];

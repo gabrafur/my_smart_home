@@ -135,7 +135,8 @@ const alert = alerts.length > 1 ? alerts : alerts[0] ?? null;
 put('external_operation_result_v1', result);
 node.status({ fill: failures.length ? 'yellow' : outcome === 'all_confirmed' ? 'green' : 'yellow', shape: 'dot',
     text: `${testMode ? 'TESTE: ' : ''}${outcome} (${reason})` });
-const sunset = last.sunset_announcement === true && last.expected === 'on' && live
-    ? { _external_lighting_test: testMode, external_sunset_result: result }
+const voice = last.voice_request === true;
+const sunset = live && (voice || last.sunset_announcement === true && last.expected === 'on')
+    ? { _external_lighting_test: testMode, external_sunset_result: result, external_voice_request: voice }
     : null;
 return alert || sunset ? [alert, sunset] : null;
