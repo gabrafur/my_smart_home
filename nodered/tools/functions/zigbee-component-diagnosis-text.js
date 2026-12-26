@@ -7,16 +7,16 @@ const text = {
         `${outages} outages in 24 hours and ${silent} recoveries without rebooting: it has power but loses its Zigbee signal. What to do: Strengthen the Zigbee mesh. Power cycling will not help.`
     ],
     energia: [
-        "o módulo reiniciou ao voltar, o que indica falta de energia (interruptor, tomada ou disjuntor).",
-        "The module rebooted when it came back, indicating a power interruption. Check the switch, outlet, or breaker."
+        "o módulo reiniciou ao voltar, o que indica falta de energia. O que fazer: confira o interruptor, a tomada ou o disjuntor.",
+        "The module rebooted when it came back, indicating a power interruption. What to do: Check the switch, outlet, or breaker."
     ],
     misto: [
-        `${rebooted} retorno(s) com reinício e ${silent} sem. Verifique energia e malha.`,
-        `${rebooted} recoveries involved a reboot and ${silent} did not. Check power and the Zigbee mesh.`
+        `${rebooted} retorno(s) com reinício e ${silent} sem. O que fazer: verifique energia e malha.`,
+        `${rebooted} recoveries involved a reboot and ${silent} did not. What to do: Check power and the Zigbee mesh.`
     ],
     indefinido: [
-        "ainda sem retornos suficientes para separar energia de sinal. Verifique ambos.",
-        "There have been too few recoveries to distinguish a power issue from a signal issue. Check both."
+        "ainda sem retornos suficientes para separar energia de sinal. O que fazer: verifique ambos.",
+        "There have been too few recoveries to distinguish a power issue from a signal issue. What to do: Check both."
     ]
 }[code];
 const { message, translations: { en } } = msg.notification;

@@ -41,6 +41,10 @@ const cases = [
   ["amanhecer real desliga", SUNRISE, "below_horizon", "above_horizon", 1],
   ["HA reiniciado de noite não liga", SUNSET, null, "below_horizon", 0],
   ["HA reiniciado de dia não desliga", SUNRISE, null, "above_horizon", 0],
+  ["volta de unknown à noite não liga", SUNSET, "unknown", "below_horizon", 0],
+  ["volta de unavailable à noite não liga", SUNSET, "unavailable", "below_horizon", 0],
+  ["volta de unknown de dia não desliga", SUNRISE, "unknown", "above_horizon", 0],
+  ["volta de unavailable de dia não desliga", SUNRISE, "unavailable", "above_horizon", 0],
   ["atualização sem mudança não liga", SUNSET, "below_horizon", "below_horizon", 0],
   ["amanhecer não liga", SUNSET, "below_horizon", "above_horizon", 0],
 ];

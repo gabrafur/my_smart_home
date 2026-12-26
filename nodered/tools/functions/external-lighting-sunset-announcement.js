@@ -25,12 +25,13 @@ const labels = {
 const list = new Intl.ListFormat('pt-BR');
 // Only a voice request reaches this point with lamps out of service; one that answered counts as confirmed.
 const out = target => target.verdict !== 'confirmed' && (result.summary?.out_of_service ?? []).includes(target.id);
-const names = verdict => list.format(result.targets.filter(target => target.verdict === verdict && !out(target)).map(target => labels[target.id]));
+const names = verdict => list.format(result.targets.filter(target => target.verdict === verdict && (verdict === 'mismatch' || !out(target))).map(target => labels[target.id]));
 const confirmed = names('confirmed');
 const failed = names('failed');
 const mismatch = names('mismatch');
 const missing = names('no_report');
-const unavailable = list.format(result.targets.filter(out).map(target => labels[target.id]));
+const outNames = silent => list.format(result.targets.filter(t => out(t) && (t.verdict !== 'mismatch') === silent).map(t => labels[t.id]));
+const unavailable = outNames(true), answered = outNames(false);
 const action = off ? 'desligamento' : 'acendimento';
 msg.notify_text = [
     voice ? '' : 'Pôr do sol.',
@@ -38,6 +39,7 @@ msg.notify_text = [
     failed ? `Houve falha no comando para ${failed}.` : '',
     mismatch ? `Foi informado o estado ${off ? 'ligado' : 'desligado'} para ${mismatch}.` : '',
     missing ? `Fiquei sem confirmação para ${missing}.` : '',
-    unavailable ? `Sem resposta e fora de serviço: ${unavailable}.` : ''
+    unavailable ? `Sem resposta e fora de serviço: ${unavailable}.` : '',
+    answered ? `Fora de serviço: ${answered}.` : ''
 ].filter(Boolean).join(' ');
 return msg;

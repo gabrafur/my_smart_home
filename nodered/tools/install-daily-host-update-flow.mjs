@@ -65,7 +65,7 @@ const text = String(msg.payload ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0
 if (!text) return [null, null];
 const status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];
 const requestId = text.match(/\\brequest_id=([^ ]+)\\b/)?.[1] ?? "unknown";
-const components = Number(text.match(/\\bcomponents=(\\d+)\\b/)?.[1] ?? NaN);
+const components = Number(text.match(/(?:^| )components=(\\d+)(?= |$)/)?.[1] ?? NaN);
 const captureVerified = text.match(/\\bcapture_verified=(true|false)\\b/)?.[1] === "true";
 const remoteVerified = text.match(/\\bremote_verified=(true|false)\\b/)?.[1] === "true";
 const protectedBackup = text.match(/\\bprotected=(true|false)\\b/)?.[1] === "true";

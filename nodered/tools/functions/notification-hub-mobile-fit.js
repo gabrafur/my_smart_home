@@ -7,7 +7,7 @@ const clip = (text, max) => size(text) <= max ? text
     : [...text].slice(0, max - 1).join("").replace(/\s+\S*$/, "").replace(/[\s,;:.]+$/, "") + "…";
 const fit = (text) => {
     if (size(text) <= LIMIT) return text;
-    const parts = text.split(/(?<=[.!?…])\s+|\n+/).filter(Boolean);
+    const parts = text.split(/(?<=[.!?…])\s+|\n+|\s+(?=(?:O que fazer|Onde olhar|What to do|Where to look):)/).filter(Boolean);
     const found = parts.findIndex((part) => /(?:O que fazer|Onde olhar|What to do|Where to look):/.test(part));
     const legacy = parts.findIndex((part, i) => i > 0 && /^(?:Verifique|Confira|Consulte|Revise|Veja|Abra|Use|Check|Review|Open)\s/.test(part));
     const action = found >= 0 ? found : legacy;

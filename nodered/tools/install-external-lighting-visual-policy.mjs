@@ -190,8 +190,8 @@ linkIn("external_visual_sunset_in", main.id, "Receber comando automático ON",
   ["external_visual_sunset_out", "external_visual_confirmed_sunset_out"],
   "943c87e6b17f0d68", 700, 220);
 required("24743bc9f254d1c1").wires = [["external_visual_sunset_out"], []];
-// After a Home Assistant restart sun.sun reappears without a previous state; that is not a sunset or sunrise.
-required("24743bc9f254d1c1").ignorePrevStateNull = true;
+// After a Home Assistant restart sun.sun reappears from no state, unknown or unavailable; that is not a sunset or sunrise.
+Object.assign(required("24743bc9f254d1c1"), { ignorePrevStateNull: true, ignorePrevStateUnknown: true, ignorePrevStateUnavailable: true });
 required("ext_confirm_recovery_sun_check").wires = [["external_visual_confirmed_sunset_out"], []];
 grouped(main.id, {
   id: "external_visual_sunrise", type: "server-state-changed", z: TAB, g: main.id,
@@ -199,8 +199,8 @@ grouped(main.id, {
   exposeAsEntityConfig: "", entities: { entity: ["sun.sun"], substring: [], regex: [] },
   outputInitially: false, stateType: "str", ifState: "above_horizon", ifStateType: "str",
   ifStateOperator: "is", outputOnlyOnStateChange: true, for: "0", forType: "num",
-  forUnits: "minutes", ignorePrevStateNull: true, ignorePrevStateUnknown: false,
-  ignorePrevStateUnavailable: false, ignoreCurrentStateUnknown: false,
+  forUnits: "minutes", ignorePrevStateNull: true, ignorePrevStateUnknown: true,
+  ignorePrevStateUnavailable: true, ignoreCurrentStateUnknown: false,
   ignoreCurrentStateUnavailable: false, outputProperties: [], x: 290, y: 400,
   wires: [["external_visual_sunrise_out"], []],
 });

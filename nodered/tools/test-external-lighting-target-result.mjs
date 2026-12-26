@@ -233,6 +233,13 @@ test('restart closes a window from the previous runtime but never a live one', (
     assert.equal(mixed.persistent.get('external_operation_result_v1').operation_id, 'newer');
 });
 
+test('an out-of-service lamp that answered with the opposite state is announced as such', () => {
+    const { notify_text } = harness().announcement({ external_voice_request: true, external_sunset_result: { expected: 'off', outcome: 'partial',
+        summary: { active: [], confirmed: [], new_failures: [], out_of_service: ['abajour_sala_de_estar'] },
+        targets: [{ id: 'lampada_varanda', label: 'varanda', verdict: 'confirmed' }, { id: 'abajour_sala_de_estar', label: 'abajur', verdict: 'mismatch', excluded: true }] } });
+    assert.equal(notify_text, 'O desligamento foi confirmado para a luz da varanda. Foi informado o estado ligado para o abajur da sala. Fora de serviço: o abajur da sala.');
+});
+
 // Requests by Alexa. `voice` is what the canvas rule derives from the Alexa directive.
 const ask = (h, id, expected, voice = true) => h.command(id, false, expected, 'manual', false, voice);
 const answer = (h, id, expected) => h.evidence(report(id, expected.toUpperCase()));

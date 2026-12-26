@@ -360,6 +360,27 @@ expected.delete("global_observer_notify_primary"); // the observer's own adapter
 const missing = [...expected].filter((id) => !covered.has(id) && !NO_PHONE.has(id));
 assert.deepEqual(missing, [], "a route to the phone has no length case");
 
+// The last-resort cut keeps the action even when it sits inside one long sentence.
+{
+  const hub = byId.get("notification_hub_mobile_fit");
+  const long = { message: "Detalhe comprido ".repeat(16) + "O que fazer: confira o disjuntor." };
+  const msg = { notification: { source: "teste" }, _notification_hub_formatted: { "pt-BR": long, en: { message: "Long detail ".repeat(22) + "What to do: check the breaker." } } };
+  runFunction(hub, msg);
+  const cut = msg._notification_hub_formatted;
+  assert.match(cut["pt-BR"].message, /O que fazer: confira o disjuntor\.$/);
+  assert.match(cut.en.message, /What to do: check the breaker\.$/);
+  assert.ok([cut["pt-BR"], cut.en].every(({ message }) => size(message) <= LIMIT));
+}
+// Every Zigbee diagnosis says what to do in both languages.
+for (const code of ["sinal", "energia", "misto", "indefinido"]) for (const event of ["failure", "reminder"]) {
+  const msg = { zigbee_component: "Teste", zigbee_component_event: event,
+    zigbee_component_diagnosis: { code, outages_24h: 3, silent: 2, rebooted: 1 }, notification: { message: "Queda.", translations: { en: { message: "Down." } } } };
+  runFunction(byId.get("zigbee_component_diagnosis_text"), msg);
+  const { notification } = msg;
+  assert.match(notification.translations["pt-BR"].mobile_message, /O que fazer: /, code);
+  assert.match(notification.translations.en.mobile_message, /What to do: /, code);
+}
+
 const over = [], problems = [];
 const longestBy = {};
 for (const item of cases) {
