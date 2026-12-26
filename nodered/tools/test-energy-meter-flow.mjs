@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// Replays the medidor_energia tab without Home Assistant, MQTT or pushes.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { installEnergyMeter, ENTITIES, POLICY_DEFAULTS } from "./install-energy-meter-flow.mjs";
+
+const flows = JSON.parse(fs.readFileSync(new URL("../flows.json", import.meta.url), "utf8"));
+const prefix = "energy_meter_";
+const byId = new Map(flows.map((node) => [node.id, node]));
+const get = (key) => byId.get(prefix + key) ?? assert.fail("missing node " + key);
+assert.deepEqual(installEnergyMeter(flows), flows, "generator is idempotent and keeps observer coverage");
+assert.ok(byId.has("global_observer_coverage__energy_meter_tab__catch"));
+assert.deepEqual(get("effect_gate").wires, [[prefix + "publish", prefix + "alert"], [prefix + "dry_run"]]);
+assert.ok(byId.get("global_observer_alert_to_dispatch_in").links.includes(prefix + "alert_out"));
+for (const entity of Object.values(ENTITIES)) assert.ok(get("entities").rules[0].value.includes(entity));
+
+let values = new Map();
+const flow = {
+  get: (key, store = "memory") => structuredClone(values.get(`${store}:${key}`)),
+  set: (key, value, store = "memory") => values.set(`${store}:${key}`, structuredClone(value)),
+};
+const restart = () => { values = new Map([...values].filter(([key]) => key.startsWith("persistent:"))); };
+let clock = 0;
+class Clock extends Date {
+  constructor(...args) { super(...(args.length ? args : [clock])); }
+  static now() { return clock; }
+}
+const run = (key, msg) => vm.runInNewContext(`(function(){${get(key).func}\n})()`, {
+  msg, flow, env: { get: () => undefined }, Date: Clock, node: { status() {}, warn() {} },
+});
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+run("policy_store", { payload: POLICY_DEFAULTS });
+run("policy_store", { payload: { ...POLICY_DEFAULTS, frozen_min: 5 } });
+run("policy_store", { payload: { ...POLICY_DEFAULTS, max_gap_min: 90, frozen_min: 60 } });
+assert.deepEqual(plain(flow.get("energy_meter_policy_v1", "persistent")), POLICY_DEFAULTS, "rejected values keep the last");
+
+// TESTE path through the visible injects.
+const testRun = (inject) => {
+  const props = Object.fromEntries(get(inject).props.map(({ p, v, vt }) =>
+    [p, vt === "num" ? Number(v) : vt === "bool" ? v === "true" : v]));
+  const checked = run("check", run("test_reading", props));
+  if (!checked) return null;
+  assert.equal(run("publish", checked), null, "TESTE never reaches MQTT");
+  assert.equal(run("alert", checked), null, "TESTE never reaches the observer");
+  run("dry_run", checked);
+  assert.equal(flow.get("energy_meter_test_last_dry_run", "memoryOnly").dispatched, false);
+  return checked.payload;
+};
+testRun("test_reset");
+let out = testRun("test_base");
+assert.deepEqual([out.status, out.average_power_kw, out.power_channel], ["ok", null, "unknown"], "one sample gives no average");
+out = testRun("test_normal");
+assert.deepEqual([out.average_power_kw, out.power_channel], [1.2, "no_data"], "zero power is not a reading while the counter advances");
+out = testRun("test_frozen");
+assert.deepEqual([out.status, out.average_power_kw, out.transition], ["frozen", null, "open"]);
+assert.equal(testRun("test_frozen_again").transition, null, "one alert per incident");
+out = testRun("test_back");
+assert.deepEqual([out.status, out.transition, out.average_power_kw, out.discontinuity.kind], ["ok", "close", null, "gap"]);
+out = testRun("test_offline");
+assert.deepEqual([out.status, out.energy_kwh, out.average_power_kw, out.transition], ["offline", null, null, null]);
+out = testRun("test_counter_reset");
+assert.deepEqual([out.status, out.average_power_kw, out.discontinuity.kind], ["ok", null, "counter_reset"]);
+assert.equal(flow.get("energy_meter_state_v1", "persistent"), undefined, "TESTE never touches production state");
+
+// Replay with fictional values: a meter silent for three weeks comes back with a large jump.
+const firstReport = "2026-02-10T13:10:00.000Z";
+const read = (iso, energy, changed = iso, power = "0.0") => {
+  clock = Date.parse(iso);
+  return run("check", { test_mode: false, meter_raw: { energy, power, frequency: "60.0", energy_changed_at: changed } });
+};
+read("2026-02-10T10:10:00-03:00", "200.40");
+let msg = read("2026-02-10T10:20:00-03:00", "unavailable");
+assert.equal(msg.payload.status, "offline");
+assert.equal(run("alert", msg), null, "monitoramento_tuya owns the offline alert");
+restart();
+// The same old value after a restart is not a new report.
+msg = read("2026-03-03T09:00:00-03:00", "200.40", "2026-03-03T08:59:55-03:00");
+assert.equal(msg.payload.status, "frozen");
+assert.equal(msg.payload.last_report_at, firstReport);
+const opened = run("alert", msg);
+assert.equal(opened.payload.mobile_notification, true);
+assert.equal(opened.observer_alert.audience, "owner");
+assert.match(opened.observer_alert.message, /10\/02\/2026.*O que fazer:/);
+assert.match(opened.observer_alert.translations.en.message, /What to do:/);
+msg = read("2026-03-03T09:11:00-03:00", "1148.21");
+assert.deepEqual([msg.payload.average_power_kw, msg.payload.discontinuity.kind], [null, "gap"], "947 kWh never becomes a power peak");
+assert.equal(run("alert", msg).payload.persistent_notification_operation, "dismiss");
+msg = read("2026-03-03T09:26:00-03:00", "1148.40");
+msg = read("2026-03-03T09:41:00-03:00", "1148.60");
+assert.deepEqual([msg.payload.average_power_kw, msg.payload.average_span_min, msg.payload.power_channel], [0.78, 30, "no_data"]);
+msg = read("2026-03-03T09:45:00-03:00", "1500");
+assert.equal(msg.payload.discontinuity.kind, "jump");
+msg = read("2026-03-03T10:00:00-03:00", "1500.3", undefined, "1.25");
+assert.deepEqual([msg.payload.power_channel, msg.payload.raw_power_kw], ["ok", 1.25], "a real power value is recognised");
+const published = run("publish", msg);
+assert.equal(published[0].length, 5, "four discovery configs and the state");
+assert.equal(JSON.parse(published[0][0].payload).default_entity_id, "sensor.house_energy_meter_average_power");
+assert.equal(run("publish", msg)[0].length, 1, "discovery once per start");
+
+console.log("energy meter flow: structure, TESTE replay, long silence and jump, restart and alert ok");

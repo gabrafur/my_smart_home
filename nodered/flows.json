@@ -41126,6 +41126,7 @@
             "global_observer_coverage__codex_alertas_tab__out",
             "global_observer_coverage__daily_host_updates_tab__out",
             "global_observer_coverage__ea0a6aa0d24ff863__out",
+            "global_observer_coverage__energy_meter_tab__out",
             "global_observer_coverage__git_backup_tab__out",
             "global_observer_coverage__host_memory_guardian_tab__out",
             "global_observer_coverage__host_observer_tab__out",
@@ -41844,7 +41845,8 @@
             "notification_hub_alexa_observer_out",
             "notification_hub_alexa_probe_observer_out",
             "notification_hub_persistent_observer_out",
-            "mq_native_test_global_out"
+            "mq_native_test_global_out",
+            "energy_meter_alert_out"
         ],
         "name": "Receber alertas, encerramentos ou eventos de domínio",
         "type": "link in",
@@ -127533,6 +127535,888 @@
         ],
         "x": 1680,
         "y": 900,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_tab",
+        "type": "tab",
+        "label": "medidor_energia",
+        "disabled": false,
+        "info": "Confere o medidor da casa pelo contador de energia, único dado que a nuvem Tuya atualiza. Calcula a potência média pela diferença do contador, marca o canal de potência sem dado e avisa uma vez quando o contador para com o medidor conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
+        "env": []
+    },
+    {
+        "id": "energy_meter_policy",
+        "type": "group",
+        "z": "energy_meter_tab",
+        "name": "0. Parâmetros visíveis (rejeição mantém o último valor válido)",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "energy_meter_policy_notes",
+            "energy_meter_policy_apply",
+            "energy_meter_policy_store"
+        ],
+        "x": 64,
+        "y": 20,
+        "w": 900,
+        "h": 150
+    },
+    {
+        "id": "energy_meter_policy_notes",
+        "type": "comment",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_policy",
+        "name": "Limites e unidades dos parâmetros",
+        "info": "max_gap_min: maior intervalo, em minutos, entre avanços do contador para calcular a média (padrão 45, 20..120; o medidor envia a cada 15).\nfrozen_min: minutos sem avanço, com o medidor conectado, que abrem o aviso (padrão 180, 60..1440; maior que max_gap_min).\nwindow_min: janela da potência média, em minutos (padrão 60, 30..180).\nmax_kw: potência média acima da qual um avanço é tratado como salto do contador (padrão 75, 5..150).",
+        "x": 230,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_policy_apply",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_policy",
+        "name": "Aplicar parâmetros",
+        "props": [
+            {
+                "p": "payload",
+                "v": "{\"max_gap_min\":45,\"frozen_min\":180,\"window_min\":60,\"max_kw\":75}",
+                "vt": "json"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "x": 200,
+        "y": 120,
+        "wires": [
+            [
+                "energy_meter_policy_store"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_policy_store",
+        "type": "function",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_policy",
+        "name": "Validar e guardar parâmetros",
+        "func": "// Validate the visible parameters. A rejected value keeps the last valid policy.\nconst LIMITS = { max_gap_min: [20, 120], frozen_min: [60, 1440], window_min: [30, 180], max_kw: [5, 150] };\nconst DEFAULTS = { max_gap_min: 45, frozen_min: 180, window_min: 60, max_kw: 75 };\nconst candidate = { ...DEFAULTS, ...(msg.payload ?? {}) };\nconst errors = [];\nconst policy = {};\nfor (const [name, [low, high]] of Object.entries(LIMITS)) {\n    const value = Number(candidate[name]);\n    if (!Number.isFinite(value) || value < low || value > high) errors.push(name);\n    else policy[name] = value;\n}\nif (!errors.length && policy.frozen_min <= policy.max_gap_min) errors.push(\"frozen_min\");\nif (errors.length) {\n    node.status({ fill: \"yellow\", shape: \"ring\", text: \"rejeitado: \" + errors.join(\", \") });\n    node.warn(\"energy_meter_policy_rejected \" + errors.join(\",\"));\n    return null;\n}\nflow.set(\"energy_meter_policy_v1\", policy, \"persistent\");\nnode.status({ fill: \"green\", shape: \"dot\", text: \"parâmetros válidos\" });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 520,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_read",
+        "type": "group",
+        "z": "energy_meter_tab",
+        "name": "1. Ler o medidor no cache do Home Assistant",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "energy_meter_tick",
+            "energy_meter_entities",
+            "energy_meter_extract",
+            "energy_meter_read_out"
+        ],
+        "x": 64,
+        "y": 220,
+        "w": 1310,
+        "h": 130
+    },
+    {
+        "id": "energy_meter_tick",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_read",
+        "name": "A cada 5 min",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "false",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "300",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 60,
+        "topic": "",
+        "x": 180,
+        "y": 290,
+        "wires": [
+            [
+                "energy_meter_entities"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_entities",
+        "type": "ha-get-entities",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_read",
+        "name": "Ler energia, potência e frequência",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "rules": [
+            {
+                "condition": "state_object",
+                "property": "entity_id",
+                "logic": "includes",
+                "value": "sensor.kws_306wf_t1_total_energy, sensor.kws_306wf_t1_total_power, sensor.kws_306wf_t1_supply_frequency",
+                "valueType": "str"
+            }
+        ],
+        "outputType": "array",
+        "outputEmptyResults": true,
+        "outputLocationType": "msg",
+        "outputLocation": "meter_entities",
+        "outputResultsCount": 1,
+        "blockInputOverrides": true,
+        "x": 480,
+        "y": 290,
+        "wires": [
+            [
+                "energy_meter_extract"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_extract",
+        "type": "change",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_read",
+        "name": "Extrair leitura",
+        "rules": [
+            {
+                "t": "set",
+                "p": "meter_raw",
+                "pt": "msg",
+                "tot": "jsonata",
+                "to": "{\n      \"energy\": meter_entities[entity_id = \"sensor.kws_306wf_t1_total_energy\"][0].state,\n      \"power\": meter_entities[entity_id = \"sensor.kws_306wf_t1_total_power\"][0].state,\n      \"frequency\": meter_entities[entity_id = \"sensor.kws_306wf_t1_supply_frequency\"][0].state,\n      \"energy_changed_at\": meter_entities[entity_id = \"sensor.kws_306wf_t1_total_energy\"][0].last_changed\n    }"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 830,
+        "y": 290,
+        "wires": [
+            [
+                "energy_meter_read_out"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_read_out",
+        "type": "link out",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_read",
+        "name": "Leitura → conferir",
+        "mode": "link",
+        "links": [
+            "energy_meter_check_in"
+        ],
+        "x": 1210,
+        "y": 290,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_gate",
+        "type": "group",
+        "z": "energy_meter_tab",
+        "name": "2. Conferir contador, idade e canal de potência",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "energy_meter_check_in",
+            "energy_meter_check",
+            "energy_meter_publish_out"
+        ],
+        "x": 64,
+        "y": 400,
+        "w": 900,
+        "h": 130
+    },
+    {
+        "id": "energy_meter_check_in",
+        "type": "link in",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_gate",
+        "name": "Receber leitura real ou de TESTE",
+        "links": [
+            "energy_meter_read_out",
+            "energy_meter_test_out"
+        ],
+        "x": 115,
+        "y": 460,
+        "wires": [
+            [
+                "energy_meter_check"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_check",
+        "type": "function",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_gate",
+        "name": "Conferir contador e calcular média",
+        "func": "// Evaluate the meter from its only live fact, the accumulated energy.\n// A repeated value after a restart is not a new report, so the age counts\n// from the last change of the counter. Never turn a missing value into zero.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = test ? \"energy_meter_test_state_v1\" : \"energy_meter_state_v1\";\nif (test && msg.meter_event === \"reset\") {\n    for (const name of [key, \"energy_meter_test_last_dry_run\"]) flow.set(name, null, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"TESTE: estado sintético limpo\" });\n    return null;\n}\nconst now = test ? Number(msg.meter_now) : Date.now();\nif (!Number.isFinite(now)) return null;\nconst p = { max_gap_min: 45, frozen_min: 180, window_min: 60, max_kw: 75,\n    ...(flow.get(\"energy_meter_policy_v1\", \"persistent\") ?? {}) };\nconst MIN = 60_000;\nconst raw = msg.meter_raw ?? {};\nconst num = (v) => (v === null || v === undefined || v === \"\" || !Number.isFinite(Number(v)) ? null : Number(v));\nconst energy = num(raw.energy), power = num(raw.power), frequency = num(raw.frequency);\nconst parsed = Date.parse(raw.energy_changed_at);\nconst state = flow.get(key, store) ?? { samples: [], incident: null, discontinuity: null };\nconst last = state.samples[state.samples.length - 1];\n\nif (energy !== null && (!last || energy !== last.kwh)) {\n    let at = Number.isFinite(parsed) && parsed <= now ? parsed : now;\n    if (last && at <= last.at) at = now;\n    if (last) {\n        const minutes = (at - last.at) / MIN, delta = energy - last.kwh;\n        let kind = null;\n        if (delta < 0) kind = \"counter_reset\";\n        else if (minutes > p.max_gap_min) kind = \"gap\";\n        else if (delta / (minutes / 60) > p.max_kw) kind = \"jump\";\n        if (kind) {\n            // The energy of a gap is real, but its time inside the gap is unknown.\n            state.discontinuity = { kind, from: last.kwh, to: energy, since: last.at, at };\n            state.samples = [];\n        }\n    }\n    state.samples = [...state.samples, { at, kwh: energy }].slice(-60);\n}\nconst newest = state.samples[state.samples.length - 1];\nconst age = newest ? (now - newest.at) / MIN : null;\nlet status = \"ok\";\nif (energy === null) status = \"offline\";\nelse if (age > p.frozen_min) status = \"frozen\";\nelse if (age > p.max_gap_min) status = \"late\";\n\n// Average over the window, from counter differences only.\nlet average = null, span = null;\nif (status === \"ok\") {\n    const window = state.samples.filter((s) => newest.at - s.at <= p.window_min * MIN);\n    span = Math.round((newest.at - window[0].at) / MIN);\n    if (span >= 10) average = Math.round((newest.kwh - window[0].kwh) / (span / 60) * 100) / 100;\n}\n// Zero power while the counter advances is an unfilled channel, not a reading.\nlet channel = \"unknown\";\nif (power !== null && power !== 0) channel = \"ok\";\nelse if (power === 0 && average !== null && average >= 0.1) channel = \"no_data\";\n\n// monitoramento_tuya already announces \"offline\"; here only a frozen counter opens.\nlet transition = null;\nif (status === \"frozen\" && !state.incident) { state.incident = { since: newest.at }; transition = \"open\"; }\nelse if (state.incident && (status === \"ok\" || status === \"late\")) { state.incident = null; transition = \"close\"; }\nflow.set(key, state, store);\n\nconst iso = (t) => (t === null || t === undefined ? null : new Date(t).toISOString());\nconst d = state.discontinuity;\nmsg.payload = {\n    test_mode: test, status, average_power_kw: average, average_span_min: average === null ? null : span,\n    energy_kwh: energy, last_report_at: iso(newest?.at), power_channel: channel,\n    raw_power_kw: power, frequency_hz: frequency,\n    discontinuity: d ? { ...d, since: iso(d.since), at: iso(d.at) } : null,\n    transition, evaluated_at: iso(now),\n};\nnode.status({ fill: status === \"ok\" ? \"green\" : \"yellow\", shape: \"dot\",\n    text: `${status} · ${average === null ? \"sem média\" : average + \" kW\"} · potência ${channel}` });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 460,
+        "wires": [
+            [
+                "energy_meter_publish_out"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_publish_out",
+        "type": "link out",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_gate",
+        "name": "Conferido → efeitos",
+        "mode": "link",
+        "links": [
+            "energy_meter_publish_in"
+        ],
+        "x": 720,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_effect",
+        "type": "group",
+        "z": "energy_meter_tab",
+        "name": "3. Publicar e avisar, ou dry-run",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "energy_meter_publish_in",
+            "energy_meter_effect_gate",
+            "energy_meter_publish",
+            "energy_meter_mqtt",
+            "energy_meter_alert",
+            "energy_meter_alert_out",
+            "energy_meter_dry_run"
+        ],
+        "x": 64,
+        "y": 580,
+        "w": 1010,
+        "h": 250
+    },
+    {
+        "id": "energy_meter_publish_in",
+        "type": "link in",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_effect",
+        "name": "Receber resultado",
+        "links": [
+            "energy_meter_publish_out"
+        ],
+        "x": 115,
+        "y": 700,
+        "wires": [
+            [
+                "energy_meter_effect_gate"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_effect_gate",
+        "type": "switch",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_effect",
+        "name": "Produção ou TESTE?",
+        "property": "payload.test_mode",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "false"
+            },
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 330,
+        "y": 700,
+        "wires": [
+            [
+                "energy_meter_publish",
+                "energy_meter_alert"
+            ],
+            [
+                "energy_meter_dry_run"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_publish",
+        "type": "function",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_effect",
+        "name": "Descoberta MQTT e estado",
+        "func": "// Production only: MQTT discovery (once per start) and the retained state.\nif (msg.payload?.test_mode !== false) return null;\nconst STATE = \"homeassistant/house_energy_meter/state\";\nconst common = { state_topic: STATE, availability_topic: \"nodered/status\",\n    payload_available: \"online\", payload_not_available: \"offline\",\n    device: { identifiers: [\"house_energy_meter_check\"], name: \"Medidor de energia conferido\",\n        manufacturer: \"Node-RED\", model: \"medidor_energia\" } };\nconst sensors = [\n    [\"average_power\", \"Potência média da casa\", \"average_power_kw\",\n        { unit_of_measurement: \"kW\", device_class: \"power\", state_class: \"measurement\", suggested_display_precision: 2 }, \"mdi:home-lightning-bolt\"],\n    [\"last_report\", \"Último avanço do contador\", \"last_report_at\", { device_class: \"timestamp\" }, \"mdi:clock-check-outline\"],\n    [\"status\", \"Situação do medidor\", \"status\", { json_attributes_topic: STATE }, \"mdi:meter-electric\"],\n    [\"power_channel\", \"Canal de potência do medidor\", \"power_channel\", {}, \"mdi:flash-alert\"],\n];\nconst out = [];\nif (!flow.get(\"energy_meter_discovery_sent\")) {\n    for (const [id, name, field, extra, icon] of sensors) {\n        out.push({ topic: `homeassistant/sensor/house_energy_meter_${id}/config`, retain: true, qos: 1,\n            payload: JSON.stringify({ name, unique_id: `house_energy_meter_${id}`,\n                default_entity_id: `sensor.house_energy_meter_${id}`, icon, ...common, ...extra,\n                value_template: `{{ value_json.${field} if value_json.${field} is not none else 'None' }}` }) });\n    }\n    flow.set(\"energy_meter_discovery_sent\", true);\n}\nout.push({ topic: STATE, retain: true, qos: 1, payload: JSON.stringify(msg.payload) });\nreturn [out];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 620,
+        "y": 640,
+        "wires": [
+            [
+                "energy_meter_mqtt"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_mqtt",
+        "type": "mqtt out",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_effect",
+        "name": "Publicar medidor conferido",
+        "topic": "",
+        "qos": "1",
+        "retain": "true",
+        "respTopic": "",
+        "contentType": "application/json",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "721c47f31046b8bc",
+        "x": 900,
+        "y": 640,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_alert",
+        "type": "function",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_effect",
+        "name": "Aviso único: contador parado ou de volta",
+        "func": "// One alert per frozen counter and one closing, through the global observer.\nconst p = msg.payload ?? {};\nif (p.test_mode !== false || !p.transition) return null;\nconst open = p.transition === \"open\";\nconst when = (locale) => new Date(p.last_report_at).toLocaleString(locale, {\n    timeZone: env.get(\"TZ\") || \"America/Sao_Paulo\", dateStyle: \"short\", timeStyle: \"short\" });\nconst alert = {\n    audience: \"owner\", severity: open ? \"warning\" : \"resolved\",\n    title: open ? \"Energia: medidor parado\" : \"Energia: medidor voltou a contar\",\n    message: open ? `O contador de energia não avança desde ${when(\"pt-BR\")}, embora o medidor apareça conectado. O consumo da casa deixa de ser registrado. O que fazer: abra o medidor no aplicativo Tuya e veja se os valores mudam; confira também o Wi-Fi dele.`\n        : \"O contador voltou a avançar e o consumo está sendo registrado.\",\n    translations: { en: {\n        title: open ? \"Energy: meter stopped\" : \"Energy: meter counting again\",\n        message: open ? `The energy counter has not advanced since ${when(\"en-US\")}, although the meter appears connected. House consumption is not being recorded. What to do: open the meter in the Tuya app and see whether its values change; also check its Wi-Fi.`\n            : \"The counter is advancing again and consumption is being recorded.\",\n    } },\n};\nreturn { _global_observer_test: false, observer_alert: alert, alert, payload: {\n    test_mode: false, observer_kind: \"domain_alert\", incident_key: \"house_energy_meter_frozen\",\n    flow_id: \"energy_meter_tab\", source_id: \"energy_meter_check\", reason: open ? \"counter_frozen\" : \"closed\",\n    severity: alert.severity, mobile_notification: open,\n    persistent_notification_operation: open ? \"create\" : \"dismiss\",\n} };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 660,
+        "y": 700,
+        "wires": [
+            [
+                "energy_meter_alert_out"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_alert_out",
+        "type": "link out",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_effect",
+        "name": "Aviso → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_alert_to_dispatch_in"
+        ],
+        "x": 960,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_dry_run",
+        "type": "function",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_effect",
+        "name": "TESTE: registrar efeito simulado",
+        "func": "// TESTE: record what production would publish or announce; no MQTT, no notification.\nconst p = msg.payload ?? {};\nflow.set(\"energy_meter_test_last_dry_run\", { simulated: true, dispatched: false,\n    alert: p.transition ?? null, payload: p }, \"memoryOnly\");\nnode.status({ fill: \"blue\", shape: \"dot\", text: `TESTE simulado: ${p.status} · aviso ${p.transition ?? \"nenhum\"}` });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 770,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_test",
+        "type": "group",
+        "z": "energy_meter_tab",
+        "name": "4. TESTE manual sem MQTT e sem notificação real",
+        "style": {
+            "label": true,
+            "label-position": "nw",
+            "color": "#1f2937",
+            "stroke": "#0f766e"
+        },
+        "nodes": [
+            "energy_meter_test_help",
+            "energy_meter_test_reset",
+            "energy_meter_test_base",
+            "energy_meter_test_normal",
+            "energy_meter_test_frozen",
+            "energy_meter_test_frozen_again",
+            "energy_meter_test_back",
+            "energy_meter_test_offline",
+            "energy_meter_test_counter_reset",
+            "energy_meter_test_reading",
+            "energy_meter_test_out"
+        ],
+        "x": 64,
+        "y": 880,
+        "w": 1010,
+        "h": 510
+    },
+    {
+        "id": "energy_meter_test_help",
+        "type": "comment",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "TESTE: siga a ordem dos números",
+        "info": "Relógio e leituras sintéticos; resultado no terminal dry-run.\nT1 reset → T2 base → T3 mais 0,30 kWh em 15 min: média 1,2 kW e canal de potência no_data.\nT4 mesmo valor após 3 h 5 min: frozen, aviso open. T5 repetido: sem novo aviso. T6 volta a contar: aviso close, sem média (intervalo longo).\nT7 medidor desconectado: offline, sem aviso daqui. T8 contador menor: counter_reset, sem média negativa.",
+        "x": 300,
+        "y": 920,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_test_reset",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T1 reset",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_event",
+                "v": "reset",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 980,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_base",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T2 base",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_now",
+                "v": "1798286400000",
+                "vt": "num"
+            },
+            {
+                "p": "meter_test_energy",
+                "v": "1180",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1025,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_normal",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T3 consumo normal",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_now",
+                "v": "1798287300000",
+                "vt": "num"
+            },
+            {
+                "p": "meter_test_energy",
+                "v": "1180.3",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1070,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_frozen",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T4 contador parado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_now",
+                "v": "1798298400000",
+                "vt": "num"
+            },
+            {
+                "p": "meter_test_energy",
+                "v": "1180.3",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1115,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_frozen_again",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T5 parado, repetido",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_now",
+                "v": "1798298700000",
+                "vt": "num"
+            },
+            {
+                "p": "meter_test_energy",
+                "v": "1180.3",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1160,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_back",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T6 voltou a contar",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_now",
+                "v": "1798299000000",
+                "vt": "num"
+            },
+            {
+                "p": "meter_test_energy",
+                "v": "1184",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1205,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_offline",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T7 desconectado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_now",
+                "v": "1798299300000",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1250,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_counter_reset",
+        "type": "inject",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "T8 contador zerado",
+        "props": [
+            {
+                "p": "test_mode",
+                "v": "true",
+                "vt": "bool"
+            },
+            {
+                "p": "meter_now",
+                "v": "1798299900000",
+                "vt": "num"
+            },
+            {
+                "p": "meter_test_energy",
+                "v": "0.2",
+                "vt": "num"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 230,
+        "y": 1295,
+        "wires": [
+            [
+                "energy_meter_test_reading"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_reading",
+        "type": "function",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "TESTE: leitura sintética",
+        "func": "// TESTE: one synthetic meter reading. Nothing reads or writes Home Assistant.\nif (msg.test_mode !== true) return null;\nif (msg.meter_event === \"reset\") return msg;\nmsg.meter_raw = { energy: msg.meter_test_energy ?? \"unavailable\", power: \"0.0\", frequency: \"60.0\",\n    energy_changed_at: new Date(Number(msg.meter_now)).toISOString() };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 600,
+        "y": 1140,
+        "wires": [
+            [
+                "energy_meter_test_out"
+            ]
+        ]
+    },
+    {
+        "id": "energy_meter_test_out",
+        "type": "link out",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_test",
+        "name": "TESTE → conferir",
+        "mode": "link",
+        "links": [
+            "energy_meter_check_in"
+        ],
+        "x": 880,
+        "y": 1140,
+        "wires": []
+    },
+    {
+        "id": "global_observer_coverage__energy_meter_tab__group",
+        "type": "group",
+        "z": "energy_meter_tab",
+        "name": "Observabilidade global: erros e indisponibilidade",
+        "style": {
+            "label": true,
+            "color": "#d97b72"
+        },
+        "nodes": [
+            "global_observer_coverage__energy_meter_tab__catch",
+            "global_observer_coverage__energy_meter_tab__status",
+            "global_observer_coverage__energy_meter_tab__annotate",
+            "global_observer_coverage__energy_meter_tab__out"
+        ],
+        "x": 1420,
+        "y": 40,
+        "w": 720,
+        "h": 162
+    },
+    {
+        "id": "global_observer_coverage__energy_meter_tab__catch",
+        "type": "catch",
+        "z": "energy_meter_tab",
+        "g": "global_observer_coverage__energy_meter_tab__group",
+        "name": "Capturar erros de toda a aba",
+        "scope": null,
+        "uncaught": false,
+        "x": 1560,
+        "y": 100,
+        "wires": [
+            [
+                "global_observer_coverage__energy_meter_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__energy_meter_tab__status",
+        "type": "status",
+        "z": "energy_meter_tab",
+        "g": "global_observer_coverage__energy_meter_tab__group",
+        "name": "Observar indisponibilidade da aba",
+        "scope": null,
+        "x": 1570,
+        "y": 160,
+        "wires": [
+            [
+                "global_observer_coverage__energy_meter_tab__annotate"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__energy_meter_tab__annotate",
+        "type": "function",
+        "z": "energy_meter_tab",
+        "g": "global_observer_coverage__energy_meter_tab__group",
+        "name": "Identificar fluxo observado",
+        "func": "msg._global_observer = {\"flow_id\":\"energy_meter_tab\",\"flow_label\":\"medidor_energia\"};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1840,
+        "y": 130,
+        "wires": [
+            [
+                "global_observer_coverage__energy_meter_tab__out"
+            ]
+        ]
+    },
+    {
+        "id": "global_observer_coverage__energy_meter_tab__out",
+        "type": "link out",
+        "z": "energy_meter_tab",
+        "g": "global_observer_coverage__energy_meter_tab__group",
+        "name": "Falha da aba → monitor global",
+        "mode": "link",
+        "links": [
+            "global_observer_events_in"
+        ],
+        "x": 2085,
+        "y": 130,
         "wires": []
     }
 ]

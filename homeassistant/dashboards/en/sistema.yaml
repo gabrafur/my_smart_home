@@ -3924,6 +3924,56 @@ views:
                 attribute: last_checked_at
                 name: Vault reading
                 time_format: relative
+      - type: grid
+        cards:
+          - type: heading
+            heading: Energy meter
+            icon: mdi:meter-electric
+            tap_action:
+              action: navigate
+              navigation_path: /energy
+          - type: tile
+            entity: sensor.house_energy_meter_average_power
+            name: Average power · last hour
+            icon: mdi:home-lightning-bolt
+            color: amber
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.kws_306wf_t1_total_energy
+            name: Total counter
+            icon: mdi:counter
+            color: amber
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.house_energy_meter_last_report
+            name: Last counter advance
+            icon: mdi:clock-check-outline
+            color: amber
+            grid_options:
+              columns: 12
+          - type: markdown
+            text_only: true
+            content: |-
+              {% set s = states('sensor.house_energy_meter_status') %}
+              {% if s == 'ok' %}
+              **Counter up to date.**
+              {% elif s == 'late' %}
+              **Counter late:** no advance for more than 45 minutes.
+              {% elif s == 'frozen' %}
+              **Counter stopped:** consumption is not being recorded.
+              {% elif s == 'offline' %}
+              **Meter disconnected:** this does not prove a power outage.
+              {% else %}
+              **No check from Node-RED.**
+              {% endif %}
+              {% if states('sensor.house_energy_meter_power_channel') == 'no_data' %}
+
+              The meter's instantaneous power always arrives as zero. The value above is the average calculated from the counter.
+              {% endif %}
+
+              Voltage, current and power per phase do not reach Home Assistant.
   - title: Batteries
     path: baterias
     type: sections

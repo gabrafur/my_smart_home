@@ -107,6 +107,7 @@
     { "id": "vehicle-lock-reminder", "area": "features", "strategy": "full pair", "pt": "docs/LEMBRETE_TRAVAR_CARRO_NODERED.md", "en": "docs/VEHICLE_LOCK_REMINDER_NODERED.en.md" },
     { "id": "vehicle-mileage", "area": "features", "strategy": "full pair", "pt": "docs/QUILOMETRAGEM_CARRO_NODERED.md", "en": "docs/VEHICLE_MILEAGE_NODERED.en.md" },
     { "id": "vehicle-readings", "area": "features", "strategy": "full pair", "pt": "docs/LEITURAS_CARRO_NODERED.md", "en": "docs/VEHICLE_READINGS_NODERED.en.md" },
+    { "id": "energy-meter", "area": "features", "strategy": "full pair", "pt": "docs/MEDIDOR_ENERGIA_NODERED.md", "en": "docs/ENERGY_METER_NODERED.en.md" },
     { "id": "global-failure-observer", "area": "operations", "strategy": "full pair", "pt": "docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.md", "en": "docs/NODERED_GLOBAL_FAILURE_NOTIFICATIONS.en.md" },
     { "id": "mcp-household-tools", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/household-lights.md", "en": "docs/raspberry-mcp/reference/household-lights.en.md" },
     { "id": "mcp-household-router", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/router.md", "en": "docs/raspberry-mcp/reference/router.en.md" },

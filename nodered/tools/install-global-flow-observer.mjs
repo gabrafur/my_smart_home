@@ -44,6 +44,7 @@ const externalEventOutIds = [
   "notification_hub_alexa_probe_observer_out",
   "notification_hub_persistent_observer_out",
   "mq_native_test_global_out",
+  "energy_meter_alert_out",
 ];
 // Nested helpers may rebuild routes; anchor final ordering to the real input,
 // including nodes recently appended by the revision-checked Admin API.

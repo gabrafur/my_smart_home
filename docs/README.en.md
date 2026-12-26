@@ -82,6 +82,7 @@ primary operating language is Brazilian Portuguese.
 - [Nightly vehicle lock reminder](VEHICLE_LOCK_REMINDER_NODERED.en.md) · [Português](LEMBRETE_TRAVAR_CARRO_NODERED.md)
 - [Car mileage (month, previous month and year)](VEHICLE_MILEAGE_NODERED.en.md) · [Português](QUILOMETRAGEM_CARRO_NODERED.md)
 - [Checked car readings (odometer, fuel and range)](VEHICLE_READINGS_NODERED.en.md) · [Português](LEITURAS_CARRO_NODERED.md)
+- [House energy meter](ENERGY_METER_NODERED.en.md) · [Português](MEDIDOR_ENERGIA_NODERED.md)
 - [Hyundai/Kia safe-update runbook](VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.en.md)
 - [Garage gate: local relay](PORTAO_GARAGEM_RELE_LOCAL.en.md)
 - [Garage gate: pulse button](PORTAO_GARAGEM_BOTAO_PULSO.en.md)

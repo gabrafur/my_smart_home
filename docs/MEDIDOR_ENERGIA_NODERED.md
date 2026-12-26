@@ -1,0 +1,52 @@
+# Medidor de energia (Node-RED)
+
+[English](ENERGY_METER_NODERED.en.md)
+
+O fluxo `medidor_energia` confere o medidor geral da casa (KWS-306WF T1, Wi-Fi,
+integração Tuya) e publica só o que ele informa de fato.
+
+## O que o medidor entrega
+
+Conferido em 26/12/2026 no banco do Home Assistant:
+
+| Dado | Situação |
+| --- | --- |
+| Energia acumulada | chega a cada 15 minutos |
+| Frequência | chega raramente, em hertz inteiros |
+| Potência total | sempre 0; só foi gravada quando o Home Assistant reiniciou ou o medidor reconectou |
+| Tensão, corrente, potência e fator de potência por fase | não chegam; não há entidade |
+
+A integração lê fases pelos campos `phase_a`, `phase_b` e `phase_c`. O aparelho
+não gerou nenhuma entidade deles. Sem tensão por fase, não há como avisar
+variação de tensão nem falta de uma fase.
+
+## O que o fluxo calcula
+
+- **Potência média**: diferença do contador na última hora. Não é potência
+  instantânea e fica sem valor depois de um intervalo longo.
+- **Canal de potência**: `no_data` quando a potência é 0 e o contador avança.
+- **Situação**: `ok`, `late` (mais de 45 min sem avanço), `frozen` (mais de 3 h
+  sem avanço, com o medidor conectado) ou `offline`.
+- **Descontinuidade**: intervalo longo, salto ou contador menor. A energia de um
+  intervalo é real, mas o horário dela é desconhecido. Um salto
+  grande depois de semanas sem atualizar é registrado assim; o histórico bruto
+  não é alterado.
+
+## Avisos
+
+`frozen` abre um único aviso ao proprietário e se encerra quando o contador
+volta a avançar. O medidor desconectado continua com `monitoramento_tuya`.
+Desconexão não é tratada como falta de energia.
+
+## Entidades
+
+`sensor.house_energy_meter_average_power`, `sensor.house_energy_meter_last_report`,
+`sensor.house_energy_meter_status` (com os detalhes em atributos) e
+`sensor.house_energy_meter_power_channel`. O painel fica em Sistema → Rede e backups,
+seção Medidor de energia, que abre o painel nativo Energia.
+
+## Parâmetros e teste
+
+Os limites ficam no grupo 0 do fluxo; um valor inválido mantém o último válido.
+Use os injects T1 a T8 do grupo 4 em ordem: nada é publicado nem avisado.
+`npm --prefix nodered run flows:test-energy-meter` repete os cenários.

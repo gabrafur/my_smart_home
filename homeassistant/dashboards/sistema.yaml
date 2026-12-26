@@ -4046,6 +4046,59 @@ views:
                 name: Leitura do cofre
                 time_format: relative
 
+      # Medidor geral (Node-RED medidor_energia). O histórico de consumo fica no painel nativo Energia.
+      # A nuvem Tuya só atualiza o contador: potência zero e fases ausentes não aparecem como leitura.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Medidor de energia
+            icon: mdi:meter-electric
+            tap_action:
+              action: navigate
+              navigation_path: /energy
+          - type: tile
+            entity: sensor.house_energy_meter_average_power
+            name: Potência média · última hora
+            icon: mdi:home-lightning-bolt
+            color: amber
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.kws_306wf_t1_total_energy
+            name: Contador total
+            icon: mdi:counter
+            color: amber
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.house_energy_meter_last_report
+            name: Último avanço do contador
+            icon: mdi:clock-check-outline
+            color: amber
+            grid_options:
+              columns: 12
+          - type: markdown
+            text_only: true
+            content: |-
+              {% set s = states('sensor.house_energy_meter_status') %}
+              {% if s == 'ok' %}
+              **Contador em dia.**
+              {% elif s == 'late' %}
+              **Contador atrasado:** sem avanço há mais de 45 minutos.
+              {% elif s == 'frozen' %}
+              **Contador parado:** o consumo não está sendo registrado.
+              {% elif s == 'offline' %}
+              **Medidor desconectado:** isso não prova falta de energia.
+              {% else %}
+              **Sem conferência do Node-RED.**
+              {% endif %}
+              {% if states('sensor.house_energy_meter_power_channel') == 'no_data' %}
+
+              A potência instantânea do medidor chega sempre zerada. O valor acima é a média calculada pelo contador.
+              {% endif %}
+
+              Tensão, corrente e potência por fase não chegam ao Home Assistant.
+
   - title: Baterias
     path: baterias
     type: sections

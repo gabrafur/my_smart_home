@@ -923,6 +923,25 @@
         "global_observer_dry_run_terminal"
       ],
       "reason": "Leituras sintéticas do Ping e da Internet passam pela mesma classificação online/offline/unknown, confirmação, dedupe, aviso de sonda ausente e ciclo de incidente da produção, com memória separada. Os avisos chegam ao monitor global marcados como TESTE e terminam no dry-run dele, sem push nem aviso persistente."
+    },
+    "energy_meter_tab": {
+      "strategy": "manual_full_dry_run",
+      "evidence_node_ids": [
+        "energy_meter_test",
+        "energy_meter_test_reset",
+        "energy_meter_test_base",
+        "energy_meter_test_normal",
+        "energy_meter_test_frozen",
+        "energy_meter_test_frozen_again",
+        "energy_meter_test_back",
+        "energy_meter_test_offline",
+        "energy_meter_test_counter_reset"
+      ],
+      "automated_test": "test-energy-meter-flow.mjs",
+      "dry_run_terminal_ids": [
+        "energy_meter_dry_run"
+      ],
+      "reason": "Leituras sintéticas passam pela mesma conferência do contador, da média e do aviso da produção, com estado só em memória. A publicação MQTT e o aviso viram um registro simulado."
     }
   }
 }

@@ -629,6 +629,10 @@
     "IP local": "Local IP",
     "Próxima revisão": "Next review",
     "Todos os dispositivos": "All devices",
+    "Medidor de energia": "Energy meter",
+    "Potência média · última hora": "Average power · last hour",
+    "Contador total": "Total counter",
+    "Último avanço do contador": "Last counter advance",
     "Última conclusão": "Last finished",
     "Última queda — Tuya": "Last outage — Tuya",
     "Última queda — VPN": "Last outage — VPN",
@@ -795,6 +799,34 @@
     [
       "Coleta de temporários indisponível.",
       "Temporary-file collection is unavailable."
+    ],
+    [
+      "**Contador em dia.**",
+      "**Counter up to date.**"
+    ],
+    [
+      "**Contador atrasado:** sem avanço há mais de 45 minutos.",
+      "**Counter late:** no advance for more than 45 minutes."
+    ],
+    [
+      "**Contador parado:** o consumo não está sendo registrado.",
+      "**Counter stopped:** consumption is not being recorded."
+    ],
+    [
+      "**Medidor desconectado:** isso não prova falta de energia.",
+      "**Meter disconnected:** this does not prove a power outage."
+    ],
+    [
+      "**Sem conferência do Node-RED.**",
+      "**No check from Node-RED.**"
+    ],
+    [
+      "A potência instantânea do medidor chega sempre zerada. O valor acima é a média calculada pelo contador.",
+      "The meter's instantaneous power always arrives as zero. The value above is the average calculated from the counter."
+    ],
+    [
+      "Tensão, corrente e potência por fase não chegam ao Home Assistant.",
+      "Voltage, current and power per phase do not reach Home Assistant."
     ],
     [
       "Celulares, sensores e demais baterias ficam no painel **Manutenção** do Home Assistant, que já os agrupa por área. Toque no título para abrir.",
