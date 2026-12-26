@@ -26,7 +26,7 @@ those of another model or region are ignored. The Brazilian page lists no EAP650
 check uses the US region: confirm the region on the AP label before installing.
 
 - Schedule: 06:40, 180 s after Node-RED starts and the "Consultar versões agora" button on the canvas.
-- Failed check: the last value stays, with its own date, until the first check that finds it older than 47 h (up to 72 h in total). Then it becomes no reading. Without a new publication for 25 h the sensor becomes unavailable.
+- Failed check: the last value stays, with its own date, until the first check that finds it older than 46 h (up to 72 h in total). Then it becomes no reading. Without a new publication for 25 h the sensor becomes unavailable.
 - Final address or product other than the requested one: no reading.
 - Date shown: the oldest among the versions on display.
 - Page format change: no reading, without a phone notification.

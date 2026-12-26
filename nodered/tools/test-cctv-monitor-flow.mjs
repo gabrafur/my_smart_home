@@ -314,6 +314,11 @@ assert.deepEqual(tick(base - 8 * 3600e3 + 811e3), [], "Home Assistant dropped be
 clock += 150e3;
 uplink("offline"); uplink();
 assert.deepEqual(tick(clock + 40e3), [], "internet dropped between ticks");
+clock += 170e3;
+assert.deepEqual(tick(clock, false), []);
+clock += 15e3; // the last live sample expired 5 s ago; the next one starts a new count
+uplink();
+assert.deepEqual(tick(clock + 5e3, false), [], "an expired internet sample restarts the count");
 assert.deepEqual(tick(clock + 170e3), []);
 assert.equal(tick(clock + 11e3).length, 2);
 contexts.get(TAB).maps.persistent.delete("cctv_monitor_incidents_v1");
