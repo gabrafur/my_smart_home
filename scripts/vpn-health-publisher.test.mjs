@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   collectVpnHealth,
   evaluateTailscaleStatus,
+  evaluateZerotierStatus,
   VPN_HEALTH_TOPIC,
 } from "./vpn-health-publisher.mjs";
 
@@ -76,4 +77,32 @@ test("summarizes key expiry without names, addresses or users", () => {
     { scope: "device", platform: "ios", shared: false, expires_at: "2027-05-26T22:10:51.000Z" },
   ]);
   assert.doesNotMatch(JSON.stringify(report), /private|funnel|UserID/);
+});
+
+test("reports ZeroTier as the backup VPN only when its helper is installed", () => {
+  const calls = [];
+  const run = (command, args) => {
+    calls.push([command, ...args]);
+    return command === "sudo"
+      ? { status: 0, stdout: JSON.stringify({ schema_version: 1, daemon: "active", online: true, networks: 1, network_state: "ok" }) }
+      : { status: 0, stdout: JSON.stringify({ BackendState: "Running", Self: { Online: true } }) };
+  };
+  assert.deepEqual(collectVpnHealth({ run, exists: () => false }).vpns.map((vpn) => vpn.role), ["vpn_primary"]);
+  calls.length = 0;
+  const report = collectVpnHealth({ run, exists: () => true, zerotierHelper: "/synthetic/helper" });
+  assert.deepEqual(report.vpns.map(({ role, kind, healthy }) => [role, kind, healthy]),
+    [["vpn_primary", "tailscale", true], ["vpn_backup", "zerotier", true]]);
+  assert.deepEqual(calls.at(-1), ["sudo", "-n", "/synthetic/helper"]);
+});
+
+test("maps ZeroTier failures to the canonical reasons", () => {
+  const reason = (value) => evaluateZerotierStatus({ status: 0, stdout: JSON.stringify({ schema_version: 1, ...value }) }).reason;
+  assert.equal(reason({ daemon: "inactive" }), "backend_stopped");
+  assert.equal(reason({ daemon: "unreadable" }), "backend_unavailable");
+  assert.equal(reason({ daemon: "active", online: false, network_state: "ok" }), "not_online");
+  assert.equal(reason({ daemon: "active", online: true, network_state: "access_denied" }), "authentication_required");
+  assert.equal(reason({ daemon: "active", online: true, network_state: "none" }), "not_online");
+  assert.equal(evaluateZerotierStatus({ status: 0, stdout: "private text" }).reason, "invalid_status");
+  assert.equal(evaluateZerotierStatus({ status: 1, stderr: "private text" }).reason, "status_command_failed");
+  assert.equal(evaluateZerotierStatus({ status: null, error: { code: "ETIMEDOUT" } }).reason, "status_timeout");
 });

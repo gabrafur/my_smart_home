@@ -1,0 +1,50 @@
+# ZeroTier as the backup VPN. Replaces the unit of the zerotier-one package, which runs as root and
+# with no limits (docs/VPN_HEALTH_NOTIFICATIONS.md). Installed before the package, whose postinst
+# starts the daemon. Without the port filter the daemon does not start. The sandbox limits what a
+# flaw in the network-config parser could reach: own user, no house files, no Docker socket.
+[Unit]
+Description=ZeroTier One (isolated backup VPN)
+Requires=smart-home-zerotier-firewall.service
+After=smart-home-zerotier-firewall.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=zerotier-one
+Group=zerotier-one
+StateDirectory=zerotier-one
+StateDirectoryMode=0700
+ExecStartPre=/usr/bin/install -m 0600 /usr/local/lib/smart-home-zerotier-local.conf /var/lib/zerotier-one/local.conf
+# The daemon rewrites these files and turns the allowed range into "any", so every start restores it:
+# routes and addresses from the controller only inside the ZeroTier range, never the house LAN.
+ExecStartPre=/bin/sh -c 'for f in /var/lib/zerotier-one/networks.d/????????????????.conf; do [ -e "$$f" ] || continue; install -m 0600 /usr/local/lib/smart-home-zerotier-network.conf "$${f%%.conf}.local.conf" || exit 1; done'
+# -U: run as the service user instead of requiring root.
+ExecStart=/usr/sbin/zerotier-one -U
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/mnt -/media -/srv -/root -/run/docker.sock -/run/containerd -/run/dbus -/etc/ssh -/var/lib/docker -/var/lib/tailscale -/etc/sudoers.d
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX AF_PACKET
+MemoryMax=256M
+TasksMax=128
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

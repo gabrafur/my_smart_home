@@ -1,0 +1,14 @@
+# Port filter of the ZeroTier interfaces. Only zerotier-one waits for it: a failure here blocks
+# ZeroTier and never the house network or Tailscale.
+[Unit]
+Description=Smart home firewall for ZeroTier interfaces
+Before=zerotier-one.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=15
+ExecStart=/usr/sbin/nft -f /usr/local/lib/smart-home-zerotier-firewall.nft
+
+[Install]
+WantedBy=multi-user.target
