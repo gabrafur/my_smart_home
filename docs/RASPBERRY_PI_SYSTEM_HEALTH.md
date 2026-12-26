@@ -677,6 +677,34 @@ recuperação pede para desligá-lo se não for preciso. Essa notificacao vai po
 o alerta persistente de emergencia e removido e nenhum aviso de normalizacao fica
 no Home Assistant.
 
+### Escritório quente: ar preventivo
+
+A mesma aba também cuida da sala, para o Raspberry não trabalhar em ambiente quente.
+Uma leitura por minuto do ar, da porta e do helper de emergência decide tudo:
+
+- **Liga** em modo frio, 23 °C, quando a temperatura medida pelo próprio ar fica acima
+  de 28 °C por 10 minutos, com a porta fechada e o ar desligado.
+- **Devolve** (ajuste anterior e desligado) quando a sala fica abaixo de 26 °C por 10
+  minutos ou a porta fica aberta por 1 minuto. Passar pela porta não desliga o ar. Se a
+  temperatura ficar 1 hora sem leitura, também devolve.
+- **Não interfere** se o ar já estiver ligado. Se alguém desligar o ar ou mudar o modo
+  ou a temperatura, a regra solta o controle e só volta a valer no dia seguinte, ou
+  depois de a sala ficar 10 minutos abaixo de 26 °C. Mudar só a ventilação não conta.
+- **A emergência da CPU tem prioridade.** Enquanto ela controla o ar, esta regra só
+  observa. No fim, a emergência devolve os 23 °C e a regra decide de novo. Cada uma
+  guarda o próprio estado anterior: a da sala fica no contexto persistente
+  `rpi_office_cooling_v1`. Um comando da sala enviado há menos de 30 segundos faz a
+  emergência esperar 60 segundos, para não guardar um estado que ainda vai mudar.
+
+Entre duas partidas há 5 minutos de descanso. Cada comando é conferido e repetido até
+três vezes, com 2 minutos de intervalo. Se o ar não confirmar, a falha aparece no
+monitor global do Node-RED. O início e a devolução normais não geram aviso. Uma pausa
+de mais de 3 minutos do Node-RED recomeça a contagem de tempo.
+
+Os limites ficam em `nodered/tools/office-cooling-policy.mjs`, aplicados pelo mesmo
+comando `flows:update-raspberry-cooling-thresholds`, e os cenários rodam em
+`flows:test-raspberry-cooling`.
+
 ### Acompanhamento no painel
 
 Desde 11/12/2026 a aba Servidor do painel Sistema tem o bloco "Ar de emergência",

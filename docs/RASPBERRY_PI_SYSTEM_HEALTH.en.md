@@ -694,6 +694,37 @@ recovery notification asks the owner to turn it off if it is not needed. That
 notification goes by push to the main phone; the persistent emergency alert is
 removed and no normalization notice stays in Home Assistant.
 
+### Hot office: preventive cooling
+
+The same tab also looks after the room, so the Raspberry does not work in a hot place.
+One reading per minute of the air conditioner, the door and the emergency helper
+decides everything:
+
+- **Turns on** in cool mode at 23 °C when the temperature measured by the air
+  conditioner itself stays above 28 °C for 10 minutes, with the door closed and the
+  air conditioner off.
+- **Gives it back** (previous set point, turned off) when the room stays below 26 °C
+  for 10 minutes or the door stays open for 1 minute. Walking through the door does not
+  turn it off. One hour without a temperature reading also gives it back.
+- **Does not interfere** if the air conditioner is already on. If someone turns it off
+  or changes the mode or temperature, the rule lets go and only applies again the next
+  day, or after the room stays below 26 °C for 10 minutes. Changing only the fan does
+  not count.
+- **The CPU emergency has priority.** While it controls the air conditioner, this rule
+  only watches. At the end the emergency restores the 23 °C and the rule decides again.
+  Each one keeps its own previous state: the room's is in the persistent context
+  `rpi_office_cooling_v1`. A room command sent less than 30 seconds ago makes the
+  emergency wait 60 seconds, so it does not save a state that is about to change.
+
+There is a 5-minute rest between two starts. Each command is checked and repeated up to
+three times, 2 minutes apart. If the air conditioner does not confirm, the failure shows
+in the global Node-RED monitor. Normal starts and releases send no notice. A Node-RED
+pause longer than 3 minutes restarts the time count.
+
+The limits live in `nodered/tools/office-cooling-policy.mjs`, applied by the same
+`flows:update-raspberry-cooling-thresholds` command, and the scenarios run in
+`flows:test-raspberry-cooling`.
+
 ### Following it on the dashboard
 
 Since 11/12/2026 the Servidor tab of the Sistema dashboard has the "Ar de

@@ -11,6 +11,7 @@ const CPU = "sensor.raspberry_pi_cpu_temperature";
 const FLAGS = "sensor.raspberry_pi_throttled_hex";
 const AC = "climate.ar_condicionado_escritorio";
 const OWNER = "input_boolean.raspberry_pi_emergency_cooling";
+const DOOR = "binary_sensor.sensor_porta_escritorio_contact";
 const LAST = "sensor.termostatos_ultima_temperatura_ajustada";
 const SAVED = "input_text.raspberry_pi_emergency_cooling_previous_climate";
 const NOTICES = { adb240fe59ad2ae7: "started", fb7ee906fa3b1033: "recovered", "12141375e10fc751": "failed" };
@@ -19,21 +20,23 @@ const START = Date.parse("2026-12-24T10:00:00Z");
 const expressions = new Map();
 
 class House {
-  constructor({ ac = ["off", null, "auto"], cpu = 58, owner = "off", saved = "", flags = "0x0" } = {}) {
+  constructor({ ac = ["off", null, "auto"], cpu = 58, owner = "off", saved = "", flags = "0x0", room = null, door = "off", last = null } = {}) {
     this.now = START;
     this.queue = [];
     this.order = 0;
     this.offline = false; // the air conditioner left the network
     this.ignore = new Set(); // commands accepted but not applied
     this.notices = [];
+    this.errors = [];
     this.commands = [];
     this.persistent = new Map();
     this.states = {
       [CPU]: { state: String(cpu), attributes: {} }, [FLAGS]: { state: flags, attributes: {} },
       [OWNER]: { state: owner, attributes: {} }, [SAVED]: { state: saved, attributes: {} },
-      [AC]: { state: ac[0], attributes: { temperature: ac[1], fan_mode: ac[2] } },
+      [AC]: { state: ac[0], attributes: { temperature: ac[1], fan_mode: ac[2], current_temperature: room } },
+      [DOOR]: { state: door, attributes: {} },
     };
-    this.target = ac[1] ?? 23;
+    this.target = ac[1] ?? last ?? 23;
     this.states[LAST] = { state: "1", attributes: { temperatures: { [AC]: { temperature: this.target } } } };
     this.start();
   }
@@ -50,11 +53,17 @@ class House {
     for (const node of nodes.values()) {
       if (node.type === "function" && node.initialize) this.code(node.initialize, {}, node);
       if (node.type === "inject" && node.once) this.later(Number(node.onceDelay) * 1000, () => this.emit(node, 0, { payload: this.now }));
+      if (node.type === "inject" && node.repeat) this.tick(node);
       if (node.type === "server-state-changed" && node.outputInitially) {
         const entity = node.entities.entity[0];
         this.later(1000, () => this.changed(node, entity, this.states[entity], this.states[entity], true));
       }
     }
+  }
+
+  // The interval starts with the flows and does not wait for the previous reading.
+  tick(node) {
+    this.later(Number(node.repeat) * 1000, () => { this.tick(node); return this.emit(node, 0, {}); });
   }
 
   later(delay, action) {
@@ -141,7 +150,7 @@ class House {
     }
     const store = (name) => name === "persistent" ? this.persistent : this.memory;
     const flow = { get: (key, name) => store(name).get(key), set: (key, value, name) => { store(name).set(key, value); } };
-    return new Function("msg", "flow", "node", "Date", source)(msg, flow, { warn() {}, status() {}, error() {} }, VirtualDate);
+    return new Function("msg", "flow", "node", "Date", source)(msg, flow, { warn() {}, status() {}, error: (text) => { this.errors.push(text); } }, VirtualDate);
   }
 
   async emit(node, output, msg) {
@@ -248,9 +257,11 @@ class House {
     return this.set(AC, "off", { ...attributes, temperature: null });
   }
 
-  user(state, temperature, fan) { this.target = temperature ?? this.target; return this.set(AC, state, { temperature, fan_mode: fan }); }
+  user(state, temperature, fan) { this.target = temperature ?? this.target; return this.set(AC, state, { temperature, fan_mode: fan, current_temperature: this.states[AC].attributes.current_temperature }); }
+  room(temperature) { const { state, attributes } = this.states[AC]; return this.set(AC, state, { ...attributes, current_temperature: temperature }); }
+  door(state) { return this.set(DOOR, state); }
   drop() { this.offline = true; return this.set(AC, "unavailable", {}); }
-  back(state, temperature, fan) { this.offline = false; return this.set(AC, state, { temperature, fan_mode: fan }); }
+  back(state, temperature, fan, room = null) { this.offline = false; return this.set(AC, state, { temperature, fan_mode: fan, current_temperature: room }); }
 }
 
 const EMERGENCY = ["cool", 16, "high"];
@@ -664,6 +675,216 @@ await scenario("CPU oscilando acima de 62 °C mantém o ar e depois o devolve", 
   await house.set(CPU, 59);
   await house.run(12);
   assert.deepEqual([house.ac, house.owned], [["cool", 23, "auto"], "off"]);
+});
+
+// The office rule: hot room, closed door and air conditioner off -> cool at 23 °C; then back to off.
+const OFF = ["off", null, "auto"];
+const OFFICE = ["cool", 23, "auto"];
+const HOT = { ac: OFF, room: 29, last: 25 };
+const office = async (options = {}) => { const house = new House({ ...HOT, ...options }); await house.run(13); return house; };
+
+await scenario("escritório quente liga em 23 °C só depois de 10 minutos e devolve desligado com o ajuste anterior", async () => {
+  const house = new House(HOT);
+  await house.run(10);
+  assert.deepEqual([house.ac, house.commands], [OFF, []]);
+  await house.run(3);
+  assert.deepEqual([house.ac, house.commands], [OFFICE, ["set_hvac_mode:cool", "set_temperature:23"]]);
+  await house.room(25.5);
+  await house.run(9);
+  assert.deepEqual(house.ac, OFFICE, "9 minutos abaixo de 26 °C");
+  await house.run(3);
+  assert.deepEqual([house.ac, house.target, house.commands.slice(2)], [OFF, 25, ["set_temperature:25", "turn_off:"]]);
+  await house.run(60);
+  assert.deepEqual([house.commands.length, house.notices, house.errors], [4, [], []]);
+});
+
+for (const [name, options] of Object.entries({
+  "28 °C exatos": { room: 28 }, "porta aberta": { door: "on" }, "porta sem leitura": { door: "unavailable" },
+  "temperatura sem leitura": { room: null }, "ar ligado em 25 °C": { ac: ["cool", 25, "low"] }, "ar já em 23 °C": { ac: OFFICE },
+  "ar ventilando": { ac: ["fan_only", null, "medium"] }, "ar sem rede": { ac: ["unavailable", null, null] },
+})) {
+  await scenario(`escritório: ${name} não gera comando`, async () => {
+    const house = await office(options);
+    await house.room(options.room === undefined ? 24 : options.room);
+    await house.run(40);
+    assert.deepEqual([house.commands, house.notices, house.errors], [[], [], []]);
+  });
+}
+
+await scenario("escritório: oscilação em torno de 28 °C e pausa do Node-RED recomeçam a contagem", async () => {
+  const house = new House(HOT);
+  for (let round = 0; round < 4; round++) {
+    await house.run(8);
+    await house.room(28);
+    await house.run(2);
+    await house.room(29);
+  }
+  assert.deepEqual(house.commands, []);
+  await house.run(8);
+  house.queue = [];
+  house.now += 20 * 60000;
+  house.start();
+  await house.run(8);
+  assert.deepEqual(house.commands, []);
+  await house.run(4);
+  assert.deepEqual(house.ac, OFFICE);
+});
+
+await scenario("escritório: fechar a porta com a sala já quente liga; abrir por 1 minuto devolve; passar por ela não", async () => {
+  const house = await office({ door: "on" });
+  assert.deepEqual(house.ac, OFF);
+  await house.door("off");
+  await house.run(2);
+  assert.deepEqual(house.ac, OFFICE);
+  await house.door("on");
+  await house.run(0.5);
+  await house.door("off");
+  await house.run(5);
+  assert.deepEqual(house.ac, OFFICE);
+  await house.door("on");
+  await house.run(3);
+  assert.deepEqual([house.ac, house.target], [OFF, 25]);
+  await house.door("off");
+  await house.run(3);
+  assert.deepEqual(house.ac, OFF, "descanso do compressor");
+  await house.run(5);
+  assert.deepEqual(house.ac, OFFICE);
+});
+
+for (const [name, state, target, fan] of [["desligou", "off", null, "auto"], ["mudou o ajuste", "cool", 20, "auto"], ["mudou o modo", "dry", 24, "low"]]) {
+  await scenario(`escritório: alguém ${name} e a regra solta o controle até o dia seguinte`, async () => {
+    const house = await office();
+    const count = house.commands.length;
+    await house.user(state, target, fan);
+    await house.run(5);
+    await house.door("on");
+    await house.run(60);
+    await house.door("off");
+    await house.run(60);
+    assert.deepEqual([house.ac, house.commands.length, house.errors], [[state, target, fan], count, []]);
+    await house.user("off", null, "auto");
+    await house.run(24 * 60);
+    assert.deepEqual(house.ac, OFFICE);
+  });
+}
+
+await scenario("escritório: sala fria por 10 minutos encerra a pausa de quem desligou", async () => {
+  const house = await office();
+  await house.user("off", null, "auto");
+  await house.run(3);
+  await house.room(25);
+  await house.run(12);
+  await house.room(29);
+  await house.run(12);
+  assert.deepEqual(house.ac, OFFICE);
+});
+
+for (const [trigger, fire] of Object.entries(TRIGGERS)) {
+  await scenario(`emergência (${trigger}) sobre o escritório: usa 16 °C e devolve os 23 °C da regra`, async () => {
+    const house = await office();
+    await fire(house);
+    await house.run(4);
+    assert.deepEqual([house.ac, house.owned], [EMERGENCY, "on"]);
+    await house.run(25);
+    assert.deepEqual([house.ac, house.owned], [OFFICE, "off"]);
+    await house.room(25);
+    await house.run(13);
+    assert.deepEqual([house.ac, house.target], [OFF, 25]);
+  });
+
+  await scenario(`emergência (${trigger}) com a porta aberta: o ar só desliga depois dela`, async () => {
+    const house = await office();
+    await fire(house);
+    await house.run(4);
+    await house.door("on");
+    await house.run(3);
+    assert.deepEqual([house.ac, house.owned], [EMERGENCY, "on"]);
+    await house.run(30);
+    assert.deepEqual([house.ac, house.owned, house.target], [OFF, "off", 25]);
+  });
+}
+
+await scenario("emergência em qualquer segundo do início ou da devolução do escritório termina com o ar desligado", async () => {
+  for (const phase of ["start", "stop"]) for (let second = 0; second <= 180; second += 5) for (const fire of Object.values(TRIGGERS)) {
+    const house = phase === "start" ? new House(HOT) : await office();
+    if (phase === "start") await house.run(9.5);
+    else { await house.room(25); await house.run(9); }
+    await house.run(second / 60);
+    await fire(house);
+    await house.run(5);
+    assert.deepEqual([house.ac.slice(0, 2), house.owned], [["cool", 16], "on"], `${phase} ${second}`);
+    await house.room(25);
+    await house.run(45);
+    assert.deepEqual([house.ac, house.owned, house.target], [OFF, "off", 25], `${phase} ${second}`);
+  }
+});
+
+await scenario("emergência espera o comando do escritório que ainda está a caminho", async () => {
+  for (const fire of Object.values(TRIGGERS)) {
+    const house = await office();
+    await house.room(25);
+    const call = house.call.bind(house);
+    // The air conditioner reports the room command 20 s later.
+    house.call = async (action, entity, data) => entity === AC && house.owned === "off"
+      ? void house.later(20000, () => call(action, entity, data)) : call(action, entity, data);
+    while (!house.memory.get("rpi_office_cooling_command_at") || house.now - house.memory.get("rpi_office_cooling_command_at") > 1000) await house.run(1 / 60);
+    await fire(house);
+    await house.run(4);
+    assert.deepEqual([house.ac, house.owned], [EMERGENCY, "on"]);
+    await house.run(40);
+    assert.deepEqual([house.ac, house.owned], [OFF, "off"]);
+  }
+});
+
+await scenario("escritório: início não confirmado tenta 3 vezes, registra um erro e não insiste no dia", async () => {
+  const house = new House(HOT);
+  house.ignore.add("climate.set_hvac_mode");
+  await house.run(120);
+  assert.deepEqual([house.ac, house.commands.filter((item) => item === "set_hvac_mode:cool").length, house.errors.length], [OFF, 3, 1]);
+});
+
+await scenario("escritório: desligamento não confirmado insiste com espera e registra um erro", async () => {
+  const house = await office();
+  house.ignore.add("climate.turn_off");
+  await house.room(25);
+  await house.run(60);
+  assert.equal(house.errors.length, 1);
+  assert(house.commands.filter((item) => item === "turn_off:").length <= 8, "sem repetição rápida");
+  house.ignore.clear();
+  await house.run(12);
+  assert.deepEqual([house.ac, house.target], [OFF, 25]);
+});
+
+await scenario("escritório: ajuste recusado no meio do início é completado na nova tentativa", async () => {
+  const house = new House(HOT);
+  house.refuse = new Set(["climate.set_temperature"]);
+  await house.run(11.5);
+  house.refuse = new Set();
+  await house.run(4);
+  assert.deepEqual([house.ac, house.errors], [OFFICE, []]);
+});
+
+await scenario("escritório: ar sem rede ou Node-RED reiniciado no meio não perdem a devolução", async () => {
+  const offline = await office();
+  await offline.drop();
+  await offline.run(90);
+  await offline.back("cool", 23, "auto", 25);
+  await offline.run(13);
+  assert.deepEqual([offline.ac, offline.target], [OFF, 25]);
+  const restarted = await office();
+  restarted.start();
+  await restarted.room(25);
+  await restarted.run(13);
+  assert.deepEqual([restarted.ac, restarted.target], [OFF, 25]);
+});
+
+await scenario("escritório: sensor da sala mudo por 1 hora devolve o ar", async () => {
+  const house = await office();
+  await house.room(null);
+  await house.run(58);
+  assert.deepEqual(house.ac, OFFICE);
+  await house.run(5);
+  assert.deepEqual(house.ac, OFF);
 });
 
 console.log(`Raspberry Pi cooling scenarios: ${scenarios} OK`);

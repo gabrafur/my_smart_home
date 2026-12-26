@@ -49,7 +49,7 @@
         "disabled": false,
         "env": [],
         "id": "456b32bd5d59b0d6",
-        "info": "Controla o resfriamento de emergência do Raspberry Pi. Inicia após 2 minutos acima de 67 °C; inicia também quando o firmware registra limite térmico ou em pico acima de 70 °C; reconcilia ownership e temperatura no startup; encerra após 10 minutos abaixo de 62 °C; preserva o estado anterior do climate em helper persistente; limita falhas a três tentativas espaçadas por 60 segundos.",
+        "info": "Controla o resfriamento de emergência do Raspberry Pi. Inicia após 2 minutos acima de 67 °C; inicia também quando o firmware registra limite térmico ou em pico acima de 70 °C; reconcilia ownership e temperatura no startup; encerra após 10 minutos abaixo de 62 °C; preserva o estado anterior do climate em helper persistente; limita falhas a três tentativas espaçadas por 60 segundos. Escritório: acima de 28 graus por 10 minutos, com a porta fechada e o ar desligado, liga em 23 graus; devolve abaixo de 26 graus por 10 minutos ou com a porta aberta.",
         "label": "resfriamento_raspberry_pi",
         "type": "tab"
     },
@@ -15843,7 +15843,7 @@
     },
     {
         "finalize": "",
-        "func": "const owner = msg.cooling_owner;\nconst committed = msg.start_committed === true;\nconst attempt = Math.max(1, Number(msg.attempt || 1));\ndelete msg.lock_held;\nif (committed) {\n    if (attempt === 1) flow.set(\"rpi_thermal_limit_id\", msg.limit_id = msg.limit_id || Date.now() + \"-\" + Math.random());\n    if (attempt > 1 && msg.limit_id !== flow.get(\"rpi_thermal_limit_id\")) {\n        node.status({ fill: \"blue\", shape: \"ring\", text: \"um limite mais novo já está em curso\" });\n        return null;\n    }\n    msg.limit_at = msg.limit_at || Date.now();\n    flow.set(\"rpi_thermal_limit_pending\", { at: msg.limit_at, source: msg.start_source }, \"persistent\");\n}\n\nif (!committed && attempt > 1 && msg.start_id && msg.start_id !== flow.get(\"rpi_emergency_cooling_start_id\")) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"tentativa antiga descartada\" });\n    return null;\n}\n\nif (flow.get(\"rpi_emergency_cooling_operation\")) {\n    // Um limite térmico espera a operação em curso; os demais gatilhos já são cobertos por ela.\n    msg.busy_waits = Number(msg.busy_waits || 0) + 1;\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"operação já em andamento\" });\n    return committed && msg.busy_waits <= 5 ? [null, null, msg] : null;\n}\n\nif (![\"on\", \"off\"].includes(owner)) {\n    msg.failure_reason = \"helper de ownership em estado \" + String(owner || \"desconhecido\");\n    return [null, msg, null];\n}\n\nconst startup = msg.start_source === \"startup_reconciliation\";\nconst incomplete = Boolean(flow.get(\"rpi_emergency_cooling_incomplete\", \"persistent\"));\nif (owner === \"on\" && attempt === 1 && !startup && !committed && !incomplete) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"já controlado pelo fluxo\" });\n    return null;\n}\n\nif (attempt === 1) msg.renewed = owner === \"on\" && committed && !incomplete;\nmsg.operation = \"start\";\nmsg.start_mode = owner === \"on\" ? \"reconcile\" : \"acquire\";\nmsg.attempt = attempt;\nmsg.start_id = msg.start_id || Date.now() + \"-\" + Math.random();\nmsg.lock_held = true;\nflow.set(\"rpi_emergency_cooling_start_id\", msg.start_id);\nflow.set(\"rpi_emergency_cooling_operation\", \"start\");\nflow.set(\"rpi_emergency_cooling_incomplete\", true, \"persistent\"); // só a confirmação limpa: até lá um gatilho novo reaplica\nnode.status({ fill: \"yellow\", shape: \"dot\", text: msg.start_mode === \"reconcile\" ? \"reconciliando\" : \"assumindo controle\" });\nreturn [msg, null, null];",
+        "func": "const owner = msg.cooling_owner;\nconst committed = msg.start_committed === true;\nconst attempt = Math.max(1, Number(msg.attempt || 1));\ndelete msg.lock_held;\nif (committed) {\n    if (attempt === 1) flow.set(\"rpi_thermal_limit_id\", msg.limit_id = msg.limit_id || Date.now() + \"-\" + Math.random());\n    if (attempt > 1 && msg.limit_id !== flow.get(\"rpi_thermal_limit_id\")) {\n        node.status({ fill: \"blue\", shape: \"ring\", text: \"um limite mais novo já está em curso\" });\n        return null;\n    }\n    msg.limit_at = msg.limit_at || Date.now();\n    flow.set(\"rpi_thermal_limit_pending\", { at: msg.limit_at, source: msg.start_source }, \"persistent\");\n}\n\nif (!committed && attempt > 1 && msg.start_id && msg.start_id !== flow.get(\"rpi_emergency_cooling_start_id\")) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"tentativa antiga descartada\" });\n    return null;\n}\n\nif (flow.get(\"rpi_emergency_cooling_operation\")) {\n    // Um limite térmico espera a operação em curso; os demais gatilhos já são cobertos por ela.\n    msg.busy_waits = Number(msg.busy_waits || 0) + 1;\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"operação já em andamento\" });\n    return committed && msg.busy_waits <= 5 ? [null, null, msg] : null;\n}\n\nif (![\"on\", \"off\"].includes(owner)) {\n    msg.failure_reason = \"helper de ownership em estado \" + String(owner || \"desconhecido\");\n    return [null, msg, null];\n}\n\n// Um comando da regra do escritório ainda pode chegar ao ar e alterar o estado que seria guardado.\nif (Date.now() - Number(flow.get(\"rpi_office_cooling_command_at\") || 0) < 30000) {\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"aguardando comando do escritório\" });\n    return [null, null, msg];\n}\n\nconst startup = msg.start_source === \"startup_reconciliation\";\nconst incomplete = Boolean(flow.get(\"rpi_emergency_cooling_incomplete\", \"persistent\"));\nif (owner === \"on\" && attempt === 1 && !startup && !committed && !incomplete) {\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"já controlado pelo fluxo\" });\n    return null;\n}\n\nif (attempt === 1) msg.renewed = owner === \"on\" && committed && !incomplete;\nmsg.operation = \"start\";\nmsg.start_mode = owner === \"on\" ? \"reconcile\" : \"acquire\";\nmsg.attempt = attempt;\nmsg.start_id = msg.start_id || Date.now() + \"-\" + Math.random();\nmsg.lock_held = true;\nflow.set(\"rpi_emergency_cooling_start_id\", msg.start_id);\nflow.set(\"rpi_emergency_cooling_operation\", \"start\");\nflow.set(\"rpi_emergency_cooling_incomplete\", true, \"persistent\"); // só a confirmação limpa: até lá um gatilho novo reaplica\nnode.status({ fill: \"yellow\", shape: \"dot\", text: msg.start_mode === \"reconcile\" ? \"reconciliando\" : \"assumindo controle\" });\nreturn [msg, null, null];",
         "g": "c8f8e5b532232a4f",
         "id": "482e20c891bc1dd8",
         "initialize": "flow.set(\"rpi_emergency_cooling_operation\", null); // o restart interrompe a operação; o ownership a retoma",
@@ -127143,5 +127143,308 @@
         "dataType": "json",
         "responseType": "json",
         "debugenabled": false
+    },
+    {
+        "id": "rpi_office_group",
+        "type": "group",
+        "z": "456b32bd5d59b0d6",
+        "name": "5. Escritório quente: ar preventivo (a emergência da CPU tem prioridade)",
+        "style": {
+            "color": "#a4a4a4",
+            "fill": "none",
+            "label": true,
+            "label-position": "nw",
+            "stroke": "#3f7cb5",
+            "stroke-opacity": "1"
+        },
+        "nodes": [
+            "rpi_office_tick",
+            "rpi_office_read",
+            "rpi_office_decide",
+            "rpi_office_cool",
+            "rpi_office_target",
+            "rpi_office_restore",
+            "rpi_office_off",
+            "rpi_office_catch",
+            "rpi_office_refused"
+        ],
+        "x": 64,
+        "y": 1539,
+        "w": 1792,
+        "h": 222
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "id": "rpi_office_tick",
+        "type": "inject",
+        "name": "Conferir a cada minuto",
+        "props": [],
+        "repeat": "60",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "0.5",
+        "topic": "",
+        "x": 200,
+        "y": 1620,
+        "wires": [
+            [
+                "rpi_office_read"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "blockInputOverrides": true,
+        "entity_id": "climate.ar_condicionado_escritorio",
+        "entity_location": "data",
+        "for": "0",
+        "forType": "num",
+        "forUnits": "minutes",
+        "halt_if": "",
+        "halt_if_compare": "is",
+        "halt_if_type": "str",
+        "id": "rpi_office_read",
+        "name": "Ler ar, porta e emergência",
+        "outputProperties": [
+            {
+                "property": "office_ac",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "entity"
+            },
+            {
+                "property": "office_door",
+                "propertyType": "msg",
+                "value": "$entities(\"binary_sensor.sensor_porta_escritorio_contact\").state",
+                "valueType": "jsonata"
+            },
+            {
+                "property": "cooling_owner",
+                "propertyType": "msg",
+                "value": "$entities(\"input_boolean.raspberry_pi_emergency_cooling\").state",
+                "valueType": "jsonata"
+            },
+            {
+                "property": "last_set",
+                "propertyType": "msg",
+                "value": "$lookup($entities(\"sensor.termostatos_ultima_temperatura_ajustada\").attributes.temperatures, \"climate.ar_condicionado_escritorio\")",
+                "valueType": "jsonata"
+            }
+        ],
+        "outputs": 1,
+        "override_data": "msg",
+        "override_payload": "msg",
+        "override_topic": false,
+        "server": "4126427d5e161a03",
+        "state_location": "payload",
+        "state_type": "str",
+        "type": "api-current-state",
+        "version": 3,
+        "wires": [
+            [
+                "rpi_office_decide"
+            ]
+        ],
+        "x": 480,
+        "y": 1620
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "id": "rpi_office_decide",
+        "type": "function",
+        "name": "> 28 °C por 10 min liga; < 26 °C ou porta aberta devolve",
+        "func": "const KEY = \"rpi_office_cooling_v1\";\nconst STORE = \"persistent\";\nconst MINUTE = 60000;\nconst now = Date.now();\nconst s = { ...(flow.get(KEY, STORE) ?? {}) };\nconst mode = msg.office_ac?.state;\nconst attributes = msg.office_ac?.attributes ?? {};\nconst target = Number.parseFloat(attributes.temperature);\nconst room = Number.parseFloat(attributes.current_temperature);\nconst known = Boolean(mode) && ![\"unknown\", \"unavailable\"].includes(mode);\n\n// Uma pausa longa (Node-RED ou Home Assistant fora) recomeça a contagem.\nif (now - Number(s.tick || 0) > 3 * MINUTE) s.hot = s.cool = s.open = s.blind = s.changed = null;\ns.tick = now;\nconst since = (key, active) => { s[key] = active ? s[key] ?? now : null; };\nconst lasted = (key, minutes) => Boolean(s[key]) && now - s[key] >= minutes * MINUTE - 5000;\nsince(\"hot\", known && room > 28);\nsince(\"cool\", known && room < 26);\nsince(\"open\", msg.office_door === \"on\");\nsince(\"blind\", !known || !Number.isFinite(room));\nconst today = new Date(now).toDateString();\nif (s.manual !== today || lasted(\"cool\", 10)) s.manual = null;\n\nconst finish = (text, output = null, color = \"grey\") => {\n    flow.set(KEY, s, STORE);\n    if (output !== null) flow.set(\"rpi_office_cooling_command_at\", now);\n    node.status({ fill: color, shape: s.phase ? \"dot\" : \"ring\", text });\n    const out = [null, null];\n    if (output !== null) out[output] = { office_previous: s.previous };\n    return out;\n};\nconst leave = (text) => {\n    s.phase = s.changed = null;\n    s.manual = today;\n    return finish(text, null, \"blue\");\n};\nconst send = (phase, attempt) => {\n    Object.assign(s, { phase, attempt, at: now, changed: null });\n    return finish(phase === \"start\" ? \"ligando em 23 °C\" : \"devolvendo o ar\", phase === \"start\" ? 0 : 1, \"yellow\");\n};\n\n// A emergência da CPU tem prioridade: aqui só se observa.\nif (msg.cooling_owner !== \"off\" || flow.get(\"rpi_emergency_cooling_operation\")) {\n    s.changed = null;\n    return finish(\"emergência da CPU no controle\", null, \"red\");\n}\nconst ours = mode === \"cool\" && target === 23;\n// Entre os dois comandos o ar pode estar em frio ainda com o ajuste anterior.\nconst halfway = mode === \"cool\" && target === s.previous;\n\nif (!s.phase) {\n    if (!lasted(\"hot\", 10)) return finish(\"temperatura normal\", null, \"green\");\n    if (mode !== \"off\") return finish(\"ar já ligado: sem ação\");\n    if (s.manual) return finish(\"alguém mexeu no ar hoje: sem ação\", null, \"blue\");\n    if (msg.office_door !== \"off\") return finish(\"porta aberta ou sem leitura\");\n    if (now - Number(s.released || 0) < 5 * MINUTE) return finish(\"descanso do compressor\");\n    const last = Number.parseFloat(msg.last_set?.temperature);\n    // 16 °C pode ser sobra de uma emergência.\n    s.previous = last > 16 && last <= 30 ? last : 23;\n    return send(\"start\", 1);\n}\n\nif (!known) return finish(\"ar sem resposta: aguardando\", null, \"red\");\nconst waited = now - s.at;\n\nif (s.phase === \"start\") {\n    if (ours) s.phase = \"on\";\n    else if (mode !== \"off\" && !halfway) return leave(\"alguém mexeu no ar: controle solto\");\n    else if (waited < 2 * MINUTE - 5000) return finish(\"confirmando\", null, \"yellow\");\n    else if (s.attempt < 3) return send(\"start\", s.attempt + 1);\n    else {\n        node.error(\"O ar do escritório não confirmou frio a 23 °C após 3 tentativas.\", msg);\n        s.manual = today;\n        return send(\"stop\", 1);\n    }\n}\n\nif (s.phase === \"on\") {\n    if (!ours) {\n        s.changed = s.changed ?? now;\n        return lasted(\"changed\", 1) ? leave(\"alguém mexeu no ar: controle solto\") : finish(\"ajuste diferente: conferindo\", null, \"yellow\");\n    }\n    s.changed = null;\n    if (lasted(\"cool\", 10) || lasted(\"open\", 1) || lasted(\"blind\", 60)) return send(\"stop\", 1);\n    return finish(\"resfriando o escritório\", null, \"green\");\n}\n\nif (mode === \"off\") {\n    s.phase = null;\n    s.released = now;\n    return finish(\"devolvido: desligado\", null, \"green\");\n}\nif (!ours && !halfway) return leave(\"alguém mexeu no ar: controle solto\");\nif (waited < (s.attempt < 3 ? 2 : 10) * MINUTE - 5000) return finish(\"confirmando\", null, \"yellow\");\nif (s.attempt === 3) node.error(\"O ar do escritório não confirmou o desligamento após 3 tentativas. Nova tentativa a cada 10 minutos.\", msg);\nreturn send(\"stop\", s.attempt + 1);",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 860,
+        "y": 1620,
+        "wires": [
+            [
+                "rpi_office_cool"
+            ],
+            [
+                "rpi_office_restore"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "action": "climate.set_hvac_mode",
+        "areaId": [],
+        "blockInputOverrides": true,
+        "data": "{\"hvac_mode\":\"cool\"}",
+        "dataType": "json",
+        "debugenabled": false,
+        "deviceId": [],
+        "domain": "climate",
+        "entityId": [
+            "climate.ar_condicionado_escritorio"
+        ],
+        "floorId": [],
+        "id": "rpi_office_cool",
+        "labelId": [],
+        "mergeContext": "",
+        "mustacheAltTags": false,
+        "name": "Ligar em modo frio",
+        "outputProperties": [],
+        "queue": "none",
+        "server": "4126427d5e161a03",
+        "service": "set_hvac_mode",
+        "type": "api-call-service",
+        "version": 7,
+        "wires": [
+            [
+                "rpi_office_target"
+            ]
+        ],
+        "x": 1280,
+        "y": 1580
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "action": "climate.set_temperature",
+        "areaId": [],
+        "blockInputOverrides": true,
+        "data": "{\"temperature\":23}",
+        "dataType": "json",
+        "debugenabled": false,
+        "deviceId": [],
+        "domain": "climate",
+        "entityId": [
+            "climate.ar_condicionado_escritorio"
+        ],
+        "floorId": [],
+        "id": "rpi_office_target",
+        "labelId": [],
+        "mergeContext": "",
+        "mustacheAltTags": false,
+        "name": "Ajustar 23 °C",
+        "outputProperties": [],
+        "queue": "none",
+        "server": "4126427d5e161a03",
+        "service": "set_temperature",
+        "type": "api-call-service",
+        "version": 7,
+        "wires": [
+            []
+        ],
+        "x": 1530,
+        "y": 1580
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "action": "climate.set_temperature",
+        "areaId": [],
+        "blockInputOverrides": true,
+        "data": "{\"temperature\":office_previous}",
+        "dataType": "jsonata",
+        "debugenabled": false,
+        "deviceId": [],
+        "domain": "climate",
+        "entityId": [
+            "climate.ar_condicionado_escritorio"
+        ],
+        "floorId": [],
+        "id": "rpi_office_restore",
+        "labelId": [],
+        "mergeContext": "",
+        "mustacheAltTags": false,
+        "name": "Devolver ajuste anterior",
+        "outputProperties": [],
+        "queue": "none",
+        "server": "4126427d5e161a03",
+        "service": "set_temperature",
+        "type": "api-call-service",
+        "version": 7,
+        "wires": [
+            [
+                "rpi_office_off"
+            ]
+        ],
+        "x": 1290,
+        "y": 1660
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "action": "climate.turn_off",
+        "areaId": [],
+        "blockInputOverrides": true,
+        "data": "",
+        "dataType": "jsonata",
+        "debugenabled": false,
+        "deviceId": [],
+        "domain": "climate",
+        "entityId": [
+            "climate.ar_condicionado_escritorio"
+        ],
+        "floorId": [],
+        "id": "rpi_office_off",
+        "labelId": [],
+        "mergeContext": "",
+        "mustacheAltTags": false,
+        "name": "Desligar, como estava",
+        "outputProperties": [],
+        "queue": "none",
+        "server": "4126427d5e161a03",
+        "service": "turn_off",
+        "type": "api-call-service",
+        "version": 7,
+        "wires": [
+            []
+        ],
+        "x": 1560,
+        "y": 1660,
+        "outputs": 1
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "id": "rpi_office_catch",
+        "type": "catch",
+        "name": "Comando recusado",
+        "scope": [
+            "rpi_office_cool",
+            "rpi_office_target",
+            "rpi_office_restore",
+            "rpi_office_off"
+        ],
+        "uncaught": false,
+        "x": 180,
+        "y": 1720,
+        "wires": [
+            [
+                "rpi_office_refused"
+            ]
+        ]
+    },
+    {
+        "z": "456b32bd5d59b0d6",
+        "g": "rpi_office_group",
+        "id": "rpi_office_refused",
+        "type": "function",
+        "name": "Registrar: a próxima leitura tenta de novo",
+        "func": "node.warn(\"Ar do escritório: \" + (msg.error?.message ?? \"comando recusado\"));\nnode.status({ fill: \"red\", shape: \"ring\", text: \"comando recusado: nova tentativa em até 2 min\" });\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 480,
+        "y": 1720,
+        "wires": [
+            []
+        ]
     }
 ]

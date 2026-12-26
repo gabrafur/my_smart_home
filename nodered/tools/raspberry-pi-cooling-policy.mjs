@@ -1,3 +1,5 @@
+import { applyOfficeCooling, OFFICE_BUSY, OFFICE_BUSY_MS } from "./office-cooling-policy.mjs";
+
 // Single definition of when the resfriamento_raspberry_pi tab takes over the office air conditioner
 // (docs/RASPBERRY_PI_SYSTEM_HEALTH.md, "Resfriamento preventivo"). Every decision node, the startup
 // classifier and the notification texts of the tab are generated from these values.
@@ -246,6 +248,12 @@ if (flow.get(${LOCK})) {
 if (!["on", "off"].includes(owner)) {
     msg.failure_reason = "helper de ownership em estado " + String(owner || "desconhecido");
     return [null, msg, null];
+}
+
+// Um comando da regra do escritório ainda pode chegar ao ar e alterar o estado que seria guardado.
+if (Date.now() - Number(flow.get(${OFFICE_BUSY}) || 0) < ${OFFICE_BUSY_MS}) {
+    node.status({ fill: "grey", shape: "ring", text: "aguardando comando do escritório" });
+    return [null, null, msg];
 }
 
 const startup = msg.start_source === "startup_reconciliation";
@@ -669,5 +677,6 @@ export function applyRaspberryPiCoolingThresholds(flows, { installCatalogs = tru
   tab.info = tab.info.replace(/; inicia também quando o firmware[^;]*(?=;)/, "")
     .replace(/(Inicia após [^;]*)(?=;)/, `$1${peakRule}`);
   applyThermalLimitStarts(flows);
+  applyOfficeCooling(flows);
   return installCatalogs ? applyCoolingNoticeCatalogs(flows, byId) : flows;
 }
