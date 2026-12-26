@@ -80,7 +80,10 @@ const normalizedStatus = status === "success" && !validSuccess ? "failed" : stat
 const signature = [requestId, normalizedStatus, components, captureVerified, remoteVerified, protectedBackup, mqttCoordination].join(":");
 const key = TEST_MODE ? "offsite_backup_last_result_v1__test" : "offsite_backup_last_result_v1";
 const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
-if (!TEST_MODE && previous?.signature === signature) return [null, null];
+const state = TEST_MODE ? null : flow.get("offsite_intent_v2", "persistent");
+// A poll can observe a terminal receipt before the bridge acknowledgement or exit.
+const awaitsTerminalReceipt = state?.phase === "accepted" && state.id === requestId && normalizedStatus !== "running";
+if (!TEST_MODE && previous?.signature === signature && !awaitsTerminalReceipt) return [null, null];
 const result = {
     version: 1, signature, status: normalizedStatus, request_id: requestId,
     started_at:text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
@@ -98,7 +101,6 @@ node.status({
 });
 if (TEST_MODE) return [msg, null];
 if (validSuccess) {
-    const state=flow.get("offsite_intent_v2","persistent");
     const fields = Object.create(null);
     let exact = text.startsWith("host-update ") && rawSize <= 700;
     for (const part of text.split(" ").slice(1)) {
@@ -132,7 +134,6 @@ if (validSuccess) {
     return [null,msg];
 }
 if (normalizedStatus !== "running") {
-    const state=flow.get("offsite_intent_v2","persistent");
     if (state?.id===requestId && ["pending","accepted"].includes(state.phase))
         flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
     if (normalizedStatus === "deferred") return [null,null];
