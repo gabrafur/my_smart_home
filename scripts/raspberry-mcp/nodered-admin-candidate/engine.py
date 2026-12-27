@@ -24,8 +24,7 @@ FORBIDDEN_TYPES = {'exec', 'shell', 'daemon', 'file', 'file in', 'watch', 'tail'
 MAX_BYTES = 8 * 1024 * 1024
 MAX_NODES = 10000
 MAX_CHANGED = 128
-MAX_STATE = 256 * 1024 * 1024
-MAX_OPERATIONS = 64
+MIN_FREE_BYTES = 10 * 1024 * 1024 * 1024
 
 
 def need(value, reason):
@@ -316,14 +315,18 @@ class Journal:
         finally:
             os.close(fd)
 
+    @staticmethod
+    def _check(s):
+        need(stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid()
+             and stat.S_IMODE(s.st_mode) == 0o600 and s.st_nlink == 1
+             and s.st_size <= 2 * MAX_BYTES + 262144, 'unsafe_journal_file')
+
     def _read(self, path):
         self._directory(path.parent)
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
             s = os.fstat(fd)
-            need(stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid()
-                 and stat.S_IMODE(s.st_mode) == 0o600 and s.st_nlink == 1
-                 and s.st_size <= 2 * MAX_BYTES + 262144, 'unsafe_journal_file')
+            self._check(s)
             body = os.read(fd, 2 * MAX_BYTES + 262145)
             need(len(body) == s.st_size, 'journal_changed_during_read')
             return json.loads(body)
@@ -358,16 +361,14 @@ class Journal:
             need(digest(existing) == digest(plan), 'operation_id_conflict')
             return False
         entries = list(self.directory.iterdir())
-        need(len(entries) < MAX_OPERATIONS, 'journal_operation_bound')
-        size = 0
         for folder in entries:
             need(valid_id(folder.name), 'unexpected_journal_entry')
             self._directory(folder)
             for file in folder.iterdir():
                 need(file.name in self.NAMES, 'unexpected_journal_file')
-                self._read(file)
-                size += file.stat().st_size
-        need(size + len(raw(plan)) + 262144 <= MAX_STATE, 'journal_capacity')
+                self._check(file.lstat())
+        space = os.statvfs(self.directory)
+        need(space.f_bavail * space.f_frsize >= MIN_FREE_BYTES, 'journal_capacity')
         folder = self.folder(operation_id)
         os.mkdir(folder, 0o700)
         self._sync(self.directory)

@@ -591,7 +591,8 @@ administrative deadline, without automatic renewal. There is no daily limit on
 deploys, by the owner's decision of 26/12/2026. The field
 `maximum_deploys_per_24h` stays in the policy without effect, because the
 reviewer keys are signed over it. Limits: a 60-second interval, also for
-rollbacks, a plan of up to 60 minutes, up to 128 nodes/1 MiB per change, 64 operations and 256 MiB of journal (512 MiB in the installed executor). There is no
+rollbacks, a plan of up to 60 minutes, up to 128 nodes/1 MiB per change, with 10 GiB of free disk required to record a plan. The journal has no
+ceiling on operations or total size. There is no
 automatic purge of beforeimages or receipts. Native proofs have an additional
 64 MiB ceiling, up to 32 lock generations per operation; the authentication
 journal admits up to 1,023 sessions per grant, without deleting receipts to free

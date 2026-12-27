@@ -3,8 +3,9 @@
 [Português (Brasil)](evidence-archive.md) | **English**
 
 `evidence_archive.py` takes out of the Node-RED administrator's active records
-what can no longer change a decision. The administrator refuses new work at 64
-operations, 2,048 session files or 1,024 connection proofs. The program only
+what can no longer change a decision. The administrator refuses new work at 2,048
+session files or 1,024 connection proofs. Operations have no ceiling, but need
+10 GiB of free disk. The program only
 moves: it never deletes or changes a record. Moving frees the active quota.
 
 | Record | Leaves when | Always stays |

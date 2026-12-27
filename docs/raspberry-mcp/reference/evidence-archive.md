@@ -4,7 +4,8 @@
 
 `evidence_archive.py` tira dos registros ativos do administrador do Node-RED o
 que já não pode mudar uma decisão. O administrador recusa trabalho novo ao chegar
-a 64 operações, 2.048 arquivos de sessão ou 1.024 provas de conexão. O programa
+a 2.048 arquivos de sessão ou 1.024 provas de conexão. As operações não têm teto,
+mas exigem 10 GiB livres no disco. O programa
 só move: nunca apaga nem altera um registro. Mover libera a cota ativa.
 
 | Registro | Sai quando | Fica sempre |

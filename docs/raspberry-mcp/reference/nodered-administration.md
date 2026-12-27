@@ -589,8 +589,8 @@ administrativo existente, sem renovação automática. Não há limite diário
 de deploys, por decisão do proprietário em 26/12/2026. O campo
 `maximum_deploys_per_24h` fica na política sem efeito, porque as chaves dos
 revisores são assinadas sobre ela. Limites: intervalo de 60 segundos, inclusive
-em reversões, plano de até 60 minutos, até 128 nós/1 MiB por mudança, 64 operações e 256 MiB de journal
-(512 MiB no executor instalado).
+em reversões, plano de até 60 minutos, até 128 nós/1 MiB por mudança, com 10 GiB livres no disco para registrar um plano. O diário não tem teto
+de operações nem de tamanho total.
 Não há purge automático de beforeimages ou recibos. Provas nativas têm teto adicional de 64 MiB, até 32 gerações de locks por operação; o journal de autenticação admite até 1.023 sessões por concessão, sem apagar recibos para liberar cota.
 
 O [arquivo de registros](evidence-archive.md) move para fora dos diretórios ativos os planos nunca tentados, as sessões encerradas e as provas não citadas. Isso libera a cota ativa e preserva todos os registros.

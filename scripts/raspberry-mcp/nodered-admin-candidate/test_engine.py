@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('candidate_nodered_admin_engine', HERE / 'engine.py')
@@ -549,6 +550,20 @@ class CandidateTests(unittest.TestCase):
         link.symlink_to(self.state, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, 'symlink_directory'):
             E.Journal(link)
+
+    def test_journal_has_no_count_ceiling_and_reserves_disk(self):
+        plan = lambda i: {'operation_id': '%032x' % (1 << 64 | i)}
+        for i in range(70):
+            self.assertTrue(self.store.register(plan(i)))
+        odd = self.store.folder(plan(0)['operation_id']) / 'plan.json'
+        odd.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, 'unsafe_journal_file'):
+            self.store.register(plan(98))
+        odd.chmod(0o600)
+        space = type('Space', (), {'f_bavail': 1, 'f_frsize': 4096})
+        with mock.patch.object(E.os, 'statvfs', return_value=space):
+            with self.assertRaisesRegex(ValueError, 'journal_capacity'):
+                self.store.register(plan(99))
 
 
 if __name__ == '__main__':
