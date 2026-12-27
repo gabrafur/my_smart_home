@@ -141,7 +141,19 @@ def owner_request_expired(c, co, mod, plan, binding, admission, validation, now)
     mod.read_owner_decision(request, profile['responder_uid'], math.nextafter(request['expires_at'], -math.inf))
 
 
-def expired_admission(c, co, mod, inspected, folder, *, check_bridge_pending=True):
+def record_expiry(c, path, proof):
+    # Exclusive issuer and coordinator locks. Never modify the admission or
+    # manufacture an engine receipt. An interrupted temporary is not evidence.
+    temp = c.STORE / ('.expiry-' + secrets.token_hex(16))
+    try:
+        write(temp, c.r.raw(proof))
+        os.replace(temp, path)
+        sync(c.STORE)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def expired_admission(c, co, mod, inspected, folder, *, check_bridge_pending=True, remember=False):
     # The caller holds the receiver's issuer lock. Use its normal lock order
     # to exclude Node-RED sessions and a concurrent dispatch.
     with co.locks():
@@ -197,6 +209,21 @@ def expired_admission(c, co, mod, inspected, folder, *, check_bridge_pending=Tru
              and plan_evidence['created'] == int(start * 1000)
              and plan_evidence['deadline'] == int(deadline * 1000), 'sealed_submission_unconfirmed')
 
+        # The administrative precheck authenticates the original policy before
+        # replacing it. On rollback, compare the entire historical evidence to
+        # that root-only witness instead of requiring the former policy live.
+        witness = c.STORE / ('expired-unrequested-' + challenge)
+        review = sealed(mod, attestations / 'review-intent.json')
+        proof = {'schema': 1, **claim, 'key': key, 'expires_at': expires,
+                 'sealed_sha256': c.r.digest([plan, submission, admission, validation, review])}
+        unrequested = not c.present_or_fail(c.r.STATE / 'owner-requests' / (operation + '.json'))
+        if c.present_or_fail(witness):
+            need(unrequested and now >= expires and sealed(mod, witness) == proof,
+                 'historical_expiry_unconfirmed')
+            owner_request_expired(c, co, mod, plan, binding, admission, validation, now)
+            sync(c.STORE)
+            return
+
         registry = c.registry()
         anchor = registry['anchor']
         need(anchor['enabled'] is True and anchor['digest'] == admission['pc_enrollment']
@@ -214,7 +241,7 @@ def expired_admission(c, co, mod, inspected, folder, *, check_bridge_pending=Tru
         need(binding['policy_sha256'] == c.r.digest(co.engine_policy)
              and validation == {**common, **dict.fromkeys(c.r.CHECKS, True)}
              and all(validation[k] is True for k in c.r.CHECKS)
-             and sealed(mod, attestations / 'review-intent.json') == {**common, 'approval_id': approval},
+             and review == {**common, 'approval_id': approval},
              'sealed_validation_unconfirmed')
 
         fields = evidence['reviewFields']
@@ -247,6 +274,8 @@ def expired_admission(c, co, mod, inspected, folder, *, check_bridge_pending=Tru
             raise DossierBusy('admission_active', operation_id=operation, retry_after=expires,
                              next_event='admission_expired')
         owner_request_expired(c, co, mod, plan, binding, admission, validation, now)
+        if remember and unrequested:
+            record_expiry(c, witness, proof)
 
 
 @contextlib.contextmanager
@@ -303,7 +332,7 @@ def check_administrative_rounds(*, authenticated_rounds_only=False):
         boot = c.module(c.r.POLICY.parent / 'bootstrap.py', c.BOOTSTRAP)
         mod = boot.load_verified(c.active())['coordination']
         expired_admission(c, mod.RootCoordinator(), mod, path, folder,
-                          check_bridge_pending=not authenticated_rounds_only)
+                          check_bridge_pending=not authenticated_rounds_only, remember=True)
     with issuer_lock(c):
         check_unbound_rounds(c, time.time())
         idle(c, sorted(c.STORE.glob('inspected-*')), verify_expired,

@@ -286,6 +286,75 @@ class Dossier(unittest.TestCase):
         self.assertEqual(uid, 968)
         self.assertLess(checked_at, request['expires_at'])
 
+    def admin_check(self):
+        from unittest.mock import patch
+        with patch.object(self.d, 'receiver', return_value=self.c), \
+             patch.object(self.d, 'issuer_lock', return_value=contextlib.nullcontext()):
+            self.d.check_administrative_rounds(authenticated_rounds_only=True)
+
+    def test_admin_policy_change_and_rollback_before_plan_deadline(self):
+        op, attests = self.admit()
+        before = {p: p.read_bytes() for p in (*op.iterdir(), *attests.iterdir())}
+        self.admin_check()
+        witness = self.store / ('expired-unrequested-' + self.challenge)
+        inode = witness.stat().st_ino
+        self.assertEqual(stat.S_IMODE(witness.stat().st_mode), 0o600)
+        self.policy['new_engine_pin'] = '1' * 64
+        self.source.write_bytes(b'next version')
+        self.admin_check()
+        self.assertEqual(self.selected(), self.old[0])
+        self.select(self.new)
+        self.assertEqual(inode, witness.stat().st_ino)
+        self.assertEqual(before, {p: p.read_bytes() for p in (*op.iterdir(), *attests.iterdir())})
+        self.assertGreater(json.loads((op / 'plan.json').read_bytes())['expires_at'], time.time())
+
+    def test_witness_never_overrides_activity_or_drift(self):
+        op, attests = self.admit()
+        self.admin_check()
+        for path, code in ((op / 'intent.json', 'deployment_unfinished'),
+                           (self.assertion_state / (self.operation + '.json'), 'owner_confirmation_unconfirmed'),
+                           (self.state / 'owner-requests' / (self.operation + '.json'), 'historical_expiry_unconfirmed')):
+            path.parent.mkdir(exist_ok=True)
+            self.save(path, {})
+            self.refuse(code)
+            path.unlink()
+        self.blocker = 'busy'
+        self.refuse('execution_blocked')
+        self.blocker = None
+        for path in [attests / 'validation.json', attests / 'admission.json',
+                     attests / 'review-intent.json', self.store / ('proof-' + self.operation),
+                     self.store / ('expired-unrequested-' + self.challenge)]:
+            original = path.read_bytes()
+            self.save(path, dict(json.loads(original), changed=True))
+            self.refuse('historical_expiry_unconfirmed')
+            path.write_bytes(original)
+        path.chmod(0o660)
+        self.refuse('unsealed')
+
+    def test_active_or_owner_requested_admission_gets_no_witness(self):
+        self.admit(expired=False)
+        with self.assertRaisesRegex(ValueError, 'admission_active'):
+            self.admin_check()
+        self.assertFalse(list(self.store.glob('expired-unrequested-*')))
+
+    def test_owner_history_still_requires_full_validation(self):
+        self.admit(owner=True)
+        self.admin_check()
+        self.assertFalse(list(self.store.glob('expired-unrequested-*')))
+        self.policy['new_engine_pin'] = '1' * 64
+        self.refuse('sealed_validation_unconfirmed')
+
+    def test_interrupted_expiry_write_fails_closed_and_retries(self):
+        from unittest.mock import patch
+        self.admit()
+        with patch.object(os, 'replace', side_effect=OSError('interrupted')):
+            with self.assertRaisesRegex(ValueError, 'sealed_admission_unconfirmed'):
+                self.admin_check()
+        self.assertFalse(list(self.store.glob('*expiry-*')))
+        self.assertFalse(list(self.store.glob('expired-unrequested-*')))
+        self.admin_check()
+        self.assertEqual(len(list(self.store.glob('expired-unrequested-*'))), 1)
+
     def test_live_admission_retains_the_round(self):
         self.admit(expired=False)
         self.refuse('admission_active')

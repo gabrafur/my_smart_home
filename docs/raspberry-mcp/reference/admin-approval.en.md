@@ -200,6 +200,12 @@ fix the cause; do not change the files another way. Both reviews and the owner's
 decision on the flow remain mandatory. A delivery that also installs other files
 stays in one joint plan.
 
+When admission expires without an owner request or attempt, the administrative
+check records protected evidence before changing policy. Selection and recovery
+check that record against the original plan, challenge and evidence. Once
+verified, proceed without waiting for the old plan deadline. The record cannot
+authorize deployment. A previous owner request still requires full validation.
+
 Changing the selected dossier uses the same exclusive lock as administrative
 approval. An unspent and unexpired pending or approved request holds the
 selection if its plan changes the Node-RED controls or its sealed scripts

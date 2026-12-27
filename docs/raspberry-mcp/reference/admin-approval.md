@@ -196,6 +196,13 @@ os arquivos por outro meio. Os dois pareceres e a decisão do proprietário sobr
 o fluxo continuam obrigatórios. Uma entrega que também instale outros arquivos
 segue em um plano conjunto.
 
+Quando a admissão vence sem pedido ao proprietário nem tentativa, a
+conferência administrativa registra uma prova protegida antes de mudar a
+política. A seleção e a recuperação conferem essa prova contra o plano,
+o desafio e as evidências originais. Com tudo confirmado, prossiga sem
+esperar o vencimento do plano antigo. A prova não autoriza implantar.
+Um pedido anterior ao proprietário continua exigindo a validação completa.
+
 A troca de dossiê usa a mesma trava exclusiva da aprovação administrativa.
 Um pedido vigente, pendente ou aprovado e ainda sem tentativa, reserva a
 seleção se o plano alterar os controles do Node-RED ou se seus scripts
