@@ -17,14 +17,25 @@ class EnergyMeterDashboardTest(unittest.TestCase):
         self.assertEqual(len(found), 1)
         return found[0]
 
-    def test_no_raw_zero_power_and_missing_phases_are_stated(self):
-        for path, text in (("sistema.yaml", "por fase não chegam"), ("en/sistema.yaml", "per phase do not reach")):
+    def test_meter_is_read_on_the_home_network(self):
+        for path, text in (("sistema.yaml", "sem internet"), ("en/sistema.yaml", "without internet")):
             with self.subTest(path=path):
                 section = self.section(path)
                 entities = CARD_ENTITY.findall(section)
-                self.assertNotIn("sensor.kws_306wf_t1_total_power", entities)
+                self.assertIn("sensor.kws_306wf_t1_power", entities)
+                self.assertIn("sensor.kws_306wf_t1_energy", entities)
                 self.assertIn("sensor.house_energy_meter_last_report", entities)
                 self.assertIn(text, section)
+
+    def test_every_phase_shows_voltage_current_and_power_and_no_command(self):
+        for path in ("sistema.yaml", "en/sistema.yaml"):
+            with self.subTest(path=path):
+                dashboard = (ROOT / path).read_text(encoding="utf-8")
+                for phase in "abc":
+                    for quantity in ("voltage", "current", "power"):
+                        self.assertIn(f"entity: sensor.kws_306wf_t1_{quantity}_{phase}\n", dashboard)
+                self.assertNotRegex(dashboard, r"entity: (?:switch|button|number|time)\.kws_306wf_t1")
+                self.assertNotRegex(dashboard, r"kws_306wf_t1_(?:total_energy|total_power|supply_frequency)")
 
 
 if __name__ == "__main__":

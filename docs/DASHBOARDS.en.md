@@ -209,7 +209,7 @@ the English copy, because they are what Alexa speaks at home.
 ## Pet feeder
 
 In the Rotina tab, **Servir ração** (serve food) opens the native dialog of the
-entity `number.paf_a07_feed` (1 to 40 portions): choosing the amount serves the
+entity `number.area_de_servico_comedouro_cachorros_manual_feed` (Tuya Local) (1 to 40 portions): choosing the amount serves the
 food right away, with no other confirmation, like any HA numeric control. The
 tiles next to it show whether it is serving and the last portion.
 

@@ -342,7 +342,7 @@
     "Sem falha técnica": "No technical failure",
     "Servidor": "Server",
     "Servidor fora do normal": "Server out of normal",
-    "Servindo agora": "Dispensing now",
+    "Situação do comedouro": "Feeder status",
     "Servir ração": "Dispense food",
     "Serviço local": "Local service",
     "Sessões": "Sessions",
@@ -637,6 +637,13 @@
     "Medidor de energia": "Energy meter",
     "Potência média · última hora": "Average power · last hour",
     "Contador total": "Total counter",
+    "Potência agora": "Power now",
+    "Medidor · por fase": "Meter · per phase",
+    "Fase A": "Phase A",
+    "Fase B": "Phase B",
+    "Fase C": "Phase C",
+    "Tensão": "Voltage",
+    "Corrente": "Current",
     "Último avanço do contador": "Last counter advance",
     "Última conclusão": "Last finished",
     "Última queda — Tuya": "Last outage — Tuya",
@@ -853,8 +860,8 @@
       "The meter's instantaneous power always arrives as zero. The value above is the average calculated from the counter."
     ],
     [
-      "Tensão, corrente e potência por fase não chegam ao Home Assistant.",
-      "Voltage, current and power per phase do not reach Home Assistant."
+      "Leitura pela rede da casa, sem internet.",
+      "Read on the home network, without internet."
     ],
     [
       "Celulares, sensores e demais baterias ficam no painel **Manutenção** do Home Assistant, que já os agrupa por área. Toque no título para abrir.",

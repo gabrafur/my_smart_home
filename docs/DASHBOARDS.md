@@ -202,7 +202,7 @@ cópia em inglês, porque são o que a Alexa fala em casa.
 ## Comedouro
 
 Na aba Rotina, **Servir ração** abre o diálogo nativo da entidade
-`number.paf_a07_feed` (1 a 40 porções): escolher a quantidade serve a ração na
+`number.area_de_servico_comedouro_cachorros_manual_feed` (Tuya Local, 1 a 40 porções): escolher a quantidade serve a ração na
 hora, sem outra confirmação, como em qualquer controle numérico do HA. Os tiles
 ao lado mostram se está servindo e a última porção.
 

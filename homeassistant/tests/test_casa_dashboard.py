@@ -25,7 +25,7 @@ HOUSEHOLD_CONTROLS = (
     "switch.refletores_jardim",
     "switch.abajour_sala_de_estar",
     "switch.refletor_portao_carros",
-    "number.paf_a07_feed",
+    "number.area_de_servico_comedouro_cachorros_manual_feed",
 )
 SERVER_COMMANDS = (
     "script.pc_desligar",
@@ -77,7 +77,7 @@ class CasaDashboardTest(unittest.TestCase):
             with self.subTest(path=path):
                 dashboard = path.read_text(encoding="utf-8")
                 section = dashboard.split(f"heading: {heading}\n", 1)[1].split("\n      - type: grid", 1)[0]
-                blocks = tile_blocks(section, "sensor.paf_a07_last_amount")
+                blocks = tile_blocks(section, "sensor.area_de_servico_comedouro_cachorros_feed_report")
                 self.assertEqual(len(blocks), 1)
                 self.assertIn(f"name: {label}\n", blocks[0])
                 self.assertNotIn("state_content:", blocks[0])
@@ -131,7 +131,7 @@ class CasaDashboardTest(unittest.TestCase):
             self.assertIn("type: vacuum-commands", vacuum)
             for command in ("start_pause", "stop", "return_home", "locate"):
                 self.assertIn(f"- {command}", vacuum)
-            for entity in ("sensor.lds_robot_battery", "select.lds_robot_mode", "number.paf_a07_feed"):
+            for entity in ("sensor.lds_robot_battery", "select.lds_robot_mode", "number.area_de_servico_comedouro_cachorros_manual_feed"):
                 self.assertIn(f"entity: {entity}\n", routine)
             security = text.split("    path: seguranca\n", 1)[1].split("\n  - title:", 1)[0]
             for entity in ("button.acionar_portao_da_garagem", "button.acionar_portao_de_pedestres",

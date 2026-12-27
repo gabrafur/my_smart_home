@@ -4059,6 +4059,13 @@ views:
               action: navigate
               navigation_path: /energy
           - type: tile
+            entity: sensor.kws_306wf_t1_power
+            name: Power now
+            icon: mdi:flash
+            color: amber
+            grid_options:
+              columns: 12
+          - type: tile
             entity: sensor.house_energy_meter_average_power
             name: Average power · last hour
             icon: mdi:home-lightning-bolt
@@ -4066,7 +4073,7 @@ views:
             grid_options:
               columns: 12
           - type: tile
-            entity: sensor.kws_306wf_t1_total_energy
+            entity: sensor.kws_306wf_t1_energy
             name: Total counter
             icon: mdi:counter
             color: amber
@@ -4094,12 +4101,49 @@ views:
               {% else %}
               **No check from Node-RED.**
               {% endif %}
-              {% if states('sensor.house_energy_meter_power_channel') == 'no_data' %}
 
-              The meter's instantaneous power always arrives as zero. The value above is the average calculated from the counter.
-              {% endif %}
-
-              Voltage, current and power per phase do not reach Home Assistant.
+              Read on the home network, without internet.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Meter · per phase
+            icon: mdi:transmission-tower
+          - type: glance
+            title: Phase A
+            columns: 3
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.kws_306wf_t1_voltage_a
+                name: Voltage
+              - entity: sensor.kws_306wf_t1_current_a
+                name: Current
+              - entity: sensor.kws_306wf_t1_power_a
+                name: Power
+          - type: glance
+            title: Phase B
+            columns: 3
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.kws_306wf_t1_voltage_b
+                name: Voltage
+              - entity: sensor.kws_306wf_t1_current_b
+                name: Current
+              - entity: sensor.kws_306wf_t1_power_b
+                name: Power
+          - type: glance
+            title: Phase C
+            columns: 3
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.kws_306wf_t1_voltage_c
+                name: Voltage
+              - entity: sensor.kws_306wf_t1_current_c
+                name: Current
+              - entity: sensor.kws_306wf_t1_power_c
+                name: Power
   - title: Batteries
     path: baterias
     type: sections
