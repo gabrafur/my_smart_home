@@ -11,6 +11,7 @@ import contextlib
 import ctypes
 import fcntl
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import re
 import secrets
 import signal
 import stat
+import types
 import subprocess
 import sys
 import time
@@ -259,7 +261,8 @@ def validate(plan):
     need(type(plan) is dict and type(plan.get('schema')) is int and plan['schema'] in (1, 2), 'plan_refused')
     gate_plan = plan['schema'] == 2
     fields = ('schema', 'domain', 'risk', 'reason', 'baseline', 'summary', 'review', 'files', 'scripts')
-    exact(plan, fields + (('gate_hold',) if gate_plan else ()))
+    effect_fields = ('script_targets',) if not gate_plan and 'script_targets' in plan else ()
+    exact(plan, fields + (('gate_hold',) if gate_plan else ()) + effect_fields)
     need(plan['domain'] in DOMAINS and plan['risk'] in ('medium', 'high'), 'plan_refused')
     if gate_plan:
         gate = plan['gate_hold']
@@ -283,6 +286,13 @@ def validate(plan):
     need(type(files) is list and len(files) <= 64 and type(scripts) is dict and set(scripts) <= {*SCRIPTS, PRECHECK}
          and (gate_plan or files or 'apply' in scripts), 'plan_refused')
     need(set(scripts) - {PRECHECK} in (set(), {'check'}, set(SCRIPTS)), 'check_and_rollback_required')
+    if effect_fields:
+        paths = plan['script_targets']
+        need('apply' in scripts and type(paths) is list and 1 <= len(paths) <= 64
+             and all(type(path) is str for path in paths) and len(set(paths)) == len(paths),
+             'script_target_scope_invalid')
+        for path in paths:
+            target(path)
     seen = set()
     for item in files:
         exact(item, ('path', 'before', 'after', 'source'))
@@ -564,7 +574,8 @@ def reusable(plan_id):
 def affects_dossier_selection(base, plan):
     for item in plan['files']:
         path = item['path']
-        if (path in (str(PROGRAM), '/usr/local/sbin/raspberry-admin-approval')
+        if (path in (str(PROGRAM), str(QUEUE_PROGRAM), str(QUEUE_ORDER),
+                     '/usr/local/sbin/raspberry-admin-approval')
                 or NODERED_SELECTION_CONTROL.search(path)
                 or (Path(path).parent == RELEASE_DIR and item['source'] == 'release.json')):
             return True
@@ -582,7 +593,7 @@ def check_dossier_rounds(base, plan):
         source = c.checked_read(NODERED_DOSSIER, 0o755)
         exec(compile(source, str(NODERED_DOSSIER), 'exec'), selector)
         try:
-            selector['check_administrative_rounds']()
+            selector['check_administrative_rounds'](authenticated_rounds_only=True)
         except selector['DossierBusy'] as blocked:
             reason = str(blocked)
             if 'retry_after' in blocked.details:
@@ -1080,6 +1091,417 @@ def status(plan_id):
     return 'prepared'
 
 
+QUEUE_PROGRAM = Path('/usr/local/lib/raspberry-admin-approval/deployment_queue.py')
+QUEUE_ORDER = Path('/usr/local/lib/raspberry-admin-approval/deployment-queue-order.json')
+
+
+def review_record(path, maximum=262144):
+    return c.decode(c.checked_read(path, maximum=maximum))
+
+
+def optional_record(path, maximum=262144):
+    if not os.path.lexists(path):
+        return None
+    return review_record(path, maximum)
+
+
+def observe_administrative_queue(job, now):
+    base, plan = load(job['plan_id'])
+    state = outcome(base)
+    if job.get('followup') == 'rollback':
+        if state == 'rolled_back':
+            return 'reconciled', 'administrative_rollback_confirmed'
+        if os.path.lexists(base / 'rollback-started') or state in ('uncertain', 'needs_person'):
+            return 'reconcile', 'administrative_rollback_unresolved'
+        if now >= job['expires']:
+            return 'expired', 'rollback_expired_without_attempt'
+        return None
+    if state == 'applied':
+        if all(live(target(item['path'])) == item['after'] for item in plan['files']):
+            return job.get('resume_state') or 'completed', 'administrative_effect_confirmed'
+        return 'reconcile', 'administrative_afterimage_changed'
+    if state == 'rolled_back':
+        return job.get('resume_state') or 'reconciled', 'administrative_rollback_confirmed'
+    if state in ('uncertain', 'needs_person'):
+        return 'reconcile', 'administrative_attempt_unresolved'
+    if declined(base):
+        return job.get('resume_state') or 'cancelled', 'administrative_declined_without_effect'
+    if now >= job['expires'] and all(now >= r['expires_at'] for r in requests(base)):
+        return job.get('resume_state') or 'expired', 'administrative_window_expired_without_effect'
+    return None
+
+
+def observe_nodered_queue(job, now, issuer_locked=False):
+    store = Path('/var/lib/raspberry-nodered-review-pc')
+    if job['state'] == 'selecting' or (job['state'] == 'reconcile' and job.get('recovery') == 'selection'):
+        if now < job['expires']:
+            return None
+        selected = review_record(store / 'selected.json')['profile']
+        if selected == job['previous_profile']:
+            return 'expired', 'selection_never_changed'
+        if selected == job['profile']:
+            scope = {'__file__': str(NODERED_DOSSIER), '__name__': 'protected_dossier'}
+            source = c.checked_read(NODERED_DOSSIER, 0o755)
+            exec(compile(source, str(NODERED_DOSSIER), 'exec'), scope)
+            manifest, _ = scope['receiver']().profile(selected)
+            need({'thread': manifest['author_thread'], 'turn': manifest['author_turn']} == job['author'],
+                 'queue_selection_author_changed')
+            return 'reconciled', 'selection_verified_without_starting_round'
+        return 'reconcile', 'verify_existing_selection'
+    challenge = job['challenge']
+    bound = optional_record(store / ('inspected-' + challenge))
+    if bound is None:
+        if optional_record(store / ('used-' + challenge)) is not None:
+            return 'reconcile', 'review_operation_unconfirmed'
+        if now >= job['ready_until']:
+            if now < job['hard_stop'] and job.get('round_retries', 0) < 2:
+                return 'selected', 'unbound_round_retired_without_effect'
+            return 'expired', 'unbound_round_expired_without_effect'
+        return None
+    op = bound['operation']
+    need(valid_id(op) and bound['challenge'] == challenge and bound['key'] == job['profile'],
+         'queue_round_binding_unconfirmed')
+    from engine import Journal
+    journal = Journal(c.JOURNAL)
+    plan = journal.read(op, 'plan.json')
+    need(plan and plan['operation_id'] == op and digest(plan) == bound['planHash'], 'queue_round_plan_unconfirmed')
+    intent, receipt = journal.read(op, 'intent.json'), journal.read(op, 'receipt.json')
+    closed = optional_record(store / ('invalidated-' + challenge))
+    if closed:
+        need(intent is None and receipt is None and closed.get('operation') == op
+             and closed.get('challenge') == challenge and closed.get('bound') == job['profile']
+             and closed.get('planHash') == bound['planHash'] and closed.get('admission') is False
+             and closed.get('intent') is False and closed.get('receiver') == 'unreserved'
+             and closed.get('state') in ('expired_without_admission', 'closed_without_admission')
+             and not os.path.lexists(c.STATE / 'attestations' / op)
+             and not os.path.lexists(store / ('used-' + challenge)), 'nodered_closure_unconfirmed')
+        return 'reconciled', 'nodered_round_closed_without_admission'
+    if receipt and receipt.get('state') == 'applied':
+        verified = receipt.get('operation_id') == op and receipt.get('plan_sha256') == bound['planHash']
+        verified = verified and receipt.get('after_sha256') == plan['after_sha256']
+        if verified and all(receipt.get(k) is True for k in ('loaded_configuration_verified',
+                         'credentials_preservation_verified', 'context_preservation_verified')):
+            return 'completed', 'nodered_effect_confirmed'
+        return 'reconcile', 'nodered_receipt_unconfirmed'
+    if receipt and receipt.get('state') == 'rejected_without_effect':
+        if receipt.get('operation_id') == op and receipt.get('plan_sha256') == bound['planHash']:
+            return 'reconciled', 'nodered_rejected_without_effect'
+        return 'reconcile', 'nodered_receipt_unconfirmed'
+    if intent:
+        if journal.reconciled(op, intent, receipt):
+            return 'reconciled', 'nodered_attempt_reconciled'
+        return 'reconcile', 'nodered_attempt_unresolved'
+    if now >= plan['expires_at']:
+        return 'expired', 'bound_round_expired_without_attempt'
+    admission = optional_record(c.STATE / 'attestations' / op / 'admission.json')
+    if admission and type(admission.get('expires_at')) in (int, float) and now >= admission['expires_at']:
+        scope = {'__file__': str(NODERED_DOSSIER), '__name__': 'protected_dossier'}
+        source = c.checked_read(NODERED_DOSSIER, 0o755)
+        exec(compile(source, str(NODERED_DOSSIER), 'exec'), scope)
+        receiver = scope['receiver']()
+        lock = contextlib.nullcontext() if issuer_locked else scope['issuer_lock'](receiver)
+        try:
+            with lock:
+                bootstrap = receiver.module(receiver.r.POLICY.parent / 'bootstrap.py', receiver.BOOTSTRAP)
+                mod = bootstrap.load_verified(receiver.active())['coordination']
+                scope['expired_admission'](receiver, mod.RootCoordinator(), mod, store / ('inspected-' + challenge),
+                                           c.JOURNAL / op, check_bridge_pending=False)
+        except (BlockingIOError, ValueError, FileNotFoundError):
+            # Ambiguous evidence keeps the established reservation.
+            return None
+        return 'expired', 'sealed_admission_expired_without_attempt'
+    return None
+
+
+def observe_deployment_queue(job, now, issuer_locked=False):
+    if job.get('plan_id'):
+        return observe_administrative_queue(job, now)
+    return observe_nodered_queue(job, now, issuer_locked=issuer_locked)
+
+
+def deployment_queue(*, issuer_locked=False):
+    module = types.ModuleType('sealed_deployment_queue')
+    module.__file__ = str(QUEUE_PROGRAM)
+    exec(compile(c.checked_read(QUEUE_PROGRAM, 0o644), str(QUEUE_PROGRAM), 'exec'), vars(module))
+    order = review_record(QUEUE_ORDER)
+    return module.Queue(STATE / '.deployment-queue.sqlite3', order,
+                        lambda job, now: observe_deployment_queue(job, now, issuer_locked=issuer_locked))
+
+
+class QueueBlocked(ValueError):
+    def __init__(self, receipt):
+        super().__init__('queue_waiting_for_turn')
+        self.receipt = receipt
+
+
+class AdministrativeQueueRefused(ValueError):
+    def __init__(self, reason, receipt):
+        super().__init__(reason)
+        self.receipt = receipt
+
+
+def safe_queue_reason(error):
+    return str(error) if isinstance(error, ValueError) and re.fullmatch('[a-z_]+', str(error)) else type(error).__name__
+
+
+def reserve_nodered_export(queue, profile, credentials):
+    queue.refresh()
+    if credentials is None:
+        job = queue.legacy('nodered', profile, ['nodered'], retry_without_effect=True)
+        if queue.public(job)['position'] != 1:
+            raise QueueBlocked(queue.public(job))
+        queue.claim(job)
+        queue.require_turn(job, ('claimed', 'selected', 'round'))
+        return job
+    need(type(credentials) is dict and set(credentials) == {'id', 'token'}
+         and valid_id(credentials['id']) and valid_id(credentials['token'], SHA), 'queue_delegation_invalid')
+    job = queue.lookup('id', credentials['id'])
+    need(job and job.get('ready_delegation')
+         and hmac.compare_digest(job['ready_delegation'], sha(credentials['token'].encode())),
+         'queue_delegation_invalid')
+    if job['state'] == 'round':
+        details = queue.public(job)
+        details['no_round_started'] = False
+        if not os.path.lexists(Path('/var/lib/raspberry-nodered-review-pc') / ('inspected-' + job['challenge'])):
+            details['retry_after'] = job['ready_until']
+        raise QueueBlocked(details)
+    queue.require_turn(job, ('selected',))
+    qualification = job['qualification']
+    need(qualification['profile'] == job['profile'] == profile, 'queue_selected_author_changed')
+    if job.get('last_challenge') and os.path.lexists(c.JOURNAL / qualification['operation'] / 'plan.json'):
+        raise QueueBlocked({**queue.public(job), 'reason': 'queue_rebase_operation_required'})
+    return job
+
+
+def export_nodered_delegation(queue, manifest, profile, credentials, job=None):
+    job = job or reserve_nodered_export(queue, profile, credentials)
+    if credentials is None:
+        if job['state'] == 'claimed':
+            queue.update(job, 'selected', 'legacy_profile_verified_for_export', profile=profile,
+                         author={'thread': manifest['author_thread'], 'turn': manifest['author_turn']})
+        return None
+    qualification = job['qualification']
+    need(job['resources'] == ['nodered'] and qualification['profile'] == job['profile'] == profile
+         and qualification['scope'] == manifest['scope_sha256']
+         and job['author'] == {'thread': manifest['author_thread'], 'turn': manifest['author_turn']},
+         'queue_selected_author_changed')
+    now = time.time()
+    active_proof = job.get('ready_proof') is not None and now < job['ready_proof_expires']
+    nonce = job['ready_proof_nonce'] if active_proof else secrets.token_hex(32)
+    proof_scope = raw(['deployment-queue-ready-v1', job['id'], nonce, qualification])
+    proof = hmac.digest(bytes.fromhex(credentials['token']), proof_scope, 'sha256').hex()
+    if active_proof:
+        need(hmac.compare_digest(job['ready_proof'], sha(proof.encode())), 'queue_delegation_invalid')
+    else:
+        queue.update(job, 'selected', 'delegated_ready_proof_issued', ready_proof=sha(proof.encode()),
+                     ready_proof_nonce=nonce, ready_proof_expires=min(now + 300, job['expires']))
+    return {'id': job['id'], 'proof': proof, 'operation_id': qualification['operation']}
+
+
+def reserve_nodered_round(queue, manifest, request, credentials):
+    queue.refresh()
+    profile = request['key']
+    author = {'thread': manifest['author_thread'], 'turn': manifest['author_turn']}
+    challenge = request['record']['challenge']
+    need(valid_id(challenge, SHA), 'queue_challenge_invalid')
+    if credentials is not None:
+        need(type(credentials) is dict and set(credentials) == {'id', 'proof'}
+             and valid_id(credentials['id']) and valid_id(credentials['proof'], SHA), 'queue_delegation_invalid')
+        job = queue.lookup('id', credentials['id'])
+        need(job and job.get('ready_proof')
+             and hmac.compare_digest(job['ready_proof'], sha(credentials['proof'].encode())),
+             'queue_delegation_invalid')
+        need(job['qualification']['scope'] == manifest['scope_sha256']
+             and job['qualification']['profile'] == profile, 'queue_qualification_scope_changed')
+        if job['state'] != 'round':
+            need(time.time() < job['ready_proof_expires'], 'queue_delegation_expired')
+    else:
+        bound = [row for row in queue.active()
+                 if row['resources'] == ['nodered'] and row['auth'] is None
+                 and row.get('profile') == profile and row.get('author') == author
+                 and row['state'] in ('selected', 'round')]
+        need(len(bound) <= 1, 'queue_round_binding_unconfirmed')
+        job = bound[0] if bound else queue.legacy('nodered', sha(raw([profile, challenge])), ['nodered'])
+    if queue.public(job)['position'] != 1:
+        raise QueueBlocked(queue.public(job))
+    if job['state'] == 'round':
+        need(job['challenge'] == challenge and job['profile'] == profile and job['author'] == author,
+             'queue_round_binding_changed')
+        return job.get('qualification', {}).get('operation')
+    if credentials is None and job['authority'].startswith('legacy-nodered:') and job['state'] == 'offered':
+        queue.claim(job)
+        queue.update(job, 'selected', 'legacy_selected_profile_verified', profile=profile, author=author)
+    queue.require_turn(job, ('selected',))
+    need(job['profile'] == profile and job['author'] == author, 'queue_selected_author_changed')
+    deadline = (request['record']['assignedAt'] + 300_000) / 1000
+    queue.update(job, 'round', 'review_challenge_reserved', challenge=challenge, ready_until=deadline)
+    return job.get('qualification', {}).get('operation')
+
+
+def check_nodered_round(queue, profile, challenge):
+    queue.refresh()
+    rounds = [job for job in queue.active() if job['state'] == 'round'
+              and job['resources'] == ['nodered'] and job.get('challenge') == challenge
+              and job.get('profile') == profile]
+    need(len(rounds) == 1 and queue.public(rounds[0])['position'] == 1, 'queue_round_not_reserved')
+
+
+def plan_resources(base, plan):
+    resources = set()
+    if affects_dossier_selection(base, plan) or any(
+            NODERED_SELECTION_CONTROL.search(path) for path in plan.get('script_targets', ())):
+        resources.add('nodered')
+    paths = [item['path'] for item in plan['files']] + plan.get('script_targets', [])
+    for path in paths:
+        if (path not in (str(PROGRAM), str(QUEUE_PROGRAM), str(QUEUE_ORDER), '/usr/local/sbin/raspberry-admin-approval')
+                and not NODERED_SELECTION_CONTROL.search(path)):
+            resources.add('target:' + sha(path.encode()))
+    if not resources or ('apply' in plan['scripts'] and 'script_targets' not in plan):
+        resources.add('admin:unspecified')
+    return sorted(resources)
+
+
+def queue_input():
+    body = sys.stdin.buffer.read(4097)
+    need(0 < len(body) <= 4096, 'queue_request_size')
+    request = c.decode(body)
+    need(type(request) is dict, 'queue_request_invalid')
+    return request
+
+
+def administrative_queue(plan_id):
+    request = queue_input()
+    with exclusive(time.time()):
+        base, plan = load(plan_id)
+        resources = plan_resources(base, plan)
+        with deployment_queue() as queue:
+            queue.refresh()
+            if request['op'] == 'enqueue':
+                request = {**request, 'intent_sha256': digest(plan)}
+            if request['op'] == 'status' and set(request) == {'op', 'id'}:
+                current = queue.lookup('id', request['id'])
+                if current and current['authority'].startswith('legacy-followup:'):
+                    need(current['auth'] is None and current.get('plan_id') == plan_id, 'queue_credentials_invalid')
+                    return raw(queue.public(current)).decode()
+            if request['op'] == 'rebase':
+                previous = queue.authenticated(request['id'], request['key'])
+                need(previous['state'] in ('waiting', 'offered', 'claimed') and 'plan_id' not in previous,
+                     'queue_reconciliation_required')
+            return raw(queue.command(request, 'admin', digest(plan), resources)).decode()
+
+
+def reserve_administrative(plan_id, credentials):
+    with exclusive(time.time() + 10):
+        base, plan = load(plan_id)
+        resources = plan_resources(base, plan)
+        with deployment_queue() as queue:
+            queue.refresh()
+            if credentials is None:
+                retryable = outcome(base) is None and not declined(base)
+                job = queue.legacy('admin', digest(plan), resources, retry_without_effect=retryable)
+            else:
+                need(set(credentials) == {'id', 'key'}, 'queue_credentials_invalid')
+                job = queue.authenticated(credentials['id'], credentials['key'])
+            attached = job['authority'].startswith('nodered:') and resources == ['nodered']
+            need(attached or (job['resources'] == resources and job['intent'] == digest(plan)), 'queue_scope_changed')
+            if job.get('last_admin_plan') == plan_id and outcome(base) is not None:
+                return None, queue.public(job)
+            if job['state'] == 'admin':
+                need(job['plan_id'] == plan_id, 'queue_operation_changed')
+                return job, queue.public(job)
+            if queue.public(job)['position'] != 1 or job['state'] not in ('offered', 'claimed'):
+                return None, queue.public(job)
+            queue.claim(job)
+            queue.update(job, 'admin', 'administrative_attempt_reserved', plan_id=plan_id,
+                         resume_state='claimed' if attached else None)
+            return job, queue.public(job)
+
+
+def queued_run(plan_id, explicit=False):
+    credentials = queue_input() if explicit else None
+    job, reply = reserve_administrative(plan_id, credentials)
+    if not job:
+        return raw(reply).decode()
+    try:
+        result = run(plan_id)
+    except Exception as error:
+        with exclusive(time.time() + 10), deployment_queue() as queue:
+            current = queue.lookup('id', job['id'])
+            reason = safe_queue_reason(error)
+            base, _ = load(plan_id)
+            no_attempt = not os.path.lexists(base / 'attempt.json')
+            no_request = not any(time.time() < r['expires_at'] for r in requests(base))
+            if current['state'] == 'admin' and no_attempt and no_request:
+                current.pop('plan_id')
+                current.pop('resume_state', None)
+                state = 'cancelled' if current['auth'] is None else 'claimed'
+                queue.update(current, state, 'administrative_request_never_opened')
+            queue.refuse(current, reason, 'not_started' if no_attempt else 'unknown')
+            queue.refresh()
+            reply = {**queue.public(queue.lookup('id', job['id'])), 'plan_id': plan_id}
+        raise AdministrativeQueueRefused(reason, reply) from None
+    with exclusive(time.time() + 10), deployment_queue() as queue:
+        queue.refresh()
+        reply = queue.public(queue.lookup('id', job['id']))
+    return raw(reply).decode() if explicit else result
+
+
+def queued_followup(command, plan_id, stage=None):
+    with exclusive(time.time() + 10), deployment_queue() as queue:
+        queue.refresh()
+        base, plan = load(plan_id)
+        child_id = plan_id
+        if stage is not None:
+            record = release_record(plan)
+            need(stage in STAGES and record[stage] is not None, 'release_stage')
+            child_id = record[stage][:32]
+            base, plan = load(child_id)
+        resources = plan_resources(base, plan)
+        if stage is not None:
+            # The release stages also depend on the exact applied Node-RED graph.
+            resources = sorted(set(resources) | {'nodered'})
+
+        job = next((row for row in queue.active() if command == 'rollback'
+                    and row.get('plan_id') == child_id and row['state'] == 'reconcile'), None)
+        recoverable = command == 'rollback' and outcome(base) in ('uncertain', 'needs_person')
+        if job is None and not recoverable:
+            scope = digest([command, stage, plan_id, digest(plan)])
+            job = queue.legacy('followup', scope, resources, retry_without_effect=True)
+            if queue.public(job)['position'] != 1:
+                return raw(queue.public(job)).decode()
+            if job['state'] == 'followup':
+                need(job['plan_id'] == child_id and job['followup'] == command, 'queue_operation_changed')
+            elif job['state'] in ('offered', 'claimed'):
+                queue.claim(job)
+                queue.update(job, 'followup', 'administrative_followup_reserved', plan_id=child_id, followup=command)
+            else:
+                return raw(queue.public(job)).decode()
+
+    try:
+        if command == 'rollback':
+            result = rollback(plan_id)
+        else:
+            result = finish_release(plan_id, stage)
+    except Exception as error:
+        if job is None:
+            raise
+        reason = safe_queue_reason(error)
+        with exclusive(time.time() + 10), deployment_queue() as queue:
+            queue.refresh()
+            current = queue.lookup('id', job['id'])
+            base, _ = load(child_id)
+            marker = 'rollback-started' if command == 'rollback' else 'attempt.json'
+            no_effect = current['state'] == 'followup' and not os.path.lexists(base / marker)
+            if no_effect:
+                queue.update(current, 'cancelled', 'followup_refused_without_effect')
+            queue.refuse(current, reason, 'not_started' if no_effect else 'unknown')
+            reply = queue.public(current)
+        raise AdministrativeQueueRefused(reason, reply) from None
+    with exclusive(time.time() + 10), deployment_queue() as queue:
+        queue.refresh()
+    return result
+
+
 def run(plan_id):
     decision = wait(request := ask(plan_id))
     return apply(plan_id, request) if decision == 'approved' else decision
@@ -1101,9 +1523,11 @@ def transport_test(risk):
 def main(args):
     os.umask(0o077)
     need(os.geteuid() == 0, 'root_required')
-    actions = {'finish-package': lambda p: finish_release(p, 'package'),
-               'finish-panels': lambda p: finish_release(p, 'panels'),
-               'prepare': prepare, 'run': run, 'status': status, 'rollback': rollback, 'test': transport_test}
+    actions = {'finish-package': lambda p: queued_followup('finish', p, 'package'),
+               'finish-panels': lambda p: queued_followup('finish', p, 'panels'),
+               'prepare': prepare, 'run': queued_run, 'run-queued': lambda p: queued_run(p, True),
+               'queue': administrative_queue, 'status': status, 'rollback': lambda p: queued_followup('rollback', p),
+               'test': transport_test}
     need(len(args) == 2 and args[0] in actions, 'usage')
     print(actions[args[0]](args[1]))
 
@@ -1111,5 +1535,8 @@ def main(args):
 if __name__ == '__main__':
     try:
         main(sys.argv[1:])
+    except AdministrativeQueueRefused as refusal:
+        print(raw({**refusal.receipt, 'refused': str(refusal)}).decode())
+        raise SystemExit(1) from None
     except ValueError as refusal:
         raise SystemExit('refused: ' + str(refusal)) from None

@@ -69,13 +69,10 @@ def unpack(packed, names):
     return files
 
 
-def idle(c, rounds, expired=None):
+def idle(c, rounds, expired=None, *, check_bridge_pending=True):
     """No review round or deployment may depend on the current selection."""
-    try:
-        os.lstat(Path(c.LINK) / 'pending')
+    if check_bridge_pending and c.present_or_fail(Path(c.LINK) / 'pending'):
         raise DossierBusy('round_pending', next_event='review_pending_marker_reconciled')
-    except FileNotFoundError:
-        pass
     for path in rounds:
         challenge = path.name.removeprefix('inspected-')
         if c.present_or_fail(c.STORE / ('invalidated-' + challenge)):
@@ -144,7 +141,7 @@ def owner_request_expired(c, co, mod, plan, binding, admission, validation, now)
     mod.read_owner_decision(request, profile['responder_uid'], math.nextafter(request['expires_at'], -math.inf))
 
 
-def expired_admission(c, co, mod, inspected, folder):
+def expired_admission(c, co, mod, inspected, folder, *, check_bridge_pending=True):
     # The caller holds the receiver's issuer lock. Use its normal lock order
     # to exclude Node-RED sessions and a concurrent dispatch.
     with co.locks():
@@ -159,7 +156,7 @@ def expired_admission(c, co, mod, inspected, folder):
              and folder == c.r.STATE / 'operations' / operation
              and not c.present_or_fail(folder / 'intent.json')
              and not c.present_or_fail(folder / 'receipt.json')
-             and not c.present_or_fail(Path(c.LINK) / 'pending'), 'round_open')
+             and (not check_bridge_pending or not c.present_or_fail(Path(c.LINK) / 'pending')), 'round_open')
 
         plan = sealed(mod, folder / 'plan.json', LIMIT)
         binding = c.r.binding(plan)
@@ -281,7 +278,11 @@ def check_unbound_rounds(c, now):
         need(not c.present_or_fail(c.STORE / ('used-' + challenge)), 'round_reservation_unconfirmed')
         record = c.read(path)
         body = base64.b64decode(record['payload'], validate=True)
-        need(record == {'payload': record['payload'], 'digest': c.sha(body)}, 'round_reservation_unconfirmed')
+        expected = {'payload': record['payload'], 'digest': c.sha(body)}
+        if 'operation_id' in record:
+            c.checkid(record['operation_id'], 32)
+            expected['operation_id'] = record['operation_id']
+        need(record == expected, 'round_reservation_unconfirmed')
         reservation = c.r.load(body)
         assigned = reservation['record']['assignedAt']
         need(reservation['record']['challenge'] == challenge and type(assigned) is int
@@ -294,17 +295,19 @@ def check_unbound_rounds(c, now):
                          next_event='review_round_bound_or_reservation_expired')
 
 
-def check_administrative_rounds():
+def check_administrative_rounds(*, authenticated_rounds_only=False):
     # The administrative channel lock was taken before the issuer lock.
     # No new official round can reserve while this check opens the request.
     c = receiver()
     def verify_expired(path, folder):
         boot = c.module(c.r.POLICY.parent / 'bootstrap.py', c.BOOTSTRAP)
         mod = boot.load_verified(c.active())['coordination']
-        expired_admission(c, mod.RootCoordinator(), mod, path, folder)
+        expired_admission(c, mod.RootCoordinator(), mod, path, folder,
+                          check_bridge_pending=not authenticated_rounds_only)
     with issuer_lock(c):
         check_unbound_rounds(c, time.time())
-        idle(c, sorted(c.STORE.glob('inspected-*')), verify_expired)
+        idle(c, sorted(c.STORE.glob('inspected-*')), verify_expired,
+             check_bridge_pending=not authenticated_rounds_only)
 
 
 def write(path, data):
@@ -352,7 +355,7 @@ def point(c, key):
     sync(c.STORE)
 
 
-def select(c, key, who, packed, check_selection):
+def select(c, key, who, packed, check_selection, before_selection=None):
     need(re.fullmatch('[0-9a-f]{64}', key), 'profile_digest')
     need(re.fullmatch('[A-Za-z][A-Za-z -]{1,30}', who), 'who')
     previous = c.read(c.STORE / 'selected.json')['profile']
@@ -365,12 +368,16 @@ def select(c, key, who, packed, check_selection):
     mod = boot.load_verified(c.active())['coordination']
     co = mod.RootCoordinator()
     need(co.execution_blocker() is None, 'execution_blocked')
-    idle(c, sorted(c.STORE.glob('inspected-*')), lambda path, folder: expired_admission(c, co, mod, path, folder))
+    def verify_expired(path, folder):
+        expired_admission(c, co, mod, path, folder, check_bridge_pending=before_selection is None)
+    idle(c, sorted(c.STORE.glob('inspected-*')), verify_expired, check_bridge_pending=before_selection is None)
     if packed:
         install(c, key, unpack(packed, c.r.FILES | {'manifest.json'}))
     manifest, _ = c.r.qualify(key)
     live = c.r.digest(c.r.load(FLOWS.read_bytes()))
     need(manifest['before_sha256'] == live, 'dossier_for_another_flow')
+    if before_selection is not None:
+        before_selection(manifest, previous)
     if previous != key:
         point(c, key)
     try:
@@ -386,6 +393,66 @@ def select(c, key, who, packed, check_selection):
     return {'selected': key, 'previous': previous}
 
 
+def queued_selection(admin, c, key, who, packed, credentials):
+    with admin.deployment_queue(issuer_locked=True) as queue:
+        queue.refresh()
+        if credentials is None:
+            job = queue.legacy('nodered', key, ['nodered'], retry_without_effect=True)
+        else:
+            identifier, secret = credentials
+            job = queue.authenticated(identifier, secret)
+            need(job['resources'] == ['nodered'], 'queue_scope_changed')
+        if queue.public(job)['position'] != 1:
+            raise DossierBusy('queue_waiting_for_turn', **queue.public(job))
+        queue.claim(job)
+        try:
+            queue.require_turn(job, ('claimed', 'selected', 'selecting', 'reconcile'))
+            was_started = job['state'] in ('selecting', 'reconcile')
+            if was_started:
+                need(job.get('recovery') == 'selection' and job.get('profile') == key, 'queue_reconciliation_required')
+            if credentials is not None and not was_started:
+                need(job.get('qualification', {}).get('profile') == key, 'queue_qualification_required')
+
+            def start(manifest, previous):
+                author = {'thread': manifest['author_thread'], 'turn': manifest['author_turn']}
+                if credentials is not None:
+                    need(job['qualification']['baseline'] == manifest['before_sha256'], 'queue_qualification_base_changed')
+                    need(job['qualification']['scope'] == manifest['scope_sha256'], 'queue_qualification_scope_changed')
+                if was_started:
+                    need(previous in (job['previous_profile'], key) and job['author'] == author,
+                         'queue_selection_reconciliation_required')
+                else:
+                    queue.update(job, 'selecting', 'selection_attempt_recorded',
+                                 recovery='selection', profile=key, previous_profile=previous, author=author)
+
+            result = select(c, key, who, packed, admin.dossier_selection_conflict, start)
+        except Exception as error:
+            current = c.read(c.STORE / 'selected.json')['profile']
+            effect = 'unknown' if job['state'] in ('selecting', 'reconcile') else 'not_started'
+            if job['state'] == 'selecting' and current == job['previous_profile']:
+                queue.update(job, 'claimed', 'selection_refused_without_pointer_change', recovery=None)
+                effect = 'not_started'
+            reason = str(error) if isinstance(error, ValueError) and re.fullmatch('[a-z_]+', str(error)) else type(error).__name__
+            if credentials is None and effect == 'not_started':
+                queue.update(job, 'cancelled', 'legacy_selection_refused_without_effect')
+            queue.refuse(job, reason, effect)
+            extra = error.details if isinstance(error, DossierBusy) else {}
+            raise DossierBusy(reason, **{**queue.public(job), **extra}) from None
+        queue.selected(job, key)
+        return {**result, 'queue': queue.public(job)}
+
+
+def queue_status(admin, request):
+    with admin.deployment_queue(issuer_locked=True) as queue:
+        queue.refresh()
+        if request['op'] == 'enqueue':
+            need(request.get('resource') == 'nodered', 'queue_resource_invalid')
+            payload = {k: v for k, v in request.items() if k != 'resource'}
+        else:
+            payload = request
+        return queue.command(payload, 'nodered', payload.get('intent_sha256'), ['nodered'])
+
+
 def main(args):
     need(os.geteuid() == 0 and sys.flags.isolated and not sys.flags.optimize, 'root_required')
     os.umask(0o077)
@@ -394,8 +461,18 @@ def main(args):
         key = c.read(c.STORE / 'selected.json')['profile']
         manifest = c.read(c.r.PROFILES / key / 'manifest.json')
         return {'selected': key, 'matches_live_flow': manifest['before_sha256'] == c.r.digest(c.r.load(FLOWS.read_bytes()))}
-    need(len(args) == 3 and args[0] == 'select', 'usage')
-    packed = b'' if sys.stdin.isatty() else sys.stdin.buffer.read(LIMIT + 1)
+    need(args == ['queue'] or (len(args) in (3, 4) and args[0] == 'select'), 'usage')
+    credentials = None
+    if args == ['queue']:
+        packed = None
+    else:
+        if len(args) == 4:
+            header = sys.stdin.buffer.readline(4097)
+            need(header.endswith(b'\n') and len(header) <= 4096, 'queue_credentials_required')
+            identity = c.r.load(header)
+            need(set(identity) == {'key'}, 'queue_credentials_invalid')
+            credentials = args[3], identity['key']
+        packed = b'' if sys.stdin.isatty() else sys.stdin.buffer.read(LIMIT + 1)
     # Interrupting between the two renames would leave an unchecked selection.
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
     # Administrative operations take this same lock before the house lock.
@@ -406,7 +483,9 @@ def main(args):
         c = receiver()
         need(c.sha(c.r.read(ADMIN_APPROVAL)) == controller_pin, 'administrative_controller_changed')
         with issuer_lock(c):
-            return select(c, args[1], args[2], packed, admin.dossier_selection_conflict)
+            if args == ['queue']:
+                return queue_status(admin, admin.queue_input())
+            return queued_selection(admin, c, args[1], args[2], packed, credentials)
 
 
 if __name__ == '__main__':

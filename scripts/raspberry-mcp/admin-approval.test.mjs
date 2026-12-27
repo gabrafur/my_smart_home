@@ -27,3 +27,10 @@ test("a joint release installs its stages once and in order", () => {
   const run = python(way, "test_release.py");
   assert.equal(run.status, 0, run.stderr);
 });
+
+test("shared deployment queue preserves scope, order and receipts", () => {
+  for (const filename of ["test_deployment_queue.py", "test_queue_entrypoints.py"]) {
+    const run = python([], filename);
+    assert.equal(run.status, 0, run.stderr);
+  }
+});

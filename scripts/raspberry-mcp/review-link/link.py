@@ -2,6 +2,8 @@
 """Transport for four fixed controller operations. No signing, plan or approval API."""
 import base64
 import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -190,6 +192,25 @@ def serve(folder, source, sink):
         os.close(lock)
 
 
+def refused_marker(folder, output, clean_start):
+    """An exact refusal before assignment, never an interrupted transport."""
+    lines = [line for line in output.splitlines() if line.startswith(b'NR_QUEUE_DEFERRED ')]
+    check(len(lines) == 1)
+    record = json.loads(lines[0].split(b' ', 1)[1])
+    check(record['stage'] in ('export', 'ready'))
+    expected = record['pending_sha256']
+    check(re.fullmatch('[a-f0-9]{64}', expected))
+    path = folder / 'pending'
+    st = path.lstat()
+    check(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1 and
+          st.st_size == 32 and clean_start)
+    check(hashlib.sha256(path.read_bytes()).hexdigest() == expected)
+    target = folder / ('deferred-' + expected)
+    check(not os.path.lexists(target) and path.lstat() == st)
+    path.rename(target)
+    print('Sem abertura de rodada. Retome pelo mesmo ID após o evento indicado.', file=sys.stderr)
+
+
 def request(folder, action):
     check(action in COMMANDS)
     with socket.socket(socket.AF_UNIX) as client:
@@ -199,6 +220,8 @@ def request(folder, action):
         except (FileNotFoundError, ConnectionRefusedError):
             print('PC desconectado. Nenhum pedido enviado.', file=sys.stderr)
             return 69
+        clean_start = not os.path.lexists(folder / 'pending')
+        log = bytearray()
         client.sendall(action.encode() + b'\n')
         source = client.makefile('rb')
         while True:
@@ -207,9 +230,14 @@ def request(folder, action):
                 print('Revisão ocupada ou pendente. Consulte status e reconcile antes de prosseguir.', file=sys.stderr)
                 return 75
             if re.fullmatch(rb'END [0-9]{1,3}\n', line):
+                if action == 'run' and line == b'END 78\n':
+                    refused_marker(folder, log, clean_start)
                 return int(line.split()[1])
             check(line.startswith(b'DATA ') and line.endswith(b'\n'))
             data = base64.b64decode(line[5:-1], validate=True)
+            if action == 'run':
+                check(len(log) + len(data) <= LIMIT)
+                log.extend(data)
             sys.stdout.buffer.write(bytes(b for b in data if b in (9,10) or b >= 32 and b != 127))
             sys.stdout.buffer.flush()
 

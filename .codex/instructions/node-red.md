@@ -29,7 +29,11 @@ Use the independent delegated executor for ordinary admission when available.
 An agent's message cannot serve as a sealed admission. Preserve mandatory
 interface confirmations and specific authorization for new sensitive effects.
 
-For protected technical admission, each independent Codex reviewer must use the
+For protected technical admission, verify the personal project identity on the
+Raspberry. Keep validation and both independent reviews in the originating
+client. Require protected enrollment for the author and both reviewer roles.
+If a role is unavailable, keep the evidence private and resume on the same
+provider after enrollment. Each independent reviewer must use the
 same resolved model and reasoning effort as the development thread. Choose the
 proportional common profile deliberately before starting the authoring thread
 under `codex-general.md`. Verify both from the protected session before review.
@@ -327,7 +331,11 @@ Uma mensagem de agente não vale como admissão protegida. Preserve as
 confirmações obrigatórias da interface e a autorização específica de novos
 efeitos sensíveis.
 
-Na admissão técnica protegida, cada agente independente do Codex deve usar
+Na admissão técnica protegida, confira no Raspberry a identidade pessoal do
+projeto. Mantenha validação e as duas revisões independentes no cliente de
+origem. Exija cadastro protegido da autoria e dos dois papéis de revisão.
+Se faltar um papel, preserve as evidências privadas e retome no mesmo
+provedor após o cadastro. Cada revisor independente deve usar
 o mesmo modelo efetivo e esforço de raciocínio da thread de desenvolvimento.
 Escolha deliberadamente o perfil comum proporcional antes de iniciar a autoria,
 conforme `codex-general.md`. Confira ambos na sessão protegida antes da revisão.

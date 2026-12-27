@@ -129,6 +129,25 @@ class LinkTest(unittest.TestCase):
         blocked.communicate(timeout=3)
         self.assertEqual(blocked.returncode,75)
 
+    def test_deferred_before_opening(self):
+        import base64
+        import hashlib
+        import json
+        p = self.start()
+        for exact in (True, False):
+            client = self.local('run')
+            tag, cmd = p.stdout.readline().split()
+            self.assertEqual(cmd, b'run')
+            digest = hashlib.sha256(tag).hexdigest()
+            row = {'stage': 'ready', 'pending_sha256': digest if exact else 'e' * 64}
+            frame = b'NR_QUEUE_DEFERRED ' + json.dumps(row).encode() + b'\n'
+            p.stdin.write(tag + b' DATA ' + base64.b64encode(frame) + b'\n' + tag + b' END 78\n')
+            p.stdin.flush()
+            client.communicate(timeout=3)
+            self.assertNotEqual(client.returncode, 0)
+            marker = 'deferred-' + digest if exact else 'pending'
+            self.assertEqual((self.folder / marker).read_bytes(), tag)
+
     def test_absent(self):
         client = self.local('status')
         client.communicate(timeout=3)

@@ -214,6 +214,61 @@ terminal, repetir o mesmo plano recupera o envelope com o mesmo ID enquanto
 a decisão estiver pendente e a base e as precondições continuarem válidas.
 Nenhum outro aviso é enviado. O prazo original continua valendo.
 
+
+## Fila compartilhada
+
+Antes de qualificar um dossiê, registre a intenção no Raspberry com
+`raspberry-nodered-dossier queue` e JSON em stdin. O pedido usa `op=enqueue`,
+`resource=nodered`, `task`, `key` e `intent_sha256`. Preserve a chave no meio
+privado da tarefa. Use `status`, `claim`, `progress` e `cancel` com `id` e
+`key`. `progress` exige `profile_sha256`, `baseline_sha256` e
+`scope_sha256`. Envie `delegate_pc: true` e o `operation_id` exato para
+delegar a revisão protegida ao PC. Para alterar o escopo em um rebase, envie
+`prior_scope_sha256` e outro `operation_id`. Somente a seleção verificada
+pelo receptor pode renovar a janela da qualificação.
+Para selecionar, acrescente o ID ao comando habitual e envie uma primeira
+linha JSON com a chave, antes do tar. O cliente tradicional de revisão
+recebe o perfil e o escopo verificados, sem receber a chave da fila.
+
+Para um plano administrativo, `raspberry-admin-approval queue ID_DO_PLANO`
+deriva os alvos do plano selado. Passe `op=enqueue`, `task` e `key` em stdin.
+`run-queued ID_DO_PLANO` recebe `id` e `key` por stdin. Os alvos coincidentes e
+os controles compartilhados do Node-RED respeitam a mesma fila. Um plano de
+controles do Node-RED pode usar a reserva da tarefa que ainda está
+qualificando seu dossiê. A aprovação do proprietário continua vinculada
+ao plano exato. `rebase` para um novo ID de plano preserva a posição quando
+os recursos são os mesmos e nenhum pedido de aprovação foi aberto.
+Os comandos legados também passam pela arbitragem.
+
+O estado e o recibo são consultáveis no mesmo ID. `waiting` informa espera,
+`refused` no recibo informa recusa, e `completed` requer comprovação do efeito.
+Uma recusa antes da troca pode permitir nova qualificação na mesma reserva.
+Uma tentativa com efeito incerto fica em `reconcile` até confirmação ou
+reversão. A fila usa as travas já verificadas do controlador e não mantém a
+trava durante decisão humana. O estado relativo à fila não concede revisão,
+decisão nem permissão de implantação.
+
+A fila autoriza a reserva de rodada pelo desafio selado do receptor. O arquivo
+da ponte sem esse vínculo não representa um segundo direito de ocupar a vez.
+Para a adoção, mantenha a conferência vigente e reconcilie pontes e rodadas
+antigas pelo canal oficial antes de iniciar o plano.
+
+Uma vez explícita do Node-RED autoriza o controlador protegido por uma
+delegação separada e curta. Antes da exportação, a tarefa vincula o escopo
+qualificado e o ID exato da operação MCP. Export e ready passam provas
+restritas, sem enviar a chave da fila ao PC. O receptor confere o escopo no
+manifesto verificado. Um escopo novo exige rebase explícito com outro ID de
+operação. Clientes antigos podem usar reservas legadas e não consomem
+reservas explícitas. O receptor legado vincula o primeiro plano que passa
+integralmente pela verificação do dossiê e reaproveita só aquela operação
+nas retomadas. Se a ordem de criação não puder ser comprovada, a rodada
+fica recusada até conciliação.
+
+A reversão e os estágios de entrega conjunta passam pela mesma fila de
+recursos. Um script de aplicação sem declaração revisada de `script_targets`
+é tratado como sobreposto a todos os recursos. A declaração integra o
+plano selado e deve cobrir todos os efeitos de aplicação e reversão.
+
 ## Plano
 
 ```json

@@ -71,7 +71,8 @@ class Dossier(unittest.TestCase):
 
     def pack(self, tag, before='live'):
         files = [(n, (tag + n).encode()) for n in sorted(NAMES)]
-        manifest = json.dumps({'files': {n: sha(b) for n, b in files}, 'tag': tag, 'before_sha256': digest(before)}).encode()
+        manifest = json.dumps({'files': {n: sha(b) for n, b in files}, 'tag': tag, 'before_sha256': digest(before),
+                               'author_thread': 'synthetic', 'author_turn': 'fixture'}).encode()
         files.append(('manifest.json', manifest))
         return sha(manifest), files
 
@@ -379,7 +380,15 @@ class Dossier(unittest.TestCase):
         controller.write_bytes(b'fixture')
         self.d.ADMIN_APPROVAL = controller
         loader = self.c.module
-        self.c.module = lambda path, pin: types.SimpleNamespace(exclusive=exclusive, dossier_selection_conflict=checked) if path == controller else loader(path, pin)
+        queue = types.ModuleType('queue_fixture')
+        source = CODE.parent.parent / 'admin-approval/deployment_queue.py'
+        exec(compile(source.read_bytes(), str(source), 'exec'), vars(queue))
+        def deployment_queue(*, issuer_locked):
+            self.assertTrue(issuer_locked and self.admin_lock_held)
+            return queue.Queue(self.store.parent / 'fixture.sqlite3',
+                               {'preferred': [], 'booking_seconds': 120}, lambda job, now: None)
+        self.c.module = lambda path, pin: types.SimpleNamespace(exclusive=exclusive, dossier_selection_conflict=checked,
+                                                              deployment_queue=deployment_queue) if path == controller else loader(path, pin)
         self.d.receiver = lambda: self.c
         def root_stat(fd):
             actual = os.fstat(fd)

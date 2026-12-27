@@ -36,7 +36,7 @@ class Approval(unittest.TestCase):
         self.file.chmod(0o755)
         (self.house / '.daily-maintenance.lock').touch()
         self.dossier_fixture = root / 'dossier'
-        self.dossier_fixture.write_text('def check_administrative_rounds(): pass\n')
+        self.dossier_fixture.write_text('def check_administrative_rounds(*, authenticated_rounds_only): pass\n')
         self.answer, self.sent, self.ran, self.codes, self.hooks, self.root = 'approved', [], [], {}, {}, root
         pins = {'ha': a.sha(OWNER.encode()), 'terminal': 'b' * 64}
         for item in (patch.multiple(a, STATE=root / 'state', REQUESTS=root / 'requests', HOUSE=self.house,
@@ -303,7 +303,7 @@ class Approval(unittest.TestCase):
     def test_round_first_stops_admin_before_the_owner_notice(self):
         self.dossier_fixture.write_text(
             'class DossierBusy(ValueError): pass\n'
-            'def check_administrative_rounds():\n'
+            'def check_administrative_rounds(*, authenticated_rounds_only):\n'
             '    blocked = DossierBusy("dossier_round_reserved")\n'
             '    blocked.details = {"retry_after": 42, "next_event": "reservation_expired"}\n'
             '    raise blocked\n')

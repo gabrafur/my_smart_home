@@ -219,6 +219,58 @@ same ID while the decision is pending and the checked baseline and
 preconditions still hold. It sends no new notice. The original deadline
 continues to apply.
 
+
+## Shared queue
+
+Reserve a turn on the Raspberry before qualifying a dossier. Send JSON to
+`raspberry-nodered-dossier queue` over stdin with `op=enqueue`,
+`resource=nodered`, `task`, `key` and `intent_sha256`. Keep the key in the
+task's private storage. Use `status`, `claim`, `progress` and `cancel` with
+`id` and `key`. The `progress` operation requires `profile_sha256`,
+`baseline_sha256` and `scope_sha256`. Send `delegate_pc: true` and the exact
+`operation_id` to delegate protected review to the PC. To rebase a changed
+scope, supply `prior_scope_sha256` and a new `operation_id`. A verified
+selection can extend the qualification lease. To select, append the ID to the existing command and send a JSON
+line with the key before the tar archive. The existing protected review
+client uses the verified profile and author binding without the queue key.
+
+For an administrative plan, `raspberry-admin-approval queue PLAN_ID`
+derives resources from the sealed plan. Send `op=enqueue`, `task` and `key`
+over stdin. Pass `id` and `key` over stdin to `run-queued PLAN_ID`.
+Overlapping targets and shared Node-RED controls use the same arbitration.
+An administrative plan limited to Node-RED controls can use the turn
+held by the dossier qualification. The owner's decision remains tied to
+the exact plan. `rebase` to a new plan keeps the turn when resources match
+and no approval request was opened. Existing commands also use arbitration.
+
+The same ID exposes state and receipt. `waiting` means a prior reservation
+has the turn, `refused` in the receipt records refusal, and `completed`
+requires verified effects. A refusal before selection can preserve the
+turn for requalification. A possible effect stays in `reconcile` until
+confirmed or reversed. The controller's existing locks guard transitions
+and release before waiting for the owner. Queue states confer no review,
+owner decision or permission to apply.
+
+The receiver's sealed challenge establishes the round reservation. An
+unbound relay marker carries no second turn. During adoption preserve the
+installed policy and reconcile existing relays and rounds through their
+official channel before starting the plan.
+
+An explicit Node-RED turn authorizes the protected controller through a
+separate, short-lived delegation. The task binds the qualified scope and exact
+MCP operation before export. Export and ready carry scoped proofs, with no
+queue key on the protected PC. The receiver checks the scope in the verified
+manifest. A changed scope needs an explicit rebase with a new operation ID.
+Existing review clients can use legacy turns and cannot consume explicit ones.
+The legacy receiver binds the earliest plan that passes the full profile
+verification and reuses that exact operation for every retry. Identical
+creation evidence causes refusal until the attempt is reconciled.
+
+The rollback and joint release stage entry points use the same scoped queue.
+An apply script with no separately reviewed `script_targets` declaration
+is treated as overlapping every resource. A declaration belongs to the
+sealed plan and must cover all effects of the apply and rollback scripts.
+
 ## Plan
 
 ```json
