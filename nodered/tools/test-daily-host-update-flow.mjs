@@ -438,6 +438,40 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
   assert.equal(read(),null);
 }
 {
+  const claimGitCycle = new Function("msg", "node", "flow", "Date", node("git_backup_cycle").func);
+  for (const copyOnly of [false, true]) {
+    const state = new Map();
+    const ctx = { get: (key, store) => state.get(store+key),
+      set: (key, value, store) => state.set(store+key, structuredClone(value)) };
+    offsiteNow = offsiteSlot + (copyOnly ? 20*60_000-1 : 2*60_000);
+    const msg = {
+      git_slot: offsiteSlot + (copyOnly ? 59_999 : 1),
+      copy_limits: { window: 20*60_000, fresh: 90_000 },
+      payload: {
+        event: copyOnly ? "git_backup_deferred_copy" : "git_backup_completed",
+        status: copyOnly ? "deferred" : "success",
+        reason: copyOnly ? "validation_busy" : "none", bridge_deferred: copyOnly,
+        origin: "scheduled", request_id: gitId, finished_at: new Date(offsiteNow-1000).toISOString(),
+      },
+    };
+    const bound = claimGitCycle(structuredClone(msg), offsiteRuntimeNode, ctx, OffsiteClock);
+    assert.equal(bound.git_slot, offsiteSlot, "scheduler jitter uses the canonical nightly slot");
+    const request = prepareOffsite(bound, offsiteRuntimeNode, ctx);
+    assert.equal(request.payload.source, copyOnly ? "git_deferred" : "git_backup");
+    assert.equal(claimGitCycle({...msg, payload: {...msg.payload, request_id: stageId}}, offsiteRuntimeNode, ctx, OffsiteClock),null);
+    state.clear();
+    assert.equal(claimGitCycle({...msg, git_slot: offsiteSlot+60_000}, offsiteRuntimeNode, ctx, OffsiteClock),null);
+    assert.equal(claimGitCycle({...msg, payload: {...msg.payload, origin: "manual"}}, offsiteRuntimeNode, ctx, OffsiteClock),null);
+    msg.payload.finished_at = new Date(offsiteNow-msg.copy_limits.fresh).toISOString();
+    assert.equal(claimGitCycle(msg, offsiteRuntimeNode, ctx, OffsiteClock),null);
+    offsiteNow = offsiteSlot+20*60_000;
+    msg.payload.finished_at = new Date(offsiteNow-1000).toISOString();
+    assert.equal(claimGitCycle(msg, offsiteRuntimeNode, ctx, OffsiteClock),null);
+    assert.equal(state.size,0,"rejected slots and expired receipts do not reserve the cycle");
+  }
+  offsiteNow=offsiteStart;
+}
+{
   const candidate = {copy_only:false,git_slot:offsiteSlot,payload:{
     event:"git_backup_completed",status:"success",reason:"none",origin:"scheduled",request_id:gitId
   }};
@@ -1838,7 +1872,17 @@ for (const [slug, stage, next] of [
     assert.equal(fs.existsSync(attemptFile),false,"after expiry, a fresh attempt cannot be created");
     fs.writeFileSync(attemptFile,JSON.stringify({id:parent,end:deadline}));
     fs.writeFileSync(resultFile,JSON.stringify({id:parent,end:deadline,count:2}));
-    assert.equal((await project())[1].payload.candidate_count,2,"the published legacy receipt is also recoverable");
+    const legacy=(await project())[1];
+    assert.equal(legacy.payload.candidate_count,2,"the published legacy receipt is also recoverable");
+    assert.equal(legacy.payload.observed_at,null,"the original observation time of a legacy receipt is unknown");
+    memory.set("daily_dependency_scan_v1",manualScan,"persistent");
+    summarize(legacy);
+    assert.deepEqual(memory.get("daily_dependency_scan_v1","persistent"),manualScan,
+      "unknown receipt time cannot supersede a dated manual scan");
+    memory.set("daily_dependency_scan_v1",undefined,"persistent");
+    memory.set("daily_bound_npm_result_v1",undefined,"persistent");
+    summarize(legacy);
+    assert.equal(memory.get("daily_dependency_scan_v1","persistent").observed_at,null);
     assert.deepEqual(dispatch({_repository_dependency_manual:true,dependency_policy:{auto_apply:false}}),
       [{_repository_dependency_manual:true,dependency_policy:{auto_apply:false}},null,null]);
 

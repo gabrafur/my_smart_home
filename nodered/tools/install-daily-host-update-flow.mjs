@@ -423,7 +423,7 @@ if (msg.npm_audit==="replay") {
         const key="daily_bound_npm_running_v1", state=flow.get(key,"memoryOnly");
         if (state?.parent===parent && state.deadline===deadline)
             flow.set(key,{...state,phase:"completed"},"memoryOnly");
-        return [null,{payload:{status:"scanned",candidate_count:receipt.count,parent,deadline,observed_at:receipt.at??now}}];
+        return [null,{payload:{status:"scanned",candidate_count:receipt.count,parent,deadline,observed_at:receipt.at??null}}];
     }
     const missing=msg.payload===null && (attemptValid || msg.npm_attempt===null);
     const reason=msg.npm_io_error?"audit_storage_error":missing?"audit_receipt_unknown":"audit_receipt_invalid";
@@ -2884,7 +2884,7 @@ const nodes = [
 if (!summary.test_mode && !msg._daily_update_test && !msg._repository_dependency_test) {
     if (summary.parent && flow.get("daily_receipt_codex_cli_v1","persistent")?.id!==summary.parent) return null;
     const key="daily_dependency_scan_v1", prior=flow.get(key,"persistent");
-    const at=summary.observed_at??Date.now();
+    const at=summary.observed_at===null && summary.parent ? null : summary.observed_at??Date.now();
     if (summary.status==="incomplete") {
         if (!summary.parent || !Number.isSafeInteger(summary.finished)) return null;
         if (prior?.parent===summary.parent ? prior.status!=="scanned" : !(prior?.observed_at>summary.finished)) {
@@ -2896,7 +2896,7 @@ if (!summary.test_mode && !msg._daily_update_test && !msg._repository_dependency
     if (Number.isSafeInteger(summary.candidate_count)) {
         const known=flow.get("daily_bound_npm_result_v1","persistent");
         if (summary.parent && known?.parent===summary.parent && known.projected) return null;
-        if (!prior?.observed_at || at>=prior.observed_at || prior.parent===summary.parent) {
+        if (!prior?.observed_at || at!==null && at>=prior.observed_at || prior.parent===summary.parent) {
             flow.set(key,{status:"scanned",parent:summary.parent,count:summary.candidate_count,observed_at:at},"persistent");
         }
         if (summary.parent) flow.set("daily_bound_npm_result_v1",

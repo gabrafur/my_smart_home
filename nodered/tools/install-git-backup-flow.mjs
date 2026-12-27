@@ -303,23 +303,23 @@ grouped(limitsGroup,{id:"git_backup_limits",type:"change",z:TAB,g:limitsGroup,na
 grouped(copy,{id:"git_backup_cycle",type:"function",z:TAB,g:copy,name:"Validar ciclo e reservar uma vez",outputs:1,
   x:1360,y:1450,timeout:0,noerr:0,initialize:"",finalize:"",libs:[],wires:[["git_backup_copy_only"]],
   func:String.raw`const test = msg._git_backup_test === true;
-const p = msg.payload, now = Date.now(), slot = Number(msg.git_slot);
-const date = new Date(slot);
-const start = new Date(slot).setMinutes(0,0,0);
-const scheduled = test || (date.getHours() === 1 && date.getMinutes() === 0 && now-start < msg.copy_limits.window);
-const stamp = test ? now : Date.parse(p.finished_at);
+const p = msg.payload, now = Date.now(), firedAt = msg.git_slot;
 const limits = msg.copy_limits;
+if (!Number.isSafeInteger(firedAt) || !limits) return null;
+const day = new Date(firedAt-10800000).toJSON()?.slice(0,10);
+const start = test ? new Date(firedAt).setMinutes(0,0,0) : Date.parse(day+"T01:00:00-03:00");
+const scheduled = test || (firedAt >= start && firedAt < start+60000 && now < start+limits.window);
+const stamp = test ? now : Date.parse(p.finished_at);
 const valid = Number.isInteger(limits.window) && limits.window > 0 && limits.window <= 1200000 &&
     Number.isInteger(limits.fresh) && limits.fresh > 0 && limits.fresh <= 90000;
-if (!scheduled || !valid || !Number.isFinite(slot) || !Number.isFinite(stamp) || slot > now ||
-    now-slot >= limits.window || stamp < slot-999 || stamp > now || now-stamp > limits.fresh ||
+if (!scheduled || !valid || !day || !Number.isFinite(stamp) || firedAt > now ||
+    now-firedAt >= limits.window || stamp < firedAt-999 || stamp > now || now-stamp >= limits.fresh ||
     p.origin !== "scheduled" || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(p.request_id) ||
     !(p.status === "success" || (p.status === "deferred" && p.reason === "validation_busy" && p.bridge_deferred === true))) {
     node.status({fill:"yellow",shape:"ring",text:"origem, prazo ou ID inválido"});
     if (!test) node.error("git_backup_invalid_cycle",msg);
     return null;
 }
-const day = new Date(slot).toISOString().slice(0,10);
 const key = test ? "copy_cycle_test" : "copy_cycle";
 const store = test ? "memoryOnly" : "persistent";
 const previous = flow.get(key,store);
@@ -328,6 +328,7 @@ if (previous && previous.day >= day) {
 }
 msg.copy_only = p.status === "deferred";
 msg.git_deadline = Math.min(start+limits.window,stamp+limits.fresh);
+if (!test) msg.git_slot = start;
 flow.set(key,{day,at:now,window:limits.window,request_id:p.request_id,copy_only:msg.copy_only},store);
 node.status({fill:"blue",shape:"dot",text:day});
 return msg;`});
