@@ -860,8 +860,8 @@
       "The meter's instantaneous power always arrives as zero. The value above is the average calculated from the counter."
     ],
     [
-      "Leitura pela rede da casa, sem internet.",
-      "Read on the home network, without internet."
+      "Potência agora, contador e fases: leitura pela rede da casa, sem internet.",
+      "Power now, counter and phases: read on the home network, without internet."
     ],
     [
       "Celulares, sensores e demais baterias ficam no painel **Manutenção** do Home Assistant, que já os agrupa por área. Toque no título para abrir.",

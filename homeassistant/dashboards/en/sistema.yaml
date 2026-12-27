@@ -4102,7 +4102,7 @@ views:
               **No check from Node-RED.**
               {% endif %}
 
-              Read on the home network, without internet.
+              Power now, counter and phases: read on the home network, without internet.
       - type: grid
         cards:
           - type: heading
