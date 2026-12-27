@@ -464,10 +464,10 @@ for (const state of ["verified", "failed", "unknown", ""]) {
 }
 // Replay the physical inject through the actual wires. Only the operations
 // of Node-RED's pure inject, function, link and switch nodes are simulated.
-function replayOffsiteSuccess(editInput = () => {}) {
-  const inject = node("daily_update_offsite_test_success");
+function replayDailyInject(id, editInput = () => {}) {
+  const inject = node(id);
   assert.equal(inject.type,"inject");
-  const msg = Object.fromEntries(inject.props.map(({p,v,vt}) => {
+  const msg = Object.fromEntries(inject.props.map(({p,v=inject.payload,vt=inject.payloadType}) => {
     assert.ok(["str","json","bool"].includes(vt));
     return [p, vt==="str"?v:JSON.parse(v)];
   }));
@@ -494,14 +494,14 @@ function replayOffsiteSuccess(editInput = () => {}) {
         if (index>=0) deliver(next.wires[index],message);
       } else if (next.type==="link in" || next.type==="link out") {
         deliver(next.type==="link in"?next.wires[0]:next.links,message);
-      } else assert.fail("Manual offsite success reached a side-effect node: "+next.id);
+      } else assert.fail("A manual update reached a side-effect node: "+next.id);
     }
   };
   deliver(inject.wires[0],msg);
   return {visits,msg,terminal:memory.get("daily_update_last_dry_run_v1")};
 }
 
-const visualOffsite = replayOffsiteSuccess();
+const visualOffsite = replayDailyInject("daily_update_offsite_test_success");
 const gates = ["offsite_test_success","offsite_parse_result","offsite_release","check_offsite_check",
   "check_offsite_authorized","check_offsite_boundary","prepare_request","route_test",
   "request_test_out","dry_run_terminal"].map(id=>"daily_update_"+id);
@@ -516,11 +516,20 @@ for (const reject of [
   msg => { msg.offsite_receipt_fixture.now += 10*60_000; },
   msg => { msg.rc.code=1; },
 ]) {
-  const blocked=replayOffsiteSuccess(reject);
+  const blocked=replayDailyInject("daily_update_offsite_test_success",reject);
   assert.ok(blocked.visits.includes("daily_update_offsite_parse_result"));
   assert.ok(!blocked.visits.includes("daily_update_prepare_request"));
   assert.equal(blocked.terminal,undefined);
 }
+
+const visualCore = replayDailyInject("daily_update_check_dietpi_valid");
+const coreGates = ["check_dietpi_valid","check_dietpi_sample","check_dietpi_check","check_dietpi_authorized",
+  "check_dietpi_boundary","core_prepare","core_route_test","core_request_test_out","dry_run_terminal"]
+  .map(id=>"daily_update_"+id);
+assert.deepEqual(visualCore.visits.filter(id=>coreGates.includes(id)),coreGates);
+assert.equal(visualCore.terminal.simulated,true);
+assert.equal(visualCore.terminal.dispatched,false);
+assert.equal(visualCore.terminal.home_assistant_core_update_sent,false);
 
 const offsiteFailureCount = offsiteErrors.length;
 assert.deepEqual(parseOffsite({
@@ -597,7 +606,7 @@ const coreSuccess = parseCore(
   runtimeNode,
   flow,
 );
-assert.equal(coreSuccess[1].payload.stage, "home-assistant-core");
+assert.deepEqual(coreSuccess,[null,null],"a historical Core receipt has no DietPi binding");
 // A compatibility gate refuses the Core image before any change: alert, and still let
 // the other containers update. A real failure keeps holding them.
 const coreGate = parseCore(
@@ -606,8 +615,7 @@ const coreGate = parseCore(
   flow,
 );
 assert.equal(coreGate[0], null);
-assert.equal(coreGate[1].payload.stage, "home-assistant-core");
-assert.equal(coreGate[1].payload.released_after_gate, "unsupported_icloud_core_version");
+assert.equal(coreGate[1],null,"the compatibility exception also requires the Core worker binding");
 assert.match(errors.at(-1), /host_update_stage_failed stage=home-assistant-core .* reason=unsupported_icloud_core_version/);
 const readyFailure = parseCore(
   { payload: "host-update stage=home-assistant-core status=failed request_id=core-ready stage_exit=1 reason=validation_failed readiness=ok" },
@@ -640,6 +648,152 @@ const codexCliSuccess = parseCodexCli(
 );
 assert.equal(codexCliSuccess[0], null);
 assert.equal(codexCliSuccess[1].payload.stage, "codex-cli");
+
+// Replaying a DietPi read repairs the handoff independently of health dedupe.
+{
+  const at=Date.parse("2026-12-18T04:05:00Z"), end=at+3*60_000;
+  const dietpiId="20261218T040500Z-43", coreId="20261218T040805Z-44";
+  const start=new Date(at).toISOString(), finish=new Date(end).toISOString();
+  const stamps=" started_at="+start+" finished_at="+finish;
+  const binding=" offsite_request="+stageId+" git_request="+gitId;
+  const components=" pkg_dropbear=held pkg_dropbear_bin=held pkg_bluez=unchanged pkg_libtomcrypt1=changed pkg_docker_ce=unchanged pkg_docker_ce_cli=unchanged pkg_docker_ce_rootless_extras=unchanged pkg_containerd_io=unchanged pkg_docker_compose_plugin=unchanged pkg_docker_buildx_plugin=unchanged pkg_docker_model_plugin=unchanged";
+  const receipt="host-update stage=dietpi status=success request_id="+dietpiId+stamps+binding+
+    " stage=dietpi stage_exit=0 readiness=ok mode=production"+components;
+  const coreStart=new Date(end+5000).toISOString();
+  const coreEnd=new Date(end+6000).toISOString();
+  const corePrefix="host-update stage=home-assistant-core status=";
+  const coreIdent=" request_id="+coreId+" started_at="+coreStart;
+  const coreBinding=" dietpi_request="+dietpiId+binding;
+  const running=corePrefix+"running"+coreIdent+coreBinding;
+  const terminal=corePrefix+"success"+coreIdent+" finished_at="+coreEnd+coreBinding+
+    " stage=home-assistant-core stage_exit=0 readiness=ok mode=production image_homeassistant=current";
+  const context = new Map();
+  const store={get:(key,where)=>context.get(where+" "+key),
+    set:(key,value,where)=>context.set(where+" "+key,structuredClone(value))};
+  const key="daily_receipt_dietpi_v1", coreKey="daily_receipt_core_v1", claim="daily_core_handoff_v1";
+  const ack={id:dietpiId,at,offsite:stageId,git:gitId,used:false};
+  const get=key=>store.get(key,"persistent");
+  const set=(key,value)=>store.set(key,value,"persistent");
+  const step = (name,msg) => offsiteFn(name)(msg,runtimeNode,store,OffsiteClock);
+  const coreRead = (payload="",code=0) => step("core_parse_result",{payload,rc:{code}});
+  const dietpiRead = (payload=receipt) => step("parse_result",{payload,rc:{code:0}})[1];
+  const prepareCore = msg => step("core_prepare",msg);
+  const check = (message=dietpiRead()) => step("check_dietpi_check",message);
+  const restart = () => {
+    for (const key of context.keys()) if (key.startsWith("memoryOnly ")) context.delete(key);
+  };
+  const reset = () => {context.clear();set(key,ack);offsiteNow=end+60_000;};
+
+  reset();
+  assert.ok(dietpiRead()); // Crash after status persistence, before the gate.
+  const status = get("host_update_dietpi_last_result_v1");
+  restart();
+  coreRead("",1);
+  assert.equal(check().release,false,"a failed Core read after restart cannot clear the handoff");
+  coreRead();
+  assert.equal(check().release,true);
+  assert.deepEqual(get("host_update_dietpi_last_result_v1"),status,"replay leaves the deduplicated status alone");
+  restart(); // The DietPi check verified the receipt but the request has not run.
+  assert.equal(get(key).used,true);
+  assert.equal(check().release,false,"a fresh Core read is required after restart");
+  coreRead();
+  assert.equal(check(dietpiRead(receipt.replace("finished_at="+finish,"finished_at="+coreEnd))).release,false,
+    "a new finish time cannot replace the already verified receipt");
+  assert.equal(check(dietpiRead(receipt.replace("pkg_dropbear=held","pkg_dropbear=unchanged"))).release,false,
+    "an altered receipt cannot replace the proof even with the same ID and finish time");
+  const dispatched = prepareCore(check());
+  assert.equal(dispatched.payload.stage,"home-assistant-core");
+  assert.equal(get(claim).phase,"dispatching");
+  restart();
+  coreRead();
+  assert.equal(check().release,false,"a lost ACK is held even if the result is still absent");
+  step("core_request_ack",{...dispatched,payload:"host-update-request stage=home-assistant-core status=coalesced request_id="+coreId,rc:{code:0}});
+  assert.equal(get(claim).phase,"dispatching");
+  for (const rejected of [running.replace(dietpiId,dietpiId+"9"),running.replace(gitId,gitId+"9")]) {
+    coreRead(rejected);
+    assert.equal(get(claim).phase,"dispatching");
+  }
+  coreRead(running);
+  assert.equal(get(claim).phase,"released");
+  assert.equal(get(coreKey).id,coreId);
+  assert.ok(coreRead(terminal)[1],"the exact terminal state keeps the Core→containers path intact");
+
+  const compatibilityBlock = corePrefix+"failed"+coreIdent+" finished_at="+coreEnd+" exit_code=65"+coreBinding+
+    " stage=home-assistant-core stage_exit=65 readiness=ok mode=production reason=unsupported_icloud_core_version";
+  for (const outcome of [terminal, compatibilityBlock]) {
+    reset();
+    coreRead(running);
+    assert.equal(get(coreKey).id,coreId);
+    assert.deepEqual(coreRead(outcome,1),[null,null],"a failed poll cannot forward the terminal result");
+    assert.equal(get(coreKey).used,false);
+    assert.ok(coreRead(outcome)[1],"the verified terminal read can follow a failed read of the same outcome");
+    restart(); // The parser recorded the outcome before the gate could consume it.
+    assert.deepEqual(coreRead(outcome,1),[null,null]);
+    const replay = coreRead(outcome)[1];
+    assert.ok(replay,"a terminal result can be recovered before the gate has consumed it");
+    assert.equal(step("check_core_check",replay).release,true);
+    assert.equal(get(coreKey).used,true);
+    assert.deepEqual(coreRead(outcome),[null,null],"the consumed terminal cannot release containers again");
+
+    for (const late of [Date.parse(coreEnd)+10*60_000,Date.parse("2026-12-18T06:00:00Z"),Date.parse("2026-12-18T19:00:00Z")]) {
+      reset();
+      coreRead(running);
+      const proof = coreRead(outcome)[1];
+      assert.ok(proof);
+      offsiteNow=late;
+      assert.deepEqual(coreRead(outcome),[null,null],"a pending receipt cannot release the next stage after the night window");
+      assert.equal(step("check_core_check",proof).release,false,"the gate also checks the window at consumption");
+      assert.equal(get(coreKey).used,false,"an expired receipt does not consume the remaining plan");
+    }
+  }
+
+  reset();
+  const nearCutoff = terminal.replace(coreStart,"2026-12-18T05:58:00.000Z")
+    .replace(coreEnd,"2026-12-18T05:59:00.000Z");
+  offsiteNow=Date.parse("2026-12-18T05:59:30Z");
+  const beforeCutoff = coreRead(nearCutoff)[1];
+  assert.ok(beforeCutoff,"the last minute of the night window can still release");
+  offsiteNow=Date.parse("2026-12-18T06:00:00Z");
+  assert.deepEqual(coreRead(nearCutoff),[null,null],"03:00 BRT closes the window even for a fresh result");
+  assert.equal(step("check_core_check",beforeCutoff).release,false);
+
+  reset();
+  context.delete("persistent "+key);
+  coreRead(running); // Core result arrives before DietPi acknowledgement is recovered.
+  assert.equal(get(coreKey),undefined);
+  coreRead("",1);
+  coreRead(); // Failed or empty reads do not erase the earlier same-cycle observation.
+  set(key,ack);
+  assert.equal(check().release,false,"an existing running receipt forbids another signal");
+  coreRead(running);
+  assert.equal(get(coreKey).dietpi,dietpiId);
+  assert.equal(get(claim).phase,"released");
+
+  reset();
+  assert.deepEqual(coreRead(terminal.replace(coreBinding,"")),[null,null]);
+  assert.equal(check().release,false,"a same-cycle unbound Core result cannot prove the request is idle");
+  for (const [finished, observe] of [
+    [finish,"2026-12-18T19:00:00Z"],
+    [finish,"2026-12-18T04:18:00Z"],
+    ["2026-12-18T05:58:00Z","2026-12-18T06:00:00Z"],
+  ]) {
+    reset();
+    offsiteNow=Date.parse(observe);
+    coreRead();
+    assert.equal(check(dietpiRead(receipt.replace("finished_at="+finish,"finished_at="+finished))).release,false);
+  }
+  reset();
+  offsiteNow=end+9*60_000;
+  coreRead();
+  const checked=check();
+  assert.equal(checked.release,true);
+  offsiteNow=end+10*60_000;
+  assert.equal(prepareCore(checked),null,"the window also closes before the bridge");
+
+  for (const name of ["parse_result","core_parse_result","check_dietpi_check"]) {
+    assert.ok(Buffer.byteLength(node("daily_update_"+name).func)<=8000,name);
+  }
+}
 
 assert.equal(node("daily_update_inventory_read_ha").type, "ha-api");
 assert.equal(node("daily_update_inventory_read_ha").data, '{"type":"get_states"}');
@@ -996,12 +1150,13 @@ for (const [slug, stage, next] of [
   ["core","home-assistant-core","containers_request_in"],["containers","containers","codex_cli_request_in"],
   ["codex_cli","codex-cli","dependency_chain_in"],
 ]) {
-  const step = (id,msg) => slug==="offsite" ? offsiteFn(id)(msg,runtimeNode,flow,OffsiteClock) : runStep(id,msg);
-  if (slug==="offsite") offsiteNow=offsiteStart;
+  const timed = ["offsite","dietpi","core"].includes(slug);
+  const step = (id,msg) => timed ? offsiteFn(id)(msg,runtimeNode,flow,OffsiteClock) : runStep(id,msg);
+  if (timed) offsiteNow=offsiteStart;
   const base = "check_" + slug + "_";
   const prefix = slug === "dietpi" ? "" : slug + "_";
   const bound = node("daily_update_" + base + "boundary");
-  assert.equal(bound.property,slug === "offsite" ? "offsite_preview_only" : "_daily_update_test");
+  assert.equal(bound.property,slug === "offsite" ? "offsite_preview_only" : slug === "dietpi" ? "dietpi_preview_only" : "_daily_update_test");
   assert.deepEqual(bound.wires,[["daily_update_"+base+"dry"],["daily_update_"+base+"out"]]);
   assert.deepEqual(node("daily_update_"+base+"out").links,["daily_update_"+next]);
   assert.deepEqual(node("daily_update_"+next).links,["daily_update_"+base+"out"]);
@@ -1019,21 +1174,28 @@ for (const [slug, stage, next] of [
     if (slug==="offsite" && !flow.get(key)) flow.set(key,{phase:"pending",git,
       day:new Date(offsiteNow).toISOString().slice(0,10),at:offsiteNow,mode:"normal"});
     if (slug==="dietpi" && !flow.get(key)) flow.set("offsite_intent_v2",{
-      id:offsite,git,phase:"dispatching",dispatchedAt:Date.now()
+      id:offsite,git,phase:"dispatching",dispatchedAt:offsiteNow
     });
+    if (slug==="core") {
+      const dietpi = flow.get("daily_receipt_dietpi_v1");
+      Object.assign(intent,{dietpi_request:dietpi.id,offsite_request:dietpi.offsite,git_receipt_id:dietpi.git});
+    }
     step(prefix+"request_ack",{...intent,payload:reply,rc:{code:0}});
     if (slug==="offsite") step("offsite_request_complete",{...intent,payload:{code:0}});
   };
   accept();
   const accepted = structuredClone(flow.get(key));
   assert.equal(accepted.id,id);
-  const stamp = new Date(slug==="offsite" ? offsiteNow : Date.now()).toISOString();
+  const stamp = new Date(timed ? offsiteNow : Date.now()).toISOString();
   const details = {
     containers: " image_portainer=converged image_mosquitto=current image_matter_server=current image_zigbee2mqtt=current image_nodered=held image_appdaemon=held",
     core:" image_homeassistant=current",dietpi:" pkg_dropbear=held pkg_dropbear_bin=held pkg_bluez=unchanged pkg_libtomcrypt1=changed pkg_docker_ce=unchanged pkg_docker_ce_cli=unchanged pkg_docker_ce_rootless_extras=unchanged pkg_containerd_io=unchanged pkg_docker_compose_plugin=unchanged pkg_docker_buildx_plugin=unchanged pkg_docker_model_plugin=unchanged"
   };
+  const dietpi = flow.get("daily_receipt_dietpi_v1");
+  const binding = slug==="dietpi" || slug==="core" ? (slug==="core" ? " dietpi_request="+dietpi.id : "")+
+    " offsite_request="+dietpi.offsite+" git_request="+dietpi.git : "";
   const line = "host-update stage="+stage+" status=success request_id="+id+" started_at="+stamp+
-    " finished_at="+stamp+" stage="+stage+" stage_exit=0"+
+    " finished_at="+stamp+binding+" stage="+stage+" stage_exit=0"+
     (slug === "codex_cli" ? " codex-cli-update status=success action=current from=1.2.3 to=1.2.3 mode=production" : " mode=production readiness=ok")+(details[slug]??"")+
     (slug === "offsite" ? " git_request=20000101T040000Z-1 git_status=success reason=completed components=13 recorder_included=true capture_verified=true remote_verified=true protected=true mqtt_coordination=not_installed" : "");
   const gate = (stage_line,code=0) => step(base+"check",{stage_line,rc:{code}}).release;
@@ -1062,11 +1224,12 @@ for (const [slug, stage, next] of [
   for (const [input,expected] of [["invalid",false],["valid",true],["valid",false]]) {
     const sim = step(base+"check",sample(input));
     assert.equal(sim.release,expected);
-    runStep("dry_run_terminal",sim);
+    runStep("dry_run_terminal",slug==="dietpi" && expected ? step("core_prepare",sim) : sim);
     assert.equal(flow.get("daily_update_last_dry_run_v1").dispatched,false);
     assert.equal(flow.get("daily_update_last_dry_run_v1").simulated,true);
   }
   assert.deepEqual(flow.get(key),accepted);
+  if (slug==="dietpi") step("core_parse_result",{payload:"",rc:{code:0}});
   const parsed = step(prefix+"parse_result",{payload:line,rc:{code:0}})[1];
   if (slug === "offsite") {
     assert.equal(gate(line.replace("git_status=success","git_status=deferred")),false);
@@ -1074,11 +1237,12 @@ for (const [slug, stage, next] of [
   }
   assert.equal(step(base+"check",parsed).release,true);
   assert.equal(parsed.stage_line,undefined);
+  if (slug==="dietpi") assert.ok(step("core_prepare",parsed));
   accept();
   assert.equal(gate(line),slug==="offsite");
   if (slug === "core") {
     flow.set(key,accepted);
-    const refused = line.replace("status=success","status=failed").replace("stage_exit=0","exit_code=1 stage_exit=1 reason=unsupported_icloud_core_version");
+    const refused = line.replace("status=success","status=failed").replace(" dietpi_request="," exit_code=1 dietpi_request=").replace("stage_exit=0","stage_exit=1 reason=unsupported_icloud_core_version");
     const reason = "unsupported_icloud_core_version";
     for (const [i, bad] of [
       refused.replace("exit_code=1 ", ""), refused.replace("stage_exit=1 ", ""),
@@ -1088,13 +1252,13 @@ for (const [slug, stage, next] of [
       const fresh = "20000101T040100Z-" + (31+i);
       const payload = bad.replace(id,fresh);
       flow.set(key,{...accepted,id:fresh,used:false});
-      assert.equal(runStep(prefix+"parse_result",{payload,rc:{code:0}})[1],null);
+      assert.equal(step(prefix+"parse_result",{payload,rc:{code:0}})[1],null);
       assert.equal(step(base+"check",{stage_line:payload,rc:{code:0},
         payload:{released_after_gate:payload.includes(reason)?reason:"unsupported_unknown"}}).release,false);
     }
     flow.set(key,accepted);
     assert.equal(gate(refused),false);
-    assert.equal(step(base+"check",runStep(prefix+"parse_result",{payload:refused,rc:{code:0}})[1]).release,true);
+    assert.equal(step(base+"check",step(prefix+"parse_result",{payload:refused,rc:{code:0}})[1]).release,true);
   }
 }
 assert.equal(JSON.parse(node("daily_update_dependency_policy").rules[0].to).auto_apply,false);

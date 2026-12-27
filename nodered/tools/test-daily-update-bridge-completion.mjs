@@ -9,8 +9,14 @@ for (const n of completion) {
   function run(msg, node) {
     let state = {git:'git-request', id:'accepted-request', at:Date.now(), phase:'pending'};
     const flow = {
-      get: () => state,
+      get: (key) => key === "daily_core_seen_v1" ? { stamp: 1, at: 2 } : state,
       set(key, value, store) {
+        if (key === 'daily_core_seen_v1') {
+          assert.equal(n.id, 'daily_update_core_read_complete');
+          assert.equal(store, 'memoryOnly');
+          assert.deepEqual(value,{ stamp: 1, at: undefined });
+          return;
+        }
         assert.equal(key, 'offsite_intent_v2');
         assert.equal(store, 'persistent');
         state = value;

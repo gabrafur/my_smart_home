@@ -39,9 +39,9 @@ publish_result() {
   temporary="$trigger_dir/$stage-result.$$"
   umask 007
   printf '%s\n' "$1" > "$temporary"
-  if [ "$stage" = dietpi ] && [ -n "$git_binding" ]; then sync -- "$temporary"; fi
+  if [ -n "$reservation" ] && [ -n "$git_binding" ]; then sync -- "$temporary"; fi
   mv "$temporary" "$result_file"
-  if [ "$stage" = dietpi ] && [ -n "$git_binding" ]; then sync -- "$trigger_dir"; fi
+  if [ -n "$reservation" ] && [ -n "$git_binding" ]; then sync -- "$trigger_dir"; fi
 }
 
 restore_request() {
@@ -59,9 +59,20 @@ unresolved() {
   exit 70
 }
 git_binding=""
-if [ "$stage" = dietpi ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
-  git_binding=$(/usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" reserve-update "$request_id" "$resuming") || {
+reservation=""
+if [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
+  case "$stage" in
+    dietpi) reservation=reserve-update ;;
+    home-assistant-core) reservation=reserve-core ;;
+  esac
+fi
+if [ -n "$reservation" ]; then
+  git_binding=$(/usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" "$reservation" "$request_id" "$resuming") || {
     case "$?" in
+      80) # Re-project the private terminal after an interrupted rename.
+        publish_result "$git_binding"
+        rm -f -- "$processing_file"
+        exit 0 ;;
       76) # Bound terminal result already exists. Leave the observer on the first ID.
         sync -- "$result_file" "$trigger_dir" || exit 74
         rm -f -- "$processing_file"
@@ -76,6 +87,15 @@ if [ "$stage" = dietpi ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-
     mv -T -- "$processing_file" "$held"
     exit 70
   }
+  # Strip the private clock envelope before publishing either receipt.
+  read -r lower upper git_binding <<EOF
+$git_binding
+EOF
+  case "$lower $upper" in "admission_from="*" admission_until="*) ;; *) exit 70 ;; esac
+  lower=${lower#admission_from=}
+  upper=${upper#admission_until=}
+  case "$lower:$upper" in *[!0-9:]*|:*|*:) exit 70 ;; esac
+  [ "$lower" -lt "$upper" ] && [ -n "$git_binding" ] || exit 70
 fi
 case "$stage:$resuming" in
   offsite-backup:true|dietpi:true|home-assistant-core:true|containers:true|codex-cli:true|raspberry-vault:true)
@@ -108,28 +128,81 @@ if [ "$stage" = offsite-backup ] && [ "$trigger_dir" = "$repo_root/homeassistant
 fi
 
 running="host-update stage=$stage status=running request_id=$request_id started_at=$started_at"
-if [ "$stage" = dietpi ] && [ -n "$git_binding" ]; then running="$running $git_binding"; fi
+if [ -n "$reservation" ] && [ -n "$git_binding" ]; then running="$running $git_binding"; fi
 publish_result "$running"
 rm -f -- "$detail_file"
 # A last-detail file is a diagnostic cache. Bind the two CLI receipts to
 # this invocation before publishing the result that Node-RED consumes.
 output=$detail_file
+if [ -n "$reservation" ]; then
+  # Keep the updater's observation private until the worker has read it.
+  receipt_dir=$(mktemp -d "$repo_root/.local-state/offsite-backup-evidence/.$stage.XXXXXXXX")
+  output="$receipt_dir/$stage-detail"
+  trap 'rm -f -- "$output"; rmdir -- "$receipt_dir"' EXIT
+fi
 case "$stage" in
   codex-cli|raspberry-vault)
     receipt_dir=$(mktemp -d "$trigger_dir/.$stage.XXXXXXXX")
     output="$receipt_dir/$stage-detail"
     trap 'rm -f -- "$output"; rmdir -- "$receipt_dir"' EXIT ;;
 esac
-set +e
-DAILY_OPERATION_ID="$request_id" DAILY_UPDATE_DETAIL_FILE="$output" "$update_script" "$stage"
-status=$?
-set -e
+# Synchronizing the running receipt can consume the last admission budget.
+# Check here, after all setup, without changing the direct/manual path.
+status=0
+if [ -n "$reservation" ]; then
+  effect_now=$(date +%s%6N)
+  case "$effect_now" in ""|*[!0-9]*) exit 70 ;; esac
+  if ! { [ "$effect_now" -ge "$lower" ] && [ "$effect_now" -lt "$upper" ]; }; then
+    status=75
+    printf '%s\n' "stage=$stage stage_exit=75 reason=admission_expired effect=not_started mode=production" > "$output"
+  fi
+fi
+if [ "$status" -eq 0 ]; then
+  DAILY_OPERATION_ID="$request_id" DAILY_UPDATE_DETAIL_FILE="$output" "$update_script" "$stage" || status=$?
+fi
 
 detail=""
 if [ -f "$output" ] && [ ! -L "$output" ]; then
-  detail=$(sed -n '1p' "$output" | tr -cd 'A-Za-z0-9_.:= -')
+  if [ -n "$reservation" ]; then
+    detail=$(sed -n '1p' "$output" | tr -cd 'A-Za-z0-9_.:=, -')
+  else
+    detail=$(sed -n '1p' "$output" | tr -cd 'A-Za-z0-9_.:= -')
+  fi
 fi
-if [ "$output" != "$detail_file" ]; then
+if [ -n "$reservation" ]; then
+  # Exit zero alone is not the executor's production receipt. The readiness
+  # gate below still checks its value and preserves degraded service facts.
+  if [ "$status" -eq 0 ] && ! { [ -n "$detail" ] &&
+    printf '%s\n' "$detail" | cmp -s - "$output" &&
+    LC_ALL=C awk -v stage="$stage" '
+      NR != 1 || $1 != "stage=" stage || $2 != "stage_exit=0" || $NF != "mode=production" {exit 1}
+      {
+        for (i=1; i<=NF; i++) {
+          if (split($i, pair, "=") != 2 || !length(pair[2]) || seen[pair[1]]++) exit 1
+          if (pair[1] ~ /^(status|request_id|started_at|finished_at|exit_code|dietpi_request|offsite_request|git_request)$/) exit 1
+          field[pair[1]]=pair[2]
+        }
+        # Degraded readiness is diagnosed by the existing gate below.
+        if (field["readiness"] != "ok") next
+        if (stage == "home-assistant-core") {
+          if (field["image_homeassistant"] !~ /^(held|current|converged)$/ ||
+              !(NF == 5 || (NF == 6 && field["publication"] == "deferred"))) exit 1
+        } else {
+          if (NF != 17 || field["failure_stage"] !~ /^(complete|none)$/ ||
+              field["containers_restarted"] !~ /^([0-9]+|unknown)$/) exit 1
+          count=split("dropbear dropbear_bin bluez libtomcrypt1 docker_ce docker_ce_cli docker_ce_rootless_extras containerd_io docker_compose_plugin docker_buildx_plugin docker_model_plugin", packages, " ")
+          for (i=1; i<=count; i++)
+            if (field["pkg_" packages[i]] !~ /^(held|changed|unchanged)$/) exit 1
+        }
+      }
+    ' "$output"; }; then
+    status=70
+    detail="stage=$stage stage_exit=70 reason=stage_receipt_invalid readiness=unknown"
+    rm -f -- "$output"
+  elif [ -n "$detail" ]; then
+    mv -T -- "$output" "$detail_file"
+  fi
+elif [ "$output" != "$detail_file" ]; then
   # Check the host protocol, including the helper's own terminal result.
   # A zero exit without a complete receipt is an unconfirmed operation.
   if [ "$status" -eq 0 ] && ! { [ -f "$output" ] && [ ! -L "$output" ] &&
@@ -178,7 +251,7 @@ case "$stage:$status:$detail" in
     esac ;;
 esac
 if [ "$status" -eq 75 ] && { [ "$trigger_dir" != "$repo_root/homeassistant/.daily-update-trigger" ] ||
-    { [ "$stage" != offsite-backup ] && [ "$stage" != dietpi ]; }; }; then
+    { [ "$stage" != offsite-backup ] && [ -z "$reservation" ]; }; }; then
   restore_request
   trap - HUP INT TERM
   exit 75
@@ -194,6 +267,10 @@ case "$status" in
   75) outcome=deferred; suffix=" exit_code=75" ;;
   *) outcome=failed; suffix=" exit_code=$status" ;;
 esac
-publish_result "host-update stage=$stage status=$outcome request_id=$request_id started_at=$started_at finished_at=$finished_at$suffix ${git_binding:+$git_binding }$detail"
+terminal="host-update stage=$stage status=$outcome request_id=$request_id started_at=$started_at finished_at=$finished_at$suffix ${git_binding:+$git_binding }$detail"
+if [ -n "$reservation" ]; then
+  /usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" seal-result "$stage" "$request_id" "$terminal"
+fi
+publish_result "$terminal"
 rm -f -- "$processing_file"
 exit "$status"

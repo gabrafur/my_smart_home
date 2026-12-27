@@ -154,37 +154,91 @@ def admit(root, now):
     print(f"git_request={identity} git_status={result['status']}")
 
 
-def reserve_update(root, now, expected, resuming):
-    # A stale cached accepted context must not start DietPi twice after a crash.
+CORE = "home-assistant-core"
+PACKAGES = ("dropbear", "dropbear_bin", "bluez", "libtomcrypt1", "docker_ce", "docker_ce_cli",
+            "docker_ce_rootless_extras", "containerd_io", "docker_compose_plugin",
+            "docker_buildx_plugin", "docker_model_plugin")
+
+
+def request_time(identity):
+    if not ID.fullmatch(identity):
+        raise ValueError("invalid request ID")
+    return datetime.strptime(identity.split("-", 1)[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+
+
+def cycle(root, requested):
+    day = requested.astimezone(LOCAL).date()
+    return root / ".local-state/offsite-backup-evidence" / ("offsite-stage-" + day.isoformat())
+
+
+def seal_result(root, stage, identity, line):
+    claim = cycle(root, request_time(identity))
+    marker = fields(claim / ("core" if stage == CORE else "update"))
+    if (marker["core_request" if stage == CORE else "dietpi_request"] != identity
+            or not re.fullmatch(r"[A-Za-z0-9_.:=, -]{1,1024}", line)
+            or not any(line.startswith(f"host-update stage={stage} status={status} request_id={identity} ")
+                       for status in ("success", "deferred", "failed"))):
+        raise ValueError("invalid terminal receipt")
+    record(claim / (stage + "-result"), line)
+
+
+def core_parent(daily, claim, intent):
+    update = fields(claim / "update")
+    if update != dict(request_id=intent["request_id"], dietpi_request=update["dietpi_request"]):
+        raise ValueError("unbound DietPi claim")
+    parent = update["dietpi_request"]
+    seal = claim / "dietpi-result"
+    published = daily / "dietpi-result"
+    result = fields(seal)
+    fields(published)
+    if (seal.stat().st_size > 701 or seal.read_bytes() != published.read_bytes()
+            or not dict(stage="dietpi", status="success", request_id=parent, offsite_request=intent["request_id"],
+                        git_request=intent["git_request"], stage_exit="0", readiness="ok",
+                        mode="production").items() <= result.items()
+            or "exit_code" in result or "reason" in result
+            or result.get("failure_stage") not in ("complete", "none")
+            or not re.fullmatch(r"[0-9]+|unknown", result["containers_restarted"])
+            or any(result.get("pkg_" + name) not in ("held", "changed", "unchanged") for name in PACKAGES)
+            or any((daily / ("dietpi-" + name)).exists() for name in ("requested", "processing"))
+            or any(daily.glob("dietpi-unresolved-*"))):
+        raise ValueError("missing verified DietPi receipt")
+    return parent, instant(result["started_at"]), instant(result["finished_at"])
+
+
+def reserve_update(root, now, expected, resuming, stage_name="dietpi"):
+    # A stale cached acceptance must not start the same stage twice.
     daily = root / "homeassistant/.daily-update-trigger"
-    queued = daily / "dietpi-processing"
+    core = stage_name == CORE
+    queued = daily / (stage_name + "-processing")
     if queued.is_symlink() or not queued.is_file() or queued.stat().st_size > 128:
-        raise ValueError("invalid DietPi claim")
+        raise ValueError("invalid update claim")
     entry = queued.read_bytes()
     request = entry.removesuffix(b"\n").decode("ascii")
     if request != expected or not ID.fullmatch(request) or entry != (request + "\n").encode("ascii"):
-        raise ValueError("invalid DietPi request")
-    requested = datetime.strptime(request.split("-", 1)[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        raise ValueError("invalid update request")
+    requested = request_time(request)
     day = requested.astimezone(LOCAL).date()
-    claim = root / ".local-state/offsite-backup-evidence" / ("offsite-stage-" + day.isoformat())
-    marker = claim / "update"
-    result = daily / "dietpi-result"
+    claim = cycle(root, requested)
+    marker = claim / ("core" if core else "update")
+    result = daily / (stage_name + "-result")
+    seal = claim / (stage_name + "-result")
+    sealed = seal.exists() or seal.is_symlink()
     reserved = marker.exists() or marker.is_symlink()
-    if reserved or result.exists() or result.is_symlink():
+    if reserved or sealed or result.exists() or result.is_symlink():
         # Either trace can survive alone. Only an exact terminal receipt is
         # reusable. Other evidence of this cycle precludes a second effect.
         try:
             original = fields(marker) if reserved else None
             previous = fields(result)
             previous_day = instant(previous.get("started_at") or previous["finished_at"]).date()
-            terminal = (previous["stage"] == "dietpi" and previous_day == day
+            terminal = (previous["stage"] == stage_name and previous_day == day
                         and ID.fullmatch(previous["request_id"])
                         and previous["status"] in ("success", "failed", "deferred"))
-            legacy = (original is None or set(original) == {"request_id"})
-            if terminal and legacy and not {"git_request", "offsite_request"}.intersection(previous):
+            legacy = not sealed and (original is None or set(original) == {"request_id"})
+            if terminal and legacy and not {"git_request", "offsite_request", "dietpi_request"}.intersection(previous):
                 if resuming and previous["request_id"] == request:
                     return 76  # Existing legacy terminal for this interrupted claim.
-                if reserved and original["request_id"] == fields(claim / "intent")["request_id"]:
+                if core or (reserved and original["request_id"] == fields(claim / "intent")["request_id"]):
                     return 79  # Legacy reservation excludes a new effect, no new binding.
                 return 77
         except (OSError, ValueError, KeyError):
@@ -196,13 +250,30 @@ def reserve_update(root, now, expected, resuming):
         try:
             same_copy = previous.get("offsite_request") == intent["request_id"]
             same_git = previous.get("git_request") == intent["git_request"]
+            bound = dict(request_id=intent["request_id"], dietpi_request=previous["request_id"])
+            if core:
+                bound = dict(request_id=intent["request_id"], git_request=intent["git_request"],
+                             dietpi_request=fields(claim / "update")["dietpi_request"],
+                             core_request=previous["request_id"])
+                if previous.get("dietpi_request") != bound["dietpi_request"] and (reserved or sealed or previous_day >= day):
+                    return 77
+            if sealed:
+                final = fields(seal)
+                if (resuming and original == bound and same_copy and same_git and previous["status"] == "running"
+                        and previous["stage"] == stage_name and previous["request_id"] == request
+                        and final["status"] in ("success", "failed", "deferred")
+                        and {k:v for k,v in previous.items() if k != "status"}.items() <= final.items()):
+                    # The private terminal survived an interrupted result rename.
+                    print(seal.read_text().rstrip("\n"))
+                    return 80
+                if seal.read_bytes() != result.read_bytes():
+                    return 77
             if (terminal and same_copy and same_git and intent["status"] == "success"
                     and ID.fullmatch(intent["request_id"]) and ID.fullmatch(intent["git_request"])
-                    and (original is None or original == dict(request_id=intent["request_id"],
-                                                              dietpi_request=previous["request_id"]))
+                    and (original is None or original == bound)
                     and instant(previous["started_at"]) <= instant(previous["finished_at"]) <= now):
                 return 76
-            if reserved or same_copy or same_git or previous_day >= day:
+            if reserved or sealed or same_copy or same_git or previous_day >= day:
                 return 77
         except (ValueError, KeyError):
             return 77
@@ -210,7 +281,7 @@ def reserve_update(root, now, expected, resuming):
         return 77
     # A retained request can still represent an effect. Refuse new work
     # until the earlier operation is reconciled.
-    if next(daily.glob("dietpi-unresolved-*"), None) is not None:
+    if next(daily.glob(stage_name + "-unresolved-*"), None) is not None:
         return 78
     intent = fields(claim / "intent")
     stage = fields(daily / "offsite-backup-result")
@@ -219,19 +290,36 @@ def reserve_update(root, now, expected, resuming):
     start = now.replace(hour=1, minute=0, second=0, microsecond=0)
     completed = instant(stage["finished_at"])
     deadline = min(start + timedelta(hours=1), completed + timedelta(minutes=10))
-    if (not start <= instant(stage["started_at"]) < start + timedelta(minutes=20)
-            or not completed <= requested <= now < deadline
+    if not start <= instant(stage["started_at"]) < start + timedelta(minutes=20):
+        raise ValueError("outside backup admission window")
+    binding = f"offsite_request={stage['request_id']} git_request={stage['git_request']}"
+    claim_line = f"request_id={stage['request_id']} dietpi_request={request}"
+    if core:
+        parent, began, ended = core_parent(daily, claim, intent)
+        if not completed <= request_time(parent) <= began < deadline or ended < began:
+            raise ValueError("invalid DietPi chronology")
+        completed = ended
+        deadline = min(start + timedelta(hours=2), completed + timedelta(minutes=10))
+        binding = f"dietpi_request={parent} " + binding
+        claim_line = (f"request_id={stage['request_id']} git_request={stage['git_request']} "
+                      f"dietpi_request={parent} core_request={request}")
+    if (not completed <= requested <= now < deadline
             or now - requested > timedelta(seconds=120)):
-        raise ValueError("expired DietPi admission")
+        raise ValueError("expired update admission")
     git = fields(root / "homeassistant/.git-backup-trigger/result")
     if (not dependencies_ready(root, now) or intent["status"] != "success"
             or stage["git_status"] != "success" or stage["request_id"] != intent["request_id"]
             or stage["git_request"] != intent["git_request"] or git["request_id"] != stage["git_request"]):
         raise ValueError("unbound receipt")
-    record(marker, f"request_id={stage['request_id']} dietpi_request={request}")
-    if datetime.now(LOCAL) >= deadline:
+    record(marker, claim_line)
+    effect_time = datetime.now(LOCAL)
+    if not requested <= effect_time < deadline or effect_time - requested > timedelta(seconds=120):
         return 78
-    print(f"offsite_request={stage['request_id']} git_request={stage['git_request']}")
+    # Private worker envelope, in epoch microseconds. The cycle deadline is
+    # exclusive, the queue age of exactly 120 seconds is still admissible.
+    lower = int(requested.timestamp()) * 1_000_000
+    upper = min(round(deadline.timestamp() * 1_000_000), lower + 120_000_001)
+    print(f"admission_from={lower} admission_until={upper} {binding}")
     return 0
 
 
@@ -239,10 +327,13 @@ def main():
     now = datetime.now(LOCAL)
     if sys.argv[1:] == ["dependencies"]:
         return 0 if dependencies_ready(ROOT, now) else 75
-    if len(sys.argv) == 4 and sys.argv[1] == "reserve-update" and sys.argv[3] in ("true", "false"):
+    if len(sys.argv) == 5 and sys.argv[1] == "seal-result" and sys.argv[2] in ("dietpi", CORE):
+        seal_result(ROOT, *sys.argv[2:])
+        return 0
+    if len(sys.argv) == 4 and sys.argv[1] in ("reserve-update", "reserve-core") and sys.argv[3] in ("true", "false"):
         resuming = sys.argv[3] == "true"
         try:
-            return reserve_update(ROOT, now, sys.argv[2], resuming)
+            return reserve_update(ROOT, now, sys.argv[2], resuming, CORE if sys.argv[1] == "reserve-core" else "dietpi")
         except (FileNotFoundError, ValueError, KeyError):
             return 77 if resuming else 78  # A new request failed admission before execution.
     if sys.argv[1:] == ["admit"]:
