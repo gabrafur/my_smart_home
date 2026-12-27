@@ -16,6 +16,7 @@ As fontes ficam em `homeassistant/dashboards/`. Segurança e Security usam stora
 | Chat | `/chat-assistants` | Todos | Codex | `chat.yaml` |
 | Segurança | `/painel-seguranca` | Todos | Visão geral, Portões e acessos, Gravador e canais, Câmeras, Área externa, Área interna, Gravações | `seguranca.yaml` ([câmeras](SEGURANCA_CAMERAS.md)) |
 | Security | `/seguranca-en` | Só administradores | Overview, Gates and access, Recorder and channels, Cameras, Street side, Inside the lot, Recordings | `en/seguranca.yaml` (gerado) |
+| Energy | `/painel-energia` | Só administradores (`require_admin`) | Energy, History | `en/energia.yaml` (gerado de `energia.yaml`) |
 | System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Network and backups, Batteries, Codex, RTX 4070, Zigbee | `en/sistema.yaml` (gerado de `sistema.yaml`) |
 
 O painel Casa é o padrão do sistema (dado de sistema `frontend` ›
@@ -44,6 +45,10 @@ Lovelace, então cada painel tem uma fonte em português e uma cópia em inglês
 - Ficam como estão: textos produzidos por sensores e pelo Node-RED, nomes de
   entidades, o painel Mapa (inglês por decisão de projeto) e as frases que a
   Alexa fala.
+
+## Layout obrigatório
+
+Desde 27/12/2026, por decisão do proprietário, todo painel novo ou alterado segue o layout “Casa Vitória”: Sections com até três colunas, cabeçalho e selos, um título por seção, tiles de meia largura para comandos e valores simples, largura cheia para resumos e gráficos, e atenção só quando há algo errado. As regras abaixo são a forma instalada desse layout; a lista para quem altera um painel está em `.codex/instructions/dashboards.md`. O conteúdo fica na página que o proprietário indicou.
 
 ## Regras de desenho
 
@@ -158,6 +163,16 @@ O cartão de portão é o `entities` nativo, porque o `tile` não confirma um bo
 - **Papéis públicos**: pessoas aparecem pelos trackers de papel
   `device_tracker.resident_*_location`; aparelhos com nome pessoal entram por
   cartão de área, sem citar o `entity_id` no repositório.
+
+## Energia
+
+A página nativa `/energy` é gerada pelo Home Assistant: aceita só fontes de energia e potência, sem cartões, comandos, tensão ou corrente, e o endereço não pode ser substituído. Por isso o medidor tem painel próprio, em `/painel-energia`.
+
+- **Energia**: potência agora e média, contador, consumo com os mesmos cartões nativos de `/energy`, uma seção por fase, potência por fase em 24 h, comandos e limites de proteção. “Atenção” só aparece quando o Node-RED ou o medidor acusa algo.
+- **Histórico**: energia por fase, potência, corrente, tensão, fator de potência, frequência, temperatura e o registro de comandos, limites e avisos. O Home Assistant guarda os detalhes por 30 dias (`purge_keep_days`) e as estatísticas das medidas por tempo indeterminado; o gráfico de um ano usa as estatísticas.
+- **Comandos**: chave geral e zerar pedem confirmação, sem atalho ao segurar ou tocar no ícone. Temporizador e limites abrem o diálogo nativo. Desligar a chave pode deixar a casa sem luz, internet e automações.
+- **Consumo** usa a fonte configurada em Configurações › Painéis › Energia.
+- **Eva e MCP**: `ha_states_read`, `ha_entities_read` e `ha_history_read` leem o medidor; a chave geral é recusada, limites e zerar são aceitos, e o temporizador não é acionável por ali ([luzes e comandos](raspberry-mcp/reference/household-lights.md)).
 
 ## Ar-condicionado do escritório
 

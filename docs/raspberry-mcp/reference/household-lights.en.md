@@ -167,7 +167,10 @@ assistant cannot take down its own Raspberry), the garage gate relay
 the pedestrian gate relay (`switch.rele_abertura_portao_pedestre`) and its
 button (`button.acionar_portao_de_pedestres`), which the assistant does not
 drive, and the Zigbee pairing window
-(`switch.zigbee2mqtt_bridge_permit_join`).
+(`switch.zigbee2mqtt_bridge_permit_join`). The main switch of the energy meter
+(`switch.kws_306wf_t1`, reason `main_switch_read_only`) is also refused,
+because it cuts the power of the house. It stays readable, and the meter
+limits and reset buttons stay available.
 The gate opens only through `ha_action_run` (`portao_garagem`), with its own
 limit. Home Assistant administration, `homeassistant.*`, `shell_command`, and
 automations are out of scope.

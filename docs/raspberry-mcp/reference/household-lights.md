@@ -162,7 +162,9 @@ Negado no código, não na política: `script.raspberry_desligar`,
 pedestres (`switch.rele_abertura_portao_pedestre`) e seu botão (`button.acionar_portao_de_pedestres`),
 que a Eva não aciona, e a janela de pareamento
 do Zigbee (`switch.zigbee2mqtt_bridge_permit_join`, decisão do proprietário em 05/12/2026: abri-la
-admite aparelhos desconhecidos na malha). Os demais switches do coordenador SMLIGHT, inclusive a
+admite aparelhos desconhecidos na malha). Também é recusada a chave geral do
+medidor de energia (`switch.kws_306wf_t1`, motivo `main_switch_read_only`), que corta a luz da casa.
+A leitura dela, os limites e os botões de zerar continuam disponíveis. Os demais switches do coordenador SMLIGHT, inclusive a
 atualização automática, continuam controláveis. O portão abre
 somente por `ha_action_run` (`portao_garagem`), com limite próprio. Administração do HA,
 `homeassistant.*`, `shell_command` e automações não estão no alcance.

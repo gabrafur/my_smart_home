@@ -18,7 +18,7 @@ const ANY_DOMAIN=/^[a-z_]{1,32}$/;
 const READABLE_ID=i=>typeof i==='string'&&(ENTITY.test(i)||ACTUATOR.test(i));
 const SEARCH=/^[A-Za-z0-9_ À-ÿ]{1,40}$/;
 const HISTORY_NAME='ha_history_read';
-const HISTORY_ENTITY=/^(sensor|binary_sensor|input_boolean|input_number)\.[a-z0-9_]{1,80}$/;
+const HISTORY_ENTITY=/^(?:(?:sensor|binary_sensor|input_boolean|input_number)\.[a-z0-9_]{1,80}|(?:switch|time|button|number)\.kws_306wf_t1[a-z0-9_]{0,60})$/;
 const HISTORY_KEYS=['host','entity_id','days','window_minutes','window_end','offset','page_size','expected_digest'];
 const UTC=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/;
 const DIGEST=/^[a-f0-9]{64}$/;

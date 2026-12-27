@@ -58,6 +58,13 @@ DEVICE_CLASS = re.compile(r'[a-z_]{1,32}')
 TOOL = 'ha_states_read'
 HISTORY_TOOL = 'ha_history_read'
 HISTORY_DOMAINS = ('sensor', 'binary_sensor', 'input_boolean', 'input_number')
+# House energy meter commands and limits: their past is readable here; ha-lights refuses the main switch.
+METER_HISTORY = frozenset({'switch.kws_306wf_t1', 'time.kws_306wf_t1_timer', 'button.kws_306wf_t1_clear_energy',
+                           'button.kws_306wf_t1_clear_runtime'} | {'number.kws_306wf_t1_' + name for name in (
+                               'over_voltage_threshold', 'under_voltage_threshold', 'over_current_threshold', 'over_power',
+                               'over_temperature_threshold', 'energy_limit', 'voltage_balance', 'current_balance',
+                               'reset_delay', 'display_timeout')})
+METER_STATUS = {'sensor.house_energy_meter_status': ('ok', 'late', 'frozen', 'offline')}
 MAX_HISTORY_RECORDS = 30000
 HISTORY_PAGE = 50
 # Readable domains. Presence (person, device_tracker, zone), actuators and free-text
@@ -120,7 +127,7 @@ WITHHELD_REASONS = frozenset({'presence', 'personal_content', 'trip_content', 'p
 NO_RECENT_REPORT = 86400
 CLOUD = frozenset({'icloud', 'kia_uvo', 'google', 'alexa_media', 'tuya', 'lg_thinq', 'onedrive', 'met', 'marketplace',
                    'anthropic', 'claude_code_chat', 'remote_calendar', 'moni_mobile', 'google_translate', 'mobile_app'})
-LAN = frozenset({'samsungtv', 'ipp', 'smlight', 'command_line'})
+LAN = frozenset({'samsungtv', 'ipp', 'hp_printer', 'tuya_local', 'smlight', 'command_line'})
 COVERAGE_STATUS = {
     'observed': 'readable and reporting a valid value',
     'no_recent_report': 'readable, valid value, but Home Assistant received nothing for 24 h (not a device-contact test)',
@@ -685,9 +692,13 @@ def utc(epoch):
     return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat()
 
 
-def history_value(raw):
+def history_value(raw, entity=None):
     if type(raw) is not str:
         return 'unknown', None
+    if raw in METER_STATUS.get(entity, ()):
+        return 'observed', raw
+    if entity in METER_HISTORY and (re.fullmatch(r'\d{2}:\d{2}:\d{2}', raw) or (len(raw) <= 40 and 'T' in raw and stamp(raw) is not None)):
+        return 'observed', raw
     if raw in ('on', 'off'):
         return 'observed', raw
     if raw == 'unavailable':
@@ -732,8 +743,8 @@ def history_view(args, policy, ha, now):
              and set(args) <= {'host', 'entity_id', 'days', 'window_minutes', 'window_end', 'offset', 'page_size', 'expected_digest'},
              'parameters_refused')
         entity = args.get('entity_id')
-        need(type(entity) is str and entity in policy['entities'], 'entity_not_registered')
-        need(entity.split('.')[0] in HISTORY_DOMAINS, 'history_domain_refused')
+        need(type(entity) is str and (entity in policy['entities'] or entity in METER_HISTORY), 'entity_not_registered')
+        need(entity in METER_HISTORY or entity.split('.')[0] in HISTORY_DOMAINS, 'history_domain_refused')
         need(policy['enabled'] and not policy['revoked'], 'state_reading_disabled')
         days, offset, size = args.get('days', 7), args.get('offset', 0), args.get('page_size', HISTORY_PAGE)
         minutes = args.get('window_minutes', 30)
@@ -780,7 +791,7 @@ def history_view(args, policy, ha, now):
             continue
         clipped = max(start, at)
         previous_at = at
-        state, value = history_value(record.get('state'))
+        state, value = history_value(record.get('state'), entity)
         # Withheld records may be different source values, even if their projections match.
         if rows and state != 'withheld' and (rows[-1]['state'], rows[-1]['value']) == (state, value):
             continue

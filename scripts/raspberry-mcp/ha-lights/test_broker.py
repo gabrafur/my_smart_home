@@ -365,6 +365,15 @@ class HouseTests(unittest.TestCase):
             self.assertEqual(self.run_req(req)['state'], 'refused', req)
         self.assertEqual(self.ha.calls, [])
 
+    def test_only_the_main_switch_of_the_house_meter_is_refused(self):
+        for service in ('turn_off', 'turn_on', 'toggle'):
+            answer = self.run_req(hreq('switch', service, 'switch.kws_306wf_t1'))
+            self.assertEqual((answer['state'], answer['reason']), ('refused', 'main_switch_read_only'), service)
+        self.assertEqual(self.ha.calls, [])
+        for domain, service, entity, data in (('button', 'press', 'button.kws_306wf_t1_clear_energy', {}),
+                                              ('number', 'set_value', 'number.kws_306wf_t1_over_power', {'value': 18})):
+            b.check_args('ha_service_call', dict(host='raspberry', domain=domain, service=service, entity_id=entity, data=data), POLICY)
+
     def test_lock_has_a_stricter_limit_and_spacing_and_unknown_entity_refused(self):
         self.assertEqual(self.run_req(hreq('lock', 'unlock', 'lock.porta'))['state'], 'unconfirmed')
         self.clock.t += 3

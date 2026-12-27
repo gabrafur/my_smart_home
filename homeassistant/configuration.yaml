@@ -82,6 +82,16 @@ lovelace:
       show_in_sidebar: true
       require_admin: true
       filename: dashboards/en/sistema.yaml
+    # House energy: consumption, readings per phase, history and meter commands.
+    # The native /energy page is generated and takes no cards or commands. Admin
+    # only because the main switch cuts the power of the house.
+    painel-energia:
+      mode: yaml
+      title: Energy
+      icon: mdi:home-lightning-bolt
+      show_in_sidebar: true
+      require_admin: true
+      filename: dashboards/en/energia.yaml
 
 automation: !include automations.yaml
 script: !include scripts.yaml

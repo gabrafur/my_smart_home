@@ -193,7 +193,9 @@ before attributing delivery, loss or recovery.
   Recorder for a numeric/binary sensor or helper already exposed to Eva. The
   values are numeric or `on`/`off`. The answer makes unknown transitions,
   unavailability, duration and coverage gaps explicit. An initial sample at the
-  edge of the window shows the value at that point.
+  edge of the window shows the value at that point. For the energy meter it
+  also reads the switch, the timer, the limits and the reset buttons, which are
+  not sensors.
 - `zigbee_devices_read` lists the registered devices or queries an exact name.
   It exposes, when present, type, power source, availability recorded by the
   monitor, time of the last persisted packet and the map's last path and time.

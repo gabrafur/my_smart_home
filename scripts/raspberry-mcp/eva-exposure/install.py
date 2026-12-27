@@ -29,13 +29,13 @@ POLICY_V1 = 'b0dfa83338ca355118c0e6e48076ecf57b76681fe22ef668287b52ce4a2a7f67'
 # name -> (target, repository source, installed sha256 or None when new, new sha256, mode)
 FILES = {
     'states-route.mjs': (APP / 'states-route.mjs', 'ha-states/states-route.mjs',
-                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'a75b30b0cd4750b2337a75dc1cb0ea4afd295742a7967e67db943dcd9d712d5a', 0o644),
+                         '58033209d2dc400dd94b58a6a1ce633205237f7cf46820d4afe079ad5a3e9a8f', 'c7e2a46ab9a1015c38bc5c180b5d8bb114148d2e84a3e36331e8768ed82f6708', 0o644),
     'infrastructure-observation.mjs': (APP / 'infrastructure-observation.mjs',
         'ha-states/infrastructure-observation.mjs', None, '25841f1316b39a3382b230812fc954f4dfcbe89ad046b388377af0520cb9f24f', 0o644),
     'recorder-dry-run.mjs': (APP / 'recorder-dry-run.mjs',
         'ha-states/recorder-dry-run.mjs', None, '24b2386a8700dff1b9930bb921efd9ae4d585ae5b763ecd029654a56ad7f5ffc', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
-                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '3b6c5c60f2ea2e7c22fdc1d8ac90330c0deeb69d11d35f30f11b064681479037', 0o644),
+                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', 'b1e143667d80e6fe9d26dec764575b4330d48a7a1a351ccb3909fc5e61dd5f2b', 0o644),
     'diagnostics-broker.py': (DIAGNOSTICS / 'broker.py',
         'household-diagnostics/broker.py', None, '00d17fbbcf3ab296d1c7d3a0b938c618b89c9c34f34df38527eb807b7894dd5c', 0o644),
     'raspberry-household-diagnostics.socket': (UNITS / DIAGNOSTICS_UNIT,

@@ -191,7 +191,9 @@ antes de atribuir entrega, perda ou recuperação.
   Recorder para um sensor ou helper numérico/binário já exposto à Eva.
   Os valores são numéricos ou `on`/`off`. A resposta explicita transições
   desconhecidas, indisponibilidade, duração e lacunas de cobertura. Uma
-  amostra inicial no limite da janela indica o valor àquela altura.
+  amostra inicial no limite da janela indica o valor àquela altura. Do
+  medidor de energia, lê também a chave, o temporizador, os limites e os
+  botões de zerar, que não são sensores.
 - `zigbee_devices_read` lista os dispositivos registrados ou consulta um
   nome exato. Expõe, quando presentes, tipo, alimentação, disponibilidade
   registrada pelo monitor, horário do último pacote persistido e último

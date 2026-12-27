@@ -45,8 +45,9 @@ not treated as a power outage.
 
 `sensor.house_energy_meter_average_power`, `sensor.house_energy_meter_last_report`,
 `sensor.house_energy_meter_status` (with details in attributes) and
-`sensor.house_energy_meter_power_channel`. Consumption is shown in the native Energy panel;
-these entities have no card on the System dashboard.
+`sensor.house_energy_meter_power_channel`. Consumption is shown in the native
+Energy panel; readings, history and commands are at [`/painel-energia`](DASHBOARDS.en.md#energy), not
+on the System dashboard.
 
 ## Parameters and test
 

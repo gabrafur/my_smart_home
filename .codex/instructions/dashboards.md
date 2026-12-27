@@ -2,6 +2,25 @@
 
 <!-- lang: en -->
 
+## Mandatory layout and page
+
+Every new or changed dashboard follows the owner's approved "Casa Vitória" layout. Its rules, as
+installed, are in "Design rules" of `docs/DASHBOARDS.en.md`; where a proposal and that document
+differ, the document holds the later decision.
+
+- Work only on the page the owner named. If Home Assistant generates that page and it cannot
+  receive the content, say so and agree on the destination before creating anything elsewhere.
+- Use Sections with up to three columns, a header, badges for the summary and the `casa` theme.
+- Give each section one `heading`; the cards below it have no title of their own.
+- Use half-width tiles for commands and simple values, and full width for summaries and charts.
+  Do not set custom heights.
+- Use short Portuguese names on the card, with the generated English copy.
+- Show an attention section only while something is wrong. Color means state, never decoration.
+- A physical action asks for confirmation and says what will happen.
+- Prefer native cards and add no frontend dependency without need.
+- Deliver everything new with its history on the dashboard, reading through the MCP, documentation
+  and memory. Decide for each new actuator whether the MCP may command it; it may by default.
+
 ## Number formatting in dashboards
 
 Every number shown to the user in a dashboard follows the pt-BR convention: `.` as
@@ -73,6 +92,25 @@ an existing section.
 - Also check the phone order, which does not change.
 
 <!-- lang: pt-BR -->
+
+## Layout e página obrigatórios
+
+Todo painel novo ou alterado segue o layout "Casa Vitória", aprovado pelo proprietário. As regras,
+como instaladas, estão em "Regras de desenho" de `docs/DASHBOARDS.md`; quando uma proposta e esse
+documento divergem, o documento traz a decisão mais recente.
+
+- Trabalhe só na página que o proprietário indicou. Se o Home Assistant gera essa página e ela não
+  aceita o conteúdo, diga isso e combine o destino antes de criar qualquer coisa em outro lugar.
+- Use Sections com até três colunas, cabeçalho, selos para o resumo e o tema `casa`.
+- Dê a cada seção um `heading`; os cartões abaixo dele não têm título próprio.
+- Use tiles de meia largura para comandos e valores simples, e largura cheia para resumos e
+  gráficos. Não defina alturas próprias.
+- Use nomes curtos em português no cartão, com a cópia em inglês gerada.
+- Mostre uma seção de atenção só enquanto houver algo errado. Cor indica estado, nunca enfeite.
+- Ação física pede confirmação e diz o que vai acontecer.
+- Prefira cartões nativos e não acrescente dependência de frontend sem necessidade.
+- Entregue tudo que for novo com histórico no painel, leitura pelo MCP, documentação e memória.
+  Decida, para cada atuador novo, se o MCP pode comandá-lo; por padrão, ele pode.
 
 ## Formatação numérica dos dashboards
 

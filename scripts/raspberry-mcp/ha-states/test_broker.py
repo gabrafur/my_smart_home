@@ -449,6 +449,17 @@ class HistoryTests(unittest.TestCase):
         rows.pop()
         self.assertEqual(self.read(ha, **next_args)['reason'], 'history_window_changed_restart_pagination')
 
+    def test_house_meter_commands_and_limits_have_readable_past(self):
+        for entity, raw in (('switch.kws_306wf_t1', 'on'), ('time.kws_306wf_t1_timer', '00:30:00'),
+                            ('button.kws_306wf_t1_clear_energy', B.utc(NOW - 60)), ('number.kws_306wf_t1_over_power', '18.0')):
+            self.assertNotIn(entity, POLICY['entities'])
+            out = self.read(FakeHA({('history', entity): [[{'state': raw, 'last_changed': B.utc(NOW - 60)}]]}), entity_id=entity)
+            self.assertEqual(out['transitions'][0]['state'], 'observed', entity)
+        self.assertEqual(B.history_value('late', 'sensor.house_energy_meter_status'), ('observed', 'late'))
+        self.assertEqual(B.history_value('late', self.entity), ('withheld', None))
+        for entity in ('switch.rele_acionador_portao', 'switch.kws_306wf_t1_panel'):
+            self.assertEqual(self.read(FakeHA({}), entity_id=entity)['reason'], 'entity_not_registered')
+
     def test_history_empty_partial_unavailable_and_refusal(self):
         empty = self.read(FakeHA())
         self.assertEqual(empty['state'], 'empty')

@@ -45,6 +45,8 @@ DENIED_ENTITIES = frozenset({'script.raspberry_desligar', 'script.raspberry_rein
                              'script.portao_garagem_acionar', 'script.portao_garagem_pulso',
                              'switch.zigbee2mqtt_bridge_permit_join'})
 DENIED_SUFFIX = ('_restart', '_reboot', '_core_restart')
+# Main switch of the house energy meter: cuts the power of the whole house. Listed, never called (owner decision).
+MAIN_SWITCH = 'switch.kws_306wf_t1'
 DATA_KEYS = frozenset({'brightness', 'brightness_pct', 'color_temp_kelvin', 'rgb_color', 'color_name', 'transition', 'effect',
                        'temperature', 'target_temp_high', 'target_temp_low', 'hvac_mode', 'fan_mode', 'preset_mode',
                        'swing_mode', 'volume_level', 'is_volume_muted', 'source', 'media_content_id', 'media_content_type',
@@ -276,6 +278,7 @@ def check_generic(name, args, policy):
     need(args['domain'] in generic['domains'] and args['service'] in generic['domains'][args['domain']], 'service_not_registered')
     need(type(args['entity_id']) is str and ENTITY_ANY.fullmatch(args['entity_id']) and args['entity_id'].split('.')[0] == args['domain'], 'entity_refused')
     need(args['entity_id'] not in DENIED_ENTITIES and not args['entity_id'].endswith(DENIED_SUFFIX), 'entity_denied')
+    need(args['entity_id'] != MAIN_SWITCH, 'main_switch_read_only')
     check_data(args.get('data', {}))
 
 

@@ -57,7 +57,7 @@ class CasaDashboardTest(unittest.TestCase):
         self.assertIn("filename: dashboards/en/sistema.yaml", block("painel-sistema"))
         self.assertIn("title: Carro\n", block("creta-viagens"))
         self.assertIn("title: Car\n", block("creta-en"))
-        for key in ("painel-sistema", "casa-en", "creta-en"):
+        for key in ("painel-sistema", "painel-energia", "casa-en", "creta-en"):
             with self.subTest(dashboard=key):
                 self.assertIn("require_admin: true", block(key))
         for retired in ("house-status:", "raspberry-pi-system-health:"):

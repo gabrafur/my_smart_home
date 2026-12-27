@@ -73,7 +73,8 @@ const requestHistory = arguments_ => route({jsonrpc:'2.0',id:9,method:'tools/cal
  params:{name:'ha_history_read',arguments:arguments_}});
 assert.equal((await requestHistory(history)).result.isError,false);
 assert.deepEqual(sent.at(-1),{name:'ha_history_read',arguments:history});
-for (const args of [{...history,days:8},{...history,offset:1},{...history,entity_id:'person.resident_primary'}]) {
+assert.equal((await requestHistory({...history,entity_id:'switch.kws_306wf_t1'})).result.isError,false,'past of the house meter switch is readable');
+for (const args of [{...history,days:8},{...history,offset:1},{...history,entity_id:'person.resident_primary'},{...history,entity_id:'switch.rele_acionador_portao'}]) {
  assert.equal((await requestHistory(args)).error.message,'registered_entity_parameters_refused');
 }
 

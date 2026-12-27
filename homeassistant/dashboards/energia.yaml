@@ -1,0 +1,594 @@
+# Energia da casa: consumo, histórico, leituras por fase e comandos do medidor.
+#
+# Segue o layout obrigatório (docs/DASHBOARDS.md). Fica em página própria porque a
+# página nativa /energy é gerada pelo Home Assistant e não aceita cartões nem
+# comandos; os gráficos daqui são os mesmos cartões nativos de lá. Só para
+# administradores: a chave geral corta a luz da casa.
+title: Energia
+views:
+  - title: Energia
+    path: energia
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    header:
+      layout: start
+      badges_position: bottom
+      card:
+        type: markdown
+        text_only: true
+        content: "## Energia"
+    badges:
+      - type: entity
+        entity: sensor.kws_306wf_t1_frequency
+        name: Frequência
+        icon: mdi:sine-wave
+        show_name: true
+        show_state: true
+      - type: entity
+        entity: sensor.kws_306wf_t1_power_factor
+        name: Fator de potência
+        icon: mdi:angle-acute
+        show_name: true
+        show_state: true
+      - type: entity
+        entity: sensor.kws_306wf_t1_temperature
+        name: Medidor
+        icon: mdi:thermometer
+        show_name: true
+        show_state: true
+    # row_span (27/12/2026): no computador, Comandos encaixa embaixo de Agora, ao lado de
+    # Consumo; medido em 1366, 1440 e 1920 px. No celular a ordem é a do arquivo.
+    sections:
+      - type: grid
+        column_span: 3
+        visibility:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.house_energy_meter_status
+                state_not: ok
+              - condition: state
+                entity: binary_sensor.kws_306wf_t1_problem
+                state: "on"
+        cards:
+          - type: heading
+            heading: Atenção
+            icon: mdi:alert-circle-outline
+          - type: markdown
+            content: |-
+              {% set s = states('sensor.house_energy_meter_status') %}
+              {% if s == 'late' %}
+              **Contador atrasado:** sem avanço há mais de 45 minutos.
+              {% elif s == 'frozen' %}
+              **Contador parado:** o consumo não está sendo registrado.
+              {% elif s == 'offline' %}
+              **Medidor desconectado:** isso não prova falta de energia.
+              {% elif s != 'ok' %}
+              **Sem conferência do Node-RED.**
+              {% endif %}
+              {% if is_state('binary_sensor.kws_306wf_t1_problem', 'on') %}
+              **O medidor acusa um problema.**
+              {% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Agora
+            icon: mdi:flash
+          - type: tile
+            entity: sensor.kws_306wf_t1_power
+            name: Potência agora
+            icon: mdi:flash
+            color: amber
+            grid_options:
+              columns: 12
+            features_position: inline
+            features:
+              - type: trend-graph
+                hours_to_show: 6
+          - type: tile
+            entity: sensor.house_energy_meter_average_power
+            name: Potência média · última hora
+            icon: mdi:home-lightning-bolt
+            color: amber
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.kws_306wf_t1_energy
+            name: Contador total
+            icon: mdi:counter
+            color: amber
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.house_energy_meter_last_report
+            name: Último avanço do contador
+            icon: mdi:clock-check-outline
+            color: amber
+            grid_options:
+              columns: 12
+      - type: grid
+        column_span: 2
+        row_span: 2
+        cards:
+          - type: heading
+            heading: Consumo
+            icon: mdi:chart-bar
+          - type: energy-date-selection
+            grid_options:
+              columns: full
+          - type: energy-usage-graph
+            grid_options:
+              columns: full
+          - type: energy-sources-table
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: heading
+            heading: Comandos
+            icon: mdi:gesture-tap-button
+          - type: tile
+            entity: switch.kws_306wf_t1
+            name: Desligar chave geral
+            icon: mdi:power
+            color: red
+            grid_options:
+              columns: 12
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: switch.turn_off
+              target:
+                entity_id: switch.kws_306wf_t1
+              confirmation:
+                text: Desligar a chave geral? A casa inteira pode ficar sem luz, sem internet e sem automações. Se isso acontecer, só dá para religar no próprio medidor.
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: none
+            visibility:
+              - condition: state
+                entity: switch.kws_306wf_t1
+                state: "on"
+          - type: tile
+            entity: switch.kws_306wf_t1
+            name: Ligar chave geral
+            icon: mdi:power
+            color: green
+            grid_options:
+              columns: 12
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: switch.turn_on
+              target:
+                entity_id: switch.kws_306wf_t1
+              confirmation:
+                text: Ligar a chave geral da casa?
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: none
+            visibility:
+              - condition: state
+                entity: switch.kws_306wf_t1
+                state: "off"
+          - type: tile
+            entity: time.kws_306wf_t1_timer
+            name: Temporizador da chave
+            icon: mdi:timer-outline
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: button.kws_306wf_t1_clear_energy
+            name: Zerar energia
+            icon: mdi:counter
+            grid_options:
+              columns: 6
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.kws_306wf_t1_clear_energy
+              confirmation:
+                text: Zerar o contador de energia do medidor? Não dá para desfazer.
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: none
+          - type: tile
+            entity: button.kws_306wf_t1_clear_runtime
+            name: Zerar tempo
+            icon: mdi:timer-refresh-outline
+            grid_options:
+              columns: 6
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.kws_306wf_t1_clear_runtime
+              confirmation:
+                text: Zerar o tempo de uso do medidor? Não dá para desfazer.
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: none
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fase A
+            icon: mdi:transmission-tower
+          - type: tile
+            entity: sensor.kws_306wf_t1_power_a
+            name: Potência
+            icon: mdi:flash
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_current_a
+            name: Corrente
+            icon: mdi:current-ac
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_voltage_a
+            name: Tensão
+            icon: mdi:sine-wave
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_power_factor_a
+            name: Fator
+            icon: mdi:angle-acute
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_energy_consumed_a
+            name: Energia acumulada
+            icon: mdi:counter
+            color: amber
+            grid_options:
+              columns: 12
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fase B
+            icon: mdi:transmission-tower
+          - type: tile
+            entity: sensor.kws_306wf_t1_power_b
+            name: Potência
+            icon: mdi:flash
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_current_b
+            name: Corrente
+            icon: mdi:current-ac
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_voltage_b
+            name: Tensão
+            icon: mdi:sine-wave
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_power_factor_b
+            name: Fator
+            icon: mdi:angle-acute
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_energy_consumed_b
+            name: Energia acumulada
+            icon: mdi:counter
+            color: amber
+            grid_options:
+              columns: 12
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fase C
+            icon: mdi:transmission-tower
+          - type: tile
+            entity: sensor.kws_306wf_t1_power_c
+            name: Potência
+            icon: mdi:flash
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_current_c
+            name: Corrente
+            icon: mdi:current-ac
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_voltage_c
+            name: Tensão
+            icon: mdi:sine-wave
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_power_factor_c
+            name: Fator
+            icon: mdi:angle-acute
+            color: amber
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.kws_306wf_t1_energy_consumed_c
+            name: Energia acumulada
+            icon: mdi:counter
+            color: amber
+            grid_options:
+              columns: 12
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Potência por fase · 24 h
+            icon: mdi:chart-line
+          - type: history-graph
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_power_a
+                name: Fase A
+              - entity: sensor.kws_306wf_t1_power_b
+                name: Fase B
+              - entity: sensor.kws_306wf_t1_power_c
+                name: Fase C
+      - type: grid
+        cards:
+          - type: heading
+            heading: Limites de proteção
+            icon: mdi:shield-outline
+          - type: tile
+            entity: number.kws_306wf_t1_over_voltage_threshold
+            name: Tensão máx.
+            icon: mdi:arrow-up-bold
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_under_voltage_threshold
+            name: Tensão mín.
+            icon: mdi:arrow-down-bold
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_over_current_threshold
+            name: Corrente máx.
+            icon: mdi:current-ac
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_over_power
+            name: Potência máx.
+            icon: mdi:flash-alert
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_over_temperature_threshold
+            name: Temp. máx.
+            icon: mdi:thermometer-high
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_energy_limit
+            name: Energia máx.
+            icon: mdi:counter
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_voltage_balance
+            name: Dif. tensão
+            icon: mdi:scale-balance
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_current_balance
+            name: Dif. corrente
+            icon: mdi:scale-balance
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_reset_delay
+            name: Religar após
+            icon: mdi:timer-sand
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.kws_306wf_t1_display_timeout
+            name: Apagar tela
+            icon: mdi:monitor
+            grid_options:
+              columns: 6
+          - type: markdown
+            text_only: true
+            content: Tocar abre o ajuste. Um limite apertado demais pode fazer o medidor cortar a luz.
+  - title: Histórico
+    path: historico
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    header:
+      layout: start
+      card:
+        type: markdown
+        text_only: true
+        content: "## Histórico"
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Energia por fase · 30 dias
+            icon: mdi:chart-bar
+          - type: statistics-graph
+            chart_type: bar
+            period: day
+            days_to_show: 30
+            stat_types:
+              - change
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_energy_consumed_a
+                name: Fase A
+              - entity: sensor.kws_306wf_t1_energy_consumed_b
+                name: Fase B
+              - entity: sensor.kws_306wf_t1_energy_consumed_c
+                name: Fase C
+      - type: grid
+        cards:
+          - type: heading
+            heading: Comandos, limites e avisos · 30 dias
+            icon: mdi:history
+          - type: logbook
+            hours_to_show: 720
+            grid_options:
+              columns: full
+              rows: 7
+            target:
+              entity_id:
+                - switch.kws_306wf_t1
+                - time.kws_306wf_t1_timer
+                - button.kws_306wf_t1_clear_energy
+                - button.kws_306wf_t1_clear_runtime
+                - event.kws_306wf_t1_alarm
+                - binary_sensor.kws_306wf_t1_problem
+                - sensor.house_energy_meter_status
+                - number.kws_306wf_t1_over_voltage_threshold
+                - number.kws_306wf_t1_under_voltage_threshold
+                - number.kws_306wf_t1_over_current_threshold
+                - number.kws_306wf_t1_over_power
+                - number.kws_306wf_t1_over_temperature_threshold
+                - number.kws_306wf_t1_energy_limit
+                - number.kws_306wf_t1_voltage_balance
+                - number.kws_306wf_t1_current_balance
+                - number.kws_306wf_t1_reset_delay
+                - number.kws_306wf_t1_display_timeout
+      - type: grid
+        cards:
+          - type: heading
+            heading: Potência · 3 dias
+            icon: mdi:flash
+          - type: history-graph
+            hours_to_show: 72
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_power
+                name: Total
+              - entity: sensor.kws_306wf_t1_power_a
+                name: Fase A
+              - entity: sensor.kws_306wf_t1_power_b
+                name: Fase B
+              - entity: sensor.kws_306wf_t1_power_c
+                name: Fase C
+      - type: grid
+        cards:
+          - type: heading
+            heading: Corrente · 3 dias
+            icon: mdi:current-ac
+          - type: history-graph
+            hours_to_show: 72
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_current_a
+                name: Fase A
+              - entity: sensor.kws_306wf_t1_current_b
+                name: Fase B
+              - entity: sensor.kws_306wf_t1_current_c
+                name: Fase C
+      - type: grid
+        cards:
+          - type: heading
+            heading: Tensão · 3 dias
+            icon: mdi:sine-wave
+          - type: history-graph
+            hours_to_show: 72
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_voltage_a
+                name: Fase A
+              - entity: sensor.kws_306wf_t1_voltage_b
+                name: Fase B
+              - entity: sensor.kws_306wf_t1_voltage_c
+                name: Fase C
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fator de potência · 3 dias
+            icon: mdi:angle-acute
+          - type: history-graph
+            hours_to_show: 72
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_power_factor
+                name: Total
+              - entity: sensor.kws_306wf_t1_power_factor_a
+                name: Fase A
+              - entity: sensor.kws_306wf_t1_power_factor_b
+                name: Fase B
+              - entity: sensor.kws_306wf_t1_power_factor_c
+                name: Fase C
+      - type: grid
+        cards:
+          - type: heading
+            heading: Frequência · 3 dias
+            icon: mdi:sine-wave
+          - type: history-graph
+            hours_to_show: 72
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_frequency
+                name: Frequência
+      - type: grid
+        cards:
+          - type: heading
+            heading: Temperatura do medidor · 3 dias
+            icon: mdi:thermometer
+          - type: history-graph
+            hours_to_show: 72
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_temperature
+                name: Temperatura
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Potência média por dia · 1 ano
+            icon: mdi:chart-line
+          - type: statistics-graph
+            chart_type: line
+            period: day
+            days_to_show: 365
+            stat_types:
+              - mean
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.kws_306wf_t1_power
+                name: Total
