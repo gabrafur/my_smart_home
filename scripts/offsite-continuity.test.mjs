@@ -38,13 +38,15 @@ function fixture(t) {
       .replaceAll('/run/git-backup-trigger',git)
       .replace('if on_pi; then', 'if [ "$FIXTURE_PI" = yes ]; then')
       .replace('now = datetime.now(LOCAL)', 'now = instant(os.getenv("CLOCK", "2026-12-18T04:01:05Z"))')
+      .replace('if datetime.now(LOCAL) >= deadline:', 'if instant(os.getenv("EFFECT_CLOCK", os.getenv("CLOCK", "2026-12-18T04:01:05Z"))) >= deadline:')
       .replace('end = datetime.now(LOCAL)', 'end = instant("2026-12-18T04:02:20Z")');
     write(path.join(scripts,file), contents);
   }
   write(path.join(scripts,'date'),`#!/bin/sh
 case "$*" in
   +%H%M) echo "$MINUTE";;
-  -u*) if [ -f starts ]; then echo 2026-12-18T04:02:20Z
+  -u*) if [ -f homeassistant/.daily-update-trigger/dietpi-processing ]; then echo "$CLOCK"
+       elif [ -f starts ]; then echo 2026-12-18T04:02:20Z
        elif [ -f homeassistant/.daily-update-trigger/offsite-backup-processing ]; then echo 2026-12-18T04:01:05Z
        else echo 2026-12-18T04:00:01Z
        fi;;
@@ -188,12 +190,34 @@ for(const normal of [true,false]) test('only the stage worker captures, normal='
     const request=run("daily_update_prepare_request",structuredClone(checked));
     assert.equal(request?.payload.event,"daily_update_requested");
     assert.equal(run("daily_update_prepare_request",checked),null);
+    assert.equal(context.get("offsite_intent_v2").phase,"dispatching");
   }
   assert.deepEqual(parse(),[null,null]);
-  assert.equal(context.get("offsite_intent_v2").phase,normal?"released":"copy_done");
-  const reserve=()=>f.run('/usr/bin/python3',['-IB',path.join(f.root,'scripts/offsite-continuity.py'),'reserve-update'],{CLOCK:'2026-12-18T04:03:00Z'});
-  assert.equal(reserve(),normal?0:75);
-  assert.equal(reserve(),75);
+  f.write(path.join(f.root,"scripts/run-daily-host-update.sh"), `#!/bin/sh
+set -eu
+[ "$1" = dietpi ]
+echo "$DAILY_OPERATION_ID" >> dietpi-calls
+echo 'stage=dietpi stage_exit=0 failure_stage=none containers_restarted=0 readiness=ok mode=production' > "$DAILY_UPDATE_DETAIL_FILE"
+`);
+  const dietpiId = "20261218T040245Z-73";
+  const dietpiResult = path.join(f.daily,"dietpi-result");
+  f.write(path.join(f.daily,"dietpi-requested"),dietpiId+"\n");
+  assert.equal(f.run(stage,["dietpi"],{CLOCK:"2026-12-18T04:03:00Z"}),normal?0:70);
+  if(normal){
+    const proof=f.read(dietpiResult);
+    assert.ok(proof.includes("offsite_request="+stageId+" git_request="+id));
+    run("daily_update_parse_result",{payload:proof,rc:{code:0}});
+    assert.equal(context.get("offsite_intent_v2").phase,"released");
+    assert.equal(context.get("daily_receipt_dietpi_v1").id,dietpiId);
+    f.write(path.join(f.daily,"dietpi-requested"),"20261218T040250Z-74\n");
+    assert.equal(f.run(stage,["dietpi"],{CLOCK:"2026-12-18T04:03:00Z"}),0);
+    assert.equal(f.read(dietpiResult),proof);
+    assert.equal(f.read(path.join(f.root,"dietpi-calls")),dietpiId+"\n");
+  } else {
+    assert.equal(context.get("offsite_intent_v2").phase,"copy_done");
+    assert.ok(!fs.existsSync(dietpiResult));
+    assert.ok(!fs.existsSync(path.join(f.root,"dietpi-calls")));
+  }
   queue(f);
   assert.equal(f.run(stage,['offsite-backup']),70);
   assert.equal(f.starts(),1);
@@ -339,3 +363,204 @@ for(const [state,rc,reason] of [["success",0,"none"],["deferred",75,"validation_
     assert.equal(fs.existsSync(path.join(f.root,"executed")),false);
   });
 }
+
+function dietpiFixture(t, finished = "04:02:20") {
+  const f = fixture(t);
+  assert.equal(f.run(worker, [], {CODE:"0", REASON:"none"}), 0);
+  queue(f);
+  assert.equal(f.run(stage, ["offsite-backup"]), 0);
+  const result = path.join(f.daily, "offsite-backup-result");
+  f.write(result, f.read(result).replace("finished_at=2026-12-18T04:02:20Z", "finished_at=2026-12-18T"+finished+"Z"));
+  const claim = path.join(f.root, ".local-state/offsite-backup-evidence/offsite-stage-2026-12-18/update");
+  f.write(path.join(f.root,"scripts/run-daily-host-update.sh"), `#!/bin/sh
+set -eu
+[ "$1" = dietpi ]
+cp homeassistant/.daily-update-trigger/dietpi-result running-receipt
+echo "$DAILY_OPERATION_ID" >> dietpi-calls
+echo 'stage=dietpi stage_exit=0 failure_stage=none containers_restarted=0 readiness=ok mode=production' > "$DAILY_UPDATE_DETAIL_FILE"
+`);
+  const run = (request, clock, name = "requested", extra = {}) => {
+    f.write(path.join(f.daily, "dietpi-"+name),request+"\n");
+    return f.run(stage, ["dietpi"], {CLOCK:clock,...extra});
+  };
+  return {...f, claim, run, calls:path.join(f.root,"dietpi-calls"), result:path.join(f.daily,"dietpi-result")};
+}
+
+for (const [name, finished, requested, clock, expected] of [
+  ["fresh at queue limit", "04:02:20", "040245", "2026-12-18T04:04:45Z", 0],
+  ["queue expired", "04:02:20", "040245", "2026-12-18T04:04:46Z", 70],
+  ["before backup", "04:02:20", "040219", "2026-12-18T04:03:00Z", 70],
+  ["future request", "04:02:20", "040301", "2026-12-18T04:03:00Z", 70],
+  ["last second", "04:02:20", "041200", "2026-12-18T04:12:19Z", 0],
+  ["copy expired under lock", "04:02:20", "041200", "2026-12-18T04:12:20Z", 70],
+  ["long copy", "04:55:00", "045915", "2026-12-18T01:59:59-03:00", 0],
+  ["local cutoff", "04:55:00", "045915", "2026-12-18T02:00:00-03:00", 70],
+  ["afternoon replay", "04:05:00", "185955", "2026-12-18T16:00:00-03:00", 70],
+  ["next local day", "04:02:20", "040300", "2026-12-19T01:03:01-03:00", 70],
+]) test("DietPi admission: "+name, t => {
+  const f = dietpiFixture(t, finished);
+  const request = "20261218T"+requested+"Z-73";
+  assert.equal(f.run(request, clock), expected);
+  assert.equal(fs.existsSync(f.claim), expected === 0);
+  assert.equal(fs.existsSync(f.calls), expected === 0);
+  if (expected === 0) {
+    const result = f.read(f.result);
+    assert.equal(f.run(request, "2026-12-18T19:00:00Z", "processing"), 0);
+    assert.equal(f.read(f.result), result);
+    assert.equal(f.read(f.calls), request+"\n");
+  }
+});
+
+test("DietPi admission: lost ACK, replacement IDs cannot rewrite the original receipt", t => {
+  const f = dietpiFixture(t);
+  const first = "20261218T040245Z-91";
+  assert.equal(f.run(first, "2026-12-18T04:03:00Z"), 0);
+  const original = f.read(f.result);
+  assert.ok(original.includes("status=success request_id="+first+" "));
+  assert.ok(original.includes(" offsite_request="+stageId+" git_request="+id+" "));
+  assert.equal(f.read(f.claim), "request_id="+stageId+" dietpi_request="+first+"\n");
+  for (const name of ["requested","processing"]) {
+    assert.equal(f.run("20261218T040310Z-92", "2026-12-18T04:04:00Z", name), 0);
+    assert.equal(f.read(f.result), original);
+    assert.ok(!fs.existsSync(path.join(f.daily,"dietpi-processing")));
+  }
+  assert.equal(f.read(f.calls), first+"\n");
+});
+
+test("DietPi admission: ambiguous interruption or crossed receipt is held, not replayed", t => {
+  const f = dietpiFixture(t);
+  const first = "20261218T040245Z-91";
+  f.write(f.claim,"request_id="+stageId+" dietpi_request="+first+"\n");
+  const request = "20261218T040310Z-92";
+  const clock = "2026-12-18T04:04:00Z";
+  assert.equal(f.run(first,clock,"processing"),70);
+  assert.ok(!fs.existsSync(f.result));
+  const crossed = "host-update stage=dietpi status=success request_id="+first+
+    " started_at=2026-12-18T04:02:59Z finished_at=2026-12-18T04:03:00Z offsite_request="+stageId+" git_request="+request;
+  f.write(f.result,crossed);
+  assert.equal(f.run(request,clock),70);
+  assert.equal(f.read(f.result),crossed);
+  assert.equal(fs.readdirSync(f.daily).filter(n=>n.startsWith("dietpi-unresolved-")).length,2);
+  assert.ok(!fs.existsSync(f.calls));
+});
+
+test("DietPi admission: legacy terminal remains readable but cannot admit a new effect", t => {
+  const f = dietpiFixture(t);
+  const first = "20261218T040245Z-91";
+  const legacy = "host-update stage=dietpi status=success request_id="+first+" started_at=2026-12-18T04:03:00Z";
+  f.write(f.claim,"request_id="+stageId+"\n");
+  f.write(f.result,legacy);
+  assert.equal(f.run(first,"2026-12-18T04:04:00Z","processing"),0);
+  for (const name of ["requested","processing"]) {
+    assert.equal(f.run("20261218T040310Z-92","2026-12-18T04:04:00Z",name),70);
+    assert.equal(f.read(f.result),legacy);
+  }
+  assert.equal(fs.readdirSync(f.daily).filter(n=>n.startsWith("dietpi-refused-legacy-")).length,2);
+  assert.ok(!fs.existsSync(f.calls));
+});
+
+for (const state of ["success", "running"]) test("DietPi admission: missing marker with "+state+" receipt", t => {
+  const f = dietpiFixture(t);
+  const first = "20261218T040245Z-91";
+  assert.equal(f.run(first, "2026-12-18T04:03:00Z"), 0);
+  const original = state === "success" ? f.read(f.result) : f.read(path.join(f.root,"running-receipt"));
+  assert.ok(original.includes("status="+state+" request_id="+first+" "));
+  assert.ok(original.includes("offsite_request="+stageId+" git_request="+id));
+  assert.ok(Buffer.byteLength(original) < 700);
+  fs.unlinkSync(f.claim);
+  f.write(f.result,original);
+  for (const name of ["requested", "processing"]) {
+    assert.equal(f.run("20261218T040310Z-92","2026-12-18T04:04:00Z",name),state==="success"?0:70);
+    assert.equal(f.read(f.result),original);
+    assert.equal(f.read(f.calls),first+"\n");
+    assert.ok(!fs.existsSync(f.claim));
+  }
+  assert.equal(fs.readdirSync(f.daily).filter(n=>n.startsWith("dietpi-unresolved-")).length,state==="success"?0:2);
+});
+
+for (const reason of ["expired", "malformed", "missing evidence"]) test("DietPi admission: preserve previous result on "+reason, t => {
+  const f = dietpiFixture(t);
+  const old = "host-update stage=dietpi status=success request_id=20261217T040245Z-90 "+
+    "started_at=2026-12-17T04:03:00Z finished_at=2026-12-17T04:04:00Z stage=dietpi stage_exit=0 mode=production\n";
+  f.write(f.result,old);
+  const request = "20261218T040245Z-91"+(reason==="malformed"?"\nextra":"");
+  if (reason==="missing evidence") fs.unlinkSync(path.join(f.daily,"offsite-backup-last-success"));
+  assert.equal(f.run(request,reason==="expired"?"2026-12-18T19:00:00Z":"2026-12-18T04:03:00Z"),70);
+  assert.equal(f.read(f.result),old);
+  const refused = fs.readdirSync(f.daily).filter(n=>n.startsWith("dietpi-refused-"));
+  assert.equal(refused.length,1);
+  assert.equal(f.read(path.join(f.daily,refused[0])),request+"\n");
+  assert.ok(!fs.existsSync(f.calls));
+  assert.ok(!fs.existsSync(f.claim));
+});
+
+for (const [status, code] of [["failed",1], ["deferred",75]]) test("DietPi admission: "+status+" remains consumed", t => {
+  const f = dietpiFixture(t);
+  const first = "20261218T040245Z-91";
+  const script = path.join(f.root,"scripts/run-daily-host-update.sh");
+  f.write(script,f.read(script)+"exit "+code+"\n");
+  assert.equal(f.run(first,"2026-12-18T04:03:00Z"),code);
+  const prior = f.read(f.result);
+  assert.ok(prior.includes("status="+status+" request_id="+first+" "));
+  assert.equal(f.run("20261218T040310Z-92","2026-12-18T04:04:00Z"),0);
+  assert.equal(f.read(f.result),prior);
+  assert.equal(f.read(f.calls),first+"\n");
+});
+
+test("DietPi admission: keep the processing record if terminal reconciliation cannot sync", t => {
+  const f = dietpiFixture(t);
+  const first = "20261218T040245Z-91";
+  assert.equal(f.run(first,"2026-12-18T04:03:00Z"),0);
+  const original = f.read(f.result);
+  f.write(path.join(f.root,"scripts/sync"),`#!/bin/sh
+case "$*" in
+  *dietpi-result*) exit 74 ;;
+esac
+exec /usr/bin/sync "$@"
+`);
+  const processing = path.join(f.daily,"dietpi-processing");
+  assert.equal(f.run(first,"2026-12-18T04:04:00Z","processing"),74);
+  assert.equal(f.read(processing),first+"\n");
+  assert.equal(f.read(f.result),original);
+  assert.equal(f.read(f.calls),first+"\n");
+});
+
+test("DietPi admission: unreadable prior proof is ambiguous, not a confirmed refusal", t => {
+  const f = dietpiFixture(t);
+  fs.mkdirSync(f.result);
+  assert.equal(f.run("20261218T040310Z-92","2026-12-18T04:04:00Z"),70);
+  assert.ok(fs.statSync(f.result).isDirectory());
+  assert.equal(fs.readdirSync(f.daily).filter(n=>n.startsWith("dietpi-unresolved-")).length,1);
+  assert.ok(!fs.existsSync(f.calls));
+});
+
+for (const previous of [false, true]) test("DietPi admission: retained uncertainty blocks a new effect, prior result="+previous, t => {
+  const f = dietpiFixture(t);
+  const uncertain = path.join(f.daily,"dietpi-unresolved-original");
+  const original = "20261218T040245Z-91\n";
+  f.write(uncertain,original);
+  const last = "host-update stage=dietpi status=success request_id=20261217T040245Z-90 "+
+    "started_at=2026-12-17T04:03:00Z finished_at=2026-12-17T04:04:00Z stage=dietpi stage_exit=0 mode=production\n";
+  if (previous) f.write(f.result,last);
+  const attempted = "20261218T040310Z-92";
+  assert.equal(f.run(attempted,"2026-12-18T04:04:00Z"),70);
+  assert.equal(f.read(uncertain),original);
+  assert.equal(fs.existsSync(f.result),previous);
+  if (previous) assert.equal(f.read(f.result),last);
+  assert.ok(!fs.existsSync(f.claim));
+  assert.ok(!fs.existsSync(f.calls));
+  const refused = fs.readdirSync(f.daily).filter(n=>n.startsWith("dietpi-refused-admission-"));
+  assert.equal(refused.length,1);
+  assert.equal(f.read(path.join(f.daily,refused[0])),attempted+"\n");
+});
+
+test("DietPi admission: cutoff reached during reservation leaves no effect", t => {
+  const f = dietpiFixture(t, "04:55:00");
+  const request = "20261218T045915Z-73";
+  assert.equal(f.run(request,"2026-12-18T04:59:59Z","requested",{
+    EFFECT_CLOCK:"2026-12-18T05:00:00Z",
+  }),70);
+  assert.ok(f.read(f.claim).includes("dietpi_request="+request));
+  assert.ok(!fs.existsSync(f.calls));
+  assert.ok(!fs.existsSync(f.result));
+});

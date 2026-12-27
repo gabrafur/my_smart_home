@@ -26,6 +26,21 @@ const functionNode = (id, group, name, func, outputs, x, y, wires) => ({
   timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x, y, wires,
 });
 
+// Git admits the copy during 01:00–01:20 BRT. The DietPi handoff can
+// recover across several 60-second polls, for up to 10 minutes after the copy
+// and only before 02:00 BRT of that same scheduled cycle.
+const offsitePolicy = {
+  copyAdmissionMs: 20 * 60_000,
+  updateAfterCopyMs: 10 * 60_000,
+  updateAfterSlotMs: 60 * 60_000,
+};
+const offsiteCycleSlot = String.raw`const cycleSlot = Date.parse(state?.day + "T01:00:00-03:00");
+const scheduledIntent = state?.at >= cycleSlot && state.at < cycleSlot + ${offsitePolicy.copyAdmissionMs} &&
+    (state.slot === undefined || state.slot === cycleSlot);`;
+
+const utcReceiptTime = String.raw`const time = value => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)
+    ? Date.parse(value) : NaN;`;
+
 const prepareOffsiteBackupRequest = String.raw`const test = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
 const p = msg.payload || {}, now = Date.now();
 const normal = p.event === "git_backup_completed" && p.status === "success" && p.reason === "none" && msg.copy_only === false;
@@ -36,11 +51,16 @@ if (!test) {
         !Number.isSafeInteger(msg.git_deadline) || now >= msg.git_deadline || msg.git_deadline-now > 90000) {
         node.warn("offsite_invalid_git_intent"); return null;
     }
+    const slot = msg.git_slot;
+    if (!Number.isSafeInteger(slot)) return null;
     const day = new Date(now).toISOString().slice(0,10);
+    const state = {day, slot, at:now};
+    ${offsiteCycleSlot}
+    if (!scheduledIntent || msg.git_deadline > cycleSlot + ${offsitePolicy.copyAdmissionMs}) return null;
     const previous = flow.get("offsite_intent_v2","persistent");
     if (previous && previous.day >= day) return null;
     msg.offsite_git = p.request_id;
-    flow.set("offsite_intent_v2",{day,git:p.request_id,mode:normal?"normal":"copy",phase:"pending",at:now,used:false},"persistent");
+    flow.set("offsite_intent_v2",{...state,git:p.request_id,mode:normal?"normal":"copy",phase:"pending"},"persistent");
 }
 msg._offsite_backup_test = test;
 msg.payload = {version:1,event:"offsite_backup_requested",source:test?"manual_test":copy?"git_deferred":"git_backup",
@@ -51,138 +71,220 @@ return msg;`;
 const offsiteAck = String.raw`const key="offsite_intent_v2", state=flow.get(key,"persistent");
 if (!state || state.phase !== "pending" || msg.offsite_git !== state.git || msg._offsite_backup_test) return null;
 const ack=/^host-update-request stage=offsite-backup status=accepted request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)$/.exec(String(msg.payload).trim());
+if (ack?.[1] && ack[1] === state.id) return null;
 if (!ack || Date.now()-state.at > 30000 || state.id) {
     flow.set(key,{...state,phase:"blocked"},"persistent");
     node.error("offsite_acceptance_unconfirmed",msg); return null;
 }
-if (state.early_terminal_request_ids?.includes(ack[1])) {
-    flow.set(key,{...state,id:ack[1],phase:"blocked"},"persistent");
-    return null;
-}
-flow.set(key,{...state,id:ack[1],phase:state.rc?"accepted":"pending"},"persistent");
+const terminal = state.early_terminal_results?.find(result=>result.request_id===ack[1]);
+const failed = terminal || state.early_terminal_request_ids?.includes(ack[1]);
+flow.set(key,{...state,id:ack[1],phase:failed?"blocked":state.rc?"accepted":"pending",...(terminal?{terminal}: {})},"persistent");
+if (terminal) flow.set("offsite_backup_last_result_v1",terminal,"persistent");
+if (failed) return null;
 node.status({fill:"blue",shape:"dot",text:"Aceito · conferir ID"});
 return null;`;
-const parseOffsiteBackupResult = `const TEST_MODE = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
-const originalLine = String(msg.payload ?? "").trim();
-const rawSize = originalLine.length;
-const text = String(msg.payload ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0, 700);
-if (!text) return [null, null];
-const status = text.match(/\\bstatus=(running|success|failed|deferred|unavailable)\\b/)?.[1];
-const requestId = text.match(/\\brequest_id=([^ ]+)\\b/)?.[1] ?? "unknown";
-const components = Number(text.match(/(?:^| )components=(\\d+)(?= |$)/)?.[1] ?? NaN);
-const captureVerified = text.match(/\\bcapture_verified=(true|false)\\b/)?.[1] === "true";
-const remoteVerified = text.match(/\\bremote_verified=(true|false)\\b/)?.[1] === "true";
-const protectedBackup = text.match(/\\bprotected=(true|false)\\b/)?.[1] === "true";
-const mqttCoordination = text.match(/\\bmqtt_coordination=(verified|not_installed|failed|unknown)\\b/)?.[1] ?? "unknown";
-if (!status) {
-    if (!TEST_MODE) node.error("offsite_backup_result_unrecognized", msg);
-    return [null, null];
+const parseOffsiteBackupResult = String.raw`const test = msg._offsite_backup_test === true || msg.payload?.test_mode === true;
+const fixture = test && msg._offsite_backup_test === true ? msg.offsite_receipt_fixture : undefined;
+const key = "offsite_intent_v2", store = "persistent", now = fixture ? fixture.now : Date.now();
+const saveIntent = value => {
+    if (fixture) fixture.intent=value;
+    else flow.set(key,value,store);
+};
+const resultKey = test ? "offsite_backup_last_result_v1__test" : "offsite_backup_last_result_v1";
+const previous = test ? flow.get(resultKey) : flow.get(resultKey,store);
+const state = fixture ? fixture.intent : test ? null : flow.get(key,store);
+const raw = String(msg.payload ?? "").trim();
+const readOk = msg.rc?.code === 0 && !msg.rc.signal;
+const fields = Object.create(null);
+let exact = raw.startsWith("host-update stage=offsite-backup ") && raw.length <= 700 && !/[\r\n]/.test(raw);
+const exitCodes = [];
+for (const token of raw.split(" ").slice(1)) {
+    const pair = /^([a-z_][a-z_0-9]*)=([^ ]+)$/.exec(token);
+    if (!pair) { exact=false; break; }
+    const [,k,v] = pair;
+    if (k==="exit_code") exitCodes.push(v);
+    else if (k in fields && !(k==="stage" && v===fields[k])) exact=false;
+    fields[k]=v;
 }
-// The worker emits exit_code only for a nonzero exit; success uses stage_exit=0.
-const hasExitCode = /(?:^| )exit_code=/.test(text);
-const validSuccess = status === "success" && !hasExitCode && [13, 14].includes(components) && captureVerified && remoteVerified && protectedBackup
-    && ["verified", "not_installed"].includes(mqttCoordination);
-const normalizedStatus = status === "success" && !validSuccess ? "failed" : status;
-const signature = [requestId, normalizedStatus, components, captureVerified, remoteVerified, protectedBackup, mqttCoordination].join(":");
-const key = TEST_MODE ? "offsite_backup_last_result_v1__test" : "offsite_backup_last_result_v1";
-const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
-const state = TEST_MODE ? null : flow.get("offsite_intent_v2", "persistent");
-// The display signature cannot determine whether an open intent can accept a receipt.
-const collecting = state?.phase === "pending" && (state.id === requestId || !state.id && Date.now()-state.at<=30000);
-const accepting = state?.phase === "accepted" && state.id === requestId;
-const awaitsTerminalReceipt = normalizedStatus !== "running" && (collecting || accepting);
-if (!TEST_MODE && previous?.signature === signature && !awaitsTerminalReceipt) return [null, null];
+const id = fields.request_id ?? "unknown", status = fields.status;
+const components = Number(fields.components ?? NaN);
+const capture = fields.capture_verified === "true";
+const remote = fields.remote_verified === "true";
+const protection = fields.protected === "true";
+const mqtt = ["verified","not_installed","failed","unknown"].includes(fields.mqtt_coordination) ? fields.mqtt_coordination : "unknown";
+const healthy = [13,14].includes(components) && capture && remote && protection && ["verified","not_installed"].includes(mqtt);
 const result = {
-    version: 1, signature, status: normalizedStatus, request_id: requestId,
-    started_at:text.split(" ").find(t=>t.startsWith("started_at="))?.slice(11) ?? null,
-    finished_at:text.match(/\\bfinished_at=([0-9T:.Z-]+)(?= |$)/)?.[1] ?? null,
-    components: Number.isFinite(components) ? components : null,
-    capture_verified: captureVerified, remote_verified: remoteVerified,
-    protected: protectedBackup, mqtt_coordination: mqttCoordination, test_mode: TEST_MODE, observed_at: Date.now()
+    version:1,signature:[id,status,components,capture,remote,protection,mqtt].join(":"),
+    status,request_id:id,started_at:fields.started_at ?? null,finished_at:fields.finished_at ?? null,
+    components:Number.isFinite(components)?components:null,capture_verified:capture,remote_verified:remote,
+    protected:protection,mqtt_coordination:mqtt,test_mode:test,observed_at:now
 };
-if (TEST_MODE) flow.set(key, result); else flow.set(key, result, "persistent");
-msg.payload = result;
-node.status({
-    fill: validSuccess ? "green" : normalizedStatus === "running" ? "blue" : normalizedStatus === "deferred" ? "yellow" : "red",
-    shape: validSuccess || normalizedStatus === "running" ? "dot" : "ring",
-    text: validSuccess ? "backup externo verificado" : normalizedStatus
-});
-if (TEST_MODE) return [msg, null];
-if (validSuccess) {
-    const fields = Object.create(null);
-    let exact = text.startsWith("host-update ") && rawSize <= 700;
-    for (const part of text.split(" ").slice(1)) {
-        const i=part.indexOf("="), k=part.slice(0,i), v=part.slice(i+1);
-        if (i<1 || (k in fields && !(k==="stage" && v===fields[k]))) exact=false;
-        fields[k]=v;
-    }
-    const start=Date.parse(fields.started_at), end=Date.parse(fields.finished_at), now=Date.now();
-    const bound = exact && state?.phase==="accepted" && state.rc===true && state.id===requestId &&
-        fields.request_id===requestId && fields.git_request===state.git && fields.status==="success" &&
-        fields.stage==="offsite-backup" && fields.stage_exit==="0" && fields.reason==="completed" &&
-        fields.mode==="production" && fields.readiness==="ok" && !("success_receipt_error" in fields) &&
-        ["13","14"].includes(fields.components) && fields.capture_verified==="true" && fields.remote_verified==="true" &&
-        fields.recorder_included==="true" && fields.protected==="true" && fields.mqtt_coordination===mqttCoordination &&
-        start>=state.at-999 && start<=end && end<=now && state.day===new Date(now).toISOString().slice(0,10);
-    if (!bound || !((state.mode==="normal" && fields.git_status==="success") ||
-                    (state.mode==="copy" && fields.git_status==="deferred"))) {
-        node.status({fill:"yellow",shape:"ring",text:"Sem vínculo · sem updates"});
-        if (state?.id===requestId && state.phase==="accepted") {
-            flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
-            node.error("offsite_receipt_unbound",msg);
-        }
-        return [null,null];
-    }
-    msg.stage_line = originalLine;
-    msg.offsite_release = state.mode==="normal";
-    flow.set("offsite_intent_v2",{...state,phase:msg.offsite_release?"verified":"copy_done"},"persistent");
-    msg.payload={version:1,event:msg.offsite_release?"offsite_backup_completed":"offsite_copy_only",
-        request_id:requestId,git_request:state.git,status:"success",finished_at:fields.finished_at,
-        mqtt_coordination:mqttCoordination,test_mode:false};
-    return [null,msg];
+const report = result => {
+    if (test) flow.set(resultKey,result); else flow.set(resultKey,result,store);
+    node.status({fill:result.status==="success"?"green":result.status==="running"?"blue":result.status==="deferred"?"yellow":"red",
+        shape:["success","running"].includes(result.status)?"dot":"ring",
+        text:result.status==="success"?"backup externo verificado":result.status});
+};
+const fail = result => {
+    if (!test && result.status!=="deferred") node.error("offsite_backup_blocked_updates status="+result.status+" request_id="+result.request_id,{...msg,payload:result});
+};
+if (test && !fixture) {
+    result.status = status==="success" && (!healthy || exitCodes.length) ? "failed" : status;
+    report(result);
+    msg.payload=result;
+    return [msg,null];
 }
-if (normalizedStatus !== "running") {
-    if (state?.id===requestId && ["pending","accepted"].includes(state.phase)) {
-        flow.set("offsite_intent_v2",{...state,phase:"blocked"},"persistent");
-    } else if (state?.phase==="pending" && !state.id && result.observed_at-state.at<=30000) {
-        // Retain terminal observations until the acknowledgement supplies the matched ID.
-        const receipt = /^host-update stage=offsite-backup status=[a-z]+ request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)(?= |$)/.exec(text);
-        const finished = Date.parse(result.finished_at);
-        const gitRequest = text.match(/(?:^| )git_request=([^ ]+)(?= |$)/)?.[1];
-        if (rawSize<=700 && receipt?.[1]===requestId && finished>=state.at-999 &&
-            finished<=result.observed_at && (!gitRequest || gitRequest===state.git)) {
-            const ids = [...new Set([...(state.early_terminal_request_ids ?? []),requestId])];
-            const next = ids.length<=8 ? {...state,early_terminal_request_ids:ids} : {...state,phase:"blocked"};
-            flow.set("offsite_intent_v2",next,"persistent");
-        }
-    }
-    if (normalizedStatus === "deferred") return [null,null];
-    node.error("offsite_backup_blocked_updates status=" + normalizedStatus + " request_id=" + requestId, msg);
-}
-return [null, null];`;
 
-const prepareRequest = `const TEST_MODE = msg._daily_update_test === true || msg.payload?.test_mode === true;
-const event = msg.payload?.event;
-if (!TEST_MODE && (event !== "offsite_backup_completed" || msg.payload?.status !== "success")) {
-    node.warn("daily_update_ignored_without_verified_offsite_backup");
-    return null;
+// The bound terminal receipt is durable independently of the status display.
+// Restore the display if interrupted between the two writes.
+if (state?.terminal) {
+    if (previous?.signature!==state.terminal.signature) report(state.terminal);
+    return [null,null];
 }
-if (!TEST_MODE) {
-    const state=flow.get("offsite_intent_v2","persistent");
-    if (state?.phase!=="verified" || state.used!==true || state.mode!=="normal" || state.rc!==true || msg.offsite_release!==true ||
-        state.id!==msg.payload.request_id || state.git!==msg.payload.git_request) return null;
-    flow.set("offsite_intent_v2",{...state,phase:"released"},"persistent");
+if (!raw || !["running","success","failed","deferred","unavailable"].includes(status)) {
+    if (raw && !test) node.error("offsite_backup_result_unrecognized",msg);
+    return [null,null];
 }
-msg._daily_update_test = TEST_MODE;
-msg.payload = {
-    version: 1,
-    event: "daily_update_requested",
-    source: TEST_MODE ? "manual_test" : "offsite_backup",
-    backup_finished_at: msg.payload?.finished_at ?? null,
-    test_mode: TEST_MODE
-};
-node.status({ fill: TEST_MODE ? "blue" : "green", shape: "dot", text: TEST_MODE ? "TESTE preparado" : "backup concluído; solicitando" });
+${offsiteCycleSlot}
+const validId = /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(id);
+${utcReceiptTime}
+const start = time(fields.started_at), end = time(fields.finished_at);
+const collecting = state?.phase==="pending" && !state.id && now-state.at<=30000;
+const matches = state?.id===id;
+const timed = scheduledIntent && end>=state.at-999 && end<=now &&
+    (fields.started_at===undefined || start>=state.at-999 && start<=end);
+const gitMatches = fields.git_request===state?.git && fields.git_status===(state?.mode==="normal"?"success":"deferred");
+const current = readOk && exact && validId && fields.stage==="offsite-backup" && timed;
+const complete = status==="success" && current && healthy && fields.recorder_included==="true" &&
+    ["13","14"].includes(fields.components) && fields.stage_exit==="0" && fields.reason==="completed" &&
+    fields.mode==="production" && fields.readiness==="ok" && !("success_receipt_error" in fields) &&
+    start>=state.at-999 && start<cycleSlot+${offsitePolicy.copyAdmissionMs} && gitMatches;
+const terminal = current && (
+    ["failed","deferred","unavailable"].includes(status) && (!fields.git_request || fields.git_request===state.git) ||
+    complete && exitCodes.length>0
+);
+if (terminal && (matches || collecting)) {
+    if (status==="success") {
+        result.status="failed";
+        result.signature += ":contradictory_exit";
+    }
+    if (matches) {
+        saveIntent({...state,phase:"blocked",terminal:result});
+        report(result);
+    } else {
+        const evidence = state.early_terminal_results ?? [];
+        if (evidence.some(receipt=>receipt.request_id===id)) return [null,null];
+        if (evidence.length===8) {
+            saveIntent({...state,phase:"blocked"});
+            return [null,null];
+        }
+        saveIntent({...state,early_terminal_results:[...evidence,result]});
+    }
+    fail(result);
+    return [null,null];
+}
+if (!state) {
+    // Keep the legacy failure monitor for observations without an active intent.
+    if (["failed","deferred","unavailable"].includes(status) && previous?.signature!==result.signature) {
+        report(result);
+        fail(result);
+    }
+    return [null,null];
+}
+if (!matches) return [null,null];
+if (readOk && exact && status==="running" && state.phase==="accepted" && previous?.signature!==result.signature) report(result);
+if (!complete || exitCodes.length || !state.rc || !["accepted","verified","copy_done"].includes(state.phase)) return [null,null];
+
+// A poll repeats the same fully bound receipt until the DietPi bridge accepts.
+// A different success cannot replace evidence for a receipt already verified.
+if (state.receipt && state.receipt!==raw) return [null,null];
+const releaseDeadline = Math.min(end+${offsitePolicy.updateAfterCopyMs},cycleSlot+${offsitePolicy.updateAfterSlotMs});
+const copy = state.mode==="copy";
+if (!state.receipt) saveIntent({...state,phase:copy?"copy_done":"verified",receipt:raw,releaseDeadline});
+if (previous?.signature!==result.signature || previous.finished_at!==result.finished_at) report(result);
+if (copy && state.phase==="copy_done") return [null,null];
+if (!copy && now>=releaseDeadline) {
+    node.status({fill:"yellow",shape:"ring",text:"Cópia verificada · prazo de updates encerrado"});
+    return [null,null];
+}
+msg.stage_line=raw;
+msg.offsite_release=!copy;
+if (fixture) msg._daily_update_test=true;
+msg.payload={version:1,event:copy?"offsite_copy_only":"offsite_backup_completed",
+    request_id:id,git_request:state.git,status:"success",finished_at:fields.finished_at,mqtt_coordination:mqtt,test_mode:test};
+return [null,msg];`;
+
+const prepareRequest = String.raw`const test = msg._daily_update_test === true || msg.payload?.test_mode === true;
+const fixture = test && msg._offsite_backup_test === true ? msg.offsite_receipt_fixture : undefined;
+if (!test || fixture) {
+    const key="offsite_intent_v2", receipt=msg.payload;
+    const state=fixture ? fixture.intent : flow.get(key,"persistent");
+    const now=fixture ? fixture.now : Date.now();
+    if (state?.phase!=="verified" || state.mode!=="normal" || state.rc!==true ||
+        msg.release!==true || msg.offsite_release!==true || receipt?.event!=="offsite_backup_completed" ||
+        receipt.status!=="success" || state.id!==receipt.request_id || state.git!==receipt.git_request ||
+        !(now<state.releaseDeadline)) return null;
+    // The bridge assigns its own ID. After this point the host receipt must
+    // resolve an uncertain dispatch before the flow can release this cycle.
+    const dispatching={...state,phase:"dispatching",dispatchedAt:now};
+    if (fixture) fixture.intent=dispatching;
+    else flow.set(key,dispatching,"persistent");
+    msg.offsite_request=state.id;
+    msg.git_receipt_id=state.git;
+}
+msg._daily_update_test = test;
+msg.payload = {version:1,event:"daily_update_requested",source:test?"manual_test":"offsite_backup",
+    backup_finished_at:msg.payload?.finished_at ?? null,test_mode:test};
+node.status({fill:test?"blue":"green",shape:"dot",text:test?"TESTE preparado":"backup concluído; solicitando"});
 return msg;`;
+
+const dietpiReceiptStore = String.raw`const key="offsite_intent_v2", dietpiKey="daily_receipt_dietpi_v1", store="persistent";
+const state=flow.get(key,store);
+const accepted=flow.get(dietpiKey,store);
+const matched=state && accepted?.offsite===state.id && accepted?.git===state.git;
+const record = (id,at) => {
+    if (!matched) flow.set(dietpiKey,{id,at,git:state.git,offsite:state.id,used:false},store);
+    if (state.phase!=="released") flow.set(key,{...state,phase:"released"},store);
+};`;
+const dietpiAck = String.raw`${dietpiReceiptStore}
+const reply = /^host-update-request stage=dietpi status=accepted request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)$/.exec(String(msg.payload ?? "").trim());
+if (msg._daily_update_test || msg._offsite_backup_test || state?.phase!=="dispatching" ||
+    msg.offsite_request!==state.id || msg.git_receipt_id!==state.git || msg.rc?.code!==0 || msg.rc.signal ||
+    !reply || matched && accepted.id!==reply[1]) return null;
+record(reply[1],state.dispatchedAt);
+node.status({fill:"green",shape:"dot",text:"pedido aceito"});
+return null;`;
+
+// The locked DietPi worker binds its original stage ID to both receipts.
+// Recover that ID before applying the display's signature deduplication.
+const dietpiHostProof = String.raw`let resumed=false;
+if (!TEST_MODE && msg.rc?.code===0 && !msg.rc.signal) {
+    ${dietpiReceiptStore}
+    ${offsiteCycleSlot}
+    if (state?.mode==="normal" && state.rc===true && scheduledIntent &&
+        ["accepted","verified","dispatching","released"].includes(state.phase)) {
+        const raw=String(receipt ?? "").trim();
+        const fields=Object.create(null);
+        let exact=raw.startsWith("host-update stage=dietpi ") && raw.length<=1024 && !/[\r\n]/.test(raw);
+        for (const item of raw.split(" ").slice(1)) {
+            const pair=/^([a-z_][a-z_0-9]*)=([^ ]+)$/.exec(item);
+            if (!pair) {exact=false; break;}
+            const [,k,v]=pair;
+            if (k in fields && !(k==="stage" && v===fields[k])) exact=false;
+            fields[k]=v;
+        }
+        ${utcReceiptTime}
+        const start=time(fields.started_at), end=time(fields.finished_at), now=Date.now();
+        const deadline=state.releaseDeadline ?? cycleSlot+${offsitePolicy.updateAfterSlotMs};
+        if (exact && /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(requestId) && fields.request_id===requestId &&
+            fields.stage==="dietpi" && fields.status===status && fields.offsite_request===state.id && fields.git_request===state.git &&
+            start>=(state.dispatchedAt ?? state.at)-999 && start<=now && start<deadline &&
+            (status==="running" || start<=end && end<=now) && (!matched || accepted.id===requestId)) {
+            record(requestId,state.dispatchedAt ?? start);
+            resumed=!matched;
+        }
+    }
+}`;
 
 const recordRequest = `const text = String(msg.payload ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0, 400);
 const status = text.match(/\\bstatus=(accepted|coalesced)\\b/)?.[1];
@@ -376,10 +478,10 @@ if (!status || stage !== "${expectedStage}") {
     if (!TEST_MODE) node.error("host_update_stage_result_unrecognized expected=${expectedStage}", msg);
     return [null, null];
 }
-const signature = [stage, requestId, status].join(":");
+${expectedStage === "dietpi" ? dietpiHostProof + "\n" : ""}const signature = [stage, requestId, status].join(":");
 const key = TEST_MODE ? "host_update_${expectedStage}_last_result_v1__test" : "host_update_${expectedStage}_last_result_v1";
 const previous = TEST_MODE ? flow.get(key) : flow.get(key, "persistent");
-if (!TEST_MODE && previous?.signature === signature) return [null, null];
+if (!TEST_MODE && previous?.signature === signature${expectedStage === "dietpi" ? " && !resumed" : ""}) return [null, null];
 const result = {
     version: 1, signature, stage, request_id: requestId, status,
     stage_exit: Number.isFinite(stageExit) ? stageExit : null,
@@ -2587,8 +2689,16 @@ node.status({fill:summary.candidate_count?"yellow":"green",shape:"dot",text:summ
   {
     id: "daily_update_offsite_test_success", type: "inject", z: TAB, g: offsiteBackupGroup,
     name: "TESTE 0B: sucesso verificável", props: [
-      { p: "payload", v: "offsite-backup status=success request_id=test-success components=13 recorder_included=true capture_verified=true remote_verified=true protected=true mqtt_coordination=verified", vt: "str" },
+      { p: "payload", v: "host-update stage=offsite-backup status=success request_id=20000101T040100Z-2 started_at=2000-01-01T04:01:00Z finished_at=2000-01-01T04:01:05Z git_request=20000101T040000Z-1 git_status=success stage_exit=0 components=13 recorder_included=true capture_verified=true remote_verified=true protected=true reason=completed mqtt_coordination=verified readiness=ok mode=production", vt: "str" },
       { p: "_offsite_backup_test", v: "true", vt: "bool" },
+      { p: "rc", v: '{"code":0}', vt: "json" },
+      { p: "offsite_receipt_fixture", v: JSON.stringify({
+        now: Date.parse("2000-01-01T04:01:06Z"),
+        intent: {
+          day:"2000-01-01",slot:Date.parse("2000-01-01T04:00:00Z"),at:Date.parse("2000-01-01T04:00:59Z"),
+          id:"20000101T040100Z-2",git:"20000101T040000Z-1",mode:"normal",phase:"accepted",rc:true,used:false,
+        },
+      }), vt: "json" },
     ], repeat: "", crontab: "", once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
     x: 230, y: 8970, wires: [["daily_update_offsite_parse_result"]],
   },
@@ -2681,7 +2791,8 @@ for (const [i, [slug, stage, from, to, label]] of handoffs.entries()) {
   target.links = [base + "out"];
   dailyNode("dry_run_in").links.push(base + "dry");
   const ack = dailyNode(prefix + "request_ack");
-  if (slug !== "offsite") ack.func = String.raw`const reply = String(msg.payload ?? "").trim();
+  if (slug === "dietpi") ack.func = dietpiAck;
+  else if (slug !== "offsite") ack.func = String.raw`const reply = String(msg.payload ?? "").trim();
 const match = /^host-update-request stage=${stage} status=accepted request_id=([0-9]{8}T[0-9]{6}Z-[0-9]+)$/.exec(reply);
 if (msg.rc?.code !== 0 || msg.rc.signal || !match || msg._daily_update_test || msg._offsite_backup_test) {
     node.status({fill:"yellow",shape:"ring",text:"sem aceite exclusivo"});
@@ -2696,7 +2807,7 @@ return null;`;
   fn("check","Conferir ID, hora e saída",600,80,String.raw`const test = msg._daily_update_test === true;
 const store = test ? "memoryOnly" : "persistent";
 const key = "${key}" + (test ? "__test" : "");
-const ack = flow.get(key,store);
+${slug === "offsite" ? 'const fixture = test && msg._offsite_backup_test === true ? msg.offsite_receipt_fixture : undefined;\n' : ""}const ack = ${slug === "offsite" ? "fixture ? fixture.intent : " : ""}flow.get(key,store);
 const raw = String(msg.stage_line ?? "").trim();
 delete msg.stage_line;
 const fields = Object.create(null);
@@ -2710,9 +2821,9 @@ for (const token of raw.split(" ").slice(1)) {
     fields[k]=v;
 }
 const start = Date.parse(fields.started_at), end = Date.parse(fields.finished_at);
-const now = Date.now();
+const now = ${slug === "offsite" ? "fixture ? fixture.now : " : ""}Date.now();
 const bound = exact && msg.rc?.code === 0 && !msg.rc.signal && fields.mode === "production" &&
-    fields.stage === "${stage}" && ack?.used === false && ack.id === fields.request_id &&
+    fields.stage === "${stage}" && ${slug === "offsite" ? "(test ? ack?.used === false : true) && ack?.id" : "ack?.used === false && ack.id"} === fields.request_id &&
     /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(fields.request_id) &&
     start >= ack.at-999 && start <= end && end <= now && new Date(ack.at).toDateString() === new Date(now).toDateString();
 const success = fields.status === "success" && fields.stage_exit === "0" && !("exit_code" in fields);
@@ -2725,7 +2836,7 @@ const copy = fields.stage !== "offsite-backup" ||
     (/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack?.git) && fields.reason === "completed" &&
      fields.git_status === "success" && fields.git_request === ack.git &&
      ack.phase === "verified" && ack.mode === "normal" && ack.rc === true &&
-     ["13","14"].includes(fields.components) && fields.capture_verified === "true" && fields.remote_verified === "true" &&
+${slug === "offsite" ? "     ((test && !fixture) || (ack.receipt === raw && now < ack.releaseDeadline)) &&\n" : ""}     ["13","14"].includes(fields.components) && fields.capture_verified === "true" && fields.remote_verified === "true" &&
      fields.recorder_included === "true" && fields.protected === "true" && !("success_receipt_error" in fields) &&
      ["verified","not_installed"].includes(fields.mqtt_coordination));
 const keys = ${JSON.stringify(evidenceKeys[stage] ?? [])};
@@ -2742,7 +2853,7 @@ const cli = fields.stage !== "codex-cli" || (() => {
 })();
 const complete = cli && keys.every(k => (k.startsWith("pkg_") ? ["held","changed","unchanged"] :
     ["held","converged","current"]).includes(fields[k]));
-msg.release = bound && ready && copy && ((success && complete) || gate);
+${slug === "offsite" ? "msg.offsite_preview_only = test && !fixture;\n" : ""}msg.release = bound && ready && copy && ((success && complete) || gate);
 if (!test && bound && success && !complete) {
     msg.observer_alert={audience:"owner",severity:"warning",
         title:"Atualizações: recibo incompleto",
@@ -2750,16 +2861,17 @@ if (!test && bound && success && !complete) {
         translations:{en:{title:"Updates: incomplete receipt",message:"Stage ${stage} did not confirm every component. The sequence stopped. What to do: check the receipt in atualizacoes_diarias before retrying."}}};
     node.error("daily_update_component_receipt_missing stage=${stage}",msg);
 }
-if (msg.release) flow.set(key,{...ack,used:true,finished:end},store);
+if (msg.release${slug === "offsite" ? " && test && !fixture" : ""}) flow.set(key,{...ack,used:true,finished:end},store);
 node.status({fill:msg.release?"green":"yellow",shape:msg.release?"dot":"ring",
     text:(test?"TESTE · ":"")+(msg.release?"confirmado":"sem autorização")});
-if (test) msg.payload={status:msg.release?"confirmed":"blocked",test_mode:true};
+if (test${slug === "offsite" ? " && !fixture" : ""}) msg.payload={status:msg.release?"confirmed":"blocked",test_mode:true};
 return msg;`,[base+"authorized"]);
   const branch = (id,name,x,y,property,yes,no) => add(id,"switch",name,x,y,{
     property,propertyType:"msg",rules:[{t:"true"},{t:"else"}],checkall:"false",repair:false,outputs:2,
     wires:[[base+yes],[base+no]]});
   branch("authorized","Liberar?",820,80,"release","boundary","hold");
-  branch("boundary","É teste?",1000,70,"_daily_update_test","dry","out");
+  branch("boundary",slug === "offsite" ? "Só prévia?" : "É teste?",1000,70,
+    slug === "offsite" ? "offsite_preview_only" : "_daily_update_test","dry","out");
   add("out","link out","Seguir para " + target.name,1150,105,{mode:"link",links:[target.id],wires:[]});
   add("dry","link out","Registrar simulação",1150,45,{mode:"link",links:["daily_update_dry_run_in"],wires:[]});
   fn("hold","Reter sem repetir",1000,160,`if (msg._daily_update_test === true) return msg;
@@ -2864,7 +2976,7 @@ for (const [id,key] of Object.entries(msg.sources)) {
     let state=r?.maintenance==="refused" && r?.status==="success" ? "deferred" : r?.status ?? r?.state;
     if (id==="offsite" && state==="success"){
         const intent=get("offsite_intent_v2");
-        if(!intent || intent.id!==r.request_id || !["verified","released","copy_done"].includes(intent.phase))state="incomplete";
+        if(!intent || intent.id!==r.request_id || !["verified","dispatching","released","copy_done"].includes(intent.phase))state="incomplete";
     }
     if (state==="success" && ["core","containers","dietpi","codex"].includes(id)) {
         const ack=get("daily_receipt_"+(id==="codex"?"codex_cli":id)+"_v1");

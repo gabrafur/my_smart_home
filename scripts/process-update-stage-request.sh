@@ -39,7 +39,9 @@ publish_result() {
   temporary="$trigger_dir/$stage-result.$$"
   umask 007
   printf '%s\n' "$1" > "$temporary"
+  if [ "$stage" = dietpi ] && [ -n "$git_binding" ]; then sync -- "$temporary"; fi
   mv "$temporary" "$result_file"
+  if [ "$stage" = dietpi ] && [ -n "$git_binding" ]; then sync -- "$trigger_dir"; fi
 }
 
 restore_request() {
@@ -56,6 +58,25 @@ unresolved() {
   mv "$processing_file" "$trigger_dir/$stage-unresolved-$$"
   exit 70
 }
+git_binding=""
+if [ "$stage" = dietpi ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
+  git_binding=$(/usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" reserve-update "$request_id" "$resuming") || {
+    case "$?" in
+      76) # Bound terminal result already exists. Leave the observer on the first ID.
+        sync -- "$result_file" "$trigger_dir" || exit 74
+        rm -f -- "$processing_file"
+        exit 0 ;;
+      78) disposition=refused-admission ;;
+      79) disposition=refused-legacy ;;
+      # Incomplete evidence, I/O error or ambiguous crash. Keep the original
+      # queue record (including its ID), never replace the earlier result.
+      *) disposition=unresolved ;;
+    esac
+    held=$(mktemp "$trigger_dir/$stage-$disposition-XXXXXXXX")
+    mv -T -- "$processing_file" "$held"
+    exit 70
+  }
+fi
 case "$stage:$resuming" in
   offsite-backup:true|dietpi:true|home-assistant-core:true|containers:true|codex-cli:true|raspberry-vault:true)
     # A crash after the atomic result rename can leave a stale claim.
@@ -75,10 +96,6 @@ case "$stage" in
   *) trap 'restore_request; exit 75' HUP INT TERM ;;
 esac
 
-if [ "$stage" = dietpi ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
-  /usr/bin/python3 -I -B "$script_dir/offsite-continuity.py" reserve-update || unresolved
-fi
-git_binding=""
 # A late Git success cannot start a second capture after a standalone
 # admission, including an interrupted one. Both workers hold the daily lock.
 if [ "$stage" = offsite-backup ] && [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
@@ -90,7 +107,9 @@ if [ "$stage" = offsite-backup ] && [ "$trigger_dir" = "$repo_root/homeassistant
   fi
 fi
 
-publish_result "host-update stage=$stage status=running request_id=$request_id started_at=$started_at"
+running="host-update stage=$stage status=running request_id=$request_id started_at=$started_at"
+if [ "$stage" = dietpi ] && [ -n "$git_binding" ]; then running="$running $git_binding"; fi
+publish_result "$running"
 rm -f -- "$detail_file"
 # A last-detail file is a diagnostic cache. Bind the two CLI receipts to
 # this invocation before publishing the result that Node-RED consumes.

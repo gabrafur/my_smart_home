@@ -245,24 +245,32 @@ const preparedTest = prepare(
 );
 assert.equal(preparedTest.payload.test_mode, true);
 
-const prepareOffsite = new Function("msg", "node", "flow", node("daily_update_offsite_prepare").func);
+const offsiteSlot = Date.parse("2026-12-18T04:00:00Z");
+const offsiteStart = Date.parse("2026-12-18T04:01:05Z");
+let offsiteNow = offsiteStart;
+class OffsiteClock extends Date {
+  static now() { return offsiteNow; }
+}
+const offsiteFn = id => new Function("msg", "node", "flow", "Date", node("daily_update_" + id).func);
+const prepareOffsite = (msg, node, flow) => offsiteFn("offsite_prepare")(msg, node, flow, OffsiteClock);
 const offsiteErrors = [];
 const offsiteRuntimeNode = { ...runtimeNode, error(value) { offsiteErrors.push(value); } };
 assert.equal(prepareOffsite(
   { payload: { event: "git_backup_completed", status: "failed" } }, offsiteRuntimeNode, flow,
 ), null);
-const parseOffsite = new Function("msg", "node", "flow", node("daily_update_offsite_parse_result").func);
-const ackOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_ack").func);
-const doneOffsite = new Function("msg","node","flow",node("daily_update_offsite_request_complete").func);
+const parseOffsite = (msg, node, flow) => offsiteFn("offsite_parse_result")(msg, node, flow, OffsiteClock);
+const ackOffsite = (msg, node, flow) => offsiteFn("offsite_request_ack")(msg, node, flow, OffsiteClock);
+const doneOffsite = (msg, node, flow) => offsiteFn("offsite_request_complete")(msg, node, flow, OffsiteClock);
 const gitId="20261218T040001Z-41", stageId="20261218T040100Z-42";
-for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn","receiptBeforeAck","failureBeforeBridge","failureBeforeSuccess","interleavedFailures","correctedEarlyFailure","otherFailureBeforeBridge","errorExit","copyErrorExit","duplicateExit","zeroExit","lost","coalesced","wrong","wrongGit","noAck","noReturn","failure","badReceipt","reversed","late","terminal","stderr","missingBinding"]) {
+for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn","receiptBeforeAck","failureBeforeBridge","failureBeforeSuccess","interleavedFailures","correctedEarlyFailure","otherFailureBeforeBridge","errorExit","copyErrorExit","duplicateExit","zeroExit","lost","coalesced","wrong","wrongGit","noAck","noReturn","failure","badReceipt","reversed","late","terminal","stderr","missingBinding","badRead","badToken","interrupted","expired","lateReopen","absoluteDeadline","expiryInTransit","legacyUsed"]) {
+  offsiteNow = offsiteStart;
   const local=new Map();
   const ctx={get:(k,s)=>local.get(s+k),set:(k,v,s)=>local.set(s+k,structuredClone(v))};
   const copy=["copy","copyBeforeReturn","copyErrorExit"].includes(scenario);
-  const msg={copy_only:copy,git_deadline:Date.now()+60000,payload:{origin:"scheduled",request_id:gitId,
+  const msg={copy_only:copy,git_slot:offsiteSlot,git_deadline:offsiteNow+60000,payload:{origin:"scheduled",request_id:gitId,
     event:copy?"git_backup_deferred_copy":"git_backup_completed",status:copy?"deferred":"success",
     reason:copy?"validation_busy":"none",bridge_deferred:copy}};
-  const now=new Date().toISOString();
+  const now=new Date(offsiteNow).toISOString();
   const request=prepareOffsite(structuredClone(msg),offsiteRuntimeNode,ctx);
   assert.equal(request.payload.source,copy?"git_deferred":"git_backup");
   assert.equal(prepareOffsite(structuredClone(msg),offsiteRuntimeNode,ctx),null);
@@ -287,7 +295,7 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
   if (scenario === "duplicateExit") receipt += " exit_code=0 exit_code=75";
   if (scenario === "zeroExit") receipt += " exit_code=0";
   if(scenario==="late") receipt=receipt.replace(now,"2020-01-01T00:00:00Z");
-  if(scenario==="terminal") parseOffsite({payload:receipt.replace("status=success","status=failed")},offsiteRuntimeNode,after);
+  if(scenario==="terminal") parseOffsite({payload:receipt.replace("status=success","status=failed"),rc:{code:0}},offsiteRuntimeNode,after);
   if(scenario==="missingBinding") receipt=receipt.replace(" git_request="+gitId,"");
   const earlyFailure = ["failureBeforeBridge", "failureBeforeSuccess", "interleavedFailures", "correctedEarlyFailure", "otherFailureBeforeBridge"].includes(scenario);
   let initialReceipt = earlyFailure ? receipt.replace("status=success", "status=failed") : receipt;
@@ -296,12 +304,12 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
   if (earlyReceipt) {
     if (scenario === "correctedEarlyFailure") {
       const incomplete = initialReceipt.replace("finished_at="+now, "finished_at=invalid");
-      assert.equal(parseOffsite({payload:incomplete},offsiteRuntimeNode,ctx)[1], null, scenario);
+      assert.equal(parseOffsite({payload:incomplete,rc:{code:0}},offsiteRuntimeNode,ctx)[1], null, scenario);
     }
-    assert.equal(parseOffsite({payload:initialReceipt},offsiteRuntimeNode,ctx)[1], null, scenario);
+    assert.equal(parseOffsite({payload:initialReceipt,rc:{code:0}},offsiteRuntimeNode,ctx)[1], null, scenario);
     if (scenario === "interleavedFailures") {
       const unrelated = initialReceipt.replace(stageId, stageId + "9");
-      assert.equal(parseOffsite({payload:unrelated},offsiteRuntimeNode,ctx)[1], null, scenario);
+      assert.equal(parseOffsite({payload:unrelated,rc:{code:0}},offsiteRuntimeNode,ctx)[1], null, scenario);
     }
     if (scenario !== "copyBeforeReturn") ack();
     if (scenario !== "receiptBeforeAck") done();
@@ -309,30 +317,132 @@ for (const scenario of ["normal","copy","receiptBeforeBridge","copyBeforeReturn"
     restored.clear();
     for (const [key, value] of local) restored.set(key, structuredClone(value));
   }
-  const output=parseOffsite({payload:terminalReceipt,rc:{code:0}},offsiteRuntimeNode,after)[1];
+  const read = (line=terminalReceipt,rc={code:0}) => parseOffsite({payload:line,rc},offsiteRuntimeNode,after)[1];
+  const stateKey = "offsite_intent_v2", displayKey = "offsite_backup_last_result_v1";
+  const active = () => after.get(stateKey,"persistent");
+  const display = () => after.get(displayKey,"persistent");
+  const reload = () => {
+    const saved = JSON.parse(JSON.stringify([...restored]));
+    restored.clear();
+    for (const [key, value] of saved) restored.set(key,value);
+  };
+  if (scenario==="badRead") assert.equal(read(receipt,{code:1}),null);
+  if (scenario==="badToken") assert.equal(read(receipt+" invalid"),null);
+  if (scenario==="lateReopen") offsiteNow=Date.parse("2026-12-18T19:00:00Z");
+  if (scenario==="absoluteDeadline") {
+    offsiteNow=Date.parse("2026-12-18T05:00:00Z");
+    const finished=receipt.replace("finished_at="+now,"finished_at=2026-12-18T04:58:00Z");
+    assert.equal(read(finished),null,"the cutoff allows no daytime handoff even from a fresh copy");
+    assert.equal(display().status,"success");
+    continue;
+  }
+  if (scenario==="expired") offsiteNow+=10*60_000;
+  if (scenario==="legacyUsed") {
+    after.set(stateKey,{...active(),phase:"verified",used:true},"persistent");
+    reload();
+  }
+  const output=read();
   if (["failureBeforeBridge", "failureBeforeSuccess", "interleavedFailures", "correctedEarlyFailure"].includes(scenario)) {
     assert.equal(after.get("offsite_intent_v2", "persistent").phase, "blocked");
     assert.equal(parseOffsite({payload:receipt},offsiteRuntimeNode,after)[1], null, scenario);
+  }
+  if (["terminal","failureBeforeBridge","failureBeforeSuccess","interleavedFailures","correctedEarlyFailure"].includes(scenario)) {
+    const failure=display();
+    assert.equal(failure.status,"failed");
+    restored.delete("persistent"+displayKey); // Interrupt between writes to the intent and display.
+    reload();
+    assert.equal(read(receipt),null);
+    assert.deepEqual(display(),failure);
   }
   if (contradiction) {
     assert.equal(output, null, scenario);
     assert.equal(after.get("offsite_intent_v2", "persistent").phase, "blocked");
     assert.equal(after.get("offsite_backup_last_result_v1", "persistent").status, "failed");
-  } else if (["normal","reversed","receiptBeforeBridge","receiptBeforeAck","otherFailureBeforeBridge"].includes(scenario)) {
+  } else if (["normal","reversed","receiptBeforeBridge","receiptBeforeAck","otherFailureBeforeBridge","badRead","badToken","interrupted","expiryInTransit","legacyUsed"].includes(scenario)) {
     assert.ok(output, scenario);
     assert.equal(output.offsite_release,true);
-    const check = new Function("msg","node","flow",node("daily_update_check_offsite_check").func);
-    assert.equal(prepare(structuredClone(output),runtimeNode,after),null);
-    assert.equal(check(structuredClone(output),runtimeNode,after).release,true);
-    assert.equal(check(structuredClone(output),runtimeNode,after).release,false);
-    assert.equal(prepare(structuredClone(output),runtimeNode,after).payload.event,"daily_update_requested");
-    assert.equal(prepare(output,runtimeNode,after),null);
+    const check = msg => offsiteFn("check_offsite_check")(msg,runtimeNode,after,OffsiteClock);
+    const dispatch = msg => offsiteFn("prepare_request")(msg,runtimeNode,after,OffsiteClock);
+    const bridge = msg => offsiteFn("request_ack")(msg,runtimeNode,after,OffsiteClock);
+    const dietpiId="20261218T040105Z-43";
+    const acceptedReply="host-update-request stage=dietpi status=accepted request_id="+dietpiId;
+    assert.equal(dispatch(structuredClone(output)),null,"the downstream gate must validate the bound proof");
+    if (scenario==="interrupted") {
+      reload(); // After proof persistence, before the first output reaches the gate.
+      assert.equal(active().phase,"verified");
+      assert.equal(check(read()).release,true);
+      reload(); // After the gate, before its output reaches the request.
+    }
+    const checked=check(read());
+    assert.equal(checked.release,true);
+    if (scenario==="expiryInTransit") {
+      offsiteNow+=10*60_000;
+      assert.equal(dispatch(checked),null,"the cutoff is rechecked just before dispatch");
+      continue;
+    }
+    const dispatched=dispatch(checked);
+    assert.equal(dispatched.payload.event,"daily_update_requested");
+    assert.equal(active().phase,"dispatching");
+    reload(); // After dispatching, only a matching host proof or ACK can reconcile.
+    assert.equal(read(),null);
+    assert.equal(dispatch(checked),null);
+    bridge({...dispatched,payload:acceptedReply.replace("accepted","coalesced"),rc:{code:0}});
+    bridge({...dispatched,payload:acceptedReply,offsite_request:"different",rc:{code:0}});
+    assert.equal(active().phase,"dispatching");
+    if (scenario==="interrupted") {
+      const proof="host-update stage=dietpi status=running request_id="+dietpiId+" started_at="+now+
+        " offsite_request="+stageId+" git_request="+gitId;
+      const dietpiRead = (payload,rc={code:0}) => offsiteFn("parse_result")({payload,rc},runtimeNode,after,OffsiteClock);
+      for (const invalid of [proof.replace(stageId,stageId+"9"),proof.replace(gitId,gitId+"9"),proof+" git_request="+gitId]) {
+        dietpiRead(invalid);
+        assert.equal(active().phase,"dispatching");
+      }
+      dietpiRead(proof,{code:1});
+      assert.equal(active().phase,"dispatching");
+      const saved = active();
+      for (const phase of ["accepted","verified","dispatching"]) {
+        // The filesystem cache can roll back prior intent writes while the
+        // locked worker's own receipt survives independently.
+        restored.delete("persistentdaily_receipt_dietpi_v1");
+        after.set(stateKey,{...saved,phase,...(phase==="accepted"?{receipt:undefined,releaseDeadline:undefined}: {})},"persistent");
+        reload();
+        dietpiRead(proof);
+        assert.equal(active().phase,"released");
+        assert.equal(after.get("daily_receipt_dietpi_v1","persistent").id,dietpiId);
+      }
+      after.set(stateKey,{...active(),phase:"dispatching"},"persistent"); // Crash after DietPi receipt persistence.
+      reload();
+      dietpiRead(proof);
+    } else bridge({...dispatched,payload:acceptedReply,rc:{code:0}});
+    assert.equal(active().phase,"released");
+    assert.equal(after.get("daily_receipt_dietpi_v1","persistent").offsite,stageId);
   } else if(copy) {
     assert.ok(output, scenario);
     assert.equal(output.offsite_release,false);
     assert.equal(prepare(output,runtimeNode,after),null);
-  } else assert.equal(output,null,scenario);
-  assert.equal(parseOffsite({payload:terminalReceipt},offsiteRuntimeNode,after)[1],null);
+  } else {
+    assert.equal(output,null,scenario);
+    if (["expired","lateReopen"].includes(scenario)) {
+      assert.equal(active().phase,"verified");
+      assert.equal(display().status,"success");
+    }
+    if (["badReceipt","missingBinding","wrongGit","late"].includes(scenario)) {
+      assert.equal(active().phase,"accepted",scenario);
+      const repaired="host-update stage=offsite-backup status=success request_id="+stageId+" started_at="+now+" finished_at="+now+
+        " git_request="+gitId+" git_status=success stage_exit=0 components=13 recorder_included=true capture_verified=true remote_verified=true protected=true reason=completed mqtt_coordination=verified readiness=ok mode=production";
+      assert.ok(read(repaired),scenario);
+    }
+  }
+  assert.equal(read(),null);
+}
+{
+  const candidate = {copy_only:false,git_slot:offsiteSlot,payload:{
+    event:"git_backup_completed",status:"success",reason:"none",origin:"scheduled",request_id:gitId
+  }};
+  offsiteNow=offsiteSlot+20*60_000;
+  assert.equal(prepareOffsite({...candidate,git_deadline:offsiteNow+1},offsiteRuntimeNode,flow),null);
+  offsiteNow=offsiteStart;
+  assert.equal(prepareOffsite({...candidate,git_slot:offsiteSlot-3600_000,git_deadline:offsiteNow+1},offsiteRuntimeNode,flow),null);
 }
 for (const [components, status] of [["13", "success"], ["14", "success"], ["12", "failed"], ["15", "failed"], ["", "failed"]]) {
   const sample = parseOffsite({ _offsite_backup_test: true,
@@ -352,6 +462,66 @@ for (const state of ["verified", "failed", "unknown", ""]) {
   assert.equal(sample[0].payload.mqtt_coordination, state || "unknown");
   assert.equal(sample[1], null, "manual result follows the shared dry-run path");
 }
+// Replay the physical inject through the actual wires. Only the operations
+// of Node-RED's pure inject, function, link and switch nodes are simulated.
+function replayOffsiteSuccess(editInput = () => {}) {
+  const inject = node("daily_update_offsite_test_success");
+  assert.equal(inject.type,"inject");
+  const msg = Object.fromEntries(inject.props.map(({p,v,vt}) => {
+    assert.ok(["str","json","bool"].includes(vt));
+    return [p, vt==="str"?v:JSON.parse(v)];
+  }));
+  editInput(msg);
+  const visits=[inject.id], memory=new Map();
+  const context={
+    get(key,store="memoryOnly") { assert.equal(store,"memoryOnly"); return memory.get(key); },
+    set(key,value,store="memoryOnly") { assert.equal(store,"memoryOnly"); memory.set(key,structuredClone(value)); },
+  };
+  const runtime={status(){},error:assert.fail,warn:assert.fail};
+  const deliver = (targets,message) => {
+    for (const target of targets) {
+      const next = node(target);
+      visits.push(next.id);
+      if (next.type==="function") {
+        const result = new Function("msg","node","flow",next.func)(message,runtime,context);
+        const outputs = Array.isArray(result)?result:[result];
+        outputs.forEach((output,index) => { if (output) deliver(next.wires[index],output); });
+      } else if (next.type==="switch") {
+        assert.equal(next.propertyType,"msg");
+        const value=message[next.property];
+        const index=next.rules.findIndex(rule=>rule.t==="else" ||
+          rule.t==="true" && value===true || rule.t==="false" && value===false);
+        if (index>=0) deliver(next.wires[index],message);
+      } else if (next.type==="link in" || next.type==="link out") {
+        deliver(next.type==="link in"?next.wires[0]:next.links,message);
+      } else assert.fail("Manual offsite success reached a side-effect node: "+next.id);
+    }
+  };
+  deliver(inject.wires[0],msg);
+  return {visits,msg,terminal:memory.get("daily_update_last_dry_run_v1")};
+}
+
+const visualOffsite = replayOffsiteSuccess();
+const gates = ["offsite_test_success","offsite_parse_result","offsite_release","check_offsite_check",
+  "check_offsite_authorized","check_offsite_boundary","prepare_request","route_test",
+  "request_test_out","dry_run_terminal"].map(id=>"daily_update_"+id);
+assert.deepEqual(visualOffsite.visits.filter(id=>gates.includes(id)),gates);
+assert.ok(!visualOffsite.visits.includes("daily_update_offsite_result_test_out"));
+assert.equal(visualOffsite.terminal.simulated,true);
+assert.equal(visualOffsite.terminal.dispatched,false);
+assert.equal(visualOffsite.terminal.apt_commands_sent,false);
+assert.equal(visualOffsite.msg.offsite_receipt_fixture.intent.phase,"dispatching");
+for (const reject of [
+  msg => { msg.offsite_receipt_fixture.intent.git += "9"; },
+  msg => { msg.offsite_receipt_fixture.now += 10*60_000; },
+  msg => { msg.rc.code=1; },
+]) {
+  const blocked=replayOffsiteSuccess(reject);
+  assert.ok(blocked.visits.includes("daily_update_offsite_parse_result"));
+  assert.ok(!blocked.visits.includes("daily_update_prepare_request"));
+  assert.equal(blocked.terminal,undefined);
+}
+
 const offsiteFailureCount = offsiteErrors.length;
 assert.deepEqual(parseOffsite({
   payload: "offsite-backup status=failed request_id=prod-fail components=13 recorder_included=true capture_verified=true remote_verified=false protected=true",
@@ -826,10 +996,12 @@ for (const [slug, stage, next] of [
   ["core","home-assistant-core","containers_request_in"],["containers","containers","codex_cli_request_in"],
   ["codex_cli","codex-cli","dependency_chain_in"],
 ]) {
+  const step = (id,msg) => slug==="offsite" ? offsiteFn(id)(msg,runtimeNode,flow,OffsiteClock) : runStep(id,msg);
+  if (slug==="offsite") offsiteNow=offsiteStart;
   const base = "check_" + slug + "_";
   const prefix = slug === "dietpi" ? "" : slug + "_";
   const bound = node("daily_update_" + base + "boundary");
-  assert.equal(bound.property,"_daily_update_test");
+  assert.equal(bound.property,slug === "offsite" ? "offsite_preview_only" : "_daily_update_test");
   assert.deepEqual(bound.wires,[["daily_update_"+base+"dry"],["daily_update_"+base+"out"]]);
   assert.deepEqual(node("daily_update_"+base+"out").links,["daily_update_"+next]);
   assert.deepEqual(node("daily_update_"+next).links,["daily_update_"+base+"out"]);
@@ -838,20 +1010,24 @@ for (const [slug, stage, next] of [
   const key = slug === "offsite" ? "offsite_intent_v2" : "daily_receipt_" + slug + "_v1";
   const reply = "host-update-request stage="+stage+" status=accepted request_id="+id;
   for (const [payload,code] of [[reply,1],[reply.replace("accepted","coalesced"),0],[reply+" invalid",0]]) {
-    runStep(prefix+"request_ack",{payload,rc:{code}});
+    step(prefix+"request_ack",{payload,rc:{code}});
     assert.equal(flow.get(key),undefined);
   }
   const accept = () => {
-    const intent = {offsite_git:"20000101T040000Z-1"};
-    if (slug==="offsite" && !flow.get(key)) flow.set(key,{phase:"pending",git:intent.offsite_git,
-      day:new Date().toISOString().slice(0,10),at:Date.now(),mode:"normal",used:false});
-    runStep(prefix+"request_ack",{...intent,payload:reply,rc:{code:0}});
-    if (slug==="offsite") runStep("offsite_request_complete",{...intent,payload:{code:0}});
+    const git = "20000101T040000Z-1", offsite = "20261218T040100Z-42";
+    const intent = {offsite_git:git,offsite_request:offsite,git_receipt_id:git};
+    if (slug==="offsite" && !flow.get(key)) flow.set(key,{phase:"pending",git,
+      day:new Date(offsiteNow).toISOString().slice(0,10),at:offsiteNow,mode:"normal"});
+    if (slug==="dietpi" && !flow.get(key)) flow.set("offsite_intent_v2",{
+      id:offsite,git,phase:"dispatching",dispatchedAt:Date.now()
+    });
+    step(prefix+"request_ack",{...intent,payload:reply,rc:{code:0}});
+    if (slug==="offsite") step("offsite_request_complete",{...intent,payload:{code:0}});
   };
   accept();
   const accepted = structuredClone(flow.get(key));
   assert.equal(accepted.id,id);
-  const stamp = new Date().toISOString();
+  const stamp = new Date(slug==="offsite" ? offsiteNow : Date.now()).toISOString();
   const details = {
     containers: " image_portainer=converged image_mosquitto=current image_matter_server=current image_zigbee2mqtt=current image_nodered=held image_appdaemon=held",
     core:" image_homeassistant=current",dietpi:" pkg_dropbear=held pkg_dropbear_bin=held pkg_bluez=unchanged pkg_libtomcrypt1=changed pkg_docker_ce=unchanged pkg_docker_ce_cli=unchanged pkg_docker_ce_rootless_extras=unchanged pkg_containerd_io=unchanged pkg_docker_compose_plugin=unchanged pkg_docker_buildx_plugin=unchanged pkg_docker_model_plugin=unchanged"
@@ -860,7 +1036,7 @@ for (const [slug, stage, next] of [
     " finished_at="+stamp+" stage="+stage+" stage_exit=0"+
     (slug === "codex_cli" ? " codex-cli-update status=success action=current from=1.2.3 to=1.2.3 mode=production" : " mode=production readiness=ok")+(details[slug]??"")+
     (slug === "offsite" ? " git_request=20000101T040000Z-1 git_status=success reason=completed components=13 recorder_included=true capture_verified=true remote_verified=true protected=true mqtt_coordination=not_installed" : "");
-  const gate = (stage_line,code=0) => runStep(base+"check",{stage_line,rc:{code}}).release;
+  const gate = (stage_line,code=0) => step(base+"check",{stage_line,rc:{code}}).release;
   assert.equal(gate(line,1),false);
   if (slug==="codex_cli") for(const bad of ["","vault=current","codex-cli-update status=success action=current","codex-cli-update status=success action=updated from=1.2.3 to=1.2.4"]) {
     assert.equal(gate(line.replace("codex-cli-update status=success action=current from=1.2.3 to=1.2.3",bad)),false);
@@ -881,25 +1057,25 @@ for (const [slug, stage, next] of [
     }
     assert.equal(gate(line+" success_receipt_error=1"),false);
   }
-  const sample = payload => runStep(base+"sample",{payload,_daily_update_test:true});
+  const sample = payload => step(base+"sample",{payload,_daily_update_test:true});
   assert.equal(sample("reset"),null);
   for (const [input,expected] of [["invalid",false],["valid",true],["valid",false]]) {
-    const sim = runStep(base+"check",sample(input));
+    const sim = step(base+"check",sample(input));
     assert.equal(sim.release,expected);
     runStep("dry_run_terminal",sim);
     assert.equal(flow.get("daily_update_last_dry_run_v1").dispatched,false);
     assert.equal(flow.get("daily_update_last_dry_run_v1").simulated,true);
   }
   assert.deepEqual(flow.get(key),accepted);
-  const parsed = runStep(prefix+"parse_result",{payload:line,rc:{code:0}})[1];
+  const parsed = step(prefix+"parse_result",{payload:line,rc:{code:0}})[1];
   if (slug === "offsite") {
     assert.equal(gate(line.replace("git_status=success","git_status=deferred")),false);
     assert.equal(gate(line.replace("040000Z-1","040000Z-2")),false);
   }
-  assert.equal(runStep(base+"check",parsed).release,true);
+  assert.equal(step(base+"check",parsed).release,true);
   assert.equal(parsed.stage_line,undefined);
   accept();
-  assert.equal(gate(line),false);
+  assert.equal(gate(line),slug==="offsite");
   if (slug === "core") {
     flow.set(key,accepted);
     const refused = line.replace("status=success","status=failed").replace("stage_exit=0","exit_code=1 stage_exit=1 reason=unsupported_icloud_core_version");
@@ -913,12 +1089,12 @@ for (const [slug, stage, next] of [
       const payload = bad.replace(id,fresh);
       flow.set(key,{...accepted,id:fresh,used:false});
       assert.equal(runStep(prefix+"parse_result",{payload,rc:{code:0}})[1],null);
-      assert.equal(runStep(base+"check",{stage_line:payload,rc:{code:0},
+      assert.equal(step(base+"check",{stage_line:payload,rc:{code:0},
         payload:{released_after_gate:payload.includes(reason)?reason:"unsupported_unknown"}}).release,false);
     }
     flow.set(key,accepted);
     assert.equal(gate(refused),false);
-    assert.equal(runStep(base+"check",runStep(prefix+"parse_result",{payload:refused,rc:{code:0}})[1]).release,true);
+    assert.equal(step(base+"check",runStep(prefix+"parse_result",{payload:refused,rc:{code:0}})[1]).release,true);
   }
 }
 assert.equal(JSON.parse(node("daily_update_dependency_policy").rules[0].to).auto_apply,false);

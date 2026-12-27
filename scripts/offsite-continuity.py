@@ -154,26 +154,97 @@ def admit(root, now):
     print(f"git_request={identity} git_status={result['status']}")
 
 
-def reserve_update(root, now):
+def reserve_update(root, now, expected, resuming):
     # A stale cached accepted context must not start DietPi twice after a crash.
-    claim = root / ".local-state/offsite-backup-evidence" / ("offsite-stage-" + now.date().isoformat())
+    daily = root / "homeassistant/.daily-update-trigger"
+    queued = daily / "dietpi-processing"
+    if queued.is_symlink() or not queued.is_file() or queued.stat().st_size > 128:
+        raise ValueError("invalid DietPi claim")
+    entry = queued.read_bytes()
+    request = entry.removesuffix(b"\n").decode("ascii")
+    if request != expected or not ID.fullmatch(request) or entry != (request + "\n").encode("ascii"):
+        raise ValueError("invalid DietPi request")
+    requested = datetime.strptime(request.split("-", 1)[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    day = requested.astimezone(LOCAL).date()
+    claim = root / ".local-state/offsite-backup-evidence" / ("offsite-stage-" + day.isoformat())
+    marker = claim / "update"
+    result = daily / "dietpi-result"
+    reserved = marker.exists() or marker.is_symlink()
+    if reserved or result.exists() or result.is_symlink():
+        # Either trace can survive alone. Only an exact terminal receipt is
+        # reusable. Other evidence of this cycle precludes a second effect.
+        try:
+            original = fields(marker) if reserved else None
+            previous = fields(result)
+            previous_day = instant(previous.get("started_at") or previous["finished_at"]).date()
+            terminal = (previous["stage"] == "dietpi" and previous_day == day
+                        and ID.fullmatch(previous["request_id"])
+                        and previous["status"] in ("success", "failed", "deferred"))
+            legacy = (original is None or set(original) == {"request_id"})
+            if terminal and legacy and not {"git_request", "offsite_request"}.intersection(previous):
+                if resuming and previous["request_id"] == request:
+                    return 76  # Existing legacy terminal for this interrupted claim.
+                if reserved and original["request_id"] == fields(claim / "intent")["request_id"]:
+                    return 79  # Legacy reservation excludes a new effect, no new binding.
+                return 77
+        except (OSError, ValueError, KeyError):
+            return 77
+        try:
+            intent = fields(claim / "intent")
+        except (FileNotFoundError, ValueError, KeyError):
+            return 77 if reserved or previous_day >= day or resuming else 78
+        try:
+            same_copy = previous.get("offsite_request") == intent["request_id"]
+            same_git = previous.get("git_request") == intent["git_request"]
+            if (terminal and same_copy and same_git and intent["status"] == "success"
+                    and ID.fullmatch(intent["request_id"]) and ID.fullmatch(intent["git_request"])
+                    and (original is None or original == dict(request_id=intent["request_id"],
+                                                              dietpi_request=previous["request_id"]))
+                    and instant(previous["started_at"]) <= instant(previous["finished_at"]) <= now):
+                return 76
+            if reserved or same_copy or same_git or previous_day >= day:
+                return 77
+        except (ValueError, KeyError):
+            return 77
+    if resuming:
+        return 77
+    # A retained request can still represent an effect. Refuse new work
+    # until the earlier operation is reconciled.
+    if next(daily.glob("dietpi-unresolved-*"), None) is not None:
+        return 78
     intent = fields(claim / "intent")
-    stage = fields(root / "homeassistant/.daily-update-trigger/offsite-backup-result")
+    stage = fields(daily / "offsite-backup-result")
+    # Only the consumer sees time spent waiting for the cron tick and lock.
+    # Enforce the canvas expiry at the last durable reservation before effects.
+    start = now.replace(hour=1, minute=0, second=0, microsecond=0)
+    completed = instant(stage["finished_at"])
+    deadline = min(start + timedelta(hours=1), completed + timedelta(minutes=10))
+    if (not start <= instant(stage["started_at"]) < start + timedelta(minutes=20)
+            or not completed <= requested <= now < deadline
+            or now - requested > timedelta(seconds=120)):
+        raise ValueError("expired DietPi admission")
     git = fields(root / "homeassistant/.git-backup-trigger/result")
     if (not dependencies_ready(root, now) or intent["status"] != "success"
             or stage["git_status"] != "success" or stage["request_id"] != intent["request_id"]
             or stage["git_request"] != intent["git_request"] or git["request_id"] != stage["git_request"]):
         raise ValueError("unbound receipt")
-    record(claim / "update", "request_id=" + stage["request_id"])
+    record(marker, f"request_id={stage['request_id']} dietpi_request={request}")
+    if datetime.now(LOCAL) >= deadline:
+        return 78
+    print(f"offsite_request={stage['request_id']} git_request={stage['git_request']}")
+    return 0
 
 
 def main():
     now = datetime.now(LOCAL)
     if sys.argv[1:] == ["dependencies"]:
         return 0 if dependencies_ready(ROOT, now) else 75
-    if sys.argv[1:] == ["reserve-update"]:
-        reserve_update(ROOT, now)
-        return 0
+    if len(sys.argv) == 4 and sys.argv[1] == "reserve-update" and sys.argv[3] in ("true", "false"):
+        resuming = sys.argv[3] == "true"
+        try:
+            return reserve_update(ROOT, now, sys.argv[2], resuming)
+        except (FileNotFoundError, ValueError, KeyError):
+            return 77 if resuming else 78  # A new request failed admission before execution.
     if sys.argv[1:] == ["admit"]:
         admit(ROOT, now)
         return 0
