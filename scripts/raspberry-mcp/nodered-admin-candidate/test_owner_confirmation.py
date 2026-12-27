@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import coordination as c
@@ -284,7 +285,9 @@ class OwnerTests(unittest.TestCase):
                   set_fields={'func':'b'},unset_fields=[])],engine.digest(obj.engine_policy),self.now,ttl=3600)
         journal=engine.Journal(self.folder)
         op=plan['operation_id']
-        journal.register(plan)
+        space = SimpleNamespace(f_bavail=engine.MIN_FREE_BYTES // 4096, f_frsize=4096)
+        with patch.object(engine.os, 'statvfs', return_value=space):
+            journal.register(plan)
         journal.write(op,'validation.json',dict(plan_sha256=engine.digest(plan)))
         profile=dict(model='fixture',effort='high')
         review=dict(expires_at=self.now+300,observed_at=self.now,author_profile=profile,

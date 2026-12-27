@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -102,6 +103,12 @@ class Coordinator:
 
 
 class CandidateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Keep the real journal checks, independent of the temporary mount's capacity.
+        space = SimpleNamespace(f_bavail=E.MIN_FREE_BYTES // 4096, f_frsize=4096)
+        cls.enterClassContext(mock.patch.object(E.os, 'statvfs', return_value=space))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.state = Path(self.tmp.name) / 'journal'

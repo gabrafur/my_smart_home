@@ -22,7 +22,7 @@
     "public_source_validator.py": "70e46341e91ad2ee7fb3453165b68f5ef5c628b5ba667502dbc4233817d9294e",
     "systemd/nodered-admin-instance.service.in": "e9b3b220a12231ee1020a06390ad1d0913a3f75426b966e92dcc3653646b9545",
     "systemd/raspberry-nodered-admin.socket": "38a2bdbb77c36b29edf15fec612a8cc5a77f414d482ec3fbb3db9e980a773e5b",
-    "test_engine.py": "fcd348d769acbdec2e658904cff3196483fc671c639ec3525d7b5910a23cdabe",
+    "test_engine.py": "7b99aea4f41cd694fa592f33609ce1d10196dbb825cd3f62069db86b780d0e65",
     "test_fixed_transport.py": "f67808fae5b556ba7eee7a76007991b87d90ecf25425dcccdcf78c3c34eef674",
     "test_native.py": "6a8f12bea036898be9ee1ad6388d0accccb431700f30b581de8ed87484b40a69",
     "test_native_guard.py": "ed797d2d5cdda227f63ebdfedc73b3e94c0eacb4b1be750afa858d598e6d5324",
@@ -37,7 +37,7 @@
     "systemd/raspberry-nodered-owner.conf": "27b767eefe4b1a52287aac973ff91e845d0c6eed035e175d8843e259e1bd9641",
     "systemd/raspberry-nodered-owner.socket": "c30ce04a50335731086016636ee9f32775c70d8bca55571564ba1dbe6f83cc8a",
     "systemd/raspberry-nodered-owner@.service": "84ded89bc04c21bc1ee8fd61243382824a3a8ed5872bc12597f6cec1f33cefa6",
-    "test_owner_confirmation.py": "d27095182e1055207ea31b299a5142d526ce05da54c5fa5ad432c93c1fddecea"
+    "test_owner_confirmation.py": "260b93b39a47b696f87897c7a4713db2073b245ba52f4306c4e7e87221f8b4a7"
   },
   "proposed_root_modules": [
     "bootstrap.py",
