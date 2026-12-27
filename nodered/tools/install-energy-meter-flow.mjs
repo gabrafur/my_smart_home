@@ -108,13 +108,14 @@ ${Object.entries(ENTITIES).map(([field, entity]) => `      "${field}": meter_ent
   });
   fn("dry_run", "effect", "TESTE: registrar efeito simulado", 640, 770, source("dry-run"), []);
 
-  group("test", "4. TESTE manual sem MQTT e sem notificação real", 64, 880, 1010, 510);
+  group("test", "4. TESTE manual sem MQTT e sem notificação real", 64, 880, 1010, 600);
   add("test_help", "test", "comment", "TESTE: siga a ordem dos números", 300, 920, [], {
     info: [
       "Relógio e leituras sintéticos; resultado no terminal dry-run.",
       "T1 reset → T2 base → T3 mais 0,30 kWh em 15 min: média 1,2 kW e canal de potência no_data.",
       "T4 mesmo valor após 3 h 5 min: frozen, aviso open. T5 repetido: sem novo aviso. T6 volta a contar: aviso close, sem média (intervalo longo).",
       "T7 medidor desconectado: offline, sem aviso daqui. T8 contador menor: counter_reset, sem média negativa.",
+      "T9 Home Assistant sem conexão: a contagem para. T10 mesmo valor 3 h 5 min depois: late, sem aviso, porque a contagem recomeçou.",
     ].join("\n"),
   });
   const base = Date.parse("2026-12-26T12:00:00Z");
@@ -127,16 +128,31 @@ ${Object.entries(ENTITIES).map(([field, entity]) => `      "${field}": meter_ent
     ["test_back", "T6 voltou a contar", 210, 1184],
     ["test_offline", "T7 desconectado", 215, null],
     ["test_counter_reset", "T8 contador zerado", 225, 0.2],
+    ["test_ha_lost", "T9 HA sem conexão", 230, 0.2, "lost"],
+    ["test_ha_back", "T10 HA de volta, sem avanço", 415, 0.2],
   ];
-  scenarios.forEach(([key, label, minutes, energy], index) => {
+  scenarios.forEach(([key, label, minutes, energy, link], index) => {
     const props = [property("test_mode", "true", "bool")];
     if (minutes === null) props.push(property("meter_event", "reset"));
     else props.push(property("meter_now", String(base + minutes * 60_000), "num"));
     if (energy !== null) props.push(property("meter_test_energy", String(energy), "num"));
+    if (link) props.push(property("meter_link", link));
     inject(key, "test", label, 230, 980 + index * 45, "test_reading", props);
   });
   fn("test_reading", "test", "TESTE: leitura sintética", 600, 1140, source("test-reading"), [["test_out"]]);
   linkOut("test_out", "test", "TESTE → conferir", 880, 1140, "check_in");
+
+  group("link", "5. Conexão com o Home Assistant (reinicia a contagem do aviso)", 64, 1530, 1010, 170);
+  add("link_events", "link", "server-state-changed", "Eventos do contador", 210, 1590, [["link_store"]], {
+    server: SERVER, version: 6, outputs: 1, exposeAsEntityConfig: "",
+    entities: { entity: [ENTITIES.energy], substring: [], regex: [] },
+    outputInitially: true, stateType: "str", ifState: "", ifStateType: "str", ifStateOperator: "is",
+    outputOnlyOnStateChange: true, for: "0", forType: "num", forUnits: "minutes",
+    ignorePrevStateNull: false, ignorePrevStateUnknown: false, ignorePrevStateUnavailable: false,
+    ignoreCurrentStateUnknown: false, ignoreCurrentStateUnavailable: false, outputProperties: [],
+  });
+  add("link_status", "link", "status", "Status da conexão", 210, 1650, [["link_store"]], { scope: [id("link_events")] });
+  fn("link_store", "link", "Guardar conexão e reiniciar contagem", 620, 1620, source("link"), []);
 
   const owned = (node) => node.id.startsWith(PREFIX);
   return reconcileGeneratedFlows(flows, [...flows.filter((node) => !owned(node)), ...nodes], { isOwned: owned });

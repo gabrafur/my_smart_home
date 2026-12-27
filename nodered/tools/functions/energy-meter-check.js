@@ -2,7 +2,7 @@
 // A repeated value after a restart is not a new report, so the age counts
 // from the last change of the counter. Never turn a missing value into zero.
 // The alert needs frozen_min of numeric readings seen by this process: a cached
-// value, a restart or a reconnection starts that count again.
+// value, a restart or a lost Home Assistant connection starts that count again.
 const test = msg.test_mode === true;
 if (!test && msg.test_mode !== false) return null;
 const store = test ? "memoryOnly" : "persistent";
@@ -26,7 +26,8 @@ const state = flow.get(key, store) ?? { samples: [], incident: null, discontinui
 const last = state.samples[state.samples.length - 1];
 const seen = flow.get(watchKey, "memoryOnly");
 const lapse = !test && seen && now - seen.last > 15 * MIN;
-const watch = { since: energy === null ? null : seen?.since && !lapse ? seen.since : now, last: now };
+const lost = (test ? msg.meter_link : flow.get("energy_meter_link_v1", "memoryOnly")) === "lost";
+const watch = { since: energy === null || lost ? null : seen?.since && !lapse ? seen.since : now, last: now };
 flow.set(watchKey, watch, "memoryOnly");
 let advanced = false;
 
@@ -53,7 +54,7 @@ const newest = state.samples[state.samples.length - 1];
 const age = newest ? (now - newest.at) / MIN : null;
 let status = "ok";
 if (energy === null) status = "offline";
-else if (age > p.frozen_min && (state.incident || (now - watch.since) / MIN > p.frozen_min)) status = "frozen";
+else if (age > p.frozen_min && (state.incident || (watch.since !== null && (now - watch.since) / MIN > p.frozen_min))) status = "frozen";
 else if (age > p.max_gap_min) status = "late";
 
 // Average over the window, from counter differences only.

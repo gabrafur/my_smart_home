@@ -62,6 +62,9 @@ out = testRun("test_offline");
 assert.deepEqual([out.status, out.energy_kwh, out.average_power_kw, out.transition], ["offline", null, null, null]);
 out = testRun("test_counter_reset");
 assert.deepEqual([out.status, out.average_power_kw, out.discontinuity.kind], ["ok", null, "counter_reset"]);
+assert.equal(testRun("test_ha_lost").transition, null);
+out = testRun("test_ha_back");
+assert.deepEqual([out.status, out.transition], ["late", null], "the count starts again when Home Assistant is back");
 assert.equal(flow.get("energy_meter_state_v1", "persistent"), undefined, "TESTE never touches production state");
 
 // Replay with fictional values: a meter silent for three weeks comes back with a large jump.
@@ -127,6 +130,34 @@ assert.equal(get("mqtt").retain, "");
 assert.equal(JSON.parse(published[0][0].payload).default_entity_id, "sensor.house_energy_meter_average_power");
 assert.equal(JSON.parse(published[0][0].payload).expire_after, 1800, "sensors expire when the tab stops");
 assert.equal(run("publish", msg)[0].length, 1, "discovery once per start");
+
+// Home Assistant away: the cache keeps a number, so only the link state stops the count.
+assert.deepEqual(get("link_status").scope, [prefix + "link_events"]);
+assert.deepEqual([get("link_events").wires, get("link_status").wires], [[[prefix + "link_store"]], [[prefix + "link_store"]]]);
+const status = (text) => run("link_store", { status: { text } });
+const saved = new Map(values);
+watch("2026-03-03T15:19:00-03:00", 170, "1500.3");
+status("home-assistant.status.connecting");
+msg = watch("2026-03-03T18:09:00-03:00", 15, "1500.3");
+assert.equal(msg.payload.transition, "open", "control: connected all the time, the alert opens");
+values = new Map(saved);
+watch("2026-03-03T15:19:00-03:00", 60, "1500.3");
+status("home-assistant.status.disconnected");
+msg = watch("2026-03-03T16:19:00-03:00", 300, "1500.3");
+assert.deepEqual([msg.payload.status, msg.payload.transition], ["late", null], "a long outage does not blame the meter");
+status("home-assistant.status.connected");
+msg = watch("2026-03-03T21:19:00-03:00", 180, "1500.3");
+assert.equal(msg.payload.transition, null);
+msg = watch("2026-03-04T00:19:00-03:00", 10, "1500.3");
+assert.equal(msg.payload.transition, "open", "after a full count connected the alert still opens");
+values = new Map(saved);
+watch("2026-03-03T15:19:00-03:00", 175, "1500.3");
+status("disconnected");
+run("link_store", { payload: "1500.3" });
+msg = watch("2026-03-03T18:14:00-03:00", 60, "1500.3");
+assert.equal(msg.payload.transition, null, "a drop between two readings also restarts the count");
+values = saved;
+clock = Date.parse("2026-03-03T15:19:00-03:00");
 
 // A jump during an open incident.
 values.set("persistent:energy_meter_state_v1", { ...values.get("persistent:energy_meter_state_v1"), incident: { since: clock } });

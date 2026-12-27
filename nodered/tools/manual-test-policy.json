@@ -956,7 +956,9 @@
         "energy_meter_test_frozen_again",
         "energy_meter_test_back",
         "energy_meter_test_offline",
-        "energy_meter_test_counter_reset"
+        "energy_meter_test_counter_reset",
+        "energy_meter_test_ha_lost",
+        "energy_meter_test_ha_back"
       ],
       "automated_test": "test-energy-meter-flow.mjs",
       "dry_run_terminal_ids": [
