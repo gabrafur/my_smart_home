@@ -1400,13 +1400,22 @@ for (const [slug, stage, next] of [
     const valid=parse(i)[1];
     assert.ok(valid);
     offsiteNow=deadline(i);
-    assert.equal(parse(i)[1],null,"the relative cutoff also blocks panel replays");
-    assert.equal(check(i,valid).release,false,"consumption rechecks the exclusive cutoff");
-    offsiteNow=Date.parse("2026-12-18T19:00:00Z");
-    assert.equal(parse(i)[1],null,"a morning receipt cannot release at 16:00 BRT");
-    const late=result(i).replace(iso(ends[i]),"2026-12-18T05:59:00.000Z");
-    offsiteNow=Date.parse("2026-12-18T06:00:00Z");
-    assert.equal(parse(i,late)[1],null,"03:00 BRT cuts off a recent terminal receipt");
+    if (i===2) {
+      assert.equal(check(i).npm_audit,"reserve","a same-day lookup can recover a sealed audit after its deadline");
+      assert.equal(check(i,valid).bound_deadline,deadline(i),"replay retains the original exclusive cutoff");
+      offsiteNow=Date.parse("2026-12-18T19:00:00Z");
+      assert.equal(check(i).bound_deadline,deadline(i));
+      offsiteNow=Date.parse("2026-12-19T03:00:00Z");
+      assert.equal(parse(i)[1],null,"past the BRT cycle even same-parent recovery stops");
+    } else {
+      assert.equal(parse(i)[1],null,"the relative cutoff also blocks panel replays");
+      assert.equal(check(i,valid).release,false,"consumption rechecks the exclusive cutoff");
+      offsiteNow=Date.parse("2026-12-18T19:00:00Z");
+      assert.equal(parse(i)[1],null,"a morning receipt cannot release at 16:00 BRT");
+      const late=result(i).replace(iso(ends[i]),"2026-12-18T05:59:00.000Z");
+      offsiteNow=Date.parse("2026-12-18T06:00:00Z");
+      assert.equal(parse(i,late)[1],null,"03:00 BRT cuts off a recent terminal receipt");
+    }
   }
 
   for (const [i,name] of names.entries()) {
@@ -1437,6 +1446,16 @@ for (const [slug, stage, next] of [
   }
 }
 {
+  assert.ok(!flows.some(entry=>entry.id==="daily_update_dependency_bound_route"));
+  assert.deepEqual(resolvedWires("daily_update_dependency_source"),
+    [["daily_update_dependency_normalize"],["daily_update_dependency_dispatch"]]);
+  const dispatcher=node("daily_update_dependency_dispatch");
+  assert.equal(dispatcher.outputs,3);
+  assert.deepEqual(dispatcher.wires,[
+    ["daily_update_dependency_scan"],["daily_update_dependency_normalize"],["daily_update_dependency_bound_out"],
+  ],"dispatch uses local wires without creating visual bridges");
+  assert.deepEqual(node("daily_update_dependency_bound_in").wires,[["daily_update_dependency_dispatch"]]);
+  assert.deepEqual(node("daily_update_dependency_bound_out").links,["daily_update_bound_queue_in"]);
   const writer=node("daily_update_bound_queue_write");
   assert.deepEqual(writer.libs,[{var:"fs",module:"fs"}]);
   assert.equal(writer.outputs,3);
@@ -1459,11 +1478,14 @@ for (const [slug, stage, next] of [
     return file===root?temp:path.join(temp,path.basename(file));
   };
   let linkedHook;
+  let refusePath;
   let syncFailure=false;
   let fileSyncFailure=false;
   const localFs={constants:fs.constants,promises:{
     async open(file,...args) {
-      const handle=await fs.promises.open(mapped(file),...args);
+      const target=mapped(file);
+      if (file.endsWith(refusePath ?? "/unused")) throw Object.assign(Error("synthetic ACL failure"),{code:"EACCES"});
+      const handle=await fs.promises.open(target,...args);
       const sync=handle.sync.bind(handle);
       handle.sync=async()=>{
         if ((file===root && syncFailure) || (file.startsWith(root+"/.") && fileSyncFailure)) {
@@ -1584,12 +1606,15 @@ for (const [slug, stage, next] of [
     const npm={...input,npm_audit:"reserve",dependency_policy:{auto_apply:false}};
     memory.set("daily_receipt_codex_cli_v1",{id:parent,at:finished-60000,finished,bound:true,used:true,receipt:"verified"},"persistent");
     const dispatch=msg=>offsiteFn("dependency_dispatch")(msg,runtimeNode,memory,OffsiteClock);
+    assert.deepEqual(dispatch(npm),[null,null,npm],"unsealed automatic requests go only to the writer");
+    assert.equal(dispatch({...npm,_repository_dependency_test:true}),null);
     assert.equal(await submit({...npm,_repository_dependency_test:true}),null);
     const reserved=(await submit(npm))[2];
     assert.equal(reserved.npm_recorded,true);
     assert.equal(await submit(npm),null,"the durable file prohibits a second reservation");
     offsiteNow=deadline;
     assert.equal(dispatch(reserved),null,"the last gate checks again after the write");
+    assert.deepEqual(dispatch(npm),[null,null,npm],"an expired cycle can only query the writer's sealed receipt");
     offsiteNow=original.at+65000;
     assert.equal(dispatch(reserved)[0].bound_parent,parent);
     assert.equal(dispatch(reserved),null,"an execution permit is single-use");
@@ -1598,14 +1623,71 @@ for (const [slug, stage, next] of [
     assert.equal(normal({...valid,rc:{code:2}}),null);
     const proof=normal(valid)[2];
     assert.ok(proof);
+    const summarize=msg=>offsiteFn("dependency_summary")(msg,runtimeNode,memory,OffsiteClock);
+    const project=async()=>{
+      const published=await submit(npm);
+      assert.ok(published);
+      const routed=dispatch(published[2]);
+      assert.equal(routed[0],null,"the replay is never wired to the scanner");
+      const projected=normal(routed[1]);
+      if (projected) assert.equal(projected[0],null,"recovery does not send package candidates");
+      return projected;
+    };
+    const loseMemory=()=>memory.set("daily_bound_npm_running_v1",undefined,"memoryOnly");
+    const attemptFile=path.join(temp,".npm-audit-"+parent+".attempt");
+    const resultFile=path.join(temp,".npm-audit-"+parent+".result");
+    const started=memory.get("daily_bound_npm_running_v1","memoryOnly");
+    loseMemory();
+    assert.equal((await project())[1].payload.status,"incomplete","a crash after exec with no sealed result cannot invent success");
+    assert.equal(fs.existsSync(resultFile),false);
+    memory.set("daily_bound_npm_running_v1",started,"memoryOnly");
     const recorded=(await submit(proof))[2];
-    assert.ok(normal(dispatch(recorded)[1])[1]);
+    const sealed=fs.readFileSync(resultFile,"utf8");
+    assert.equal(JSON.parse(sealed).rc,0);
     assert.equal(await submit(proof),null);
-    memory.set("daily_bound_npm_running_v1",undefined,"memoryOnly");
+    assert.equal(dispatch(recorded)[0],null);
+    loseMemory(); // The result is sealed, but receipt projection has not run.
+    memory.set("daily_bound_npm_result_v1",{parent,deadline},"persistent");
+    offsiteNow=deadline;
+    const recovered=await project();
+    assert.equal(recovered[1].payload.candidate_count,0);
+    summarize(recovered[1]);
+    assert.equal(memory.get("daily_dependency_scan_v1","persistent").status,"scanned");
+    assert.equal(await project(),null,"a projected result is not emitted again");
     memory.set("daily_bound_npm_result_v1",undefined,"persistent");
-    assert.equal(await submit(npm),null,"a restart without cached completion cannot repeat the audit");
+    memory.set("daily_dependency_scan_v1",undefined,"persistent");
+    refusePath=".result";
+    assert.equal((await project())[1].payload.reason,"audit_storage_error","EACCES is distinct from a known reservation");
+    refusePath=undefined;
+    for (const invalid of ['{"id":', JSON.stringify({id:parent+"1",end:deadline,count:0}),
+        JSON.stringify({id:parent,end:deadline,count:-1}), sealed.replace('"rc":0','"rc":2'),
+        JSON.stringify({id:parent,end:deadline,count:0,status:"failed"}),
+        JSON.stringify({end:deadline,id:parent,count:0}),
+        JSON.stringify({id:parent,end:deadline,count:0}).replace('"count":0','"count":9,"count":0'),
+        sealed.replace('"rc":0','"rc":2,"rc":0')]) {
+      fs.writeFileSync(resultFile,invalid);
+      assert.equal((await project())[1].payload.reason,"audit_receipt_invalid");
+    }
+    fs.rmSync(resultFile);
+    const outside=path.join(temp,"unrelated");
+    fs.writeFileSync(outside,sealed);
+    fs.symlinkSync(outside,resultFile);
+    assert.equal((await project())[1].payload.reason,"audit_storage_error","an otherwise valid symlink is refused");
+    assert.equal(fs.readFileSync(outside,"utf8"),sealed);
+    fs.rmSync(resultFile);
+    for (const corruptAttempt of ['{', JSON.stringify({id:parent,end:deadline,status:"failed"}),
+        JSON.stringify({end:deadline,id:parent}), JSON.stringify({id:parent,end:deadline}).replace('"id":','"id":"other","id":')]) {
+      fs.writeFileSync(attemptFile,corruptAttempt);
+      assert.equal((await project())[1].payload.reason,"audit_receipt_invalid","a corrupt attempt is distinct from a missing result");
+    }
+    fs.rmSync(attemptFile);
+    assert.equal((await project())[1].payload.status,"incomplete");
+    assert.equal(fs.existsSync(attemptFile),false,"after expiry, a fresh attempt cannot be created");
+    fs.writeFileSync(attemptFile,JSON.stringify({id:parent,end:deadline}));
+    fs.writeFileSync(resultFile,JSON.stringify({id:parent,end:deadline,count:2}));
+    assert.equal((await project())[1].payload.candidate_count,2,"the published legacy receipt is also recoverable");
     assert.deepEqual(dispatch({_repository_dependency_manual:true,dependency_policy:{auto_apply:false}}),
-      [{_repository_dependency_manual:true,dependency_policy:{auto_apply:false}},null]);
+      [{_repository_dependency_manual:true,dependency_policy:{auto_apply:false}},null,null]);
 
     const manual={_msgid:"5abc12",bound_request_id:"20261218T040900Z-501",bound_stage_args:"manual-codex-cli",
       payload:{event:"host_update_stage_requested",stage:"codex-cli",source:"manual"}};

@@ -381,18 +381,50 @@ if (state?.phase === "pending" && !msg._offsite_backup_test && msg.offsite_git =
 
 const finalizeRepositoryAudit = String.raw`if (msg._daily_update_test || msg._repository_dependency_test || msg.payload?.test_mode ||
     msg.dependency_policy?.auto_apply!==false) return null;
-if (!msg.bound_parent) return msg._repository_dependency_manual===true?[msg,null]:null;
-const key="daily_bound_npm_running_v1", state=flow.get(key,"memoryOnly");
-if (state?.parent!==msg.bound_parent || state.deadline!==msg.bound_deadline) return null;
-if (msg.npm_audit==="result" && msg.npm_recorded===true && state.phase==="running") return [null,msg];
+if (!msg.bound_parent) return msg._repository_dependency_manual===true?[msg,null,null]:null;
+if (msg.npm_audit==="replay") return [null,msg,null];
 const ack=flow.get("daily_receipt_codex_cli_v1","persistent"), now=Date.now();
-if (msg.npm_audit!=="reserve" || msg.npm_recorded!==true || state.phase!=="reserved" ||
-    !ack?.bound || !ack.used || !ack.receipt || ack.id!==state.parent || ack.finished!==msg.bound_finished ||
-    now>=Math.min(ack.finished+600000,${nightlyCutoff("ack.at")}) || now>=state.deadline || now<ack.finished) return null;
+const cutoff=${nightlyCutoff("ack?.at")};
+const deadline=Math.min(ack?.finished+600000,cutoff);
+const verified=ack?.bound && ack.used && ack.receipt && ack.id===msg.bound_parent &&
+    ack.finished===msg.bound_finished && deadline===msg.bound_deadline && now>=ack.finished;
+if (!verified) return null;
+if (msg.npm_audit==="reserve" && msg.npm_recorded!==true)
+    return msg.release===true && now<cutoff+75600000?[null,null,msg]:null;
+const key="daily_bound_npm_running_v1", state=flow.get(key,"memoryOnly");
+if (state?.parent!==msg.bound_parent || state.deadline!==deadline || msg.npm_recorded!==true) return null;
+if (msg.npm_audit==="result" && state.phase==="running") return [null,msg,null];
+if (msg.npm_audit!=="reserve" || state.phase!=="reserved" || now>=deadline) return null;
 flow.set(key,{...state,phase:"running"},"memoryOnly");
-return [msg,null];`;
+return [msg,null,null];`;
 
 const normalizeRepositoryDependencyAudit = `const TEST_MODE = msg._repository_dependency_test === true;
+if (msg.npm_audit==="replay") {
+    if (TEST_MODE || msg._daily_update_test) return null;
+    const parent=msg.bound_parent, deadline=msg.bound_deadline, now=Date.now();
+    const ack=flow.get("daily_receipt_codex_cli_v1","persistent");
+    if (!ack?.bound || !ack.used || !ack.receipt || ack.id!==parent || ack.finished!==msg.bound_finished ||
+        deadline!==Math.min(ack.finished+600000,${nightlyCutoff("ack.at")}) || now>=${nightlyCutoff("ack.at")}+75600000) return null;
+    const known=flow.get("daily_bound_npm_result_v1","persistent");
+    if (known?.parent===parent && known.projected===true) return null;
+    const attemptValid=msg.npm_attempt===JSON.stringify({id:parent,end:deadline});
+    let receipt;
+    try {receipt=JSON.parse(msg.payload);} catch {}
+    const fields={id:parent,end:deadline,count:receipt?.count};
+    const timed=Number.isSafeInteger(receipt?.at) && receipt.at>=ack.finished &&
+        receipt.at<=now && [0,1].includes(receipt.rc);
+    const canonical=msg.payload===JSON.stringify(fields) ||
+        timed && msg.payload===JSON.stringify({...fields,rc:receipt.rc,at:receipt.at});
+    if (attemptValid && canonical && Number.isSafeInteger(receipt?.count) && receipt.count>=0 && !msg.npm_io_error) {
+        return [null,{payload:{status:"scanned",candidate_count:receipt.count,parent,deadline,observed_at:receipt.at??now}}];
+    }
+    const missing=msg.payload===null && (attemptValid || msg.npm_attempt===null);
+    const reason=msg.npm_io_error?"audit_storage_error":missing?"audit_receipt_unknown":"audit_receipt_invalid";
+    const scan=flow.get("daily_dependency_scan_v1","persistent");
+    if (scan?.parent===parent && scan?.reason===reason) return null;
+    if (msg.npm_io_error) node.warn("repository_dependency_audit_storage_error");
+    return [null,{payload:{status:"incomplete",parent,deadline,reason,observed_at:now}}];
+}
 let report = msg.payload;
 try {
     if (typeof report === "string") report = JSON.parse(report);
@@ -404,7 +436,7 @@ if (!report || report.version !== 1 || report.status !== "ok" || !Array.isArray(
     return [null, null];
 }
 if (msg.bound_parent) {
-    const key="daily_bound_npm_result_v1", runningKey="daily_bound_npm_running_v1";
+    const runningKey="daily_bound_npm_running_v1";
     const running=flow.get(runningKey,"memoryOnly");
     if (TEST_MODE || msg._daily_update_test || running?.parent!==msg.bound_parent || running.deadline!==msg.bound_deadline ||
         running.phase!=="running" || ![0,1].includes(msg.rc?.code) || msg.rc.signal) return null;
@@ -415,7 +447,6 @@ if (msg.bound_parent) {
         return [null,null,msg];
     }
     flow.set(runningKey,{...running,phase:"completed"},"memoryOnly");
-    flow.set(key,{parent:running.parent,deadline:running.deadline,at:Date.now()},"persistent");
 }
 const candidates = report.candidates.map((candidate) => ({
     payload: candidate,
@@ -423,7 +454,8 @@ const candidates = report.candidates.map((candidate) => ({
     _repository_dependency_test: TEST_MODE
 }));
 const summary = {
-    payload: { version: 1, status: "scanned", candidate_count: candidates.length, test_mode: TEST_MODE },
+    payload: { version: 1, status: "scanned", candidate_count: candidates.length, test_mode: TEST_MODE,
+        parent:msg.bound_parent,deadline:msg.bound_deadline },
     _repository_dependency_test: TEST_MODE
 };
 node.status({ fill: candidates.length ? "yellow" : "green", shape: "dot", text: candidates.length + " vulnerável(is)" });
@@ -581,81 +613,13 @@ return msg;`;
 // receipt and reserves the execution before acting.
 const writeBoundStageRequest = String.raw`return (async () => {
 if (msg._daily_update_test || msg._repository_dependency_test || msg.payload?.test_mode) return null;
-if (msg.npm_audit) {
-    const id=msg.bound_parent, end=msg.bound_deadline, key="daily_bound_npm_running_v1";
-    const done=msg.npm_audit==="result", state=flow.get(key,"memoryOnly");
-    const ack=flow.get("daily_receipt_codex_cli_v1","persistent");
-    if (typeof id!=="string" || id.length>56 || !/^${requestIdPattern}$/.test(id) ||
-        ack?.id!==id || !ack.used || !ack.receipt || ack.finished!==msg.bound_finished ||
-        end!==Math.min(ack.finished+600000,${nightlyCutoff("ack.at")}) ||
-        (done ? state?.parent!==id || state.deadline!==end || state.phase!=="running" ||
-            ![0,1].includes(msg.rc?.code) || msg.rc.signal || !Array.isArray(msg.payload?.candidates) :
-            msg.npm_audit!=="reserve" || msg.release!==true || Date.now()>=end)) return null;
-    const path="/run/daily-update-trigger", f=fs.promises;
-    let dir,file;
-    try {
-        dir=await f.open(path,fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
-        file=await f.open(path+"/.npm-audit-"+id+(done?".result":".attempt"),"wx",0o600);
-        await file.writeFile(JSON.stringify(done?{id,end,count:msg.payload.candidates.length}:{id,end}));
-        await file.sync();
-        await dir.sync();
-        if (!done) flow.set(key,{parent:id,deadline:end,phase:"reserved"},"memoryOnly");
-        msg.npm_recorded=true;
-        return [null,null,msg];
-    } catch(error) {
-        return null;
-    } finally {
-        try {await file?.close();} finally {await dir?.close();}
-    }
-}
-const p=msg.payload;
-if (p?.event!=="host_update_stage_requested") return null;
-const stage=p.stage, output=stage==="containers"?0:stage==="codex-cli"?1:-1;
-if (output<0) return null;
-const manual=stage==="codex-cli" && p.source==="manual" && msg.bound_stage_args==="manual-codex-cli";
-const store="persistent", slug=stage==="containers"?"containers":"codex_cli";
-const claimKey="daily_bound_handoff_"+slug+"_v1";
-const claim=flow.get(claimKey,store);
-const parent=msg.bound_parent, deadline=msg.bound_deadline, finished=msg.bound_finished;
-const id=msg.bound_request_id;
+const directory="/run/daily-update-trigger", f=fs.promises, c=fs.constants;
+const openDirectory=()=>f.open(directory,c.O_DIRECTORY|c.O_NOFOLLOW);
 const idPattern=/^${requestIdPattern}$/;
-if (typeof id!=="string" || !idPattern.test(id) || (manual ? parent!==undefined || deadline!==undefined :
-    p.source!=="previous_stage" || msg.release!==true || typeof parent!=="string" || parent.length>56 ||
-    !idPattern.test(parent) || !Number.isSafeInteger(deadline) || !/^\d{13}$/.test(String(deadline)) ||
-    !Number.isSafeInteger(finished) || finished>Date.now() ||
-    claim?.phase!=="dispatching" || claim.id || claim.parent!==parent || claim.deadline!==deadline ||
-    claim.requestId!==id || !Number.isSafeInteger(claim.at))) return null;
-let cutoff;
-if (!manual) {
-    const day=parent.slice(0,4)+"-"+parent.slice(4,6)+"-"+parent.slice(6,8);
-    cutoff=Date.parse(day+"T03:00:00-03:00");
-    if (deadline!==Math.min(finished+600000,cutoff)) return null;
-}
-const canPublish=()=>{
-    if (manual) return true;
-    const active=flow.get(claimKey,store), child=flow.get("daily_receipt_"+slug+"_v1",store), now=Date.now();
-    return active?.phase==="dispatching" && !active.id && active.requestId===id && active.at===claim.at &&
-        active.parent===parent && active.deadline===deadline &&
-        child?.parent!==parent && now>=claim.at && now<Math.min(deadline,claim.at+${boundPublicationMs});
-};
-const binding=manual?"mode=manual":"parent_request="+parent+" deadline_ms="+deadline;
-const reply=(status,id,bound=false)=>{
-    msg.payload="host-update-request stage="+stage+" status="+status+" request_id="+id+(bound?" "+binding:"");
-    msg.rc={code:0};
-    const outputs=[null,null];
-    outputs[output]=msg;
-    return outputs;
-};
-const lock="daily_bound_queue_pending_"+slug+"_v1";
-if (flow.get(lock,"memoryOnly")) return reply("busy","none");
-flow.set(lock,true,"memoryOnly");
-const directory="/run/daily-update-trigger", base=directory+"/"+stage;
-const request=base+"-requested", processing=base+"-processing", result=base+"-result";
-const f=fs.promises, c=fs.constants;
 const read=async(path,limit)=>{
     let file;
     try {
-        file=await f.open(path,c.O_RDONLY|c.O_NOFOLLOW|c.O_NONBLOCK);
+        file=await f.open(path,c.O_NOFOLLOW|c.O_NONBLOCK);
         const stat=await file.stat();
         if (!stat.isFile() || stat.size>limit) throw Error();
         const bytes=Buffer.alloc(limit+1);
@@ -669,23 +633,92 @@ const read=async(path,limit)=>{
         await file?.close();
     }
 };
+if (msg.npm_audit) {
+    const id=msg.bound_parent, end=msg.bound_deadline, key="daily_bound_npm_running_v1";
+    const done=msg.npm_audit==="result", state=flow.get(key,"memoryOnly");
+    const ack=flow.get("daily_receipt_codex_cli_v1","persistent");
+    if (typeof id!=="string" || id.length>56 || !idPattern.test(id) ||
+        ack?.id!==id || !ack.used || !ack.receipt || ack.finished!==msg.bound_finished ||
+        end!==Math.min(ack.finished+600000,${nightlyCutoff("ack.at")}) ||
+        (done ? state?.parent!==id || state.deadline!==end || state.phase!=="running" ||
+            ![0,1].includes(msg.rc?.code) || msg.rc.signal || !Array.isArray(msg.payload?.candidates) :
+            msg.npm_audit!=="reserve" || msg.release!==true)) return null;
+    const base=directory+"/.npm-audit-"+id;
+    const replay=(attempt,payload,io)=>[null,null,{...msg,npm_audit:"replay",npm_attempt:attempt,payload,npm_io_error:io}];
+    let dir,file;
+    try {
+        if (!done) {
+            if (state?.parent===id) return null;
+            const attempt=await read(base+".attempt",128), receipt=await read(base+".result",192);
+            if (attempt!==null || receipt!==null || Date.now()>=end) return replay(attempt,receipt);
+        }
+        dir=await openDirectory();
+        const at=Date.now();
+        if (!done && at>=end) return replay(null,null);
+        file=await f.open(base+(done?".result":".attempt"),"wx",0o600);
+        await file.writeFile(JSON.stringify(done?{id,end,count:msg.payload.candidates.length,rc:msg.rc.code,at}:{id,end}));
+        await file.sync();
+        await dir.sync();
+        if (!done) flow.set(key,{parent:id,deadline:end,phase:"reserved"},"memoryOnly");
+        msg.npm_recorded=true;
+    } catch(error) {
+        return error.code==="EEXIST"?null:replay(null,null,true);
+    } finally {
+        try {await file?.close();} finally {await dir?.close();}
+    }
+    return [null,null,msg];
+}
+const p=msg.payload;
+if (p?.event!=="host_update_stage_requested") return null;
+const stage=p.stage;
+if (!["containers","codex-cli"].includes(stage)) return null;
+const manual=stage==="codex-cli" && p.source==="manual" && msg.bound_stage_args==="manual-codex-cli";
+const store="persistent", slug=stage.replace("-","_");
+const claimKey="daily_bound_handoff_"+slug+"_v1";
+const claim=flow.get(claimKey,store);
+const parent=msg.bound_parent, deadline=msg.bound_deadline, finished=msg.bound_finished;
+const id=msg.bound_request_id;
+if (typeof id!=="string" || !idPattern.test(id) || (manual ? parent!==undefined || deadline!==undefined :
+    p.source!=="previous_stage" || msg.release!==true || typeof parent!=="string" || parent.length>56 ||
+    !idPattern.test(parent) || !/^\d{13}$/.test(deadline) ||
+    !Number.isSafeInteger(finished) || finished>Date.now() ||
+    claim?.phase!=="dispatching" || claim.id || claim.parent!==parent || claim.deadline!==deadline ||
+    claim.requestId!==id || !Number.isSafeInteger(claim.at))) return null;
+const cutoff=manual?0:Date.parse(parent.replace(/^(\d{4})(\d\d)(\d\d).*/,"$1-$2-$3")+"T03:00:00-03:00");
+if (!manual && deadline!==Math.min(finished+600000,cutoff)) return null;
+const expiry=Math.min(deadline,claim?.at+${boundPublicationMs});
+const canPublish=()=>{
+    if (manual) return true;
+    const active=flow.get(claimKey,store), now=Date.now();
+    return active?.phase==="dispatching" && !active.id && active.requestId===id && active.at===claim.at &&
+        active.parent===parent && active.deadline===deadline && now>=claim.at && now<expiry &&
+        flow.get("daily_receipt_"+slug+"_v1",store)?.parent!==parent;
+};
+const binding=manual?"mode=manual":"parent_request="+parent+" deadline_ms="+deadline;
+const reply=(status,id,bound=false)=>{
+    msg.payload="host-update-request stage="+stage+" status="+status+" request_id="+id+(bound?" "+binding:"");
+    msg.rc={code:0};
+    return stage==="containers"?[msg,null]:[null,msg];
+};
+const lock="daily_bound_queue_pending_"+slug+"_v1";
+if (flow.get(lock,"memoryOnly")) return reply("busy","none");
+flow.set(lock,true,"memoryOnly");
+const base=directory+"/"+stage;
+const request=base+"-requested", processing=base+"-processing", result=base+"-result";
 const pendingId=line=>{
-    const parts=line?.split("\n");
-    return parts?.length===3 && parts[1]===binding && parts[2]==="" && idPattern.test(parts[0])?parts[0]:null;
+    const id=line?.split("\n")[0];
+    return idPattern.test(id) && line===id+"\n"+binding+"\n"?id:null;
 };
 const resultId=line=>{
     const record=line?.endsWith("\n")?line.slice(0,-1):line;
     if (!record || /[\r\n]/.test(record)) return null;
-    const [tag,stageField,statusField,idField,...fields]=record.split(" ");
+    if (!record.startsWith("host-update stage="+stage+" ")) return null;
+    const [,,status,idField,...fields]=record.split(" ");
     const id=idField?.slice(11);
-    if (tag!=="host-update" || stageField!=="stage="+stage ||
-        !/^status=(running|success|failed|deferred|unavailable)$/.test(statusField) ||
+    if (!/^status=(running|success|failed|deferred|unavailable)$/.test(status) ||
         !idField?.startsWith("request_id=") || !idPattern.test(id)) return null;
-    const parents=fields.filter(item=>item.startsWith("parent_request="));
-    const deadlines=fields.filter(item=>item.startsWith("deadline_ms="));
-    if (parents.length===1 && deadlines.length===1 &&
-        parents[0]==="parent_request="+parent && deadlines[0]==="deadline_ms="+deadline) return id;
-    return null;
+    const links=fields.filter(item=>/^(?:parent_request|deadline_ms)=/.test(item));
+    return links.join(" ")===binding?id:null;
 };
 const inspect=async()=>{
     const queued=await read(request,256), active=await read(processing,256);
@@ -694,7 +727,7 @@ const inspect=async()=>{
         if (activeId) return reply("coalesced",activeId,true);
         const report=await read(result,701), seenId=resultId(report);
         if (seenId) return reply("coalesced",seenId,true);
-        if (Date.now()>=Math.min(deadline,claim.at+${boundPublicationMs})) return reply("expired","none");
+        if (Date.now()>=expiry) return reply("expired","none");
         if (report!==null) {
             const started=Date.parse(/(?:^| )started_at=([^ ]+)/.exec(report)?.[1]);
             if (!Number.isFinite(started) || started>=cutoff-10800000) return reply("busy","none");
@@ -707,7 +740,7 @@ let temporary, file, dir;
 try {
     const existing=await inspect();
     if (existing) return existing;
-    dir=await f.open(directory,c.O_RDONLY|c.O_DIRECTORY|c.O_NOFOLLOW);
+    dir=await openDirectory();
     const attempt=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
     const candidate=directory+"/."+stage+"-request-"+id+"-"+attempt;
     file=await f.open(candidate,c.O_WRONLY|c.O_CREAT|c.O_EXCL|c.O_NOFOLLOW,0o600);
@@ -733,15 +766,15 @@ try {
     return null;
 } finally {
     const warn=()=>node.warn("daily_bound_queue_cleanup_failed stage="+stage);
-    try { await file?.close(); } catch { warn(); }
+    await file?.close().catch(warn);
     try {
         if (temporary) {
             await f.unlink(temporary);
             await dir.sync();
         }
     } catch { warn(); }
-    try { await dir?.close(); } catch { warn(); }
-    finally { flow.set(lock,undefined,"memoryOnly"); }
+    await dir?.close().catch(warn);
+    flow.set(lock,undefined,"memoryOnly");
 }
 })();`;
 
@@ -799,7 +832,7 @@ if (!TEST_MODE || fixture) {
             if (resumed) flow.set(key,{id,parent,deadline,at:saved?.id===id?saved.at:stamp,used:false,bound:true},store);
             if (claim?.phase!=="released" || claim.id!==id)
                 flow.set(handoffKey,{phase:"released",parent,deadline,id,at:claim?.parent===parent?claim.at:stamp},store);
-            boundRelease=status==="success" && now<Math.min(end+${containersAfterCoreMs},cutoff) &&
+            boundRelease=status==="success" && now<${stage === "codex-cli" ? "cutoff+75600000" : `Math.min(end+${containersAfterCoreMs},cutoff)`} &&
                 (saved?.id!==id || !saved.used || saved.receipt===raw);
         }
     }
@@ -2753,7 +2786,7 @@ const nodes = [
       "daily_update_dependency_architecture", "daily_update_dependency_chain_in",
       "daily_update_dependency_manual", "daily_update_dependency_test_source_in",
       "daily_update_dependency_policy", "daily_update_dependency_source", "daily_update_dependency_dispatch",
-      "daily_update_dependency_bound_in", "daily_update_dependency_bound_out", "daily_update_dependency_bound_route",
+      "daily_update_dependency_bound_in", "daily_update_dependency_bound_out",
       "daily_update_dependency_scan", "daily_update_dependency_scan_error",
       "daily_update_dependency_scan_complete", "daily_update_dependency_normalize",
       "daily_update_dependency_summary", "daily_update_dependency_summary_test_out", "daily_update_dependency_candidate_out",
@@ -2809,13 +2842,7 @@ const nodes = [
     id: "daily_update_dependency_source", type: "switch", z: TAB, g: dependencyGroup,
     name: "Audit real ou TESTE?", property: "_repository_dependency_test", propertyType: "msg",
     rules: [{ t: "true" }, { t: "else" }], checkall: "true", repair: false, outputs: 2,
-    x: 780, y: 5600, wires: [["daily_update_dependency_normalize"], ["daily_update_dependency_bound_route"]],
-  },
-  {
-    id:"daily_update_dependency_bound_route",type:"switch",z:TAB,g:dependencyGroup,
-    name:"Auditoria vinculada?",property:"npm_audit",propertyType:"msg",
-    rules:[{t:"eq",v:"reserve",vt:"str"},{t:"else"}],checkall:"false",repair:false,outputs:2,
-    x:780,y:5575,wires:[["daily_update_dependency_bound_out"],["daily_update_dependency_dispatch"]],
+    x: 780, y: 5600, wires: [["daily_update_dependency_normalize"], ["daily_update_dependency_dispatch"]],
   },
   {
     id:"daily_update_dependency_bound_out",type:"link out",z:TAB,g:dependencyGroup,
@@ -2825,8 +2852,8 @@ const nodes = [
     id:"daily_update_dependency_bound_in",type:"link in",z:TAB,g:dependencyGroup,
     name:"Auditoria selada",links:["daily_update_bound_queue_npm_out"],x:780,y:5480,wires:[["daily_update_dependency_dispatch"]],
   },
-  functionNode("daily_update_dependency_dispatch",dependencyGroup,"Conferir prazo da auditoria",finalizeRepositoryAudit,2,
-    1050,5530,[["daily_update_dependency_scan"],["daily_update_dependency_normalize"]]),
+  functionNode("daily_update_dependency_dispatch",dependencyGroup,"Conferir prazo da auditoria",finalizeRepositoryAudit,3,
+    980,6880,[["daily_update_dependency_scan"],["daily_update_dependency_normalize"],["daily_update_dependency_bound_out"]]),
   {
     id: "daily_update_dependency_scan", type: "exec", z: TAB, g: dependencyGroup,
     command: "node /data/tools/scan-repository-dependency-audit.mjs", addpay: "", append: "", useSpawn: "false",
@@ -2837,8 +2864,23 @@ const nodes = [
   functionNode("daily_update_dependency_scan_complete", dependencyGroup, "Código do npm audit", `const code=Number(msg.payload?.code ?? msg.payload ?? -1); if (![0,1].includes(code)) node.status({fill:"red",shape:"ring",text:"audit código "+code}); return null;`, 0, 1350, 5610, []),
   functionNode("daily_update_dependency_normalize", dependencyGroup, "Normalizar contrato do audit", normalizeRepositoryDependencyAudit, 3, 1250, 5690, [["daily_update_dependency_candidate_out"], ["daily_update_dependency_summary"],["daily_update_dependency_bound_out"]]),
   functionNode("daily_update_dependency_summary", dependencyGroup, "Registrar inventário npm", `const summary=msg.payload;
-if (!summary.test_mode && !msg._daily_update_test && !msg._repository_dependency_test && Number.isSafeInteger(summary.candidate_count)) {
-    flow.set("daily_dependency_scan_v1",{count:summary.candidate_count,observed_at:Date.now()},"persistent");
+if (!summary.test_mode && !msg._daily_update_test && !msg._repository_dependency_test) {
+    const key="daily_dependency_scan_v1", prior=flow.get(key,"persistent");
+    const at=summary.observed_at??Date.now();
+    if (summary.status==="incomplete") {
+        if (prior?.parent!==summary.parent || prior.status!=="scanned") {
+            flow.set(key,{status:"incomplete",parent:summary.parent,reason:summary.reason,observed_at:at},"persistent");
+        }
+        node.status({fill:"yellow",shape:"ring",text:"auditoria inconclusiva"});
+        return null;
+    }
+    if (Number.isSafeInteger(summary.candidate_count)) {
+        if (!prior?.observed_at || at>=prior.observed_at || prior.parent===summary.parent) {
+            flow.set(key,{status:"scanned",parent:summary.parent,count:summary.candidate_count,observed_at:at},"persistent");
+        }
+        if (summary.parent) flow.set("daily_bound_npm_result_v1",
+            {parent:summary.parent,deadline:summary.deadline,at,projected:true},"persistent");
+    }
 }
 node.status({fill:summary.candidate_count?"yellow":"green",shape:"dot",text:summary.candidate_count+" candidato(s)"}); return summary.test_mode ? msg : null;`, 1, 1540, 5550, [["daily_update_dependency_summary_test_out"]]),
   {
@@ -3273,7 +3315,7 @@ const bound = exact && msg.rc?.code === 0 && !msg.rc.signal && fields.mode === "
     fields.stage === "${stage}" && ${slug === "offsite" ? "(test ? ack?.used === false : true) && ack?.id" : slug === "dietpi" || successor ? "ack?.id" : "ack?.used === false && ack.id"} === fields.request_id &&
     /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(fields.request_id) &&
     start >= ack.at-999 && start <= end && end <= now && ${successor ? `(test && !fixture || ack.bound===true &&
-        start<${nightlyCutoff("ack.at")} && now<${nightlyCutoff("ack.at")})` :
+        start<${nightlyCutoff("ack.at")} && now<${nightlyCutoff("ack.at")}${slug === "codex_cli" ? "+75600000" : ""})` :
         "new Date(ack.at).toDateString() === new Date(now).toDateString()"};
 const success = fields.status === "success" && fields.stage_exit === "0" && !("exit_code" in fields);
 const gate = fields.stage === "home-assistant-core" && fields.status === "failed" &&
@@ -3317,7 +3359,7 @@ if (verified && (!ack.used || ack.finished===end && (!ack.receipt || ack.receipt
 }
 msg.dietpi_preview_only = test && !msg.dietpi_handoff_test;` :
     successor ? `const verified=bound && ready && ((success && complete) || gate) &&
-    (test && !fixture || now<end+${containersAfterCoreMs} && ${slug === "core" ?
+    (test && !fixture || ${slug === "codex_cli" ? "" : `now<end+${containersAfterCoreMs} && `}${slug === "core" ?
         "fields.dietpi_request===ack.dietpi && fields.offsite_request===ack.offsite && fields.git_request===ack.git" :
         "fields.parent_request===ack.parent && fields.deadline_ms===String(ack.deadline)"});
 msg.release=false;
@@ -3330,7 +3372,8 @@ if (verified && (!ack.used || ack.receipt===raw)) {
         const runningKey="daily_bound_npm_running_v1"+suffix;
         const running=flow.get(runningKey,"memoryOnly");
         const completed=flow.get("daily_bound_npm_result_v1"+suffix,store);
-        msg.release=now<deadline && completed?.parent!==ack.id && running?.parent!==ack.id;
+        const projected=completed?.parent===ack.id && completed.projected===true;
+        msg.release=(!test || now<deadline) && !projected && running?.parent!==ack.id;
         msg.npm_audit="reserve";
         if (test && msg.release) flow.set(runningKey,{parent:ack.id,deadline},"memoryOnly");` :
         boundDispatchGate(successor)+"\n        msg.release=canDispatch===true;"}
@@ -3515,7 +3558,8 @@ for (const [stage,keys] of Object.entries(msg.componentKeys)) {
     }
 }
 const scan=get("daily_dependency_scan_v1");
-row("npm_scan",scan?.count===0?"current":scan?.count>0?"pending":"unknown",scan?.observed_at,"observed");
+row("npm_scan",scan?.status==="incomplete"?"incomplete":scan?.count===0?"current":scan?.count>0?"pending":"unknown",
+    scan?.observed_at,"observed",{reason:scan?.reason});
 const ha=get("daily_update_inventory_last_v1");
 const offers=ha?.offers;
 for (const [service,pattern] of Object.entries(msg.haClasses)) {
