@@ -1557,8 +1557,23 @@ for (const [slug, stage, next] of [
     fs.renameSync(paths.requested,paths.processing);
     await repeat();
     fs.rmSync(paths.processing);
-    fs.writeFileSync(paths.result,"host-update stage=containers status=success request_id="+id+
-      " started_at=2026-12-18T04:07:01Z finished_at=2026-12-18T04:08:01Z "+binding+" stage=containers stage_exit=0\n");
+    const hostResult="host-update stage=containers status=success request_id="+id+
+      " started_at=2026-12-18T04:07:01Z finished_at=2026-12-18T04:08:01Z "+binding+" stage=containers stage_exit=0\n";
+    const longest=id.split("-")[0]+"-"+"9".repeat(39);
+    fs.writeFileSync(paths.result,hostResult.replace(id,longest));
+    assert.equal(idOf(await submit()),longest,"the longest allowed host ID still reconciles");
+    for (const invalid of [hostResult.replace(id,longest+"9"),
+        hostResult.replace(binding,"parent_request= "+binding),
+        hostResult.replace(binding,binding+" parent_request="),
+        hostResult.replace(binding,"deadline_ms= "+binding),
+        hostResult.replace(binding,binding+" deadline_ms="),
+        hostResult.replace("parent_request="+parent,"parent_request=")]) {
+      fs.writeFileSync(paths.result,invalid);
+      assert.match((await submit())[0].payload,/ status=busy request_id=none$/,
+        "an unproven same-cycle result cannot reconcile or admit another request");
+      assert.equal(fs.existsSync(paths.requested),false);
+    }
+    fs.writeFileSync(paths.result,hostResult);
     await repeat();
     offsiteNow=original.at+120_000;
     await repeat(); // Expiry allows confirming prior execution.
@@ -1608,8 +1623,22 @@ for (const [slug, stage, next] of [
     unqueue();
 
     const npm={...input,npm_audit:"reserve",dependency_policy:{auto_apply:false}};
-    memory.set("daily_receipt_codex_cli_v1",{id:parent,at:finished-60000,finished,bound:true,used:true,receipt:"verified"},"persistent");
+    const containersId="20261218T040400Z-4", containersEnd=finished-70000, containersDeadline=containersEnd+600000;
+    const stamp=time=>new Date(time).toISOString();
+    const cliLine="host-update stage=codex-cli status=success request_id="+parent+
+      " started_at="+stamp(finished-60000)+" finished_at="+stamp(finished)+
+      " parent_request="+containersId+" deadline_ms="+containersDeadline+
+      " stage=codex-cli stage_exit=0 codex-cli-update status=success action=current from=1.0.0 to=1.0.0 mode=production";
+    memory.set("daily_receipt_containers_v1",{id:containersId,at:containersEnd-60000,finished:containersEnd},"persistent");
+    const cliReceipt={id:parent,at:finished-60000,finished,parent:containersId,deadline:containersDeadline,bound:true,used:true,receipt:cliLine};
+    memory.set("daily_receipt_codex_cli_v1",cliReceipt,"persistent");
     const dispatch=msg=>offsiteFn("dependency_dispatch")(msg,runtimeNode,memory,OffsiteClock);
+    const poll=()=>{
+      const parsed=offsiteFn("codex_cli_parse_result")({payload:cliLine,rc:{code:0}},runtimeNode,memory,OffsiteClock)[1];
+      assert.ok(parsed);
+      const gate=offsiteFn("check_codex_cli_check")(parsed,runtimeNode,memory,OffsiteClock);
+      return gate.release?dispatch({...gate,dependency_policy:{auto_apply:false}}):null;
+    };
     assert.deepEqual(dispatch(npm),[null,null,npm],"unsealed automatic requests go only to the writer");
     assert.equal(dispatch({...npm,_repository_dependency_test:true}),null);
     assert.equal(await submit({...npm,_repository_dependency_test:true}),null);
@@ -1618,18 +1647,33 @@ for (const [slug, stage, next] of [
     assert.equal(await submit(npm),null,"the durable file prohibits a second reservation");
     offsiteNow=deadline;
     assert.equal(dispatch(reserved),null,"the last gate checks again after the write");
-    assert.deepEqual(dispatch(npm),[null,null,npm],"an expired cycle can only query the writer's sealed receipt");
+    assert.equal(poll()[2].npm_audit,"recover","a delayed reservation can only be observed after the deadline");
     offsiteNow=original.at+65000;
+    memory.set("daily_bound_npm_result_v1",{parent,deadline,projected:true},"persistent");
+    assert.equal(dispatch(reserved),null,"an asynchronously confirmed result blocks a delayed exec permit");
+    memory.set("daily_bound_npm_result_v1",undefined,"persistent");
     assert.equal(dispatch(reserved)[0].bound_parent,parent);
     assert.equal(dispatch(reserved),null,"an execution permit is single-use");
     const normal=msg=>offsiteFn("dependency_normalize")(msg,runtimeNode,memory,OffsiteClock);
     const valid={...reserved,rc:{code:0},payload:{version:1,status:"ok",candidates:[]}};
+    const stateKey="daily_bound_npm_running_v1";
+    const started=memory.get(stateKey,"memoryOnly");
+    offsiteNow=started.at+90000;
+    assert.equal(poll(),null,"an active audit does not project inconclusive at its runtime timeout");
+    offsiteNow=started.at+120000;
+    assert.equal(poll()[2].npm_audit,"recover","missing stdout can be investigated after the execution grace");
     assert.equal(normal({...valid,rc:{code:2}}),null);
+    assert.equal(poll()[2].npm_audit,"recover","invalid audit output only allows reconciliation");
+    memory.set(stateKey,started,"memoryOnly"); // Independent valid-result scenario for this same fixture.
     const proof=normal(valid)[2];
     assert.ok(proof);
+    const capturedAt=proof.npm_observed_at;
+    assert.equal(capturedAt,offsiteNow);
+    const writingState=memory.get(stateKey,"memoryOnly");
+    assert.equal(poll(),null,"a writer currently sealing the result is not interrupted");
     const summarize=msg=>offsiteFn("dependency_summary")(msg,runtimeNode,memory,OffsiteClock);
-    const project=async(scope)=>{
-      const published=await submit(npm,scope);
+    const project=async(scope,request=npm)=>{
+      const published=await submit(request,scope);
       assert.ok(published);
       const routed=dispatch(published[2]);
       assert.equal(routed[0],null,"the replay is never wired to the scanner");
@@ -1637,31 +1681,47 @@ for (const [slug, stage, next] of [
       if (projected) assert.equal(projected[0],null,"recovery does not send package candidates");
       return projected;
     };
-    const loseMemory=()=>memory.set("daily_bound_npm_running_v1",undefined,"memoryOnly");
+    const loseMemory=()=>memory.set(stateKey,undefined,"memoryOnly");
     const attemptFile=path.join(temp,".npm-audit-"+parent+".attempt");
     const resultFile=path.join(temp,".npm-audit-"+parent+".result");
-    const started=memory.get("daily_bound_npm_running_v1","memoryOnly");
+    const attemptInode=fs.statSync(attemptFile).ino;
+    offsiteNow=deadline-1;
+    assert.equal(poll(),null,"a pending writer signal is left alone during its deadline");
+    offsiteNow=deadline;
+    assert.equal(memory.get(stateKey,"memoryOnly").phase,"writing");
+    const lookup=poll()[2];
+    assert.equal(lookup.npm_audit,"recover","a lost normalization-to-writer signal becomes read-only at expiry");
+    assert.equal((await project(memory,lookup))[1].payload.status,"incomplete");
+    assert.deepEqual(fs.readdirSync(temp),[path.basename(attemptFile)]);
+    assert.equal(fs.statSync(attemptFile).ino,attemptInode,"the lookup did not reserve or publish anything");
+    assert.deepEqual(memory.get(stateKey,"memoryOnly"),writingState,"no memory reset was required to reconcile");
     loseMemory();
     assert.equal((await project())[1].payload.status,"incomplete","a crash after exec with no sealed result cannot invent success");
     assert.equal(fs.existsSync(resultFile),false);
-    memory.set("daily_bound_npm_running_v1",started,"memoryOnly");
+    memory.set(stateKey,writingState,"memoryOnly");
     const restartedReader={...memory,get:(key,scope)=>scope==="memoryOnly"?undefined:memory.get(key,scope)};
     fileSyncFailure=true;
     assert.equal((await submit(proof))[2].npm_io_error,true);
     fileSyncFailure=false;
     assert.equal(fs.existsSync(resultFile),false,"a failed inode sync cannot expose a result");
     assert.deepEqual(fs.readdirSync(temp),[path.basename(attemptFile)],"a failed write leaves the original attempt and cleans its staging file");
-    assert.equal((await project(restartedReader))[1].payload.status,"incomplete");
+    assert.equal(memory.get(stateKey,"memoryOnly").phase,"reconcile");
+    assert.equal((await project(memory,poll()[2]))[1].payload.status,"incomplete",
+      "the original live context only reads when the error happened before the result link");
 
+    memory.set(stateKey,writingState,"memoryOnly");
+    offsiteNow=capturedAt+4000;
     syncFailure=true;
     assert.equal((await submit(proof))[2].npm_io_error,true,"the publisher cannot claim success after its directory sync fails");
     assert.ok(fs.existsSync(resultFile),"the successful link may survive a failed or interrupted directory sync");
-    assert.equal((await project(restartedReader))[1].payload.reason,"audit_storage_error");
+    assert.equal((await project(memory,poll()[2]))[1].payload.reason,"audit_storage_error");
     syncFailure=false;
-    assert.equal((await project(restartedReader))[1].payload.candidate_count,0,
-      "recovery can sync the existing result without reserving or executing the audit again");
+    const viaError=(await project(memory,poll()[2]))[1].payload;
+    assert.equal(viaError.candidate_count,0,"the same process reconciles its EIO through the real polling gates");
+    assert.equal(viaError.observed_at,capturedAt);
     assert.ok(fs.existsSync(attemptFile));
-    fs.rmSync(resultFile); // Reset only the fixture before exercising the live I/O interleaving.
+    fs.rmSync(resultFile); // Reset this fixture case, not the live memory of the EIO test.
+    memory.set(stateKey,writingState,"memoryOnly");
 
     let enteredFile, enteredDirectory, releaseFile, releaseDirectory, directoryHeld=false;
     const filePaused=new Promise(resolve=>{enteredFile=resolve;});
@@ -1707,14 +1767,45 @@ for (const [slug, stage, next] of [
     assert.deepEqual(fs.readdirSync(temp).sort(),[path.basename(attemptFile),path.basename(resultFile)].sort());
     assert.equal(await submit({...proof,payload:{...proof.payload,candidates:[{}]}}),null);
     assert.equal(fs.readFileSync(resultFile,"utf8"),sealed,"a duplicate result cannot replace the sealed bytes");
-    assert.equal(dispatch(recorded)[0],null);
-    loseMemory(); // The result is sealed, but receipt projection has not run.
-    memory.set("daily_bound_npm_result_v1",{parent,deadline},"persistent");
+    const lostSignal=(await project(memory,poll()[2]))[1];
+    assert.equal(lostSignal.payload.observed_at,capturedAt,
+      "a lost writer signal is recoverable without restarting or clearing the same flow");
+    assert.equal(dispatch(recorded),null,"a delayed nominal signal cannot emit candidates after replay");
+    memory.set(stateKey,{...writingState,phase:"reconcile"},"memoryOnly");
+    memory.set("daily_bound_npm_result_v1",{parent,projected:true},"persistent");
+    assert.equal(dispatch(recorded),null,"an already committed projection wins over a delayed nominal result");
+    memory.set("daily_bound_npm_result_v1",undefined,"persistent");
+    offsiteNow=capturedAt-1;
+    assert.equal(dispatch(recorded),null,"a clock rollback does not authorize a future-dated result");
+    offsiteNow=capturedAt+7000;
+    const nominal=normal(dispatch(recorded)[1])[1];
+    assert.equal(nominal.payload.observed_at,JSON.parse(sealed).at);
+    assert.equal(nominal.payload.observed_at,lostSignal.payload.observed_at,
+      "one timestamp is used despite different clocks at normalization, writing, and projection");
     offsiteNow=deadline;
-    const recovered=await project();
-    assert.equal(recovered[1].payload.candidate_count,0);
+    const recovered=await project(memory,poll()[2]);
+    assert.equal(recovered[1].payload.candidate_count,0,
+      "a lost summary after nominal normalization is recoverable in the same process");
     summarize(recovered[1]);
     assert.equal(memory.get("daily_dependency_scan_v1","persistent").status,"scanned");
+    const scanned=memory.get("daily_dependency_scan_v1","persistent");
+    summarize({...recovered[1],payload:{...recovered[1].payload,candidate_count:2}});
+    assert.deepEqual(memory.get("daily_dependency_scan_v1","persistent"),scanned,"late parallel projection cannot alter the result");
+    const laterId=parent+"1", later={parent:laterId,count:7,status:"scanned",observed_at:offsiteNow};
+    memory.set("daily_receipt_codex_cli_v1",{...cliReceipt,id:laterId},"persistent");
+    memory.set("daily_dependency_scan_v1",later,"persistent");
+    memory.set("daily_bound_npm_result_v1",{parent:laterId,projected:true},"persistent");
+    const late={payload:{status:"incomplete",parent,deadline,finished,observed_at:offsiteNow}};
+    summarize(late);
+    assert.deepEqual(memory.get("daily_dependency_scan_v1","persistent"),later,"an old-ID message cannot change an already projected newer cycle");
+    memory.set("daily_receipt_codex_cli_v1",cliReceipt,"persistent");
+    const manualScan={count:2,status:"scanned",observed_at:offsiteNow};
+    memory.set("daily_dependency_scan_v1",manualScan,"persistent");
+    summarize(late);
+    assert.deepEqual(memory.get("daily_dependency_scan_v1","persistent"),manualScan,"a later manual inventory remains authoritative when the audit is inconclusive");
+    memory.set("daily_dependency_scan_v1",scanned,"persistent");
+    memory.set("daily_bound_npm_result_v1",{parent,projected:true},"persistent");
+    loseMemory();
     assert.equal(await project(),null,"a projected result is not emitted again");
     memory.set("daily_bound_npm_result_v1",undefined,"persistent");
     memory.set("daily_dependency_scan_v1",undefined,"persistent");
