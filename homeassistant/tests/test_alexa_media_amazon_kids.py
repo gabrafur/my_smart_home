@@ -25,6 +25,10 @@ def load_class(file, name, namespace):
     return namespace[name]
 
 
+class SyntheticAlexaLoginError(Exception):
+    """Match AlexaPy's separate login failure type in the local test."""
+
+
 class AlexaMediaAmazonKidsRegressionTest(unittest.IsolatedAsyncioTestCase):
     def test_coordinator_filters_by_capability_and_enabled_state(self):
         tree = ast.parse((ALEXA_MEDIA_ROOT / '__init__.py').read_text())
@@ -89,10 +93,11 @@ class AlexaMediaAmazonKidsRegressionTest(unittest.IsolatedAsyncioTestCase):
         State = load_class('amazon_kids.py', 'AmazonKidsState', {
             'asyncio':asyncio, 'callback':lambda f:f, 'async_track_time_interval':schedule,
             'KIDS_SCAN_INTERVAL':timedelta(minutes=5), 'OPTION_NONE':'None',
-            'AlexaAPI':api, '_LOGGER':Mock(), 'hide_email':lambda _: 'account',
+            'AlexaAPI':api, 'AlexapyLoginError':SyntheticAlexaLoginError,
+            '_LOGGER':Mock(), 'hide_email':lambda _: 'account',
         })
         hass = SimpleNamespace(async_create_background_task=lambda coroutine, name: asyncio.create_task(coroutine, name=name))
-        state = State(hass, SimpleNamespace(email='synthetic'))
+        state = State(hass, SimpleNamespace(email='synthetic', status={'login_successful': True}))
         return state, api, schedule, unsubscribe
 
     async def test_shared_poll_starts_once_refreshes_and_stops(self):
@@ -228,9 +233,10 @@ class AlexaMediaAmazonKidsRegressionTest(unittest.IsolatedAsyncioTestCase):
                               get_child_mode=AsyncMock(return_value=False))
         State = load_class('amazon_kids.py', 'AmazonKidsState', {
             'asyncio':asyncio, 'callback':lambda f:f, 'OPTION_NONE':'None',
-            'AlexaAPI':api, '_LOGGER':Mock(), 'hide_email':lambda _: 'account',
+            'AlexaAPI':api, 'AlexapyLoginError':SyntheticAlexaLoginError,
+            '_LOGGER':Mock(), 'hide_email':lambda _: 'account',
         })
-        state = State(object(), SimpleNamespace(email='synthetic'))
+        state = State(object(), SimpleNamespace(email='synthetic', status={'login_successful': True}))
         state.track('synthetic', 'test_type')
         consumers = [Mock(), Mock(), Mock()]
         for listener in consumers:
