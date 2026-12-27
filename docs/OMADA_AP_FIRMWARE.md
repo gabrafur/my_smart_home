@@ -3,7 +3,8 @@
 [Português (principal)](OMADA_AP_FIRMWARE.md) · [English](OMADA_AP_FIRMWARE.en.md)
 
 A aba `atualizacoes_diarias` do Node-RED consulta uma vez por dia as versões que a TP-Link publica
-para o EAP650 e o painel Sistema mostra versão instalada, versões disponíveis e data da consulta.
+para o EAP650 e publica versão instalada, versões disponíveis e data da consulta em
+`sensor.ap_eap650_firmware`. Nenhum painel tem cartão para ele.
 É só leitura: nada fala com os APs nem com o controlador, e não existe caminho de instalação.
 
 ## Versão instalada: sem leitura
@@ -14,7 +15,7 @@ são administrados pelo app Omada. Também não há leitura da geração do hard
 
 Por isso o estado é sempre `sem leitura`. O fluxo não compara versões e não declara os APs em dia.
 Para saber agora, abra o app Omada, veja versão e hardware do AP e compare com a linha da mesma
-geração no painel. A instalação também é feita por lá, por decisão do proprietário.
+geração nos atributos da entidade. A instalação também é feita por lá, por decisão do proprietário.
 
 ## Versão disponível
 

@@ -102,11 +102,8 @@ for (const n of own) assert.ok(allowed.has(n.type), `${n.id}: ${n.type}`);
 assert.equal(own.filter((n) => n.type === "http request").length, 1);
 assert.ok(first.messages.every((m) => m.topic.startsWith("smart_home/updates/omada_ap/") || m.topic === "homeassistant/sensor/ap_eap650_firmware/config"));
 
-// The dashboard only reads the published attributes.
-const panel = fs.readFileSync(path.join(here, "..", "..", "homeassistant", "dashboards", "sistema.yaml"), "utf8");
-const card = panel.slice(panel.indexOf("heading: APs Omada EAP650"), panel.indexOf("heading: Detalhes das leituras"));
+// Every version and the check date are published as attributes.
 for (const key of ["versao_instalada", "disponivel_v1", "disponivel_v2", "disponivel_v3", "consultado_em"]) {
-  assert.ok(card.includes(`'${key}'`) && key in first.attributes, key);
+  assert.ok(key in first.attributes, key);
 }
-assert.doesNotMatch(card, /tap_action|button|update\./);
 console.log("Omada AP firmware flow: ok");

@@ -46,8 +46,8 @@ Desconexão não é tratada como falta de energia.
 
 `sensor.house_energy_meter_average_power`, `sensor.house_energy_meter_last_report`,
 `sensor.house_energy_meter_status` (com os detalhes em atributos) e
-`sensor.house_energy_meter_power_channel`. O painel fica em Sistema → Rede e backups,
-seção Medidor de energia, que abre o painel nativo Energia.
+`sensor.house_energy_meter_power_channel`. O consumo aparece no painel nativo Energia;
+estas entidades não têm cartão no painel Sistema.
 
 ## Parâmetros e teste
 

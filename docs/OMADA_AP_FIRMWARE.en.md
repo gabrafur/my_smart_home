@@ -3,8 +3,8 @@
 [Português (primary)](OMADA_AP_FIRMWARE.md) · [English](OMADA_AP_FIRMWARE.en.md)
 
 The Node-RED `atualizacoes_diarias` tab checks once a day which versions TP-Link publishes for the
-EAP650, and the System dashboard shows the installed version, the available versions and the date of
-the check. It is read-only: nothing talks to the APs or the controller, and there is no install path.
+EAP650 and publishes the installed version, the available versions and the date of the check in
+`sensor.ap_eap650_firmware`. No dashboard has a card for it. It is read-only: nothing talks to the APs or the controller, and there is no install path.
 
 ## Installed version: no reading
 
@@ -14,7 +14,7 @@ they are managed in the Omada app. The hardware generation (V1, V2 or V3) is not
 
 So the state is always `sem leitura` (no reading). The flow does not compare versions and never says
 the APs are up to date. To find out now, open the Omada app, check the AP's version and hardware and
-compare them with the row for the same generation on the dashboard. Installation also happens there,
+compare them with the row for the same generation in the entity attributes. Installation also happens there,
 by the owner's decision.
 
 ## Available version
