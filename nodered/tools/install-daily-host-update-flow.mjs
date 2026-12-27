@@ -609,8 +609,8 @@ node.status({fill:test?"blue":"green",shape:"dot",text:test?"TESTE preparado":"$
 return msg;`;
 };
 
-// Publish only to the existing stage queue. The worker verifies the parent
-// receipt and reserves the execution before acting.
+// Publish an existing stage request or an npm report only after syncing its
+// private inode. Sync the directory after linking the final name.
 const writeBoundStageRequest = String.raw`return (async () => {
 if (msg._daily_update_test || msg._repository_dependency_test || msg.payload?.test_mode) return null;
 const directory="/run/daily-update-trigger", f=fs.promises, c=fs.constants;
@@ -633,6 +633,32 @@ const read=async(path,limit)=>{
         await file?.close();
     }
 };
+const publish=async(target,value,mode,inspect,permit)=>{
+    const tmp=directory+"/.publish-"+Math.random().toString(36).slice(2);
+    let dir,file;
+    const warn=()=>node.warn("daily_bound_queue_cleanup_failed");
+    try {
+        dir=await openDirectory();
+        file=await f.open(tmp,"wx",0o600);
+        await file.writeFile(value);
+        await file.chmod(mode);
+        await file.sync();
+        const seen=await inspect?.();
+        if (seen || permit && !permit()) return seen;
+        try {await f.link(tmp,target);} catch(error) {
+            if (inspect && error.code==="EEXIST") return await inspect();
+            throw error;
+        }
+        await dir.sync();
+        return true;
+    } finally {
+        await file?.close().catch(warn);
+        if (file) {
+            try {await f.unlink(tmp); await dir.sync();} catch {warn();}
+        }
+        await dir?.close().catch(warn);
+    }
+};
 if (msg.npm_audit) {
     const id=msg.bound_parent, end=msg.bound_deadline, key="daily_bound_npm_running_v1";
     const done=msg.npm_audit==="result", state=flow.get(key,"memoryOnly");
@@ -647,19 +673,21 @@ if (msg.npm_audit) {
     const replay=(attempt,payload,io)=>[null,null,{...msg,npm_audit:"replay",npm_attempt:attempt,payload,npm_io_error:io}];
     let dir,file;
     try {
-        if (!done) {
+        if (done) {
+            const receipt={id,end,count:msg.payload.candidates.length,rc:msg.rc.code,at:Date.now()};
+            await publish(base+".result",JSON.stringify(receipt),0o600);
+        } else {
             if (state?.parent===id) return null;
+            dir=await openDirectory();
             const attempt=await read(base+".attempt",128), receipt=await read(base+".result",192);
+            if (receipt!==null) await dir.sync();
             if (attempt!==null || receipt!==null || Date.now()>=end) return replay(attempt,receipt);
+            file=await f.open(base+".attempt","wx",0o600);
+            await file.writeFile(JSON.stringify({id,end}));
+            await file.sync();
+            await dir.sync();
+            flow.set(key,{parent:id,deadline:end,phase:"reserved"},"memoryOnly");
         }
-        dir=await openDirectory();
-        const at=Date.now();
-        if (!done && at>=end) return replay(null,null);
-        file=await f.open(base+(done?".result":".attempt"),"wx",0o600);
-        await file.writeFile(JSON.stringify(done?{id,end,count:msg.payload.candidates.length,rc:msg.rc.code,at}:{id,end}));
-        await file.sync();
-        await dir.sync();
-        if (!done) flow.set(key,{parent:id,deadline:end,phase:"reserved"},"memoryOnly");
         msg.npm_recorded=true;
     } catch(error) {
         return error.code==="EEXIST"?null:replay(null,null,true);
@@ -730,50 +758,21 @@ const inspect=async()=>{
         if (Date.now()>=expiry) return reply("expired","none");
         if (report!==null) {
             const started=Date.parse(/(?:^| )started_at=([^ ]+)/.exec(report)?.[1]);
-            if (!Number.isFinite(started) || started>=cutoff-10800000) return reply("busy","none");
+            if (!(started<cutoff-10800000)) return reply("busy","none");
         }
         if (!canPublish()) return reply("busy","none");
     }
     return queued!==null || active!==null ? reply("busy","none") : null;
 };
-let temporary, file, dir;
 try {
     const existing=await inspect();
     if (existing) return existing;
-    dir=await openDirectory();
-    const attempt=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
-    const candidate=directory+"/."+stage+"-request-"+id+"-"+attempt;
-    file=await f.open(candidate,c.O_WRONLY|c.O_CREAT|c.O_EXCL|c.O_NOFOLLOW,0o600);
-    temporary=candidate;
-    await file.writeFile(id+"\n"+binding+"\n","utf8");
-    await file.chmod(0o660);
-    await file.sync();
-    await file.close();
-    file=undefined;
-    const recent=await inspect();
-    if (recent) return recent;
-    if (!canPublish()) return reply("busy","none");
-    try {
-        await f.link(temporary,request);
-    } catch (error) {
-        if (error.code==="EEXIST") return await inspect() ?? reply("busy","none");
-        throw error;
-    }
-    await dir.sync();
-    return reply("accepted",id,!manual);
+    const sent=await publish(request,id+"\n"+binding+"\n",0o660,inspect,canPublish);
+    return sent===true?reply("accepted",id,!manual):sent||reply("busy","none");
 } catch (error) {
     node.error("daily_bound_queue_write_failed stage="+stage,msg);
     return null;
 } finally {
-    const warn=()=>node.warn("daily_bound_queue_cleanup_failed stage="+stage);
-    await file?.close().catch(warn);
-    try {
-        if (temporary) {
-            await f.unlink(temporary);
-            await dir.sync();
-        }
-    } catch { warn(); }
-    await dir?.close().catch(warn);
     flow.set(lock,undefined,"memoryOnly");
 }
 })();`;

@@ -1479,6 +1479,8 @@ for (const [slug, stage, next] of [
   };
   let linkedHook;
   let refusePath;
+  let beforeSync;
+  let directorySyncs=0;
   let syncFailure=false;
   let fileSyncFailure=false;
   const localFs={constants:fs.constants,promises:{
@@ -1488,10 +1490,12 @@ for (const [slug, stage, next] of [
       const handle=await fs.promises.open(target,...args);
       const sync=handle.sync.bind(handle);
       handle.sync=async()=>{
+        await beforeSync?.(file,target);
         if ((file===root && syncFailure) || (file.startsWith(root+"/.") && fileSyncFailure)) {
           throw Object.assign(Error("synthetic I/O failure"),{code:"EIO"});
         }
-        return sync();
+        await sync();
+        if (file===root) directorySyncs++;
       };
       return handle;
     },
@@ -1512,7 +1516,7 @@ for (const [slug, stage, next] of [
   const observe=()=>memory.set(seenKey,{at:offsiteNow,empty:true},"memoryOnly");
   const confirm=msg=>offsiteFn("containers_request_ack")(msg,runtimeNode,memory,OffsiteClock);
   let input;
-  const submit=(msg=input)=>run(structuredClone(msg),runtimeNode,memory,OffsiteClock,localFs);
+  const submit=(msg=input,scope=memory)=>run(structuredClone(msg),runtimeNode,scope,OffsiteClock,localFs);
   const paths=Object.fromEntries(["requested","processing","result"].map(s=>[s,path.join(temp,"containers-"+s)]));
   const name=/^\d{8}T\d{6}Z-\d+$/;
   const idOf=response=>response?.[0]?.payload.match(/ request_id=(\S+)/)?.[1];
@@ -1624,8 +1628,8 @@ for (const [slug, stage, next] of [
     const proof=normal(valid)[2];
     assert.ok(proof);
     const summarize=msg=>offsiteFn("dependency_summary")(msg,runtimeNode,memory,OffsiteClock);
-    const project=async()=>{
-      const published=await submit(npm);
+    const project=async(scope)=>{
+      const published=await submit(npm,scope);
       assert.ok(published);
       const routed=dispatch(published[2]);
       assert.equal(routed[0],null,"the replay is never wired to the scanner");
@@ -1641,10 +1645,68 @@ for (const [slug, stage, next] of [
     assert.equal((await project())[1].payload.status,"incomplete","a crash after exec with no sealed result cannot invent success");
     assert.equal(fs.existsSync(resultFile),false);
     memory.set("daily_bound_npm_running_v1",started,"memoryOnly");
-    const recorded=(await submit(proof))[2];
+    const restartedReader={...memory,get:(key,scope)=>scope==="memoryOnly"?undefined:memory.get(key,scope)};
+    fileSyncFailure=true;
+    assert.equal((await submit(proof))[2].npm_io_error,true);
+    fileSyncFailure=false;
+    assert.equal(fs.existsSync(resultFile),false,"a failed inode sync cannot expose a result");
+    assert.deepEqual(fs.readdirSync(temp),[path.basename(attemptFile)],"a failed write leaves the original attempt and cleans its staging file");
+    assert.equal((await project(restartedReader))[1].payload.status,"incomplete");
+
+    syncFailure=true;
+    assert.equal((await submit(proof))[2].npm_io_error,true,"the publisher cannot claim success after its directory sync fails");
+    assert.ok(fs.existsSync(resultFile),"the successful link may survive a failed or interrupted directory sync");
+    assert.equal((await project(restartedReader))[1].payload.reason,"audit_storage_error");
+    syncFailure=false;
+    assert.equal((await project(restartedReader))[1].payload.candidate_count,0,
+      "recovery can sync the existing result without reserving or executing the audit again");
+    assert.ok(fs.existsSync(attemptFile));
+    fs.rmSync(resultFile); // Reset only the fixture before exercising the live I/O interleaving.
+
+    let enteredFile, enteredDirectory, releaseFile, releaseDirectory, directoryHeld=false;
+    const filePaused=new Promise(resolve=>{enteredFile=resolve;});
+    const dirPaused=new Promise(resolve=>{enteredDirectory=resolve;});
+    const finishFile=new Promise(resolve=>{releaseFile=resolve;});
+    const finishDirectory=new Promise(resolve=>{releaseDirectory=resolve;});
+    beforeSync=async(file,target)=>{
+      if (file.startsWith(root+"/.publish-")) {
+        assert.equal(JSON.parse(fs.readFileSync(target,"utf8")).id,parent,"the complete bytes exist only in staging");
+        enteredFile();
+        await finishFile;
+      }
+      if (file===root && !directoryHeld && fs.existsSync(resultFile)) {
+        directoryHeld=true;
+        enteredDirectory();
+        await finishDirectory;
+      }
+    };
+    const writing=submit(proof);
+    await Promise.race([filePaused,writing.then(()=>assert.fail("the result was not staged"))]);
+    try {
+      assert.equal(fs.existsSync(resultFile),false,"the final path is absent before file sync");
+      assert.equal((await project(restartedReader))[1].payload.status,"incomplete");
+    } finally {releaseFile();}
+    await Promise.race([dirPaused,writing.then(()=>assert.fail("the result was not linked before the directory sync"))]);
+    try {
+      const beforeRead=directorySyncs;
+      syncFailure=true;
+      assert.equal((await project(restartedReader))[1].payload.reason,"audit_storage_error",
+        "the reader cannot project a result without a durable directory entry");
+      assert.equal(directorySyncs,beforeRead);
+      syncFailure=false;
+      assert.equal((await project(restartedReader))[1].payload.candidate_count,0);
+      assert.equal(directorySyncs,beforeRead+1,"the competing reader syncs the final directory entry");
+    } finally {
+      syncFailure=false;
+      releaseDirectory();
+    }
+    const recorded=(await writing)[2];
+    beforeSync=undefined;
     const sealed=fs.readFileSync(resultFile,"utf8");
     assert.equal(JSON.parse(sealed).rc,0);
-    assert.equal(await submit(proof),null);
+    assert.deepEqual(fs.readdirSync(temp).sort(),[path.basename(attemptFile),path.basename(resultFile)].sort());
+    assert.equal(await submit({...proof,payload:{...proof.payload,candidates:[{}]}}),null);
+    assert.equal(fs.readFileSync(resultFile,"utf8"),sealed,"a duplicate result cannot replace the sealed bytes");
     assert.equal(dispatch(recorded)[0],null);
     loseMemory(); // The result is sealed, but receipt projection has not run.
     memory.set("daily_bound_npm_result_v1",{parent,deadline},"persistent");
