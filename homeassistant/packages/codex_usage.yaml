@@ -116,7 +116,9 @@ recorder:
       - sensor.tuya_devices_state
       - binary_sensor.tuya_devices
       - sensor.vpn_primary_connection_state
+      - sensor.vpn_backup_connection_state
       - binary_sensor.vpn_primary_connection
+      - binary_sensor.vpn_backup_connection
       - sensor.revisao_semanal_da_documentacao
       # A5 (20/11/2026): contadores de tokens duplicados (rtx_waterfall_total/today repetem
       # codex_tokens_totais/_hoje, ~39 mil gravações cada) e a "última métrica", só exibição
