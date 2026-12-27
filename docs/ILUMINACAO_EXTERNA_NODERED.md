@@ -98,11 +98,13 @@ automatica.
 ## Logica
 
 1. Um comando manual ON/OFF ou uma transicao real de `sun.sun` para
-   `below_horizon` prepara o payload para os quatro destinos Zigbee2MQTT. O node
-   solar usa `outputInitially: false`: iniciar ou redeployar o Node-RED a noite
-   nao equivale a um novo por do sol. Os dois nodes solares usam tambem
-   `ignorePrevStateNull: true`: quando o Home Assistant reinicia, `sun.sun`
-   reaparece sem estado anterior, `unknown` ou `unavailable`, e isso nao aciona as luzes. A regressao fica em
+   `below_horizon` prepara o payload para os quatro destinos Zigbee2MQTT. Os
+   dois nodes solares tambem informam a posicao do sol quando o Home Assistant
+   reconecta. `O sol mudou mesmo?` compara com a ultima posicao vista desde que
+   o Node-RED iniciou: posicao igual nao aciona as luzes, e um por do sol ou
+   amanhecer ocorrido durante o reinicio do Home Assistant aciona quando ele
+   volta. A memoria nao sobrevive ao Node-RED: iniciar ou redeployar a noite nao
+   equivale a um novo por do sol, e a recuperacao pergunta no celular. A regressao fica em
    `nodered/tools/test-external-lighting-sun-restart.mjs`.
 2. Uma transicao real de `sun.sun` para `above_horizon` prepara diariamente um
    comando OFF com origem `sunrise`, que percorre a mesma disponibilidade,

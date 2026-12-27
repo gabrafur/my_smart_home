@@ -98,12 +98,13 @@ compensated with an automatic turn-on.
 ## Logic
 
 1. A manual ON/OFF command or a real transition of `sun.sun` to `below_horizon`
-   prepares the payload for the four Zigbee2MQTT targets. The solar node uses
-   `outputInitially: false`: starting or redeploying Node-RED at night is not a
-   new sunset.
-   Both sun nodes also use `ignorePrevStateNull: true`: when Home Assistant
-   restarts, `sun.sun` reappears from no state, `unknown` or `unavailable`, and that does not
-   operate the lights. The regression lives in
+   prepares the payload for the four Zigbee2MQTT targets. Both sun nodes
+   also report the sun position when Home Assistant reconnects. `O sol mudou
+   mesmo?` compares it with the last position seen since Node-RED started: the
+   same position does not operate the lights, and a sunset or sunrise that
+   happened during the Home Assistant restart operates them when it returns.
+   The memory does not survive Node-RED: starting or redeploying at night is
+   not a new sunset, and the recovery asks on the phone. The regression lives in
    `nodered/tools/test-external-lighting-sun-restart.mjs`.
 2. A real transition of `sun.sun` to `above_horizon` prepares an OFF command
    every day with origin `sunrise`, which goes through the same availability,

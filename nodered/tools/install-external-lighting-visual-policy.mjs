@@ -183,29 +183,32 @@ linkIn("external_visual_test_command_in", main.id, "Receber comandos TESTE",
 linkIn("external_visual_test_recovery_in", main.id, "Receber recovery TESTE",
   ["external_visual_test_recovery_out"], "ext_prepare_recovery_confirmation", 660, 360);
 linkOut("external_visual_sunset_out", main.id, "Pôr do sol → comando ON",
-  "external_visual_sunset_in", 520, 340);
+  "external_visual_sunset_in", 690, 340);
 linkOut("external_visual_confirmed_sunset_out", main.id, "Confirmação válida → comando ON",
   "external_visual_sunset_in", 1110, 520);
 linkIn("external_visual_sunset_in", main.id, "Receber comando automático ON",
   ["external_visual_sunset_out", "external_visual_confirmed_sunset_out"],
   "943c87e6b17f0d68", 700, 220);
-required("24743bc9f254d1c1").wires = [["external_visual_sunset_out"], []];
-// After a Home Assistant restart sun.sun reappears from no state, unknown or unavailable; that is not a sunset or sunrise.
-Object.assign(required("24743bc9f254d1c1"), { ignorePrevStateNull: true, ignorePrevStateUnknown: true, ignorePrevStateUnavailable: true });
+// Events are dropped while Home Assistant starts, so both nodes also report the position on reconnection.
+const sunReport = { outputInitially: true, ignorePrevStateNull: false, ignorePrevStateUnknown: false,
+  ignorePrevStateUnavailable: false,
+  outputProperties: [{ property: "sun_event", propertyType: "msg", value: "", valueType: "eventData" }] };
+Object.assign(required("24743bc9f254d1c1"), sunReport, { wires: [["external_visual_sun_transition"], []] });
+fn("external_visual_sun_transition", main.id, "O sol mudou mesmo?", "external-lighting-sun-transition.js", 2, 510, 380,
+  [["external_visual_sunset_out"], ["external_visual_sunrise_out"]]);
 required("ext_confirm_recovery_sun_check").wires = [["external_visual_confirmed_sunset_out"], []];
 grouped(main.id, {
   id: "external_visual_sunrise", type: "server-state-changed", z: TAB, g: main.id,
   name: "Amanhecer", server: "4126427d5e161a03", version: 6, outputs: 2,
   exposeAsEntityConfig: "", entities: { entity: ["sun.sun"], substring: [], regex: [] },
-  outputInitially: false, stateType: "str", ifState: "above_horizon", ifStateType: "str",
+  ...sunReport, stateType: "str", ifState: "above_horizon", ifStateType: "str",
   ifStateOperator: "is", outputOnlyOnStateChange: true, for: "0", forType: "num",
-  forUnits: "minutes", ignorePrevStateNull: true, ignorePrevStateUnknown: true,
-  ignorePrevStateUnavailable: true, ignoreCurrentStateUnknown: false,
-  ignoreCurrentStateUnavailable: false, outputProperties: [], x: 290, y: 400,
-  wires: [["external_visual_sunrise_out"], []],
+  forUnits: "minutes", ignoreCurrentStateUnknown: false,
+  ignoreCurrentStateUnavailable: false, x: 290, y: 400,
+  wires: [["external_visual_sun_transition"], []],
 });
 linkOut("external_visual_sunrise_out", main.id, "Amanhecer → comando OFF",
-  "external_visual_sunrise_in", 520, 400);
+  "external_visual_sunrise_in", 690, 400);
 linkIn("external_visual_sunrise_in", main.id, "Receber comando automático OFF",
   ["external_visual_sunrise_out", "external_visual_test_sunrise_out"],
   "external_visual_sunrise_command", 700, 300);

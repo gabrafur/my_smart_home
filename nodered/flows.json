@@ -996,7 +996,8 @@
             "external_confirmation_deadline_out",
             "external_confirmation_incident_catalog",
             "external_visual_recovery_catalog",
-            "external_visual_test_voice_in"
+            "external_visual_test_voice_in",
+            "external_visual_sun_transition"
         ],
         "style": {
             "color": "#a4a4a4",
@@ -11525,13 +11526,20 @@
         "ifStateType": "str",
         "ignoreCurrentStateUnavailable": false,
         "ignoreCurrentStateUnknown": false,
-        "ignorePrevStateNull": true,
-        "ignorePrevStateUnavailable": true,
-        "ignorePrevStateUnknown": true,
+        "ignorePrevStateNull": false,
+        "ignorePrevStateUnavailable": false,
+        "ignorePrevStateUnknown": false,
         "name": "Pôr do sol",
-        "outputInitially": false,
+        "outputInitially": true,
         "outputOnlyOnStateChange": true,
-        "outputProperties": [],
+        "outputProperties": [
+            {
+                "property": "sun_event",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "eventData"
+            }
+        ],
         "outputs": 2,
         "server": "4126427d5e161a03",
         "stateType": "str",
@@ -11539,7 +11547,7 @@
         "version": 6,
         "wires": [
             [
-                "external_visual_sunset_out"
+                "external_visual_sun_transition"
             ],
             []
         ],
@@ -12672,7 +12680,7 @@
         "name": "Pôr do sol → comando ON",
         "type": "link out",
         "wires": [],
-        "x": 520,
+        "x": 690,
         "y": 340,
         "z": "ce258dec9814b96b"
     },
@@ -72591,13 +72599,20 @@
         "ifStateType": "str",
         "ignoreCurrentStateUnavailable": false,
         "ignoreCurrentStateUnknown": false,
-        "ignorePrevStateNull": true,
-        "ignorePrevStateUnavailable": true,
-        "ignorePrevStateUnknown": true,
+        "ignorePrevStateNull": false,
+        "ignorePrevStateUnavailable": false,
+        "ignorePrevStateUnknown": false,
         "name": "Amanhecer",
-        "outputInitially": false,
+        "outputInitially": true,
         "outputOnlyOnStateChange": true,
-        "outputProperties": [],
+        "outputProperties": [
+            {
+                "property": "sun_event",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "eventData"
+            }
+        ],
         "outputs": 2,
         "server": "4126427d5e161a03",
         "stateType": "str",
@@ -72605,7 +72620,7 @@
         "version": 6,
         "wires": [
             [
-                "external_visual_sunrise_out"
+                "external_visual_sun_transition"
             ],
             []
         ],
@@ -72623,7 +72638,7 @@
         "name": "Amanhecer → comando OFF",
         "type": "link out",
         "wires": [],
-        "x": 520,
+        "x": 690,
         "y": 400,
         "z": "ce258dec9814b96b"
     },
@@ -131013,6 +131028,30 @@
         "wires": [
             [
                 "daily_update_dependency_bound_out"
+            ]
+        ]
+    },
+    {
+        "id": "external_visual_sun_transition",
+        "type": "function",
+        "z": "ce258dec9814b96b",
+        "g": "external_lighting_full_flow_group",
+        "name": "O sol mudou mesmo?",
+        "func": "// Both sun nodes also report the current position when Home Assistant reconnects. Act only when it differs from the\n// last position seen since Node-RED started; after a Node-RED restart the memory is empty and the recovery asks instead.\nconst event = msg.sun_event;\ndelete msg.sun_event;\nconst known = (value) => value === \"above_horizon\" || value === \"below_horizon\";\nconst now = event?.new_state?.state;\nif (!known(now)) return null;\nconst previous = event.old_state?.state;\nconst last = flow.get(\"external_lighting_sun_position\", \"memoryOnly\")\n  ?? (known(previous) ? previous : undefined);\nflow.set(\"external_lighting_sun_position\", now, \"memoryOnly\");\nif (last === undefined || last === now) return null;\nreturn now === \"below_horizon\" ? [msg, null] : [null, msg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 510,
+        "y": 380,
+        "wires": [
+            [
+                "external_visual_sunset_out"
+            ],
+            [
+                "external_visual_sunrise_out"
             ]
         ]
     }

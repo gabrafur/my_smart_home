@@ -67,20 +67,18 @@ for (const node of flows.filter((candidate) => candidate.z === tabId)) {
 }
 
 const sunset = getNode("24743bc9f254d1c1");
-assert.equal(
-  sunset.outputInitially,
-  false,
-  "um restart depois do pôr do sol não pode ligar as cargas automaticamente",
-);
-assert.deepEqual(sunset.wires, [["external_visual_sunset_out"], []]);
+// The restart scenarios live in test-external-lighting-sun-restart.mjs.
+assert.equal(sunset.outputInitially, true, "a posição do sol precisa ser relida na reconexão");
+assert.deepEqual(sunset.wires, [["external_visual_sun_transition"], []],
+  "a leitura inicial só pode chegar às cargas depois de comparada com a última posição");
 
 const sunrise = getNode("external_visual_sunrise");
 assert.equal(sunrise.type, "server-state-changed");
 assert.deepEqual(sunrise.entities.entity, ["sun.sun"]);
 assert.equal(sunrise.ifState, "above_horizon");
-assert.equal(sunrise.outputInitially, false);
+assert.equal(sunrise.outputInitially, true);
 assert.equal(sunrise.outputOnlyOnStateChange, true);
-assert.deepEqual(sunrise.wires, [["external_visual_sunrise_out"], []]);
+assert.deepEqual(sunrise.wires, [["external_visual_sun_transition"], []]);
 assert.deepEqual(getNode("external_visual_sunrise_out").links, ["external_visual_sunrise_in"]);
 assert.deepEqual(
   getNode("external_visual_sunrise_in").links.sort(),
