@@ -16,7 +16,7 @@ const SERVER = "4126427d5e161a03";
 export const BATTERY_WEEKLY_ENTITIES = Object.freeze({
   gate_button: "sensor.botao_portao_garagem_battery",
   ir_controller: "sensor.controlador_ir_battery",
-  vacuum: "sensor.lds_robot_battery",
+  vacuum: "sensor.sala_de_estar_robo_aspirador_battery",
   car_12v: "sensor.vehicle_primary_car_battery_level",
   car_key: "binary_sensor.creta_smart_key_battery_warning",
 });

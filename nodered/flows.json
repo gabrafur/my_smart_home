@@ -113812,7 +113812,7 @@
             {
                 "property": "battery_readings",
                 "propertyType": "msg",
-                "value": "{\"gate_button\": $entities(\"sensor.botao_portao_garagem_battery\"), \"ir_controller\": $entities(\"sensor.controlador_ir_battery\"), \"vacuum\": $entities(\"sensor.lds_robot_battery\"), \"car_12v\": $entities(\"sensor.vehicle_primary_car_battery_level\"), \"car_key\": $entities(\"binary_sensor.creta_smart_key_battery_warning\")}",
+                "value": "{\"gate_button\": $entities(\"sensor.botao_portao_garagem_battery\"), \"ir_controller\": $entities(\"sensor.controlador_ir_battery\"), \"vacuum\": $entities(\"sensor.sala_de_estar_robo_aspirador_battery\"), \"car_12v\": $entities(\"sensor.vehicle_primary_car_battery_level\"), \"car_key\": $entities(\"binary_sensor.creta_smart_key_battery_warning\")}",
                 "valueType": "jsonata"
             }
         ],
