@@ -40,6 +40,10 @@ class TuyaLocalSubsetTests(unittest.TestCase):
     def test_feeder_has_no_factory_reset(self):
         self.assertNotIn("entity: button", (DEVICES / "paf_a07_petfeeder.yaml").read_text())
 
+    def test_feeder_accepts_the_whole_range_of_the_device(self):
+        text = (DEVICES / "paf_a07_petfeeder.yaml").read_text()
+        self.assertIn("          min: 1\n          max: 40\n", text)
+
     def test_no_periodic_network_scan(self):
         text = re.sub(r"(?m)^\s*#.*$", "", (ROOT / "discovery.py").read_text())
         self.assertNotIn("= async_track_time_interval(", text)

@@ -15,7 +15,7 @@ entities:
         unit: portions
         range:
           min: 1
-          max: 20
+          max: 40
   - entity: text
     translation_key: meal_plan
     category: config
