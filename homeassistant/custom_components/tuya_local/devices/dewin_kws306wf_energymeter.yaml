@@ -37,6 +37,7 @@ entities:
         name: sensor
         unit: kW
         class: measurement
+        precision: 2
         mapping:
           - scale: 1000
           - dps_val: null

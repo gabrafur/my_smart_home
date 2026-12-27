@@ -37,6 +37,12 @@ class TuyaLocalSubsetTests(unittest.TestCase):
             if entity.split("\n")[0] in ("switch", "button", "number", "time"):
                 self.assertRegex(entity, r"\n    category: config\n", entity)
 
+    def test_total_power_keeps_two_decimals(self):
+        # The total has a fallback mapping without scale, so the display would round to whole kW.
+        total = [e for e in entities("dewin_kws306wf_energymeter.yaml") if "- id: 9\n" in e]
+        self.assertEqual(len(total), 1)
+        self.assertIn("\n        precision: 2\n", total[0])
+
     def test_feeder_has_no_factory_reset(self):
         self.assertNotIn("entity: button", (DEVICES / "paf_a07_petfeeder.yaml").read_text())
 
