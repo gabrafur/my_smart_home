@@ -1,4 +1,4 @@
-"""Contract of the reduced Tuya Local copy: pinned files, two devices and guarded commands."""
+"""Contract of the reduced Tuya Local copy: pinned files, three devices and guarded commands."""
 
 import hashlib
 import json
@@ -24,9 +24,9 @@ class TuyaLocalSubsetTests(unittest.TestCase):
         }
         self.assertEqual(found, pinned)
 
-    def test_only_the_two_devices_and_every_platform_they_need(self):
+    def test_only_the_three_devices_and_every_platform_they_need(self):
         names = sorted(path.name for path in DEVICES.glob("*.yaml"))
-        self.assertEqual(names, ["dewin_kws306wf_energymeter.yaml", "paf_a07_petfeeder.yaml"])
+        self.assertEqual(names, ["dewin_kws306wf_energymeter.yaml", "lds_robot_vacuum.yaml", "paf_a07_petfeeder.yaml"])
         for name in names:
             for entity in entities(name):
                 self.assertTrue((ROOT / (entity.split("\n")[0] + ".py")).is_file(), entity)
@@ -43,6 +43,14 @@ class TuyaLocalSubsetTests(unittest.TestCase):
     def test_feeder_accepts_the_whole_range_of_the_device(self):
         text = (DEVICES / "paf_a07_petfeeder.yaml").read_text()
         self.assertIn("          min: 1\n          max: 40\n", text)
+
+    def test_robot_reports_paused_and_hides_what_erases_the_map(self):
+        text = (DEVICES / "lds_robot_vacuum.yaml").read_text()
+        # vacuum.py only knows "paused"; any other word would show the robot as cleaning.
+        self.assertIn("- dps_val: paused\n            value: paused\n", text)
+        for entity in entities("lds_robot_vacuum.yaml"):
+            if "name: Map reset" in entity or "name: Command\n" in entity:
+                self.assertIn("\n    hidden: true\n", entity)
 
     def test_no_periodic_network_scan(self):
         text = re.sub(r"(?m)^\s*#.*$", "", (ROOT / "discovery.py").read_text())

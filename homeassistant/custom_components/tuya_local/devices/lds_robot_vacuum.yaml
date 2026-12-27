@@ -1,0 +1,339 @@
+# Local file based on neatsvor_x600_vacuum.yaml. The vendor has no upstream file for this product.
+name: Robot vacuum
+products:
+  - id: 91pqkkdieba3hd3q
+    manufacturer: Tuya
+    model: LDS robot
+entities:
+  - entity: vacuum
+    dps:
+      - id: 1
+        type: boolean
+        name: activate
+        optional: true
+      - id: 2
+        type: boolean
+        name: pause
+        optional: true
+      - id: 3
+        name: return_to_base
+        type: boolean
+        optional: true
+      - id: 4
+        type: string
+        name: command
+        optional: true
+        mapping:
+          - dps_val: smart
+            value: Auto clean
+          - dps_val: zone
+            value: Zone cleaning
+          - dps_val: pose
+            value: pose
+          - dps_val: part
+            value: clean_spot
+          - dps_val: chargego
+            value: return_to_base
+      - id: 5
+        name: status
+        type: string
+        mapping:
+          - dps_val: standby
+            value: standby
+          - dps_val: smart
+            value: cleaning
+          - dps_val: zone_clean
+            value: cleaning
+          - dps_val: part_clean
+            value: cleaning
+          - dps_val: cleaning
+            value: cleaning
+          - dps_val: paused
+            value: paused
+          - dps_val: goto_pos
+            value: go to target point
+          - dps_val: pos_arrived
+            value: arrived to target point
+          - dps_val: pos_unarrive
+            value: cannot arrive to target point
+          - dps_val: goto_charge
+            value: returning
+          - dps_val: charging
+            value: charging
+          - dps_val: charge_done
+            value: charged
+          - dps_val: sleep
+            value: sleep
+          - dps_val: mop_clean
+            value: mop_clean
+          - dps_val: manual_control
+            value: manual_control
+          - dps_val: select_room
+            value: select_room
+      - id: 9
+        name: fan_speed
+        type: string
+        mapping:
+          - dps_val: gentle
+            value: gentle
+          - dps_val: normal
+            value: normal
+          - dps_val: strong
+            value: strong
+      - id: 11
+        name: locate
+        type: boolean
+        optional: true
+      - id: 12
+        name: direction_control
+        type: string
+        optional: true
+        mapping:
+          - dps_val: forward
+            value: forward
+          - dps_val: backward
+            value: backward
+          - dps_val: turn_left
+            value: left
+          - dps_val: turn_right
+            value: right
+          - dps_val: stop
+            value: stop
+      - id: 14
+        name: path_data
+        type: string
+        optional: true
+      - id: 16
+        name: request
+        type: string
+        optional: true
+      - id: 28
+        optional: true
+        type: bitfield
+        name: error
+        hidden: true
+      - id: 32
+        name: device_timer
+        type: string
+        optional: true
+      - id: 33
+        name: disturb_time
+        type: base64
+        optional: true
+      - id: 34
+        name: device_info
+        type: base64
+        optional: true
+      - id: 35
+        name: voice_data
+        type: base64
+        optional: true
+      - id: 36
+        name: language
+        type: string
+        optional: true
+  - entity: select
+    name: Mode
+    dps:
+      - id: 4
+        type: string
+        name: option
+        optional: true
+        mapping:
+          - dps_val: smart
+            value: smart
+          - dps_val: zone
+            value: zone
+          - dps_val: pose
+            value: pose
+          - dps_val: part
+            value: part
+          - dps_val: chargego
+            value: chargego
+  - entity: sensor
+    name: Cleaning time
+    category: diagnostic
+    class: duration
+    dps:
+      - id: 6
+        optional: true
+        name: sensor
+        type: integer
+        unit: min
+  - entity: sensor
+    name: Cleaned area
+    class: area
+    category: diagnostic
+    dps:
+      - id: 7
+        optional: true
+        name: sensor
+        type: integer
+        unit: m2
+  - entity: sensor
+    class: battery
+    dps:
+      - id: 8
+        type: integer
+        name: sensor
+        unit: "%"
+        class: measurement
+  - entity: select
+    translation_key: mopping
+    dps:
+      - id: 10
+        optional: true
+        name: option
+        type: string
+        mapping:
+          - dps_val: low
+            value: low
+          - dps_val: middle
+            value: medium
+          - dps_val: high
+            value: high
+  - entity: sensor
+    name: Side brush life
+    category: diagnostic
+    class: duration
+    dps:
+      - id: 17
+        optional: true
+        name: sensor
+        type: integer
+        unit: min
+        range:
+          min: 0
+          max: 12000
+  - entity: button
+    name: Side brush reset
+    category: diagnostic
+    class: restart
+    dps:
+      - id: 18
+        type: boolean
+        name: button
+        optional: true
+  - entity: sensor
+    name: Main brush life
+    category: diagnostic
+    class: duration
+    dps:
+      - id: 19
+        optional: true
+        name: sensor
+        type: integer
+        unit: min
+        range:
+          min: 0
+          max: 18000
+  - entity: button
+    name: Main brush reset
+    category: diagnostic
+    class: restart
+    dps:
+      - id: 20
+        type: boolean
+        name: button
+        optional: true
+  - entity: sensor
+    translation_key: filter_life
+    category: diagnostic
+    class: duration
+    dps:
+      - id: 21
+        optional: true
+        name: sensor
+        type: integer
+        unit: min
+        range:
+          min: 0
+          max: 9000
+  - entity: button
+    translation_key: filter_reset
+    category: diagnostic
+    dps:
+      - id: 22
+        type: boolean
+        name: button
+        optional: true
+  - entity: sensor
+    name: Mop life
+    category: diagnostic
+    class: duration
+    dps:
+      - id: 23
+        optional: true
+        name: sensor
+        type: integer
+        unit: min
+        range:
+          min: 0
+          max: 9000
+  - entity: button
+    name: Mop reset
+    category: diagnostic
+    class: restart
+    dps:
+      - id: 24
+        type: boolean
+        name: button
+        optional: true
+  - entity: number
+    translation_key: volume
+    category: config
+    dps:
+      - id: 26
+        optional: true
+        type: integer
+        name: value
+        range:
+          min: 0
+          max: 100
+  - entity: button
+    name: Map reset
+    category: config
+    icon: "mdi:map"
+    hidden: true
+    dps:
+      - id: 13
+        name: button
+        type: boolean
+        optional: true
+  - entity: switch
+    translation_key: do_not_disturb
+    category: config
+    dps:
+      - id: 25
+        name: switch
+        type: boolean
+        optional: true
+        mapping:
+          - dps_val: null
+            value: false
+  - entity: binary_sensor
+    class: problem
+    category: diagnostic
+    dps:
+      - id: 28
+        optional: true
+        type: bitfield
+        name: sensor
+        mapping:
+          - dps_val: 0
+            value: false
+          - value: true
+      - id: 28
+        optional: true
+        type: bitfield
+        name: fault_code
+  - entity: text
+    name: Command
+    category: config
+    icon: "mdi:console-line"
+    hidden: true
+    dps:
+      - id: 15
+        type: base64
+        name: value
+        optional: true

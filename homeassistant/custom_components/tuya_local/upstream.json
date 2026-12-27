@@ -4,7 +4,7 @@
   "commit": "49439103bc465f6b99dd70203b4863e10f295c22",
   "license_file": "LICENSE.upstream",
   "license_sha256": "f16077cd042a72d121d03e424a97836e565e4118b3b2a5b2654f879c1f0345ac",
-  "subset": "Only the files this house uses: one upstream device file, the platforms it needs and two languages.",
+  "subset": "Only the files this house uses: one upstream device file, two local ones, the platforms it needs and two languages.",
   "local_code_edits": [
     {
       "file": "__init__.py",
@@ -21,6 +21,10 @@
     {
       "file": "devices/paf_a07_petfeeder.yaml",
       "change": "local file based on rojeco_pet_feeder_paf186b_2l_single.yaml, without factory reset"
+    },
+    {
+      "file": "devices/lds_robot_vacuum.yaml",
+      "change": "local file based on neatsvor_x600_vacuum.yaml, with the options this robot reports and the paused state fixed"
     }
   ],
   "files": {
@@ -35,6 +39,7 @@
     "device.py": "4f253082db76d7409781d6cadb1aea44b1abf281e47105abad73565571b7316a",
     "devices/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "devices/dewin_kws306wf_energymeter.yaml": "d69dcba1c25057a91d8a3f48cf58ab9f82a2f373e5c5c548a72f648108a57fbe",
+    "devices/lds_robot_vacuum.yaml": "3624d7b4b28b72e338c8609d662837e584c722ab3058113a807ae63c54630c77",
     "devices/paf_a07_petfeeder.yaml": "0b92e9500dcadf7a3b4bb90a357a76e5c31b2330e156caa5a6e5b0a6f4fb9b50",
     "diagnostics.py": "75e5d0b4c3329b83fabe6522e52143b9573d2224a9fd0b4643ebf267e72cafee",
     "discovery.py": "9d938d5c7070720ba84eb2382915f75caf306a875fb4da61c04faa2dc0966811",
@@ -46,11 +51,13 @@
     "icons.json": "0ce046d9e2c1a5aafa33dad65e9b6b5560432f8d3ef61f3273401d052a72f6c0",
     "manifest.json": "714c089d397b92bf809ae78db6c0715972791a194a52e6dff4735b03a3d5451c",
     "number.py": "3fd6df0f94904f3e7a00955a7902e32edd1e289f05e76fe67159ec3802983887",
+    "select.py": "3a9567b3af8093e07a44659b36c8d8dcc4fc2dfe64f6f816f0bbf3456287b255",
     "sensor.py": "0448edd92aceb54131a4359588ef7d62e1f030f714f74a5344c7591d6f9bb947",
     "switch.py": "0d3f8d02a65c45583cbfa852f2763eb6fd3266bc80e86b1d04f4daabe896a343",
     "text.py": "28d1d22ab2d3f957302fd910758b2241f881b2ca037dcb7607a934d177cc30c1",
     "time.py": "7631db84eac9ac0ea490cd061bdfc544027b0f2504a0286cbc842baf978d0e0f",
     "translations/en.json": "752acbb83de253d8129960ac4dfc66f9e6f001d21228938ad5828d5304864448",
-    "translations/pt-BR.json": "bd97df3b2fcec333fc66cae7a3f111d511942ef6721a8d62ad17f3bd79b5572a"
+    "translations/pt-BR.json": "bd97df3b2fcec333fc66cae7a3f111d511942ef6721a8d62ad17f3bd79b5572a",
+    "vacuum.py": "2f36b4fee2ca119e50884f077f418268ace56b4c0217385fc3fd886368581593"
   }
 }
