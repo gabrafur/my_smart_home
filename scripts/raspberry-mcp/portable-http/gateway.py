@@ -30,7 +30,10 @@ PROTOCOL = '2025-06-18'
 MAX_REQUEST = 16384
 MAX_RESPONSE = 262144
 SESSION_TTL = 60
-MAX_SESSIONS = 1  # Preserve capacity for the existing tunnel on the Unix listener.
+# One session per key, except the edge: Claude and Claude Duet may read at the same time. The Unix
+# listener admits four connections, so two always stay free for the existing tunnel (Eva).
+MAX_SESSIONS = 2
+MAX_FULL_SESSIONS = 1
 
 
 class TransportError(Exception):
@@ -101,7 +104,7 @@ class UnixSession:
 
 
 class Gateway(HTTPServer):
-    allow_reuse_address = False
+    allow_reuse_address = True  # A restart must not wait a minute for closed connections (TIME-WAIT).
 
     def __init__(self, address, token, session_factory=UnixSession, clock=time.monotonic,
                  edge_token=None):
@@ -268,7 +271,8 @@ class Handler(BaseHTTPRequestHandler):
                     not isinstance(params, dict) or params.get('protocolVersion') != PROTOCOL):
                 self.error(400, 'invalid_initialization')
                 return
-            if len(self.server.sessions) >= MAX_SESSIONS:
+            scopes = [item[2] for item in self.server.sessions.values()]
+            if len(scopes) >= MAX_SESSIONS or self.scope == 'full' and scopes.count('full') >= MAX_FULL_SESSIONS:
                 self.error(503, 'session_limit')
                 return
             sid = secrets.token_hex(32)

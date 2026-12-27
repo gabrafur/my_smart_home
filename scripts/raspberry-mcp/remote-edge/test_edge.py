@@ -59,7 +59,7 @@ class EdgeTests(unittest.TestCase):
 
         self.gateway = g.Gateway(('127.0.0.1', 0), 'b' * 64, factory, edge_token='c' * 64)
         self.edge = e.Edge(('127.0.0.1', 0), BASE, OWNER, 'c' * 64, e.Store(None, lambda: self.now),
-                           lambda: self.now, self.gateway.server_address)
+                           lambda: self.now, self.gateway.server_address, identities=('claude', 'duet'))
         self.threads = [threading.Thread(target=s.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True)
                         for s in (self.gateway, self.edge)]
         for t in self.threads:
@@ -91,16 +91,18 @@ class EdgeTests(unittest.TestCase):
         self.assertEqual(status, 201)
         return json.loads(raw)['client_id']
 
-    def authorize(self, client_id, verifier='v' * 50, passphrase=PASSPHRASE, code=None):
+    def authorize(self, client_id, verifier='v' * 50, passphrase=PASSPHRASE, code=None, resource=None):
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         form = {'client_id': client_id, 'redirect_uri': REDIRECT, 'response_type': 'code', 'state': 's1',
                 'code_challenge': challenge, 'code_challenge_method': 'S256',
                 'passphrase': passphrase, 'code': code or self.code()}
+        if resource:
+            form['resource'] = resource
         return self.call('POST', '/authorize', form=form)
 
-    def tokens(self):
+    def tokens(self, resource=None):
         client = self.register()
-        status, headers, _ = self.authorize(client)
+        status, headers, _ = self.authorize(client, resource=resource)
         self.assertEqual(status, 302)
         query = parse_qs(urlsplit(headers['Location']).query)
         self.assertEqual(query['state'], ['s1'])
@@ -110,16 +112,16 @@ class EdgeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         return client, json.loads(raw)
 
-    def rpc(self, token, q, sid=None):
+    def rpc(self, token, q, sid=None, path='/mcp'):
         headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json, text/event-stream'}
         if sid:
             headers['Mcp-Session-Id'] = sid
-        status, response, raw = self.call('POST', '/mcp', q, headers)
+        status, response, raw = self.call('POST', path, q, headers)
         return status, response, json.loads(raw) if raw else None
 
-    def init(self, token, version='2099-01-01'):
+    def init(self, token, version='2099-01-01', path='/mcp'):
         status, headers, body = self.rpc(token, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
-                                                 'params': {'protocolVersion': version}})
+                                                 'params': {'protocolVersion': version}}, path=path)
         self.assertEqual(status, 200)
         return headers['Mcp-Session-Id']
 
@@ -351,6 +353,124 @@ class EdgeTests(unittest.TestCase):
             self.assertNotIn(issued['access_token'], saved)
             self.assertNotIn(issued['refresh_token'], saved)
             self.assertTrue(e.Store(Path(directory) / 'store.json', lambda: self.now).valid_access(issued['access_token']))
+
+    # -- identities: Claude and Claude Duet ------------------------------------------
+    def both(self):
+        _, claude = self.tokens()
+        self.now += 60  # The authenticator code is single use.
+        client, duet = self.tokens(BASE + '/duet/mcp')
+        return claude, duet, client
+
+    def test_claude_and_duet_read_at_the_same_time(self):
+        claude, duet, _ = self.both()
+        a = self.init(claude['access_token'])
+        b = self.init(duet['access_token'], path='/duet/mcp')
+        q = {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'disk_space'}}
+        for _ in range(3):  # Interleaved, neither closes the other.
+            self.assertEqual(self.rpc(claude['access_token'], q, a)[0], 200)
+            self.assertEqual(self.rpc(duet['access_token'], q, b, '/duet/mcp')[0], 200)
+        self.assertEqual([x.closed for x in self.backends], [False, False])
+
+    def test_a_token_or_session_of_one_identity_is_useless_to_the_other(self):
+        claude, duet, _ = self.both()
+        a = self.init(claude['access_token'])
+        q = {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}
+        self.assertEqual(self.rpc(duet['access_token'], q)[0], 401)
+        self.assertEqual(self.rpc(claude['access_token'], q, path='/duet/mcp')[0], 401)
+        self.assertEqual(self.rpc(duet['access_token'], q, a, '/duet/mcp')[0], 404)
+
+    def test_duet_gets_the_same_read_only_tools(self):
+        _, duet, _ = self.both()
+        sid = self.init(duet['access_token'], path='/duet/mcp')
+        listed = self.rpc(duet['access_token'], {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid, '/duet/mcp')[2]
+        self.assertEqual({t['name'] for t in listed['result']['tools']}, set(e.ALLOWED_TOOLS))
+        refused = self.rpc(duet['access_token'], {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
+                                                  'params': {'name': 'ha_light_set'}}, sid, '/duet/mcp')[2]
+        self.assertEqual(refused['error']['message'], 'tool_not_enabled_remotely')
+
+    def test_revoking_one_identity_keeps_the_other(self):
+        claude, duet, _ = self.both()
+        admin = load('edge_admin', HERE / 'edge_admin.py')
+        self.edge.store.data = admin.drop_identity(self.edge.store.data, 'duet')
+        self.assertFalse(self.edge.store.valid_access(duet['access_token'], 'duet'))
+        self.assertTrue(self.edge.store.valid_access(claude['access_token']))
+        legacy = {'access': {'x': {'client': 'c', 'exp': 9}}, 'clients': {'c': {}}}
+        self.assertEqual(admin.drop_identity(legacy, 'duet'), legacy)
+        self.assertEqual(admin.drop_identity(legacy, 'claude')['access'], {})
+
+    def test_refresh_keeps_the_identity_and_refuses_another_resource(self):
+        _, duet, client = self.both()
+        form = {'grant_type': 'refresh_token', 'refresh_token': duet['refresh_token'], 'client_id': client}
+        self.assertEqual(self.call('POST', '/token', form=dict(form, resource=BASE + '/mcp'))[0], 400)
+        status, _, raw = self.call('POST', '/token', form=form)
+        self.assertEqual(status, 200)
+        access = json.loads(raw)['access_token']
+        self.assertTrue(self.edge.store.valid_access(access, 'duet'))
+        self.assertFalse(self.edge.store.valid_access(access))
+
+    def test_duet_is_closed_until_enabled(self):
+        self.assertEqual(self.call('GET', '/.well-known/oauth-protected-resource/duet/mcp')[0], 200)
+        self.edge.paths.pop('/duet/mcp')
+        self.edge.identities = ('claude',)
+        for method, path in (('GET', '/.well-known/oauth-protected-resource/duet/mcp'), ('POST', '/duet/mcp')):
+            self.assertEqual(self.call(method, path, {} if method == 'POST' else None)[0], 404)
+        self.assertEqual(self.authorize(self.register(), resource=BASE + '/duet/mcp')[0], 400)
+
+    def test_the_owner_sees_which_identity_is_being_authorized(self):
+        client = self.register()
+        query = {'client_id': client, 'redirect_uri': REDIRECT, 'response_type': 'code',
+                 'code_challenge': 'a' * 43, 'code_challenge_method': 'S256', 'resource': BASE + '/duet/mcp'}
+        page = self.call('GET', '/authorize?' + urlencode(query))[2].decode()
+        self.assertIn('Identidade: <b>Claude Duet</b>', page)
+        self.assertIn('name="resource" value="%s/duet/mcp"' % BASE, page)
+
+    def test_receipts_name_the_author_and_stay_bounded(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'calls.jsonl'
+            self.edge.ledger = e.Ledger(path, lambda: self.now)
+            _, duet, _ = self.both()
+            sid = self.init(duet['access_token'], path='/duet/mcp')
+            self.rpc(duet['access_token'], {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                                            'params': {'name': 'disk_space', 'arguments': {'x': 'private'}}}, sid, '/duet/mcp')
+            self.assertEqual([json.loads(l) for l in path.read_text().splitlines()],
+                             [{'at': int(self.now), 'identity': 'duet', 'tool': 'disk_space', 'http_status': 200}])
+            path.write_text('x' * (e.LEDGER_BYTES + 1))
+            self.edge.ledger.add('claude', 'disk_space', 200)
+            self.assertLess(path.stat().st_size, 200)
+
+    def test_client_survives_a_refresh_after_the_access_token_expired(self):
+        # Seen in the house on 2026-12-26: a live token whose client registration had been pruned.
+        client, tokens = self.tokens()
+        self.now += e.ACCESS_TTL + 1
+        status, _, _ = self.call('POST', '/token', form={
+            'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token'], 'client_id': client})
+        self.assertEqual(status, 200)
+        self.assertIn(client, self.edge.store.data['clients'])
+
+    def test_client_without_tokens_survives_a_late_authorization(self):
+        client = self.register()
+        self.now += e.UNUSED_CLIENT_TTL + 1
+        status, headers, _ = self.authorize(client)
+        self.assertEqual(status, 302)
+        self.now += 1
+        status, _, _ = self.call('POST', '/token', form={
+            'grant_type': 'authorization_code', 'code': parse_qs(urlsplit(headers['Location']).query)['code'][0],
+            'client_id': client, 'redirect_uri': REDIRECT, 'code_verifier': 'v' * 50})
+        self.assertEqual(status, 200)
+        self.assertIn(client, self.edge.store.data['clients'])
+
+    def test_both_services_take_their_port_back_right_after_a_call(self):
+        # Measured on 2026-12-26: without address reuse a restart failed for about 67 s after any call.
+        _, tokens = self.tokens()
+        self.init(tokens['access_token'])
+        for server, again in (
+                (self.edge, lambda a: e.Edge(a, BASE, OWNER, 'c' * 64, e.Store(None))),
+                (self.gateway, lambda a: g.Gateway(a, 'b' * 64, Backend, edge_token='c' * 64))):
+            address = server.server_address
+            server.shutdown()
+            server.server_close()
+            again(address).server_close()
 
 
 if __name__ == '__main__':

@@ -259,8 +259,8 @@ headers are refused. GET offers no SSE and returns 405.
 The client must negotiate `2025-06-18`, send Accept with `application/json`
 and `text/event-stream`, keep the returned `Mcp-Session-Id` and send it back
 with `MCP-Protocol-Version` on the following calls. Notifications return 202
-without a body. There is one session at a time to preserve the existing
-tunnel's capacity; a session idle for 60 s is closed. A new session must query
+without a body. There are up to two sessions (one with the full key) to preserve the
+existing tunnel's capacity; a session idle for 60 s is closed. A new session must query
 the same durable IDs to recover results, without repeating effects.
 
 Disconnecting or DELETE ends the transport, without cancelling work already

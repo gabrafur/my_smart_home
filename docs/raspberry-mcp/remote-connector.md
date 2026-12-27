@@ -50,12 +50,27 @@ Claude (Anthropic) ──HTTPS──> Tailscale Funnel ──> edge 127.0.0.1:87
 
 - A segurança depende da senha, do autenticador e de manter `/` da porta 443 do Funnel só para a porta 8766.
   O caminho `/cofre` (e a descoberta OAuth com `/cofre`) é do [cofre](vault.md#claude): outro edge, com login próprio.
-- O gateway tem uma sessão por vez. Um novo `initialize` do Claude fecha a anterior (duas conversas
-  simultâneas se alternam e, depois de uma pausa de 60 s, o cliente reinicializa sozinho). Se um cliente
-  local já ocupa a sessão, o Claude recebe 503. As chamadas são serializadas, com até 15 s por chamada.
+- O gateway aceita duas sessões ao mesmo tempo, uma por identidade (Claude e Claude Duet). Um novo `initialize`
+  fecha só a sessão anterior da mesma identidade: duas conversas do Claude ainda se alternam. Um cliente local
+  ocupa uma das duas vagas, e quem ficar sem vaga recebe 503. As outras duas conexões do socket ficam livres para
+  a Eva. As chamadas são serializadas, com até 15 s por chamada.
 - Sem Funnel (`tailscale funnel --https=443 off`) ou sem o serviço, o conector para na hora.
   `tailscale funnel reset` fecha também o conector do cofre (`/cofre`).
 - Testado contra o Claude real em 2026-11-19 (ver abaixo).
+
+## Identidade do Claude Duet
+
+O caminho `/duet/mcp` é um segundo conector, com tokens, sessão, limite de chamadas, recibos e revogação próprios e
+as **mesmas 11 ferramentas somente leitura**. Nasce desligado: responde 404 até o proprietário executar
+`edge_admin.py enable-duet`. A página de autorização mostra a identidade que está sendo autorizada.
+
+- `edge_admin.py revoke duet` (ou `claude`) apaga só os tokens dessa identidade. A Eva usa outro caminho (o túnel)
+  e não é afetada. `disable-duet` revoga e volta a responder 404.
+- `edge_admin.py calls` mostra as últimas 50 chamadas: hora, identidade, ferramenta e código HTTP, sem argumentos
+  nem respostas.
+- A identidade é o conector autorizado, não prova qual conversa chamou: outra conversa da mesma conta que use o
+  conector do Duet aparece como `duet`.
+- Esta identidade é somente leitura. Qualquer escrita exige antes um registro único de ações, entregue e revisado à parte.
 
 ## Preparar e ativar
 

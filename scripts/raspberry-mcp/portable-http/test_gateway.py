@@ -104,10 +104,18 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(len(self.backends), 1)
 
     def test_session_limit_and_missing_session(self):
-        for _ in range(g.MAX_SESSIONS):
+        for _ in range(g.MAX_FULL_SESSIONS):
             self.initialize()
         self.assertEqual(self.request({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': g.PROTOCOL}})[0], 503)
         self.assertEqual(self.request({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})[0], 404)
+
+    def test_edge_reads_in_parallel_and_leaves_connections_for_the_tunnel(self):
+        self.server.edge_token = 'e' * 64  # PRIVACY_TEST_FIXTURE
+        edge = {'Authorization': 'Bearer ' + 'e' * 64}
+        q = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': g.PROTOCOL}}
+        self.assertEqual([self.request(q, headers=edge)[0] for _ in range(3)], [200, 200, 503])
+        self.assertEqual(self.request(q)[0], 503)  # The local key obeys the same total.
+        self.assertLessEqual(g.MAX_SESSIONS, 4 - 2)  # raspberry-mcp.socket: MaxConnections=4.
 
     def test_bad_protocol_or_content_type_does_not_forward(self):
         sid = self.initialize()

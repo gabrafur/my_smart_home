@@ -4,6 +4,10 @@
   set-owner               choose the passphrase; prints the authenticator secret once, revokes
                           every token and restarts the edge if it is running
   revoke-all              forget every client and token, then restart the edge
+  revoke <identity>       forget only the tokens of "claude" or "duet"; the other one stays connected
+  enable-duet             serve the Claude Duet connector at <https-url>/duet/mcp (same read-only tools)
+  disable-duet            revoke Claude Duet and stop serving its path
+  calls                   last 50 calls: time, identity, tool and HTTP status
 
 Secrets are read from a TTY or generated here and shown only on this terminal. They are
 never taken from arguments, the environment, the chat or Git.
@@ -23,6 +27,7 @@ from urllib.parse import quote
 
 STATE = Path('/var/lib/raspberry-mcp-edge')
 ACCOUNT = 'raspberry-mcp-edge'
+IDENTITIES = ('claude', 'duet')
 
 
 def write(path, value, mode=0o440):
@@ -39,7 +44,9 @@ def write(path, value, mode=0o440):
 def configure(url):
     if re.fullmatch(r'https://[a-z0-9.-]+\.ts\.net', url) is None:
         raise SystemExit('public_url_must_be_a_ts_net_https_origin')
-    write(STATE / 'config.json', {'public_base_url': url})
+    path = STATE / 'config.json'
+    current = json.loads(path.read_text()) if path.exists() else {}
+    write(path, dict(current, public_base_url=url))
     print('configured')
 
 
@@ -76,6 +83,58 @@ def revoke_all():
     print('revoked' + ('' if was_active else ' (edge was stopped and stays stopped)'))
 
 
+def drop_identity(store, identity):
+    """Remove one identity's codes and tokens. Entries without the field predate it and are Claude's."""
+    return {key: {name: item for name, item in items.items() if item.get('identity', 'claude') != identity}
+            if key in ('codes', 'access', 'refresh', 'consumed') else items for key, items in store.items()}
+
+
+def while_stopped(change):
+    """Run change() with the edge stopped, so a live process cannot rewrite the store; restore its state."""
+    systemctl = '/usr/bin/systemctl'
+    was_active = subprocess.run([systemctl, 'is-active', '--quiet', 'raspberry-mcp-edge.service']).returncode == 0
+    subprocess.run([systemctl, 'stop', 'raspberry-mcp-edge.service'], check=True)
+    try:
+        change()
+    finally:
+        if was_active:
+            subprocess.run([systemctl, 'start', 'raspberry-mcp-edge.service'], check=True)
+
+
+def forget(identity):
+    path = STATE / 'state' / 'store.json'
+    if path.exists():
+        info = path.lstat()
+        kept = drop_identity(json.loads(path.read_text()), identity)
+        write(path, kept, 0o600)
+        os.chown(path, info.st_uid, info.st_gid)
+
+
+def revoke(identity):
+    if identity not in IDENTITIES:
+        raise SystemExit('unknown_identity')
+    while_stopped(lambda: forget(identity))
+    print('revoked', identity)
+
+
+def set_duet(enabled):
+    def change():
+        if not enabled:
+            forget('duet')
+        config = json.loads((STATE / 'config.json').read_text())
+        write(STATE / 'config.json', dict(config, identities=list(IDENTITIES if enabled else IDENTITIES[:1])))
+    while_stopped(change)
+    print('duet', 'enabled' if enabled else 'disabled and revoked')
+
+
+def calls():
+    lines = []
+    for name in ('calls.jsonl.1', 'calls.jsonl'):
+        path = STATE / 'state' / name
+        lines += path.read_text().splitlines() if path.exists() else []
+    print('\n'.join(lines[-50:]))
+
+
 if __name__ == '__main__':
     if os.geteuid() != 0:
         raise SystemExit('root_required')
@@ -86,5 +145,11 @@ if __name__ == '__main__':
         set_owner()
     elif action == ['revoke-all'] and len(sys.argv) == 2:
         revoke_all()
+    elif action == ['revoke'] and len(sys.argv) == 3:
+        revoke(sys.argv[2])
+    elif action in (['enable-duet'], ['disable-duet']) and len(sys.argv) == 2:
+        set_duet(action == ['enable-duet'])
+    elif action == ['calls'] and len(sys.argv) == 2:
+        calls()
     else:
         raise SystemExit(__doc__)

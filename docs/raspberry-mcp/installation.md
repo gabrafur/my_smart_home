@@ -238,7 +238,7 @@ Cabeçalhos Origin de navegador são recusados. GET não oferece SSE e retorna40
 O cliente deve negociar `2025-06-18`,enviar Accept com `application/json` e
 `text/event-stream`,guardar o `Mcp-Session-Id` devolvido e reenviá-lo com
 `MCP-Protocol-Version` nas chamadas seguintes. Notificações retornam202 sem
-corpo. Há uma sessão por vez para preservar capacidade do túnel existente;
+corpo. Há até duas sessões (uma com a chave completa) para preservar capacidade do túnel existente;
 uma sessão inativa por60s é encerrada. Uma nova sessão deve consultar os
 mesmos IDs duráveis para recuperar resultados,sem repetir efeitos.
 

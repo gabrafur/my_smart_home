@@ -50,12 +50,26 @@ Claude (Anthropic) ──HTTPS──> Tailscale Funnel ──> edge 127.0.0.1:87
 
 - Security depends on the password, the authenticator and keeping `/` of the Funnel's port 443 only for port 8766.
   The `/cofre` path (and the OAuth discovery with `/cofre`) belongs to the [vault](vault.en.md#claude): another edge, with its own login.
-- The gateway has one session at a time. A new `initialize` from Claude closes the previous one (two simultaneous
-  conversations take turns and, after a 60 s pause, the client reinitializes on its own). If a local client
-  already holds the session, Claude gets 503. Calls are serialized, with up to 15 s per call.
+- The gateway accepts two sessions at the same time, one per identity (Claude and Claude Duet). A new `initialize`
+  closes only the previous session of the same identity: two Claude conversations still take turns. A local client
+  takes one of the two slots, and whoever finds none gets 503. The other two socket connections stay free for Eva.
+  Calls are serialized, with up to 15 s per call.
 - Without the Funnel (`tailscale funnel --https=443 off`) or without the service, the connector stops right away.
   `tailscale funnel reset` also closes the vault connector (`/cofre`).
 - Tested against the real Claude on 2026-11-19 (see below).
+
+## Claude Duet identity
+
+The `/duet/mcp` path is a second connector, with its own tokens, session, call limit, receipts and revocation and the
+**same 11 read-only tools**. It starts disabled: it answers 404 until the owner runs `edge_admin.py enable-duet`. The
+authorization page shows which identity is being authorized.
+
+- `edge_admin.py revoke duet` (or `claude`) deletes only that identity's tokens. Eva uses another path (the tunnel)
+  and is not affected. `disable-duet` revokes and goes back to 404.
+- `edge_admin.py calls` shows the last 50 calls: time, identity, tool and HTTP status, without arguments or answers.
+- The identity is the authorized connector, not proof of which conversation called: another conversation of the same
+  account using the Duet connector appears as `duet`.
+- This identity is read-only. Any write needs a single action register first, delivered and reviewed separately.
 
 ## Prepare and activate
 

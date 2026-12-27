@@ -28,6 +28,7 @@ STATE_DIR = Path('/var/lib/raspberry-mcp-edge')
 CONFIG_FILE = STATE_DIR / 'config.json'
 OWNER_FILE = STATE_DIR / 'owner.json'
 STORE_FILE = STATE_DIR / 'state' / 'store.json'
+LEDGER_FILE = STATE_DIR / 'state' / 'calls.jsonl'
 GATEWAY = ('127.0.0.1', 8765)
 # A key that only lets the gateway serve the read-only allowlist (the full key is never readable here).
 GATEWAY_TOKEN_FILE = Path('/var/lib/raspberry-mcp-edgekey/token')
@@ -41,6 +42,10 @@ ALLOWED_TOOLS = frozenset({
     'maintenance_capabilities', 'host_diagnostics', 'service_diagnostics',
     'operation_status', 'events_status', 'admin_action_status',
 })
+# One connector per assistant. The path the owner authorized is the identity: it has its own tokens,
+# gateway session, rate limit, receipts and revocation. "duet" answers 404 until edge_admin.py enables it.
+IDENTITIES = {'claude': ('/mcp', 'Claude'), 'duet': ('/duet/mcp', 'Claude Duet')}
+LEDGER_BYTES = 262144
 ALLOWED_METHODS = frozenset({'initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'ping'})
 MAX_BODY = 16384
 ACCESS_TTL = 3600
@@ -69,6 +74,10 @@ def totp(secret, step):
 
 def scrypt_hash(passphrase, salt):
     return hashlib.scrypt(passphrase.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+
+
+def identity_of(item):
+    return item.get('identity', 'claude')  # Tokens issued before identities existed belong to Claude.
 
 
 class Limiter:
@@ -124,7 +133,7 @@ class Store:
         finally:
             os.close(directory)
 
-    def prune(self):
+    def prune(self, keep=None):
         now = self.clock()
         for key in ('codes', 'access', 'refresh', 'consumed'):
             for name, item in list(self.data[key].items()):
@@ -132,13 +141,13 @@ class Store:
                     del self.data[key][name]
         used = {item['client'] for key in ('access', 'refresh') for item in self.data[key].values()}
         for client_id, client in list(self.data['clients'].items()):
-            if client_id not in used and now - client.get('created', 0) > UNUSED_CLIENT_TTL:
+            if client_id != keep and client_id not in used and now - client.get('created', 0) > UNUSED_CLIENT_TTL:
                 del self.data['clients'][client_id]
 
-    def revoke_client(self, client_id):
+    def revoke_client(self, client_id, identity='claude'):
         for key in ('access', 'refresh', 'codes'):
             for name, item in list(self.data[key].items()):
-                if item['client'] == client_id:
+                if item['client'] == client_id and identity_of(item) == identity:
                     del self.data[key][name]
 
     def evict_unused_client(self):
@@ -150,34 +159,60 @@ class Store:
         del self.data['clients'][idle[0][1]]
         return True
 
-    def issue(self, client_id):
+    def issue(self, client_id, identity='claude'):
         access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         now = self.clock()
-        self.prune()
-        for key in ('access', 'refresh'):  # Bounded: the oldest entries go first.
-            items = sorted(self.data[key].items(), key=lambda pair: pair[1]['exp'])
+        self.prune(keep=client_id)  # On a refresh the old tokens are already gone, but this client is in use.
+        for key in ('access', 'refresh'):  # Bounded per identity: the oldest entries go first.
+            items = sorted(((n, i) for n, i in self.data[key].items() if identity_of(i) == identity),
+                           key=lambda pair: pair[1]['exp'])
             for name, _ in items[:max(0, len(items) - MAX_TOKENS + 1)]:
                 del self.data[key][name]
-        self.data['access'][sha(access)] = {'client': client_id, 'exp': now + ACCESS_TTL}
-        self.data['refresh'][sha(refresh)] = {'client': client_id, 'exp': now + REFRESH_TTL}
+        self.data['access'][sha(access)] = {'client': client_id, 'identity': identity, 'exp': now + ACCESS_TTL}
+        self.data['refresh'][sha(refresh)] = {'client': client_id, 'identity': identity, 'exp': now + REFRESH_TTL}
         self.save()
         return {'access_token': access, 'token_type': 'Bearer', 'expires_in': ACCESS_TTL,
                 'refresh_token': refresh, 'scope': 'mcp:read'}
 
-    def valid_access(self, token):
+    def valid_access(self, token, identity='claude'):
         with self.lock:
             item = self.data['access'].get(sha(token))
-            return bool(item and item['exp'] > self.clock())
+            return bool(item and item['exp'] > self.clock() and identity_of(item) == identity)
+
+
+class Ledger:
+    """Who called what and how it ended. Never arguments, answers or tokens. Two bounded files."""
+
+    def __init__(self, path, clock=time.time):
+        self.path, self.clock, self.lock = path, clock, threading.Lock()
+
+    def add(self, identity, tool, status):
+        if self.path is None:
+            return
+        line = json.dumps({'at': int(self.clock()), 'identity': identity, 'tool': tool, 'http_status': status}) + '\n'
+        with self.lock:
+            try:
+                if self.path.exists() and self.path.stat().st_size > LEDGER_BYTES:
+                    os.replace(self.path, self.path.with_name(self.path.name + '.1'))
+                fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, 'a') as out:
+                    out.write(line)
+            except OSError:
+                sys.stderr.write('mcp_edge_ledger_unavailable\n')  # Read-only calls go on without it.
 
 
 class Edge(ThreadingHTTPServer):
-    allow_reuse_address = False
+    allow_reuse_address = True  # A restart must not wait a minute for closed connections (TIME-WAIT).
     daemon_threads = True
 
     def __init__(self, address, base_url, owner, gateway_token, store, clock=time.time,
-                 gateway=GATEWAY):
+                 gateway=GATEWAY, identities=('claude',), ledger=None):
         if address[0] != '127.0.0.1' or not base_url.startswith('https://') or base_url.endswith('/'):
             raise ValueError('loopback_and_public_https_required')
+        if 'claude' not in identities or not set(identities) <= set(IDENTITIES):
+            raise ValueError('unknown_identity')
+        self.identities, self.ledger = tuple(identities), ledger or Ledger(None)
+        self.paths = {IDENTITIES[name][0]: name for name in self.identities}
         self.base_url, self.owner, self.gateway_token = base_url, owner, gateway_token
         self.store, self.clock, self.gateway = store, clock, gateway
         self.failures = []
@@ -185,7 +220,7 @@ class Edge(ThreadingHTTPServer):
         self.authorize_limit = Limiter(AUTHORIZE_PER_MINUTE, 60, clock)
         self.hash_slots = threading.BoundedSemaphore(2)  # scrypt needs 16 MiB each; keep within MemoryMax.
         self.forward_lock = threading.Lock()
-        self.gateway_session = None
+        self.gateway_sessions = {}  # identity -> its only live gateway session
         self.register_limit = Limiter(10, 60, clock)
         self.token_limit = Limiter(30, 60, clock)
         self.mcp_limit = Limiter(120, 60, clock)
@@ -210,6 +245,12 @@ class Edge(ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()
+
+    def identity_for(self, resource):
+        """Identity named by an OAuth resource; none given means Claude, as before identities."""
+        if resource is None:
+            return 'claude'
+        return self.paths.get(resource[len(self.base_url):]) if resource.startswith(self.base_url) else None
 
     def locked_out(self):
         now = self.clock()
@@ -299,8 +340,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path)
         base = self.server.base_url
-        if path.path in ('/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'):
-            self.send(200, {'resource': base + '/mcp', 'authorization_servers': [base],
+        well_known = '/.well-known/oauth-protected-resource'
+        if path.path == well_known or path.path[:len(well_known)] == well_known and path.path[len(well_known):] in self.server.paths:
+            self.send(200, {'resource': base + (path.path[len(well_known):] or '/mcp'), 'authorization_servers': [base],
                             'bearer_methods_supported': ['header'], 'scopes_supported': ['mcp:read']})
         elif path.path in ('/.well-known/oauth-authorization-server', '/.well-known/openid-configuration'):
             self.send(200, {'issuer': base, 'authorization_endpoint': base + '/authorize',
@@ -313,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path.path == '/authorize':
             params = {k: v[0] for k, v in parse_qs(path.query).items() if len(v) == 1}
             self.authorize_page(params)
-        elif path.path == '/mcp':
+        elif path.path in self.server.paths:
             self.send(405, {'error': 'method_not_allowed'}, headers={'Allow': 'POST'})
         else:
             self.send(404, {'error': 'not_found'})
@@ -326,7 +368,8 @@ class Handler(BaseHTTPRequestHandler):
             self.authorize_submit()
         elif route == '/token':
             self.token()
-        elif route == '/mcp':
+        elif route in self.server.paths:
+            self.identity = self.server.paths[route]
             self.mcp()
         else:
             self.send(404, {'error': 'not_found'})
@@ -367,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
                     params.get('code_challenge_method') == 'S256' and
                     re.fullmatch('[A-Za-z0-9_-]{43,128}', params.get('code_challenge', '')) and
                     len(params.get('state', '')) <= 512 and
-                    params.get('resource', self.server.base_url + '/mcp') == self.server.base_url + '/mcp')
+                    self.server.identity_for(params.get('resource')))
 
     def authorize_page(self, params, error=''):
         if not self.valid_request(params):
@@ -380,15 +423,16 @@ class Handler(BaseHTTPRequestHandler):
             age, 'ja autorizado antes' if used else 'NUNCA autorizado antes: so continue se voce acabou de adicionar o conector')
         hidden = ''.join('<input type="hidden" name="%s" value="%s">' % (k, html.escape(params.get(k, ''), quote=True))
                          for k in ('client_id', 'redirect_uri', 'response_type', 'code_challenge',
-                                   'code_challenge_method', 'state'))
+                                   'code_challenge_method', 'state', 'resource') if k in params)
         page = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
                 '<title>Autorizar MCP</title><style>body{font:16px system-ui;max-width:26rem;margin:3rem auto;padding:0 1rem}'
                 'input,button{font:inherit;width:100%%;padding:.6rem;margin:.4rem 0}.e{color:#b00020}</style>'
-                '<h1>Autorizar acesso ao Raspberry</h1><p>Somente leitura de diagnosticos. Confirme que e voce.</p>'
+                '<h1>Autorizar acesso ao Raspberry</h1><p>Somente leitura de diagnosticos. Confirme que e voce.</p><p>Identidade: <b>%s</b></p>'
                 '<p>%s</p><p class="e">%s</p><form method="post" action="/authorize">%s'
                 '<input type="password" name="passphrase" placeholder="Senha" autocomplete="current-password" required>'
                 '<input name="code" placeholder="Codigo do autenticador" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required>'
-                '<button type="submit">Autorizar</button></form>') % (html.escape(notice), html.escape(error), hidden)
+                '<button type="submit">Autorizar</button></form>') % (
+                    html.escape(IDENTITIES[self.server.identity_for(params.get('resource'))][1]), html.escape(notice), html.escape(error), hidden)
         self.send(200, page.encode(), 'text/html; charset=utf-8')
 
     def authorize_submit(self):
@@ -405,9 +449,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.authorize_page(params, 'Senha ou codigo incorretos.')
         code = secrets.token_urlsafe(32)
         with server.store.lock:
-            server.store.prune()
+            server.store.prune(keep=params['client_id'])
             server.store.data['codes'][sha(code)] = {
                 'client': params['client_id'], 'redirect_uri': params['redirect_uri'],
+                'identity': server.identity_for(params.get('resource')),
                 'challenge': params['code_challenge'], 'exp': server.clock() + CODE_TTL}
             server.store.save()
         query = {'code': code}
@@ -424,28 +469,36 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {'error': 'invalid_request'})
         store = server.store
         with store.lock:
-            store.prune()
+            store.prune(keep=params.get('client_id'))
             grant = params.get('grant_type')
-            if params.get('resource', server.base_url + '/mcp') != server.base_url + '/mcp':
+            wanted = server.identity_for(params.get('resource'))
+            if wanted is None:
                 return self.send(400, {'error': 'invalid_target'})
             if grant == 'authorization_code':
                 item = store.data['codes'].pop(sha(params.get('code', '')), None)  # One use.
                 verifier = params.get('code_verifier', '')
                 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
                 if (item and item['client'] == params.get('client_id') and
+                        identity_of(item) in server.identities and
+                        ('resource' not in params or identity_of(item) == wanted) and
                         item['redirect_uri'] == params.get('redirect_uri') and
                         re.fullmatch('[A-Za-z0-9._~-]{43,128}', verifier) and
                         hmac.compare_digest(item['challenge'], challenge)):
-                    return self.send(200, store.issue(item['client']))
+                    return self.send(200, store.issue(item['client'], identity_of(item)))
             elif grant == 'refresh_token':
                 digest = sha(params.get('refresh_token', ''))
-                item = store.data['refresh'].pop(digest, None)  # Rotated.
+                item = store.data['refresh'].get(digest)
+                if item and (identity_of(item) not in server.identities or
+                             'resource' in params and identity_of(item) != wanted):
+                    return self.send(400, {'error': 'invalid_target'})  # Another identity's token stays intact.
+                store.data['refresh'].pop(digest, None)  # Rotated.
                 if item and item['client'] == params.get('client_id'):
-                    store.data['consumed'][digest] = {'client': item['client'], 'exp': item['exp']}
-                    return self.send(200, store.issue(item['client']))
+                    store.data['consumed'][digest] = {'client': item['client'], 'identity': identity_of(item),
+                                                        'exp': item['exp']}
+                    return self.send(200, store.issue(item['client'], identity_of(item)))
                 replay = store.data['consumed'].get(digest)
                 if replay and replay['client'] == params.get('client_id'):
-                    store.revoke_client(replay['client'])  # A used refresh token came back: revoke the family.
+                    store.revoke_client(replay['client'], identity_of(replay))  # A used refresh token came back: revoke the family.
             else:
                 return self.send(400, {'error': 'unsupported_grant_type'})
             store.save()
@@ -453,7 +506,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- MCP -------------------------------------------------------------------------
     def unauthorized(self):
-        challenge = 'Bearer resource_metadata="%s/.well-known/oauth-protected-resource"' % self.server.base_url
+        path = '' if self.identity == 'claude' else IDENTITIES[self.identity][0]
+        challenge = 'Bearer resource_metadata="%s/.well-known/oauth-protected-resource%s"' % (self.server.base_url, path)
         self.send(401, {'error': 'authentication_required'}, headers={'WWW-Authenticate': challenge})
 
     def rpc_error(self, request_id, code, message):
@@ -462,9 +516,9 @@ class Handler(BaseHTTPRequestHandler):
     def mcp(self):
         server = self.server
         values = self.headers.get_all('Authorization', [])
-        if len(values) != 1 or not values[0].startswith('Bearer ') or not server.store.valid_access(values[0][7:]):
+        if len(values) != 1 or not values[0].startswith('Bearer ') or not server.store.valid_access(values[0][7:], self.identity):
             return self.unauthorized()
-        if not server.mcp_limit.allow('m'):
+        if not server.mcp_limit.allow(self.identity):
             return self.send(429, {'error': 'rate_limited'})
         raw = self.body()
         try:
@@ -487,7 +541,11 @@ class Handler(BaseHTTPRequestHandler):
         sid = self.headers.get('Mcp-Session-Id')
         if sid is not None and not re.fullmatch('[a-f0-9]{64}', sid):
             return self.send(400, {'error': 'invalid_session'})
+        if sid and sid in [s for name, s in server.gateway_sessions.items() if name != self.identity]:
+            return self.send(404, {'error': 'session_not_found'})
         status, reply, new_sid = self.forward(q, sid, method)
+        if method == 'tools/call':
+            server.ledger.add(self.identity, name, status)
         if method == 'tools/list' and status == 200 and isinstance(reply, dict) and 'result' in reply:
             tools = reply['result'].get('tools') if isinstance(reply['result'], dict) else None
             if isinstance(tools, list):
@@ -495,17 +553,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send(status, b'' if reply is None else reply, headers={'Mcp-Session-Id': new_sid} if new_sid else None)
 
     def forward(self, q, sid, method):
-        """One attempt, never replayed. The gateway allows a single session, so a new
-        initialize closes the previous one first."""
+        """One attempt, never replayed. Each identity holds one gateway session, so a new
+        initialize closes the previous one of the same identity first."""
         server = self.server
         headers = {'Authorization': 'Bearer ' + server.gateway_token, 'Content-Type': 'application/json',
                    'Accept': 'application/json, text/event-stream'}
         with server.forward_lock:
             try:
-                if method == 'initialize' and server.gateway_session:
-                    self.gateway_call('DELETE', None, dict(headers, **{'Mcp-Session-Id': server.gateway_session,
+                own = server.gateway_sessions.get(self.identity)
+                if method == 'initialize' and own:
+                    self.gateway_call('DELETE', None, dict(headers, **{'Mcp-Session-Id': own,
                                                                        'MCP-Protocol-Version': PROTOCOL}))
-                    server.gateway_session = None
+                    server.gateway_sessions.pop(self.identity, None)
                 if sid:
                     headers.update({'Mcp-Session-Id': sid, 'MCP-Protocol-Version': PROTOCOL})
                 status, body, new_sid = self.gateway_call('POST', q, headers)
@@ -513,7 +572,7 @@ class Handler(BaseHTTPRequestHandler):
                 return 504, {'error': 'backend_response_unconfirmed_reconcile_original_operation',
                              'automatic_retry': False}, None
             if method == 'initialize' and status == 200 and new_sid:
-                server.gateway_session = new_sid
+                server.gateway_sessions[self.identity] = new_sid
             return status, body, new_sid
 
     def gateway_call(self, verb, q, headers):
@@ -546,7 +605,8 @@ def main():
     token = GATEWAY_TOKEN_FILE.read_text().strip()
     if re.fullmatch('[a-f0-9]{64}', token) is None:
         raise ValueError('gateway_token_invalid')
-    with Edge(('127.0.0.1', PORT), config['public_base_url'], owner, token, Store(STORE_FILE)) as server:
+    with Edge(('127.0.0.1', PORT), config['public_base_url'], owner, token, Store(STORE_FILE),
+              identities=config.get('identities', ('claude',)), ledger=Ledger(LEDGER_FILE)) as server:
         server.serve_forever(poll_interval=1)
 
 

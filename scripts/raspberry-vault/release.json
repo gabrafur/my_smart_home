@@ -16,7 +16,7 @@
     "local_tools.py": "07064052752e94779e3910bbbffc99536c44b0948321876249fa477fea324eef",
     "vault_edge.py": "a3eb13c795fd1153ad0871009c6c1bc133c50cbcb1b15f0c2fa91076d06cccde",
     "vault_edge_admin.py": "014529362c626fa7cc1cb60b382de65a2cc964beb64ce743c43ecfdf2ba98c76",
-    "../raspberry-mcp/remote-edge/edge.py": "a023778fcab301a8f93b0886bd33e569dba9a113c6f42adbac4f35ec19e03276",
+    "../raspberry-mcp/remote-edge/edge.py": "ff7fbd63d1892e07f426c99fb0e2626fe1880b0bb171a35f6eb1b8b6b59a8aba",
     "systemd/raspberry-vault-broker.service": "8d01af91462f30bc45003fc13bf274f54fddf3bc5c475ef08f199253a151a5f3",
     "systemd/raspberry-vault-tunnel.service": "fe22d4fffb1815aafca50c79e2ed6eb185e5814c670ec4e04bb77228bd3b7c1c",
     "systemd/raspberry-vault-ha-bridge.service": "010521462f007b68037981ad7c81d639ff3b56cd8a1306efff45bf0f7dab1b38",
