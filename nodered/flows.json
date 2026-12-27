@@ -12680,7 +12680,7 @@
         "name": "Pôr do sol → comando ON",
         "type": "link out",
         "wires": [],
-        "x": 690,
+        "x": 520,
         "y": 340,
         "z": "ce258dec9814b96b"
     },
@@ -72638,7 +72638,7 @@
         "name": "Amanhecer → comando OFF",
         "type": "link out",
         "wires": [],
-        "x": 690,
+        "x": 520,
         "y": 400,
         "z": "ce258dec9814b96b"
     },
@@ -131044,8 +131044,8 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 510,
-        "y": 380,
+        "x": 430,
+        "y": 300,
         "wires": [
             [
                 "external_visual_sunset_out"

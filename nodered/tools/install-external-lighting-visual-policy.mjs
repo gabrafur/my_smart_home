@@ -183,7 +183,7 @@ linkIn("external_visual_test_command_in", main.id, "Receber comandos TESTE",
 linkIn("external_visual_test_recovery_in", main.id, "Receber recovery TESTE",
   ["external_visual_test_recovery_out"], "ext_prepare_recovery_confirmation", 660, 360);
 linkOut("external_visual_sunset_out", main.id, "Pôr do sol → comando ON",
-  "external_visual_sunset_in", 690, 340);
+  "external_visual_sunset_in", 520, 340);
 linkOut("external_visual_confirmed_sunset_out", main.id, "Confirmação válida → comando ON",
   "external_visual_sunset_in", 1110, 520);
 linkIn("external_visual_sunset_in", main.id, "Receber comando automático ON",
@@ -195,7 +195,7 @@ const sunReport = { outputInitially: true, outputOnlyOnStateChange: false, ignor
   ignorePrevStateUnavailable: false,
   outputProperties: [{ property: "sun_event", propertyType: "msg", value: "", valueType: "eventData" }] };
 Object.assign(required("24743bc9f254d1c1"), sunReport, { wires: [["external_visual_sun_transition"], []] });
-fn("external_visual_sun_transition", main.id, "O sol mudou mesmo?", "external-lighting-sun-transition.js", 2, 510, 380,
+fn("external_visual_sun_transition", main.id, "O sol mudou mesmo?", "external-lighting-sun-transition.js", 2, 430, 300,
   [["external_visual_sunset_out"], ["external_visual_sunrise_out"]]);
 required("ext_confirm_recovery_sun_check").wires = [["external_visual_confirmed_sunset_out"], []];
 grouped(main.id, {
@@ -209,7 +209,7 @@ grouped(main.id, {
   wires: [["external_visual_sun_transition"], []],
 });
 linkOut("external_visual_sunrise_out", main.id, "Amanhecer → comando OFF",
-  "external_visual_sunrise_in", 690, 400);
+  "external_visual_sunrise_in", 520, 400);
 linkIn("external_visual_sunrise_in", main.id, "Receber comando automático OFF",
   ["external_visual_sunrise_out", "external_visual_test_sunrise_out"],
   "external_visual_sunrise_command", 700, 300);
