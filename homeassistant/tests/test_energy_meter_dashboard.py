@@ -1,5 +1,6 @@
 """The house meter lives on its own Energy dashboard, with history and confirmed commands."""
 from pathlib import Path
+import hashlib
 import re
 import unittest
 
@@ -31,7 +32,7 @@ class EnergyMeterDashboardTest(unittest.TestCase):
 
     def test_every_reading_is_on_the_page_and_in_the_history(self):
         for page in self.pages:
-            now, history = page.split("    path: historico\n")
+            now, history = page.split("    path: history\n")
             for name in READINGS:
                 entity = f"entity: sensor.{METER}_{name}\n"
                 self.assertIn(entity, now)
@@ -43,6 +44,21 @@ class EnergyMeterDashboardTest(unittest.TestCase):
             for entity in (f"switch.{METER}", f"time.{METER}_timer", f"button.{METER}_clear_energy",
                            f"button.{METER}_clear_runtime", f"event.{METER}_alarm"):
                 self.assertIn(f"- {entity}\n", history)
+
+    def test_native_energy_address_opens_the_page_for_everyone(self):
+        home = ROOT.parent
+        asset = (home / "www" / "energy-page-redirect.js").read_bytes()
+        config = (home / "configuration.yaml").read_text(encoding="utf-8")
+        version = hashlib.sha256(asset).hexdigest()[:12]
+        self.assertIn(f"    - /local/energy-page-redirect.js?v={version}\n", config)
+        for key, filename in (("house-energy", "en/energia.yaml"), ("house-energy-pt", "energia.yaml")):
+            block = re.search(rf"(?m)^    {key}:\n((?:      .*\n)+)", config).group(1)
+            self.assertIn("show_in_sidebar: false\n", block)
+            self.assertNotIn("require_admin", block)
+            self.assertIn(f"filename: dashboards/{filename}\n", block)
+            self.assertIn(f'"{key}"'.encode(), asset)
+        for page in self.pages:
+            self.assertEqual(re.findall(r"(?m)^    path: (.+)$", page), ["energy", "history"])
 
     def test_switch_and_resets_always_confirm(self):
         for page in self.pages:

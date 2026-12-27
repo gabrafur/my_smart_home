@@ -57,7 +57,7 @@ class CodexChatResourceTest(unittest.TestCase):
         )
         self.assertNotRegex(
             configuration,
-            r"(?s)extra_module_url:.*codex-chat-card-v2\.js",
+            r"extra_module_url:[^\n]*\n(?:\s+- [^\n]*\n)*?\s+- [^\n]*codex-chat-card",
         )
 
     def test_resource_version_matches_the_card_content_hash(self):

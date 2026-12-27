@@ -16,7 +16,7 @@ As fontes ficam em `homeassistant/dashboards/`. Segurança e Security usam stora
 | Chat | `/chat-assistants` | Todos | Codex | `chat.yaml` |
 | Segurança | `/painel-seguranca` | Todos | Visão geral, Portões e acessos, Gravador e canais, Câmeras, Área externa, Área interna, Gravações | `seguranca.yaml` ([câmeras](SEGURANCA_CAMERAS.md)) |
 | Security | `/seguranca-en` | Só administradores | Overview, Gates and access, Recorder and channels, Cameras, Street side, Inside the lot, Recordings | `en/seguranca.yaml` (gerado) |
-| Energy | `/painel-energia` | Só administradores (`require_admin`) | Energy, History | `en/energia.yaml` (gerado de `energia.yaml`) |
+| Energia, Energy | `/house-energy-pt`, `/house-energy` | Todos | Energia, Histórico | `energia.yaml`, `en/energia.yaml` (gerado) |
 | System | `/painel-sistema` | Só administradores (`require_admin`) | Health, Server, Network and backups, Batteries, Codex, RTX 4070, Zigbee | `en/sistema.yaml` (gerado de `sistema.yaml`) |
 
 O painel Casa é o padrão do sistema (dado de sistema `frontend` ›
@@ -166,7 +166,7 @@ O cartão de portão é o `entities` nativo, porque o `tile` não confirma um bo
 
 ## Energia
 
-A página nativa `/energy` é gerada pelo Home Assistant: aceita só fontes de energia e potência, sem cartões, comandos, tensão ou corrente, e o endereço não pode ser substituído. Por isso o medidor tem painel próprio, em `/painel-energia`.
+A página nativa `/energy` é gerada pelo Home Assistant: aceita só fontes de energia e potência, sem cartões, comandos, tensão ou corrente, e o endereço não pode ser substituído. Por isso o medidor tem painel próprio, para todos os usuários: `/house-energy` em inglês e `/house-energy-pt` em português. `homeassistant/www/energy-page-redirect.js` leva o item Energia do menu e todo endereço `/energy` à cópia no idioma do perfil; as cópias ficam fora do menu para não aparecerem duas vezes. `/config/energy` não muda. Para reverter, retire o módulo de `extra_module_url`, mostre os painéis no menu e reinicie o Home Assistant.
 
 - **Energia**: potência agora e média, contador, consumo com os mesmos cartões nativos de `/energy`, uma seção por fase, potência por fase em 24 h, comandos e limites de proteção. “Atenção” só aparece quando o Node-RED ou o medidor acusa algo.
 - **Histórico**: energia por fase, potência, corrente, tensão, fator de potência, frequência, temperatura e o registro de comandos, limites e avisos. O Home Assistant guarda os detalhes por 30 dias (`purge_keep_days`) e as estatísticas das medidas por tempo indeterminado; o gráfico de um ano usa as estatísticas.

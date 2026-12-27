@@ -3,7 +3,7 @@
 title: Energy
 views:
   - title: Energy
-    path: energia
+    path: energy
     type: sections
     max_columns: 3
     dense_section_placement: true
@@ -416,7 +416,7 @@ views:
             text_only: true
             content: Tap to open the setting. A limit that is too tight can make the meter cut the power.
   - title: History
-    path: historico
+    path: history
     type: sections
     max_columns: 3
     dense_section_placement: true

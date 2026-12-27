@@ -2,12 +2,12 @@
 #
 # Segue o layout obrigatório (docs/DASHBOARDS.md). Fica em página própria porque a
 # página nativa /energy é gerada pelo Home Assistant e não aceita cartões nem
-# comandos; os gráficos daqui são os mesmos cartões nativos de lá. Só para
-# administradores: a chave geral corta a luz da casa.
+# comandos; os gráficos daqui são os mesmos cartões nativos de lá. Para todos os
+# usuários, por decisão do proprietário. A chave geral corta a luz da casa.
 title: Energia
 views:
   - title: Energia
-    path: energia
+    path: energy
     type: sections
     max_columns: 3
     dense_section_placement: true
@@ -422,7 +422,7 @@ views:
             text_only: true
             content: Tocar abre o ajuste. Um limite apertado demais pode fazer o medidor cortar a luz.
   - title: Histórico
-    path: historico
+    path: history
     type: sections
     max_columns: 3
     dense_section_placement: true

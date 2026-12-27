@@ -9,6 +9,10 @@ wake_on_lan:
 # Load frontend themes from the themes folder
 frontend:
   themes: !include_dir_merge_named themes
+  # Opens the house energy dashboard for everyone who goes to the native /energy page.
+  # The version is the first 12 characters of the asset's SHA-256.
+  extra_module_url:
+    - /local/energy-page-redirect.js?v=5682e30467c0
 
 
 homeassistant:
@@ -82,16 +86,23 @@ lovelace:
       show_in_sidebar: true
       require_admin: true
       filename: dashboards/en/sistema.yaml
-    # House energy: consumption, readings per phase, history and meter commands.
-    # The native /energy page is generated and takes no cards or commands. Admin
-    # only because the main switch cuts the power of the house.
-    painel-energia:
+    # House energy: consumption, readings per phase, history and meter commands,
+    # for every user (owner decision). The native /energy page is generated and
+    # takes no cards or commands; www/energy-page-redirect.js opens the copy in the
+    # language of the profile from the native Energy item, in its usual place, so
+    # neither copy is listed in the sidebar.
+    house-energy:
       mode: yaml
       title: Energy
       icon: mdi:home-lightning-bolt
-      show_in_sidebar: true
-      require_admin: true
+      show_in_sidebar: false
       filename: dashboards/en/energia.yaml
+    house-energy-pt:
+      mode: yaml
+      title: Energia
+      icon: mdi:home-lightning-bolt
+      show_in_sidebar: false
+      filename: dashboards/energia.yaml
 
 automation: !include automations.yaml
 script: !include scripts.yaml

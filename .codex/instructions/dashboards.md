@@ -15,6 +15,7 @@ differ, the document holds the later decision.
 - Use half-width tiles for commands and simple values, and full width for summaries and charts.
   Do not set custom heights.
 - Use short Portuguese names on the card, with the generated English copy.
+- Write every new page address (dashboard key and view path) in English, in both languages.
 - Show an attention section only while something is wrong. Color means state, never decoration.
 - A physical action asks for confirmation and says what will happen.
 - Prefer native cards and add no frontend dependency without need.
@@ -106,6 +107,7 @@ documento divergem, o documento traz a decisão mais recente.
 - Use tiles de meia largura para comandos e valores simples, e largura cheia para resumos e
   gráficos. Não defina alturas próprias.
 - Use nomes curtos em português no cartão, com a cópia em inglês gerada.
+- Escreva todo endereço novo de página (chave do painel e `path` da aba) em inglês, nos dois idiomas.
 - Mostre uma seção de atenção só enquanto houver algo errado. Cor indica estado, nunca enfeite.
 - Ação física pede confirmação e diz o que vai acontecer.
 - Prefira cartões nativos e não acrescente dependência de frontend sem necessidade.
