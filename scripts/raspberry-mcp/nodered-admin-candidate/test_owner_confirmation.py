@@ -57,6 +57,45 @@ class OwnerTests(unittest.TestCase):
         self.assertIsNone(mobile.terminal_vote(self.r, lambda _: 'sim'))
         self.assertEqual(mobile.terminal_vote(self.r, lambda s: s.split()[-1] if 'digitando' in s else 'sim'), 'approved')
 
+    def test_new_high_uses_one_authenticated_action_in_both_languages(self):
+        self.r.update(level='high', confirmation='single_v1')
+        for language, label in (('pt-BR', 'Confirmar efeito'), ('en', 'Confirm effect')):
+            with self.subTest(language=language):
+                sent = []
+                events = []
+                async def send(msg):
+                    sent.append(msg)
+                async def receive():
+                    action = sent[0]['data']['actions'][0]['action']
+                    return {'event_type': mobile.EVENT, 'origin': 'REMOTE',
+                            'context': {'user_id': self.owner}, 'data': {'action': action}}
+                result = asyncio.run(mobile.decide(self.r, self.owner, language, send, receive, events=events))
+                self.assertEqual((result, len(sent), len(events)), ('approved', 1, 1))
+                button = sent[0]['data']['actions'][0]
+                self.assertEqual(button['title'], label)
+                self.assertTrue(button['authenticationRequired'] and button['destructive'])
+        self.assertEqual(self.mobile([(1, self.owner)])[0], 'declined')
+        self.assertEqual(mobile.terminal_vote(self.r, lambda _: 'sim'), 'approved')
+
+    def test_single_receipt_is_exact_and_separate_from_legacy_high(self):
+        self.r.update(level='high', confirmation='single_v1')
+        event = 'c' * 64
+        with patch.object(mobile, 'STATE', self.folder), patch.object(c, 'OWNER_STATE', self.folder):
+            mobile.record_decision(self.r, 'approved', 'ha', self.owner.encode(), [event])
+            self.assertEqual(c.read_owner_decision(self.r, os.getuid(), self.now + 1), 'approved')
+            before_upgrade = {k: v for k, v in self.r.items() if k != 'confirmation'}
+            for other in (before_upgrade, dict(self.r, confirmation='unknown'), dict(self.r, level='medium')):
+                with self.assertRaisesRegex(ValueError, 'owner_response_invalid'):
+                    c.read_owner_decision(other, os.getuid(), self.now + 1)
+            with self.assertRaisesRegex(ValueError, 'owner_response_invalid'):
+                c.read_owner_decision(self.r, os.getuid(), self.r['expires_at'])
+            path = self.folder / (self.r['operation_id'] + '.json')
+            path.write_bytes(mobile.json.dumps(
+                mobile.decision_record(self.r, 'approved', 'ha', self.owner.encode(), [event, 'd' * 64])
+            ).encode())
+            with self.assertRaisesRegex(ValueError, 'owner_response_invalid'):
+                c.read_owner_decision(self.r, os.getuid(), self.now + 1)
+
     def test_first_notice_still_declines_but_never_confirms(self):
         self.r['level'] = 'high'
         result, _ = self.mobile([(0,self.owner),(1,self.owner)])
@@ -261,8 +300,10 @@ class OwnerTests(unittest.TestCase):
             self.assertNotIn('approval_id',obj.owner_gate(op))
             read.return_value='approved'
             self.assertEqual(obj.owner_gate(op)['risk_level'],'medium')
+            self.assertNotIn('confirmation', read.call_args.args[0])
             review['effect_review']['sensitive_effects']=['fixture']
             self.assertEqual(obj.owner_gate(op)['risk_level'],'high')
+            self.assertEqual(read.call_args.args[0]['confirmation'], 'single_v1')
             review['reviewer_profiles']['controls']=dict(profile,effort='low')
             with self.assertRaisesRegex(ValueError,'review_profile'):
                 obj.owner_gate(op)
@@ -299,3 +340,10 @@ class OwnerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mobile.signed_vote(self.r, decision, lambda _:saved[0], allowed)
         self.assertFalse(mobile.signed_vote(self.r, 'approved', lambda _: '', allowed))
+        self.r.update(level='high', confirmation='single_v1')
+        events = []
+        self.assertEqual(mobile.terminal_vote(self.r, lambda _: 'sim', events), 'approved')
+        self.assertEqual(len(events), 1)
+        self.assertTrue(mobile.signed_vote(self.r, 'approved', respond, allowed))
+        with self.assertRaises(ValueError):
+            mobile.signed_vote(self.r, 'approved', lambda _: saved[0], allowed)

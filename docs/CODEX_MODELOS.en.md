@@ -43,7 +43,7 @@ For the isolated Eva executor, run
 PC with the exact reviewed offline source pair and a new output directory.
 The generator checks both input hashes. Leave the historical runtime export
 untouched. Review all three output files independently and use administrative
-approval with a recoverable baseline, two owner confirmations and readback.
+approval with a recoverable baseline, the owner's authenticated decision and readback.
 Publishing Git alone does not install the executor or rebuild the bridge.
 
 At creation preflight the executor reads `model/list` and assesses the objective

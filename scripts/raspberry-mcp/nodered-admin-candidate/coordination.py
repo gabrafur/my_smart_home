@@ -187,7 +187,17 @@ def owner_identities():
     return identities
 
 
+def owner_approval_steps(request):
+    level = request['level']
+    need(level in ('medium', 'high'), 'owner_response_invalid')
+    if 'confirmation' in request:
+        need(level == 'high' and request['confirmation'] == 'single_v1', 'owner_response_invalid')
+        return 1
+    return 2 if level == 'high' else 1
+
+
 def read_owner_decision(request, uid, now):
+    approval_steps = owner_approval_steps(request)
     # Dedicated service is the only writer. Root never imports any of its files.
     directory = os.open(OWNER_STATE, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -213,8 +223,9 @@ def read_owner_decision(request, uid, now):
     need(channel in ('ha', 'terminal') and result['identity_sha256'] == owner_identities()[channel]
          and type(steps) is int and steps in (1, 2) and type(events) is list and len(events) == steps
          and all(valid_id(item, SHA) for item in events) and len(set(events)) == steps
-         and (steps == 1 if request['level'] == 'medium' else
-              steps == 2 or result['decision'] == 'declined'), 'owner_response_invalid')
+         and (steps == approval_steps or
+              (approval_steps == 2 and result['decision'] == 'declined' and steps == 1)),
+         'owner_response_invalid')
     need(result['request_sha256'] == digest(request) and result['decision'] in ('approved', 'declined', 'failed')
          and type(result['answered_at']) in (int, float)
          and request['issued_at'] <= result['answered_at'] <= now < request['expires_at'],
@@ -520,6 +531,8 @@ class RootCoordinator:
         request = {'operation_id': operation_id, 'level': level, 'summary': summary,
                    'issued_at': review['observed_at'], 'expires_at': expiry - 90,
                    'binding_sha256': digest([bound, review, proof, self.root_policy_sha256, owner_identities()])}
+        if level == 'high':
+            request['confirmation'] = 'single_v1'
         decision = read_owner_decision(request, profile['responder_uid'], now)
         if notify and decision == 'pending':
             # Persist before attempting push. Repeated validation only reads the same claim.

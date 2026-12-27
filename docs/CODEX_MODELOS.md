@@ -44,7 +44,7 @@ Para o executor isolado da Eva, rode
 isolado, com o par exato de fontes revisadas em cópia offline e um novo
 diretório de saída. O gerador confere os dois hashes de entrada. Preserve a
 exportação histórica do runtime. Submeta os três arquivos a revisão independente
-e use a aprovação administrativa com base recuperável, duas confirmações do
+e use a aprovação administrativa com base recuperável, decisão autenticada do
 proprietário e leitura de retorno. Publicar no Git não instala o executor nem
 reconstrói a ponte.
 

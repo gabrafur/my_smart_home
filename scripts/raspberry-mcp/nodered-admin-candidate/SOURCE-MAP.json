@@ -6,7 +6,7 @@
     "PROPOSAL.json": "972d7873636cba6ccaccf3fd559db9f8944bd53d83b8192e0f9faea895e9215c",
     "README.md": "bd92dfaee38a4464caa8dec5cf46f8945d910c409c619a707516dfb089ef77e8",
     "bootstrap.py": "3ca2815a446f64350030a806b6802c756df684665538a76b0ab7593ae7d03630",
-    "coordination.py": "bf7c3b4c667a456b622feb25128fb880c557003159713fb596cb1ea4d177e1f4",
+    "coordination.py": "0b556a57441c2c69695c7c2abf30593210a0c06080048cedbc18231bf58c8a01",
     "core-preservation-evidence.json": "ce74f7f4ca3af62eabf6b253fb0ada37218b05868270422dfe5c68d7190bf1e8",
     "core_preservation_harness.cjs": "1cd7a6f1e1b95dc6880970f1c9ba4e0950a5cca5062bf801a120e8c08caaacd5",
     "engine.py": "a3db91953daef96f10cfc37751dba37be1c2444ef20bea5da6dee35fe85589cd",
@@ -32,12 +32,12 @@
     "test_public_source_validator.py": "279968fa6fe83f0666a179530f8e7a381676d2d35b0a3dfb03240d2e85bee5a6",
     "test_session_cleanup.py": "49e7763e7048992a85e733154598f6aaa0c1e90029cc084068b3a3a478d2c283",
     "test_builtins.py": "19b75689ba0e902ec4e0122032f70d768a1a5692db7e5b08f5eb864f419ac1af",
-    "owner_mobile.py": "60f915096093b1cb456dbc68ee8c558bda2e0116763fea18879de7c9c0e05b3a",
+    "owner_mobile.py": "b62f341ba3769723f08fde72b12c99dae7255bd78bf5de86ee59f78ee16cd4d5",
     "systemd/aprovar-nodered": "065c3af80a88f286c7f2f17f2e393fc23b24c2141674fd3cf92a338378f4e3f8",
     "systemd/raspberry-nodered-owner.conf": "27b767eefe4b1a52287aac973ff91e845d0c6eed035e175d8843e259e1bd9641",
     "systemd/raspberry-nodered-owner.socket": "c30ce04a50335731086016636ee9f32775c70d8bca55571564ba1dbe6f83cc8a",
     "systemd/raspberry-nodered-owner@.service": "84ded89bc04c21bc1ee8fd61243382824a3a8ed5872bc12597f6cec1f33cefa6",
-    "test_owner_confirmation.py": "ab1bc1d64d19f4f83259c763304c9a13a11cfa531f562a44695bf6df6dd45d0f"
+    "test_owner_confirmation.py": "d27095182e1055207ea31b299a5142d526ce05da54c5fa5ad432c93c1fddecea"
   },
   "proposed_root_modules": [
     "bootstrap.py",

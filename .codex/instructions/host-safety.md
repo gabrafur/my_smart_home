@@ -54,10 +54,10 @@ before it triggers. Access to an administrator session grants no approval.
   authoring and verify the protected sessions. Preserve all service controls,
   including both Node-RED reviewers.
 - Low risk (e.g. reversible wording only) proceeds automatically after review.
-  Medium risk (e.g. new live video streams) also requires owner approval in
-  Home Assistant. High risk (e.g. access changes or possible service loss)
-  requires a second confirmation. Use only the authenticated owner terminal
-  fallback for the same plan. Apply the stricter applicable classification.
+  Medium risk (e.g. new live video streams) and high risk (e.g. access changes
+  or possible service loss) each require one owner decision in Home Assistant.
+  The authenticated owner terminal can record a signed decision for the same
+  plan. Apply the stricter applicable classification.
 - Check resource headroom and expected load, preserve a recoverable baseline
   and verify the rollback procedure. Recheck the plan before applying once.
   Read back the result and verify service health, resource use and effects.
@@ -127,11 +127,11 @@ regra antes do disparo. Acesso a uma sessão administrativa não dá aprovação
   antes da autoria e confira as sessões protegidas. Preserve todos os controles,
   inclusive os dois revisores do Node-RED.
 - Baixo risco (como texto reversível) segue automaticamente após revisão.
-  Médio risco (como novas transmissões de vídeo ao vivo) exige também
-  aprovação do proprietário no Home Assistant. Alto risco (como mudança de
-  acessos ou possível indisponibilidade) exige segunda confirmação. A única
-  contingência é o terminal autenticado do proprietário para o mesmo plano.
-  Aplique a classificação mais rigorosa cabível.
+  Médio risco (como novas transmissões de vídeo ao vivo) e alto risco (como
+  mudança de acessos ou possível indisponibilidade) exigem uma decisão do
+  proprietário no Home Assistant. O terminal autenticado pode registrar uma
+  decisão assinada para o mesmo plano. Aplique a classificação mais rigorosa
+  cabível.
 - Confira a folga de recursos e a carga esperada, preserve uma base recuperável
   e verifique o procedimento de reversão. Reconfira o plano antes de aplicar
   uma vez. Releia o resultado e confira saúde, consumo de recursos e efeitos.

@@ -43,6 +43,14 @@ REFUSED = re.compile(r'(^|/)(\.git|\.storage|\.cloud|\.ssh|\.local-secrets|\.loc
                      r'secrets?\.yaml|passwd|zigbee2mqtt|flows(_cred)?\.json|[^/]*-trigger|'
                      r'[^/]*\.lock|[^/]*\.db[^/]*)(/|$)|/bindings/private(/|$)')
 CONTROL = re.compile(r'raspberry-nodered-(admin|owner)|raspberry-admin-approval|aprovar-nodered')
+NODERED_DOSSIER = Path('/usr/local/sbin/raspberry-nodered-dossier')
+NODERED_SELECTION_CONTROL = re.compile(
+    r'^/(?:usr/local/lib|usr/local/sbin|etc/systemd/system)/'
+    r'(?:raspberry-nodered-(?:admin|owner|review|dossier|runtime-metadata)'
+    r'|aprovar-nodered)(?:[./@-]|$)')
+NODERED_SELECTION_REFERENCE = re.compile(
+    rb'(?<![a-zA-Z0-9._-])(?:raspberry-nodered-dossier|/var/lib/raspberry-nodered-review-pc/selected\.json)'
+    rb'(?![a-zA-Z0-9._-])')
 # These wait for the house lock that is held while a script runs.
 LOCKED = re.compile(rb'daily-maintenance\.lock|process-git-backup-request|run-daily-host-update|\bflock\b')
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
@@ -462,17 +470,29 @@ def send(base, domain, risk, summary, binding, scope=None):
     need(sum(now - r['issued_at'] < DAY for r in requests(base)) < PLAN_DAILY, 'request_limit')
     request = {'operation_id': secrets.token_hex(16), 'level': risk, 'summary': summary, 'domain': domain,
                'issued_at': now, 'expires_at': now + WAIT, 'binding_sha256': digest(binding)}
+    if risk == 'high':
+        request['confirmation'] = 'single_v1'
     if scope:
         request['facts'] = scope
     # Recorded before the push: an interruption never sends a second one.
     write_new(base / 'requests' / (request['operation_id'] + '.json'), raw(request) + b'\n')
-    c.atomic_create(REQUESTS / (request['operation_id'] + '.json'), {'uid': responder(), 'request': request})
+    register_owner_request(request)
     try:
         c.ask_owner(request)
     except (OSError, ValueError):
         # The same request is still open on the owner's authenticated terminal.
         print('push_unavailable: terminal_required', file=sys.stderr)
     return request
+
+
+def register_owner_request(request):
+    path = REQUESTS / (request['operation_id'] + '.json')
+    envelope = {'uid': responder(), 'request': request}
+    if os.path.lexists(path):
+        need(read_json(path) == envelope, 'owner_request_envelope_changed')
+        return False
+    c.atomic_create(path, envelope)
+    return True
 
 
 def binding(plan):
@@ -487,25 +507,136 @@ def check_declines(base, plan):
             raise ValueError('plan_declined')
 
 
+def check_request_preconditions(base, plan):
+    untouched(plan)
+    check_dossier_rounds(base, plan)
+    script(base, plan, PRECHECK)
+
+
+def recover_owner_request(base, plan, request):
+    uid = responder()
+    now = time.time()
+    if now >= request['expires_at'] or c.read_owner_decision(request, uid, now) != 'pending':
+        return
+    check_request_preconditions(base, plan)
+    untouched(plan)
+    now = time.time()
+    if now < request['expires_at'] and c.read_owner_decision(request, uid, now) == 'pending':
+        if register_owner_request(request):
+            print('owner_request_recovered: terminal_required', file=sys.stderr)
+
+
 def ask(plan_id):
     with exclusive(time.time() + 10):
         base, plan = load(plan_id)
-        need(not (base / 'attempt.json').exists(), 'plan_consumed')
+        need(not os.path.lexists(base / 'attempt.json'), 'plan_consumed')
         check_declines(base, plan)
-        untouched(plan)
-        script(base, plan, PRECHECK)
+        request = reusable_request(base, plan)
+        if request:
+            path = REQUESTS / (request['operation_id'] + '.json')
+            if os.path.lexists(path):
+                register_owner_request(request)
+            else:
+                recover_owner_request(base, plan, request)
+            return request
+        check_request_preconditions(base, plan)
         return send(base, plan['domain'], level(plan), plan['summary'], binding(plan), facts(plan))
 
 
+def reusable_request(base, plan):
+    expected = digest(binding(plan))
+    matching = sorted(requests(base), key=lambda r: r['issued_at'], reverse=True)
+    for request in matching:
+        now = time.time()
+        if (now < request['expires_at'] and request['binding_sha256'] == expected
+                and c.read_owner_decision(request, responder(), now) in ('pending', 'approved')):
+            return request
+    return None
+
+
 def reusable(plan_id):
-    """An unspent request for these exact bytes, still open or already approved."""
     base, plan = load(plan_id)
-    if (base / 'attempt.json').exists() or declined(base):
+    if os.path.lexists(base / 'attempt.json') or declined(base):
         return None
-    now = time.time()
-    found = [r for r in requests(base) if now < r['expires_at'] - 10 and r['binding_sha256'] == digest(binding(plan))
-             and answered(r) in (None, 'approved')]
-    return max(found, key=lambda r: r['issued_at']) if found else None
+    return reusable_request(base, plan)
+
+
+def affects_dossier_selection(base, plan):
+    for item in plan['files']:
+        path = item['path']
+        if (path in (str(PROGRAM), '/usr/local/sbin/raspberry-admin-approval')
+                or NODERED_SELECTION_CONTROL.search(path)
+                or (Path(path).parent == RELEASE_DIR and item['source'] == 'release.json')):
+            return True
+    for item in plan['scripts'].values():
+        script = sealed(base, item['source'], item['sha256'])
+        if any(NODERED_SELECTION_REFERENCE.search(line) for line in script.splitlines()
+               if not line.lstrip().startswith(b'#')):
+            return True
+    return False
+
+
+def check_dossier_rounds(base, plan):
+    if affects_dossier_selection(base, plan):
+        selector = {'__file__': str(NODERED_DOSSIER), '__name__': 'protected_dossier'}
+        source = c.checked_read(NODERED_DOSSIER, 0o755)
+        exec(compile(source, str(NODERED_DOSSIER), 'exec'), selector)
+        try:
+            selector['check_administrative_rounds']()
+        except selector['DossierBusy'] as blocked:
+            reason = str(blocked)
+            if 'retry_after' in blocked.details:
+                reason += f" retry_after={blocked.details['retry_after']}"
+            if 'next_event' in blocked.details:
+                reason += f" next_event={blocked.details['next_event']}"
+            raise ValueError(reason) from None
+
+
+def dossier_selection_conflict():
+    # Call under exclusive() at either entry point. A decision can arrive
+    # without this lock, so both pending and approved reserve the same scope.
+    conflict = None
+    for base in STATE.iterdir():
+        if not valid_id(base.name) or not (base / 'requests').is_dir():
+            continue
+        state = outcome(base)
+        if state in ('applied', 'rolled_back'):
+            continue
+        active = []
+        if state is None:
+            now = time.time()
+            active = [r for r in requests(base) if now < r['expires_at']]
+            if not active or declined(base):
+                continue
+        plan = read_json(base / 'plan.json')
+        if not affects_dossier_selection(base, plan):
+            continue
+        _, plan = load(base.name)
+        if state in ('uncertain', 'needs_person'):
+            return {'reason': 'dossier_selection_recovery_pending', 'plan_id': base.name,
+                    'state': state, 'next_event': 'administrative_status_and_rollback'}
+        try:
+            check_declines(base, plan)
+        except ValueError as error:
+            if str(error) != 'plan_declined':
+                raise
+            continue
+        expected = digest(binding(plan))
+        scope, risk = facts(plan), level(plan)
+        for request in active:
+            if (request['binding_sha256'] != expected or request['level'] != risk
+                    or request['summary'] != plan['summary'] or request.get('domain') != plan['domain']
+                    or request.get('facts') != scope):
+                continue
+            now = time.time()
+            if now < request['expires_at']:
+                decision = c.read_owner_decision(request, responder(), now)
+                if decision in ('pending', 'approved') and (
+                        conflict is None or request['expires_at'] < conflict['retry_after']):
+                    conflict = {'reason': 'dossier_selection_decision_open', 'plan_id': base.name,
+                                'operation_id': request['operation_id'], 'retry_after': request['expires_at'],
+                                'next_event': 'administrative_applied_declined_or_expired'}
+    return conflict
 
 
 def ready(base, plan, deadline):
@@ -681,27 +812,30 @@ def apply_gate(base, plan):
 
 def apply(plan_id, request):
     deadline = request['expires_at'] - 5
-    with exclusive(deadline), house_lock(deadline), uninterrupted():
+    with exclusive(deadline):
         base, plan = load(plan_id)
-        # The decision is read before the precheck and again after it.
-        need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
-        need(not (base / 'attempt.json').exists(), 'plan_consumed')
-        ready(base, plan, deadline)
-        need(time.time() < deadline, 'request_expired')
-        need(request['binding_sha256'] == digest(binding(plan)) and request['level'] == level(plan)
-             and request['summary'] == plan['summary'] and request.get('domain') == plan['domain']
-             and request.get('facts') == facts(plan), 'plan_changed')
-        need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
-        need(not (base / 'attempt.json').exists(), 'plan_consumed')
-        untouched(plan)
-        # An unspent approval may be older than a refusal of the same content.
-        check_declines(base, plan)
-        if CHANNEL_DAILY is not None and plan['schema'] == 2 and plan['gate_hold']['action'] == 'engage':
-            # A concurrent request may have used a slot since the phone answered.
-            now = time.time()
-            need(sum(now - r['issued_at'] < DAY for r in channel_requests()) + 2 <= CHANNEL_DAILY,
-                 'gate_release_capacity')
-        return commit_stage(base, plan, request)
+        need(not os.path.lexists(base / 'attempt.json'), 'plan_consumed')
+        check_dossier_rounds(base, plan)
+        with house_lock(deadline), uninterrupted():
+            # The decision is read before the precheck and again after it.
+            need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
+            need(not (base / 'attempt.json').exists(), 'plan_consumed')
+            ready(base, plan, deadline)
+            need(time.time() < deadline, 'request_expired')
+            need(request['binding_sha256'] == digest(binding(plan)) and request['level'] == level(plan)
+                 and request['summary'] == plan['summary'] and request.get('domain') == plan['domain']
+                 and request.get('facts') == facts(plan), 'plan_changed')
+            need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
+            need(not (base / 'attempt.json').exists(), 'plan_consumed')
+            untouched(plan)
+            # An unspent approval may be older than a refusal of the same content.
+            check_declines(base, plan)
+            if CHANNEL_DAILY is not None and plan['schema'] == 2 and plan['gate_hold']['action'] == 'engage':
+                # A concurrent request may have used a slot since the phone answered.
+                now = time.time()
+                need(sum(now - r['issued_at'] < DAY for r in channel_requests()) + 2 <= CHANNEL_DAILY,
+                     'gate_release_capacity')
+            return commit_stage(base, plan, request)
 
 
 def commit_stage(base, plan, request, release=None):
@@ -888,20 +1022,25 @@ def reverse_order(base, plan):
 
 def rollback(plan_id):
     deadline = time.time() + 60
-    with exclusive(deadline), house_lock(deadline), uninterrupted():
+    with exclusive(deadline):
         base, plan = load(plan_id)
         need(plan['schema'] == 1, 'separate_gate_plan_required')
-        gate_check(plan)
-        reverse_order(base, plan)
         state = outcome(base)
         need(state in ('applied', 'uncertain', 'needs_person'), 'nothing_to_roll_back')
-        # The approval covers the way back while the change is recent.
-        need(state != 'applied' or time.time() - read_json(base / 'attempt.json')['at'] < DAY, 'new_plan_required')
-        reversible(plan)
-        if not (base / 'rollback-started').exists():
-            write_new(base / 'rollback-started', b'')
-        restore(base, plan)
-        write_new(base / 'rollback.json', raw({'at': time.time()}) + b'\n')
+        # Incomplete attempts already hold the reservation. The rollback must
+        # remain available if their partial changes broke the review tooling.
+        if state == 'applied':
+            check_dossier_rounds(base, plan)
+        with house_lock(deadline), uninterrupted():
+            gate_check(plan)
+            reverse_order(base, plan)
+            if state == 'applied':
+                need(time.time() - read_json(base / 'attempt.json')['at'] < DAY, 'new_plan_required')
+            reversible(plan)
+            if not (base / 'rollback-started').exists():
+                write_new(base / 'rollback-started', b'')
+            restore(base, plan)
+            write_new(base / 'rollback.json', raw({'at': time.time()}) + b'\n')
     return 'rolled_back'
 
 
@@ -913,8 +1052,9 @@ def outcome(base):
     if (base / 'rollback-started').exists():
         return 'uncertain'
     try:
-        return read_json(base / 'result.json')['result']
-    except (FileNotFoundError, ValueError):
+        state = read_json(base / 'result.json')['result']
+        return state if state in ('applied', 'rolled_back', 'needs_person') else 'uncertain'
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
         return 'uncertain'
 
 
@@ -934,12 +1074,14 @@ def status(plan_id):
     now = time.time()
     for request in requests(base):
         if now < request['expires_at']:
+            if not os.path.lexists(REQUESTS / (request['operation_id'] + '.json')):
+                return f"waiting_owner:registration_pending_until_{int(request['expires_at'] + 0.999)}"
             return 'waiting_owner:' + c.read_owner_decision(request, responder(), now)
     return 'prepared'
 
 
 def run(plan_id):
-    decision = wait(request := reusable(plan_id) or ask(plan_id))
+    decision = wait(request := ask(plan_id))
     return apply(plan_id, request) if decision == 'approved' else decision
 
 

@@ -44,7 +44,9 @@ changes to the approval control.
   report, notice text and program version.
 - Medium risk, with one confirmation, exists only for text: `.yaml` in dashboards
   and `.md` in `docs`, with no removal or permission change, outside the `access`
-  and `deployment` domains. Everything else is high and needs two confirmations, in two separate notices. "Decline" works on either one.
+  and `deployment` domains. Everything else is high and displays the exact
+  effect with a single authenticated confirmation or refusal for that plan.
+  Requests already issued retain their original confirmation protocol.
 - Only the owner's enrolled account decides, with the phone unlocked. No answer
   or an expired request means no change. A refusal closes the plan and blocks
   another one with the same effect for 24 hours.
@@ -156,7 +158,7 @@ terminal.
 ## Dashboard risk
 
 This rule applies only where the owner adopted it through an independently
-reviewed high-risk access plan with both confirmations. Check its receipt and
+reviewed high-risk access plan with the owner’s confirmation. Check its receipt and
 the installed guide version. Without that evidence keep `high` for dashboards
 with actions.
 
@@ -188,11 +190,34 @@ Without an archive (`< /dev/null`), it selects an already installed dossier agai
 `status` shows the selected one and whether it matches the live flow.
 
 The command validates the dossier with the installed programs and refuses during
-an open round or a deployment without a receipt. It never replaces or deletes a
-dossier and restores the previous selection if validation fails. On a refusal,
+an open round or a deployment without a receipt. A round whose plan is still
+valid stops blocking selection only after the selector verifies an expired
+sealed admission and its matching validation, challenge and review evidence.
+There must be no deployment intent, unresolved session or pending
+confirmation. The selector checks under the same locks as the receiver,
+preserves all records and restores the previous selection if validation fails. On a refusal,
 fix the cause; do not change the files another way. Both reviews and the owner's
 decision on the flow remain mandatory. A delivery that also installs other files
 stays in one joint plan.
+
+Changing the selected dossier uses the same exclusive lock as administrative
+approval. An unspent and unexpired pending or approved request holds the
+selection if its plan changes the Node-RED controls or its sealed scripts
+reference the selector or the selected-dossier record. An unrelated plan,
+an expired request, a refusal or a consumed attempt does not reserve the
+selection. The official receiver checks the same reservation when starting a
+round even if its dossier is already selected. If a dependent round reserves
+first, the administrative request waits before notifying the owner. Both
+entry points take the administrative lock before the issuer lock and release
+the locks before waiting for a person. The read-only status command remains
+available. An interrupted administrative attempt keeps the selection and new
+dependent reviews blocked until reconciliation. The conflict reports the exact
+plan and the recovery event without assigning a deadline. Check status and use
+the guarded rollback to resolve the same plan. If a request was written before
+its terminal envelope, running the same plan restores the envelope under the
+same ID while the decision is pending and the checked baseline and
+preconditions still hold. It sends no new notice. The original deadline
+continues to apply.
 
 ## Plan
 

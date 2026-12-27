@@ -137,9 +137,9 @@ The generating source is `nodered/tools/configure-garage-gate-flow.mjs`.
 ## Deployment
 
 Submit the exact plan
-to both protected reviewers and obtain both high-risk owner confirmations.
-Both owner summaries must describe plain ON and the risk of a lock staying
-energized if both software shutdowns fail. Both must explain that a valid request outside the lockout,
+to both protected reviewers and obtain the owner's authenticated high-risk
+decision. The summary in each language must describe plain ON, the risk of a
+lock staying energized if both software shutdowns fail, and that a valid request outside the lockout,
 with the destination verified, can send only `OFF` and a notice when the relay is already on. Explain that another authorized
 HA producer can mimic the dashboard event. State whether the change preserves
 pending shutdowns and which controls, if any, will be unavailable.

@@ -1,7 +1,9 @@
 """Isolated tests. No root, network, device, house file or real approval."""
 import asyncio
+import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -33,14 +35,19 @@ class Approval(unittest.TestCase):
         self.file.write_text('old\n')
         self.file.chmod(0o755)
         (self.house / '.daily-maintenance.lock').touch()
+        self.dossier_fixture = root / 'dossier'
+        self.dossier_fixture.write_text('def check_administrative_rounds(): pass\n')
         self.answer, self.sent, self.ran, self.codes, self.hooks, self.root = 'approved', [], [], {}, {}, root
         pins = {'ha': a.sha(OWNER.encode()), 'terminal': 'b' * 64}
         for item in (patch.multiple(a, STATE=root / 'state', REQUESTS=root / 'requests', HOUSE=self.house,
                                     HOUSE_LOCK=self.house / '.daily-maintenance.lock', ROOTS=(self.house,),
                                     PROC=root / 'proc', systemd=self.systemd, responder=lambda: ME[0],
-                                    execute=self.execute),
+                                    execute=self.execute, NODERED_DOSSIER=self.dossier_fixture,
+                                    NODERED_SELECTION_CONTROL=re.compile(
+                                        '^' + re.escape(str(self.house)) + a.NODERED_SELECTION_CONTROL.pattern[1:])),
                      patch.multiple(a.c, OWNER_STATE=root / 'owner', owner_identities=lambda: pins,
-                                    atomic_create=lambda p, v: a.write_new(p, a.raw(v)), ask_owner=self.push),
+                                    atomic_create=lambda p, v: a.write_new(p, a.raw(v)), ask_owner=self.push,
+                                    checked_read=lambda path, mode: path.read_bytes()),
                      patch.object(mobile, 'STATE', root / 'owner')):
             self.enterContext(item)
         # An answer that never comes must fail the test, not hold it for 15 minutes.
@@ -80,13 +87,13 @@ class Approval(unittest.TestCase):
         mobile.record_decision(request, decision, 'ha', OWNER.encode(), events)
         self.shown = shown
 
-    def plan(self, scripts=(), files=None, **changes):
+    def plan(self, scripts=(), files=None, script_bodies=None, **changes):
         new = b'new\n'
         (self.package / 'source/review.md').write_bytes(b'ok')
         (self.package / 'source/tool.sh').write_bytes(new)
         found = {}
         for name in scripts:
-            body = (name + '\n').encode()
+            body = (script_bodies or {}).get(name, (name + '\n').encode())
             (self.package / 'source' / name).write_bytes(body)
             found[name] = {'source': name, 'sha256': a.sha(body)}
         if files is None:
@@ -143,7 +150,7 @@ class Approval(unittest.TestCase):
         ref = self.receipt['plan_sha256']
         self.assertFalse(self.sent or self.ran or self.marker.exists())
         self.assertEqual(a.run(start), 'applied')
-        self.assertEqual(len(self.shown), 2)
+        self.assertEqual(len(self.shown), 1)
         self.assertEqual(a.read_json(self.marker)['engagement'], ref)
         for ident in (start, self.registration.name):
             with self.assertRaises(ValueError):
@@ -154,8 +161,10 @@ class Approval(unittest.TestCase):
             a.run(self.gate_plan(action='release', engagement='d' * 64))
         end = self.gate_plan(action='release', engagement=ref)
         self.assertEqual(a.run(end), 'applied')
-        self.assertEqual(len(self.shown), 2)
+        self.assertEqual(len(self.shown), 1)
         self.assertEqual([x['level'] for x in self.sent], ['high', 'high'])
+        self.assertEqual([x['confirmation'] for x in self.sent], ['single_v1', 'single_v1'])
+        self.assertNotEqual(self.sent[0]['operation_id'], self.sent[1]['operation_id'])
         self.assertEqual(self.ran, ['gate', 'is-active', 'gate'])
         self.assertFalse(self.marker.exists())
         self.assertEqual(a.run(self.gate_plan(baseline_sha256='c' * 64)), 'applied')
@@ -247,13 +256,243 @@ class Approval(unittest.TestCase):
         self.assertFalse(self.marker.exists() or self.ran)
         self.assertEqual(len(self.sent), 1)
 
-    def test_exact_plan_is_applied_once_after_two_confirmations(self):
+    def dossier_plan(self):
+        target = self.house / 'usr/local/lib/raspberry-nodered-review' / 'v2' / 'review.py'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        return self.plan(domain='access', files=[dict(path=str(target), before=a.live(target),
+                         after=[a.sha(b'new\n'), 0o644, *ME], source='tool.sh')])
+
+    def dossier_conflict(self):
+        with a.exclusive(time.time()):
+            return a.dossier_selection_conflict()
+
+    def test_dossier_selection_waits_for_a_relevant_pending_or_approved_decision(self):
+        plan = self.dossier_plan()
+        self.answer = None
+        request = a.ask(plan)
+        self.assertEqual(self.dossier_conflict()['reason'], 'dossier_selection_decision_open')
+        self.answer = 'approved'
+        self.push(request)
+        self.assertEqual(self.dossier_conflict()['reason'], 'dossier_selection_decision_open')
+        self.assertEqual(a.apply(plan, request), 'applied')
+        self.assertIsNone(self.dossier_conflict())
+
+    def test_dossier_selection_ignores_unrelated_open_plans(self):
+        self.answer = None
+        doc = self.house / 'docs/raspberry-nodered-review.md'
+        plan = self.plan(('precheck',),
+                         script_bodies={'precheck': b'# Explain raspberry-nodered-dossier in this guide.\n'},
+                         files=[dict(path=str(doc), before=None,
+                                     after=[a.sha(b'new\n'), 0o644, *ME], source='tool.sh')])
+        a.ask(plan)
+        self.assertIsNone(self.dossier_conflict())
+
+    def test_dossier_selection_checks_expired_and_refused_plans(self):
+        plan = self.dossier_plan()
+        self.answer = 'declined'
+        a.ask(plan)
+        self.assertIsNone(self.dossier_conflict())
+        other = self.plan(('precheck',), script_bodies={
+            'precheck': b'/usr/local/sbin/raspberry-nodered-dossier status\n'})
+        self.answer = 'approved'
+        request = a.ask(other)
+        self.assertEqual(self.dossier_conflict()['reason'], 'dossier_selection_decision_open')
+        with patch.object(a.time, 'time', return_value=request['expires_at']):
+            self.assertIsNone(self.dossier_conflict())
+
+    def test_round_first_stops_admin_before_the_owner_notice(self):
+        self.dossier_fixture.write_text(
+            'class DossierBusy(ValueError): pass\n'
+            'def check_administrative_rounds():\n'
+            '    blocked = DossierBusy("dossier_round_reserved")\n'
+            '    blocked.details = {"retry_after": 42, "next_event": "reservation_expired"}\n'
+            '    raise blocked\n')
+        plan = self.dossier_plan()
+        with self.assertRaisesRegex(ValueError, 'dossier_round_reserved retry_after=42'):
+            a.ask(plan)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(a.requests(a.STATE / plan), [])
+        self.assertEqual(a.status(plan), 'prepared')
+        self.assertEqual(a.ask(self.plan())['level'], 'high')
+
+    def test_dossier_selection_refuses_to_race_the_existing_channel_lock(self):
+        with a.exclusive(time.time()):
+            with self.assertRaisesRegex(ValueError, 'channel_busy'):
+                self.assertIsNone(self.dossier_conflict())
+
+    def test_partial_attempt_reserves_until_official_rollback(self):
+        target = self.house / 'usr/local/lib/raspberry-nodered-review/v2/review.py'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b'prior')
+        plan = self.plan(domain='access', files=[
+            dict(path=str(target), before=a.live(target), after=[a.sha(b'new\n'), 0o644, *ME], source='tool.sh'),
+            dict(path=str(self.file), before=a.live(self.file), after=[a.sha(b'new\n'), 0o755, *ME], source='tool.sh'),
+        ])
+        real_place = a.place
+        def interrupt_second(path, *args):
+            if path == self.file:
+                raise KeyboardInterrupt
+            return real_place(path, *args)
+        with patch.object(a, 'place', interrupt_second), self.assertRaises(KeyboardInterrupt):
+            a.run(plan)
+        self.assertEqual(a.status(plan), 'uncertain')
+        self.assertEqual(target.read_bytes(), b'new\n')
+        with patch.object(a.time, 'time', return_value=self.sent[0]['expires_at'] + 1):
+            self.assertEqual(self.dossier_conflict(), {
+                'reason': 'dossier_selection_recovery_pending', 'plan_id': plan,
+                'state': 'uncertain', 'next_event': 'administrative_status_and_rollback',
+            })
+        with patch.object(a, 'place', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            a.rollback(plan)
+        self.assertEqual(self.dossier_conflict()['state'], 'uncertain')
+        with patch.object(a, 'check_dossier_rounds', side_effect=AssertionError('recovery must remain available')):
+            self.assertEqual(a.rollback(plan), 'rolled_back')
+        self.assertIsNone(self.dossier_conflict())
+        self.assertEqual(target.read_bytes(), b'prior')
+
+    def test_failed_recovery_reserves_without_an_expiry(self):
+        plan = self.dossier_plan()
+        request = a.ask(plan)
+        base = a.STATE / plan
+        a.write_new(base / 'attempt.json', a.raw({'operation_id': request['operation_id'], 'at': time.time()}))
+        a.write_new(base / 'result.json', a.raw({'result': 'needs_person'}))
+        result = self.dossier_conflict()
+        self.assertEqual((result['plan_id'], result['state']), (plan, 'needs_person'))
+        self.assertNotIn('retry_after', result)
+
+    def test_run_and_applied_rollback_check_the_round_before_house_lock(self):
+        plan = self.dossier_plan()
+        request = a.ask(plan)
+        calls = []
+        house = a.house_lock
+        @contextlib.contextmanager
+        def record_house(deadline):
+            calls.append('house')
+            with house(deadline):
+                yield
+        def check(*_):
+            self.assertIn(calls, ([], ['round', 'house']))
+            calls.append('round')
+        with patch.object(a, 'house_lock', record_house), patch.object(a, 'check_dossier_rounds', check):
+            self.assertEqual(a.run(plan), 'applied')
+            self.assertEqual(a.rollback(plan), 'rolled_back')
+        self.assertEqual(calls, ['round', 'house', 'round', 'house'])
+        self.assertEqual([r['operation_id'] for r in self.sent], [request['operation_id']])
+
+    def test_two_runs_reuse_one_approved_request_and_apply_once(self):
+        plan = self.plan()
+        waiting = []
+        def interleave(request):
+            waiting.append(request['operation_id'])
+            if len(waiting) == 1:
+                self.assertEqual(a.run(plan), 'applied')
+            return 'approved'
+        with patch.object(a, 'wait', interleave), self.assertRaisesRegex(ValueError, 'plan_consumed'):
+            a.run(plan)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(waiting, [self.sent[0]['operation_id']] * 2)
+        self.assertEqual(a.status(plan), 'applied')
+
+    def test_approved_request_is_reused_with_seconds_left(self):
+        plan = self.plan()
+        request = a.ask(plan)
+        with patch.object(a.time, 'time', return_value=request['expires_at'] - 1):
+            self.assertEqual(a.ask(plan), request)
+            self.assertEqual(a.run(plan), 'expired')
+        self.assertEqual(self.sent, [request])
+
+    def interrupt_request_registration(self, plan):
+        with patch.object(a.c, 'atomic_create', side_effect=OSError('interrupted')):
+            with self.assertRaises(OSError):
+                a.ask(plan)
+        saved, = a.requests(a.STATE / plan)
+        return saved
+
+    def test_interrupted_registration_repairs_one_envelope_without_sending(self):
+        plan = self.plan(('precheck',))
+        saved = self.interrupt_request_registration(plan)
+        self.assertEqual(self.sent, [])
+        self.assertIn('registration_pending_until_', a.status(plan))
+        with patch.object(a, 'check_dossier_rounds', wraps=a.check_dossier_rounds) as check_rounds:
+            self.assertEqual(a.ask(plan), saved)
+        check_rounds.assert_called_once()
+        self.assertEqual(self.ran, ['precheck', 'precheck'])
+        envelope = a.read_json(a.REQUESTS / (saved['operation_id'] + '.json'))
+        self.assertEqual(envelope, {'uid': ME[0], 'request': saved})
+        with patch.object(a, 'check_request_preconditions', side_effect=AssertionError('envelope exists')):
+            self.assertEqual(a.ask(plan), saved)
+        self.assertEqual(len(a.requests(a.STATE / plan)), 1)
+        self.assertEqual(self.sent, [])
+
+    def test_recovery_refuses_baseline_drift_before_or_during_precheck(self):
+        plan = self.plan(('precheck',))
+        saved = self.interrupt_request_registration(plan)
+        path = a.REQUESTS / (saved['operation_id'] + '.json')
+        self.file.write_text('changed before precheck\n')
+        with self.assertRaisesRegex(ValueError, 'baseline_changed'):
+            a.ask(plan)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.ran, ['precheck'])
+        self.file.write_text('old\n')
+        self.hooks['precheck'] = lambda: self.file.write_text('changed during precheck\n')
+        with self.assertRaisesRegex(ValueError, 'baseline_changed'):
+            a.ask(plan)
+        self.assertFalse(path.exists())
+        self.file.write_text('old\n')
+        self.hooks.clear()
+        self.assertEqual(a.ask(plan), saved)
+        self.assertEqual(a.read_json(path)['request'], saved)
+        self.assertEqual(self.sent, [])
+
+    def test_recovery_waits_for_round_and_precheck_conflicts_to_clear(self):
+        plan = self.plan(('precheck',))
+        saved = self.interrupt_request_registration(plan)
+        path = a.REQUESTS / (saved['operation_id'] + '.json')
+        with patch.object(a, 'check_dossier_rounds', side_effect=ValueError('round_open')):
+            with self.assertRaisesRegex(ValueError, 'round_open'):
+                a.ask(plan)
+        self.assertFalse(path.exists())
+        self.codes['precheck'] = 1
+        with self.assertRaisesRegex(ValueError, 'precheck_failed'):
+            a.ask(plan)
+        self.assertFalse(path.exists())
+        self.codes.clear()
+        self.assertEqual(a.ask(plan), saved)
+        self.assertEqual(a.read_json(path)['request'], saved)
+        self.assertEqual(a.requests(a.STATE / plan), [saved])
+        self.assertEqual(self.sent, [])
+
+    def test_recovery_does_not_register_a_request_that_expires_during_precheck(self):
+        plan = self.plan(('precheck',))
+        saved = self.interrupt_request_registration(plan)
+        expiry = saved['expires_at']
+        with patch.object(a.time, 'time', return_value=expiry - 1) as clock:
+            self.hooks['precheck'] = lambda: setattr(clock, 'return_value', expiry)
+            self.assertEqual(a.run(plan), 'expired')
+        self.assertFalse((a.REQUESTS / (saved['operation_id'] + '.json')).exists())
+        self.assertEqual(a.requests(a.STATE / plan), [saved])
+        self.assertEqual(self.sent, [])
+
+    def test_recovery_does_not_register_an_already_approved_request(self):
+        plan = self.plan(('precheck',))
+        saved = self.interrupt_request_registration(plan)
+        mobile.record_decision(saved, 'approved', 'ha', OWNER.encode(), ['a' * 64])
+        with patch.object(a, 'check_request_preconditions', side_effect=AssertionError('not pending')):
+            self.assertEqual(a.ask(plan), saved)
+        self.assertFalse((a.REQUESTS / (saved['operation_id'] + '.json')).exists())
+        self.assertEqual(self.sent, [])
+
+    def test_exact_plan_is_applied_once_after_one_owner_decision(self):
         plan = self.plan(('check',))
         self.assertEqual(self.file.read_text(), 'old\n')
         self.assertEqual(a.status(plan), 'prepared')
         self.assertEqual(a.run(plan), 'applied')
         self.assertEqual((self.file.read_text(), a.live(self.file)[1]), ('new\n', 0o755))
-        self.assertEqual([m['title'].split(':')[0] for m in self.shown], ['Backup', 'Backup'])
+        self.assertEqual([m['title'].split(':')[0] for m in self.shown], ['Backup'])
+        self.assertEqual(self.sent[0]['level'], 'high')
+        self.assertEqual(self.sent[0]['confirmation'], 'single_v1')
+        self.assertEqual(self.shown[0]['data']['actions'][0]['title'], 'Confirmar efeito')
+        self.assertTrue(self.shown[0]['data']['actions'][0]['authenticationRequired'])
         self.assertIn('Troca o script. Alcance: 1 arquivo(s) (scripts/tool.sh); '
                       'executa programa como administrador.', self.shown[0]['message'])
         self.assertEqual(self.ran, ['check'])
@@ -319,6 +558,8 @@ class Approval(unittest.TestCase):
         with patch.object(a, 'binding', lambda plan: ['another program']):
             self.assertIsNone(a.reusable(ident))
         with patch.object(a.time, 'time', lambda: request['expires_at'] - 5):
+            self.assertEqual(a.reusable(ident), request)
+        with patch.object(a.time, 'time', lambda: request['expires_at']):
             self.assertIsNone(a.reusable(ident))
         self.answer = 'declined'
         self.push(request)
@@ -395,7 +636,7 @@ class Approval(unittest.TestCase):
         with patch.object(a, 'channel_requests', return_value=large_history):
             self.assertEqual(a.run(self.plan()), 'applied')
             self.assertEqual(len(self.sent), 1)
-            self.assertEqual(len(self.shown), 2)
+            self.assertEqual(len(self.shown), 1)
 
     def test_gate_cycle_above_former_shared_ceiling(self):
         self.gate_fixture()
@@ -409,6 +650,8 @@ class Approval(unittest.TestCase):
             self.assertEqual(a.run(end), 'applied')
             self.assertFalse(self.marker.exists())
             self.assertEqual([x['level'] for x in self.sent], ['high', 'high'])
+        self.assertEqual([x['confirmation'] for x in self.sent], ['single_v1', 'single_v1'])
+        self.assertNotEqual(self.sent[0]['operation_id'], self.sent[1]['operation_id'])
 
     def test_requests_are_limited(self):
         plan = self.plan()
@@ -449,7 +692,7 @@ class Approval(unittest.TestCase):
         plan = self.plan()
         self.answer = None
         request = a.ask(plan)
-        mobile.record_decision(request, 'approved', 'ha', b'someone else', ['d' * 64, 'e' * 64])
+        mobile.record_decision(request, 'approved', 'ha', b'someone else', ['d' * 64])
         with self.assertRaisesRegex(ValueError, 'owner_response_invalid'):
             a.apply(plan, request)
         self.assertEqual(self.file.read_text(), 'old\n')
@@ -587,7 +830,7 @@ class Approval(unittest.TestCase):
         self.answer = 'offline'
         request = a.ask(plan)
         self.assertEqual(a.status(plan), 'waiting_owner:pending')
-        mobile.record_decision(request, 'approved', 'ha', OWNER.encode(), ['d' * 64, 'e' * 64])
+        mobile.record_decision(request, 'approved', 'ha', OWNER.encode(), ['d' * 64])
         self.assertEqual(a.wait(request), 'approved')
         self.assertEqual(a.apply(plan, request), 'applied')
 

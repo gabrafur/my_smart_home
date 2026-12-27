@@ -109,13 +109,14 @@ técnica e as confirmações de interface.
 * Médio risco exige escopo revisado exclusivo de notificações e nós elegíveis.
   Escolha Aprovar ou Recusar no celular cadastrado.
 * Alto risco inclui reversões, inicialização, efeitos sensíveis e demais mudanças
-  fora desse escopo. Revise o efeito específico e confirme novamente.
+  fora desse escopo. Confira o efeito exato e escolha Confirmar efeito ou Recusar.
 
 Após o cadastro, se o celular estiver indisponível, execute
 `sudo /usr/local/sbin/aprovar-nodered` no terminal do proprietário. Selecione
-o pedido se houver vários. Digite SIM ou RECUSAR. Alto risco pede também
-o código exibido. Enter sozinho deixa pendente. Vale a primeira decisão
-entre os canais. A janela encerra 90 segundos antes do primeiro vencimento
+o pedido se houver vários. Digite SIM ou RECUSAR para preparar a decisão
+escolhida e assine com a chave cadastrada. Pedidos de alto risco emitidos antes
+da mudança conservam o código adicional. Enter sozinho deixa o pedido
+pendente. Vale a primeira decisão entre os canais. A janela encerra 90 segundos antes do primeiro vencimento
 de prova ou plano. Repita a validação da mesma operação para consultar a
 decisão. Essa consulta nunca implanta a mudança.
 
@@ -137,7 +138,7 @@ host. Consulte o [roteiro de cadastro](#cadastro-do-proprietário).
    service (nome mobile_app sem domínio), language (pt-BR ou en) e mode.
    Use personal para a conta pessoal com token exclusivo ou separate para
    transporte separado. Proteja o token dos agentes. Confira no celular os
-   eventos remotos com o usuário esperado e ação única por etapa.
+   eventos remotos com o usuário esperado e uma ação única.
    Instale apenas a chave pública Ed25519 exclusiva do proprietário como
    `terminal.pub` de propriedade do root na mesma pasta. Use `assinar.py` com
    a chave privada no terminal pessoal e devolva somente a assinatura.
@@ -204,10 +205,10 @@ A palavra final é do proprietário. Um revisor aprova (`approve`), objeta (`obj
 ou recusa (`reject`):
 
 - **`object`**: toda discordância, inclusive prova ausente ou divergente. A objeção
-  fica assinada, nunca vira aprovação e segue para o proprietário decidir no Home
-  Assistant: uma confirmação em mudança só de notificação sem efeito de partida ou
-  sensível (risco médio), duas nas demais (risco alto). Risco baixo não pergunta a
-  ele, por isso a objeção para a rodada. Antes do pedido, mostre a ele no chat o texto
+  fica assinada, nunca vira aprovação e segue para o proprietário decidir uma
+  vez no Home Assistant nos riscos médio e alto. Risco alto inclui mudanças
+  além de avisos e aquelas com efeito de inicialização ou sensível. No risco
+  baixo a objeção para a rodada. Antes do pedido, mostre a ele no chat o texto
   inteiro de cada objeção. O aviso diz quantos revisores são contra.
 - **`reject`**: só quando um arquivo não pode ser lido. Encerra a rodada.
 - Se o resumo do plano e o alerta não cabem juntos no aviso de 240 caracteres, a
@@ -215,8 +216,12 @@ ou recusa (`reject`):
 
 Entrega recusada pelo receptor ou interrompida não trava a fila: `nr-review reconcile`
 encerra a rodada se o receptor confirmar que ela nunca foi admitida, guarda as provas e
-retira a trava vazia. Parada antes de haver plano vinculado, ou registro cortado, ainda
-exige uma pessoa.
+retira a trava vazia. Para uma rodada admitida, o seletor pode prosseguir com o
+plano ainda válido quando a admissão selada estiver vencida, a revisão e a
+validação correspondentes estiverem íntegras e não houver intenção de
+implantação, sessão sem encerramento confirmado nem confirmação pendente.
+Os registros ficam no lugar. Parada antes de haver plano vinculado, ou registro
+cortado, ainda exige uma pessoa.
 
 Assinatura, hash, vínculo, prazo ou formato inválido continuam parando a rodada.
 Uma mensagem no chat não prova quem a escreveu, por isso a decisão só vale no canal

@@ -135,9 +135,10 @@ A fonte geradora é `nodered/tools/configure-garage-gate-flow.mjs`.
 ## Implantação
 
 Submeta o plano
-exato aos dois revisores protegidos e às duas confirmações do proprietário para
-alto risco. Os dois resumos ao proprietário devem explicar o ON simples e o risco de a fechadura permanecer energizada se os dois
-desligamentos por software falharem. Ambos devem dizer que um pedido válido
+exato aos dois revisores protegidos e à confirmação do proprietário para
+alto risco. O resumo em cada idioma deve explicar o ON simples, o risco de a
+fechadura permanecer energizada se os dois desligamentos por software
+falharem e que um pedido válido
 fora do bloqueio, com destino confirmado, pode enviar apenas `OFF` e um aviso
 se o relé já estiver ligado.
 Explique que outro produtor autorizado no HA pode imitar o evento do painel.

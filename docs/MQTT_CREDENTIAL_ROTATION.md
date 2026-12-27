@@ -6,8 +6,8 @@
 painel do Zigbee2MQTT. O acesso novo convive com o antigo até o fim, então cada
 etapa pode ser desfeita. O script nunca mostra senhas nem as passa em argumentos.
 
-É uma mudança de acesso na casa: exige plano, revisão independente e as duas
-confirmações descritas no `AGENTS.md`. Não use com operação aberta do Node-RED nem
+É uma mudança de acesso na casa: exige plano, revisão independente e a decisão
+autenticada descrita no `AGENTS.md`. Não use com operação aberta do Node-RED nem
 entre 1h e 6h.
 
 ## Quem usa o acesso

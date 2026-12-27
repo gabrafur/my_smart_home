@@ -1,4 +1,5 @@
 import io
+import json
 from types import SimpleNamespace
 from pathlib import Path
 import subprocess
@@ -8,9 +9,25 @@ from unittest.mock import patch
 import zipfile
 import build
 import stage
+import assinar
 
 
 class Installation(unittest.TestCase):
+    def test_signer_validates_the_signed_plan_and_display_fields(self):
+        request = dict(operation_id='a' * 32, level='high', binding_sha256='b' * 64,
+                       summary={'pt-BR': 'Resumo', 'en': 'Summary'}, issued_at=99, expires_at=101)
+        def payload(request):
+            return json.dumps(dict(request=request, decision='approved', nonce='c' * 64),
+                              ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+        high = dict(request, confirmation='single_v1', domain='access',
+                    facts={'pt-BR': 'Escopo', 'en': 'Scope'})
+        for valid in (request, high):
+            self.assertEqual(assinar.validate_payload(payload(valid), 100), (valid, 'approved'))
+        for changes in ({'confirmation': None}, {'level': 'medium'}, {'domain': 'other'},
+                        {'facts': {'pt-BR': 'oculto'}}, {'expires_at': 100}, {'extra': True}):
+            with self.assertRaises(ValueError):
+                assinar.validate_payload(payload(dict(high, **changes)), 100)
+
     def test_windows_distribution_selection(self):
         with zipfile.ZipFile(io.BytesIO(build.build())) as archive:
             cmd = archive.read('Instalar.cmd').decode('ascii')

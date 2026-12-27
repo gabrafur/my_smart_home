@@ -38,8 +38,8 @@ ordinary review outside live deployment and protected admission, resolve its
 own profile.
 Under the enrolled risk policy, low
 risk is automatic after technical review. Medium and high risk additionally
-require the owner's decision in Home Assistant or the authenticated terminal
-fallback for the same plan. High risk requires a second confirmation.
+require one owner decision in Home Assistant or a signed decision on the
+authenticated terminal for the same plan.
 Decline, timeout or incomplete evidence blocks execution. Neither the author
 nor a reviewer may answer for the owner.
 
@@ -336,7 +336,8 @@ de implantação na casa e admissão protegida, resolva seu próprio perfil.
 Com a política de risco cadastrada, baixo risco
 segue automaticamente após a revisão técnica. Médio e alto risco também
 exigem decisão do proprietário no Home Assistant ou pelo terminal autenticado
-de reserva para o mesmo plano. Alto risco exige segunda confirmação.
+de reserva para o mesmo plano. Cada plano exige uma decisão do proprietário,
+assinada quando feita pelo terminal.
 Recusa, prazo vencido ou evidência incompleta impedem a execução. Nem a
 autoria nem os revisores podem responder pelo proprietário.
 

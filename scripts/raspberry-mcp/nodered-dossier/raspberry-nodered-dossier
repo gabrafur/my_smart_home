@@ -10,10 +10,11 @@ are still required for the flow, except the comment-only edits the policy alread
 preauthorizes. WHO names the AI that acted, since the account is shared. Without an archive, an already installed dossier
 is selected again. Nothing installed is ever replaced or removed.
 """
-import fcntl, io, json, os, re, secrets, shutil, signal, stat, sys, tarfile, time, types
+import base64, contextlib, fcntl, io, json, math, os, re, secrets, shutil, signal, stat, sys, tarfile, time, types
 from pathlib import Path
 
 ROOT = Path('/usr/local/lib/raspberry-nodered-review')
+ADMIN_APPROVAL = Path('/usr/local/lib/raspberry-admin-approval/admin_approval.py')
 FLOWS = Path('/mnt/data/docker/nodered/flows.json')
 JOURNAL = Path('/var/lib/raspberry-nodered-dossier')
 LIMIT = 16_000_000
@@ -22,6 +23,19 @@ LIMIT = 16_000_000
 def need(ok, why):
     if not ok:
         raise ValueError(why)
+
+
+class DossierBusy(ValueError):
+    def __init__(self, reason, **details):
+        super().__init__(reason)
+        self.details = details
+
+
+def response_error(error):
+    if isinstance(error, DossierBusy):
+        return {'refused': str(error), **error.details}
+    text = str(error) if isinstance(error, ValueError) and re.fullmatch(r'[ a-z_A-Z]{1,60}', str(error)) else type(error).__name__
+    return {'refused': text}
 
 
 def receiver():
@@ -55,23 +69,242 @@ def unpack(packed, names):
     return files
 
 
-def idle(c, rounds):
+def idle(c, rounds, expired=None):
     """No review round or deployment may depend on the current selection."""
     try:
         os.lstat(Path(c.LINK) / 'pending')
-        raise ValueError('round_pending')
+        raise DossierBusy('round_pending', next_event='review_pending_marker_reconciled')
     except FileNotFoundError:
         pass
     for path in rounds:
         challenge = path.name.removeprefix('inspected-')
         if c.present_or_fail(c.STORE / ('invalidated-' + challenge)):
             continue
-        folder = c.r.STATE / 'operations' / c.read(path)['operation']
+        c.checkid(challenge, 64)
+        operation = c.read(path)['operation']
+        c.checkid(operation, 32)
+        folder = c.r.STATE / 'operations' / operation
         if c.present_or_fail(folder / 'receipt.json'):
             continue
-        need(c.present_or_fail(folder / 'plan.json'), 'round_record_missing')
-        need(not c.present_or_fail(folder / 'intent.json'), 'deployment_unfinished')
-        need(c.read(folder / 'plan.json')['expires_at'] <= time.time(), 'round_open')
+        if not c.present_or_fail(folder / 'plan.json'):
+            raise DossierBusy('round_record_missing', operation_id=operation, next_event='review_records_reconciled')
+        if c.present_or_fail(folder / 'intent.json'):
+            raise DossierBusy('deployment_unfinished', operation_id=operation,
+                             next_event='deployment_receipt_or_reconciliation')
+        plan = c.read(folder / 'plan.json')
+        deadline = plan['expires_at']
+        need(epoch(deadline), 'round_deadline_unconfirmed')
+        if deadline <= time.time():
+            continue
+        try:
+            need(expired is not None, 'round_open')
+            expired(path, folder)
+        except DossierBusy:
+            raise
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            reason = str(error) if (isinstance(error, ValueError)
+                                     and re.fullmatch(r'[a-z_]{1,60}', str(error))) else 'sealed_admission_unconfirmed'
+            raise DossierBusy(reason, operation_id=operation, retry_after=deadline,
+                             next_event='round_closed_or_plan_expired') from None
+
+
+def epoch(value):
+    return type(value) in (int, float) and math.isfinite(value) and value > 0
+
+
+def sealed(mod, path, maximum=262144):
+    return mod.decode(mod.checked_read(path, 0o600, maximum))
+
+
+def owner_request_expired(c, co, mod, plan, binding, admission, validation, now):
+    operation = plan['operation_id']
+    path = c.r.STATE / 'owner-requests' / (operation + '.json')
+    if not c.present_or_fail(path):
+        need(not c.present_or_fail(mod.OWNER_STATE / path.name)
+             and not c.present_or_fail(c.r.STATE / 'terminal-witnesses' / path.name),
+             'owner_confirmation_unconfirmed')
+        return
+    profile = mod.owner_profile(co.engine_policy)
+    level = mod.local_risk(plan, profile, reviewed_notice=admission['notification_only'])
+    effects = admission['effect_review']
+    if effects['startup_effects'] or effects['sensitive_effects'] or admission['notification_only'] is not True:
+        level = 'high'
+    request = {
+        'operation_id': operation, 'level': level, 'summary': admission['owner_summary'],
+        'issued_at': admission['observed_at'], 'expires_at': admission['expires_at'] - 90,
+        'binding_sha256': c.r.digest([binding, admission, validation, co.root_policy_sha256, mod.owner_identities()]),
+    }
+    if level == 'high':
+        request['confirmation'] = 'single_v1'
+    need(level in ('medium', 'high') and request['expires_at'] <= now
+         and sealed(mod, path) == {'uid': profile['responder_uid'], 'request': request},
+         'owner_confirmation_unconfirmed')
+    # The exact request is expired at the real clock. Check any historical
+    # response just inside its window without issuing or consuming a decision.
+    mod.read_owner_decision(request, profile['responder_uid'], math.nextafter(request['expires_at'], -math.inf))
+
+
+def expired_admission(c, co, mod, inspected, folder):
+    # The caller holds the receiver's issuer lock. Use its normal lock order
+    # to exclude Node-RED sessions and a concurrent dispatch.
+    with co.locks():
+        need(co.execution_blocker() is None, 'execution_blocked')
+        need(c.present_or_fail(c.r.STATE / 'attestations' / folder.name / 'admission.json'), 'round_open')
+        round_record = sealed(mod, inspected)
+        operation, challenge, key = round_record['operation'], round_record['challenge'], round_record['key']
+        c.checkid(operation, 32)
+        c.checkid(challenge, 64)
+        c.checkid(key, 64)
+        need(inspected == c.STORE / ('inspected-' + challenge)
+             and folder == c.r.STATE / 'operations' / operation
+             and not c.present_or_fail(folder / 'intent.json')
+             and not c.present_or_fail(folder / 'receipt.json')
+             and not c.present_or_fail(Path(c.LINK) / 'pending'), 'round_open')
+
+        plan = sealed(mod, folder / 'plan.json', LIMIT)
+        binding = c.r.binding(plan)
+        claim = {'operation': operation, 'challenge': challenge, 'planHash': binding['plan_sha256']}
+        need(plan['operation_id'] == operation and round_record == {**claim, 'key': key}
+             and sealed(mod, c.STORE / ('used-' + challenge)) == claim, 'round_binding_unconfirmed')
+
+        attestations = c.r.STATE / 'attestations' / operation
+        admission = sealed(mod, attestations / 'admission.json')
+        validation = sealed(mod, attestations / 'validation.json')
+        approval = admission['approval_id']
+        c.checkid(approval, 32)
+        issued, expires = admission['observed_at'], admission['expires_at']
+        start, deadline, now = plan['created_at'], plan['expires_at'], time.time()
+        lifetime = co.engine_policy.get('maximum_plan_age_seconds')
+        need(type(lifetime) is int and lifetime in (900, 3600)
+             and all(epoch(t) for t in (start, issued, expires, now, deadline))
+             and start <= issued <= now < deadline <= start + lifetime
+             and issued < expires <= deadline
+             and issued + 90 < deadline
+             and expires == min(issued + 900, deadline)
+             and mod.finite_scope_deadline(co.engine_policy, expires, issued),
+             'admission_expiry_unconfirmed')
+
+        submission = sealed(mod, c.STORE / ('proof-' + operation), 48_000_000)
+        evidence = submission['evidence']
+        record = evidence['record']
+        assignment = record['assignedAt']
+        plan_evidence = evidence['plan']
+        need(submission['key'] == key and record['challenge'] == challenge
+             and set(evidence) == {'record', 'plan', 'receipts', 'reviewFields'}
+             and type(evidence['receipts']) is list and len(evidence['receipts']) == 2
+             and {receipt['body']['verdict']['role'] for receipt in evidence['receipts']} == {'flows', 'controls'}
+             and all(type(receipt['signature']) is str and bool(receipt['signature']) for receipt in evidence['receipts'])
+             and type(assignment) is int and 0 < assignment <= start * 1000 <= assignment + 300_000
+             and plan_evidence['operation'] == operation and plan_evidence['planHash'] == claim['planHash']
+             and plan_evidence['canonical'].encode() == c.r.raw(plan)
+             and plan_evidence['created'] == int(start * 1000)
+             and plan_evidence['deadline'] == int(deadline * 1000), 'sealed_submission_unconfirmed')
+
+        registry = c.registry()
+        anchor = registry['anchor']
+        need(anchor['enabled'] is True and anchor['digest'] == admission['pc_enrollment']
+             and c.sha(base64.b64decode(registry['registry'], validate=True)) == anchor['digest']
+             and c.r.digest(anchor) == admission['pc_authority'], 'sealed_reviewer_enrollment_unconfirmed')
+        c.checkid(admission['base_commit'], 40)
+        common = {
+            **binding, 'root_policy_sha256': co.root_policy_sha256,
+            'producer': 'sealed_nodered_admin_validator', 'observed_at': issued, 'expires_at': expires,
+            'reviewed_source_sha256': c.sha(c.r.read(c.r.SOURCE)),
+            'qualification_pack_manifest_sha256': key, 'base_commit': admission['base_commit'],
+            'evidence_sha256': c.r.digest(submission), 'pc_enrollment': admission['pc_enrollment'],
+            'pc_authority': admission['pc_authority'], 'pc_challenge': challenge,
+        }
+        need(binding['policy_sha256'] == c.r.digest(co.engine_policy)
+             and validation == {**common, **dict.fromkeys(c.r.CHECKS, True)}
+             and all(validation[k] is True for k in c.r.CHECKS)
+             and sealed(mod, attestations / 'review-intent.json') == {**common, 'approval_id': approval},
+             'sealed_validation_unconfirmed')
+
+        fields = evidence['reviewFields']
+        author = fields['author_profile']
+        effects = fields['effect_review']
+        expected = {'author_profile', 'reviewer_profiles', 'owner_summary', 'effect_review', 'notification_only'}
+        need(set(fields) in (expected, expected | {'owner_arbitration'})
+             and set(author) == {'model', 'effort'}
+             and type(author['model']) is str and bool(author['model'].strip())
+             and author['effort'] in ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
+             and fields['reviewer_profiles'] == {'flows': author, 'controls': author}
+             and type(fields['notification_only']) is bool
+             and set(effects) == {'device_tests', 'startup_effects', 'sensitive_effects'}
+             and all(type(items) is list for items in effects.values()) and not effects['device_tests'],
+             'sealed_review_unconfirmed')
+        expected_admission = {
+            **common, **fields, 'approval_id': approval, 'policy_activation_confirmed': True,
+            'interface_confirmation_preserved': True, 'reviewed_startup_and_sensitive_effects': True,
+            'confirmation_evidence': 'required_at_client_call_not_preconfirmed',
+        }
+        if effects['sensitive_effects']:
+            effect_approval = admission['owner_effect_approval_id']
+            c.checkid(effect_approval, 32)
+            expected_admission['owner_effect_approval_id'] = effect_approval
+        need(admission == expected_admission
+             and all(admission[k] is True for k in ('policy_activation_confirmed',
+                     'interface_confirmation_preserved', 'reviewed_startup_and_sensitive_effects')),
+             'sealed_admission_unconfirmed')
+        if now < expires:
+            raise DossierBusy('admission_active', operation_id=operation, retry_after=expires,
+                             next_event='admission_expired')
+        owner_request_expired(c, co, mod, plan, binding, admission, validation, now)
+
+
+@contextlib.contextmanager
+def issuer_lock(c):
+    c.r.protected(c.STORE)
+    fd = os.open(c.STORE / 'issuer.lock', os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_WRONLY, 0o600)
+    try:
+        info = os.fstat(fd)
+        need(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+             and not info.st_mode & 0o022, 'issuer_lock_unconfirmed')
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('issuer_busy') from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def check_unbound_rounds(c, now):
+    next_expiry = None
+    for path in c.STORE.glob('ready-*'):
+        challenge = path.name.removeprefix('ready-')
+        c.checkid(challenge, 64)
+        if c.present_or_fail(c.STORE / ('invalidated-' + challenge)):
+            continue
+        if c.present_or_fail(c.STORE / ('inspected-' + challenge)):
+            continue
+        need(not c.present_or_fail(c.STORE / ('used-' + challenge)), 'round_reservation_unconfirmed')
+        record = c.read(path)
+        body = base64.b64decode(record['payload'], validate=True)
+        need(record == {'payload': record['payload'], 'digest': c.sha(body)}, 'round_reservation_unconfirmed')
+        reservation = c.r.load(body)
+        assigned = reservation['record']['assignedAt']
+        need(reservation['record']['challenge'] == challenge and type(assigned) is int
+             and 0 < assigned <= now * 1000, 'round_reservation_unconfirmed')
+        expires = (assigned + 300_000) / 1000
+        if now < expires and (next_expiry is None or expires < next_expiry):
+            next_expiry = expires
+    if next_expiry is not None:
+        raise DossierBusy('dossier_round_reserved', retry_after=next_expiry,
+                         next_event='review_round_bound_or_reservation_expired')
+
+
+def check_administrative_rounds():
+    # The administrative channel lock was taken before the issuer lock.
+    # No new official round can reserve while this check opens the request.
+    c = receiver()
+    def verify_expired(path, folder):
+        boot = c.module(c.r.POLICY.parent / 'bootstrap.py', c.BOOTSTRAP)
+        mod = boot.load_verified(c.active())['coordination']
+        expired_admission(c, mod.RootCoordinator(), mod, path, folder)
+    with issuer_lock(c):
+        check_unbound_rounds(c, time.time())
+        idle(c, sorted(c.STORE.glob('inspected-*')), verify_expired)
 
 
 def write(path, data):
@@ -119,19 +352,25 @@ def point(c, key):
     sync(c.STORE)
 
 
-def select(c, key, who, packed):
+def select(c, key, who, packed, check_selection):
     need(re.fullmatch('[0-9a-f]{64}', key), 'profile_digest')
     need(re.fullmatch('[A-Za-z][A-Za-z -]{1,30}', who), 'who')
+    previous = c.read(c.STORE / 'selected.json')['profile']
+    if previous != key:
+        conflict = check_selection()
+        if conflict:
+            raise DossierBusy(**conflict)
+        check_unbound_rounds(c, time.time())
     boot = c.module(c.r.POLICY.parent / 'bootstrap.py', c.BOOTSTRAP)
-    co = boot.load_verified(c.active())['coordination'].RootCoordinator()
+    mod = boot.load_verified(c.active())['coordination']
+    co = mod.RootCoordinator()
     need(co.execution_blocker() is None, 'execution_blocked')
-    idle(c, sorted(c.STORE.glob('inspected-*')))
+    idle(c, sorted(c.STORE.glob('inspected-*')), lambda path, folder: expired_admission(c, co, mod, path, folder))
     if packed:
         install(c, key, unpack(packed, c.r.FILES | {'manifest.json'}))
     manifest, _ = c.r.qualify(key)
     live = c.r.digest(c.r.load(FLOWS.read_bytes()))
     need(manifest['before_sha256'] == live, 'dossier_for_another_flow')
-    previous = c.read(c.STORE / 'selected.json')['profile']
     if previous != key:
         point(c, key)
     try:
@@ -159,18 +398,20 @@ def main(args):
     packed = b'' if sys.stdin.isatty() else sys.stdin.buffer.read(LIMIT + 1)
     # Interrupting between the two renames would leave an unchecked selection.
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
-    with open(c.STORE / 'issuer.lock', 'a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError('issuer_busy') from None
-        return select(c, args[1], args[2], packed)
+    # Administrative operations take this same lock before the house lock.
+    # Take it before the issuer lock and any shared coordination locks.
+    controller_pin = c.sha(c.r.read(ADMIN_APPROVAL))
+    admin = c.module(ADMIN_APPROVAL, controller_pin)
+    with admin.exclusive(time.time()):
+        c = receiver()
+        need(c.sha(c.r.read(ADMIN_APPROVAL)) == controller_pin, 'administrative_controller_changed')
+        with issuer_lock(c):
+            return select(c, args[1], args[2], packed, admin.dossier_selection_conflict)
 
 
 if __name__ == '__main__':
     try:
         print(json.dumps(main(sys.argv[1:])))
     except Exception as error:
-        text = str(error) if isinstance(error, ValueError) and re.fullmatch('[ a-z_A-Z]{1,60}', str(error)) else type(error).__name__
-        print(json.dumps({'refused': text}))
+        print(json.dumps(response_error(error)))
         sys.exit(1)

@@ -43,7 +43,9 @@ no controle de aprovação.
   scripts, relatório, texto do aviso e versão do programa.
 - Risco médio, com uma confirmação, só existe para texto: `.yaml` em painéis e
   `.md` em `docs`, sem remoção nem troca de permissão, fora dos domínios `access`
-  e `deployment`. Todo o resto é alto e pede duas confirmações, em dois avisos separados. "Recusar" vale em qualquer um deles.
+  e `deployment`. Todo o resto é alto e mostra o efeito exato, com uma
+  confirmação ou recusa autenticada para aquele plano. Pedidos já emitidos
+  conservam seu protocolo original de confirmação.
 - Somente a conta cadastrada do proprietário decide, com desbloqueio do celular.
   Sem resposta ou com prazo vencido, nada muda. Uma recusa encerra o plano e
   bloqueia por 24 horas outro com o mesmo efeito.
@@ -153,7 +155,7 @@ proprietário.
 ## Risco dos painéis
 
 A regra só vale onde o proprietário a adotou em um plano de acesso de risco
-alto, com revisão independente e as duas confirmações. Confira o recibo e a
+alto, com revisão independente e a confirmação do proprietário. Confira o recibo e a
 versão instalada do guia. Sem essa prova, mantenha `high` em painéis com ações.
 
 Em um plano `home-assistant` novo que só altera painéis YAML já existentes, use
@@ -184,11 +186,33 @@ Sem arquivo (`< /dev/null`), o comando seleciona de novo um dossiê já instalad
 `status` mostra o selecionado e se ele serve ao fluxo atual.
 
 O comando valida o dossiê com os programas instalados e recusa durante rodada
-aberta ou implantação sem recibo. Não substitui nem apaga dossiês e volta à
+aberta ou implantação sem recibo. Se o plano da rodada ainda estiver válido,
+a seleção só segue quando a admissão selada estiver vencida e a validação, o
+desafio e as provas de revisão corresponderem. Intenção de implantação, sessão
+sem encerramento confirmado ou confirmação pendente mantêm a fila bloqueada.
+O seletor confere sob as travas do receptor, conserva os registros e volta à
 seleção anterior se a conferência falhar. Em recusa, corrija a causa; não troque
 os arquivos por outro meio. Os dois pareceres e a decisão do proprietário sobre
 o fluxo continuam obrigatórios. Uma entrega que também instale outros arquivos
 segue em um plano conjunto.
+
+A troca de dossiê usa a mesma trava exclusiva da aprovação administrativa.
+Um pedido vigente, pendente ou aprovado e ainda sem tentativa, reserva a
+seleção se o plano alterar os controles do Node-RED ou se seus scripts
+selados referenciarem o seletor ou o registro da seleção. Plano alheio,
+vencimento, recusa ou tentativa consumida não reservam a seleção. A consulta
+de status continua disponível. O receptor oficial também confere a reserva
+ao iniciar uma rodada, inclusive com o dossiê já selecionado. Se uma rodada
+dependente reservar primeiro, o canal administrativo espera antes de avisar
+o proprietário. As duas entradas adquirem a trava administrativa antes da
+trava do emissor e liberam as travas antes da espera por uma pessoa. Uma
+tentativa administrativa interrompida mantém a seleção e as novas rodadas
+dependentes bloqueadas até a conciliação. A recusa identifica o plano e o
+evento de recuperação, sem atribuir prazo. Use status e rollback para
+conciliar aquele plano. Quando o pedido foi gravado antes do envelope do
+terminal, repetir o mesmo plano recupera o envelope com o mesmo ID enquanto
+a decisão estiver pendente e a base e as precondições continuarem válidas.
+Nenhum outro aviso é enviado. O prazo original continua valendo.
 
 ## Plano
 

@@ -43,13 +43,14 @@ class RequestExpired(ValueError):
 
 
 def validate_request(r, now):
-    check(set(r) - {'domain', 'facts'} == {'operation_id', 'level', 'summary', 'issued_at', 'expires_at', 'binding_sha256'})
+    check(set(r) - {'domain', 'facts', 'confirmation'} == {'operation_id', 'level', 'summary', 'issued_at', 'expires_at', 'binding_sha256'})
     check(type(r.get('domain', 'node-red')) is str and r.get('domain', 'node-red') in DOMAINS)
     facts = r.get('facts', {'pt-BR': '-', 'en': '-'})
     check(type(facts) is dict and set(facts) == {'pt-BR', 'en'} and all(
         type(v) is str and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= 400 for v in facts.values()))
     check(re.fullmatch('[a-f0-9]{32}', r['operation_id']) and re.fullmatch('[a-f0-9]{64}', r['binding_sha256']))
     check(r['level'] in ('medium', 'high') and set(r['summary']) == {'pt-BR', 'en'})
+    check('confirmation' not in r or (r['level'] == 'high' and r['confirmation'] == 'single_v1'))
     check(all(isinstance(v, str) and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= (1450 if r['level']=='high' and hashlib.sha256(json.dumps([r['summary']['pt-BR'],r['summary']['en']],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()=='3c104aecfe2e674cd0492b3fc272c0e3f5508787ceb12a58d5b5154ce3965edd' else 240)
               for v in r['summary'].values()))
     check(all(type(r[k]) in (int, float) and math.isfinite(r[k]) for k in ('issued_at', 'expires_at')))
@@ -68,10 +69,11 @@ def prompt(r, final=False):
     # Computed by the requester's program, not written by the author.
     if 'facts' in r:
         pt, en = pt + ' ' + r['facts']['pt-BR'], en + ' ' + r['facts']['en']
-    label = 'Confirmar efeito' if final else 'Revisar' if high else 'Aprovar'
-    english = 'Confirm effect' if final else 'Review' if high else 'Approve'
+    confirm_effect = high and (final or r.get('confirmation') == 'single_v1')
+    label = 'Confirmar efeito' if confirm_effect else 'Revisar' if high else 'Aprovar'
+    english = 'Confirm effect' if confirm_effect else 'Review' if high else 'Approve'
     marker = 'alto' if high else 'médio'
-    action = 'Confirme o efeito ou recuse.' if final else 'Revise ou recuse.' if high else 'Aprove ou recuse.'
+    action = 'Confirme o efeito ou recuse.' if confirm_effect else 'Revise ou recuse.' if high else 'Aprove ou recuse.'
     return {
         'audience': 'owner', 'severity': 'critical' if high else 'warning',
         'title': f'{name}: risco {marker} · {ref}',
@@ -88,7 +90,8 @@ async def decide(r, owner, language, send, receive, clock=time.time, events=None
     validate_request(r, clock())
     check(re.fullmatch('[a-f0-9]{32}', owner) and language in ('pt-BR', 'en'))
     refusals = set()
-    for final in ([False, True] if r['level'] == 'high' else [False]):
+    legacy_high = r['level'] == 'high' and 'confirmation' not in r
+    for final in ((False, True) if legacy_high else (False,)):
         validate_request(r, clock())
         buttons = ['NR_' + secrets.token_hex(16) for _ in range(2)]
         # Declining works on either notice: the first may still be on the screen.
@@ -103,7 +106,7 @@ async def decide(r, owner, language, send, receive, clock=time.time, events=None
             data = {'tag': 'nr-' + r['operation_id'] + ('-2' if final else ''),
                     'push': {'interruption-level': 'time-sensitive'}, 'ttl': max(1, int(r['expires_at'] - clock())),
                     'actions': [{'action': key, 'title': text, 'authenticationRequired': True,
-                                 'destructive': final and not i}
+                                 'destructive': r['level'] == 'high' and (final or not legacy_high) and not i}
                                 for i, (key, text) in enumerate(zip(buttons, copy['labels']))]}
             await send({'title': copy['title'], 'message': copy['message'], 'data': data})
         await push()
@@ -279,15 +282,18 @@ def record_decision(request, decision, channel=None, identity=None, events=None)
 def terminal_vote(request, ask, events=None):
     validate_request(request, time.time())
     text = prompt(request)
-    answer = ask(text['title'] + '\n' + text['message'] +
-                 '\nDigite SIM para aprovar ou RECUSAR para negar. Enter cancela. ').strip().casefold()
+    if request.get('confirmation') == 'single_v1':
+        choice = 'Digite SIM para preparar a assinatura de aprovação ou RECUSAR para preparar a de recusa. Enter cancela. '
+    else:
+        choice = 'Digite SIM para aprovar ou RECUSAR para negar. Enter cancela. '
+    answer = ask(text['title'] + '\n' + text['message'] + '\n' + choice).strip().casefold()
     if answer in ('recusar','sim') and events is not None:
         events.append(hashlib.sha256((request['binding_sha256']+answer).encode()).hexdigest())
     if answer == 'recusar':
         return 'declined'
     if answer != 'sim':
         return None
-    if request['level'] == 'high':
+    if request['level'] == 'high' and 'confirmation' not in request:
         code = secrets.token_hex(3)
         if ask('Confirme o efeito digitando ' + code + ' ').strip() != code:
             return None

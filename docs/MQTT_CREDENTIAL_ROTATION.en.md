@@ -8,7 +8,7 @@ each stage can be undone. The script never prints passwords or passes them as
 arguments.
 
 This is an access change in the home. It requires a plan, independent review and
-the two confirmations described in `AGENTS.md`. Do not run it with an open Node-RED
+the authenticated owner decision described in `AGENTS.md`. Do not run it with an open Node-RED
 operation or between 01:00 and 06:00.
 
 ## Who uses the access

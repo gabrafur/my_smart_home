@@ -109,12 +109,14 @@ level still requires validation, technical review and the interface gates.
 * Medium risk requires reviewed notification-only scope and eligible nodes.
   Choose Approve or Decline on the enrolled phone.
 * High risk includes rollbacks, startup and sensitive effects, and other
-  changes outside that scope. Review the specific effect and confirm again.
+  changes outside that scope. Review the exact effect and choose Confirm effect or Decline.
 
 After enrollment, run `sudo /usr/local/sbin/aprovar-nodered` from the owner
 terminal if the phone is unavailable. Select the request if several are
-pending. Enter SIM or RECUSAR. High risk adds a displayed code. Enter alone
-leaves it pending. The first decision wins across channels. The response
+pending. Enter SIM or RECUSAR to prepare the chosen decision, then sign it
+using the enrolled key. High-risk requests issued before the change keep the
+additional code. Enter alone leaves the request pending. The first decision
+wins across channels. The response
 window closes 90 seconds before the earliest proof or plan deadline.
 Repeat validation of the same operation to read the decision. It never deploys.
 
@@ -136,7 +138,7 @@ replacing host-specific guards. See the [operator checklist](#owner-enrollment).
    service (mobile_app name without domain), language (pt-BR or en) and mode.
    Use personal for the owner's account with a dedicated token and separate for
    a distinct transport account. Protect the token from agents. Verify the phone
-   sends remote events with the expected user and a unique action per step.
+   sends remote events with the expected user and a unique action.
    Install only the owner's dedicated Ed25519 public key as root-owned
    `terminal.pub` in the same directory. Use `assinar.py` with the private key
    on the owner's trusted terminal and paste back only the signed answer.
@@ -202,9 +204,9 @@ or rejects (`reject`):
 
 - **`object`**: any disagreement, including missing or divergent evidence. The
   objection stays signed, never becomes an approval and goes to the owner, who
-  decides in Home Assistant: one confirmation for a notice-only change without
-  startup or sensitive effects (medium risk), two for the others (high risk). Low
-  risk never asks the owner, so there an objection stops the round. Before the request, show the
+  decides once in Home Assistant for medium and high risk. High risk includes
+  runtime changes beyond notices and changes with startup or sensitive effects.
+  Low risk proceeds through technical review, so an objection stops the round. Before the request, show the
   owner in the chat the full text of each objection. The notice says how many
   reviewers are against.
 - **`reject`**: only when a file cannot be read. It ends the round.
@@ -213,8 +215,12 @@ or rejects (`reject`):
 
 A delivery that the receiver refused, or that was interrupted, does not block the
 queue: `nr-review reconcile` closes the round if the receiver confirms that it was
-never admitted, keeps the evidence and removes the empty lock. A stop before a plan
-is bound, or a truncated record, still needs a person.
+never admitted, keeps the evidence and removes the empty lock. For a round with an
+admission, the dossier selector can proceed before plan expiry when it verifies
+that the sealed admission expired, the matching review and validation are intact,
+and there is no deployment intent, unresolved session or pending confirmation.
+All records stay in place. A stop before a plan is bound, or a truncated record,
+still needs a person.
 
 An invalid signature, hash, binding, deadline or format still stops the round. A
 chat message does not prove who wrote it, so the decision only counts in the
