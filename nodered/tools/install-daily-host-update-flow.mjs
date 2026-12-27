@@ -533,7 +533,7 @@ if (failed) {
     };
     node.error("host_update_stage_failed stage=${expectedStage} request_id=" + requestId + " failure_stage=" + String(failureStage) + " stage_exit=" + String(result.stage_exit) +
         " reason=" + String(reason ?? "none") + " readiness=" + String(readiness ?? "none"), msg);
-    // Owner decision (18/11/2026): a compatibility gate refuses the Core image before any
+${expectedStage === "dietpi" ? "" : `    // Owner decision (18/11/2026): a compatibility gate refuses the Core image before any
     // compose or container change, so the other containers can still update. A real
     // failure keeps the safe order and holds them. The alert above is kept either way.
     if (${gateRelease ? "true" : "false"} && ${hasNext ? "true" : "false"} && status === "failed" && reason &&
@@ -544,7 +544,7 @@ if (failed) {
         msg.payload = { ...result, released_after_gate: reason };
         return [null, msg];
     }
-    return [null, null];
+`}    return [null, null];
 }
 if (status === "success" && ${hasNext ? "true" : "false"}) { msg.stage_line = receipt; return [null, msg]; }
 return [null, null];`;
