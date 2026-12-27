@@ -1364,15 +1364,8 @@ for (const [slug, stage, next] of [
   assert.ok(validCli,"a read of the bound result can replace an unbound observation");
   const npm=check(2,validCli);
   assert.equal(npm.release,true);
-  assert.equal(check(2).release,false,"an in-flight audit suppresses repeated reads");
-  restart();
-  const recoveredNpm=check(2);
-  assert.equal(recoveredNpm.release,true,"a read-only audit without completion can resume after restart");
-  const audit={...recoveredNpm,payload:JSON.stringify({version:1,status:"ok",candidates:[]}),rc:{code:0}};
-  assert.ok(step("dependency_normalize",audit)[1],"valid scanner output proves completion");
-  assert.deepEqual(step("dependency_normalize",audit),[null,null]);
-  restart();
-  assert.equal(check(2).release,false,"a completed audit stays held across restart");
+  assert.equal(npm.npm_audit,"reserve");
+  assert.match(npm.bound_parent,/20261218T041000Z-10/);
 
   reset();
   offsiteNow=ends[1]+1000;
@@ -1446,7 +1439,7 @@ for (const [slug, stage, next] of [
 {
   const writer=node("daily_update_bound_queue_write");
   assert.deepEqual(writer.libs,[{var:"fs",module:"fs"}]);
-  assert.equal(writer.outputs,2);
+  assert.equal(writer.outputs,3);
   for (const stage of ["containers","codex_cli"]) {
     const prefix="daily_update_"+stage;
     const legacy=prefix+"_request_host";
@@ -1588,7 +1581,33 @@ for (const [slug, stage, next] of [
     assert.equal(fs.existsSync(paths.requested),false);
     unqueue();
 
-    const manual={_msgid:"5abc12", bound_stage_args:"manual-codex-cli",
+    const npm={...input,npm_audit:"reserve",dependency_policy:{auto_apply:false}};
+    memory.set("daily_receipt_codex_cli_v1",{id:parent,at:finished-60000,finished,bound:true,used:true,receipt:"verified"},"persistent");
+    const dispatch=msg=>offsiteFn("dependency_dispatch")(msg,runtimeNode,memory,OffsiteClock);
+    assert.equal(await submit({...npm,_repository_dependency_test:true}),null);
+    const reserved=(await submit(npm))[2];
+    assert.equal(reserved.npm_recorded,true);
+    assert.equal(await submit(npm),null,"the durable file prohibits a second reservation");
+    offsiteNow=deadline;
+    assert.equal(dispatch(reserved),null,"the last gate checks again after the write");
+    offsiteNow=original.at+65000;
+    assert.equal(dispatch(reserved)[0].bound_parent,parent);
+    assert.equal(dispatch(reserved),null,"an execution permit is single-use");
+    const normal=msg=>offsiteFn("dependency_normalize")(msg,runtimeNode,memory,OffsiteClock);
+    const valid={...reserved,rc:{code:0},payload:{version:1,status:"ok",candidates:[]}};
+    assert.equal(normal({...valid,rc:{code:2}}),null);
+    const proof=normal(valid)[2];
+    assert.ok(proof);
+    const recorded=(await submit(proof))[2];
+    assert.ok(normal(dispatch(recorded)[1])[1]);
+    assert.equal(await submit(proof),null);
+    memory.set("daily_bound_npm_running_v1",undefined,"memoryOnly");
+    memory.set("daily_bound_npm_result_v1",undefined,"persistent");
+    assert.equal(await submit(npm),null,"a restart without cached completion cannot repeat the audit");
+    assert.deepEqual(dispatch({_repository_dependency_manual:true,dependency_policy:{auto_apply:false}}),
+      [{_repository_dependency_manual:true,dependency_policy:{auto_apply:false}},null]);
+
+    const manual={_msgid:"5abc12",bound_request_id:"20261218T040900Z-501",bound_stage_args:"manual-codex-cli",
       payload:{event:"host_update_stage_requested",stage:"codex-cli",source:"manual"}};
     const manualAck=await submit(manual);
     assert.equal(manualAck[0],null);

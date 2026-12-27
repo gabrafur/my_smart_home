@@ -379,6 +379,19 @@ if (state?.phase === "pending" && !msg._offsite_backup_test && msg.offsite_git =
 }
 ` + recordCompletion;
 
+const finalizeRepositoryAudit = String.raw`if (msg._daily_update_test || msg._repository_dependency_test || msg.payload?.test_mode ||
+    msg.dependency_policy?.auto_apply!==false) return null;
+if (!msg.bound_parent) return msg._repository_dependency_manual===true?[msg,null]:null;
+const key="daily_bound_npm_running_v1", state=flow.get(key,"memoryOnly");
+if (state?.parent!==msg.bound_parent || state.deadline!==msg.bound_deadline) return null;
+if (msg.npm_audit==="result" && msg.npm_recorded===true && state.phase==="running") return [null,msg];
+const ack=flow.get("daily_receipt_codex_cli_v1","persistent"), now=Date.now();
+if (msg.npm_audit!=="reserve" || msg.npm_recorded!==true || state.phase!=="reserved" ||
+    !ack?.bound || !ack.used || !ack.receipt || ack.id!==state.parent || ack.finished!==msg.bound_finished ||
+    now>=Math.min(ack.finished+600000,${nightlyCutoff("ack.at")}) || now>=state.deadline || now<ack.finished) return null;
+flow.set(key,{...state,phase:"running"},"memoryOnly");
+return [msg,null];`;
+
 const normalizeRepositoryDependencyAudit = `const TEST_MODE = msg._repository_dependency_test === true;
 let report = msg.payload;
 try {
@@ -391,9 +404,17 @@ if (!report || report.version !== 1 || report.status !== "ok" || !Array.isArray(
     return [null, null];
 }
 if (msg.bound_parent) {
-    const key="daily_bound_npm_result_v1", running=flow.get("daily_bound_npm_running_v1","memoryOnly");
-    if (TEST_MODE || running?.parent!==msg.bound_parent || running.deadline!==msg.bound_deadline ||
-        ![0,1].includes(msg.rc?.code) || msg.rc.signal || flow.get(key,"persistent")?.parent===running.parent) return [null,null];
+    const key="daily_bound_npm_result_v1", runningKey="daily_bound_npm_running_v1";
+    const running=flow.get(runningKey,"memoryOnly");
+    if (TEST_MODE || msg._daily_update_test || running?.parent!==msg.bound_parent || running.deadline!==msg.bound_deadline ||
+        running.phase!=="running" || ![0,1].includes(msg.rc?.code) || msg.rc.signal) return null;
+    if (msg.npm_audit!=="result" || !msg.npm_recorded) {
+        msg.payload=report;
+        msg.npm_audit="result";
+        msg.npm_recorded=false;
+        return [null,null,msg];
+    }
+    flow.set(runningKey,{...running,phase:"completed"},"memoryOnly");
     flow.set(key,{parent:running.parent,deadline:running.deadline,at:Date.now()},"persistent");
 }
 const candidates = report.candidates.map((candidate) => ({
@@ -530,6 +551,7 @@ const prepareHostStage = (stage) => {
 const fixture=test && msg.bound_handoff_test===true;
 const manual=${stage === "codex-cli"} && msg.payload?.stage==="manual" && !fixture;
 msg._daily_update_test=test;
+${makeQueueRequestId}
 if (!manual && (!test || fixture)) {
     const store=test?"memoryOnly":"persistent", suffix=test?"__test":"";
     const ack=flow.get("daily_receipt_${parent}_v1"+suffix,store);
@@ -538,7 +560,6 @@ if (!manual && (!test || fixture)) {
         ack.finished!==msg.bound_finished || !/^${requestIdPattern}$/.test(ack.id)) return null;
     ${boundDispatchGate(slug)}
     if (!canDispatch || deadline!==msg.bound_deadline || !/^\d{13}$/.test(String(deadline))) return null;
-    ${makeQueueRequestId}
     const id=mayResume?claim.requestId:queueId(now,fixture?"f00d":msg._msgid);
     if (!id) return null;
     if (!mayResume) flow.set("daily_bound_handoff_${slug}_v1"+suffix,
@@ -546,7 +567,10 @@ if (!manual && (!test || fixture)) {
     msg.bound_request_id=id;
     msg.bound_stage_args="bound-stage ${stage} "+ack.id+" "+deadline;
 }
-if (manual) msg.bound_stage_args="manual-codex-cli";
+if (manual) {
+    msg.bound_stage_args="manual-codex-cli";
+    msg.bound_request_id=queueId(Date.now(),msg._msgid);
+}
 msg.payload={version:1,event:"host_update_stage_requested",stage:"${stage}",test_mode:test,
     source:test?"manual_test":manual?"manual":"previous_stage",requested_at:new Date().toISOString()};
 node.status({fill:test?"blue":"green",shape:"dot",text:test?"TESTE preparado":"${stage} solicitado"});
@@ -556,8 +580,36 @@ return msg;`;
 // Publish only to the existing stage queue. The worker verifies the parent
 // receipt and reserves the execution before acting.
 const writeBoundStageRequest = String.raw`return (async () => {
+if (msg._daily_update_test || msg._repository_dependency_test || msg.payload?.test_mode) return null;
+if (msg.npm_audit) {
+    const id=msg.bound_parent, end=msg.bound_deadline, key="daily_bound_npm_running_v1";
+    const done=msg.npm_audit==="result", state=flow.get(key,"memoryOnly");
+    const ack=flow.get("daily_receipt_codex_cli_v1","persistent");
+    if (typeof id!=="string" || id.length>56 || !/^${requestIdPattern}$/.test(id) ||
+        ack?.id!==id || !ack.used || !ack.receipt || ack.finished!==msg.bound_finished ||
+        end!==Math.min(ack.finished+600000,${nightlyCutoff("ack.at")}) ||
+        (done ? state?.parent!==id || state.deadline!==end || state.phase!=="running" ||
+            ![0,1].includes(msg.rc?.code) || msg.rc.signal || !Array.isArray(msg.payload?.candidates) :
+            msg.npm_audit!=="reserve" || msg.release!==true || Date.now()>=end)) return null;
+    const path="/run/daily-update-trigger", f=fs.promises;
+    let dir,file;
+    try {
+        dir=await f.open(path,fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);
+        file=await f.open(path+"/.npm-audit-"+id+(done?".result":".attempt"),"wx",0o600);
+        await file.writeFile(JSON.stringify(done?{id,end,count:msg.payload.candidates.length}:{id,end}));
+        await file.sync();
+        await dir.sync();
+        if (!done) flow.set(key,{parent:id,deadline:end,phase:"reserved"},"memoryOnly");
+        msg.npm_recorded=true;
+        return [null,null,msg];
+    } catch(error) {
+        return null;
+    } finally {
+        try {await file?.close();} finally {await dir?.close();}
+    }
+}
 const p=msg.payload;
-if (msg._daily_update_test || p?.test_mode || p?.event!=="host_update_stage_requested") return null;
+if (p?.event!=="host_update_stage_requested") return null;
 const stage=p.stage, output=stage==="containers"?0:stage==="codex-cli"?1:-1;
 if (output<0) return null;
 const manual=stage==="codex-cli" && p.source==="manual" && msg.bound_stage_args==="manual-codex-cli";
@@ -565,8 +617,7 @@ const store="persistent", slug=stage==="containers"?"containers":"codex_cli";
 const claimKey="daily_bound_handoff_"+slug+"_v1";
 const claim=flow.get(claimKey,store);
 const parent=msg.bound_parent, deadline=msg.bound_deadline, finished=msg.bound_finished;
-${makeQueueRequestId}
-const id=manual?queueId(Date.now(),msg._msgid):msg.bound_request_id;
+const id=msg.bound_request_id;
 const idPattern=/^${requestIdPattern}$/;
 if (typeof id!=="string" || !idPattern.test(id) || (manual ? parent!==undefined || deadline!==undefined :
     p.source!=="previous_stage" || msg.release!==true || typeof parent!=="string" || parent.length>56 ||
@@ -583,8 +634,8 @@ if (!manual) {
 const canPublish=()=>{
     if (manual) return true;
     const active=flow.get(claimKey,store), child=flow.get("daily_receipt_"+slug+"_v1",store), now=Date.now();
-    return active?.phase==="dispatching" && !active.id && active.requestId===id &&
-        active.at===claim.at && active.parent===parent && active.deadline===deadline &&
+    return active?.phase==="dispatching" && !active.id && active.requestId===id && active.at===claim.at &&
+        active.parent===parent && active.deadline===deadline &&
         child?.parent!==parent && now>=claim.at && now<Math.min(deadline,claim.at+${boundPublicationMs});
 };
 const binding=manual?"mode=manual":"parent_request="+parent+" deadline_ms="+deadline;
@@ -606,10 +657,10 @@ const read=async(path,limit)=>{
     try {
         file=await f.open(path,c.O_RDONLY|c.O_NOFOLLOW|c.O_NONBLOCK);
         const stat=await file.stat();
-        if (!stat.isFile() || stat.size>limit) throw Error("invalid queue file");
+        if (!stat.isFile() || stat.size>limit) throw Error();
         const bytes=Buffer.alloc(limit+1);
         const {bytesRead}=await file.read(bytes,0,bytes.length,0);
-        if (bytesRead>limit) throw Error("invalid queue size");
+        if (bytesRead>limit) throw Error();
         return bytes.toString("utf8",0,bytesRead);
     } catch (error) {
         if (error.code==="ENOENT") return null;
@@ -624,7 +675,7 @@ const pendingId=line=>{
 };
 const resultId=line=>{
     const record=line?.endsWith("\n")?line.slice(0,-1):line;
-    if (!record || record.length>700 || /[\r\n]/.test(record)) return null;
+    if (!record || /[\r\n]/.test(record)) return null;
     const [tag,stageField,statusField,idField,...fields]=record.split(" ");
     const id=idField?.slice(11);
     if (tag!=="host-update" || stageField!=="stage="+stage ||
@@ -657,8 +708,6 @@ try {
     const existing=await inspect();
     if (existing) return existing;
     dir=await f.open(directory,c.O_RDONLY|c.O_DIRECTORY|c.O_NOFOLLOW);
-    // A previous process may have died before removing its temporary file.
-    // Only the published request identity stays fixed across attempts.
     const attempt=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
     const candidate=directory+"/."+stage+"-request-"+id+"-"+attempt;
     file=await f.open(candidate,c.O_WRONLY|c.O_CREAT|c.O_EXCL|c.O_NOFOLLOW,0o600);
@@ -680,8 +729,7 @@ try {
     await dir.sync();
     return reply("accepted",id,!manual);
 } catch (error) {
-    const code=typeof error.code==="string" && /^[A-Z0-9_]{1,24}$/.test(error.code)?error.code:"invalid";
-    node.error("daily_bound_queue_write_failed stage="+stage+" code="+code,msg);
+    node.error("daily_bound_queue_write_failed stage="+stage,msg);
     return null;
 } finally {
     const warn=()=>node.warn("daily_bound_queue_cleanup_failed stage="+stage);
@@ -1740,13 +1788,13 @@ const nodes = [
   },
   {
     id: "daily_update_bound_queue_in", type: "link in", z: TAB, g: "daily_update_bound_queue_group",
-    name: "Receber pedido validado", links: ["daily_update_containers_queue_out","daily_update_codex_cli_queue_out"],
+    name: "Receber pedido validado", links: ["daily_update_containers_queue_out","daily_update_codex_cli_queue_out","daily_update_dependency_bound_out"],
     x: 1600, y: 1230, wires: [["daily_update_bound_queue_write"]],
   },
   {
     ...functionNode("daily_update_bound_queue_write", "daily_update_bound_queue_group",
-      "Gravar pedido vinculado na fila do host", writeBoundStageRequest, 2, 1810, 1230,
-      [["daily_update_bound_queue_containers_ack_out"], ["daily_update_bound_queue_codex_cli_ack_out"]]),
+      "Gravar pedido vinculado na fila do host", writeBoundStageRequest, 3, 1810, 1230,
+      [["daily_update_bound_queue_containers_ack_out"], ["daily_update_bound_queue_codex_cli_ack_out"], ["daily_update_bound_queue_npm_out"]]),
     libs: [{var:"fs",module:"fs"}],
   },
   {
@@ -1756,6 +1804,10 @@ const nodes = [
   {
     id: "daily_update_bound_queue_codex_cli_ack_out", type: "link out", z: TAB, g: "daily_update_bound_queue_group",
     name: "Aceite → Codex CLI", mode: "link", links: ["daily_update_codex_cli_queue_ack_in"], x: 2050, y: 1270, wires: [],
+  },
+  {
+    id:"daily_update_bound_queue_npm_out",type:"link out",z:TAB,g:"daily_update_bound_queue_group",
+    name:"Auditoria npm → autorização final",mode:"link",links:["daily_update_dependency_bound_in"],x:2050,y:1230,wires:[],
   },
   {
     id: testGroup, type: "group", z: TAB,
@@ -2700,7 +2752,8 @@ const nodes = [
     nodes: [
       "daily_update_dependency_architecture", "daily_update_dependency_chain_in",
       "daily_update_dependency_manual", "daily_update_dependency_test_source_in",
-      "daily_update_dependency_policy", "daily_update_dependency_source",
+      "daily_update_dependency_policy", "daily_update_dependency_source", "daily_update_dependency_dispatch",
+      "daily_update_dependency_bound_in", "daily_update_dependency_bound_out", "daily_update_dependency_bound_route",
       "daily_update_dependency_scan", "daily_update_dependency_scan_error",
       "daily_update_dependency_scan_complete", "daily_update_dependency_normalize",
       "daily_update_dependency_summary", "daily_update_dependency_summary_test_out", "daily_update_dependency_candidate_out",
@@ -2737,7 +2790,7 @@ const nodes = [
   },
   {
     id: "daily_update_dependency_manual", type: "inject", z: TAB, g: dependencyGroup,
-    name: "Verificar dependências agora", props: [{ p: "payload" }], repeat: "", crontab: "",
+    name: "Verificar dependências agora", props: [{ p: "payload" },{p:"_repository_dependency_manual",v:"true",vt:"bool"}], repeat: "", crontab: "",
     once: false, onceDelay: 0.1, topic: "", payload: "", payloadType: "date",
     x: 220, y: 5630, wires: [["daily_update_dependency_policy"]],
   },
@@ -2756,8 +2809,24 @@ const nodes = [
     id: "daily_update_dependency_source", type: "switch", z: TAB, g: dependencyGroup,
     name: "Audit real ou TESTE?", property: "_repository_dependency_test", propertyType: "msg",
     rules: [{ t: "true" }, { t: "else" }], checkall: "true", repair: false, outputs: 2,
-    x: 780, y: 5600, wires: [["daily_update_dependency_normalize"], ["daily_update_dependency_scan"]],
+    x: 780, y: 5600, wires: [["daily_update_dependency_normalize"], ["daily_update_dependency_bound_route"]],
   },
+  {
+    id:"daily_update_dependency_bound_route",type:"switch",z:TAB,g:dependencyGroup,
+    name:"Auditoria vinculada?",property:"npm_audit",propertyType:"msg",
+    rules:[{t:"eq",v:"reserve",vt:"str"},{t:"else"}],checkall:"false",repair:false,outputs:2,
+    x:780,y:5575,wires:[["daily_update_dependency_bound_out"],["daily_update_dependency_dispatch"]],
+  },
+  {
+    id:"daily_update_dependency_bound_out",type:"link out",z:TAB,g:dependencyGroup,
+    name:"Selar auditoria automática",mode:"link",links:["daily_update_bound_queue_in"],x:940,y:5575,wires:[],
+  },
+  {
+    id:"daily_update_dependency_bound_in",type:"link in",z:TAB,g:dependencyGroup,
+    name:"Auditoria selada",links:["daily_update_bound_queue_npm_out"],x:780,y:5480,wires:[["daily_update_dependency_dispatch"]],
+  },
+  functionNode("daily_update_dependency_dispatch",dependencyGroup,"Conferir prazo da auditoria",finalizeRepositoryAudit,2,
+    1050,5530,[["daily_update_dependency_scan"],["daily_update_dependency_normalize"]]),
   {
     id: "daily_update_dependency_scan", type: "exec", z: TAB, g: dependencyGroup,
     command: "node /data/tools/scan-repository-dependency-audit.mjs", addpay: "", append: "", useSpawn: "false",
@@ -2766,7 +2835,7 @@ const nodes = [
   },
   functionNode("daily_update_dependency_scan_error", dependencyGroup, "Falha do produtor audit", recordExecError, 0, 1350, 5500, []),
   functionNode("daily_update_dependency_scan_complete", dependencyGroup, "Código do npm audit", `const code=Number(msg.payload?.code ?? msg.payload ?? -1); if (![0,1].includes(code)) node.status({fill:"red",shape:"ring",text:"audit código "+code}); return null;`, 0, 1350, 5610, []),
-  functionNode("daily_update_dependency_normalize", dependencyGroup, "Normalizar contrato do audit", normalizeRepositoryDependencyAudit, 2, 1250, 5690, [["daily_update_dependency_candidate_out"], ["daily_update_dependency_summary"]]),
+  functionNode("daily_update_dependency_normalize", dependencyGroup, "Normalizar contrato do audit", normalizeRepositoryDependencyAudit, 3, 1250, 5690, [["daily_update_dependency_candidate_out"], ["daily_update_dependency_summary"],["daily_update_dependency_bound_out"]]),
   functionNode("daily_update_dependency_summary", dependencyGroup, "Registrar inventário npm", `const summary=msg.payload;
 if (!summary.test_mode && !msg._daily_update_test && !msg._repository_dependency_test && Number.isSafeInteger(summary.candidate_count)) {
     flow.set("daily_dependency_scan_v1",{count:summary.candidate_count,observed_at:Date.now()},"persistent");
@@ -3261,9 +3330,9 @@ if (verified && (!ack.used || ack.receipt===raw)) {
         const runningKey="daily_bound_npm_running_v1"+suffix;
         const running=flow.get(runningKey,"memoryOnly");
         const completed=flow.get("daily_bound_npm_result_v1"+suffix,store);
-        msg.release=now<deadline && completed?.parent!==ack.id &&
-            (running?.parent!==ack.id || now-running.at>=120000);
-        if (msg.release) flow.set(runningKey,{parent:ack.id,deadline,at:now},"memoryOnly");` :
+        msg.release=now<deadline && completed?.parent!==ack.id && running?.parent!==ack.id;
+        msg.npm_audit="reserve";
+        if (test && msg.release) flow.set(runningKey,{parent:ack.id,deadline},"memoryOnly");` :
         boundDispatchGate(successor)+"\n        msg.release=canDispatch===true;"}
         msg.bound_parent=ack.id;
         msg.bound_finished=end;

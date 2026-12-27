@@ -2472,7 +2472,15 @@
             "daily_update_dependency_backup_out",
             "notification_hub_wire_out_26bdfbc023ad",
             "notification_hub_wire_in_26bdfbc023ad",
-            "notification_hub_wire_out_34e7741686b0"
+            "notification_hub_wire_out_34e7741686b0",
+            "daily_update_dependency_dispatch",
+            "daily_update_dependency_bound_in",
+            "daily_update_dependency_bound_out",
+            "daily_update_dependency_bound_route",
+            "notification_hub_wire_out_6fb40d499aa8",
+            "notification_hub_wire_in_6fb40d499aa8",
+            "notification_hub_wire_out_7d96172d1375",
+            "notification_hub_wire_in_7d96172d1375"
         ],
         "style": {
             "color": "#6d8f3f",
@@ -27396,7 +27404,7 @@
     },
     {
         "finalize": "",
-        "func": "const test=msg._daily_update_test===true || msg.payload?.test_mode===true;\nconst fixture=test && msg.bound_handoff_test===true;\nconst manual=false && msg.payload?.stage===\"manual\" && !fixture;\nmsg._daily_update_test=test;\nif (!manual && (!test || fixture)) {\n    const store=test?\"memoryOnly\":\"persistent\", suffix=test?\"__test\":\"\";\n    const ack=flow.get(\"daily_receipt_core_v1\"+suffix,store);\n    const now=fixture?msg.bound_handoff_now:Date.now();\n    if (msg.release!==true || !ack?.used || !ack.receipt || ack.id!==msg.bound_parent ||\n        ack.finished!==msg.bound_finished || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack.id)) return null;\n    const cutoff=Date.parse(new Date(ack?.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\");\nconst deadline=Math.min(ack?.finished+600000,cutoff);\nconst read=flow.get(\"daily_bound_seen_containers_v1\"+suffix,\"memoryOnly\");\nconst claim=flow.get(\"daily_bound_handoff_containers_v1\"+suffix,store);\nconst child=flow.get(\"daily_receipt_containers_v1\"+suffix,store);\nconst mayResume=!test && claim?.parent===ack.id && claim.phase===\"dispatching\" &&\n    !claim.id && /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(claim.requestId) && claim.deadline===deadline &&\n    Number.isSafeInteger(claim.at) && now>=claim.at && now<claim.at+120000;\nconst canDispatch=now<deadline && read && now>=read.at && now-read.at<=120000 &&\n    (read.empty || read.stamp<cutoff-10800000) && (claim?.parent!==ack.id || mayResume) && child?.parent!==ack.id;\n    if (!canDispatch || deadline!==msg.bound_deadline || !/^\\d{13}$/.test(String(deadline))) return null;\n    const queueId=(at,trace)=>{\n    if (typeof trace!==\"string\" || !/^[a-f0-9]{1,16}(?:\\.[a-f0-9]{1,16})?$/i.test(trace)) return null;\n    const stamp=new Date(at).toISOString().replace(/[-:]/g,\"\").slice(0,15)+\"Z\";\n    return stamp+\"-\"+BigInt(\"0x\"+trace.replace(\".\",\"\").slice(-16)).toString();\n};\n    const id=mayResume?claim.requestId:queueId(now,fixture?\"f00d\":msg._msgid);\n    if (!id) return null;\n    if (!mayResume) flow.set(\"daily_bound_handoff_containers_v1\"+suffix,\n        {phase:\"dispatching\",parent:ack.id,deadline,at:now,requestId:id},store);\n    msg.bound_request_id=id;\n    msg.bound_stage_args=\"bound-stage containers \"+ack.id+\" \"+deadline;\n}\nif (manual) msg.bound_stage_args=\"manual-codex-cli\";\nmsg.payload={version:1,event:\"host_update_stage_requested\",stage:\"containers\",test_mode:test,\n    source:test?\"manual_test\":manual?\"manual\":\"previous_stage\",requested_at:new Date().toISOString()};\nnode.status({fill:test?\"blue\":\"green\",shape:\"dot\",text:test?\"TESTE preparado\":\"containers solicitado\"});\nreturn msg;",
+        "func": "const test=msg._daily_update_test===true || msg.payload?.test_mode===true;\nconst fixture=test && msg.bound_handoff_test===true;\nconst manual=false && msg.payload?.stage===\"manual\" && !fixture;\nmsg._daily_update_test=test;\nconst queueId=(at,trace)=>{\n    if (typeof trace!==\"string\" || !/^[a-f0-9]{1,16}(?:\\.[a-f0-9]{1,16})?$/i.test(trace)) return null;\n    const stamp=new Date(at).toISOString().replace(/[-:]/g,\"\").slice(0,15)+\"Z\";\n    return stamp+\"-\"+BigInt(\"0x\"+trace.replace(\".\",\"\").slice(-16)).toString();\n};\nif (!manual && (!test || fixture)) {\n    const store=test?\"memoryOnly\":\"persistent\", suffix=test?\"__test\":\"\";\n    const ack=flow.get(\"daily_receipt_core_v1\"+suffix,store);\n    const now=fixture?msg.bound_handoff_now:Date.now();\n    if (msg.release!==true || !ack?.used || !ack.receipt || ack.id!==msg.bound_parent ||\n        ack.finished!==msg.bound_finished || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack.id)) return null;\n    const cutoff=Date.parse(new Date(ack?.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\");\nconst deadline=Math.min(ack?.finished+600000,cutoff);\nconst read=flow.get(\"daily_bound_seen_containers_v1\"+suffix,\"memoryOnly\");\nconst claim=flow.get(\"daily_bound_handoff_containers_v1\"+suffix,store);\nconst child=flow.get(\"daily_receipt_containers_v1\"+suffix,store);\nconst mayResume=!test && claim?.parent===ack.id && claim.phase===\"dispatching\" &&\n    !claim.id && /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(claim.requestId) && claim.deadline===deadline &&\n    Number.isSafeInteger(claim.at) && now>=claim.at && now<claim.at+120000;\nconst canDispatch=now<deadline && read && now>=read.at && now-read.at<=120000 &&\n    (read.empty || read.stamp<cutoff-10800000) && (claim?.parent!==ack.id || mayResume) && child?.parent!==ack.id;\n    if (!canDispatch || deadline!==msg.bound_deadline || !/^\\d{13}$/.test(String(deadline))) return null;\n    const id=mayResume?claim.requestId:queueId(now,fixture?\"f00d\":msg._msgid);\n    if (!id) return null;\n    if (!mayResume) flow.set(\"daily_bound_handoff_containers_v1\"+suffix,\n        {phase:\"dispatching\",parent:ack.id,deadline,at:now,requestId:id},store);\n    msg.bound_request_id=id;\n    msg.bound_stage_args=\"bound-stage containers \"+ack.id+\" \"+deadline;\n}\nif (manual) {\n    msg.bound_stage_args=\"manual-codex-cli\";\n    msg.bound_request_id=queueId(Date.now(),msg._msgid);\n}\nmsg.payload={version:1,event:\"host_update_stage_requested\",stage:\"containers\",test_mode:test,\n    source:test?\"manual_test\":manual?\"manual\":\"previous_stage\",requested_at:new Date().toISOString()};\nnode.status({fill:test?\"blue\":\"green\",shape:\"dot\",text:test?\"TESTE preparado\":\"containers solicitado\"});\nreturn msg;",
         "g": "daily_update_containers_group",
         "id": "daily_update_containers_prepare",
         "initialize": "",
@@ -29422,6 +29430,11 @@
         "props": [
             {
                 "p": "payload"
+            },
+            {
+                "p": "_repository_dependency_manual",
+                "v": "true",
+                "vt": "bool"
             }
         ],
         "repeat": "",
@@ -29504,7 +29517,7 @@
                 "notification_hub_wire_out_26bdfbc023ad"
             ],
             [
-                "daily_update_dependency_scan"
+                "notification_hub_wire_out_6fb40d499aa8"
             ]
         ],
         "x": 860,
@@ -29574,14 +29587,14 @@
     },
     {
         "finalize": "",
-        "func": "const TEST_MODE = msg._repository_dependency_test === true;\nlet report = msg.payload;\ntry {\n    if (typeof report === \"string\") report = JSON.parse(report);\n} catch {\n    report = null;\n}\nif (!report || report.version !== 1 || report.status !== \"ok\" || !Array.isArray(report.candidates)) {\n    if (!TEST_MODE) node.error(\"repository_dependency_audit_unavailable\", msg);\n    return [null, null];\n}\nif (msg.bound_parent) {\n    const key=\"daily_bound_npm_result_v1\", running=flow.get(\"daily_bound_npm_running_v1\",\"memoryOnly\");\n    if (TEST_MODE || running?.parent!==msg.bound_parent || running.deadline!==msg.bound_deadline ||\n        ![0,1].includes(msg.rc?.code) || msg.rc.signal || flow.get(key,\"persistent\")?.parent===running.parent) return [null,null];\n    flow.set(key,{parent:running.parent,deadline:running.deadline,at:Date.now()},\"persistent\");\n}\nconst candidates = report.candidates.map((candidate) => ({\n    payload: candidate,\n    dependency_policy: msg.dependency_policy,\n    _repository_dependency_test: TEST_MODE\n}));\nconst summary = {\n    payload: { version: 1, status: \"scanned\", candidate_count: candidates.length, test_mode: TEST_MODE },\n    _repository_dependency_test: TEST_MODE\n};\nnode.status({ fill: candidates.length ? \"yellow\" : \"green\", shape: \"dot\", text: candidates.length + \" vulnerável(is)\" });\nreturn [candidates.length ? candidates : null, summary];",
+        "func": "const TEST_MODE = msg._repository_dependency_test === true;\nlet report = msg.payload;\ntry {\n    if (typeof report === \"string\") report = JSON.parse(report);\n} catch {\n    report = null;\n}\nif (!report || report.version !== 1 || report.status !== \"ok\" || !Array.isArray(report.candidates)) {\n    if (!TEST_MODE) node.error(\"repository_dependency_audit_unavailable\", msg);\n    return [null, null];\n}\nif (msg.bound_parent) {\n    const key=\"daily_bound_npm_result_v1\", runningKey=\"daily_bound_npm_running_v1\";\n    const running=flow.get(runningKey,\"memoryOnly\");\n    if (TEST_MODE || msg._daily_update_test || running?.parent!==msg.bound_parent || running.deadline!==msg.bound_deadline ||\n        running.phase!==\"running\" || ![0,1].includes(msg.rc?.code) || msg.rc.signal) return null;\n    if (msg.npm_audit!==\"result\" || !msg.npm_recorded) {\n        msg.payload=report;\n        msg.npm_audit=\"result\";\n        msg.npm_recorded=false;\n        return [null,null,msg];\n    }\n    flow.set(runningKey,{...running,phase:\"completed\"},\"memoryOnly\");\n    flow.set(key,{parent:running.parent,deadline:running.deadline,at:Date.now()},\"persistent\");\n}\nconst candidates = report.candidates.map((candidate) => ({\n    payload: candidate,\n    dependency_policy: msg.dependency_policy,\n    _repository_dependency_test: TEST_MODE\n}));\nconst summary = {\n    payload: { version: 1, status: \"scanned\", candidate_count: candidates.length, test_mode: TEST_MODE },\n    _repository_dependency_test: TEST_MODE\n};\nnode.status({ fill: candidates.length ? \"yellow\" : \"green\", shape: \"dot\", text: candidates.length + \" vulnerável(is)\" });\nreturn [candidates.length ? candidates : null, summary];",
         "g": "daily_update_repository_dependency_group",
         "id": "daily_update_dependency_normalize",
         "initialize": "",
         "libs": [],
         "name": "Normalizar contrato do audit",
         "noerr": 0,
-        "outputs": 2,
+        "outputs": 3,
         "timeout": 0,
         "type": "function",
         "wires": [
@@ -29590,6 +29603,9 @@
             ],
             [
                 "daily_update_dependency_summary"
+            ],
+            [
+                "notification_hub_wire_out_7d96172d1375"
             ]
         ],
         "x": 1440,
@@ -31341,7 +31357,7 @@
     },
     {
         "finalize": "",
-        "func": "const test=msg._daily_update_test===true || msg.payload?.test_mode===true;\nconst fixture=test && msg.bound_handoff_test===true;\nconst manual=true && msg.payload?.stage===\"manual\" && !fixture;\nmsg._daily_update_test=test;\nif (!manual && (!test || fixture)) {\n    const store=test?\"memoryOnly\":\"persistent\", suffix=test?\"__test\":\"\";\n    const ack=flow.get(\"daily_receipt_containers_v1\"+suffix,store);\n    const now=fixture?msg.bound_handoff_now:Date.now();\n    if (msg.release!==true || !ack?.used || !ack.receipt || ack.id!==msg.bound_parent ||\n        ack.finished!==msg.bound_finished || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack.id)) return null;\n    const cutoff=Date.parse(new Date(ack?.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\");\nconst deadline=Math.min(ack?.finished+600000,cutoff);\nconst read=flow.get(\"daily_bound_seen_codex_cli_v1\"+suffix,\"memoryOnly\");\nconst claim=flow.get(\"daily_bound_handoff_codex_cli_v1\"+suffix,store);\nconst child=flow.get(\"daily_receipt_codex_cli_v1\"+suffix,store);\nconst mayResume=!test && claim?.parent===ack.id && claim.phase===\"dispatching\" &&\n    !claim.id && /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(claim.requestId) && claim.deadline===deadline &&\n    Number.isSafeInteger(claim.at) && now>=claim.at && now<claim.at+120000;\nconst canDispatch=now<deadline && read && now>=read.at && now-read.at<=120000 &&\n    (read.empty || read.stamp<cutoff-10800000) && (claim?.parent!==ack.id || mayResume) && child?.parent!==ack.id;\n    if (!canDispatch || deadline!==msg.bound_deadline || !/^\\d{13}$/.test(String(deadline))) return null;\n    const queueId=(at,trace)=>{\n    if (typeof trace!==\"string\" || !/^[a-f0-9]{1,16}(?:\\.[a-f0-9]{1,16})?$/i.test(trace)) return null;\n    const stamp=new Date(at).toISOString().replace(/[-:]/g,\"\").slice(0,15)+\"Z\";\n    return stamp+\"-\"+BigInt(\"0x\"+trace.replace(\".\",\"\").slice(-16)).toString();\n};\n    const id=mayResume?claim.requestId:queueId(now,fixture?\"f00d\":msg._msgid);\n    if (!id) return null;\n    if (!mayResume) flow.set(\"daily_bound_handoff_codex_cli_v1\"+suffix,\n        {phase:\"dispatching\",parent:ack.id,deadline,at:now,requestId:id},store);\n    msg.bound_request_id=id;\n    msg.bound_stage_args=\"bound-stage codex-cli \"+ack.id+\" \"+deadline;\n}\nif (manual) msg.bound_stage_args=\"manual-codex-cli\";\nmsg.payload={version:1,event:\"host_update_stage_requested\",stage:\"codex-cli\",test_mode:test,\n    source:test?\"manual_test\":manual?\"manual\":\"previous_stage\",requested_at:new Date().toISOString()};\nnode.status({fill:test?\"blue\":\"green\",shape:\"dot\",text:test?\"TESTE preparado\":\"codex-cli solicitado\"});\nreturn msg;",
+        "func": "const test=msg._daily_update_test===true || msg.payload?.test_mode===true;\nconst fixture=test && msg.bound_handoff_test===true;\nconst manual=true && msg.payload?.stage===\"manual\" && !fixture;\nmsg._daily_update_test=test;\nconst queueId=(at,trace)=>{\n    if (typeof trace!==\"string\" || !/^[a-f0-9]{1,16}(?:\\.[a-f0-9]{1,16})?$/i.test(trace)) return null;\n    const stamp=new Date(at).toISOString().replace(/[-:]/g,\"\").slice(0,15)+\"Z\";\n    return stamp+\"-\"+BigInt(\"0x\"+trace.replace(\".\",\"\").slice(-16)).toString();\n};\nif (!manual && (!test || fixture)) {\n    const store=test?\"memoryOnly\":\"persistent\", suffix=test?\"__test\":\"\";\n    const ack=flow.get(\"daily_receipt_containers_v1\"+suffix,store);\n    const now=fixture?msg.bound_handoff_now:Date.now();\n    if (msg.release!==true || !ack?.used || !ack.receipt || ack.id!==msg.bound_parent ||\n        ack.finished!==msg.bound_finished || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack.id)) return null;\n    const cutoff=Date.parse(new Date(ack?.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\");\nconst deadline=Math.min(ack?.finished+600000,cutoff);\nconst read=flow.get(\"daily_bound_seen_codex_cli_v1\"+suffix,\"memoryOnly\");\nconst claim=flow.get(\"daily_bound_handoff_codex_cli_v1\"+suffix,store);\nconst child=flow.get(\"daily_receipt_codex_cli_v1\"+suffix,store);\nconst mayResume=!test && claim?.parent===ack.id && claim.phase===\"dispatching\" &&\n    !claim.id && /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(claim.requestId) && claim.deadline===deadline &&\n    Number.isSafeInteger(claim.at) && now>=claim.at && now<claim.at+120000;\nconst canDispatch=now<deadline && read && now>=read.at && now-read.at<=120000 &&\n    (read.empty || read.stamp<cutoff-10800000) && (claim?.parent!==ack.id || mayResume) && child?.parent!==ack.id;\n    if (!canDispatch || deadline!==msg.bound_deadline || !/^\\d{13}$/.test(String(deadline))) return null;\n    const id=mayResume?claim.requestId:queueId(now,fixture?\"f00d\":msg._msgid);\n    if (!id) return null;\n    if (!mayResume) flow.set(\"daily_bound_handoff_codex_cli_v1\"+suffix,\n        {phase:\"dispatching\",parent:ack.id,deadline,at:now,requestId:id},store);\n    msg.bound_request_id=id;\n    msg.bound_stage_args=\"bound-stage codex-cli \"+ack.id+\" \"+deadline;\n}\nif (manual) {\n    msg.bound_stage_args=\"manual-codex-cli\";\n    msg.bound_request_id=queueId(Date.now(),msg._msgid);\n}\nmsg.payload={version:1,event:\"host_update_stage_requested\",stage:\"codex-cli\",test_mode:test,\n    source:test?\"manual_test\":manual?\"manual\":\"previous_stage\",requested_at:new Date().toISOString()};\nnode.status({fill:test?\"blue\":\"green\",shape:\"dot\",text:test?\"TESTE preparado\":\"codex-cli solicitado\"});\nreturn msg;",
         "g": "daily_update_codex_cli_group",
         "id": "daily_update_codex_cli_prepare",
         "initialize": "",
@@ -121108,7 +121124,7 @@
     },
     {
         "finalize": "",
-        "func": "const test = msg._daily_update_test === true;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst suffix = test ? \"__test\" : \"\";\nconst key = \"daily_receipt_codex_cli_v1\" + suffix;\nconst fixture=test && msg.bound_handoff_test===true;\nconst ack = flow.get(key,store);\nconst raw = String(msg.stage_line ?? \"\").trim();\ndelete msg.stage_line;\nconst fields = Object.create(null);\nlet exact = raw.startsWith(\"host-update \") && raw.length <= 700 && !/[\\r\\n]/.test(raw);\nfor (const item of raw.split(\" \").slice(1)) {\n    if (item === \"codex-cli-update\") continue;\n    const pair = /^([a-z_][a-z_0-9]*)=([^ ]+)$/.exec(item);\n    if (!pair) { exact=false; break; }\n    const [,k,v] = pair;\n    if (k in fields && !(fields[k] === v && (k === \"stage\" || (k === \"status\" && \"codex-cli\" === \"codex-cli\")))) exact=false;\n    fields[k]=v;\n}\nconst start = Date.parse(fields.started_at), end = Date.parse(fields.finished_at);\nconst now = fixture ? msg.bound_handoff_now : Date.now();\nconst bound = exact && msg.rc?.code === 0 && !msg.rc.signal && fields.mode === \"production\" &&\n    fields.stage === \"codex-cli\" && ack?.id === fields.request_id &&\n    /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(fields.request_id) &&\n    start >= ack.at-999 && start <= end && end <= now && (test && !fixture || ack.bound===true &&\n        start<Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\") && now<Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\"));\nconst success = fields.status === \"success\" && fields.stage_exit === \"0\" && !(\"exit_code\" in fields);\nconst gate = fields.stage === \"home-assistant-core\" && fields.status === \"failed\" &&\n    /^[1-9][0-9]{0,2}$/.test(fields.stage_exit) && Number(fields.stage_exit) <= 255 &&\n    fields.exit_code === fields.stage_exit && fields.reason === msg.payload?.released_after_gate &&\n    /^(unsupported_icloud_core_version|unsupported_pyicloud_version|compatibility_unconfirmed|compatibility_probe_timeout)$/.test(fields.reason);\nconst ready = fields.stage === \"codex-cli\" || fields.readiness === \"ok\";\nconst copy = fields.stage !== \"offsite-backup\" ||\n    (/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack?.git) && fields.reason === \"completed\" &&\n     fields.git_status === \"success\" && fields.git_request === ack.git &&\n     ack.phase === \"verified\" && ack.mode === \"normal\" && ack.rc === true &&\n     [\"13\",\"14\"].includes(fields.components) && fields.capture_verified === \"true\" && fields.remote_verified === \"true\" &&\n     fields.recorder_included === \"true\" && fields.protected === \"true\" && !(\"success_receipt_error\" in fields) &&\n     [\"verified\",\"not_installed\"].includes(fields.mqtt_coordination));\nconst keys = [];\nconst cli = fields.stage !== \"codex-cli\" || (() => {\n    const version = v => typeof v===\"string\" && /^[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z.-]+)?$/.test(v);\n    const same = fields.from === fields.to;\n    if (!version(fields.to) || !(version(fields.from) || fields.from===\"missing\")) return false;\n    const restart = fields.action!==\"current\";\n    if (restart ? fields.action!==(same?\"restarted\":\"updated\") : !same) return false;\n    return raw === \"host-update stage=codex-cli status=success request_id=\"+fields.request_id+\n      \" started_at=\"+fields.started_at+\" finished_at=\"+fields.finished_at+\n      (test && !fixture ? \"\" : \" parent_request=\"+ack?.parent+\" deadline_ms=\"+ack?.deadline)+\n      \" stage=codex-cli stage_exit=0 codex-cli-update status=success action=\"+fields.action+\n      \" from=\"+fields.from+\" to=\"+fields.to+(restart?\" remote_restart=completed\":\"\")+\" mode=production\";\n})();\nconst complete = cli && keys.every(k => (k.startsWith(\"pkg_\") ? [\"held\",\"changed\",\"unchanged\"] :\n    [\"held\",\"converged\",\"current\"]).includes(fields[k]));\nconst verified=bound && ready && ((success && complete) || gate) &&\n    (test && !fixture || now<end+600000 && fields.parent_request===ack.parent && fields.deadline_ms===String(ack.deadline));\nmsg.release=false;\nif (verified && (!ack.used || ack.receipt===raw)) {\n    const verifiedAck={...ack,used:true,finished:end,receipt:raw};\n    if (!ack.receipt) flow.set(key,verifiedAck,store);\n    {\n        const ack=verifiedAck;\n        const deadline=Math.min(end+600000,Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\"));\n        const runningKey=\"daily_bound_npm_running_v1\"+suffix;\n        const running=flow.get(runningKey,\"memoryOnly\");\n        const completed=flow.get(\"daily_bound_npm_result_v1\"+suffix,store);\n        msg.release=now<deadline && completed?.parent!==ack.id &&\n            (running?.parent!==ack.id || now-running.at>=120000);\n        if (msg.release) flow.set(runningKey,{parent:ack.id,deadline,at:now},\"memoryOnly\");\n        msg.bound_parent=ack.id;\n        msg.bound_finished=end;\n        msg.bound_deadline=deadline;\n    }\n    if (test && !fixture) msg.release=true;\n}\nif (!test && bound && success && !complete && flow.get(key+\"_incomplete\",\"memoryOnly\")!==raw) {\n    flow.set(key+\"_incomplete\",raw,\"memoryOnly\");\n    msg.observer_alert={audience:\"owner\",severity:\"warning\",\n        title:\"Atualizações: recibo incompleto\",\n        message:\"A etapa codex-cli não confirmou todos os componentes. A sequência parou. O que fazer: confira o recibo no fluxo atualizacoes_diarias antes de repetir.\",\n        translations:{en:{title:\"Updates: incomplete receipt\",message:\"Stage codex-cli did not confirm every component. The sequence stopped. What to do: check the receipt in atualizacoes_diarias before retrying.\"}}};\n    node.error(\"daily_update_component_receipt_missing stage=codex-cli\",msg);\n}\nnode.status({fill:msg.release?\"green\":\"yellow\",shape:msg.release?\"dot\":\"ring\",\n    text:(test?\"TESTE · \":\"\")+(msg.release?\"confirmado\":\"sem autorização\")});\nif (test && !fixture) msg.payload={status:msg.release?\"confirmed\":\"blocked\",test_mode:true};\nreturn msg;",
+        "func": "const test = msg._daily_update_test === true;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst suffix = test ? \"__test\" : \"\";\nconst key = \"daily_receipt_codex_cli_v1\" + suffix;\nconst fixture=test && msg.bound_handoff_test===true;\nconst ack = flow.get(key,store);\nconst raw = String(msg.stage_line ?? \"\").trim();\ndelete msg.stage_line;\nconst fields = Object.create(null);\nlet exact = raw.startsWith(\"host-update \") && raw.length <= 700 && !/[\\r\\n]/.test(raw);\nfor (const item of raw.split(\" \").slice(1)) {\n    if (item === \"codex-cli-update\") continue;\n    const pair = /^([a-z_][a-z_0-9]*)=([^ ]+)$/.exec(item);\n    if (!pair) { exact=false; break; }\n    const [,k,v] = pair;\n    if (k in fields && !(fields[k] === v && (k === \"stage\" || (k === \"status\" && \"codex-cli\" === \"codex-cli\")))) exact=false;\n    fields[k]=v;\n}\nconst start = Date.parse(fields.started_at), end = Date.parse(fields.finished_at);\nconst now = fixture ? msg.bound_handoff_now : Date.now();\nconst bound = exact && msg.rc?.code === 0 && !msg.rc.signal && fields.mode === \"production\" &&\n    fields.stage === \"codex-cli\" && ack?.id === fields.request_id &&\n    /^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(fields.request_id) &&\n    start >= ack.at-999 && start <= end && end <= now && (test && !fixture || ack.bound===true &&\n        start<Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\") && now<Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\"));\nconst success = fields.status === \"success\" && fields.stage_exit === \"0\" && !(\"exit_code\" in fields);\nconst gate = fields.stage === \"home-assistant-core\" && fields.status === \"failed\" &&\n    /^[1-9][0-9]{0,2}$/.test(fields.stage_exit) && Number(fields.stage_exit) <= 255 &&\n    fields.exit_code === fields.stage_exit && fields.reason === msg.payload?.released_after_gate &&\n    /^(unsupported_icloud_core_version|unsupported_pyicloud_version|compatibility_unconfirmed|compatibility_probe_timeout)$/.test(fields.reason);\nconst ready = fields.stage === \"codex-cli\" || fields.readiness === \"ok\";\nconst copy = fields.stage !== \"offsite-backup\" ||\n    (/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(ack?.git) && fields.reason === \"completed\" &&\n     fields.git_status === \"success\" && fields.git_request === ack.git &&\n     ack.phase === \"verified\" && ack.mode === \"normal\" && ack.rc === true &&\n     [\"13\",\"14\"].includes(fields.components) && fields.capture_verified === \"true\" && fields.remote_verified === \"true\" &&\n     fields.recorder_included === \"true\" && fields.protected === \"true\" && !(\"success_receipt_error\" in fields) &&\n     [\"verified\",\"not_installed\"].includes(fields.mqtt_coordination));\nconst keys = [];\nconst cli = fields.stage !== \"codex-cli\" || (() => {\n    const version = v => typeof v===\"string\" && /^[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z.-]+)?$/.test(v);\n    const same = fields.from === fields.to;\n    if (!version(fields.to) || !(version(fields.from) || fields.from===\"missing\")) return false;\n    const restart = fields.action!==\"current\";\n    if (restart ? fields.action!==(same?\"restarted\":\"updated\") : !same) return false;\n    return raw === \"host-update stage=codex-cli status=success request_id=\"+fields.request_id+\n      \" started_at=\"+fields.started_at+\" finished_at=\"+fields.finished_at+\n      (test && !fixture ? \"\" : \" parent_request=\"+ack?.parent+\" deadline_ms=\"+ack?.deadline)+\n      \" stage=codex-cli stage_exit=0 codex-cli-update status=success action=\"+fields.action+\n      \" from=\"+fields.from+\" to=\"+fields.to+(restart?\" remote_restart=completed\":\"\")+\" mode=production\";\n})();\nconst complete = cli && keys.every(k => (k.startsWith(\"pkg_\") ? [\"held\",\"changed\",\"unchanged\"] :\n    [\"held\",\"converged\",\"current\"]).includes(fields[k]));\nconst verified=bound && ready && ((success && complete) || gate) &&\n    (test && !fixture || now<end+600000 && fields.parent_request===ack.parent && fields.deadline_ms===String(ack.deadline));\nmsg.release=false;\nif (verified && (!ack.used || ack.receipt===raw)) {\n    const verifiedAck={...ack,used:true,finished:end,receipt:raw};\n    if (!ack.receipt) flow.set(key,verifiedAck,store);\n    {\n        const ack=verifiedAck;\n        const deadline=Math.min(end+600000,Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\"));\n        const runningKey=\"daily_bound_npm_running_v1\"+suffix;\n        const running=flow.get(runningKey,\"memoryOnly\");\n        const completed=flow.get(\"daily_bound_npm_result_v1\"+suffix,store);\n        msg.release=now<deadline && completed?.parent!==ack.id && running?.parent!==ack.id;\n        msg.npm_audit=\"reserve\";\n        if (test && msg.release) flow.set(runningKey,{parent:ack.id,deadline},\"memoryOnly\");\n        msg.bound_parent=ack.id;\n        msg.bound_finished=end;\n        msg.bound_deadline=deadline;\n    }\n    if (test && !fixture) msg.release=true;\n}\nif (!test && bound && success && !complete && flow.get(key+\"_incomplete\",\"memoryOnly\")!==raw) {\n    flow.set(key+\"_incomplete\",raw,\"memoryOnly\");\n    msg.observer_alert={audience:\"owner\",severity:\"warning\",\n        title:\"Atualizações: recibo incompleto\",\n        message:\"A etapa codex-cli não confirmou todos os componentes. A sequência parou. O que fazer: confira o recibo no fluxo atualizacoes_diarias antes de repetir.\",\n        translations:{en:{title:\"Updates: incomplete receipt\",message:\"Stage codex-cli did not confirm every component. The sequence stopped. What to do: check the receipt in atualizacoes_diarias before retrying.\"}}};\n    node.error(\"daily_update_component_receipt_missing stage=codex-cli\",msg);\n}\nnode.status({fill:msg.release?\"green\":\"yellow\",shape:msg.release?\"dot\":\"ring\",\n    text:(test?\"TESTE · \":\"\")+(msg.release?\"confirmado\":\"sem autorização\")});\nif (test && !fixture) msg.payload={status:msg.release?\"confirmed\":\"blocked\",test_mode:true};\nreturn msg;",
         "g": "daily_update_check_codex_cli_group",
         "id": "daily_update_check_codex_cli_check",
         "initialize": "",
@@ -130643,7 +130659,8 @@
             "daily_update_bound_queue_in",
             "daily_update_bound_queue_write",
             "daily_update_bound_queue_containers_ack_out",
-            "daily_update_bound_queue_codex_cli_ack_out"
+            "daily_update_bound_queue_codex_cli_ack_out",
+            "daily_update_bound_queue_npm_out"
         ]
     },
     {
@@ -130654,7 +130671,8 @@
         "name": "Receber pedido validado",
         "links": [
             "daily_update_containers_queue_out",
-            "daily_update_codex_cli_queue_out"
+            "daily_update_codex_cli_queue_out",
+            "daily_update_dependency_bound_out"
         ],
         "x": 1620,
         "y": 1230,
@@ -130670,8 +130688,8 @@
         "z": "daily_host_updates_tab",
         "g": "daily_update_bound_queue_group",
         "name": "Gravar pedido vinculado na fila do host",
-        "func": "return (async () => {\nconst p=msg.payload;\nif (msg._daily_update_test || p?.test_mode || p?.event!==\"host_update_stage_requested\") return null;\nconst stage=p.stage, output=stage===\"containers\"?0:stage===\"codex-cli\"?1:-1;\nif (output<0) return null;\nconst manual=stage===\"codex-cli\" && p.source===\"manual\" && msg.bound_stage_args===\"manual-codex-cli\";\nconst store=\"persistent\", slug=stage===\"containers\"?\"containers\":\"codex_cli\";\nconst claimKey=\"daily_bound_handoff_\"+slug+\"_v1\";\nconst claim=flow.get(claimKey,store);\nconst parent=msg.bound_parent, deadline=msg.bound_deadline, finished=msg.bound_finished;\nconst queueId=(at,trace)=>{\n    if (typeof trace!==\"string\" || !/^[a-f0-9]{1,16}(?:\\.[a-f0-9]{1,16})?$/i.test(trace)) return null;\n    const stamp=new Date(at).toISOString().replace(/[-:]/g,\"\").slice(0,15)+\"Z\";\n    return stamp+\"-\"+BigInt(\"0x\"+trace.replace(\".\",\"\").slice(-16)).toString();\n};\nconst id=manual?queueId(Date.now(),msg._msgid):msg.bound_request_id;\nconst idPattern=/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/;\nif (typeof id!==\"string\" || !idPattern.test(id) || (manual ? parent!==undefined || deadline!==undefined :\n    p.source!==\"previous_stage\" || msg.release!==true || typeof parent!==\"string\" || parent.length>56 ||\n    !idPattern.test(parent) || !Number.isSafeInteger(deadline) || !/^\\d{13}$/.test(String(deadline)) ||\n    !Number.isSafeInteger(finished) || finished>Date.now() ||\n    claim?.phase!==\"dispatching\" || claim.id || claim.parent!==parent || claim.deadline!==deadline ||\n    claim.requestId!==id || !Number.isSafeInteger(claim.at))) return null;\nlet cutoff;\nif (!manual) {\n    const day=parent.slice(0,4)+\"-\"+parent.slice(4,6)+\"-\"+parent.slice(6,8);\n    cutoff=Date.parse(day+\"T03:00:00-03:00\");\n    if (deadline!==Math.min(finished+600000,cutoff)) return null;\n}\nconst canPublish=()=>{\n    if (manual) return true;\n    const active=flow.get(claimKey,store), child=flow.get(\"daily_receipt_\"+slug+\"_v1\",store), now=Date.now();\n    return active?.phase===\"dispatching\" && !active.id && active.requestId===id &&\n        active.at===claim.at && active.parent===parent && active.deadline===deadline &&\n        child?.parent!==parent && now>=claim.at && now<Math.min(deadline,claim.at+120000);\n};\nconst binding=manual?\"mode=manual\":\"parent_request=\"+parent+\" deadline_ms=\"+deadline;\nconst reply=(status,id,bound=false)=>{\n    msg.payload=\"host-update-request stage=\"+stage+\" status=\"+status+\" request_id=\"+id+(bound?\" \"+binding:\"\");\n    msg.rc={code:0};\n    const outputs=[null,null];\n    outputs[output]=msg;\n    return outputs;\n};\nconst lock=\"daily_bound_queue_pending_\"+slug+\"_v1\";\nif (flow.get(lock,\"memoryOnly\")) return reply(\"busy\",\"none\");\nflow.set(lock,true,\"memoryOnly\");\nconst directory=\"/run/daily-update-trigger\", base=directory+\"/\"+stage;\nconst request=base+\"-requested\", processing=base+\"-processing\", result=base+\"-result\";\nconst f=fs.promises, c=fs.constants;\nconst read=async(path,limit)=>{\n    let file;\n    try {\n        file=await f.open(path,c.O_RDONLY|c.O_NOFOLLOW|c.O_NONBLOCK);\n        const stat=await file.stat();\n        if (!stat.isFile() || stat.size>limit) throw Error(\"invalid queue file\");\n        const bytes=Buffer.alloc(limit+1);\n        const {bytesRead}=await file.read(bytes,0,bytes.length,0);\n        if (bytesRead>limit) throw Error(\"invalid queue size\");\n        return bytes.toString(\"utf8\",0,bytesRead);\n    } catch (error) {\n        if (error.code===\"ENOENT\") return null;\n        throw error;\n    } finally {\n        await file?.close();\n    }\n};\nconst pendingId=line=>{\n    const parts=line?.split(\"\\n\");\n    return parts?.length===3 && parts[1]===binding && parts[2]===\"\" && idPattern.test(parts[0])?parts[0]:null;\n};\nconst resultId=line=>{\n    const record=line?.endsWith(\"\\n\")?line.slice(0,-1):line;\n    if (!record || record.length>700 || /[\\r\\n]/.test(record)) return null;\n    const [tag,stageField,statusField,idField,...fields]=record.split(\" \");\n    const id=idField?.slice(11);\n    if (tag!==\"host-update\" || stageField!==\"stage=\"+stage ||\n        !/^status=(running|success|failed|deferred|unavailable)$/.test(statusField) ||\n        !idField?.startsWith(\"request_id=\") || !idPattern.test(id)) return null;\n    const parents=fields.filter(item=>item.startsWith(\"parent_request=\"));\n    const deadlines=fields.filter(item=>item.startsWith(\"deadline_ms=\"));\n    if (parents.length===1 && deadlines.length===1 &&\n        parents[0]===\"parent_request=\"+parent && deadlines[0]===\"deadline_ms=\"+deadline) return id;\n    return null;\n};\nconst inspect=async()=>{\n    const queued=await read(request,256), active=await read(processing,256);\n    if (!manual) {\n        const activeId=pendingId(queued) ?? pendingId(active);\n        if (activeId) return reply(\"coalesced\",activeId,true);\n        const report=await read(result,701), seenId=resultId(report);\n        if (seenId) return reply(\"coalesced\",seenId,true);\n        if (Date.now()>=Math.min(deadline,claim.at+120000)) return reply(\"expired\",\"none\");\n        if (report!==null) {\n            const started=Date.parse(/(?:^| )started_at=([^ ]+)/.exec(report)?.[1]);\n            if (!Number.isFinite(started) || started>=cutoff-10800000) return reply(\"busy\",\"none\");\n        }\n        if (!canPublish()) return reply(\"busy\",\"none\");\n    }\n    return queued!==null || active!==null ? reply(\"busy\",\"none\") : null;\n};\nlet temporary, file, dir;\ntry {\n    const existing=await inspect();\n    if (existing) return existing;\n    dir=await f.open(directory,c.O_RDONLY|c.O_DIRECTORY|c.O_NOFOLLOW);\n    // A previous process may have died before removing its temporary file.\n    // Only the published request identity stays fixed across attempts.\n    const attempt=Date.now().toString(36)+\"-\"+Math.random().toString(36).slice(2);\n    const candidate=directory+\"/.\"+stage+\"-request-\"+id+\"-\"+attempt;\n    file=await f.open(candidate,c.O_WRONLY|c.O_CREAT|c.O_EXCL|c.O_NOFOLLOW,0o600);\n    temporary=candidate;\n    await file.writeFile(id+\"\\n\"+binding+\"\\n\",\"utf8\");\n    await file.chmod(0o660);\n    await file.sync();\n    await file.close();\n    file=undefined;\n    const recent=await inspect();\n    if (recent) return recent;\n    if (!canPublish()) return reply(\"busy\",\"none\");\n    try {\n        await f.link(temporary,request);\n    } catch (error) {\n        if (error.code===\"EEXIST\") return await inspect() ?? reply(\"busy\",\"none\");\n        throw error;\n    }\n    await dir.sync();\n    return reply(\"accepted\",id,!manual);\n} catch (error) {\n    const code=typeof error.code===\"string\" && /^[A-Z0-9_]{1,24}$/.test(error.code)?error.code:\"invalid\";\n    node.error(\"daily_bound_queue_write_failed stage=\"+stage+\" code=\"+code,msg);\n    return null;\n} finally {\n    const warn=()=>node.warn(\"daily_bound_queue_cleanup_failed stage=\"+stage);\n    try { await file?.close(); } catch { warn(); }\n    try {\n        if (temporary) {\n            await f.unlink(temporary);\n            await dir.sync();\n        }\n    } catch { warn(); }\n    try { await dir?.close(); } catch { warn(); }\n    finally { flow.set(lock,undefined,\"memoryOnly\"); }\n}\n})();",
-        "outputs": 2,
+        "func": "return (async () => {\nif (msg._daily_update_test || msg._repository_dependency_test || msg.payload?.test_mode) return null;\nif (msg.npm_audit) {\n    const id=msg.bound_parent, end=msg.bound_deadline, key=\"daily_bound_npm_running_v1\";\n    const done=msg.npm_audit===\"result\", state=flow.get(key,\"memoryOnly\");\n    const ack=flow.get(\"daily_receipt_codex_cli_v1\",\"persistent\");\n    if (typeof id!==\"string\" || id.length>56 || !/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/.test(id) ||\n        ack?.id!==id || !ack.used || !ack.receipt || ack.finished!==msg.bound_finished ||\n        end!==Math.min(ack.finished+600000,Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\")) ||\n        (done ? state?.parent!==id || state.deadline!==end || state.phase!==\"running\" ||\n            ![0,1].includes(msg.rc?.code) || msg.rc.signal || !Array.isArray(msg.payload?.candidates) :\n            msg.npm_audit!==\"reserve\" || msg.release!==true || Date.now()>=end)) return null;\n    const path=\"/run/daily-update-trigger\", f=fs.promises;\n    let dir,file;\n    try {\n        dir=await f.open(path,fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW);\n        file=await f.open(path+\"/.npm-audit-\"+id+(done?\".result\":\".attempt\"),\"wx\",0o600);\n        await file.writeFile(JSON.stringify(done?{id,end,count:msg.payload.candidates.length}:{id,end}));\n        await file.sync();\n        await dir.sync();\n        if (!done) flow.set(key,{parent:id,deadline:end,phase:\"reserved\"},\"memoryOnly\");\n        msg.npm_recorded=true;\n        return [null,null,msg];\n    } catch(error) {\n        return null;\n    } finally {\n        try {await file?.close();} finally {await dir?.close();}\n    }\n}\nconst p=msg.payload;\nif (p?.event!==\"host_update_stage_requested\") return null;\nconst stage=p.stage, output=stage===\"containers\"?0:stage===\"codex-cli\"?1:-1;\nif (output<0) return null;\nconst manual=stage===\"codex-cli\" && p.source===\"manual\" && msg.bound_stage_args===\"manual-codex-cli\";\nconst store=\"persistent\", slug=stage===\"containers\"?\"containers\":\"codex_cli\";\nconst claimKey=\"daily_bound_handoff_\"+slug+\"_v1\";\nconst claim=flow.get(claimKey,store);\nconst parent=msg.bound_parent, deadline=msg.bound_deadline, finished=msg.bound_finished;\nconst id=msg.bound_request_id;\nconst idPattern=/^[0-9]{8}T[0-9]{6}Z-[0-9]+$/;\nif (typeof id!==\"string\" || !idPattern.test(id) || (manual ? parent!==undefined || deadline!==undefined :\n    p.source!==\"previous_stage\" || msg.release!==true || typeof parent!==\"string\" || parent.length>56 ||\n    !idPattern.test(parent) || !Number.isSafeInteger(deadline) || !/^\\d{13}$/.test(String(deadline)) ||\n    !Number.isSafeInteger(finished) || finished>Date.now() ||\n    claim?.phase!==\"dispatching\" || claim.id || claim.parent!==parent || claim.deadline!==deadline ||\n    claim.requestId!==id || !Number.isSafeInteger(claim.at))) return null;\nlet cutoff;\nif (!manual) {\n    const day=parent.slice(0,4)+\"-\"+parent.slice(4,6)+\"-\"+parent.slice(6,8);\n    cutoff=Date.parse(day+\"T03:00:00-03:00\");\n    if (deadline!==Math.min(finished+600000,cutoff)) return null;\n}\nconst canPublish=()=>{\n    if (manual) return true;\n    const active=flow.get(claimKey,store), child=flow.get(\"daily_receipt_\"+slug+\"_v1\",store), now=Date.now();\n    return active?.phase===\"dispatching\" && !active.id && active.requestId===id && active.at===claim.at &&\n        active.parent===parent && active.deadline===deadline &&\n        child?.parent!==parent && now>=claim.at && now<Math.min(deadline,claim.at+120000);\n};\nconst binding=manual?\"mode=manual\":\"parent_request=\"+parent+\" deadline_ms=\"+deadline;\nconst reply=(status,id,bound=false)=>{\n    msg.payload=\"host-update-request stage=\"+stage+\" status=\"+status+\" request_id=\"+id+(bound?\" \"+binding:\"\");\n    msg.rc={code:0};\n    const outputs=[null,null];\n    outputs[output]=msg;\n    return outputs;\n};\nconst lock=\"daily_bound_queue_pending_\"+slug+\"_v1\";\nif (flow.get(lock,\"memoryOnly\")) return reply(\"busy\",\"none\");\nflow.set(lock,true,\"memoryOnly\");\nconst directory=\"/run/daily-update-trigger\", base=directory+\"/\"+stage;\nconst request=base+\"-requested\", processing=base+\"-processing\", result=base+\"-result\";\nconst f=fs.promises, c=fs.constants;\nconst read=async(path,limit)=>{\n    let file;\n    try {\n        file=await f.open(path,c.O_RDONLY|c.O_NOFOLLOW|c.O_NONBLOCK);\n        const stat=await file.stat();\n        if (!stat.isFile() || stat.size>limit) throw Error();\n        const bytes=Buffer.alloc(limit+1);\n        const {bytesRead}=await file.read(bytes,0,bytes.length,0);\n        if (bytesRead>limit) throw Error();\n        return bytes.toString(\"utf8\",0,bytesRead);\n    } catch (error) {\n        if (error.code===\"ENOENT\") return null;\n        throw error;\n    } finally {\n        await file?.close();\n    }\n};\nconst pendingId=line=>{\n    const parts=line?.split(\"\\n\");\n    return parts?.length===3 && parts[1]===binding && parts[2]===\"\" && idPattern.test(parts[0])?parts[0]:null;\n};\nconst resultId=line=>{\n    const record=line?.endsWith(\"\\n\")?line.slice(0,-1):line;\n    if (!record || /[\\r\\n]/.test(record)) return null;\n    const [tag,stageField,statusField,idField,...fields]=record.split(\" \");\n    const id=idField?.slice(11);\n    if (tag!==\"host-update\" || stageField!==\"stage=\"+stage ||\n        !/^status=(running|success|failed|deferred|unavailable)$/.test(statusField) ||\n        !idField?.startsWith(\"request_id=\") || !idPattern.test(id)) return null;\n    const parents=fields.filter(item=>item.startsWith(\"parent_request=\"));\n    const deadlines=fields.filter(item=>item.startsWith(\"deadline_ms=\"));\n    if (parents.length===1 && deadlines.length===1 &&\n        parents[0]===\"parent_request=\"+parent && deadlines[0]===\"deadline_ms=\"+deadline) return id;\n    return null;\n};\nconst inspect=async()=>{\n    const queued=await read(request,256), active=await read(processing,256);\n    if (!manual) {\n        const activeId=pendingId(queued) ?? pendingId(active);\n        if (activeId) return reply(\"coalesced\",activeId,true);\n        const report=await read(result,701), seenId=resultId(report);\n        if (seenId) return reply(\"coalesced\",seenId,true);\n        if (Date.now()>=Math.min(deadline,claim.at+120000)) return reply(\"expired\",\"none\");\n        if (report!==null) {\n            const started=Date.parse(/(?:^| )started_at=([^ ]+)/.exec(report)?.[1]);\n            if (!Number.isFinite(started) || started>=cutoff-10800000) return reply(\"busy\",\"none\");\n        }\n        if (!canPublish()) return reply(\"busy\",\"none\");\n    }\n    return queued!==null || active!==null ? reply(\"busy\",\"none\") : null;\n};\nlet temporary, file, dir;\ntry {\n    const existing=await inspect();\n    if (existing) return existing;\n    dir=await f.open(directory,c.O_RDONLY|c.O_DIRECTORY|c.O_NOFOLLOW);\n    const attempt=Date.now().toString(36)+\"-\"+Math.random().toString(36).slice(2);\n    const candidate=directory+\"/.\"+stage+\"-request-\"+id+\"-\"+attempt;\n    file=await f.open(candidate,c.O_WRONLY|c.O_CREAT|c.O_EXCL|c.O_NOFOLLOW,0o600);\n    temporary=candidate;\n    await file.writeFile(id+\"\\n\"+binding+\"\\n\",\"utf8\");\n    await file.chmod(0o660);\n    await file.sync();\n    await file.close();\n    file=undefined;\n    const recent=await inspect();\n    if (recent) return recent;\n    if (!canPublish()) return reply(\"busy\",\"none\");\n    try {\n        await f.link(temporary,request);\n    } catch (error) {\n        if (error.code===\"EEXIST\") return await inspect() ?? reply(\"busy\",\"none\");\n        throw error;\n    }\n    await dir.sync();\n    return reply(\"accepted\",id,!manual);\n} catch (error) {\n    node.error(\"daily_bound_queue_write_failed stage=\"+stage,msg);\n    return null;\n} finally {\n    const warn=()=>node.warn(\"daily_bound_queue_cleanup_failed stage=\"+stage);\n    try { await file?.close(); } catch { warn(); }\n    try {\n        if (temporary) {\n            await f.unlink(temporary);\n            await dir.sync();\n        }\n    } catch { warn(); }\n    try { await dir?.close(); } catch { warn(); }\n    finally { flow.set(lock,undefined,\"memoryOnly\"); }\n}\n})();",
+        "outputs": 3,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -130690,6 +130708,9 @@
             ],
             [
                 "daily_update_bound_queue_codex_cli_ack_out"
+            ],
+            [
+                "daily_update_bound_queue_npm_out"
             ]
         ]
     },
@@ -130720,5 +130741,168 @@
         "x": 2070,
         "y": 1270,
         "wires": []
+    },
+    {
+        "id": "daily_update_bound_queue_npm_out",
+        "type": "link out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_bound_queue_group",
+        "name": "Auditoria npm → autorização final",
+        "mode": "link",
+        "links": [
+            "daily_update_dependency_bound_in"
+        ],
+        "x": 2070,
+        "y": 1230,
+        "wires": []
+    },
+    {
+        "id": "daily_update_dependency_bound_route",
+        "type": "switch",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Auditoria vinculada?",
+        "property": "npm_audit",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "reserve",
+                "vt": "str"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 800,
+        "y": 6795,
+        "wires": [
+            [
+                "daily_update_dependency_bound_out"
+            ],
+            [
+                "daily_update_dependency_dispatch"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_dependency_bound_out",
+        "type": "link out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Selar auditoria automática",
+        "mode": "link",
+        "links": [
+            "daily_update_bound_queue_in"
+        ],
+        "x": 960,
+        "y": 6795,
+        "wires": []
+    },
+    {
+        "id": "daily_update_dependency_bound_in",
+        "type": "link in",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Auditoria selada",
+        "links": [
+            "daily_update_bound_queue_npm_out"
+        ],
+        "x": 800,
+        "y": 6700,
+        "wires": [
+            [
+                "daily_update_dependency_dispatch"
+            ]
+        ]
+    },
+    {
+        "id": "daily_update_dependency_dispatch",
+        "type": "function",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Conferir prazo da auditoria",
+        "func": "if (msg._daily_update_test || msg._repository_dependency_test || msg.payload?.test_mode ||\n    msg.dependency_policy?.auto_apply!==false) return null;\nif (!msg.bound_parent) return msg._repository_dependency_manual===true?[msg,null]:null;\nconst key=\"daily_bound_npm_running_v1\", state=flow.get(key,\"memoryOnly\");\nif (state?.parent!==msg.bound_parent || state.deadline!==msg.bound_deadline) return null;\nif (msg.npm_audit===\"result\" && msg.npm_recorded===true && state.phase===\"running\") return [null,msg];\nconst ack=flow.get(\"daily_receipt_codex_cli_v1\",\"persistent\"), now=Date.now();\nif (msg.npm_audit!==\"reserve\" || msg.npm_recorded!==true || state.phase!==\"reserved\" ||\n    !ack?.bound || !ack.used || !ack.receipt || ack.id!==state.parent || ack.finished!==msg.bound_finished ||\n    now>=Math.min(ack.finished+600000,Date.parse(new Date(ack.at-10800000).toJSON()?.slice(0,10)+\"T03:00:00-03:00\")) || now>=state.deadline || now<ack.finished) return null;\nflow.set(key,{...state,phase:\"running\"},\"memoryOnly\");\nreturn [msg,null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1070,
+        "y": 6750,
+        "wires": [
+            [
+                "daily_update_dependency_scan"
+            ],
+            [
+                "daily_update_dependency_normalize"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_6fb40d499aa8",
+        "type": "link out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Encurtar: Audit real ou TESTE?",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_6fb40d499aa8"
+        ],
+        "x": 960,
+        "y": 6850,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_6fb40d499aa8",
+        "type": "link in",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Continuar: Auditoria vinculada?",
+        "links": [
+            "notification_hub_wire_out_6fb40d499aa8"
+        ],
+        "x": 620,
+        "y": 6845,
+        "wires": [
+            [
+                "daily_update_dependency_bound_route"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_wire_out_7d96172d1375",
+        "type": "link out",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Encurtar: Normalizar contrato do audit",
+        "mode": "link",
+        "links": [
+            "notification_hub_wire_in_7d96172d1375"
+        ],
+        "x": 1620,
+        "y": 6840,
+        "wires": []
+    },
+    {
+        "id": "notification_hub_wire_in_7d96172d1375",
+        "type": "link in",
+        "z": "daily_host_updates_tab",
+        "g": "daily_update_repository_dependency_group",
+        "name": "Continuar: Selar auditoria automática",
+        "links": [
+            "notification_hub_wire_out_7d96172d1375"
+        ],
+        "x": 780,
+        "y": 6645,
+        "wires": [
+            [
+                "daily_update_dependency_bound_out"
+            ]
+        ]
     }
 ]
