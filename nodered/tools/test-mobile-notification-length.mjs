@@ -170,13 +170,25 @@ const daily = [["", "dietpi"], ["core_", "home-assistant-core"], ["containers_",
 for (const [prefix, stage] of daily) for (const status of ["failed", "unavailable"]) for (const readiness of ["ok", "unknown", "degraded:home-assistant,nodered,mosquitto,zigbee2mqtt"]) for (const rollback of ["verified", "unconfirmed", ""]) {
   if (rollback && !["tailscale", "raspberry-vault"].includes(stage)) continue;
   if (readiness !== "ok" && !["dietpi", "home-assistant-core", "containers", "codex-cli"].includes(stage)) continue;
-  observed(`Atualização ${stage} ${status} ${readiness.split(":")[0]} ${rollback}`.trim(), errorEntry, () => {
+  const name = `Atualização ${stage} ${status} ${readiness.split(":")[0]} ${rollback}`.trim();
+  const build = () => {
     const parser = byId.get(`daily_update_${prefix}parse_result`);
     const msg = { payload: `host-update stage=${stage} status=${status} request_id=20261230T040000Z-1 to=1.112.13 failure_stage=nodered-docker-cli-repin stage_exit=1 reason=${REASON} readiness=${readiness}${rollback ? " rollback=" + rollback : ""} mode=production` };
     runFunction(parser, msg);
     assert.ok(msg.observer_alert, `${stage} raised no alert`);
     return errorAlert(parser, structuredClone({ observer_alert: msg.observer_alert }), "erro de execução");
-  }, [/Motivo: |Motivo informado: |motivo/i, /Reason: /]);
+  };
+  if (stage === "codex-cli" && readiness === "ok") {
+    add(name, errorEntry, async () => {
+      const message = await chain(copySteps, await build());
+      const [phone, panel, dryRun, eva] = runFunction(byId.get("global_observer_dispatch_guard"), message).out;
+      assert.deepEqual([phone, panel, dryRun], [null, null, null]);
+      assert.equal(eva?.payload?.notification_audience, "eva_private");
+      return [];
+    });
+  } else {
+    observed(name, errorEntry, build, [/Motivo: |Motivo informado: |motivo/i, /Reason: /]);
+  }
 }
 for (const check of ["offsite", "dietpi", "core", "containers", "codex_cli"]) observed(`Recibo incompleto: ${check}`, errorEntry, () => {
   const checker = byId.get(`daily_update_check_${check}_check`);

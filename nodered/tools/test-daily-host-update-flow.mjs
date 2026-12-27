@@ -149,12 +149,14 @@ assert.ok(!serializedProduction.includes("/mnt/data/docker"));
 assert.equal(node("daily_update_core_request_host").command, "/opt/request-host-update-stage.sh home-assistant-core");
 assert.equal(node("daily_update_core_read_result").command, "/opt/read-host-update-stage-result.sh home-assistant-core");
 assert.equal(node("daily_update_containers_request_host").command, "/opt/request-host-update-stage.sh containers");
+assert.equal(node("daily_update_containers_request_host").addpay, "");
 assert.equal(node("daily_update_containers_read_result").command, "/opt/read-host-update-stage-result.sh containers");
 assert.equal(node("daily_update_codex_cli_request_host").command, "/opt/request-host-update-stage.sh codex-cli");
+assert.equal(node("daily_update_codex_cli_request_host").addpay, "");
 assert.equal(node("daily_update_codex_cli_read_result").command, "/opt/read-host-update-stage-result.sh codex-cli");
 assert.deepEqual(node("daily_update_codex_cli_route_test").wires, [
   ["daily_update_codex_cli_request_test_out"],
-  ["daily_update_codex_cli_request_host"],
+  ["daily_update_codex_cli_queue_out"],
 ]);
 assert.deepEqual(node("daily_update_containers_parse_result").wires, [
   ["daily_update_containers_result_test_out"],
@@ -625,6 +627,7 @@ const readyFailure = parseCore(
 assert.deepEqual(readyFailure, [null, null]);
 // Services confirmed ready: not urgent, the observer may hold only the phone push until morning.
 assert.equal(errorMessages.at(-1).observer_alert.push_timing, "morning");
+assert.equal(errorMessages.at(-1).observer_alert.audience, "owner");
 const coreFailure = parseCore(
   { payload: "host-update stage=home-assistant-core status=failed request_id=core-failed stage_exit=1 reason=validation_failed" },
   runtimeNode,
@@ -633,21 +636,40 @@ const coreFailure = parseCore(
 assert.deepEqual(coreFailure, [null, null]);
 assert.match(errors.at(-1), /reason=validation_failed/);
 const parseCodexCli = new Function("msg", "node", "flow", node("daily_update_codex_cli_parse_result").func);
+const alertCount = errorMessages.length;
 const codexCliTestFailure = parseCodexCli(
-  { _daily_update_test: true, payload: "host-update stage=codex-cli status=failed request_id=test-codex stage_exit=70 failure_stage=verify" },
+  { _daily_update_test: true, payload: "host-update stage=codex-cli status=failed request_id=test-codex stage_exit=70 failure_stage=verify readiness=ok mode=production" },
   runtimeNode,
   flow,
 );
 assert.equal(codexCliTestFailure[0].payload.status, "failed");
 assert.equal(codexCliTestFailure[0].payload.failure_stage, "verify");
 assert.equal(codexCliTestFailure[1], null);
+assert.equal(errorMessages.length, alertCount, "TESTE never sends an Eva alert");
+for (const [readiness, audience, timing] of [
+  ["ok", "eva", "morning"], ["unknown", "owner", "now"], ["degraded:node_red", "owner", "now"],
+]) {
+  const payload = "host-update stage=codex-cli status=failed request_id=codex-" + readiness +
+    " stage_exit=70 failure_stage=verify readiness=" + readiness + " mode=production";
+  assert.deepEqual(parseCodexCli({payload}, runtimeNode, flow), [null,null]);
+  assert.equal(errorMessages.at(-1).observer_alert.audience, audience);
+  assert.equal(errorMessages.at(-1).observer_alert.push_timing, timing);
+}
+const parseContainers = new Function("msg", "node", "flow", node("daily_update_containers_parse_result").func);
+assert.deepEqual(parseContainers({
+  payload:"host-update stage=containers status=failed request_id=containers-ready stage_exit=70 readiness=ok mode=production",
+}, runtimeNode, flow), [null,null]);
+assert.equal(errorMessages.at(-1).observer_alert.audience, "owner");
+for (const slug of ["core","containers","codex_cli"]) {
+  assert.doesNotMatch(node("daily_update_check_"+slug+"_check").func,/const token of/);
+}
 const codexCliSuccess = parseCodexCli(
   { payload: "host-update stage=codex-cli status=success request_id=codex-success stage_exit=0" },
   runtimeNode,
   flow,
 );
 assert.equal(codexCliSuccess[0], null);
-assert.equal(codexCliSuccess[1].payload.stage, "codex-cli");
+assert.equal(codexCliSuccess[1], null,"an unbound legacy/manual result is only for display");
 
 // Replaying a DietPi read repairs the handoff independently of health dedupe.
 {
@@ -731,9 +753,17 @@ assert.equal(codexCliSuccess[1].payload.stage, "codex-cli");
     assert.deepEqual(coreRead(outcome,1),[null,null]);
     const replay = coreRead(outcome)[1];
     assert.ok(replay,"a terminal result can be recovered before the gate has consumed it");
+    step("containers_parse_result",{payload:"",rc:{code:0}});
     assert.equal(step("check_core_check",replay).release,true);
     assert.equal(get(coreKey).used,true);
-    assert.deepEqual(coreRead(outcome),[null,null],"the consumed terminal cannot release containers again");
+    const afterCheck=coreRead(outcome)[1];
+    assert.ok(afterCheck,"confirmation and dispatch are separate");
+    const dispatch=step("containers_prepare",{...step("check_core_check",afterCheck),_msgid:"f001"});
+    assert.ok(dispatch);
+    const accepted="host-update-request stage=containers status=accepted request_id="+dispatch.bound_request_id+
+      " parent_request="+dispatch.bound_parent+" deadline_ms="+dispatch.bound_deadline;
+    step("containers_request_ack",{...dispatch,payload:accepted,rc:{code:0}});
+    assert.equal(step("check_core_check",coreRead(outcome)[1]).release,false,"the accepted claim blocks another dispatch");
 
     for (const late of [Date.parse(coreEnd)+10*60_000,Date.parse("2026-12-18T06:00:00Z"),Date.parse("2026-12-18T19:00:00Z")]) {
       reset();
@@ -790,7 +820,7 @@ assert.equal(codexCliSuccess[1].payload.stage, "codex-cli");
   offsiteNow=end+10*60_000;
   assert.equal(prepareCore(checked),null,"the window also closes before the bridge");
 
-  for (const name of ["parse_result","core_parse_result","check_dietpi_check"]) {
+  for (const name of ["parse_result","core_parse_result","containers_parse_result","codex_cli_parse_result","check_dietpi_check"]) {
     assert.ok(Buffer.byteLength(node("daily_update_"+name).func)<=8000,name);
   }
 }
@@ -1147,8 +1177,6 @@ assert.match(compose, /KIA_UVO_MERGE_PUSH=\$\{KIA_UVO_MERGE_PUSH:-true\}/);
 const runStep = (id, msg) => new Function("msg", "node", "flow", node("daily_update_" + id).func)(msg, runtimeNode, flow);
 for (const [slug, stage, next] of [
   ["offsite","offsite-backup","after_backup_in"],["dietpi","dietpi","core_request_in"],
-  ["core","home-assistant-core","containers_request_in"],["containers","containers","codex_cli_request_in"],
-  ["codex_cli","codex-cli","dependency_chain_in"],
 ]) {
   const timed = ["offsite","dietpi","core"].includes(slug);
   const step = (id,msg) => timed ? offsiteFn(id)(msg,runtimeNode,flow,OffsiteClock) : runStep(id,msg);
@@ -1240,25 +1268,336 @@ for (const [slug, stage, next] of [
   if (slug==="dietpi") assert.ok(step("core_prepare",parsed));
   accept();
   assert.equal(gate(line),slug==="offsite");
-  if (slug === "core") {
-    flow.set(key,accepted);
-    const refused = line.replace("status=success","status=failed").replace(" dietpi_request="," exit_code=1 dietpi_request=").replace("stage_exit=0","stage_exit=1 reason=unsupported_icloud_core_version");
-    const reason = "unsupported_icloud_core_version";
-    for (const [i, bad] of [
-      refused.replace("exit_code=1 ", ""), refused.replace("stage_exit=1 ", ""),
-      refused.replace("exit_code=1", "exit_code=2"), refused.replaceAll("=1 ", "=0 "),
-      refused.replaceAll("=1 ", "=256 "), refused.replace(reason,"unsupported_unknown"),
-    ].entries()) {
-      const fresh = "20000101T040100Z-" + (31+i);
-      const payload = bad.replace(id,fresh);
-      flow.set(key,{...accepted,id:fresh,used:false});
-      assert.equal(step(prefix+"parse_result",{payload,rc:{code:0}})[1],null);
-      assert.equal(step(base+"check",{stage_line:payload,rc:{code:0},
-        payload:{released_after_gate:payload.includes(reason)?reason:"unsupported_unknown"}}).release,false);
+
+}
+{
+  const names=["core","containers","codex_cli"];
+  const stages=["home-assistant-core","containers","codex-cli"];
+  const ids=["20261218T040600Z-6","20261218T040800Z-8","20261218T041000Z-10"];
+  const starts=[Date.parse("2026-12-18T04:06:00Z"),Date.parse("2026-12-18T04:08:00Z"),Date.parse("2026-12-18T04:10:00Z")];
+  const ends=starts.map(t=>t+60_000);
+  const deadline=i=>ends[i]+600_000;
+  const dietpi="20261218T040400Z-4", offsite="20261218T040200Z-2", git="20261218T040000Z-0";
+  const details=[
+    " stage=home-assistant-core stage_exit=0 mode=production readiness=ok image_homeassistant=current",
+    " stage=containers stage_exit=0 mode=production readiness=ok image_portainer=current image_mosquitto=current image_matter_server=current image_zigbee2mqtt=current image_nodered=held image_appdaemon=held",
+    " stage=codex-cli stage_exit=0 codex-cli-update status=success action=updated from=1.2.3 to=1.2.4 remote_restart=completed mode=production",
+  ];
+  const iso=t=>new Date(t).toISOString();
+  const binding=i=>i===0 ? " dietpi_request="+dietpi+" offsite_request="+offsite+" git_request="+git :
+    " parent_request="+ids[i-1]+" deadline_ms="+deadline(i-1);
+  const result=(i,status="success")=>"host-update stage="+stages[i]+" status="+status+" request_id="+ids[i]+" started_at="+iso(starts[i])+
+    (status==="running"?"":" finished_at="+iso(ends[i])+(status==="failed"?" exit_code=65":""))+binding(i)+
+    (status==="running"?"":status==="failed"?details[i].replace("stage_exit=0","stage_exit=65 reason=unsupported_icloud_core_version"):details[i]);
+  const context=new Map();
+  const storeName=scope=>scope ?? "memoryOnly";
+  const memory={
+    get:(key,scope)=>context.get(storeName(scope)+" "+key),
+    set:(key,value,scope)=>context.set(storeName(scope)+" "+key,structuredClone(value)),
+  };
+  const get=key=>memory.get(key,"persistent");
+  const set=(key,value)=>memory.set(key,value,"persistent");
+  const step=(id,msg)=>offsiteFn(id)(structuredClone({_msgid:"f002",...msg}),runtimeNode,memory,OffsiteClock);
+  const parse=(i,payload=result(i),code=0)=>step(names[i]+"_parse_result",{payload,rc:{code}});
+  const check=(i,msg=parse(i)[1])=>{assert.ok(msg);return step("check_"+names[i]+"_check",msg);};
+  const receipt=i=>"daily_receipt_"+names[i]+"_v1";
+  const claim=i=>"daily_bound_handoff_"+names[i]+"_v1";
+  const restart=()=>{for(const key of context.keys())if(key.startsWith("memoryOnly "))context.delete(key);};
+  const reset=()=>{
+    context.clear();
+    set("daily_receipt_dietpi_v1",{id:dietpi,offsite,git,at:starts[0]-120_000,finished:starts[0]-60_000,used:true});
+    offsiteNow=ends[0]+1000;
+  };
+  reset();
+  const first=parse(0)[1];
+  assert.ok(first);
+  restart();
+  parse(1,"",1);
+  assert.equal(check(0).release,false,"after a failed read, the parent proof is retained without requesting");
+  assert.equal(get(receipt(0)).receipt,result(0));
+  parse(1,"");
+  const ready=check(0);
+  assert.equal(ready.release,true,"fresh read resumes a crash after parent confirmation");
+  const sent=step("containers_prepare",ready);
+  assert.equal(sent.bound_stage_args,"bound-stage containers "+ids[0]+" "+deadline(0));
+  assert.equal(get(claim(1)).phase,"dispatching");
+  const beforeCrash=get(claim(1));
+  restart();
+  offsiteNow=beforeCrash.at+60_000;
+  assert.equal(check(0).release,false,"a new observation is required after the crash");
+  parse(1,"");
+  const resumed=step("containers_prepare",{...check(0),_msgid:"f003"});
+  assert.equal(resumed.bound_request_id,sent.bound_request_id,"the poll uses the original request ID");
+  assert.deepEqual(get(claim(1)),beforeCrash,"the original publication window cannot be extended");
+  const reply="host-update-request stage=containers status=accepted request_id="+sent.bound_request_id+binding(1);
+  for(const payload of [reply.replace(ids[0],dietpi),reply.replace(String(deadline(0)),String(deadline(0)+1)),
+      reply.replace(sent.bound_request_id,ids[1]),"host-update-request stage=containers status=busy request_id=none"]) {
+    step("containers_request_ack",{...sent,payload,rc:{code:0}});
+    assert.equal(get(claim(1)).phase,"dispatching");
+  }
+
+  offsiteNow=starts[1]+1000;
+  parse(1,result(1,"running").replace(ids[0],dietpi));
+  assert.equal(get(claim(1)).phase,"dispatching");
+  parse(1,result(1,"running"));
+  assert.deepEqual(get(claim(1)),{phase:"released",parent:ids[0],deadline:deadline(0),at:ends[0]+1000,id:ids[1]});
+  assert.equal(get(receipt(1)).bound,true);
+  assert.equal(check(0).release,false,"a running child prohibits another publication");
+  offsiteNow=ends[1]+1000;
+  const containers=parse(1)[1];
+  assert.ok(containers);
+  parse(2,"");
+  assert.equal(check(1,containers).release,true);
+  restart();
+  parse(2,"");
+  const cli=step("codex_cli_prepare",check(1));
+  assert.equal(cli.bound_stage_args,"bound-stage codex-cli "+ids[1]+" "+deadline(1));
+  const cliAck="host-update-request stage=codex-cli status=coalesced request_id="+ids[2]+binding(2);
+  step("codex_cli_request_ack",{...cli,payload:cliAck,rc:{code:0}});
+  assert.equal(get(receipt(2)).id,ids[2]);
+  assert.equal(get(claim(2)).phase,"released");
+  assert.equal(step("codex_cli_prepare",{payload:{stage:"manual"}}).bound_stage_args,"manual-codex-cli");
+
+  offsiteNow=ends[2]+1000;
+  assert.equal(parse(2,result(2).replace(binding(2),""))[1],null,"manual result does not request npm");
+  const validCli=parse(2)[1];
+  assert.ok(validCli,"a read of the bound result can replace an unbound observation");
+  const npm=check(2,validCli);
+  assert.equal(npm.release,true);
+  assert.equal(check(2).release,false,"an in-flight audit suppresses repeated reads");
+  restart();
+  const recoveredNpm=check(2);
+  assert.equal(recoveredNpm.release,true,"a read-only audit without completion can resume after restart");
+  const audit={...recoveredNpm,payload:JSON.stringify({version:1,status:"ok",candidates:[]}),rc:{code:0}};
+  assert.ok(step("dependency_normalize",audit)[1],"valid scanner output proves completion");
+  assert.deepEqual(step("dependency_normalize",audit),[null,null]);
+  restart();
+  assert.equal(check(2).release,false,"a completed audit stays held across restart");
+
+  reset();
+  offsiteNow=ends[1]+1000;
+  parse(1);
+  assert.equal(get(receipt(1)),undefined,"a child read can precede recovery of its parent");
+  assert.equal(check(0).release,false,"the current child read precludes a second effect");
+  assert.ok(parse(1)[1],"re-read links the original child once the parent is recovered");
+  assert.equal(get(receipt(1)).id,ids[1]);
+
+  reset();
+  const delayedFinish=deadline(0)+60_000;
+  const delivered=result(1).replace(iso(ends[1]),iso(delayedFinish));
+  offsiteNow=delayedFinish+1000;
+  assert.equal(parse(1,delivered)[1],null,"the restarted flow first needs the parent timestamp");
+  assert.equal(parse(0)[1],null,"an expired Core proof never requests new containers");
+  assert.equal(get(receipt(0)).used,false);
+  assert.equal(parse(1,delivered.replace(String(deadline(0)),String(deadline(0)+1)))[1],null);
+  const recoveredExisting=parse(1,delivered)[1];
+  assert.ok(recoveredExisting,"the host can prove it started the original child before the parent's expired cutoff");
+  parse(2,"");
+  assert.equal(check(1,recoveredExisting).release,true,"a fresh child result still admits its own successor");
+
+  reset();
+  parse(1,"");
+  assert.equal(check(0,parse(0,result(0,"failed"))[1]).release,true,"Core compatibility stop still releases");
+  for (let i=1;i<3;i++) {
+    const parent=i-1;
+    reset();
+    offsiteNow=ends[i]+1000;
+    set(receipt(parent),{id:ids[parent],at:starts[parent],finished:ends[parent],used:true,receipt:result(parent)});
+    if (i===1) parse(2,"");
+    const valid=parse(i)[1];
+    assert.ok(valid);
+    offsiteNow=deadline(i);
+    assert.equal(parse(i)[1],null,"the relative cutoff also blocks panel replays");
+    assert.equal(check(i,valid).release,false,"consumption rechecks the exclusive cutoff");
+    offsiteNow=Date.parse("2026-12-18T19:00:00Z");
+    assert.equal(parse(i)[1],null,"a morning receipt cannot release at 16:00 BRT");
+    const late=result(i).replace(iso(ends[i]),"2026-12-18T05:59:00.000Z");
+    offsiteNow=Date.parse("2026-12-18T06:00:00Z");
+    assert.equal(parse(i,late)[1],null,"03:00 BRT cuts off a recent terminal receipt");
+  }
+
+  for (const [i,name] of names.entries()) {
+    context.clear();
+    const persistent=()=>[...context.keys()].filter(key=>key.startsWith("persistent "));
+    const base="check_"+name+"_";
+    assert.equal(step(base+"sample",{payload:"reset",_daily_update_test:true}),null);
+    const parserId="daily_update_"+name+"_parse_result";
+    assert.deepEqual(resolvedWires("daily_update_"+base+"sample"),[[parserId]],"the editor button enters the real parser");
+    assert.equal(node("daily_update_"+base+"boundary").property,i===2?"_daily_update_test":"bound_preview_only");
+    assert.deepEqual(node("daily_update_"+base+"dry").links,["daily_update_dry_run_in"]);
+    for(const [payload,expected] of [["invalid",false],["valid",true],["valid",false]]) {
+      const sample=step(base+"sample",{payload,_daily_update_test:true});
+      const parsed=step(name+"_parse_result",sample)[1];
+      const audited=check(i,parsed);
+      assert.equal(audited.release,expected);
+      const final=expected&&i<2?step(names[i+1]+"_prepare",audited):audited;
+      assert.equal(final._daily_update_test,true);
+      if(expected&&i<2) {
+        const next="daily_update_"+names[i+1];
+        assert.deepEqual(node(next+"_route_test").wires[0],[next+"_request_test_out"]);
+        assert.deepEqual(node(next+"_request_test_out").links,["daily_update_dry_run_in"]);
+      }
+      step("dry_run_terminal",final);
+      assert.equal(memory.get("daily_update_last_dry_run_v1").dispatched,false);
+      assert.deepEqual(persistent(),[],"synthetic controls leave persistent context untouched");
     }
-    flow.set(key,accepted);
-    assert.equal(gate(refused),false);
-    assert.equal(step(base+"check",step(prefix+"parse_result",{payload:refused,rc:{code:0}})[1]).release,true);
+  }
+}
+{
+  const writer=node("daily_update_bound_queue_write");
+  assert.deepEqual(writer.libs,[{var:"fs",module:"fs"}]);
+  assert.equal(writer.outputs,2);
+  for (const stage of ["containers","codex_cli"]) {
+    const prefix="daily_update_"+stage;
+    const legacy=prefix+"_request_host";
+    assert.ok(!flows.some(n=>n.wires?.flat().includes(legacy)),"the exact old exec remains disconnected");
+    assert.deepEqual(node(prefix+"_route_test").wires,[[prefix+"_request_test_out"],[prefix+"_queue_out"]]);
+    assert.deepEqual(node(prefix+"_queue_out").links,["daily_update_bound_queue_in"]);
+    assert.deepEqual(node(prefix+"_queue_ack_in").wires,[[prefix+"_request_ack"]]);
+  }
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),"bound-stage-queue-"));
+  const run=new Function("msg","node","flow","Date","fs",writer.func);
+  const accessed=[];
+  const root="/run/daily-update-trigger";
+  const mapped=file=>{
+    accessed.push(file);
+    assert.ok(file===root || file.startsWith(root+"/"),file);
+    assert.equal(file.includes(".."),false);
+    return file===root?temp:path.join(temp,path.basename(file));
+  };
+  let linkedHook;
+  let syncFailure=false;
+  let fileSyncFailure=false;
+  const localFs={constants:fs.constants,promises:{
+    async open(file,...args) {
+      const handle=await fs.promises.open(mapped(file),...args);
+      const sync=handle.sync.bind(handle);
+      handle.sync=async()=>{
+        if ((file===root && syncFailure) || (file.startsWith(root+"/.") && fileSyncFailure)) {
+          throw Object.assign(Error("synthetic I/O failure"),{code:"EIO"});
+        }
+        return sync();
+      };
+      return handle;
+    },
+    async link(source,target) {
+      const from=mapped(source), to=mapped(target);
+      if (linkedHook) await linkedHook(to);
+      return fs.promises.link(from,to);
+    },
+    unlink:file=>fs.promises.unlink(mapped(file)),
+  }};
+  const state=new Map();
+  const memory={get:(key,scope)=>state.get(scope+" "+key),set:(key,value,scope)=>state.set(scope+" "+key,value)};
+  const parent="20261218T040600Z-60", finished=Date.parse("2026-12-18T04:07:00Z"), deadline=finished+600000;
+  const binding="parent_request="+parent+" deadline_ms="+deadline;
+  const claimKey="daily_bound_handoff_containers_v1", seenKey="daily_bound_seen_containers_v1";
+  const intent={release:true,bound_parent:parent,bound_deadline:deadline,bound_finished:finished,payload:{stage:"home-assistant-core"}};
+  const prepare=trace=>offsiteFn("containers_prepare")({...structuredClone(intent),_msgid:trace},runtimeNode,memory,OffsiteClock);
+  const observe=()=>memory.set(seenKey,{at:offsiteNow,empty:true},"memoryOnly");
+  const confirm=msg=>offsiteFn("containers_request_ack")(msg,runtimeNode,memory,OffsiteClock);
+  let input;
+  const submit=(msg=input)=>run(structuredClone(msg),runtimeNode,memory,OffsiteClock,localFs);
+  const paths=Object.fromEntries(["requested","processing","result"].map(s=>[s,path.join(temp,"containers-"+s)]));
+  const name=/^\d{8}T\d{6}Z-\d+$/;
+  const idOf=response=>response?.[0]?.payload.match(/ request_id=(\S+)/)?.[1];
+  const content=id=>id+"\n"+binding+"\n";
+  const unqueue=()=>{for(const file of Object.values(paths))fs.rmSync(file,{force:true});};
+  try {
+    offsiteNow=finished+1000;
+    memory.set("daily_receipt_core_v1",{id:parent,at:finished-60_000,finished,used:true,receipt:"verified"},"persistent");
+    observe();
+    const first=prepare("f004ac03aa00bb01");
+    const original=memory.get(claimKey,"persistent");
+    assert.equal(original.requestId,first.bound_request_id);
+    const orphan=path.join(temp,".containers-request-"+first.bound_request_id+"-interrupted");
+    fs.writeFileSync(orphan,content(first.bound_request_id));
+    memory.set(seenKey,undefined,"memoryOnly");
+    offsiteNow=original.at+60_000;
+    assert.equal(prepare("abcd1234"),null);
+    observe();
+    input=prepare("abcd1234");
+    assert.equal(input.bound_request_id,first.bound_request_id,"recover a crash after dispatching but before link");
+    assert.deepEqual(memory.get(claimKey,"persistent"),original);
+    assert.equal(await submit({...input,_daily_update_test:true}),null);
+    assert.equal(await submit({...input,bound_parent:"../invalid"}),null);
+    assert.deepEqual(accessed,[],"TESTE and rejected inputs never touch the queue");
+    const replies=await Promise.all([submit(),submit({...input,_msgid:"beef1234"})]);
+    const id=idOf(replies[0]);
+    assert.match(id,name);
+    assert.equal(id,first.bound_request_id);
+    assert.equal(fs.readFileSync(orphan,"utf8"),content(id),"a pre-crash temp does not block or get replaced by the retry");
+    fs.rmSync(orphan);
+    assert.match(replies[0][0].payload,/ status=accepted /);
+    assert.match(replies[1][0].payload,/ status=busy request_id=none$/);
+    assert.equal(fs.readFileSync(paths.requested,"utf8"),content(id));
+    assert.equal(fs.statSync(paths.requested).mode&0o777,0o660);
+    assert.deepEqual(fs.readdirSync(temp),["containers-requested"]);
+    const repeat=async()=>assert.match((await submit())[0].payload,new RegExp(" status=coalesced request_id="+id+" "+binding+"$"));
+    await repeat();
+    fs.renameSync(paths.requested,paths.processing);
+    await repeat();
+    fs.rmSync(paths.processing);
+    fs.writeFileSync(paths.result,"host-update stage=containers status=success request_id="+id+
+      " started_at=2026-12-18T04:07:01Z finished_at=2026-12-18T04:08:01Z "+binding+" stage=containers stage_exit=0\n");
+    await repeat();
+    offsiteNow=original.at+120_000;
+    await repeat(); // Expiry allows confirming prior execution.
+    observe();
+    assert.equal(prepare("aa0455"),null,"a fresh read cannot renew an expired publication window");
+    unqueue();
+    assert.match((await submit())[0].payload,/ status=expired request_id=none$/);
+    offsiteNow=deadline;
+    assert.match((await submit())[0].payload,/ status=expired request_id=none$/);
+    assert.deepEqual(fs.readdirSync(temp),[]);
+
+    offsiteNow=original.at+65_000;
+    fs.writeFileSync(paths.result,"host-update stage=containers status=running request_id=20261218T040740Z-77"+
+      " started_at=2026-12-18T04:07:40Z parent_request=20261218T040000Z-1 deadline_ms="+deadline+"\n");
+    assert.match((await submit())[0].payload,/ status=busy request_id=none$/);
+    assert.equal(fs.existsSync(paths.requested),false,"a new unbound observation blocks publication even after the earlier empty read");
+    fs.rmSync(paths.result);
+    linkedHook=async target=>fs.writeFileSync(target,"foreign\n", {flag:"wx"});
+    assert.match((await submit())[0].payload,/ status=busy request_id=none$/);
+    assert.equal(fs.readFileSync(paths.requested,"utf8"),"foreign\n","no overwrite under a race");
+    assert.deepEqual(fs.readdirSync(temp),["containers-requested"]);
+    linkedHook=undefined;
+    unqueue();
+    fileSyncFailure=true;
+    assert.equal(await submit(),null);
+    assert.deepEqual(fs.readdirSync(temp),[],"a failure before publication leaves no queued effect");
+    fileSyncFailure=false;
+    syncFailure=true;
+    assert.equal(await submit(),null,"publication with unknown durability cannot invent an ACK");
+    assert.equal(fs.readFileSync(paths.requested,"utf8"),content(id));
+    syncFailure=false;
+    const afterLink=await submit();
+    assert.equal(idOf(afterLink),id,"restart after link reconciles the originally published request");
+    fs.renameSync(paths.requested,paths.processing);
+    const hostReserved=await submit();
+    assert.equal(idOf(hostReserved),id,"a host processing file proves the original reservation");
+    assert.equal(fs.existsSync(paths.requested),false,"no new request after host reservation");
+    confirm(hostReserved[0]);
+    assert.equal(memory.get(claimKey,"persistent").phase,"released");
+    assert.equal(await submit(),null,"an accepted request no longer enters the writer");
+    unqueue();
+    memory.set(claimKey,original,"persistent");
+    memory.set("daily_receipt_containers_v1",undefined,"persistent");
+    fs.symlinkSync("outside",paths.processing);
+    assert.equal(await submit(),null,"an existing symlink cannot be followed or replaced");
+    assert.equal(fs.existsSync(paths.requested),false);
+    unqueue();
+
+    const manual={_msgid:"5abc12", bound_stage_args:"manual-codex-cli",
+      payload:{event:"host_update_stage_requested",stage:"codex-cli",source:"manual"}};
+    const manualAck=await submit(manual);
+    assert.equal(manualAck[0],null);
+    assert.match(manualAck[1].payload,/^host-update-request stage=codex-cli status=accepted request_id=\S+$/);
+    assert.match(fs.readFileSync(path.join(temp,"codex-cli-requested"),"utf8"),/\nmode=manual\n$/);
+    assert.match((await submit(manual))[1].payload,/status=busy request_id=none$/);
+    assert.ok(Buffer.byteLength(writer.func)<=8000);
+  } finally {
+    fs.rmSync(temp,{recursive:true,force:true});
   }
 }
 assert.equal(JSON.parse(node("daily_update_dependency_policy").rules[0].to).auto_apply,false);
@@ -1369,7 +1708,7 @@ console.log("Daily host update flow contracts are valid");
   }
   assert.deepEqual(node("daily_update_report_route").wires,[["daily_update_report_dry"],["daily_update_report_publish"]]);
   assert.equal(node("daily_update_report_tick").once,false);
-  for(const id of ["codex_cli","eva_exposure","codex_models","vault","tailscale"]) {
+  for(const id of ["eva_exposure","codex_models","vault","tailscale"]) {
     assert.match(node("daily_update_"+id+"_parse_result").func,/audience: "owner"/);
   }
   console.log("Daily status replay passed for",packets.length/2,"MCP sensor states.");

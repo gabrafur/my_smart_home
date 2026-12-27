@@ -155,6 +155,13 @@ def admit(root, now):
 
 
 CORE = "home-assistant-core"
+CONTAINERS = "containers"
+CODEX = "codex-cli"
+FOLLOWUPS = {CONTAINERS: CORE, CODEX: CONTAINERS}
+IMAGES = ("portainer", "mosquitto", "matter_server", "zigbee2mqtt", "appdaemon", "nodered")
+IMAGE_OUTCOMES = ("held", "current", "converged")
+CORE_GATES = ("unsupported_icloud_core_version", "unsupported_pyicloud_version",
+              "compatibility_unconfirmed", "compatibility_probe_timeout")
 PACKAGES = ("dropbear", "dropbear_bin", "bluez", "libtomcrypt1", "docker_ce", "docker_ce_cli",
             "docker_ce_rootless_extras", "containerd_io", "docker_compose_plugin",
             "docker_buildx_plugin", "docker_model_plugin")
@@ -173,8 +180,17 @@ def cycle(root, requested):
 
 def seal_result(root, stage, identity, line):
     claim = cycle(root, request_time(identity))
-    marker = fields(claim / ("core" if stage == CORE else "update"))
-    if (marker["core_request" if stage == CORE else "dietpi_request"] != identity
+    if stage in FOLLOWUPS:
+        marker = fields(claim / stage)
+        seen = followup_receipt(line, stage)
+        if (seen["request_id"] != identity or seen["finished_at"] is None
+                or any(seen[key] != marker[key] for key in ("parent_request", "deadline_ms"))):
+            raise ValueError("invalid bound terminal receipt")
+        identity_key = "child_request"
+    else:
+        marker = fields(claim / ("core" if stage == CORE else "update"))
+        identity_key = "core_request" if stage == CORE else "dietpi_request"
+    if (marker[identity_key] != identity
             or not re.fullmatch(r"[A-Za-z0-9_.:=, -]{1,1024}", line)
             or not any(line.startswith(f"host-update stage={stage} status={status} request_id={identity} ")
                        for status in ("success", "deferred", "failed"))):
@@ -323,11 +339,225 @@ def reserve_update(root, now, expected, resuming, stage_name="dietpi"):
     return 0
 
 
+def followup_receipt(line, stage):
+    # Codex CLI's detail contains a second status field. Match only the fixed
+    # worker envelope so that field cannot substitute for the operation state.
+    match = re.fullmatch(
+        rf"host-update stage={stage} status=(?P<status>running|success|failed|deferred) "
+        rf"request_id=(?P<request_id>{ID.pattern}) started_at=(?P<started_at>[^ ]+)"
+        r"(?: finished_at=(?P<finished_at>[^ ]+)(?: exit_code=[1-9][0-9]{0,2})?)?"
+        rf"(?: parent_request=(?P<parent_request>{ID.pattern}) deadline_ms=(?P<deadline_ms>[0-9]{{13}}))?"
+        r"(?: [A-Za-z0-9_.:=, -]*)?",
+        line,
+    )
+    if not match or len(line) > 1024:
+        raise ValueError("invalid follow-up receipt")
+    receipt = match.groupdict()
+    if (receipt["status"] == "running") != (receipt["finished_at"] is None):
+        raise ValueError("invalid follow-up receipt state")
+    if (receipt["parent_request"] is None and " parent_request=" in line
+            or receipt["deadline_ms"] is None and " deadline_ms=" in line
+            or line.count(" parent_request=") > 1 or line.count(" deadline_ms=") > 1):
+        raise ValueError("ambiguous follow-up binding")
+    return receipt
+
+
+def read_followup_result(path, stage):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 1025:
+        raise ValueError("follow-up receipt is not a bounded regular file")
+    glued = path.read_text()
+    if not glued.endswith("\n"):
+        raise ValueError("incomplete follow-up receipt")
+    return glued, followup_receipt(glued[:-1], stage)
+
+
+def sealed_parent(daily, claim, stage):
+    sealed = claim / (stage + "-result")
+    published = daily / sealed.name
+    proof = fields(sealed)
+    fields(published)
+    if (sealed.read_bytes() != published.read_bytes()
+            or any((daily / (stage + "-" + name)).exists() for name in ("requested", "processing"))
+            or any(daily.glob(stage + "-unresolved-*"))):
+        raise ValueError("missing exact parent projection")
+    return proof
+
+
+def verified_core(daily, claim, intent, copy, deadline):
+    dietpi, began, ended = core_parent(daily, claim, intent)
+    core = sealed_parent(daily, claim, CORE)
+    identity = core["request_id"]
+    marker = fields(claim / "core")
+    start, finish = instant(core["started_at"]), instant(core["finished_at"])
+    success = (core.get("status") == "success" and core.get("stage_exit") == "0"
+               and "exit_code" not in core and "reason" not in core
+               and core.get("publication") in (None, "deferred")
+               and core.get("image_homeassistant") in IMAGE_OUTCOMES)
+    gate = (core.get("status") == "failed" and core.get("reason") in CORE_GATES
+            and core.get("stage_exit") == core.get("exit_code")
+            and re.fullmatch(r"[1-9][0-9]{0,2}", core.get("stage_exit", ""))
+            and int(core["stage_exit"]) <= 255)
+    if (not instant(copy["finished_at"]) <= request_time(dietpi) <= began <= ended
+            or not ended <= request_time(identity) <= start <= finish
+            or not start < min(ended + timedelta(minutes=10), deadline)
+            or marker != dict(request_id=intent["request_id"], git_request=intent["git_request"],
+                              dietpi_request=dietpi, core_request=identity)
+            or not dict(stage=CORE, dietpi_request=dietpi, offsite_request=intent["request_id"],
+                        git_request=intent["git_request"], mode="production", readiness="ok").items() <= core.items()
+            or not (success or gate)):
+        raise ValueError("Core parent not verified")
+    return identity, finish
+
+
+def verified_containers(daily, claim, intent, core, core_finished, cutoff):
+    image = sealed_parent(daily, claim, CONTAINERS)
+    marker = fields(claim / CONTAINERS)
+    identity = image["request_id"]
+    started, finished = instant(image["started_at"]), instant(image["finished_at"])
+    reserved_until = datetime.fromtimestamp(int(marker["deadline_ms"]) / 1000, timezone.utc)
+    if (marker != dict(request_id=intent["request_id"], git_request=intent["git_request"],
+                       child_request=identity, parent_request=core, deadline_ms=image["deadline_ms"])
+            or not dict(stage=CONTAINERS, status="success", stage_exit="0", mode="production",
+                        readiness="ok", parent_request=core).items() <= image.items()
+            or "exit_code" in image or "reason" in image
+            or image.get("publication") not in (None, "deferred")
+            or any(image.get("image_" + service) not in IMAGE_OUTCOMES for service in IMAGES)
+            or not core_finished <= request_time(identity) <= started <= finished
+            or not started < reserved_until <= min(core_finished + timedelta(minutes=10), cutoff)):
+        raise ValueError("containers parent not verified")
+    return identity, finished
+
+
+def present(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def replay_followup(daily, claim, stage, request, parent, deadline, resuming, now):
+    marker = claim / stage
+    seal = claim / (stage + "-result")
+    published = daily / seal.name
+    reserved = present(marker)
+    sealed = present(seal)
+    previous, projection = None, None
+    if present(published):
+        try:
+            previous, projection = read_followup_result(published, stage)
+            if (projection["finished_at"] is not None
+                    and not instant(projection["started_at"]) <= instant(projection["finished_at"]) <= now):
+                return 77
+        except (OSError, ValueError):
+            return 77
+    if not sealed:
+        # A validated processing rename is not a runtime attempt. Absent a
+        # claim, this worker cannot have started the effect. Existing receipts
+        # for this child or parent keep the resumption ambiguous.
+        if reserved or projection and (projection["status"] == "running"
+                                       or projection["request_id"] == request
+                                       or projection["parent_request"] == parent):
+            return 77
+        if projection and instant(projection["finished_at"]).date() >= request_time(request).astimezone(LOCAL).date():
+            if resuming:
+                return 77
+            # A legacy containers result or a missing private bound seal can
+            # claim this cycle. A CLI manual result before the parent's effect
+            # cannot belong to the new bound handoff.
+            if (stage != CODEX or projection["parent_request"] is not None
+                    or instant(projection["finished_at"]) > request_time(parent)):
+                return 79
+        return None
+
+    try:
+        final, terminal = read_followup_result(seal, stage)
+    except (OSError, ValueError):
+        return 77
+    bound = {"parent_request": parent, "deadline_ms": deadline}
+    if terminal["finished_at"] is None or not instant(terminal["started_at"]) <= instant(terminal["finished_at"]) <= now:
+        return 77
+    if any(terminal[key] != value for key, value in bound.items()):
+        return 79
+    if reserved:
+        recorded = fields(marker)
+        if (recorded.get("child_request") != terminal["request_id"]
+                or any(recorded.get(key) != value for key, value in bound.items())):
+            return 77
+    if previous == final:
+        return 76
+    if (reserved and resuming and terminal["request_id"] == request and projection
+            and projection["status"] == "running"
+            and all(projection[key] == terminal[key] for key in ("request_id", "started_at", *bound))):
+        print(final.rstrip("\n"))
+        return 80
+    if (projection and projection["request_id"] != terminal["request_id"]
+            and projection["finished_at"] is not None
+            and instant(projection["started_at"]) >= instant(terminal["finished_at"])):
+        return 79  # Preserve a later terminal. The requested bound operation remains sealed.
+    return 77
+
+
+def followup_window(root, daily, claim, stage, requested, parent, expires, now):
+    intent = fields(claim / "intent")
+    copy = fields(daily / "offsite-backup-result")
+    start = requested.astimezone(LOCAL).replace(hour=1, minute=0, second=0, microsecond=0)
+    cutoff = start + timedelta(hours=2)
+    if (intent.get("status") != "success" or not dependencies_ready(root, now)
+            or not start <= instant(copy["started_at"]) < start + timedelta(minutes=20)
+            or copy.get("request_id") != intent["request_id"] or copy.get("git_request") != intent["git_request"]
+            or copy.get("git_status") != "success"
+            or fields(root / "homeassistant/.git-backup-trigger/result")["request_id"] != intent["git_request"]):
+        raise ValueError("unbound follow-up cycle")
+    core, core_finished = verified_core(daily, claim, intent, copy, cutoff)
+    required, finished = (core, core_finished) if stage == CONTAINERS else verified_containers(
+        daily, claim, intent, core, core_finished, cutoff)
+    deadline = datetime.fromtimestamp(int(expires) / 1000, timezone.utc)
+    if (required != parent or not finished <= requested <= now < deadline <= min(cutoff, finished + timedelta(minutes=10))
+            or now - requested > timedelta(seconds=120)):
+        raise ValueError("expired or unbound follow-up")
+    return intent, deadline
+
+
+def reserve_followup(root, now, expected, resuming, stage):
+    daily = root / "homeassistant/.daily-update-trigger"
+    queued = daily / (stage + "-processing")
+    if queued.is_symlink() or not queued.is_file() or queued.stat().st_size > 128:
+        raise ValueError("invalid bound queue entry")
+    match = re.fullmatch(rf"({ID.pattern})\nparent_request=({ID.pattern}) deadline_ms=([0-9]{{13}})\n",
+                         queued.read_bytes().decode("ascii"))
+    if not match or match[1] != expected:
+        return 77 if resuming else 78
+    identity, parent, expires = match.groups()
+    requested = request_time(identity)
+    claim = cycle(root, requested)
+    previous = replay_followup(daily, claim, stage, identity, parent, expires, resuming, now)
+    if previous is not None:
+        return previous
+    if any(path.name.startswith(stage + "-unresolved-") for path in daily.iterdir()):
+        return 77 if resuming else 78
+    try:
+        intent, deadline = followup_window(root, daily, claim, stage, requested, parent, expires, now)
+    except (FileNotFoundError, ValueError, KeyError):
+        return 78  # No earlier attempt and insufficient evidence for a new reservation.
+
+    binding = f"parent_request={parent} deadline_ms={expires}"
+    record(claim / stage, f"request_id={intent['request_id']} git_request={intent['git_request']} "
+           f"child_request={identity} {binding}")
+    effect_time = datetime.now(LOCAL)
+    if not requested <= effect_time < deadline or effect_time - requested > timedelta(seconds=120):
+        return 78
+    lower = int(requested.timestamp()) * 1_000_000
+    upper = min(int(expires) * 1000, lower + 120_000_001)
+    print(f"admission_from={lower} admission_until={upper} {binding}")
+    return 0
+
+
 def main():
     now = datetime.now(LOCAL)
     if sys.argv[1:] == ["dependencies"]:
         return 0 if dependencies_ready(ROOT, now) else 75
-    if len(sys.argv) == 5 and sys.argv[1] == "seal-result" and sys.argv[2] in ("dietpi", CORE):
+    if len(sys.argv) == 5 and sys.argv[1] == "seal-result" and sys.argv[2] in ("dietpi", CORE, *FOLLOWUPS):
         seal_result(ROOT, *sys.argv[2:])
         return 0
     if len(sys.argv) == 4 and sys.argv[1] in ("reserve-update", "reserve-core") and sys.argv[3] in ("true", "false"):
@@ -336,6 +566,12 @@ def main():
             return reserve_update(ROOT, now, sys.argv[2], resuming, CORE if sys.argv[1] == "reserve-core" else "dietpi")
         except (FileNotFoundError, ValueError, KeyError):
             return 77 if resuming else 78  # A new request failed admission before execution.
+    if len(sys.argv) == 4 and sys.argv[1] in ("reserve-containers", "reserve-codex-cli"):
+        resuming = sys.argv[3] == "true"
+        try:
+            return reserve_followup(ROOT, now, sys.argv[2], resuming, sys.argv[1].removeprefix("reserve-"))
+        except (FileNotFoundError, ValueError, KeyError):
+            return 77 if resuming else 78
     if sys.argv[1:] == ["admit"]:
         admit(ROOT, now)
         return 0

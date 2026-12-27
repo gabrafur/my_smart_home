@@ -54,7 +54,10 @@ restore_request() {
 # A lost worker after admission cannot prove whether a stop already ran.
 # Preserve its request. Repeated observer reads keep the same terminal signature.
 unresolved() {
-  publish_result "host-update stage=$stage status=failed request_id=$request_id finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) reason=maintenance_receipt_missing readiness=unknown"
+  case "$reservation" in
+    reserve-containers|reserve-codex-cli) ;; # Keep the bound running receipt on interruption.
+    *) publish_result "host-update stage=$stage status=failed request_id=$request_id finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) reason=maintenance_receipt_missing readiness=unknown" ;;
+  esac
   mv "$processing_file" "$trigger_dir/$stage-unresolved-$$"
   exit 70
 }
@@ -64,6 +67,13 @@ if [ "$trigger_dir" = "$repo_root/homeassistant/.daily-update-trigger" ]; then
   case "$stage" in
     dietpi) reservation=reserve-update ;;
     home-assistant-core) reservation=reserve-core ;;
+    containers) reservation=reserve-containers ;;
+    codex-cli)
+      if ! { [ ! -L "$processing_file" ] &&
+        printf '%s\n' "$request_id" | LC_ALL=C grep -Eq '^[0-9]{8}T[0-9]{6}Z-[0-9]+$' &&
+        printf '%s\nmode=manual\n' "$request_id" | cmp -s - "$processing_file"; }; then
+        reservation=reserve-codex-cli
+      fi ;;
   esac
 fi
 if [ -n "$reservation" ]; then
@@ -96,6 +106,9 @@ EOF
   upper=${upper#admission_until=}
   case "$lower:$upper" in *[!0-9:]*|:*|*:) exit 70 ;; esac
   [ "$lower" -lt "$upper" ] && [ -n "$git_binding" ] || exit 70
+  # Success in either bound successor means this invocation made the first
+  # durable reservation, even if it inherited the earlier queue rename.
+  case "$reservation" in reserve-containers|reserve-codex-cli) resuming=false ;; esac
 fi
 case "$stage:$resuming" in
   offsite-backup:true|dietpi:true|home-assistant-core:true|containers:true|codex-cli:true|raspberry-vault:true)
@@ -140,8 +153,8 @@ if [ -n "$reservation" ]; then
   output="$receipt_dir/$stage-detail"
   trap 'rm -f -- "$output"; rmdir -- "$receipt_dir"' EXIT
 fi
-case "$stage" in
-  codex-cli|raspberry-vault)
+case "$stage:$reservation" in
+  codex-cli:|raspberry-vault:)
     receipt_dir=$(mktemp -d "$trigger_dir/.$stage.XXXXXXXX")
     output="$receipt_dir/$stage-detail"
     trap 'rm -f -- "$output"; rmdir -- "$receipt_dir"' EXIT ;;
@@ -169,7 +182,7 @@ if [ -f "$output" ] && [ ! -L "$output" ]; then
     detail=$(sed -n '1p' "$output" | tr -cd 'A-Za-z0-9_.:= -')
   fi
 fi
-if [ -n "$reservation" ]; then
+if [ -n "$reservation" ] && [ "$stage" != codex-cli ]; then
   # Exit zero alone is not the executor's production receipt. The readiness
   # gate below still checks its value and preserves degraded service facts.
   if [ "$status" -eq 0 ] && ! { [ -n "$detail" ] &&
@@ -179,7 +192,7 @@ if [ -n "$reservation" ]; then
       {
         for (i=1; i<=NF; i++) {
           if (split($i, pair, "=") != 2 || !length(pair[2]) || seen[pair[1]]++) exit 1
-          if (pair[1] ~ /^(status|request_id|started_at|finished_at|exit_code|dietpi_request|offsite_request|git_request)$/) exit 1
+          if (pair[1] ~ /^(status|request_id|started_at|finished_at|exit_code|dietpi_request|offsite_request|git_request|parent_request|deadline_ms)$/) exit 1
           field[pair[1]]=pair[2]
         }
         # Degraded readiness is diagnosed by the existing gate below.
@@ -187,6 +200,11 @@ if [ -n "$reservation" ]; then
         if (stage == "home-assistant-core") {
           if (field["image_homeassistant"] !~ /^(held|current|converged)$/ ||
               !(NF == 5 || (NF == 6 && field["publication"] == "deferred"))) exit 1
+        } else if (stage == "containers") {
+          if (!(NF == 10 || (NF == 11 && field["publication"] == "deferred"))) exit 1
+          count=split("portainer mosquitto matter_server zigbee2mqtt appdaemon nodered", images, " ")
+          for (i=1; i<=count; i++)
+            if (field["image_" images[i]] !~ /^(held|current|converged)$/) exit 1
         } else {
           if (NF != 17 || field["failure_stage"] !~ /^(complete|none)$/ ||
               field["containers_restarted"] !~ /^([0-9]+|unknown)$/) exit 1
@@ -206,6 +224,7 @@ elif [ "$output" != "$detail_file" ]; then
   # Check the host protocol, including the helper's own terminal result.
   # A zero exit without a complete receipt is an unconfirmed operation.
   if [ "$status" -eq 0 ] && ! { [ -f "$output" ] && [ ! -L "$output" ] &&
+    { [ -z "$reservation" ] || printf '%s\n' "$detail" | cmp -s - "$output"; } &&
     LC_ALL=C awk -v stage="$stage" '
       function version(s, parts) {
         sub(/^v/,"",s)

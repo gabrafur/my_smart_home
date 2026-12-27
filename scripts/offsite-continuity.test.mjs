@@ -40,7 +40,7 @@ function fixture(t) {
       .replaceAll('/run/git-backup-trigger',git)
       .replace('if on_pi; then', 'if [ "$FIXTURE_PI" = yes ]; then')
       .replace('now = datetime.now(LOCAL)', 'now = instant(os.getenv("CLOCK", "2026-12-18T04:01:05Z"))')
-      .replace('effect_time = datetime.now(LOCAL)', 'effect_time = instant(os.getenv("EFFECT_CLOCK", os.getenv("CLOCK", "2026-12-18T04:01:05Z")))')
+      .replaceAll('effect_time = datetime.now(LOCAL)', 'effect_time = instant(os.getenv("EFFECT_CLOCK", os.getenv("CLOCK", "2026-12-18T04:01:05Z")))')
       .replace('end = datetime.now(LOCAL)', 'end = instant("2026-12-18T04:02:20Z")');
     write(path.join(scripts,file), contents);
   }
@@ -49,7 +49,9 @@ if [ -f after-sync ]; then CLOCK=$(cat after-sync); fi
 case "$*" in
   +%H%M) echo "$MINUTE";;
   +%s%6N) /usr/bin/date -u -d "$CLOCK" +%s%6N;;
-  -u*) if [ -f homeassistant/.daily-update-trigger/home-assistant-core-processing ]; then echo "$CLOCK"
+  -u*) if [ -f homeassistant/.daily-update-trigger/home-assistant-core-processing ] ||
+          [ -f homeassistant/.daily-update-trigger/containers-processing ] ||
+          [ -f homeassistant/.daily-update-trigger/codex-cli-processing ]; then echo "$CLOCK"
        elif [ -f homeassistant/.daily-update-trigger/dietpi-processing ]; then
          if [ -n "$FINISH" ] && [ -f dietpi-calls ]; then echo "$FINISH"; else echo "$CLOCK"; fi
        elif [ -f starts ]; then echo 2026-12-18T04:02:20Z
@@ -603,6 +605,92 @@ exit "$STAGE_CODE"
   return {...f, file, start, seal:path.join(claim,"dietpi-result"), marker:path.join(claim,"core"),
     terminal:path.join(claim,core+"-result"), effects:path.join(f.root,"core-calls")};
 }
+
+const containers = "containers";
+const codexCli = "codex-cli";
+const containersId = "20261218T040430Z-93";
+const cliId = "20261218T040500Z-94";
+const successorClock = (time) => "2026-12-18T" + time + "Z";
+
+function successorsFixture(t) {
+  const f = coreFixture(t);
+  assert.equal(f.start(), 0);
+  f.write(path.join(f.root, "scripts/run-daily-host-update.sh"), `#!/bin/sh
+set -eu
+echo "$DAILY_OPERATION_ID" >> successor-calls
+case "$1" in
+  containers) echo 'stage=containers stage_exit=0 readiness=ok image_portainer=current image_mosquitto=held image_matter_server=current image_zigbee2mqtt=converged image_appdaemon=current image_nodered=current mode=production' ;;
+  codex-cli) echo 'stage=codex-cli stage_exit=0 codex-cli-update status=success action=current from=1.2.3 to=1.2.3 mode=production' ;;
+  *) exit 64 ;;
+esac > "$DAILY_UPDATE_DETAIL_FILE"
+`);
+  const queue = (next, request, parent, deadline, phase = "requested") => {
+    f.write(path.join(f.daily, next + "-" + phase), `${request}\nparent_request=${parent} deadline_ms=${Date.parse(successorClock(deadline))}\n`);
+  };
+  const run = (next, time) => f.host(stage, [next], { CLOCK: successorClock(time) });
+  const calls = () => {
+    const file = path.join(f.root, "successor-calls");
+    return fs.existsSync(file) ? f.read(file).trim().split("\n") : [];
+  };
+  const projection = (next) => path.join(f.daily, next + "-result");
+  const privateFile = (name) => path.join(path.dirname(f.marker), name);
+  return { ...f, queue, run, calls, projection, privateFile };
+}
+
+test("bound successors use the same ID after pre-reservation recovery and replay", t => {
+  const f = successorsFixture(t);
+  f.queue(containers, containersId, coreId, "04:14:15", "processing");
+  assert.equal(f.run(containers, "04:04:35"), 0);
+  assert.match(f.read(f.projection(containers)), new RegExp(`request_id=${containersId} .*parent_request=${coreId}`));
+  assert.equal(f.read(f.projection(containers)), f.read(f.privateFile(containers + "-result")));
+  f.queue(containers, "20261218T040437Z-95", coreId, "04:14:15");
+  assert.equal(f.run(containers, "04:04:40"), 0);
+  f.queue(codexCli, cliId, containersId, "04:14:35");
+  assert.equal(f.run(codexCli, "04:05:08"), 0);
+  assert.equal(f.read(f.projection(codexCli)), f.read(f.privateFile(codexCli + "-result")));
+  assert.deepEqual(f.calls(), [containersId, cliId]);
+});
+
+test("bound successor rechecks the deadline after syncing and preserves the terminal receipt", t => {
+  const f = successorsFixture(t);
+  f.queue(containers, containersId, coreId, "04:04:43");
+  f.write(path.join(f.root, "scripts/sync"), `#!/bin/sh
+set -eu
+/usr/bin/sync "$@"
+case "$*" in
+  */.daily-update-trigger)
+    if grep -q 'status=running ' "${f.projection(containers)}"; then
+      echo "2026-12-18T04:04:43Z" > after-sync
+    fi ;;
+esac
+`);
+  assert.equal(f.run(containers, "04:04:40"), 75);
+  assert.match(f.read(f.projection(containers)), /status=deferred .*reason=admission_expired effect=not_started/);
+  assert.equal(f.read(f.projection(containers)), f.read(f.privateFile(containers + "-result")));
+  assert.deepEqual(f.calls(), []);
+});
+
+test("a reserved successor without a result cannot execute again", t => {
+  const f = successorsFixture(t);
+  const deadline = "04:14:15";
+  f.queue(containers, containersId, coreId, deadline, "processing");
+  const reserved = `request_id=${stageId} git_request=${id} child_request=${containersId} parent_request=${coreId} deadline_ms=${Date.parse(successorClock(deadline))}\n`;
+  f.write(f.privateFile(containers), reserved);
+  assert.equal(f.run(containers, "04:04:36"), 70);
+  assert.deepEqual(f.calls(), []);
+  assert.equal(f.read(f.privateFile(containers)), reserved);
+  assert.equal(fs.existsSync(f.projection(containers)), false);
+  assert.equal(fs.readdirSync(f.daily).filter(name => name.startsWith("containers-unresolved-")).length, 1);
+});
+
+test("a same-day receipt cannot authorize the afternoon CLI update", t => {
+  const f = successorsFixture(t);
+  f.queue(containers, containersId, coreId, "04:14:15");
+  assert.equal(f.run(containers, "04:04:35"), 0);
+  f.queue(codexCli, "20261218T190000Z-96", containersId, "19:05:00");
+  assert.equal(f.run(codexCli, "19:00:05"), 70);
+  assert.deepEqual(f.calls(), [containersId]);
+});
 
 test("Core admission: the flow reconciles the real worker receipt after a lost ACK", t=>{
   const f=coreFixture(t);
