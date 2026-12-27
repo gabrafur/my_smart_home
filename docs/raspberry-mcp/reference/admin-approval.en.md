@@ -296,6 +296,14 @@ sealed plan and must cover all effects of the apply and rollback scripts.
 `null` means an absent file. An `apply` script also requires `check` and
 `rollback`.
 
+High-risk access plans that replace Node-RED controls can seal one or two
+canonical hashes in `rollback_flow_sha256`. Use the reviewed baseline and,
+when applicable, the reviewed graph after its exact reversal. Direct rollback
+checks the saved flow under the house lock before marking the plan for rollback.
+Both direct and automatic recovery check it before restoring the control files.
+If the forward graph is still active, keep its controls and use the protected
+Node-RED reversal first.
+
 ## Installation
 
 Installation is a high-risk access change. It replaces

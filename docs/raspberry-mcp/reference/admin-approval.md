@@ -294,6 +294,14 @@ plano selado e deve cobrir todos os efeitos de aplicação e reversão.
 `null` indica arquivo ausente. Um script `apply` exige também `check` e
 `rollback`.
 
+Planos de acesso de alto risco que trocam controles do Node-RED podem selar
+um ou dois hashes canônicos em `rollback_flow_sha256`. Use a base revisada e,
+quando aplicável, o grafo revisado após sua reversão exata. A volta direta
+confere o fluxo salvo sob a trava da casa antes de marcar o plano para volta.
+A volta direta e a recuperação automática conferem o fluxo antes de restaurar
+os arquivos de controle. Se o grafo da ida ainda estiver ativo, mantenha seus
+controles e use primeiro a reversão protegida do Node-RED.
+
 ## Instalação
 
 A instalação é uma mudança de acesso, de alto risco. Ela troca

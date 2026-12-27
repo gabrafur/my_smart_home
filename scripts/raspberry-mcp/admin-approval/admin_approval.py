@@ -261,8 +261,9 @@ def validate(plan):
     need(type(plan) is dict and type(plan.get('schema')) is int and plan['schema'] in (1, 2), 'plan_refused')
     gate_plan = plan['schema'] == 2
     fields = ('schema', 'domain', 'risk', 'reason', 'baseline', 'summary', 'review', 'files', 'scripts')
-    effect_fields = ('script_targets',) if not gate_plan and 'script_targets' in plan else ()
-    exact(plan, fields + (('gate_hold',) if gate_plan else ()) + effect_fields)
+    extra = ('gate_hold',) if gate_plan else tuple(
+        key for key in ('script_targets', 'rollback_flow_sha256') if key in plan)
+    exact(plan, fields + extra)
     need(plan['domain'] in DOMAINS and plan['risk'] in ('medium', 'high'), 'plan_refused')
     if gate_plan:
         gate = plan['gate_hold']
@@ -286,7 +287,7 @@ def validate(plan):
     need(type(files) is list and len(files) <= 64 and type(scripts) is dict and set(scripts) <= {*SCRIPTS, PRECHECK}
          and (gate_plan or files or 'apply' in scripts), 'plan_refused')
     need(set(scripts) - {PRECHECK} in (set(), {'check'}, set(SCRIPTS)), 'check_and_rollback_required')
-    if effect_fields:
+    if 'script_targets' in plan:
         paths = plan['script_targets']
         need('apply' in scripts and type(paths) is list and 1 <= len(paths) <= 64
              and all(type(path) is str for path in paths) and len(set(paths)) == len(paths),
@@ -304,6 +305,13 @@ def validate(plan):
                  and all(type(n) is int and n >= 0 for n in entry[1:]) and entry[1] <= 0o777, 'file_refused')
         need(item['before'] != item['after'] and (item['after'] is None) == (item['source'] is None), 'file_refused')
         need(item['source'] is None or NAME.fullmatch(item['source']), 'file_refused')
+    if 'rollback_flow_sha256' in plan:
+        graphs = plan['rollback_flow_sha256']
+        need(plan['domain'] == 'access' and plan['risk'] == 'high'
+             and any(NODERED_SELECTION_CONTROL.search(path) for path in seen)
+             and type(graphs) is list and 1 <= len(graphs) <= 2
+             and all(valid_id(graph, SHA) for graph in graphs)
+             and len(set(graphs)) == len(graphs), 'rollback_flow_scope_invalid')
     for item in scripts.values():
         exact(item, ('source', 'sha256'))
         need(NAME.fullmatch(item['source']) and valid_id(item['sha256'], SHA), 'script_refused')
@@ -520,6 +528,7 @@ def check_declines(base, plan):
 def check_request_preconditions(base, plan):
     untouched(plan)
     check_dossier_rounds(base, plan)
+    check_rollback_flow(plan)
     script(base, plan, PRECHECK)
 
 
@@ -652,6 +661,7 @@ def dossier_selection_conflict():
 
 def ready(base, plan, deadline):
     """Nothing is spent yet: give a passing condition a moment, never past the window."""
+    check_rollback_flow(plan)
     if PRECHECK not in plan['scripts']:
         return
     limit = min(time.time() + PRECHECK_RETRY, deadline)
@@ -765,11 +775,22 @@ def reversible(plan):
     return now
 
 
+def check_rollback_flow(plan):
+    if 'rollback_flow_sha256' in plan:
+        flow = HOUSE / 'nodered' / 'flows.json'
+        with parent(flow) as folder:
+            content, _ = read_regular(flow.name, folder=folder)
+        graph = c.decode(content)
+        need(type(graph) is list and digest(graph) in plan['rollback_flow_sha256'],
+             'rollback_flow_changed')
+
+
 def restore(base, plan):
     """The reviewed way back. Refuses to overwrite somebody else's change."""
     need(plan['schema'] == 1, 'separate_gate_plan_required')
     gate_check(plan)
     stopped(base)
+    check_rollback_flow(plan)
     now = reversible(plan)
     for index, item in reversed(list(enumerate(plan['files']))):
         if now[index] != item['before']:
@@ -1048,6 +1069,7 @@ def rollback(plan_id):
             if state == 'applied':
                 need(time.time() - read_json(base / 'attempt.json')['at'] < DAY, 'new_plan_required')
             reversible(plan)
+            check_rollback_flow(plan)
             if not (base / 'rollback-started').exists():
                 write_new(base / 'rollback-started', b'')
             restore(base, plan)

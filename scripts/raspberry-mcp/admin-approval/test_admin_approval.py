@@ -726,6 +726,56 @@ class Approval(unittest.TestCase):
             a.rollback(plan)
         self.assertEqual(self.file.read_text(), 'later\n')
 
+    def guarded_flow_plan(self):
+        control = self.house / 'usr/local/lib/raspberry-nodered-admin/engine.py'
+        control.parent.mkdir(parents=True)
+        self.file.rename(control)
+        self.file = control
+        self.flow = self.house / 'nodered' / 'flows.json'
+        self.flow.parent.mkdir()
+        self.flow.write_text('[{"id": "baseline"}]\n')
+        return self.plan(scripts=('apply', 'check', 'rollback'), domain='access',
+                         rollback_flow_sha256=[a.digest([{'id': 'baseline'}]),
+                                               a.digest([{'id': 'reversed'}])])
+
+    def test_rollback_keeps_controls_until_the_flow_is_reversed(self):
+        plan = self.guarded_flow_plan()
+        self.assertEqual(a.run(plan), 'applied')
+        self.flow.write_text('[{"id": "forward"}]')
+        with self.assertRaisesRegex(ValueError, 'rollback_flow_changed'):
+            a.rollback(plan)
+        self.assertEqual(self.file.read_text(), 'new\n')
+        self.assertEqual(a.status(plan), 'applied')
+        self.assertNotIn('rollback', self.ran)
+
+        self.flow.write_text('[{"id": "reversed"}]\n')
+        self.assertEqual(a.rollback(plan), 'rolled_back')
+        self.assertEqual(self.file.read_text(), 'old\n')
+        self.assertIn('rollback', self.ran)
+
+    def test_automatic_restore_keeps_controls_on_flow_drift(self):
+        plan = self.guarded_flow_plan()
+        self.hooks['check'] = lambda: self.flow.write_text('[{"id": "forward"}]')
+        self.codes['check'] = 1
+        self.assertEqual(a.run(plan), 'needs_person')
+        base, _ = a.load(plan)
+        self.assertEqual(a.read_json(base / 'result.json')['reason'],
+                         'check_failed; rollback_flow_changed')
+        self.assertEqual(self.file.read_text(), 'new\n')
+        self.assertNotIn('rollback', self.ran)
+
+    def test_guarded_plan_checks_the_baseline_before_the_request(self):
+        plan = self.guarded_flow_plan()
+        self.flow.write_text('[{"id": "forward"}]')
+        with self.assertRaisesRegex(ValueError, 'rollback_flow_changed'):
+            a.run(plan)
+        self.assertFalse(self.sent)
+        self.assertEqual(self.file.read_text(), 'old\n')
+
+    def test_rollback_graph_guard_is_limited_to_node_red_controls(self):
+        with self.assertRaisesRegex(ValueError, 'rollback_flow_scope_invalid'):
+            self.plan(domain='access', rollback_flow_sha256=[a.digest([])])
+
     def test_interruption_is_uncertain_and_never_repeats(self):
         plan = self.plan()
         with patch.object(a, 'place', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
