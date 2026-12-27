@@ -29,8 +29,10 @@ const normalized = entries
         domain: String(entry.domain ?? "").slice(0, 80),
         state: String(entry.state ?? "unknown").toLowerCase().slice(0, 40),
         // Preserve a bounded diagnosis, never the raw API reason (may contain private data).
-        availability_reason: entry.domain === "ipp" && entry.state === "setup_retry" &&
-            entry.reason === "Invalid response from API: Error occurred while communicating with IPP server."
+        availability_reason: entry.state === "setup_retry" && (entry.domain === "ipp"
+            ? entry.reason === "Invalid response from API: Error occurred while communicating with IPP server."
+            : entry.domain === "hp_printer" && entry.error_reason_translation_domain === "hp_printer" &&
+                entry.error_reason_translation_key === "update_failed")
             ? "optional_printer_unreachable"
             : null,
         // Home Assistant's structured cause. Any other or missing cause stays uncertain.
@@ -60,8 +62,7 @@ const failureStates = new Set([
     "migration_error",
     "failed_unload"
 ]);
-const optionalPrinter = (entry) => entry.domain === "ipp" &&
-    entry.state === "setup_retry" &&
+const optionalPrinter = (entry) => entry.state === "setup_retry" &&
     entry.availability_reason === "optional_printer_unreachable";
 
 const activeEntries = normalized.filter((entry) => !entry.disabled).length;

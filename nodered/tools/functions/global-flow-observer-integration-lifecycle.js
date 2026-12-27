@@ -53,7 +53,7 @@ const minutes = new Intl.NumberFormat("pt-BR");
 const safeIncident = (entryId) =>
   `config_entry_${entryId}`.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 120);
 const knownDomainLabels = {
-  hacs: "HACS", homekit: "HomeKit", icloud: "iCloud", mqtt: "MQTT", ipp: "IPP", tuya: "Tuya"
+  hacs: "HACS", homekit: "HomeKit", icloud: "iCloud", mqtt: "MQTT", ipp: "IPP", hp_printer: "HP Printer", tuya: "Tuya"
 };
 const domainLabel = (domain) => knownDomainLabels[domain] ?? domain
   .split("_")
@@ -149,7 +149,7 @@ for (const entry of snapshot.entries) {
     active.notified_at = covered ? QUIET : now;
     const label = domainLabel(entry.domain);
     const failureTitle = optional
-      ? "Impressora IPP indisponível"
+      ? "Impressora indisponível"
       : reminder
       ? `Falha persiste na integração ${label}`
       : `Falha na integração ${label}`;
@@ -184,7 +184,7 @@ for (const entry of snapshot.entries) {
       } : {
         title: prefix + failureTitle,
         message: optional
-          ? "Não foi possível comunicar com a impressora IPP. " +
+          ? "Não foi possível comunicar com a impressora. " +
            "Ela pode estar desligada; o Home Assistant continuará tentando conectar. " +
            "Se estiver ligada e você precisar usá-la, verifique a conexão de rede. " +
            `Estado de diagnóstico: ${entry.state}.`

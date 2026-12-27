@@ -51,7 +51,7 @@ for (const [minutes, pt, en] of durations) {
                 policy_decided_at: new Date(START + minutes * 60000).toISOString(), incident_key: "config_entry_synthetic",
                 integration_domain: domain, integration_state: "setup_retry", integration_reminder: reminder,
                 availability_reason: reason, persistent_notification_operation: "create", mobile_notification: push},
-            alert: optional ? {title: "Impressora IPP indisponível", message: "Não foi possível comunicar com a impressora IPP. Estado de diagnóstico: setup_retry."}
+            alert: optional ? {title: "Impressora indisponível", message: "Não foi possível comunicar com a impressora. Estado de diagnóstico: setup_retry."}
                 : {title: `Falha${reminder ? " persiste" : ""} na integração ${label}`,
                     message: `A integração ${label} permanece em setup_retry há ${minutes.toLocaleString("pt-BR")} min. Abra Configurações → Dispositivos e serviços no Home Assistant para consultar ou reautenticar a entrada.`}};
             const {sent} = await deliver((h, reader) => inBoth(h, reader, "global_observer_notification_copy_in", msg));

@@ -381,9 +381,10 @@ O Node-RED grava o contexto em disco a cada 120 s. Uma queda de energia logo
 depois de um push pode repeti-lo na volta; vale para qualquer aviso. Aqui o
 aviso repetido é preferível à falta dele.
 
-## Impressora IPP opcional indisponível
+## Impressora opcional indisponível
 
-`ipp` em `setup_retry` com a razão exata de falha de comunicação recebe
+`ipp` em `setup_retry` com a razão exata de falha de comunicação, ou `hp_printer`
+em `setup_retry` com a chave `update_failed` da própria integração, recebe
 `optional_printer_unreachable`: diagnóstico de disponibilidade desconhecida,
 sem push recorrente nem recomendação de reautenticação. A mensagem persistente
 explica que a impressora pode estar desligada e preserva a chave anterior.

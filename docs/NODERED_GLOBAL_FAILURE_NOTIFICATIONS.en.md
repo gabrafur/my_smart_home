@@ -384,9 +384,10 @@ Node-RED writes its context to disk every 120 s. A power cut right after a push
 can repeat it on return; this applies to every notice. Here a repeated notice is
 preferred to a missing one.
 
-## Optional IPP printer unavailable
+## Optional printer unavailable
 
-`ipp` in `setup_retry` with the exact communication-failure reason becomes
+`ipp` in `setup_retry` with the exact communication-failure reason, or
+`hp_printer` in `setup_retry` with its own `update_failed` key, becomes
 `optional_printer_unreachable`: an unknown-availability diagnostic, with no
 recurring push and no re-authentication advice. The persistent message explains
 that the printer may be switched off and keeps the previous key. The raw reason

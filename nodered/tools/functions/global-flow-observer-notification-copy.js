@@ -15,7 +15,7 @@ const alert = msg.alert;
 if (!alert?.title || !alert?.message) return msg;
 const payload = msg.payload ?? {};
 const kind = payload.observer_kind;
-const domainLabels = { hacs: "HACS", homekit: "HomeKit", icloud: "iCloud", mqtt: "MQTT", ipp: "IPP", tuya: "Tuya" };
+const domainLabels = { hacs: "HACS", homekit: "HomeKit", icloud: "iCloud", mqtt: "MQTT", ipp: "IPP", hp_printer: "HP Printer", tuya: "Tuya" };
 const domain = payload.integration_domain;
 const facts = alert.copy_facts ?? (typeof domain === "string" ? {
     domain: domainLabels[domain] ?? domain.split("_").filter(Boolean)
@@ -33,7 +33,7 @@ const elapsedText = (total, locale) => {
 if (typeof domain === "string" && Number.isFinite(facts.minutes)) {
     const duration = elapsedText(facts.minutes, "pt-BR");
     if (kind === "integration_optional_unavailable") {
-        alert.message = alert.message.replace("impressora IPP.", `impressora IPP há ${duration}.`);
+        alert.message = alert.message.replace("a impressora.", `a impressora há ${duration}.`);
     } else if (kind === "integration_failure") {
         alert.message = alert.message.replace(/há [0-9.]+ min\./, `há ${duration}.`);
     }
@@ -65,8 +65,8 @@ const templates = {
     node_error: error,
     node_unavailable: nodeUnavailable,
     integration_failure: integration,
-    integration_optional_unavailable: (f) => ["warning", "IPP printer: unavailable",
-        `Home Assistant has been unable to reach the IPP printer for ${elapsedText(f.minutes, "en")} and will keep trying. ` +
+    integration_optional_unavailable: (f) => ["warning", "Printer: unavailable",
+        `Home Assistant has been unable to reach the printer for ${elapsedText(f.minutes, "en")} and will keep trying. ` +
         `The printer may be off. What to do: if it is on and you need it, check the network connection. Diagnostic state: ${f.state}.`],
     integration_recovery: (f) => ["resolved", `Home Assistant: ${f.domain} recovered`,
         `The ${f.domain} integration returned to the “loaded” state. The previous incident was closed.`]
@@ -99,19 +99,19 @@ if (!en && kind === "notification_hub_failure") {
     };
     severity = recovered ? "resolved" : "warning";
 } else if (!en && facts && !alert.copy_kind && Object.hasOwn(templates, kind)) {
-    const ippPending = kind === "integration_failure" && domain === "ipp" &&
+    const printerPending = kind === "integration_failure" && ["ipp", "hp_printer"].includes(domain) &&
         payload.integration_state === "setup_retry" && Number.isFinite(facts.minutes);
-    if (ippPending) {
+    if (printerPending) {
         const prefix = alert.title.startsWith("TESTE — ") ? "TESTE — " : "";
-        alert.title = prefix + "Impressora: conexão IPP pendente";
+        alert.title = prefix + "Impressora: conexão pendente";
         alert.message = `O Home Assistant tenta conectar à impressora há ${elapsedText(facts.minutes, "pt-BR")}. ` +
             "O estado da impressora pode estar desatualizado. O que fazer: confira se ela está ligada e na rede. " +
-            "Se a falha persistir, consulte a integração IPP em Configurações → Dispositivos e serviços.";
+            `Se a falha persistir, consulte a integração ${domainLabels[domain]} em Configurações → Dispositivos e serviços.`;
     }
-    const [level, title, message] = ippPending ? ["critical", "Printer: IPP connection pending",
+    const [level, title, message] = printerPending ? ["critical", "Printer: connection pending",
         `Home Assistant has been trying to connect to the printer for ${elapsedText(facts.minutes, "en")}. ` +
         "The printer status may be outdated. What to do: check printer power and network access. " +
-        "If the issue persists, check IPP under Settings → Devices & services."] : templates[kind](facts);
+        `If the issue persists, check ${domainLabels[domain]} under Settings → Devices & services.`] : templates[kind](facts);
     severity ??= level;
     en = { title, message };
 }

@@ -51,7 +51,7 @@ runCase('ipp','setup_retry',undefined);
 assert.equal(optional.payload.mobile_notification,false,'expected optional availability never sends push');
 assert.equal(optional.payload.availability_reason,'optional_printer_unreachable');
 assert.equal(optional.payload.availability_classification,'unknown','transport failure is not proof of power state');
-assert.match(optional.alert.title,/Impressora IPP indisponível/);
+assert.match(optional.alert.title,/Impressora indisponível/);
 assert.match(optional.alert.message,/pode estar desligada/);
 assert.doesNotMatch(optional.alert.message,/reautenticar|servidor.*falh|quebrad/i);
 assert.equal(optional.payload.persistent_notification_operation,'create','diagnosis remains visible');
@@ -97,3 +97,28 @@ for (const [elapsed, pt, en] of [
   }
 }
 console.log('IPP duration PT/EN OK');
+
+// HP Printer replaced IPP in this house: the same printer, powered off, must not send a push.
+{
+  const observe = (fields) => {
+    const data = new Map([['global_observer_policy_v1', {version:1, complete:true, status_confirm_seconds:60, reminder_hours:12}]]);
+    const flow = {get:key=>data.get(key), set:(key,value)=>data.set(key,value)};
+    const run = (now, state='setup_retry') => lifecycle(normalize({_global_observer_test:true, observer_now:now,
+      config_entries:[{entry_id:'synthetic-hp', domain:'hp_printer', state, disabled_by:null, ...fields}]}, flow, node), flow, node);
+    assert.equal(run(1_000_000), null);
+    const notice = run(1_120_000)[0][0];
+    return {notice, rendered:copy(structuredClone(notice), flow, node), recovery:run(1_180_000, 'loaded')[0][0]};
+  };
+  const off = observe({error_reason_translation_domain:'hp_printer', error_reason_translation_key:'update_failed'});
+  assert.equal(off.notice.payload.availability_reason, 'optional_printer_unreachable');
+  assert.equal(off.notice.payload.mobile_notification, false);
+  assert.equal(off.recovery.payload.mobile_notification, false);
+  assert.match(off.rendered.alert.message, /a impressora há 2 minutos\. Ela pode estar desligada/);
+  assert.match(off.rendered.alert.translations.en.title, /Printer: unavailable/);
+  for (const key of ['unverified_printer', undefined]) {
+    const other = observe({error_reason_translation_domain:'hp_printer', error_reason_translation_key:key});
+    assert.equal(other.notice.payload.mobile_notification, true, 'another cause keeps the push');
+    assert.match(other.rendered.alert.message, /integração HP Printer/);
+  }
+  console.log('HP Printer optional availability OK');
+}

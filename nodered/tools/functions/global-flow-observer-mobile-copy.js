@@ -7,7 +7,7 @@ const payload = msg.payload ?? {};
 const kind = payload.observer_kind;
 const f = alert.copy_facts ?? {};
 const domain = payload.integration_domain;
-const name = { hacs: "HACS", homekit: "HomeKit", icloud: "iCloud", mqtt: "MQTT", ipp: "IPP", tuya: "Tuya" }[domain] ??
+const name = { hacs: "HACS", homekit: "HomeKit", icloud: "iCloud", mqtt: "MQTT", ipp: "IPP", hp_printer: "HP Printer", tuya: "Tuya" }[domain] ??
     String(domain).split("_").filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
 const minutes = f.minutes ?? Math.max(1, Math.round((Date.parse(payload.policy_decided_at) - Date.parse(payload.first_detected_at)) / 60000));
 const elapsed = (locale) => new Intl.ListFormat(locale, { type: "conjunction" }).format(
@@ -41,7 +41,7 @@ const texts = {
     integration_failure: () => domain === "smlight" && payload.integration_state === "setup_retry"
         ? [`O Home Assistant tenta conectar ao SMLIGHT há ${elapsed("pt-BR")}. O que fazer: se o coordenador foi desligado, religue. Se já está ligado, confira a rede e a integração SMLIGHT.`,
             `Home Assistant has been retrying SMLIGHT for ${elapsed("en")}. What to do: if the coordinator was switched off, turn it on. If it is on, check the network and the SMLIGHT integration.`]
-        : domain === "ipp" && payload.integration_state === "setup_retry"
+        : ["ipp", "hp_printer"].includes(domain) && payload.integration_state === "setup_retry"
             ? [`O Home Assistant tenta conectar à impressora há ${elapsed("pt-BR")}. O que fazer: confira se ela está ligada e na rede.`,
                 `Home Assistant has been trying to reach the printer for ${elapsed("en")}. What to do: check that it is on and connected to the network.`]
             : [`A integração ${name} está em ${payload.integration_state} há ${elapsed("pt-BR")}. O que fazer: abra Configurações → Dispositivos e serviços no Home Assistant e confira a integração.`,
