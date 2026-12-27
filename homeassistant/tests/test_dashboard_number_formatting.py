@@ -420,7 +420,7 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         vitals = {"cpu_usage": "cpu", "cpu_temperature": "temperature", "memory_usage": "memory",
                   "storage_usage": "storage"}
         host = ("board_fan_rpm", "load_5m", "input_voltage", "power_supply_current", "system_disk_busy", "uptime")
-        batteries = ("botao_portao_garagem_battery", "controlador_ir_battery", "lds_robot_battery")
+        batteries = ("botao_portao_garagem_battery", "controlador_ir_battery", "sala_de_estar_robo_aspirador_battery")
         backups = ("backup_result_git", "backup_result_offsite", "backup_result_restore")
         for name, headings in (
             ("sistema.yaml", ["Pede atenção", "Servidor", "Serviços", "Backups e restauração", "Comandos", "Codex e RTX", "Diagnóstico de segurança"]),

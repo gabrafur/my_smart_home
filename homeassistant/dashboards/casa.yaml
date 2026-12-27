@@ -764,7 +764,7 @@ views:
             tap_action:
               action: toggle
           - type: tile
-            entity: vacuum.lds_robot
+            entity: vacuum.sala_de_estar_robo_aspirador
             name: Aspirador
           - type: heading
             heading: Sala de TV
@@ -1345,7 +1345,7 @@ views:
             heading: Aspirador
             icon: mdi:robot-vacuum
           - type: tile
-            entity: vacuum.lds_robot
+            entity: vacuum.sala_de_estar_robo_aspirador
             name: Robô aspirador
             grid_options:
               columns: 12
@@ -1353,14 +1353,13 @@ views:
               - type: vacuum-commands
                 commands:
                   - start_pause
-                  - stop
                   - return_home
                   - locate
           - type: tile
-            entity: sensor.lds_robot_battery
+            entity: sensor.sala_de_estar_robo_aspirador_battery
             name: Bateria
           - type: tile
-            entity: select.lds_robot_mode
+            entity: select.sala_de_estar_robo_aspirador_mode
             name: Modo
 
       - type: grid

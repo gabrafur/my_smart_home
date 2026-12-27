@@ -4068,7 +4068,7 @@ views:
             features:
               - type: bar-gauge
           - type: tile
-            entity: sensor.lds_robot_battery
+            entity: sensor.sala_de_estar_robo_aspirador_battery
             name: Vacuum
             grid_options:
               columns: 12

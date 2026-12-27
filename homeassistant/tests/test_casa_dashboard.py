@@ -19,7 +19,7 @@ HOUSEHOLD_CONTROLS = (
     "alarm_control_panel.alarme_moni_mobile",
     "button.acionar_portao_da_garagem",
     "button.acionar_portao_de_pedestres",
-    "vacuum.lds_robot",
+    "vacuum.sala_de_estar_robo_aspirador",
     "switch.lampadas_garagem",
     "switch.lampada_varanda",
     "switch.refletores_jardim",
@@ -114,7 +114,7 @@ class CasaDashboardTest(unittest.TestCase):
         for lang in ("", "en"):
             text = (DASHBOARDS / lang / "casa.yaml").read_text()
             home = text.split("    path: inicio\n", 1)[1].split("\n  - title:", 1)[0]
-            for marker in ("Acesso rápido", "Quick access", "mdi:gesture-tap-button", "vacuum.lds_robot"):
+            for marker in ("Acesso rápido", "Quick access", "mdi:gesture-tap-button", "vacuum.sala_de_estar_robo_aspirador"):
                 self.assertNotIn(marker, home)
             self.assertIn("entity: climate.ar_condicionado_escritorio", home)
             self.assertIn("entity: input_text.alexa_mensagem", home)
@@ -127,11 +127,11 @@ class CasaDashboardTest(unittest.TestCase):
             self.assertIn("entity: binary_sensor.cftv_nvr_online", home)
             self.assertEqual(home.count("column_span: 2"), 1)
             routine = text.split("    path: rotina\n", 1)[1].split("\n  - title:", 1)[0]
-            vacuum = routine.split("entity: vacuum.lds_robot\n", 1)[1].split("\n          - type:", 1)[0]
+            vacuum = routine.split("entity: vacuum.sala_de_estar_robo_aspirador\n", 1)[1].split("\n          - type:", 1)[0]
             self.assertIn("type: vacuum-commands", vacuum)
-            for command in ("start_pause", "stop", "return_home", "locate"):
+            for command in ("start_pause", "return_home", "locate"):
                 self.assertIn(f"- {command}", vacuum)
-            for entity in ("sensor.lds_robot_battery", "select.lds_robot_mode", "number.area_de_servico_comedouro_cachorros_manual_feed"):
+            for entity in ("sensor.sala_de_estar_robo_aspirador_battery", "select.sala_de_estar_robo_aspirador_mode", "number.area_de_servico_comedouro_cachorros_manual_feed"):
                 self.assertIn(f"entity: {entity}\n", routine)
             security = text.split("    path: seguranca\n", 1)[1].split("\n  - title:", 1)[0]
             for entity in ("button.acionar_portao_da_garagem", "button.acionar_portao_de_pedestres",
