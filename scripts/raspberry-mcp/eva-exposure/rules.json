@@ -84,6 +84,10 @@
   {
    "pattern": "^(codex_|rtx_)",
    "reason": "telemetry_noise"
+  },
+  {
+   "pattern": "^(kws_306wf_t1_total_power|kws_306wf_t1_supply_frequency)$",
+   "reason": "cloud_duplicate"
   }
  ],
  "tracker_siblings": {

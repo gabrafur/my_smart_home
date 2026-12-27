@@ -56,6 +56,7 @@ Agenda e listas trazem texto livre. Só duas são expostas, e a revisão não ac
 | `network_identifier` | Endereço IP (`_ip_address`) |
 | `raw_internal` | Métricas brutas e códigos IR aprendidos (`_metrics_raw`, `_raw`, `_ir_code`) |
 | `telemetry_noise` | Telemetria interna do Codex e da RTX (`codex_`, `rtx_`); a conta do Codex tem ferramenta própria |
+| `cloud_duplicate` | Leituras antigas do medidor de energia pela nuvem (`kws_306wf_t1_total_power`, `kws_306wf_t1_supply_frequency`): a potência fica em 0 com a casa consumindo. A Eva lê as do medidor local |
 | `duplicate_alias` | Entidade com nome antigo do carro quando existe a mesma com o papel `vehicle_primary` |
 | `stale_unavailable` | Indisponível há mais de 7 dias (integração morta) |
 | `controlled_by_ha_entities_read` | Domínios acionáveis, lidos pela ferramenta de controle |

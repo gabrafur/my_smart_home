@@ -56,6 +56,7 @@ Calendars and lists carry free text. Only two are exposed, and the review never 
 | `network_identifier` | IP address (`_ip_address`) |
 | `raw_internal` | Raw metrics and learned IR codes (`_metrics_raw`, `_raw`, `_ir_code`) |
 | `telemetry_noise` | Internal Codex and RTX telemetry (`codex_`, `rtx_`); the Codex account has its own tool |
+| `cloud_duplicate` | Old energy meter readings from the cloud (`kws_306wf_t1_total_power`, `kws_306wf_t1_supply_frequency`): power stays at 0 while the house consumes. Eva reads those of the local meter |
 | `duplicate_alias` | Entity under the car's old name when the same one exists with the `vehicle_primary` role |
 | `stale_unavailable` | Unavailable for more than 7 days (dead integration) |
 | `controlled_by_ha_entities_read` | Actuating domains, read through the control tool |

@@ -201,6 +201,16 @@ class ReconcileTests(unittest.TestCase):
         self.assertNotIn('sensor.raspberry_pi_metrics_raw', entities)
         self.assertNotIn('alarm_control_panel.example', entities)
 
+    def test_local_meter_is_read_and_the_stuck_cloud_power_is_not(self):
+        local = ['sensor.kws_306wf_t1_power', 'sensor.kws_306wf_t1_voltage_a', 'sensor.kws_306wf_t1_total_energy']
+        cloud = ['sensor.kws_306wf_t1_total_power', 'sensor.kws_306wf_t1_supply_frequency']
+        self.run_once(household([state(e) for e in local + cloud]))
+        entities = json.loads(self.policy.read_text())['entities']
+        for entity in local:
+            self.assertIn(entity, entities)
+        for entity in cloud:
+            self.assertNotIn(entity, entities)
+
     def test_guide_in_both_languages_names_every_rule(self):
         rules = json.loads((HERE / 'rules.json').read_text())
         reasons = set(rules['excluded_domains'].values()) | {d['reason'] for d in rules['deny_patterns']} | {
