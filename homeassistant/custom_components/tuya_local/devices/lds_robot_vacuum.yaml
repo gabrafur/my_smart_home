@@ -134,6 +134,7 @@ entities:
         optional: true
   - entity: select
     name: Mode
+    category: config
     dps:
       - id: 4
         type: string
@@ -180,6 +181,7 @@ entities:
         class: measurement
   - entity: select
     translation_key: mopping
+    category: config
     dps:
       - id: 10
         optional: true

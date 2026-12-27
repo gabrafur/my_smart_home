@@ -49,6 +49,8 @@ class TuyaLocalSubsetTests(unittest.TestCase):
         # vacuum.py only knows "paused"; any other word would show the robot as cleaning.
         self.assertIn("- dps_val: paused\n            value: paused\n", text)
         for entity in entities("lds_robot_vacuum.yaml"):
+            if entity.split("\n")[0] == "select":
+                self.assertIn("\n    category: config\n", entity)
             if "name: Map reset" in entity or "name: Command\n" in entity:
                 self.assertIn("\n    hidden: true\n", entity)
 

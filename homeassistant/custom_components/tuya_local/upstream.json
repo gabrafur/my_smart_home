@@ -39,7 +39,7 @@
     "device.py": "4f253082db76d7409781d6cadb1aea44b1abf281e47105abad73565571b7316a",
     "devices/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "devices/dewin_kws306wf_energymeter.yaml": "d69dcba1c25057a91d8a3f48cf58ab9f82a2f373e5c5c548a72f648108a57fbe",
-    "devices/lds_robot_vacuum.yaml": "3624d7b4b28b72e338c8609d662837e584c722ab3058113a807ae63c54630c77",
+    "devices/lds_robot_vacuum.yaml": "b31c58ddbf9ec6edd39bf5a31a772ecba29f84211e9fa6e9f271421477caa2d8",
     "devices/paf_a07_petfeeder.yaml": "0b92e9500dcadf7a3b4bb90a357a76e5c31b2330e156caa5a6e5b0a6f4fb9b50",
     "diagnostics.py": "75e5d0b4c3329b83fabe6522e52143b9573d2224a9fd0b4643ebf267e72cafee",
     "discovery.py": "9d938d5c7070720ba84eb2382915f75caf306a875fb4da61c04faa2dc0966811",
