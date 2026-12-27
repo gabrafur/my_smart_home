@@ -3,16 +3,16 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { reconcileGeneratedFlows } from "./reconcile-generated-flows.mjs";
 
-// medidor_energia: what the house meter really reports. The Tuya cloud updates
-// only the accumulated energy; in Home Assistant power stays at zero and no phase data arrives.
+// medidor_energia: what the house meter really reports, read on the local network by
+// Tuya Local, with no cloud. The counter stays the only fact used for the average and the alert.
 const TAB = "energy_meter_tab";
 const PREFIX = "energy_meter_";
 const SERVER = "4126427d5e161a03";
 const BROKER = "721c47f31046b8bc";
 export const ENTITIES = {
-  energy: "sensor.kws_306wf_t1_total_energy",
-  power: "sensor.kws_306wf_t1_total_power",
-  frequency: "sensor.kws_306wf_t1_supply_frequency",
+  energy: "sensor.kws_306wf_t1_energy",
+  power: "sensor.kws_306wf_t1_power",
+  frequency: "sensor.kws_306wf_t1_frequency",
 };
 export const POLICY_DEFAULTS = { max_gap_min: 45, frozen_min: 180, window_min: 60, max_kw: 75 };
 const source = (name) => fs.readFileSync(new URL(`./functions/energy-meter-${name}.js`, import.meta.url), "utf8").trimEnd();
@@ -20,7 +20,7 @@ const source = (name) => fs.readFileSync(new URL(`./functions/energy-meter-${nam
 export function installEnergyMeter(flows) {
   const nodes = [{
     id: TAB, type: "tab", label: "medidor_energia", disabled: false,
-    info: "Confere o medidor da casa pelo contador de energia, único dado que chega atualizado ao Home Assistant; o aplicativo da Tuya também mostra tensão, corrente e potência por fase. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
+    info: "Confere o medidor da casa pelo contador de energia, lido pela rede local com a Tuya Local, sem internet. Tensão, corrente e potência por fase ficam nos sensores do próprio medidor. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
     env: [],
   }];
   const groups = new Map();

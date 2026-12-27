@@ -136,6 +136,23 @@ assert.equal(result.summary.tuya_phase, "online");
 let attrs = JSON.parse(result.summary.tuya_publications.find((item) => item.topic.endsWith("/attributes")).payload);
 assert.equal(attrs.monitored_device_count, 2);
 assert.deepEqual(attrs.platforms, ["localtuya", "tuya"]);
+{
+  // Tuya Local reads the device on the LAN; its drop must be observed as well.
+  const local = (state) => {
+    const input = snapshot(now);
+    input.tuya_entity_registry = [
+      { entity_id: "sensor.meter_energy", device_id: "device-meter", platform: "tuya_local", disabled_by: null, original_name: "Energy" },
+      { entity_id: "button.meter_clear", device_id: "device-meter", platform: "tuya_local", disabled_by: null, original_name: "Clear" },
+    ];
+    input.tuya_states = [{ entity_id: "sensor.meter_energy", state }, { entity_id: "button.meter_clear", state: "unknown" }];
+    return normalize(input, flow, nodeMock, globalMock).payload;
+  };
+  for (const [state, expected] of [["100", "online"], ["unavailable", "offline"]]) {
+    const seen = local(state);
+    assert.equal(seen.length, 1);
+    assert.deepEqual([seen[0].raw_state, seen[0].platforms], [expected, ["tuya_local"]]);
+  }
+}
 result = cycle(flow, snapshot(now + 10000, "unavailable"));
 assert.equal(result.summary.tuya_phase, "checking");
 assert.equal(result.events.length, 0);

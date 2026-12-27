@@ -242,7 +242,7 @@ Confirme também os papéis e targets nos três
 `binary_sensor.internet_connection`, `binary_sensor.zigbee_network` e
 `binary_sensor.tuya_devices` são descobertas por MQTT depois do Node-RED
 iniciar. O flow `monitoramento_tuya` descobre automaticamente dispositivos das
-plataformas `tuya` e `localtuya` cadastrados no Home Assistant. Veja o guia de
+plataformas `tuya`, `localtuya` e `tuya_local` cadastrados no Home Assistant. Veja o guia de
 [monitoramento de infraestrutura](ZIGBEE_HEALTH_NOTIFICATIONS.md).
 
 ## 9. Dependências Node

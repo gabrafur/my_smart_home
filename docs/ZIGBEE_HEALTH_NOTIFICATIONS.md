@@ -337,8 +337,8 @@ e Home Assistant:
 - o registro de dispositivos;
 - os estados atuais.
 
-Entidades habilitadas das plataformas `tuya` e `localtuya` são agrupadas por
-dispositivo. Entidades `button` e `event` não são usadas como prova de saúde,
+Entidades habilitadas das plataformas `tuya`, `localtuya` e `tuya_local` são
+agrupadas por dispositivo. Entidades `button` e `event` não são usadas como prova de saúde,
 pois normalmente permanecem `unknown` mesmo quando o dispositivo está online.
 Um dispositivo sem nenhuma outra entidade observável não entra no monitor.
 

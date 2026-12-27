@@ -180,7 +180,7 @@ availability:
 The `monitoramento_tuya` flow does not contain a private entity list. Every 30
 seconds it uses the existing Node-RED Home Assistant WebSocket connection to
 read the entity registry, device registry, and current states. Enabled entities
-from the `tuya` and `localtuya` platforms are grouped by device.
+from the `tuya`, `localtuya` and `tuya_local` platforms are grouped by device.
 
 `button` and `event` entities are not health evidence because they commonly
 remain `unknown` while their device is online. A device with no other observable

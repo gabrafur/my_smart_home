@@ -38553,7 +38553,7 @@
     },
     {
         "finalize": "",
-        "func": "const platforms = new Set([\"tuya\", \"localtuya\"]);\nconst unreliable = new Set([\"button\", \"event\"]);\nconst states = new Map(msg.tuya_states.map((item) => [item.entity_id, item]));\nconst devices = new Map(msg.tuya_device_registry.map((item) => [item.id, item]));\nconst groups = new Map();\nfor (const entity of msg.tuya_entity_registry) {\n    const platform = String(entity.platform || \"\").toLowerCase();\n    if (!platforms.has(platform) || entity.disabled_by != null || !entity.entity_id) continue;\n    const key = entity.device_id || `entity:${entity.entity_id}`;\n    const group = groups.get(key) || { key, entities: [], platforms: new Set() };\n    group.entities.push(entity);\n    group.platforms.add(platform);\n    groups.set(key, group);\n}\nconst clean = (value, fallback) => {\n    const label = String(value || \"\").replace(/[\\u0000-\\u001f\\u007f]/g, \" \").replace(/\\s+/g, \" \").trim();\n    return (label || fallback).slice(0, 120);\n};\nconst observations = [];\nfor (const group of groups.values()) {\n    const reliable = group.entities.filter((entity) => !unreliable.has(String(entity.entity_id).split(\".\", 1)[0]));\n    if (!reliable.length) continue;\n    const device = devices.get(group.key) || {};\n    const first = states.get(reliable[0].entity_id);\n    const name = clean(device.name_by_user || device.name || first?.attributes?.friendly_name || reliable[0].original_name, \"Dispositivo Tuya\");\n    const values = reliable.map((entity) => String(states.get(entity.entity_id)?.state || \"unavailable\").toLowerCase());\n    const rawState = values.some((state) => state !== \"unknown\" && state !== \"unavailable\") ? \"online\" : \"offline\";\n    let hash = 0x811c9dc5;\n    for (const byte of Buffer.from(group.key, \"utf8\")) { hash ^= byte; hash = Math.imul(hash, 0x01000193) >>> 0; }\n    observations.push({ key: group.key, name, raw_state: rawState,\n        platforms: [...group.platforms].sort(), notification_key: `tuya_device_${hash.toString(16).padStart(8, \"0\")}` });\n}\nmsg.payload = observations;\nmsg.tuya_device_count = observations.length;\nreturn msg;",
+        "func": "const platforms = new Set([\"tuya\", \"localtuya\", \"tuya_local\"]);\nconst unreliable = new Set([\"button\", \"event\"]);\nconst states = new Map(msg.tuya_states.map((item) => [item.entity_id, item]));\nconst devices = new Map(msg.tuya_device_registry.map((item) => [item.id, item]));\nconst groups = new Map();\nfor (const entity of msg.tuya_entity_registry) {\n    const platform = String(entity.platform || \"\").toLowerCase();\n    if (!platforms.has(platform) || entity.disabled_by != null || !entity.entity_id) continue;\n    const key = entity.device_id || `entity:${entity.entity_id}`;\n    const group = groups.get(key) || { key, entities: [], platforms: new Set() };\n    group.entities.push(entity);\n    group.platforms.add(platform);\n    groups.set(key, group);\n}\nconst clean = (value, fallback) => {\n    const label = String(value || \"\").replace(/[\\u0000-\\u001f\\u007f]/g, \" \").replace(/\\s+/g, \" \").trim();\n    return (label || fallback).slice(0, 120);\n};\nconst observations = [];\nfor (const group of groups.values()) {\n    const reliable = group.entities.filter((entity) => !unreliable.has(String(entity.entity_id).split(\".\", 1)[0]));\n    if (!reliable.length) continue;\n    const device = devices.get(group.key) || {};\n    const first = states.get(reliable[0].entity_id);\n    const name = clean(device.name_by_user || device.name || first?.attributes?.friendly_name || reliable[0].original_name, \"Dispositivo Tuya\");\n    const values = reliable.map((entity) => String(states.get(entity.entity_id)?.state || \"unavailable\").toLowerCase());\n    const rawState = values.some((state) => state !== \"unknown\" && state !== \"unavailable\") ? \"online\" : \"offline\";\n    let hash = 0x811c9dc5;\n    for (const byte of Buffer.from(group.key, \"utf8\")) { hash ^= byte; hash = Math.imul(hash, 0x01000193) >>> 0; }\n    observations.push({ key: group.key, name, raw_state: rawState,\n        platforms: [...group.platforms].sort(), notification_key: `tuya_device_${hash.toString(16).padStart(8, \"0\")}` });\n}\nmsg.payload = observations;\nmsg.tuya_device_count = observations.length;\nreturn msg;",
         "g": "grp_tuya_state",
         "id": "tuya_devices_normalize",
         "initialize": "",
@@ -127552,7 +127552,7 @@
         "type": "tab",
         "label": "medidor_energia",
         "disabled": false,
-        "info": "Confere o medidor da casa pelo contador de energia, único dado que chega atualizado ao Home Assistant; o aplicativo da Tuya também mostra tensão, corrente e potência por fase. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
+        "info": "Confere o medidor da casa pelo contador de energia, lido pela rede local com a Tuya Local, sem internet. Tensão, corrente e potência por fase ficam nos sensores do próprio medidor. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
         "env": []
     },
     {
@@ -127691,7 +127691,7 @@
                 "condition": "state_object",
                 "property": "entity_id",
                 "logic": "includes",
-                "value": "sensor.kws_306wf_t1_total_energy, sensor.kws_306wf_t1_total_power, sensor.kws_306wf_t1_supply_frequency",
+                "value": "sensor.kws_306wf_t1_energy, sensor.kws_306wf_t1_power, sensor.kws_306wf_t1_frequency",
                 "valueType": "str"
             }
         ],
@@ -127721,7 +127721,7 @@
                 "p": "meter_raw",
                 "pt": "msg",
                 "tot": "jsonata",
-                "to": "{\n      \"energy\": meter_entities[entity_id = \"sensor.kws_306wf_t1_total_energy\"][0].state,\n      \"power\": meter_entities[entity_id = \"sensor.kws_306wf_t1_total_power\"][0].state,\n      \"frequency\": meter_entities[entity_id = \"sensor.kws_306wf_t1_supply_frequency\"][0].state,\n      \"energy_changed_at\": meter_entities[entity_id = \"sensor.kws_306wf_t1_total_energy\"][0].last_changed\n    }"
+                "to": "{\n      \"energy\": meter_entities[entity_id = \"sensor.kws_306wf_t1_energy\"][0].state,\n      \"power\": meter_entities[entity_id = \"sensor.kws_306wf_t1_power\"][0].state,\n      \"frequency\": meter_entities[entity_id = \"sensor.kws_306wf_t1_frequency\"][0].state,\n      \"energy_changed_at\": meter_entities[entity_id = \"sensor.kws_306wf_t1_energy\"][0].last_changed\n    }"
             }
         ],
         "action": "",
@@ -130851,7 +130851,7 @@
         "exposeAsEntityConfig": "",
         "entities": {
             "entity": [
-                "sensor.kws_306wf_t1_total_energy"
+                "sensor.kws_306wf_t1_energy"
             ],
             "substring": [],
             "regex": []

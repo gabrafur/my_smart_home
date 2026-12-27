@@ -1,4 +1,4 @@
-const platforms = new Set(["tuya", "localtuya"]);
+const platforms = new Set(["tuya", "localtuya", "tuya_local"]);
 const unreliable = new Set(["button", "event"]);
 const states = new Map(msg.tuya_states.map((item) => [item.entity_id, item]));
 const devices = new Map(msg.tuya_device_registry.map((item) => [item.id, item]));
