@@ -11531,7 +11531,7 @@
         "ignorePrevStateUnknown": false,
         "name": "Pôr do sol",
         "outputInitially": true,
-        "outputOnlyOnStateChange": true,
+        "outputOnlyOnStateChange": false,
         "outputProperties": [
             {
                 "property": "sun_event",
@@ -72604,7 +72604,7 @@
         "ignorePrevStateUnknown": false,
         "name": "Amanhecer",
         "outputInitially": true,
-        "outputOnlyOnStateChange": true,
+        "outputOnlyOnStateChange": false,
         "outputProperties": [
             {
                 "property": "sun_event",
@@ -131037,7 +131037,7 @@
         "z": "ce258dec9814b96b",
         "g": "external_lighting_full_flow_group",
         "name": "O sol mudou mesmo?",
-        "func": "// Both sun nodes also report the current position when Home Assistant reconnects. Act only when it differs from the\n// last position seen since Node-RED started; after a Node-RED restart the memory is empty and the recovery asks instead.\nconst event = msg.sun_event;\ndelete msg.sun_event;\nconst known = (value) => value === \"above_horizon\" || value === \"below_horizon\";\nconst now = event?.new_state?.state;\nif (!known(now)) return null;\nconst previous = event.old_state?.state;\nconst last = flow.get(\"external_lighting_sun_position\", \"memoryOnly\")\n  ?? (known(previous) ? previous : undefined);\nflow.set(\"external_lighting_sun_position\", now, \"memoryOnly\");\nif (last === undefined || last === now) return null;\nreturn now === \"below_horizon\" ? [msg, null] : [null, msg];",
+        "func": "// Both sun nodes report every update of the sun, not only its transitions. Act only when the position differs from the\n// last one seen since Node-RED started; after a Node-RED restart the memory is empty and the recovery asks instead.\nconst event = msg.sun_event;\ndelete msg.sun_event;\nconst known = (value) => value === \"above_horizon\" || value === \"below_horizon\";\nconst now = event?.new_state?.state;\nif (!known(now)) return null;\nconst previous = event.old_state?.state;\nconst last = flow.get(\"external_lighting_sun_position\", \"memoryOnly\")\n  ?? (known(previous) ? previous : undefined);\nflow.set(\"external_lighting_sun_position\", now, \"memoryOnly\");\nif (last === undefined || last === now) return null;\nreturn now === \"below_horizon\" ? [msg, null] : [null, msg];",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,

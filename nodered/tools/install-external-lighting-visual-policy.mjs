@@ -189,8 +189,9 @@ linkOut("external_visual_confirmed_sunset_out", main.id, "Confirmação válida 
 linkIn("external_visual_sunset_in", main.id, "Receber comando automático ON",
   ["external_visual_sunset_out", "external_visual_confirmed_sunset_out"],
   "943c87e6b17f0d68", 700, 220);
-// Events are dropped while Home Assistant starts, so both nodes also report the position on reconnection.
-const sunReport = { outputInitially: true, ignorePrevStateNull: false, ignorePrevStateUnknown: false,
+// Events are dropped while Home Assistant starts, and the initial report runs only once per Node-RED start. The periodic
+// updates of the sun, every 2 minutes near the horizon, therefore also reach the comparison with the last position.
+const sunReport = { outputInitially: true, outputOnlyOnStateChange: false, ignorePrevStateNull: false, ignorePrevStateUnknown: false,
   ignorePrevStateUnavailable: false,
   outputProperties: [{ property: "sun_event", propertyType: "msg", value: "", valueType: "eventData" }] };
 Object.assign(required("24743bc9f254d1c1"), sunReport, { wires: [["external_visual_sun_transition"], []] });
@@ -202,7 +203,7 @@ grouped(main.id, {
   name: "Amanhecer", server: "4126427d5e161a03", version: 6, outputs: 2,
   exposeAsEntityConfig: "", entities: { entity: ["sun.sun"], substring: [], regex: [] },
   ...sunReport, stateType: "str", ifState: "above_horizon", ifStateType: "str",
-  ifStateOperator: "is", outputOnlyOnStateChange: true, for: "0", forType: "num",
+  ifStateOperator: "is", for: "0", forType: "num",
   forUnits: "minutes", ignoreCurrentStateUnknown: false,
   ignoreCurrentStateUnavailable: false, x: 290, y: 400,
   wires: [["external_visual_sun_transition"], []],

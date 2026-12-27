@@ -99,10 +99,11 @@ compensated with an automatic turn-on.
 
 1. A manual ON/OFF command or a real transition of `sun.sun` to `below_horizon`
    prepares the payload for the four Zigbee2MQTT targets. Both sun nodes
-   also report the sun position when Home Assistant reconnects. `O sol mudou
+   report the sun position when Node-RED starts and on every `sun.sun` update. `O sol mudou
    mesmo?` compares it with the last position seen since Node-RED started: the
    same position does not operate the lights, and a sunset or sunrise that
-   happened during the Home Assistant restart operates them when it returns.
+   happened during the Home Assistant restart operates them on
+   the first update after its return, every 2 minutes near the horizon.
    The memory does not survive Node-RED: starting or redeploying at night is
    not a new sunset, and the recovery asks on the phone. The regression lives in
    `nodered/tools/test-external-lighting-sun-restart.mjs`.

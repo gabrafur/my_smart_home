@@ -68,7 +68,7 @@ for (const node of flows.filter((candidate) => candidate.z === tabId)) {
 
 const sunset = getNode("24743bc9f254d1c1");
 // The restart scenarios live in test-external-lighting-sun-restart.mjs.
-assert.equal(sunset.outputInitially, true, "a posição do sol precisa ser relida na reconexão");
+assert.equal(sunset.outputInitially, true, "a posição do sol precisa ser lida quando o Node-RED inicia");
 assert.deepEqual(sunset.wires, [["external_visual_sun_transition"], []],
   "a leitura inicial só pode chegar às cargas depois de comparada com a última posição");
 
@@ -77,7 +77,8 @@ assert.equal(sunrise.type, "server-state-changed");
 assert.deepEqual(sunrise.entities.entity, ["sun.sun"]);
 assert.equal(sunrise.ifState, "above_horizon");
 assert.equal(sunrise.outputInitially, true);
-assert.equal(sunrise.outputOnlyOnStateChange, true);
+assert.equal(sunrise.outputOnlyOnStateChange, false);
+assert.equal(sunset.outputOnlyOnStateChange, false);
 assert.deepEqual(sunrise.wires, [["external_visual_sun_transition"], []]);
 assert.deepEqual(getNode("external_visual_sunrise_out").links, ["external_visual_sunrise_in"]);
 assert.deepEqual(

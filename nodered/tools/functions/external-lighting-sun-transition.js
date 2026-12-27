@@ -1,5 +1,5 @@
-// Both sun nodes also report the current position when Home Assistant reconnects. Act only when it differs from the
-// last position seen since Node-RED started; after a Node-RED restart the memory is empty and the recovery asks instead.
+// Both sun nodes report every update of the sun, not only its transitions. Act only when the position differs from the
+// last one seen since Node-RED started; after a Node-RED restart the memory is empty and the recovery asks instead.
 const event = msg.sun_event;
 delete msg.sun_event;
 const known = (value) => value === "above_horizon" || value === "below_horizon";
