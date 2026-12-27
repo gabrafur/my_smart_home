@@ -6,7 +6,7 @@ import os from "node:os";
 import {createHash, generateKeyPairSync, sign} from "node:crypto";
 import {designate, scopeHash, startReviewer, issueUnderLock} from "./delegated-review.mjs";
 
-function fixture(t, fault) {
+function fixture(t, fault, onAssess = (_role, run) => run()) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "review-"));
   t.after(() => fs.rmSync(directory, {recursive:true, force:true}));
   const sha = v => createHash("sha256").update(v).digest("hex");
@@ -127,13 +127,13 @@ function fixture(t, fault) {
       const session = await startReviewer(rpc, "/review", profile);
       return {threadId, model:session.model, effort:session.effort, authenticatedKey:fault === "wrong channel" ? "other" : key,
         mountedHashes:() => Object.fromEntries(Object.entries(snapshot.artifacts).map(([k,v]) => [k,sha(v)])),
-        assess:request => session.assess(request, bytes => {
+        assess:request => onAssess(role, () => session.assess(request, bytes => {
         if (fault === "expired") time = plan.deadline;
         if (fault === "revoked") grants.controls.active = false;
         if (fault === "tampered") snapshot.artifacts.patch[0]++;
         if (fault === "plan changed") plan.planHash = "7".repeat(64);
         return sign(null, bytes, keys[fault === "forged" ? "controls" : role].privateKey);
-      })};
+      }))};
     }};
   return {dependencies, async run() {
     const review = await designate(dependencies);
@@ -280,4 +280,38 @@ test("issuer refuses a hidden or altered objection", async t => {
   }
   assert.equal(used, false);
   assert.equal((await run(evidence)).reviewFields.owner_arbitration.objections.length, 2);
+});
+
+test("both assessments start before either is released and retain role order", {timeout:3000}, async t => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const entered = [], finished = [];
+  const f = fixture(t, undefined, async (role, run) => {
+    entered.push(role);
+    if (role === "flows") await gate;
+    const proof = await run();
+    finished.push(role);
+    if (role === "controls") release();
+    return proof;
+  });
+  const {receipts} = await f.run();
+  assert.deepEqual(entered, ["flows", "controls"]);
+  assert.deepEqual(finished, ["controls", "flows"]);
+  assert.deepEqual(receipts.map(r => r.body.verdict.role), entered);
+  assert.equal(f.calls(), 1);
+});
+
+test("one failed assessment drains the other without issuing or replaying", async t => {
+  let drained = false;
+  const f = fixture(t, undefined, async (role, run) => {
+    if (role === "controls") throw Error("channel lost");
+    await new Promise(resolve => setImmediate(resolve));
+    const proof = await run();
+    drained = true;
+    return proof;
+  });
+  await assert.rejects(f.run(), /channel lost/);
+  assert.equal(drained, true);
+  await assert.rejects(f.run(), /EEXIST/);
+  assert.equal(f.calls(), 0);
 });

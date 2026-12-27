@@ -282,8 +282,9 @@ export async function designate({snapshot, grants, connect, directory, clock = D
     claim(directory, "case-" + challenge, plan);
     claim(directory, "operation-" + operation, record);
     const turns = new Set();
-    const receipts = [];
-    for (const [i, reviewer] of assignment.entries()) {
+    // Both isolated channels are bound before either can evaluate the plan.
+    // Drain both before cleanup, even on error. Preserve assignment order.
+    const results = await Promise.allSettled(assignment.map(async (reviewer, i) => {
       current();
       const request = {record, plan:{operation, planHash, created, deadline}, deadline, role:reviewer.role, threadId:reviewer.threadId};
       const hash = sha(encode(request));
@@ -294,8 +295,12 @@ export async function designate({snapshot, grants, connect, directory, clock = D
       requireProof(body.hash === hash && id(body.item) && id(body.turn) && !turns.has(body.turn) &&
         verify(null, encode(body), current()[role].key, signature));
       turns.add(body.turn);
-      receipts.push({body, signature:signature.toString("base64")});
-    }
+      return {body, signature:signature.toString("base64")};
+    }));
+    const receipts = results.map(result => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
     claim(directory, "proof-" + operation, receipts);
     current();
     // Only the independently enrolled producer can implement this sink. It
