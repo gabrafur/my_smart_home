@@ -22,7 +22,7 @@ from homeassistant.exceptions import (
     NoEntitySpecifiedError,
     PlatformNotReady,
 )
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -37,6 +37,7 @@ from . import (
 )
 from .alexa_entity import (
     control_refused,
+    parse_availability_from_coordinator,
     parse_power_from_coordinator,
     parse_value_from_coordinator,
 )
@@ -47,6 +48,7 @@ from .const import (
     ATTR_ALARM_ID,
     ATTR_ENTITY_ID,
     CONF_EXTENDED_ENTITY_DISCOVERY,
+    LOCAL_SPEAKER,
     SERVICE_DISABLE_ALARM,
     SERVICE_ENABLE_ALARM,
 )
@@ -355,11 +357,26 @@ async def async_setup_entry(hass, config_entry, async_add_devices):
         """
         if "notifications_refreshed" not in event:
             return
-        # A media player without an entity id isn't added yet; its alarms wait.
+        # The signal is per email, so another entry of the same account can
+        # send it before this one has fetched its notifications. Without a
+        # snapshot no alarm is known yet, and nothing may be removed.
+        if "process_timestamp" not in account_dict.get("notifications", {}):
+            return
+        # At startup the players are added alongside this platform, so the
+        # first snapshot can land before they are. An Echo whose device is
+        # already registered gets its switches anyway; a new Echo's alarms
+        # wait until its player is added and the next snapshot lands.
+        registered = {
+            identifier
+            for device in dr.async_entries_for_config_entry(
+                dr.async_get(hass), config_entry.entry_id
+            )
+            for identifier in device.identifiers
+        }
         clients = [
             client
             for client in account_dict["entities"]["media_player"].values()
-            if client.entity_id
+            if client.entity_id or (ALEXA_DOMAIN, client.unique_id) in registered
         ]
         alarms = {
             f"{client.unique_id}_alarm_{index}": (client, index)
@@ -394,9 +411,7 @@ async def async_setup_entry(hass, config_entry, async_add_devices):
             hass, f"{ALEXA_DOMAIN}_{hide_email(account)}"[0:32], update_alarm_switches
         )
     )
-    # Before the first fetch there is no snapshot, and no alarm is known yet.
-    if "process_timestamp" in account_dict.get("notifications", {}):
-        update_alarm_switches({"notifications_refreshed": True})
+    update_alarm_switches({"notifications_refreshed": True})
     return True
 
 
@@ -465,7 +480,10 @@ class AlexaMediaSwitch(SwitchDevice, AlexaMedia):
             pass
         if "queue_state" in event:
             queue_state = event["queue_state"]
-            if queue_state["dopplerId"]["deviceSerialNumber"] == self._client.unique_id:
+            if (
+                queue_state["dopplerId"]["deviceSerialNumber"]
+                == self._client.device_serial_number
+            ):
                 self.schedule_update_ha_state()
 
     @_catch_login_errors
@@ -618,8 +636,11 @@ class BluetoothSwitch(SwitchDevice, AlexaMedia):
 
     @property
     def available(self):
-        """Return whether the Echo is available."""
-        return self._client.available
+        """Return whether the Echo is available with a paired Bluetooth source."""
+        return bool(
+            self._client.available
+            and any(source != LOCAL_SPEAKER for source in self._client.source_list)
+        )
 
     @property
     def is_on(self):
@@ -641,17 +662,14 @@ class BluetoothSwitch(SwitchDevice, AlexaMedia):
         """Return the connected source from the latest Bluetooth snapshot."""
         if not self.is_on:
             return None
-        source = self._client.source
-        if source not in (None, "Local Speaker"):
-            return source
-        connected = self._client._connected_bluetooth
-        sources = [s for s in self._client.source_list if s != "Local Speaker"]
-        return connected if connected in sources else None
+        source = self._client._get_source()
+        sources = [s for s in self._client.source_list if s != LOCAL_SPEAKER]
+        return source if source in sources else None
 
     @property
     def extra_state_attributes(self):
         """Return the connected and paired Bluetooth devices."""
-        sources = [s for s in self._client.source_list if s != "Local Speaker"]
+        sources = [s for s in self._client.source_list if s != LOCAL_SPEAKER]
         return {
             "connected_device": self._connected_source,
             "paired_devices": sources,
@@ -661,9 +679,9 @@ class BluetoothSwitch(SwitchDevice, AlexaMedia):
         """Connect the first paired Bluetooth source."""
         # Suppress only when both signals agree, so a pending or failed
         # command can still be retried before the next Bluetooth event.
-        if self.is_on and self._client.source not in (None, "Local Speaker"):
+        if self.is_on and self._client.source not in (None, LOCAL_SPEAKER):
             return
-        sources = [s for s in self._client.source_list if s != "Local Speaker"]
+        sources = [s for s in self._client.source_list if s != LOCAL_SPEAKER]
         if not sources:
             raise HomeAssistantError(
                 f"No paired Bluetooth audio source is available for "
@@ -676,9 +694,9 @@ class BluetoothSwitch(SwitchDevice, AlexaMedia):
         """Disconnect the current Bluetooth source."""
         # Suppress only when both signals agree, so a pending or failed
         # command can still be retried before the next Bluetooth event.
-        if not self.is_on and self._client.source in (None, "Local Speaker"):
+        if not self.is_on and self._client.source in (None, LOCAL_SPEAKER):
             return
-        await self._client.async_select_source("Local Speaker")
+        await self._client.async_select_source(LOCAL_SPEAKER)
         self.schedule_update_ha_state()
 
     async def async_update(self):
@@ -858,6 +876,13 @@ class SmartSwitch(CoordinatorEntity, SwitchDevice):
     def unique_id(self):
         """Return unique id."""
         return self.alexa_entity_id
+
+    @property
+    def available(self) -> bool:
+        """Return whether switch is available."""
+        return super().available and parse_availability_from_coordinator(
+            self.coordinator, self.alexa_entity_id
+        )
 
     @property
     def is_on(self):
@@ -1123,6 +1148,10 @@ class AlarmSwitch(SwitchDevice):
         self.schedule_update_ha_state()
 
     async def _set_alarm(self, service: str, state: bool) -> None:
+        if not self._client.entity_id:
+            raise HomeAssistantError(
+                f"{self._client.device_name} is not loaded yet; try again in a moment"
+            )
         await self.hass.services.async_call(
             ALEXA_DOMAIN,
             service,

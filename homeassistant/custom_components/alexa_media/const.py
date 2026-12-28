@@ -99,6 +99,7 @@ DEFAULT_HASS_URL = "http://homeassistant.local:8123"
 DEFAULT_PUBLIC_URL = ""
 DEFAULT_QUEUE_DELAY = 1.5
 DEFAULT_SCAN_INTERVAL = 60
+LOCAL_SPEAKER = "Local Speaker"
 
 EPOCH_MS_THRESHOLD = 10_000_000_000
 
@@ -125,6 +126,11 @@ SERVICE_RENAME_SMART_HOME_DEVICE = "rename_smart_home_device"
 SERVICE_SET_SMART_HOME_DEVICE_ENABLED = "set_smart_home_device_enabled"
 SERVICE_FORGET_SMART_HOME_DEVICE = "forget_smart_home_device"
 SERVICE_DISCOVER_SMART_HOME_DEVICES = "discover_smart_home_devices"
+SERVICE_GET_LISTS = "get_lists"
+SERVICE_CREATE_LIST = "create_list"
+SERVICE_RENAME_LIST = "rename_list"
+SERVICE_ARCHIVE_LIST = "archive_list"
+SERVICE_DELETE_LIST = "delete_list"
 
 # Backoff durations for the last-called probe worker
 LAST_CALLED_429_BACKOFF_INITIAL_S = 30.0
@@ -206,6 +212,8 @@ ATTR_GROUP_ID = "group_id"
 ATTR_APPLIANCE_IDS = "appliance_ids"
 ATTR_ENDPOINT_ID = "endpoint_id"
 ATTR_ENABLED = "enabled"
+ATTR_LIST_ID = "list_id"
+ATTR_ARCHIVED = "archived"
 COMMON_BUCKET_COUNTS = (
     "accounts",
     "devices",
