@@ -162,8 +162,11 @@ e leitura de rede excedem 2.000 caracteres por manterem atômicos a comparação
 versão e a recomposição de histórico; os testes limitam essas duas exceções a
 4.000 caracteres e as demais funções Zigbee a 2.000.
 
-No grupo do Home Assistant: reset, carregando, ainda carregando após 180 s e em
-execução; só os dois últimos chegam ao dry-run.
+No grupo do Home Assistant, acione em ordem reset, carregando, retomada após
+lacuna de 180 s e em execução. Só o último chega ao terminal de simulação.
+As consultas ocorrem a cada 5 s. Uma lacuna acima de 7 s ou uma resposta sem
+estado válido reinicia o prazo de carga. O teste automatizado também cobre
+180 s de respostas contínuas sem concluir a carga.
 
 No tab de retomada: reset, internet online, VPN online, renovação das duas
 observações em +120 s, offline e unknown. Confira o terminal dry-run. Os testes

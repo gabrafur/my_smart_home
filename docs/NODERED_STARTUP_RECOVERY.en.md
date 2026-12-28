@@ -164,8 +164,11 @@ and nodes of other domains. The route mutation and network read adapters go over
 rebuild atomic; the tests limit those two exceptions to 4,000 characters and
 the other Zigbee functions to 2,000.
 
-In the Home Assistant group: reset, loading, still loading after 180 s and
-running; only the last two reach the dry-run.
+In the Home Assistant group, trigger reset, loading, resume after a 180 s gap
+and running in order. Only the last one reaches the dry-run terminal. Probes
+run every 5 s. A gap over 7 s or a reply without a valid state resets the
+loading timer. The automated test also covers 180 s of continuous replies
+while loading.
 
 On the resume tab: reset, internet online, VPN online, renewal of both
 observations at +120 s, offline and unknown. Check the dry-run terminal. The

@@ -209,6 +209,9 @@ when the last attempt did not confirm. The read-only producer is
 `sensor.backup_result_restore`, package
 `homeassistant/packages/backup_results.yaml`).
 
+- The dashboard shows Git as deferred when a valid result includes
+  `deferred`, exit code 75 and a reason. The confirmation receipt date
+  applies only to the offsite copy.
 - It reads the producers' results and the durable receipts of the last verified
   external copy and of the last restore test. A later failure keeps the time of
   the already confirmed copy.

@@ -33,6 +33,12 @@ way to announce a voltage variation or the loss of one phase.
   real, but its time is unknown. A large jump after
   weeks without updates is recorded this way; the raw history is not changed.
 
+Every 5 minutes the flow requests the counter from the local Home Assistant API.
+Power and frequency come from the cache. A disconnection or a gap over 7 minutes
+between readings resets the timer. A reply more than 30 seconds after the
+request or from a request made before the disconnection cannot open or close
+an alert.
+
 ## Alerts
 
 `frozen` opens a single alert to the owner and closes when the counter advances
@@ -52,5 +58,5 @@ on the System dashboard.
 ## Parameters and test
 
 The limits are in group 0 of the flow; an invalid value keeps the last valid one.
-Use injects T1 to T8 of group 4 in order: nothing is published or announced.
+Use injects T1 to T10 of group 4 in order: nothing is published or announced.
 `npm --prefix nodered run flows:test-energy-meter` repeats the scenarios.

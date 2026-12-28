@@ -204,6 +204,9 @@ produtor somente leitura é `homeassistant/tools/backup_results_status.py`
 (sensores `sensor.backup_result_git`, `sensor.backup_result_offsite` e
 `sensor.backup_result_restore`, pacote `homeassistant/packages/backup_results.yaml`).
 
+- O painel mostra o Git como adiado quando o resultado válido traz
+  `deferred`, código 75 e motivo. A data do recibo de confirmação se aplica
+  apenas à cópia externa.
 - Lê os resultados dos produtores e os recibos duráveis da última cópia
   externa verificada e do último teste de restauração. Uma falha posterior
   preserva o horário da cópia já confirmada.

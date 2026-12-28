@@ -89,6 +89,11 @@ exactly `public_bindings` with role `mobile_primary` and action `notify`. There
 is no fallback to every Alexa. A missing or unknown target is rejected without
 an announcement.
 
+The `iluminacao_externa` source uses the unqueued output. Lighting results
+are discarded during a connection loss. Other sources keep their queue.
+Check both outputs with `node nodered/tools/test-notification-hubs.mjs`
+and use the hub dry run to test without making an announcement at home.
+
 The **Falar na Alexa** section of the Casa dashboard (`/painel-casa/inicio`)
 publishes the event `alexa_text_announcement_requested` with the typed text. The
 visual adapter in the hub itself trims spaces at the ends, limits the contract

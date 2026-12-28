@@ -34,6 +34,12 @@ variação de tensão nem falta de uma fase.
   grande depois de semanas sem atualizar é registrado assim; o histórico bruto
   não é alterado.
 
+A cada 5 min, o fluxo consulta o contador pela API local do Home Assistant.
+A potência e a frequência vêm do cache. A contagem recomeça se a conexão cair
+ou se as consultas ficarem mais de 7 min sem leitura. Uma resposta recebida
+mais de 30 s após o pedido ou iniciada antes da desconexão não abre nem
+encerra um aviso.
+
 ## Avisos
 
 `frozen` abre um único aviso ao proprietário e se encerra quando o contador
@@ -53,5 +59,5 @@ painel Sistema.
 ## Parâmetros e teste
 
 Os limites ficam no grupo 0 do fluxo; um valor inválido mantém o último válido.
-Use os injects T1 a T8 do grupo 4 em ordem: nada é publicado nem avisado.
+Use os injects T1 a T10 do grupo 4 em ordem: nada é publicado nem avisado.
 `npm --prefix nodered run flows:test-energy-meter` repete os cenários.

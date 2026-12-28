@@ -89,6 +89,11 @@ preserva exatamente `public_bindings` com papel `mobile_primary` e ação
 `notify`. Não há fallback para todas as Alexas. Um target ausente ou
 desconhecido é rejeitado sem anúncio.
 
+A origem `iluminacao_externa` usa a saída sem fila. Se a conexão cair, o
+resultado da iluminação não será anunciado na volta. As demais origens mantêm
+a fila. Confira as duas saídas com `node nodered/tools/test-notification-hubs.mjs`
+e use apenas a simulação do hub para testar sem anunciar na casa.
+
 A seção **Falar na Alexa** do painel Casa (`/painel-casa/inicio`) publica o evento
 `alexa_text_announcement_requested` com o texto digitado. O adaptador visual no
 próprio hub remove espaços das extremidades, limita o contrato a 255 caracteres
