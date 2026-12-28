@@ -18,6 +18,7 @@ import time
 
 STATE = Path('/var/lib/raspberry-nodered-admin')
 ARCHIVE = Path('/var/lib/raspberry-nodered-admin-archive')
+REVIEWS = Path('/var/lib/raspberry-nodered-review-pc')
 LOCKS = ('/tmp/my-smart-home-public-validation.lock',
          '/mnt/data/docker/.daily-maintenance.lock',
          '/var/lib/raspberry-mcp-operations/lock',
@@ -137,11 +138,32 @@ def settled(parts, limit):
             and receipt.get('security_cleanup_confirmed') is True)
 
 
+def reviewed_operations():
+    """The dossier selector still needs inspected plans after admission expires."""
+    operations = set()
+    try:
+        private(REVIEWS, True)
+    except FileNotFoundError:
+        return operations
+    for path in REVIEWS.iterdir():
+        if not path.name.startswith('inspected-'):
+            continue
+        record = json.loads(read(path))
+        operation = record.get('operation') if isinstance(record, dict) else None
+        need(isinstance(operation, str) and ID.fullmatch(operation), 'invalid_inspection')
+        operations.add(operation)
+    return operations
+
+
 def plan(now):
     chosen = {}
     drafts = []
+    reviewed = reviewed_operations()
     for folder in (STATE / 'operations').iterdir():
         need(ID.fullmatch(folder.name), 'unexpected_journal_entry')
+        # Review proofs are stored outside the operation directory.
+        if folder.name in reviewed or os.path.lexists(STATE / 'attestations' / folder.name):
+            continue
         # An intent, receipt or any other file means that somebody acted on it.
         if [item.name for item in folder.iterdir()] == ['plan.json'] and newest(folder) < now - KEEP['operations']:
             drafts.append(folder.name)

@@ -10,7 +10,7 @@ moves: it never deletes or changes a record. Moving frees the active quota.
 
 | Record | Leaves when | Always stays |
 |---|---|---|
-| Operations | it has held only `plan.json` for more than 24 hours | any operation attempted, applied, validated or uncertain |
+| Operations | it has held only `plan.json` for more than 24 hours | any inspected operation or one with attestations, attempts, validation, application or uncertainty |
 | Sessions | its closing was confirmed more than 7 days ago | a session without confirmation or cited by another record |
 | Connection proofs | no active record cites it and it is older than 24 hours | a proof cited by an active session, operation or recovery |
 

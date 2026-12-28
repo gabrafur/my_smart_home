@@ -23,7 +23,8 @@ class Archive(unittest.TestCase):
         self.locks = tuple(root / f'lock{n}' for n in range(2))
         for lock in self.locks:
             lock.touch()
-        self.enterContext(patch.multiple(e, STATE=self.state, ARCHIVE=self.archive, LOCKS=self.locks, PAUSE=0))
+        self.enterContext(patch.multiple(e, STATE=self.state, ARCHIVE=self.archive,
+                                         REVIEWS=root / "reviews", LOCKS=self.locks, PAUSE=0))
 
     def put(self, name, value, age=OLD):
         path = self.state / name
@@ -43,6 +44,26 @@ class Archive(unittest.TestCase):
 
     def active(self, kind):
         return sorted(item.name for item in (self.state / e.PLACES[kind]).iterdir())
+
+    def test_external_proofs_keep_old_plans_after_restore(self):
+        for name in (A, B, C):
+            self.put(f'operations/{name}/plan.json', {})
+        e.archive()
+        e.REVIEWS.mkdir()
+        (e.REVIEWS / ('inspected-' + '1' * 64)).write_text(json.dumps({'operation': A}))
+        self.put(f'attestations/{B}/validation.json', {})
+        for name in (A, B, C):
+            e.restore('operations', name)
+        self.assertEqual(e.archive()['operations']['moved'], 1)
+        self.assertEqual(self.active('operations'), [A, B])
+
+    def test_bad_inspection_stops_before_any_move(self):
+        self.put(f'operations/{A}/plan.json', {})
+        e.REVIEWS.mkdir()
+        (e.REVIEWS / ('inspected-' + '2' * 64)).write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'invalid_inspection'):
+            e.archive()
+        self.assertEqual(self.active('operations'), [A])
 
     def test_only_plans_nobody_acted_on_leave(self):
         self.put(f'operations/{A}/plan.json', {})

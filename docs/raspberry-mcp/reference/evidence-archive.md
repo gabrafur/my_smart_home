@@ -10,7 +10,7 @@ só move: nunca apaga nem altera um registro. Mover libera a cota ativa.
 
 | Registro | Sai quando | Fica sempre |
 |---|---|---|
-| Operações | contém só `plan.json` há mais de 24 horas | qualquer operação tentada, aplicada, validada ou incerta |
+| Operações | contém só `plan.json` há mais de 24 horas | qualquer operação inspecionada, com atestados, tentada, aplicada, validada ou incerta |
 | Sessões | o encerramento foi confirmado há mais de 7 dias | sessão sem confirmação ou citada por outro registro |
 | Provas de conexão | nenhum registro ativo a cita e ela tem mais de 24 horas | prova citada por sessão, operação ou recuperação ativa |
 

@@ -71,3 +71,21 @@ class Template(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SecurityViews(unittest.TestCase):
+    def test_only_the_reviewed_route_and_plan_stage_can_request_a_session(self):
+        with patch.object(h, 'session', side_effect=AssertionError('unexpected session')), \
+             patch.object(h.Path, 'read_text', return_value='0::/system.slice/raspberry-admin-approval-abcdef123456-check.service'):
+            for stage, route in [('apply', 'painel-seguranca'), ('apply', 'seguranca-en'),
+                                 ('check', 'another-dashboard'), ('delete', 'seguranca-en')]:
+                with self.assertRaises(ValueError):
+                    h.security_views(stage, route, 'a'*64, 'b'*64)
+
+    def test_other_content_is_refused_before_authentication(self):
+        with patch.object(h, 'session', side_effect=AssertionError('unexpected session')), \
+             patch.object(h.Path, 'read_text', return_value='0::/system.slice/raspberry-admin-approval-abcdef123456-apply.service'), \
+             patch.object(h.sys, 'stdin') as source:
+            source.buffer.read.return_value = b'[]'
+            with self.assertRaisesRegex(ValueError, 'views_refused'):
+                h.security_views('apply', 'painel-seguranca', 'a'*64, 'b'*64)

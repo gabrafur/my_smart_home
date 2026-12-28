@@ -17,10 +17,13 @@ All require root.
 | `template 'TITLE'` | Shows the SHA-256 of a template helper's model | Before and after a change |
 | `set-template 'TITLE' PREVIOUS_SHA FILE` | Replaces the model, only if the current one has the given hash | Only in an approved plan |
 | `reload-resources` | Reloads the dashboard resources (cards) | Only in an approved plan |
+| `security-views STAGE ROUTE BEFORE AFTER` | Verify, insert or remove three fixed Security views | Matching administrative plan stage only |
 | `enroll` | Exchanges the typed password for the stored access | Only the owner, in the terminal |
 
 Any other method or path is refused before leaving the program: no command
 operates a gate, a lock, a script, MQTT or an event.
+
+The Security command accepts only the published JSON array for the three initial views of `painel-seguranca` or `seguranca-en` on stdin. It checks the full configuration hashes on the local Home Assistant WebSocket, preserves existing views and their visibility, and reads back after saving. Avoid concurrent edits. Verify the previous version in `precheck` and the new one in `check`. Revert dashboards before reverting this program.
 
 ## Rules for the agent
 

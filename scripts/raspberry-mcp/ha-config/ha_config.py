@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -172,10 +173,86 @@ def reload_resources():
     return 'reloaded'
 
 
+# Hashes of the three published views in resumo, acessos, gravador order.
+# No full dashboard, user list, arbitrary card or WebSocket method from stdin.
+SECURITY_VIEWS = {
+    'painel-seguranca': '88a52e5c573c3277aa3a79e2d88f16be1f96854e0d67673ada9d8b6a8c045ef0',
+    'seguranca-en': '0f108284c2bd8cb33f6876586643d3efacdd62a6971c9abe976f3c4059eab89d',
+}
+
+# Use the host's Node WebSocket implementation. Secrets travel only over stdin.
+SECURITY_CLIENT = r"""
+const {createHash} = require('node:crypto');
+const {url_path, before, after, mode, views, auth} = JSON.parse(require('node:fs').readFileSync(0));
+const canonical = v => Array.isArray(v) ? v.map(canonical) :
+  v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k,canonical(v[k])])) : v;
+const digest = v => createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
+const fail = () => process.exit(1);
+const ws = new WebSocket('ws://127.0.0.1:8123/api/websocket');
+const send = obj => ws.send(JSON.stringify(obj));
+const read = id => send({id, type:'lovelace/config', url_path, force:true});
+const target = ['apply','check'].includes(mode) ? after : before;
+let stage = 'auth_required';
+ws.onerror = ws.onclose = fail;
+ws.onmessage = event => {
+  const msg = JSON.parse(event.data);
+  if (stage === 'auth_required' && msg.type === stage) {
+    stage = 'auth_ok';
+    return send({type:'auth',access_token:auth});
+  }
+  if (stage === 'auth_ok' && msg.type === stage) {
+    stage = 1;
+    return read(stage);
+  }
+  if (msg.type !== 'result' || msg.success !== true || msg.id !== stage) fail();
+  if (stage === 2) {
+    stage = 3;
+    return read(stage);
+  }
+  const cfg = msg.result;
+  const current = digest(cfg);
+  if (current === target) {
+    ws.onclose = () => process.exit(0);
+    return ws.close();
+  }
+  if (stage !== 1 || !['apply','rollback'].includes(mode)) fail();
+  const adding = mode === 'apply';
+  if (current !== (adding ? before : after)) fail();
+  const original = adding ? cfg.views : cfg.views.slice(3);
+  if (original.some(v => views.some(n => n.path === v.path))) fail();
+  if (!adding && digest(cfg.views.slice(0,3)) !== digest(views)) fail();
+  const config = {...cfg, views: adding ? [...views,...original] : original};
+  if (digest(config) !== target) fail();
+  stage = 2;
+  send({id:stage, type:'lovelace/config/save', url_path, config});
+};
+"""
+
+
+def security_views(mode, route, before, after):
+    need(route in SECURITY_VIEWS and mode in ('precheck', 'apply', 'check', 'rollback')
+         and all(re.fullmatch('[0-9a-f]{64}', item) for item in (before, after))
+         and before != after, 'scope_refused')
+    group = Path('/proc/self/cgroup').read_text().strip()
+    need(re.fullmatch(r'0::/system\.slice/raspberry-admin-approval-[0-9a-f]{12}-' + mode + r'\.service', group),
+         'admin_plan_required')
+    raw = sys.stdin.buffer.read(65537)
+    need(len(raw) <= 65536 and sha(raw.decode()) == SECURITY_VIEWS[route], 'views_refused')
+    data = dict(mode=mode, url_path=route, before=before, after=after, views=json.loads(raw), auth=session())
+    try:
+        proc = subprocess.run(['/usr/bin/node', '--experimental-websocket', '-e', SECURITY_CLIENT],
+                              input=json.dumps(data).encode(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, cwd='/', env={}, timeout=25)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError('dashboard_unconfirmed') from None
+    need(proc.returncode == 0, 'dashboard_unconfirmed')
+    return 'verified'
+
+
 def main(args):
     os.umask(0o077)
     need(os.geteuid() == 0, 'root_required')
-    actions = {'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
+    actions = {'security-views': (4, security_views), 'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
                'template': (1, lambda title: sha(template(session(), title)['state'].rstrip())),
                'state': (1, lambda name: json.dumps(call('GET', '/api/states/' + name, token=session()),
                                                     ensure_ascii=False))}

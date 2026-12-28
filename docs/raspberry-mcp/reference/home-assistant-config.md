@@ -17,10 +17,13 @@ Todos exigem root.
 | `template 'TÍTULO'` | Mostra o SHA-256 do modelo de um auxiliar de modelo | Antes e depois de uma mudança |
 | `set-template 'TÍTULO' SHA_ANTERIOR ARQUIVO` | Troca o modelo, só se o atual tiver o hash informado | Só em plano aprovado |
 | `reload-resources` | Recarrega os recursos dos painéis (cartões) | Só em plano aprovado |
+| `security-views ETAPA ROTA ANTES DEPOIS` | Conferir, inserir ou retirar três abas fixas de Segurança | Só na etapa correspondente do plano administrativo |
 | `enroll` | Troca a senha digitada pelo acesso guardado | Só o proprietário, no terminal |
 
 Qualquer outro método ou caminho é recusado antes de sair do programa: nenhum
 comando aciona portão, fechadura, script, MQTT ou evento.
+
+O comando de Segurança só aceita na entrada padrão o JSON publicado das três abas iniciais de `painel-seguranca` ou `seguranca-en`. Confere os hashes das configurações completas pelo WebSocket local do Home Assistant, preserva as abas existentes com sua visibilidade e relê após salvar. Evite edições simultâneas. Confira a versão anterior em `precheck` e a nova em `check`. Reverta os painéis antes do programa.
 
 ## Regras para o agente
 
