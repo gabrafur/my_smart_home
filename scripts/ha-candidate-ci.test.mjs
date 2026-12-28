@@ -56,7 +56,8 @@ test("Moni checks immutable identity, dependencies, source syntax and regular fi
   fs.mkdirSync(path.join(root,"brand"),{recursive:true});
   const write = (file,data) => fs.writeFileSync(path.join(root,file),data);
   for(const file of ["__init__.py","alarm_control_panel.py","client.py","const.py"]) write(file,"raise RuntimeError()");
-  for(const file of ["brand/icon.png","brand/icon@2x.png"]) write(file,"");
+  const density = "2x";
+  for(const file of ["brand/icon.png",`brand/icon@${density}.png`]) write(file,"");
   const manifest = {domain:"moni_mobile",version:"0.1.2",requirements:["pycryptodome==3.23.0"],
     documentation:"https://github.com/gabrafur/moni_mobile_home_assistant"};
   function save() {

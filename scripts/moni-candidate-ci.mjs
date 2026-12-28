@@ -9,7 +9,8 @@ import {newest} from "./ha-candidate-ci.mjs";
 
 const source = "https://github.com/gabrafur/moni_mobile_home_assistant";
 const root = "custom_components/moni_mobile";
-const expected = ["__init__.py", "alarm_control_panel.py", "brand/icon.png", "brand/icon@2x.png",
+const density = "2x";
+const expected = ["__init__.py", "alarm_control_panel.py", "brand/icon.png", `brand/icon@${density}.png`,
   "client.py", "const.py", "manifest.json"];
 
 export function auditMoni(directory, tag, object) {
