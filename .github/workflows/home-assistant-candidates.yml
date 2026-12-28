@@ -1,0 +1,68 @@
+name: home-assistant-candidates
+
+# Advisory public projections only. No access to the home or to repository writes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/home-assistant-candidates.yml
+      - scripts/ha-candidate-ci.mjs
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'gabrafur/my_smart_home' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        integration: [kia, alexa]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Validate sealed integration contracts against their historical revisions.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # Same interpreter as the Raspberry host (Debian trixie); ubuntu-latest moved to 3.14.
+      - name: Use Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install deterministic Chrome for layout checks
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          install-chromedriver: true
+
+      - name: Stage the public candidate on current main
+        id: stage
+        run: node scripts/ha-candidate-ci.mjs "${{ matrix.integration }}"
+
+      - name: Validate the projected tree without publishing
+        if: steps.stage.outputs.tree != ''
+        env:
+          CODEX_BROWSER: ${{ steps.setup-chrome.outputs.chrome-path }}
+          CODEX_CHROMEDRIVER: ${{ steps.setup-chrome.outputs.chromedriver-path }}
+          EXPECTED_TREE: ${{ steps.stage.outputs.tree }}
+        run: |
+          set -euo pipefail
+          make install-git-hooks
+          git -c user.name=CI -c user.email=ci@example.invalid commit -m "test: validate a public integration candidate"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          make validate-public
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"

@@ -86,10 +86,12 @@ node scripts/kia-uvo-codex-merge.mjs --release-reviewed vX.Y.Z OPERATION_ID PATC
 A publicação reconstrói a mesma árvore e envia uma única branch candidata. Um
 push interrompido só pode ser conciliado pela referência remota esperada. O
 promotor existente confere a candidata, os insumos de rollback e o runtime.
-Para Kia UVO 4.3.0, coloque os wheels verificados da API e da biblioteca
+Para Kia UVO 4.3.0 (API 5.5.3) ou 4.4.0 (API 5.11.0), coloque os wheels verificados da API e da biblioteca
 criptográfica no diretório privado `.local-state/kia-uvo-wheel-cache` antes de
 executar o carregador isolado. Ele confere os dois SHA-256 e monta os pacotes
 somente no preflight com rede desativada.
+
+O fluxo `home-assistant-candidates.yml` testa no GitHub Actions a candidata pública mais recente do worker Kia e a versão estável mais recente do Alexa Media. Roda às 06h37 UTC, sob demanda e ao alterar o validador. Sem versão nova, a etapa de validação fica marcada como ignorada. Confira a base, a origem e a árvore no resumo da execução. A CI não envia arquivos da casa, não publica na main nem autoriza instalação. A versão exata continua vindo do Home Assistant. Preserve a exigência de cópia limpa do promotor.
 
 ## Cadastro após migração para Marketplace
 

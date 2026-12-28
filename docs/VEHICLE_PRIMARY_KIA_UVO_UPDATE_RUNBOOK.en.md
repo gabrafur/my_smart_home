@@ -87,10 +87,12 @@ node scripts/kia-uvo-codex-merge.mjs --release-reviewed vX.Y.Z OPERATION_ID PATC
 The release reconstructs the same tree and publishes one candidate branch. An
 interrupted push can only be reconciled against the expected remote ref. The
 existing promoter still checks the candidate, rollback inputs and runtime.
-For Kia UVO 4.3.0, stage the verified API and cryptography wheels in the private
+For Kia UVO 4.3.0 (API 5.5.3) or 4.4.0 (API 5.11.0), stage the verified API and cryptography wheels in the private
 `.local-state/kia-uvo-wheel-cache` directory before running the isolated loader.
 The loader verifies both SHA-256 values and mounts the packages only for the
 network-disabled preflight.
+
+The `home-assistant-candidates.yml` workflow tests the newest public Kia worker candidate and the latest stable Alexa Media version in GitHub Actions. It runs at 06:37 UTC, on demand and when the validator changes. Without a newer version the validation step is skipped. Check the base, source and tree in the run summary. CI never uploads home files, publishes to main or authorizes installation. Home Assistant still selects the exact version. Preserve the promoter's clean checkout requirement.
 
 ## Registration after the move to Marketplace
 

@@ -115,27 +115,32 @@ export function verifyBackup(active,backup,marketplace) {
 }
 
 const wheelCache = fileURLToPath(new URL("../.local-state/kia-uvo-wheel-cache/", import.meta.url));
-const api553Requirement = "hyundai_kia_connect_api[image]==5.5.3";
+
 // Public PyPI wheel hashes for the Raspberry's aarch64 musl image.
-const api553Wheels = [
-  {
+const apiWheels = new Map([
+  ["hyundai_kia_connect_api[image]==5.5.3", {
     name: "hyundai_kia_connect_api-5.5.3-py3-none-any.whl",
     size: 322525,
     sha256: "3e19650e8667dd922ac785442d91f901584e59ac10aea5b8548331412d66164f",
-  },
-  {
+  }],
+  ["hyundai_kia_connect_api[image]==5.11.0", {
+    name: "hyundai_kia_connect_api-5.11.0-py3-none-any.whl",
+    size: 339187,
+    sha256: "9a636211440465531f7ff05c5177cd3c57ab59803da824a9672f29bc67f93a24",
+  }],
+]);
+const cryptoWheel = {
     name: "pycryptodome-3.24.1-cp37-abi3-musllinux_1_2_aarch64.whl",
     size: 2181827,
     sha256: "9f8a311825b56b6d60169d75e71b68f11d882a77f1d1b042b8f35a80b4943cbd",
-  },
-];
+};
 
-function snapshotWheels(cache, staging, uid, gid) {
+function snapshotWheels(cache, staging, uid, gid, apiWheel) {
   const cacheStat = fs.lstatSync(cache);
   if (!cacheStat.isDirectory() || (cacheStat.mode & 0o077) !== 0) {
     blocked("candidate_dependency_unverified", "candidate_load");
   }
-  for (const wheel of api553Wheels) {
+  for (const wheel of [apiWheel, cryptoWheel]) {
     const fd = fs.openSync(path.join(cache, wheel.name),
       fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     let bytes;
@@ -236,10 +241,11 @@ export function isolatedLoader(directory, execute = execFileSync,
   let staging;
   try {
     const dependencies = [];
-    if (requirements.includes(api553Requirement)) {
+    const apiWheel = apiWheels.get(requirements.find(r => apiWheels.has(r)));
+    if (apiWheel) {
       staging = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-wheels-"));
       try {
-        snapshotWheels(path.resolve(cache), staging, uid, gid);
+        snapshotWheels(path.resolve(cache), staging, uid, gid, apiWheel);
       } catch (error) {
         blocked(error.code === "ENOENT" ? "candidate_dependency_missing" :
           "candidate_dependency_unverified", "candidate_load");

@@ -199,22 +199,24 @@ test("patch conflict stays isolated and missing requirements fail before promoti
   assert.throws(()=>verifyBackup(candidate,dir,{}),/marketplace_backup_mismatch/);
 });
 
-test("unverified offline wheels never reach the isolated loader", t => {
+for (const [version, size] of [["5.5.3", 322525], ["5.11.0", 339187]]) {
+test(`unverified offline wheels never reach the isolated loader for ${version}`, t => {
   const candidate = fixture(t);
   const cache = fixture(t);
-  const filename = "hyundai_kia_connect_api-5.5.3-py3-none-any.whl";
+  const filename = `hyundai_kia_connect_api-${version}-py3-none-any.whl`;
   const wheel = path.join(cache, filename);
   fs.writeFileSync(path.join(candidate, "manifest.json"), JSON.stringify({
-    requirements: ["hyundai_kia_connect_api[image]==5.5.3"],
+    requirements: [`hyundai_kia_connect_api[image]==${version}`],
   }));
   const inspectOnly = (_, args) => {
     assert.equal(args[0], "inspect");
     return "sha256:" + "a".repeat(64);
   };
   assert.throws(() => isolatedLoader(candidate, inspectOnly, cache), /candidate_dependency_missing/);
-  fs.writeFileSync(wheel, Buffer.alloc(322525));
+  fs.writeFileSync(wheel, Buffer.alloc(size));
   assert.throws(() => isolatedLoader(candidate, inspectOnly, cache), /candidate_dependency_unverified/);
 });
+}
 
 test("copy, restore and boot require independent hash-bound receipts",()=>{
   const now=Date.parse("2025-01-02T00:00:00Z");
