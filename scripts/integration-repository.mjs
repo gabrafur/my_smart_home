@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = fs.readFileSync(new URL("./integration_repository.py", import.meta.url), "utf8");
-const repositories = new Set(["alandtse/alexa_media_player", "Hyundai-Kia-Connect/kia_uvo"]);
+const repositories = new Set(["alandtse/alexa_media_player", "Hyundai-Kia-Connect/kia_uvo", "gabrafur/moni_mobile_home_assistant"]);
 
 function payload(repository, mode, extra = {}) {
   if (!repositories.has(repository)) throw new Error("repository_not_reviewed");

@@ -91,7 +91,11 @@ criptográfica no diretório privado `.local-state/kia-uvo-wheel-cache` antes de
 executar o carregador isolado. Ele confere os dois SHA-256 e monta os pacotes
 somente no preflight com rede desativada.
 
-O fluxo `home-assistant-candidates.yml` testa no GitHub Actions a candidata pública mais recente do worker Kia e a versão estável mais recente do Alexa Media. Roda às 06h37 UTC, sob demanda e ao alterar o validador. Sem versão nova, a etapa de validação fica marcada como ignorada. Confira a base, a origem e a árvore no resumo da execução. A CI não envia arquivos da casa, não publica na main nem autoriza instalação. A versão exata continua vindo do Home Assistant. Preserve a exigência de cópia limpa do promotor.
+O fluxo `home-assistant-candidates.yml` testa no GitHub Actions a candidata pública mais recente do worker Kia e a versão estável mais recente do Alexa Media. Roda às 05h00 e às 06h37 UTC, sob demanda e ao alterar o validador. Sem versão nova, a etapa de validação fica marcada como ignorada. Confira a base, a origem e a árvore no resumo da execução. A CI não envia arquivos da casa, não publica na main nem autoriza instalação. A versão exata continua vindo do Home Assistant. Preserve a exigência de cópia limpa do promotor.
+
+A primeira execução antecede a janela das 03h de Brasília. A segunda pode encontrar uma candidata criada nessa janela. Mesmo sem candidata nova, a tarefa `inventory` simula o inventário diário, os caminhos de firmware e a restauração de registros do Marketplace. Confere também a origem, a lista de arquivos, a dependência e a sintaxe da última versão numerada do Moni Mobile sem executar o código do alarme.
+
+**Política proposta para a janela diária.** Só admitir a fonte cadastrada e a versão estável exata após auditoria, cópia e teste de recuperação. Fontes novas aguardam cadastro. No Raspberry, identificar os rádios pelo cadastro do dispositivo e pela função, nunca pelo sufixo do nome. O procedimento do coordenador cobre o núcleo e o Zigbee. O Z-Wave exige recuperação própria. A restauração do registro do Moni não recupera os arquivos do componente. Até que a recuperação completa e a leitura do alarme sejam verificadas, a instalação automática do Moni continua bloqueada. Não acionar o alarme para testar.
 
 ## Cadastro após migração para Marketplace
 

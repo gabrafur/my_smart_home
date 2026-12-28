@@ -12,7 +12,7 @@ import stat
 import sys
 import tempfile
 
-REPOSITORIES = {"alandtse/alexa_media_player", "Hyundai-Kia-Connect/kia_uvo"}
+REPOSITORIES = {"alandtse/alexa_media_player", "Hyundai-Kia-Connect/kia_uvo", "gabrafur/moni_mobile_home_assistant"}
 STORES = ("marketplace.repositories", "hacs.repositories")
 MAX_BYTES = 8 * 1024 * 1024
 

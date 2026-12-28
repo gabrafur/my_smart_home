@@ -1,3 +1,8 @@
+import {auditMoni} from "./moni-candidate-ci.mjs";
+import {execFileSync} from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {allowedKia,newest,verifyAlexa} from "./ha-candidate-ci.mjs";
@@ -24,6 +29,9 @@ test("public CI has no write, deployment, cache or secret channel",()=>{
   assert.match(text,/contents: read/);
   assert.match(text,/persist-credentials: false/);
   assert.match(text,/make validate-public/);
+  for (const required of ["00 5 * * *","37 6 * * *","test-daily-host-update-flow.mjs",
+    "test-firmware-auto-update.mjs","zigbee-firmware-maintenance.test.mjs","moni-candidate-ci.mjs",
+    "integration-repository.test.mjs"]) assert(text.includes(required), required);
   assert.doesNotMatch(text,/secrets\.|: write|git push|cache:|self-hosted/);
 });
 
@@ -37,4 +45,39 @@ test("Alexa rejects any privacy or memory finding before staging",()=>{
     return {errors:[]};
   });
   assert.equal(result.base_version,"v1.0.1");
+});
+
+test("Moni checks immutable identity, dependencies, source syntax and regular files without running code", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),"moni-fixture-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const git = (...args) => execFileSync("git", args, {cwd:dir,encoding:"utf8"}).trim();
+  git("init","-q");
+  const root = path.join(dir,"custom_components/moni_mobile");
+  fs.mkdirSync(path.join(root,"brand"),{recursive:true});
+  const write = (file,data) => fs.writeFileSync(path.join(root,file),data);
+  for(const file of ["__init__.py","alarm_control_panel.py","client.py","const.py"]) write(file,"raise RuntimeError()");
+  for(const file of ["brand/icon.png","brand/icon@2x.png"]) write(file,"");
+  const manifest = {domain:"moni_mobile",version:"0.1.2",requirements:["pycryptodome==3.23.0"],
+    documentation:"https://github.com/gabrafur/moni_mobile_home_assistant"};
+  function save() {
+    write("manifest.json",JSON.stringify(manifest));
+    git("add","custom_components");
+    git("-c","user.name=Test","-c","user.email=test@example.invalid","-c","commit.gpgsign=false","commit","-qm","test: build a synthetic release");
+    git("tag","-f","v0.1.2");
+    return git("rev-parse","HEAD");
+  }
+  const original=save();
+  assert.equal(auditMoni(dir,"v0.1.2",original).tag,"v0.1.2");
+  manifest.requirements.push("other");
+  const changed=save();
+  assert.throws(()=>auditMoni(dir,"v0.1.2",original));
+  assert.throws(()=>auditMoni(dir,"v0.1.2",changed));
+  manifest.requirements.pop();
+  write("client.py","if");
+  const invalid=save();
+  assert.throws(()=>auditMoni(dir,"v0.1.2",invalid));
+  write("client.py","pass");
+  fs.symlinkSync("client.py",path.join(root,"unexpected"));
+  const linked=save();
+  assert.throws(()=>auditMoni(dir,"v0.1.2",linked));
 });

@@ -92,7 +92,11 @@ For Kia UVO 4.3.0 (API 5.5.3) or 4.4.0 (API 5.11.0), stage the verified API and 
 The loader verifies both SHA-256 values and mounts the packages only for the
 network-disabled preflight.
 
-The `home-assistant-candidates.yml` workflow tests the newest public Kia worker candidate and the latest stable Alexa Media version in GitHub Actions. It runs at 06:37 UTC, on demand and when the validator changes. Without a newer version the validation step is skipped. Check the base, source and tree in the run summary. CI never uploads home files, publishes to main or authorizes installation. Home Assistant still selects the exact version. Preserve the promoter's clean checkout requirement.
+The `home-assistant-candidates.yml` workflow tests the newest public Kia worker candidate and the latest stable Alexa Media version in GitHub Actions. It runs at 05:00 and 06:37 UTC, on demand and when the validator changes. Without a newer version the validation step is skipped. Check the base, source and tree in the run summary. CI never uploads home files, publishes to main or authorizes installation. Home Assistant still selects the exact version. Preserve the promoter's clean checkout requirement.
+
+The first run precedes the 03:00 Brasília time window. The second can find a candidate created during that window. Even without new candidates, the `inventory` job replays the daily inventory, firmware routes and Marketplace record recovery. It also checks the source, file list, dependency and syntax of the latest numbered Moni Mobile tag without running alarm code.
+
+**Proposed daily window policy.** Admit only a registered source and the exact stable version after audit, backup and a recovery test. New sources wait for enrollment. On the Raspberry, identify radios by device registration and role, never by name suffix. The coordinator procedure covers core and Zigbee. Z-Wave needs its own recovery procedure. Restoring the Moni record does not recover component files. Automatic Moni installation stays blocked until full recovery and read-only alarm status checks are verified. Never actuate the alarm to test it.
 
 ## Registration after the move to Marketplace
 

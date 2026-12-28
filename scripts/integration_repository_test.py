@@ -64,6 +64,19 @@ class RepositoryAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not_reviewed"):
             adapter.operate({"repository": "arbitrary/repository", "mode": "read"}, self.base)
 
+    def test_moni_snapshot_and_restore_preserve_other_integrations(self):
+        name = "gabrafur/moni_mobile_home_assistant"
+        record = {"full_name": name, "installed": True, "version_installed": "v0.1.2"}
+        self.value["data"]["moni"] = record.copy()
+        self.write(self.value)
+        before = adapter.operate({"repository": name, "mode": "snapshot"}, self.base)
+        self.value["data"]["moni"]["version_installed"] = "v0.1.3"
+        self.value["data"]["alexa"]["version_installed"] = "v5.27.2"
+        self.write(self.value)
+        adapter.operate({"repository": name, "mode": "restore", "before": before, "target": "v0.1.3"}, self.base)
+        self.value["data"]["moni"] = record
+        self.assertEqual(json.loads(self.path.read_text()), self.value)
+
     def test_restore_changes_only_own_record_preserving_later_foreign_updates(self):
         before = self.call("snapshot")
         self.value["data"]["alexa"]["version_installed"] = "v5.20.0"

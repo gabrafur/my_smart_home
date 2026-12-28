@@ -11,7 +11,7 @@ const repository = "alandtse/alexa_media_player";
 test("Marketplace scoped storage, stale identity, foreign updates and atomic failures", () => {
   const result = spawnSync("python3", ["-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "integration_repository_test.py"], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Ran 9 tests/);
+  assert.match(result.stderr, /Ran 10 tests/);
 });
 
 test("repository adapter refuses unknown inputs and snapshots only the selected record", (t) => {
@@ -23,6 +23,11 @@ test("repository adapter refuses unknown inputs and snapshots only the selected 
     return JSON.stringify({ source: "marketplace.repositories", record: { full_name: repository } });
   };
   assert.throws(() => readRepositoryRecord("other/repository", command), /not_reviewed/);
+  const moni = "gabrafur/moni_mobile_home_assistant";
+  readRepositoryRecord(moni, (_, args, options) => {
+    assert.equal(JSON.parse(options.input).repository, moni);
+    return "{}";
+  });
   const before = snapshotRepository(repository, directory, command);
   assert.equal(before.record.full_name, repository);
   assert.equal(fs.statSync(path.join(directory, "repository-before.json")).mode & 0o777, 0o600);

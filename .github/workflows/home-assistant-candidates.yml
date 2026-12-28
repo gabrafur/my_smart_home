@@ -7,7 +7,14 @@ on:
     paths:
       - .github/workflows/home-assistant-candidates.yml
       - scripts/ha-candidate-ci.mjs
+      - scripts/moni-candidate-ci.mjs
+      - scripts/ha-candidate-ci.test.mjs
+      - scripts/integration-repository.mjs
+      - scripts/integration_repository.py
+      - scripts/zigbee-firmware-maintenance.mjs
+      - nodered/flows.json
   schedule:
+    - cron: '00 5 * * *'
     - cron: '37 6 * * *'
   workflow_dispatch:
 
@@ -15,6 +22,38 @@ permissions:
   contents: read
 
 jobs:
+  inventory:
+    if: github.repository == 'gabrafur/my_smart_home' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Validate sealed integration contracts against their historical revisions.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # Same interpreter as the Raspberry host (Debian trixie); ubuntu-latest moved to 3.14.
+      - name: Use Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Replay the daily inventory and protected firmware paths
+        run: |
+          npm --prefix nodered ci --ignore-scripts --no-audit --no-fund
+          node nodered/tools/test-daily-host-update-flow.mjs
+          node nodered/tools/test-firmware-auto-update.mjs
+          node --test --test-concurrency=1 scripts/ha-candidate-ci.test.mjs scripts/zigbee-firmware-maintenance.test.mjs scripts/integration-repository.test.mjs
+      - name: Inspect the public Moni Mobile release without executing it
+        run: node scripts/moni-candidate-ci.mjs
+
   validate:
     if: github.repository == 'gabrafur/my_smart_home' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
