@@ -20,7 +20,7 @@ const source = (name) => fs.readFileSync(new URL(`./functions/energy-meter-${nam
 export function installEnergyMeter(flows) {
   const nodes = [{
     id: TAB, type: "tab", label: "medidor_energia", disabled: false,
-    info: "Confere o medidor da casa pelo contador de energia, lido pela rede local com a Tuya Local, sem internet. Tensão, corrente e potência por fase ficam nos sensores do próprio medidor. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
+    info: "Confere o medidor da casa pelo contador de energia, lido pela rede local com a Tuya Local, sem internet. Tensão, corrente e potência por fase ficam nos sensores do próprio medidor. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no Home Assistant seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
     env: [],
   }];
   const groups = new Map();
@@ -59,7 +59,7 @@ export function installEnergyMeter(flows) {
   add("policy_notes", "policy", "comment", "Limites e unidades dos parâmetros", 230, 60, [], {
     info: [
       "max_gap_min: maior intervalo, em minutos, entre avanços do contador para calcular a média (padrão 45, 20..120; o medidor envia a cada 15).",
-      "frozen_min: o aviso abre depois de mais que estes minutos de leituras numéricas no cache sem avanço do contador (padrão 180, 60..1440; maior que max_gap_min).",
+      "frozen_min: o aviso abre depois de mais que estes minutos de leituras numéricas no Home Assistant sem avanço do contador (padrão 180, 60..1440; maior que max_gap_min).",
       "window_min: janela da potência média, em minutos (padrão 60, 30..180).",
       "max_kw: potência média acima da qual um avanço é tratado como salto do contador (padrão 75, 5..150).",
     ].join("\n"),
@@ -68,19 +68,25 @@ export function installEnergyMeter(flows) {
     [{ p: "payload", v: JSON.stringify(POLICY_DEFAULTS), vt: "json" }], { once: true, onceDelay: 1 });
   fn("policy_store", "policy", "Validar e guardar parâmetros", 520, 120, source("policy"), []);
 
-  group("read", "1. Ler o medidor no cache do Home Assistant", 64, 220, 1310, 130);
-  inject("tick", "read", "A cada 5 min", 180, 290, "entities", [production], { repeat: "300", once: true, onceDelay: 60 });
-  add("entities", "read", "ha-get-entities", "Ler energia, potência e frequência", 480, 290, [["extract"]], {
+  group("read", "1. Conferir contador no Home Assistant e canais auxiliares no cache", 64, 220, 1310, 130);
+  inject("tick", "read", "A cada 5 min", 180, 290, "counter", [production, property("meter_started", "", "date")], { repeat: "300", once: true, onceDelay: 60 });
+  add("counter", "read", "ha-api", "Consultar contador", 425, 290, [["entities"]], {
+    server: SERVER, version: 1, debugenabled: false, protocol: "http", method: "get",
+    path: "/api/states/" + ENTITIES.energy, data: "", dataType: "json", responseType: "json",
+    outputProperties: [{ property: "meter_live", propertyType: "msg", value: "", valueType: "results" }],
+  });
+  add("entities", "read", "ha-get-entities", "Potência e frequência", 680, 290, [["extract"]], {
     server: SERVER, version: 1, rules: [{
-      condition: "state_object", property: "entity_id", logic: "includes", value: Object.values(ENTITIES).join(", "), valueType: "str",
+      condition: "state_object", property: "entity_id", logic: "includes", value: [ENTITIES.power, ENTITIES.frequency].join(", "), valueType: "str",
     }],
     outputType: "array", outputEmptyResults: true, outputLocationType: "msg", outputLocation: "meter_entities",
     outputResultsCount: 1, blockInputOverrides: true,
   });
-  add("extract", "read", "change", "Extrair leitura", 830, 290, [["read_out"]], {
+  add("extract", "read", "change", "Extrair leitura", 960, 290, [["read_out"]], {
     rules: [{ t: "set", p: "meter_raw", pt: "msg", tot: "jsonata", to: `{
-${Object.entries(ENTITIES).map(([field, entity]) => `      "${field}": meter_entities[entity_id = "${entity}"][0].state`).join(",\n")},
-      "energy_changed_at": meter_entities[entity_id = "${ENTITIES.energy}"][0].last_changed
+${Object.entries(ENTITIES).filter(([field]) => field !== "energy").map(([field, entity]) => `      "${field}": meter_entities[entity_id = "${entity}"][0].state`).join(",\n")},
+      "energy": meter_live.state,
+      "energy_changed_at": meter_live.last_changed
     }` }],
     action: "", property: "", from: "", to: "", reg: false,
   });
@@ -136,7 +142,7 @@ ${Object.entries(ENTITIES).map(([field, entity]) => `      "${field}": meter_ent
     if (minutes === null) props.push(property("meter_event", "reset"));
     else props.push(property("meter_now", String(base + minutes * 60_000), "num"));
     if (energy !== null) props.push(property("meter_test_energy", String(energy), "num"));
-    if (link) props.push(property("meter_link", link));
+    props.push(property("meter_link", link ?? "up"));
     inject(key, "test", label, 230, 980 + index * 45, "test_reading", props);
   });
   fn("test_reading", "test", "TESTE: leitura sintética", 600, 1140, source("test-reading"), [["test_out"]]);
@@ -155,7 +161,7 @@ ${Object.entries(ENTITIES).map(([field, entity]) => `      "${field}": meter_ent
   fn("link_store", "link", "Guardar conexão e reiniciar contagem", 620, 1620, source("link"), []);
 
   const owned = (node) => node.id.startsWith(PREFIX);
-  return reconcileGeneratedFlows(flows, [...flows.filter((node) => !owned(node)), ...nodes], { isOwned: owned });
+  return reconcileGeneratedFlows(flows, [...flows.filter((node) => !owned(node)), ...nodes], { isOwned: owned, preserveLayout: false });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

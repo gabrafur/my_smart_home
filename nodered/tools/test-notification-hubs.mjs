@@ -107,6 +107,7 @@ const expectedEffects = new Map([
   ["notification_hub_mobile_primary_background", [NOTIFICATION_HUBS.mobile.tab, "public_bindings.call", "first", /"role":"mobile_primary","action":"notify_3"/]],
   ["notification_hub_mobile_secondary_background", [NOTIFICATION_HUBS.mobile.tab, "public_bindings.call", "first", /"role":"mobile_secondary","action":"notify_2"/]],
   ["notification_hub_alexa_service", [NOTIFICATION_HUBS.alexa.tab, "public_bindings.call", "all", /"role":"mobile_primary","action":"notify"/]],
+  ["notification_hub_alexa_lighting", [NOTIFICATION_HUBS.alexa.tab, "public_bindings.call", "none", /"role":"mobile_primary","action":"notify"/]],
   ["notification_hub_persistent_create_queued", [NOTIFICATION_HUBS.persistent.tab, "persistent_notification.create", "all", /notification_id/]],
   ["notification_hub_persistent_create_immediate", [NOTIFICATION_HUBS.persistent.tab, "persistent_notification.create", "none", /notification_id/]],
   ["notification_hub_persistent_dismiss_queued", [NOTIFICATION_HUBS.persistent.tab, "persistent_notification.dismiss", "all", /notification_id/]],
@@ -131,6 +132,12 @@ for (const [id, [tab, action, queue, dataPattern]] of expectedEffects) {
   assert.match(effect.data, dataPattern, `${id}: binding/metadata incorreto`);
 }
 
+const routing = node("notification_hub_alexa_delivery");
+assert.equal(routing.property, "notification.source");
+assert.deepEqual(routing.rules, [{ t: "eq", v: "iluminacao_externa", vt: "str" }, { t: "else" }]);
+assert.deepEqual(routing.wires, [["notification_hub_alexa_lighting"], ["notification_hub_alexa_service"]]);
+assert.ok(node("notification_hub_alexa_service_catch").scope.includes("notification_hub_alexa_lighting"));
+assert.deepEqual(node("notification_hub_alexa_select_target").wires, [[routing.id]]);
 const dashboardAlexaEvent = node("notification_hub_alexa_dashboard_event");
 assert.equal(dashboardAlexaEvent.type, "server-events");
 assert.equal(dashboardAlexaEvent.eventType, "alexa_text_announcement_requested");

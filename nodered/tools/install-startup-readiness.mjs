@@ -87,7 +87,7 @@ export function installStartupReadiness(input) {
   ch(ha,'startup_ha_release','Liberar leituras da partida',[set('#:(memoryOnly)::startup_ha_v1','startup_ha','msg','global')],2180,1340,[]);
   fn(ha,'startup_ha_dry','TESTE FINAL: liberação simulada','startup-dry-run.js',2180,1260,[]);
   for(const [id,label,state,at,x] of [
-    ['loading','carregando','STARTING',1000000,300],['timeout','ainda carregando após 180 s','STARTING',1180000,680],['running','em execução','RUNNING',1010000,1080],
+    ['loading','carregando','STARTING',1000000,300],['timeout','retomada após lacuna de 180 s','STARTING',1180000,680],['running','em execução','RUNNING',1010000,1080],
   ]) inject(ha,'startup_test_ha_'+id,'TESTE: HA '+label,[{p:'_startup_test',v:'true',vt:'bool'},{p:'payload',v:JSON.stringify({state}),vt:'json'},{p:'startup_now',v:String(at),vt:'num'}],x,1420,[['startup_ha_facts']]);
   // Reusable gate: a single pending intent per caller; release re-enters its original decisions.
   add({id:STARTUP_SUBFLOW,type:'subflow',name:'Aguardar internet e VPN estáveis',info:'Fila volátil de uma intenção, coalescida. Não usar para comandos de dispositivos ou decisões já autorizadas. Revalida negócio após liberar. STARTUP_NEEDS=home_assistant espera somente o Home Assistant e não expira.',category:'',in:[{x:30,y:100,wires:[{id:'startup_gate_buffer'}]}],out:[{x:1740,y:160,wires:[{id:'startup_gate_release',port:0}]}],env:[{name:'STARTUP_ORDER',type:'num',value:'0'},{name:'STARTUP_NEEDS',type:'str',value:'internet_vpn'}],color:'#99d6c9'});

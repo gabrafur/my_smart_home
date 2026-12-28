@@ -18,16 +18,21 @@ if (!Number.isFinite(now)) return null;
 const p = { max_gap_min: 45, frozen_min: 180, window_min: 60, max_kw: 75,
     ...(flow.get("energy_meter_policy_v1", "persistent") ?? {}) };
 const MIN = 60_000;
-const raw = msg.meter_raw ?? {};
-const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+// Only a fresh HA response can validate the counter, even if it never changes.
+// Reject requests started before a drop, late replies and cache-only messages.
+const connected = test ? msg.meter_link === "up" :
+    msg.meter_live?.entity_id === "sensor.kws_306wf_t1_energy" &&
+    Number.isFinite(msg.meter_started) && msg.meter_started > (flow.get("energy_meter_lost_at", "memoryOnly") ?? -1) &&
+    now >= msg.meter_started && now - msg.meter_started <= 30000;
+const raw = connected ? msg.meter_raw ?? {} : {};
+const num = (v) => (!["number", "string"].includes(typeof v) || String(v).trim() === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const energy = num(raw.energy), power = num(raw.power), frequency = num(raw.frequency);
 const parsed = Date.parse(raw.energy_changed_at);
 const state = flow.get(key, store) ?? { samples: [], incident: null, discontinuity: null };
 const last = state.samples[state.samples.length - 1];
 const seen = flow.get(watchKey, "memoryOnly");
-const lapse = !test && seen && now - seen.last > 15 * MIN;
-const lost = (test ? msg.meter_link : flow.get("energy_meter_link_v1", "memoryOnly")) === "lost";
-const watch = { since: energy === null || lost ? null : seen?.since && !lapse ? seen.since : now, last: now };
+const lapse = !test && seen && now - seen.last > 7 * MIN;
+const watch = { since: energy === null ? null : seen?.since && !lapse ? seen.since : now, last: now };
 flow.set(watchKey, watch, "memoryOnly");
 let advanced = false;
 

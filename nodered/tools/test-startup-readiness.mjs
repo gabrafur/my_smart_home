@@ -82,6 +82,11 @@ const early=s=>s.reads.filter(x=>x.at<s.ready.ready_since-t).length;
   const s=await start({connects:5000,until:240000});
   assert.equal(s.ready.reason,'loading_timeout');assert.equal(early(s),0);assert.equal(s.ready.ready_since-t,186000);
 }
+{ // Missing probes while still loading restart the 180-second window.
+  const s=await start({connects:0,until:460000,haRestart:[30000,270000,500000]});
+  assert.equal(s.ready.reason,'loading_timeout');assert.equal(s.ready.ready_since-t,451000);
+  assert.equal(early(s),0);
+}
 { // Home Assistant alone restarts later: cached states stay readable, so reads are not held.
   const s=await start({connects:0,runs:0,until:180000,haRestart:[60000,80000,110000]});
   assert.ok(s.reads.filter(x=>x.id==='rtx_metrics_usage'&&x.at>=60000&&x.at<110000).length>=25);assert.equal(s.errors,0);
@@ -90,7 +95,7 @@ assert.ok(!JSON.stringify(h.by.get('startup_ha_facts')).includes('latitude'));
 { // The manual buttons reach only the dry-run terminal.
   const before=h.dry.length;await h.run('startup_test_reset',{});
   for(const id of ['loading','timeout','running'])await h.run('startup_test_ha_'+id,{});
-  assert.deepEqual(h.dry.slice(before).map(x=>[x.id,x.msg.payload.decision]),[['startup_ha_dry','loading_timeout'],['startup_ha_dry','running']]);
+  assert.deepEqual(h.dry.slice(before).map(x=>[x.id,x.msg.payload.decision]),[['startup_ha_dry','running']]);
   assert.equal(h.global.get('startup_ha_v1','memoryOnly'),undefined);
 }
 assert.equal(h.by.get('startup_worker_confirm').duration,'60');

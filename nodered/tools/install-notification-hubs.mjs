@@ -348,7 +348,7 @@ function alexaHubNodes() {
   const nodes = [{ id: z, type: "tab", label: "hub_notificacoes_alexa", disabled: false,
     info: "Única fronteira Node-RED para Alexa. O target lógico explícito preserva o binding atual sem fallback para todas as Alexas." }];
   const groups = new Map();
-  const main = group("notification_hub_alexa_main_group", z, "Contrato, target lógico e anúncio", 64, 40, 1880, 440, "#7c3aed", "#ede9fe");
+  const main = group("notification_hub_alexa_main_group", z, "Contrato, target lógico e anúncio", 64, 40, 2140, 440, "#7c3aed", "#ede9fe");
   const test = group("notification_hub_alexa_test_group", z, "TESTES — target, mensagem do painel e rejeições", 64, 540, 1320, 340, "#0891b2", "#cffafe");
   const probe = group("notification_hub_alexa_probe_group", z, "Saúde do conector Alexa e replay seguro", 1460, 520, 1580, 550, "#c2410c", "#fff7ed");
   nodes.push(main, test, probe);
@@ -362,11 +362,13 @@ function alexaHubNodes() {
   add(sw("notification_hub_alexa_invalid_test_gate", z, main.id, "Inválido pertence a TESTE?", "notification.test_mode", "msg", [{ t: "true" }, { t: "else" }], 850, 300, [["notification_hub_alexa_dry_out"], ["notification_hub_alexa_reject"]]));
   add(sw("notification_hub_alexa_test_gate", z, main.id, "Produção, teste real ou dry-run?", "notification.test_mode = true and $not(notification.delivery_under_test = true)", "jsonata", [{ t: "true" }, { t: "else" }], 850, 160, [["notification_hub_alexa_dry_out"], ["notification_hub_alexa_target"]]));
   add(sw("notification_hub_alexa_target", z, main.id, "Validar target Alexa", "notification.targets[0]", "msg", [{ t: "eq", v: "voice_assistant_primary", vt: "str" }, { t: "else" }], 1110, 150, [["notification_hub_alexa_select_target"], ["notification_hub_alexa_reject"]]));
-  add(change("notification_hub_alexa_select_target", z, main.id, "Selecionar voice_assistant_primary", [setRule("_notification_hub_target", "voice_assistant_primary", "str")], 1360, 130, [["notification_hub_alexa_service"]]));
-  add(service("notification_hub_alexa_service", z, main.id, "Anunciar no target Alexa atual", "public_bindings.call", '{"role":"mobile_primary","action":"notify","data":$merge([{"message":payload},$exists(notification.data) ? notification.data : {}])}', "all", 1650, 130, [["notification_hub_alexa_success"]]));
-  add(fn("notification_hub_alexa_success", z, main.id, "Registrar aceite do canal Alexa", "notification-hub-success.js", 1, 1650, 200, [["notification_hub_alexa_return_success"]]));
-  add(linkOut("notification_hub_alexa_return_success", z, main.id, "Retornar aceite ao chamador", [], 1900, 200, "return"));
-  add({ id: "notification_hub_alexa_service_catch", type: "catch", z, g: main.id, name: "Capturar falha do serviço Alexa", scope: ["notification_hub_alexa_service"], uncaught: false, x: 1120, y: 360, wires: [["notification_hub_alexa_failure"]] });
+  add(change("notification_hub_alexa_select_target", z, main.id, "Selecionar voice_assistant_primary", [setRule("_notification_hub_target", "voice_assistant_primary", "str")], 1360, 130, [["notification_hub_alexa_delivery"]]));
+  add(sw("notification_hub_alexa_delivery", z, main.id, "Luz externa?", "notification.source", "msg", [{ t: "eq", v: "iluminacao_externa", vt: "str" }, { t: "else" }], 1580, 130, [["notification_hub_alexa_lighting"], ["notification_hub_alexa_service"]]));
+  add(service("notification_hub_alexa_lighting", z, main.id, "Luz sem fila", "public_bindings.call", '{"role":"mobile_primary","action":"notify","data":$merge([{"message":payload},$exists(notification.data) ? notification.data : {}])}', "none", 1790, 80, [["notification_hub_alexa_success"]]));
+  add(service("notification_hub_alexa_service", z, main.id, "Anunciar com fila", "public_bindings.call", '{"role":"mobile_primary","action":"notify","data":$merge([{"message":payload},$exists(notification.data) ? notification.data : {}])}', "all", 1790, 170, [["notification_hub_alexa_success"]]));
+  add(fn("notification_hub_alexa_success", z, main.id, "Registrar aceite do canal Alexa", "notification-hub-success.js", 1, 1980, 300, [["notification_hub_alexa_return_success"]]));
+  add(linkOut("notification_hub_alexa_return_success", z, main.id, "Retornar aceite ao chamador", [], 2150, 300, "return"));
+  add({ id: "notification_hub_alexa_service_catch", type: "catch", z, g: main.id, name: "Capturar falha do serviço Alexa", scope: ["notification_hub_alexa_service", "notification_hub_alexa_lighting"], uncaught: false, x: 1120, y: 360, wires: [["notification_hub_alexa_failure"]] });
   const alexaFailure = fn("notification_hub_alexa_failure", z, main.id, "Retornar falha e observar", "notification-hub-alexa-failure.js", 2, 1390, 360, [["notification_hub_alexa_return_failure"], ["notification_hub_alexa_observer_out"]]);
   alexaFailure.func = `function notificationHubFailure() {\n${source("notification-hub-failure.js")}\n}\n${alexaFailure.func}`;
   add(alexaFailure);
@@ -1059,7 +1061,8 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
     /notification_hub_mobile_(startup_|service_retry_|final_failure_)/.test(node.id)
   ).map((node) => node.id));
   // The two main TESTE gates are rewritten too: an absent delivery_under_test must stay a dry-run (11/12/2026).
-  const changedIds = new Set([...startupIds, ...NOTIFICATION_MIGRATIONS.map(({ id }) => id), "notification_hub_mobile_service_catch", "notification_hub_mobile_dry_in",
+  const alexaDelivery = new Set(["delivery", "lighting", "select_target", "service", "service_catch", "success", "return_success", "main_group"].map(suffix => "notification_hub_alexa_" + suffix));
+  const changedIds = new Set([...alexaDelivery, ...startupIds, ...NOTIFICATION_MIGRATIONS.map(({ id }) => id), "notification_hub_mobile_service_catch", "notification_hub_mobile_dry_in",
     "notification_hub_mobile_test_gate", "notification_hub_alexa_test_gate",
     // Shared layout and pt-BR/en per recipient (docs/NOTIFICACOES_PADRAO.md, 11/12/2026).
     ...["mobile", "persistent"].flatMap((hub) => [`notification_hub_${hub}_validate`, `notification_hub_${hub}_failure`, `notification_hub_${hub}_reject`]),
@@ -1070,7 +1073,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
   const timingAdapters = new Set(["notification_hub_mobile_success", "notification_hub_alexa_success", "notification_hub_persistent_success",
     "notification_hub_mobile_dry_run_terminal", "notification_hub_alexa_dry_run_terminal", "notification_hub_persistent_dry_run_terminal",
     "notification_hub_mobile_dry_run_assert", "notification_hub_alexa_dry_run_assert", "notification_hub_persistent_dry_run_assert"]);
-  const owned = (node) => historyNode(node) || startupIds.has(node.id) || timingAdapters.has(node.id) || node.id.startsWith("notification_hub_alexa_probe_");
+  const owned = (node) => alexaDelivery.has(node.id) || historyNode(node) || startupIds.has(node.id) || timingAdapters.has(node.id) || node.id.startsWith("notification_hub_alexa_probe_");
   const reconciled = reconcileGeneratedFlows(flows, migrated, { isOwned: (node) => owned(node) || node.id === MOBILE_FIT, shouldUpdate: (node) => owned(node) || node.id === MOBILE_FIT || changedIds.has(node.id), preserveLayout: true });
   for (const node of reconciled) {
     if (node.type === "link call" && Object.values(NOTIFICATION_HUBS).some(hub => node.links?.includes(hub.input))) {
@@ -1085,6 +1088,10 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
     }
   }
   const byId = new Map(reconciled.map((node) => [node.id, node]));
+  for (const node of migrated.filter(n => alexaDelivery.has(n.id))) {
+    const current = byId.get(node.id);
+    for (const field of ["x", "y", "w", "h"]) if (field in node) current[field] = node[field];
+  }
   // The current approved mobile route is a few pixels beyond the 500 px gate.
   // Keep its direction and lane while bringing the terminal next to its source.
   const profile = byId.get("notification_hub_mobile_profile");

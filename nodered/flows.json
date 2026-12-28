@@ -76489,7 +76489,10 @@
             "notification_hub_alexa_dashboard_test_in",
             "notification_hub_alexa_dashboard_request",
             "notification_hub_alexa_dashboard_call",
-            "notification_hub_alexa_service_history_out"
+            "notification_hub_alexa_service_history_out",
+            "notification_hub_alexa_delivery",
+            "notification_hub_alexa_lighting",
+            "notification_hub_alexa_lighting_history_out"
         ],
         "style": {
             "color": "#7c3aed",
@@ -76497,7 +76500,7 @@
             "label": true
         },
         "type": "group",
-        "w": 1880,
+        "w": 2140,
         "x": 64,
         "y": 40,
         "z": "notification_hub_alexa_tab"
@@ -76738,7 +76741,7 @@
         "type": "change",
         "wires": [
             [
-                "notification_hub_alexa_service"
+                "notification_hub_alexa_delivery"
             ]
         ],
         "x": 1360,
@@ -76761,7 +76764,7 @@
         "labelId": [],
         "mergeContext": "",
         "mustacheAltTags": false,
-        "name": "Anunciar no target Alexa atual",
+        "name": "Anunciar com fila",
         "outputProperties": [],
         "queue": "all",
         "server": "4126427d5e161a03",
@@ -76774,8 +76777,8 @@
                 "notification_hub_alexa_service_history_out"
             ]
         ],
-        "x": 1650,
-        "y": 130,
+        "x": 1790,
+        "y": 170,
         "z": "notification_hub_alexa_tab"
     },
     {
@@ -76795,8 +76798,8 @@
                 "notification_hub_alexa_return_success"
             ]
         ],
-        "x": 1650,
-        "y": 200,
+        "x": 1980,
+        "y": 300,
         "z": "notification_hub_alexa_tab"
     },
     {
@@ -76807,8 +76810,8 @@
         "name": "Retornar aceite ao chamador",
         "type": "link out",
         "wires": [],
-        "x": 1900,
-        "y": 200,
+        "x": 2150,
+        "y": 300,
         "z": "notification_hub_alexa_tab"
     },
     {
@@ -76816,7 +76819,8 @@
         "id": "notification_hub_alexa_service_catch",
         "name": "Capturar falha do serviço Alexa",
         "scope": [
-            "notification_hub_alexa_service"
+            "notification_hub_alexa_service",
+            "notification_hub_alexa_lighting"
         ],
         "type": "catch",
         "uncaught": false,
@@ -78438,8 +78442,8 @@
         "name": "Aceite → histórico",
         "type": "link out",
         "wires": [],
-        "x": 1800,
-        "y": 180,
+        "x": 1940,
+        "y": 220,
         "z": "notification_hub_alexa_tab"
     },
     {
@@ -78457,6 +78461,7 @@
         "g": "notification_hub_alexa_history_group",
         "id": "notification_hub_alexa_history_in",
         "links": [
+            "notification_hub_alexa_lighting_history_out",
             "notification_hub_alexa_service_history_out"
         ],
         "name": "Aceites individuais do serviço",
@@ -127567,7 +127572,7 @@
         "type": "tab",
         "label": "medidor_energia",
         "disabled": false,
-        "info": "Confere o medidor da casa pelo contador de energia, lido pela rede local com a Tuya Local, sem internet. Tensão, corrente e potência por fase ficam nos sensores do próprio medidor. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no cache seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
+        "info": "Confere o medidor da casa pelo contador de energia, lido pela rede local com a Tuya Local, sem internet. Tensão, corrente e potência por fase ficam nos sensores do próprio medidor. Calcula a potência média pela diferença do contador, marca a potência zero como no_data só quando a média chega a 0,1 kW e avisa uma vez quando as leituras numéricas no Home Assistant seguem sem avanço do contador; isso não prova que o medidor está conectado. Medidor desconectado continua com monitoramento_tuya. TESTE não publica nem avisa.",
         "env": []
     },
     {
@@ -127597,7 +127602,7 @@
         "z": "energy_meter_tab",
         "g": "energy_meter_policy",
         "name": "Limites e unidades dos parâmetros",
-        "info": "max_gap_min: maior intervalo, em minutos, entre avanços do contador para calcular a média (padrão 45, 20..120; o medidor envia a cada 15).\nfrozen_min: o aviso abre depois de mais que estes minutos de leituras numéricas no cache sem avanço do contador (padrão 180, 60..1440; maior que max_gap_min).\nwindow_min: janela da potência média, em minutos (padrão 60, 30..180).\nmax_kw: potência média acima da qual um avanço é tratado como salto do contador (padrão 75, 5..150).",
+        "info": "max_gap_min: maior intervalo, em minutos, entre avanços do contador para calcular a média (padrão 45, 20..120; o medidor envia a cada 15).\nfrozen_min: o aviso abre depois de mais que estes minutos de leituras numéricas no Home Assistant sem avanço do contador (padrão 180, 60..1440; maior que max_gap_min).\nwindow_min: janela da potência média, em minutos (padrão 60, 30..180).\nmax_kw: potência média acima da qual um avanço é tratado como salto do contador (padrão 75, 5..150).",
         "x": 230,
         "y": 60,
         "wires": []
@@ -127649,7 +127654,7 @@
         "id": "energy_meter_read",
         "type": "group",
         "z": "energy_meter_tab",
-        "name": "1. Ler o medidor no cache do Home Assistant",
+        "name": "1. Conferir contador no Home Assistant e canais auxiliares no cache",
         "style": {
             "label": true,
             "label-position": "nw",
@@ -127660,7 +127665,8 @@
             "energy_meter_tick",
             "energy_meter_entities",
             "energy_meter_extract",
-            "energy_meter_read_out"
+            "energy_meter_read_out",
+            "energy_meter_counter"
         ],
         "x": 64,
         "y": 220,
@@ -127678,6 +127684,11 @@
                 "p": "test_mode",
                 "v": "false",
                 "vt": "bool"
+            },
+            {
+                "p": "meter_started",
+                "v": "",
+                "vt": "date"
             }
         ],
         "repeat": "300",
@@ -127689,7 +127700,7 @@
         "y": 290,
         "wires": [
             [
-                "energy_meter_entities"
+                "energy_meter_counter"
             ]
         ]
     },
@@ -127698,7 +127709,7 @@
         "type": "ha-get-entities",
         "z": "energy_meter_tab",
         "g": "energy_meter_read",
-        "name": "Ler energia, potência e frequência",
+        "name": "Potência e frequência",
         "server": "4126427d5e161a03",
         "version": 1,
         "rules": [
@@ -127706,7 +127717,7 @@
                 "condition": "state_object",
                 "property": "entity_id",
                 "logic": "includes",
-                "value": "sensor.kws_306wf_t1_energy, sensor.kws_306wf_t1_power, sensor.kws_306wf_t1_frequency",
+                "value": "sensor.kws_306wf_t1_power, sensor.kws_306wf_t1_frequency",
                 "valueType": "str"
             }
         ],
@@ -127716,7 +127727,7 @@
         "outputLocation": "meter_entities",
         "outputResultsCount": 1,
         "blockInputOverrides": true,
-        "x": 480,
+        "x": 680,
         "y": 290,
         "wires": [
             [
@@ -127736,7 +127747,7 @@
                 "p": "meter_raw",
                 "pt": "msg",
                 "tot": "jsonata",
-                "to": "{\n      \"energy\": meter_entities[entity_id = \"sensor.kws_306wf_t1_energy\"][0].state,\n      \"power\": meter_entities[entity_id = \"sensor.kws_306wf_t1_power\"][0].state,\n      \"frequency\": meter_entities[entity_id = \"sensor.kws_306wf_t1_frequency\"][0].state,\n      \"energy_changed_at\": meter_entities[entity_id = \"sensor.kws_306wf_t1_energy\"][0].last_changed\n    }"
+                "to": "{\n      \"power\": meter_entities[entity_id = \"sensor.kws_306wf_t1_power\"][0].state,\n      \"frequency\": meter_entities[entity_id = \"sensor.kws_306wf_t1_frequency\"][0].state,\n      \"energy\": meter_live.state,\n      \"energy_changed_at\": meter_live.last_changed\n    }"
             }
         ],
         "action": "",
@@ -127744,7 +127755,7 @@
         "from": "",
         "to": "",
         "reg": false,
-        "x": 830,
+        "x": 960,
         "y": 290,
         "wires": [
             [
@@ -127811,7 +127822,7 @@
         "z": "energy_meter_tab",
         "g": "energy_meter_gate",
         "name": "Conferir contador e calcular média",
-        "func": "// Evaluate the meter from its only live fact, the accumulated energy.\n// A repeated value after a restart is not a new report, so the age counts\n// from the last change of the counter. Never turn a missing value into zero.\n// The alert needs frozen_min of numeric readings seen by this process: a cached\n// value, a restart or a lost Home Assistant connection starts that count again.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = test ? \"energy_meter_test_state_v1\" : \"energy_meter_state_v1\";\nconst watchKey = test ? \"energy_meter_test_watch_v1\" : \"energy_meter_watch_v1\";\nif (test && msg.meter_event === \"reset\") {\n    for (const name of [key, watchKey, \"energy_meter_test_last_dry_run\"]) flow.set(name, null, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"TESTE: estado sintético limpo\" });\n    return null;\n}\nconst now = test ? Number(msg.meter_now) : Date.now();\nif (!Number.isFinite(now)) return null;\nconst p = { max_gap_min: 45, frozen_min: 180, window_min: 60, max_kw: 75,\n    ...(flow.get(\"energy_meter_policy_v1\", \"persistent\") ?? {}) };\nconst MIN = 60_000;\nconst raw = msg.meter_raw ?? {};\nconst num = (v) => (v === null || v === undefined || v === \"\" || !Number.isFinite(Number(v)) ? null : Number(v));\nconst energy = num(raw.energy), power = num(raw.power), frequency = num(raw.frequency);\nconst parsed = Date.parse(raw.energy_changed_at);\nconst state = flow.get(key, store) ?? { samples: [], incident: null, discontinuity: null };\nconst last = state.samples[state.samples.length - 1];\nconst seen = flow.get(watchKey, \"memoryOnly\");\nconst lapse = !test && seen && now - seen.last > 15 * MIN;\nconst lost = (test ? msg.meter_link : flow.get(\"energy_meter_link_v1\", \"memoryOnly\")) === \"lost\";\nconst watch = { since: energy === null || lost ? null : seen?.since && !lapse ? seen.since : now, last: now };\nflow.set(watchKey, watch, \"memoryOnly\");\nlet advanced = false;\n\nif (energy !== null && (!last || energy !== last.kwh)) {\n    let at = Number.isFinite(parsed) && parsed <= now ? parsed : now;\n    if (last && at <= last.at) at = now;\n    if (last) {\n        const minutes = (at - last.at) / MIN, delta = energy - last.kwh;\n        let kind = null;\n        advanced = delta > 0;\n        if (delta < 0) kind = \"counter_reset\";\n        else if (delta / (minutes / 60) > p.max_kw) kind = \"jump\";\n        else if (minutes > p.max_gap_min) kind = \"gap\";\n        if (kind === \"jump\") advanced = false;\n        if (kind) {\n            // The energy of a gap is real, but its time inside the gap is unknown.\n            state.discontinuity = { kind, from: last.kwh, to: energy, since: last.at, at };\n            state.samples = [];\n        }\n    }\n    state.samples = [...state.samples, { at, kwh: energy }].slice(-60);\n}\nconst newest = state.samples[state.samples.length - 1];\nconst age = newest ? (now - newest.at) / MIN : null;\nlet status = \"ok\";\nif (energy === null) status = \"offline\";\nelse if (age > p.frozen_min && (state.incident || (watch.since !== null && (now - watch.since) / MIN > p.frozen_min))) status = \"frozen\";\nelse if (age > p.max_gap_min) status = \"late\";\n\n// Average over the window, from counter differences only.\nlet average = null, span = null;\nif (status === \"ok\") {\n    const window = state.samples.filter((s) => newest.at - s.at <= p.window_min * MIN);\n    const exact = (newest.at - window[0].at) / MIN;\n    span = Math.round(exact);\n    if (exact >= 10) average = Math.round((newest.kwh - window[0].kwh) / (exact / 60) * 100) / 100;\n}\n// Zero power while the counter advances is an unfilled channel, not a reading.\nlet channel = \"unknown\";\nif (power !== null && power !== 0) channel = \"ok\";\nelse if (power === 0 && average !== null && average >= 0.1) channel = \"no_data\";\n\n// monitoramento_tuya already announces \"offline\"; here only a frozen counter opens.\n// Only a real advance closes: a reset or a jump is a new reference, not an advance.\nlet transition = null;\nif (status === \"frozen\" && !state.incident) { state.incident = { since: newest.at }; transition = \"open\"; }\nelse if (state.incident && advanced) { state.incident = null; transition = \"close\"; }\nflow.set(key, state, store);\n\nconst iso = (t) => (t === null || t === undefined ? null : new Date(t).toISOString());\nconst d = state.discontinuity;\nmsg.payload = {\n    test_mode: test, status, average_power_kw: average, average_span_min: average === null ? null : span,\n    energy_kwh: energy, last_report_at: iso(newest?.at), power_channel: channel,\n    raw_power_kw: power, frequency_hz: frequency,\n    discontinuity: d ? { ...d, since: iso(d.since), at: iso(d.at) } : null,\n    transition, evaluated_at: iso(now),\n};\nnode.status({ fill: status === \"ok\" ? \"green\" : \"yellow\", shape: \"dot\",\n    text: `${status} · ${average === null ? \"sem média\" : average + \" kW\"} · potência ${channel}` });\nreturn msg;",
+        "func": "// Evaluate the meter from its only live fact, the accumulated energy.\n// A repeated value after a restart is not a new report, so the age counts\n// from the last change of the counter. Never turn a missing value into zero.\n// The alert needs frozen_min of numeric readings seen by this process: a cached\n// value, a restart or a lost Home Assistant connection starts that count again.\nconst test = msg.test_mode === true;\nif (!test && msg.test_mode !== false) return null;\nconst store = test ? \"memoryOnly\" : \"persistent\";\nconst key = test ? \"energy_meter_test_state_v1\" : \"energy_meter_state_v1\";\nconst watchKey = test ? \"energy_meter_test_watch_v1\" : \"energy_meter_watch_v1\";\nif (test && msg.meter_event === \"reset\") {\n    for (const name of [key, watchKey, \"energy_meter_test_last_dry_run\"]) flow.set(name, null, \"memoryOnly\");\n    node.status({ fill: \"blue\", shape: \"ring\", text: \"TESTE: estado sintético limpo\" });\n    return null;\n}\nconst now = test ? Number(msg.meter_now) : Date.now();\nif (!Number.isFinite(now)) return null;\nconst p = { max_gap_min: 45, frozen_min: 180, window_min: 60, max_kw: 75,\n    ...(flow.get(\"energy_meter_policy_v1\", \"persistent\") ?? {}) };\nconst MIN = 60_000;\n// Only a fresh HA response can validate the counter, even if it never changes.\n// Reject requests started before a drop, late replies and cache-only messages.\nconst connected = test ? msg.meter_link === \"up\" :\n    msg.meter_live?.entity_id === \"sensor.kws_306wf_t1_energy\" &&\n    Number.isFinite(msg.meter_started) && msg.meter_started > (flow.get(\"energy_meter_lost_at\", \"memoryOnly\") ?? -1) &&\n    now >= msg.meter_started && now - msg.meter_started <= 30000;\nconst raw = connected ? msg.meter_raw ?? {} : {};\nconst num = (v) => (![\"number\", \"string\"].includes(typeof v) || String(v).trim() === \"\" || !Number.isFinite(Number(v)) ? null : Number(v));\nconst energy = num(raw.energy), power = num(raw.power), frequency = num(raw.frequency);\nconst parsed = Date.parse(raw.energy_changed_at);\nconst state = flow.get(key, store) ?? { samples: [], incident: null, discontinuity: null };\nconst last = state.samples[state.samples.length - 1];\nconst seen = flow.get(watchKey, \"memoryOnly\");\nconst lapse = !test && seen && now - seen.last > 7 * MIN;\nconst watch = { since: energy === null ? null : seen?.since && !lapse ? seen.since : now, last: now };\nflow.set(watchKey, watch, \"memoryOnly\");\nlet advanced = false;\n\nif (energy !== null && (!last || energy !== last.kwh)) {\n    let at = Number.isFinite(parsed) && parsed <= now ? parsed : now;\n    if (last && at <= last.at) at = now;\n    if (last) {\n        const minutes = (at - last.at) / MIN, delta = energy - last.kwh;\n        let kind = null;\n        advanced = delta > 0;\n        if (delta < 0) kind = \"counter_reset\";\n        else if (delta / (minutes / 60) > p.max_kw) kind = \"jump\";\n        else if (minutes > p.max_gap_min) kind = \"gap\";\n        if (kind === \"jump\") advanced = false;\n        if (kind) {\n            // The energy of a gap is real, but its time inside the gap is unknown.\n            state.discontinuity = { kind, from: last.kwh, to: energy, since: last.at, at };\n            state.samples = [];\n        }\n    }\n    state.samples = [...state.samples, { at, kwh: energy }].slice(-60);\n}\nconst newest = state.samples[state.samples.length - 1];\nconst age = newest ? (now - newest.at) / MIN : null;\nlet status = \"ok\";\nif (energy === null) status = \"offline\";\nelse if (age > p.frozen_min && (state.incident || (watch.since !== null && (now - watch.since) / MIN > p.frozen_min))) status = \"frozen\";\nelse if (age > p.max_gap_min) status = \"late\";\n\n// Average over the window, from counter differences only.\nlet average = null, span = null;\nif (status === \"ok\") {\n    const window = state.samples.filter((s) => newest.at - s.at <= p.window_min * MIN);\n    const exact = (newest.at - window[0].at) / MIN;\n    span = Math.round(exact);\n    if (exact >= 10) average = Math.round((newest.kwh - window[0].kwh) / (exact / 60) * 100) / 100;\n}\n// Zero power while the counter advances is an unfilled channel, not a reading.\nlet channel = \"unknown\";\nif (power !== null && power !== 0) channel = \"ok\";\nelse if (power === 0 && average !== null && average >= 0.1) channel = \"no_data\";\n\n// monitoramento_tuya already announces \"offline\"; here only a frozen counter opens.\n// Only a real advance closes: a reset or a jump is a new reference, not an advance.\nlet transition = null;\nif (status === \"frozen\" && !state.incident) { state.incident = { since: newest.at }; transition = \"open\"; }\nelse if (state.incident && advanced) { state.incident = null; transition = \"close\"; }\nflow.set(key, state, store);\n\nconst iso = (t) => (t === null || t === undefined ? null : new Date(t).toISOString());\nconst d = state.discontinuity;\nmsg.payload = {\n    test_mode: test, status, average_power_kw: average, average_span_min: average === null ? null : span,\n    energy_kwh: energy, last_report_at: iso(newest?.at), power_channel: channel,\n    raw_power_kw: power, frequency_hz: frequency,\n    discontinuity: d ? { ...d, since: iso(d.since), at: iso(d.at) } : null,\n    transition, evaluated_at: iso(now),\n};\nnode.status({ fill: status === \"ok\" ? \"green\" : \"yellow\", shape: \"dot\",\n    text: `${status} · ${average === null ? \"sem média\" : average + \" kW\"} · potência ${channel}` });\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -128063,6 +128074,11 @@
                 "p": "meter_event",
                 "v": "reset",
                 "vt": "str"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -128099,6 +128115,11 @@
                 "p": "meter_test_energy",
                 "v": "1180",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -128135,6 +128156,11 @@
                 "p": "meter_test_energy",
                 "v": "1180.3",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -128171,6 +128197,11 @@
                 "p": "meter_test_energy",
                 "v": "1180.3",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -128207,6 +128238,11 @@
                 "p": "meter_test_energy",
                 "v": "1180.3",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -128243,6 +128279,11 @@
                 "p": "meter_test_energy",
                 "v": "1184",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -128274,6 +128315,11 @@
                 "p": "meter_now",
                 "v": "1798299300000",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -128310,6 +128356,11 @@
                 "p": "meter_test_energy",
                 "v": "0.2",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -129075,7 +129126,7 @@
         "id": "startup_ha_facts",
         "type": "function",
         "name": "Medir tempo de carga desde a conexão",
-        "func": "const test = msg._startup_test === true;\nconst key = \"startup_ha_connected_at\" + (test ? \"__test\" : \"\");\nconst maxSeconds = flow.get(\"startup_policy_v1\", \"persistent\")?.ha_loading_max_s;\nif (!Number.isInteger(maxSeconds)) return null;\nconst now = Number(msg.startup_now ?? os.uptime() * 1000);\nconst connectedAt = flow.get(key, \"memoryOnly\") ?? now;\nflow.set(key, connectedAt, \"memoryOnly\");\n// Entities load after the connection opens; a stuck integration must not hold the reads forever.\nconst running = msg.payload?.state === \"RUNNING\";\nconst ready = running || now - connectedAt >= maxSeconds * 1000;\nconst reason = running ? \"running\" : ready ? \"loading_timeout\" : \"loading\";\nif (!test) node.status({ fill: ready ? \"green\" : \"yellow\", shape: ready ? \"dot\" : \"ring\", text: reason });\n// The configuration reply also carries the house location; keep only the decision.\nreturn { _startup_test: test, payload: reason, startup_ha: { version: 1, ready, reason, ready_since: ready ? now : null } };",
+        "func": "const test = msg._startup_test === true;\nconst key = \"startup_ha_connected_at\" + (test ? \"__test\" : \"\");\nconst maxSeconds = flow.get(\"startup_policy_v1\", \"persistent\")?.ha_loading_max_s;\nif (!Number.isInteger(maxSeconds)) return null;\nconst now = Number(msg.startup_now ?? os.uptime() * 1000);\n// A missing five-second probe breaks continuity. Allow two seconds for jitter.\nconst previous = flow.get(key, \"memoryOnly\");\nconst gap = now - previous?.at;\nconst valid = [\"STARTING\", \"RUNNING\"].includes(msg.payload?.state) && Number.isFinite(now);\nconst connectedAt = gap >= 0 && gap <= 7000 ? previous.since : now;\nflow.set(key, valid ? { at: now, since: connectedAt } : undefined, \"memoryOnly\");\nif (!valid) return null;\n// Entities load after the connection opens; a stuck integration must not hold the reads forever.\nconst running = msg.payload?.state === \"RUNNING\";\nconst ready = running || now - connectedAt >= maxSeconds * 1000;\nconst reason = running ? \"running\" : ready ? \"loading_timeout\" : \"loading\";\nif (!test) node.status({ fill: ready ? \"green\" : \"yellow\", shape: ready ? \"dot\" : \"ring\", text: reason });\n// The configuration reply also carries the house location; keep only the decision.\nreturn { _startup_test: test, payload: reason, startup_ha: { version: 1, ready, reason, ready_since: ready ? now : null } };",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -129230,7 +129281,7 @@
     {
         "id": "startup_test_ha_timeout",
         "type": "inject",
-        "name": "TESTE: HA ainda carregando após 180 s",
+        "name": "TESTE: HA retomada após lacuna de 180 s",
         "props": [
             {
                 "p": "_startup_test",
@@ -130818,6 +130869,11 @@
                 "p": "meter_test_energy",
                 "v": "0.2",
                 "vt": "num"
+            },
+            {
+                "p": "meter_link",
+                "v": "up",
+                "vt": "str"
             }
         ],
         "repeat": "",
@@ -130917,7 +130973,7 @@
         "z": "energy_meter_tab",
         "g": "energy_meter_link",
         "name": "Guardar conexão e reiniciar contagem",
-        "func": "// The cache keeps the last number while Home Assistant is away, and the read\n// node does not fail. Only this event node shows the drop, in its status.\nconst KEY = \"energy_meter_link_v1\";\nconst text = String(msg.status?.text ?? \"\").toLowerCase();\nlet link = null;\nif (!msg.status) link = \"up\";\nelse if (/^(?:home-assistant\\.status\\.(?:disconnected|error)|disconnected|not connected|connection (?:lost|error|failed|timed out))(?:$|: )/.test(text)) link = \"lost\";\nelse if (/^(?:home-assistant\\.status\\.)?(?:connected|running)$/.test(text)) link = \"up\";\nif (!link) return null;\nflow.set(KEY, link, \"memoryOnly\");\n// A drop shorter than one reading must restart the count too.\nif (link === \"lost\") flow.set(\"energy_meter_watch_v1\", null, \"memoryOnly\");\nnode.status({ fill: link === \"up\" ? \"green\" : \"grey\", shape: \"dot\",\n    text: link === \"up\" ? \"Home Assistant conectado\" : \"Home Assistant sem conexão: contagem reiniciada\" });\nreturn null;",
+        "func": "// The cache keeps the last number while Home Assistant is away, and the read\n// node does not fail. Only this event node shows the drop, in its status.\nconst KEY = \"energy_meter_link_v1\";\nconst text = String(msg.status?.text ?? \"\").toLowerCase();\nlet link = null;\nif (!msg.status) link = \"up\";\nelse if (/^(?:home-assistant\\.status\\.(?:connecting|disconnected|error)|connecting|disconnected|not connected|connection (?:lost|error|failed|timed out))(?:$|: )/.test(text)) link = \"lost\";\nelse if (/^(?:home-assistant\\.status\\.)?(?:connected|running)$/.test(text)) link = \"up\";\nif (!link) return null;\nflow.set(KEY, link, \"memoryOnly\");\n// A drop shorter than one reading must restart the count too.\nif (link === \"lost\") {\n    flow.set(\"energy_meter_watch_v1\", null, \"memoryOnly\");\n    flow.set(\"energy_meter_lost_at\", Date.now(), \"memoryOnly\");\n}\nnode.status({ fill: link === \"up\" ? \"green\" : \"grey\", shape: \"dot\",\n    text: link === \"up\" ? \"Home Assistant conectado\" : \"Home Assistant sem conexão: contagem reiniciada\" });\nreturn null;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -131052,6 +131108,116 @@
             ],
             [
                 "external_visual_sunrise_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_delivery",
+        "type": "switch",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_main_group",
+        "name": "Luz externa?",
+        "property": "notification.source",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "iluminacao_externa",
+                "vt": "str"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 1580,
+        "y": 130,
+        "wires": [
+            [
+                "notification_hub_alexa_lighting"
+            ],
+            [
+                "notification_hub_alexa_service"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_lighting",
+        "type": "api-call-service",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_main_group",
+        "name": "Luz sem fila",
+        "server": "4126427d5e161a03",
+        "version": 7,
+        "debugenabled": false,
+        "action": "public_bindings.call",
+        "floorId": [],
+        "areaId": [],
+        "deviceId": [],
+        "entityId": [],
+        "labelId": [],
+        "data": "{\"role\":\"mobile_primary\",\"action\":\"notify\",\"data\":$merge([{\"message\":payload},$exists(notification.data) ? notification.data : {}])}",
+        "dataType": "jsonata",
+        "mergeContext": "",
+        "mustacheAltTags": false,
+        "outputProperties": [],
+        "queue": "none",
+        "blockInputOverrides": true,
+        "domain": "public_bindings",
+        "service": "call",
+        "x": 1790,
+        "y": 80,
+        "wires": [
+            [
+                "notification_hub_alexa_success",
+                "notification_hub_alexa_lighting_history_out"
+            ]
+        ]
+    },
+    {
+        "id": "notification_hub_alexa_lighting_history_out",
+        "type": "link out",
+        "z": "notification_hub_alexa_tab",
+        "g": "notification_hub_alexa_main_group",
+        "name": "Aceite → histórico",
+        "mode": "link",
+        "links": [
+            "notification_hub_alexa_history_in"
+        ],
+        "x": 1940,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "energy_meter_counter",
+        "type": "ha-api",
+        "z": "energy_meter_tab",
+        "g": "energy_meter_read",
+        "name": "Consultar contador",
+        "server": "4126427d5e161a03",
+        "version": 1,
+        "debugenabled": false,
+        "protocol": "http",
+        "method": "get",
+        "path": "/api/states/sensor.kws_306wf_t1_energy",
+        "data": "",
+        "dataType": "json",
+        "responseType": "json",
+        "outputProperties": [
+            {
+                "property": "meter_live",
+                "propertyType": "msg",
+                "value": "",
+                "valueType": "results"
+            }
+        ],
+        "x": 425,
+        "y": 290,
+        "wires": [
+            [
+                "energy_meter_entities"
             ]
         ]
     }

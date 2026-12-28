@@ -13,7 +13,13 @@ assert.deepEqual(installEnergyMeter(flows), flows, "generator is idempotent and 
 assert.ok(byId.has("global_observer_coverage__energy_meter_tab__catch"));
 assert.deepEqual(get("effect_gate").wires, [[prefix + "publish", prefix + "alert"], [prefix + "dry_run"]]);
 assert.ok(byId.get("global_observer_alert_to_dispatch_in").links.includes(prefix + "alert_out"));
-for (const entity of Object.values(ENTITIES)) assert.ok(get("entities").rules[0].value.includes(entity));
+assert.equal(get("counter").path, "/api/states/" + ENTITIES.energy);
+assert.equal(get("counter").method, "get");
+assert.deepEqual(get("tick").wires, [[prefix + "counter"]]);
+assert.deepEqual(get("counter").wires, [[prefix + "entities"]]);
+assert.equal(get("counter").outputProperties[0].property, "meter_live");
+assert.match(get("extract").rules[0].to, /"energy": meter_live.state/);
+for (const entity of [ENTITIES.power, ENTITIES.frequency]) assert.ok(get("entities").rules[0].value.includes(entity));
 
 let values = new Map();
 const flow = {
@@ -69,10 +75,21 @@ assert.equal(flow.get("energy_meter_state_v1", "persistent"), undefined, "TESTE 
 
 // Replay with fictional values: a meter silent for three weeks comes back with a large jump.
 const firstReport = "2026-02-10T13:10:00.000Z";
+let live = false;
 const read = (iso, energy, changed = iso, power = "0.0") => {
   clock = Date.parse(iso);
-  return run("check", { test_mode: false, meter_raw: { energy, power, frequency: "60.0", energy_changed_at: changed } });
+  return run("check", { test_mode: false, meter_started: clock, meter_live: live ? {entity_id: ENTITIES.energy, state: energy} : undefined, meter_raw: { energy, power, frequency: "60.0", energy_changed_at: changed } });
 };
+
+assert.equal(watchWithoutLink(), null);
+function watchWithoutLink() {
+  let value;
+  for (let i=0;i<=40;i++) value=read(new Date(i*300000).toISOString(), "100");
+  assert.equal(value.payload.status,"offline");
+  assert.deepEqual(flow.get("energy_meter_state_v1", "persistent").samples, []);
+  return value.payload.transition;
+}
+live = true;
 read("2026-02-10T10:10:00-03:00", "200.40");
 // One reading every 5 min, as in production.
 const watch = (iso, minutes, energy) => {
@@ -84,6 +101,7 @@ let msg = read("2026-02-10T10:20:00-03:00", "unavailable");
 assert.equal(msg.payload.status, "offline");
 assert.equal(run("alert", msg), null, "monitoramento_tuya owns the offline alert");
 restart();
+live = true;
 // The same old value after a restart is not a new report.
 msg = read("2026-03-03T06:00:00-03:00", "200.40", "2026-03-03T05:59:55-03:00");
 assert.deepEqual([msg.payload.status, msg.payload.transition], ["late", null], "an old cached value alone opens nothing");
@@ -91,6 +109,7 @@ watch("2026-03-03T06:00:00-03:00", 60, "200.40");
 read("2026-03-03T07:05:00-03:00", "unavailable");
 msg = watch("2026-03-03T07:05:00-03:00", 180, "200.40");
 assert.deepEqual([msg.payload.status, msg.payload.transition], ["late", null], "time offline does not count as connected");
+read("2026-03-03T10:10:00-03:00", "200.40");
 msg = read("2026-03-03T10:15:00-03:00", "200.40");
 assert.deepEqual([msg.payload.status, msg.payload.transition], ["frozen", "open"]);
 assert.equal(msg.payload.last_report_at, firstReport);
@@ -100,6 +119,7 @@ assert.equal(opened.observer_alert.audience, "owner");
 assert.match(opened.observer_alert.message, /10\/02\/2026.*O que fazer:/);
 assert.match(opened.observer_alert.translations.en.message, /What to do:/);
 restart();
+live = true;
 msg = read("2026-03-03T10:20:00-03:00", "200.40");
 assert.deepEqual([msg.payload.status, msg.payload.transition], ["frozen", null], "a restart neither closes nor repeats the alert");
 msg = read("2026-03-03T10:25:00-03:00", "0.2");
@@ -137,15 +157,31 @@ assert.deepEqual([get("link_events").wires, get("link_status").wires], [[[prefix
 const status = (text) => run("link_store", { status: { text } });
 const saved = new Map(values);
 watch("2026-03-03T15:19:00-03:00", 170, "1500.3");
-status("home-assistant.status.connecting");
+status("home-assistant.status.connected");
 msg = watch("2026-03-03T18:09:00-03:00", 15, "1500.3");
 assert.equal(msg.payload.transition, "open", "control: connected all the time, the alert opens");
+status("home-assistant.status.disconnected");
+live = false;
+const prior = flow.get("energy_meter_state_v1", "persistent");
+const inFlight = run("check", {test_mode:false, meter_started:clock-1,
+  meter_live:{entity_id:ENTITIES.energy}, meter_raw:{energy:"1500.4"}});
+assert.equal(inFlight.payload.transition,null);
+for (const phase of ["connecting","connected","running"]) {
+  status("home-assistant.status."+phase);
+  const cached = read("2026-03-03T18:29:00-03:00", "1500.4");
+  assert.deepEqual([cached.payload.energy_kwh,cached.payload.transition],[null,null]);
+  assert.deepEqual(flow.get("energy_meter_state_v1", "persistent"),prior);
+}
+live = true;
+assert.equal(read("2026-03-03T18:34:00-03:00","1500.4").payload.transition,"close");
 values = new Map(saved);
 watch("2026-03-03T15:19:00-03:00", 60, "1500.3");
 status("home-assistant.status.disconnected");
+live = false;
 msg = watch("2026-03-03T16:19:00-03:00", 300, "1500.3");
-assert.deepEqual([msg.payload.status, msg.payload.transition], ["late", null], "a long outage does not blame the meter");
+assert.deepEqual([msg.payload.status, msg.payload.transition], ["offline", null], "a long outage does not blame the meter");
 status("home-assistant.status.connected");
+live = true; // No state-change event. A fresh REST response still proves the frozen counter.
 msg = watch("2026-03-03T21:19:00-03:00", 180, "1500.3");
 assert.equal(msg.payload.transition, null);
 msg = watch("2026-03-04T00:19:00-03:00", 10, "1500.3");
