@@ -419,6 +419,23 @@ class DashboardNumberFormattingTest(unittest.TestCase):
                         self.assertRegex(details, re.escape(source) + rf"\s+attribute: {event}")
                 self.assertRegex(health, r"entity: sensor\.raspberry_pi_storage_health_run\n\s+state:\n\s+- failed")
 
+    def test_network_badges_do_not_depend_on_outages(self):
+        for filename in ("sistema.yaml", "en/sistema.yaml"):
+            dashboard = (DASHBOARDS / filename).read_text(encoding="utf-8")
+            network = dashboard.split("    path: rede-backups\n", 1)[1].split("\n  - title:", 1)[0]
+            header, sections = network.split("    sections:", 1)
+            badges = header.split("    badges:\n", 1)[1].split("      - type: entity\n")[1:]
+            for role, name, icon in (("primary", "Tailscale", "vpn"), ("backup", "ZeroTier", "shield-link-variant")):
+                entity = f"sensor.vpn_{role}_connection_state"
+                with self.subTest(filename=filename, entity=entity):
+                    badge, = [block for block in badges if f"entity: {entity}\n" in block]
+                    for field in (f"name: {name}", f"icon: mdi:{icon}", "show_icon: true", "show_name: true",
+                                  "show_state: false", "action: more-info"):
+                        self.assertIn(field + "\n", badge)
+                    self.assertNotIn("visibility:", badge)
+                    for event in ("last_outage", "last_recovery"):
+                        self.assertRegex(sections, rf"entity: {re.escape(entity)}\n\s+attribute: {event}\n\s+icon: mdi:{icon}\n")
+
     def test_health_front_page_links_to_host_and_household_details(self):
         # Saúde is the lobby: current status of server, services, backups and AI, each heading leading to
         # its detail tab. The four vital signs are the only host measurements shown here; their colour is

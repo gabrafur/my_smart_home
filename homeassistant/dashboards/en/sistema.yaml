@@ -3076,6 +3076,25 @@ views:
         type: markdown
         text_only: true
         content: "## Network and backups"
+    badges:
+      - type: entity
+        entity: sensor.vpn_primary_connection_state
+        name: Tailscale
+        icon: mdi:vpn
+        show_icon: true
+        show_name: true
+        show_state: false
+        tap_action:
+          action: more-info
+      - type: entity
+        entity: sensor.vpn_backup_connection_state
+        name: ZeroTier
+        icon: mdi:shield-link-variant
+        show_icon: true
+        show_name: true
+        show_state: false
+        tap_action:
+          action: more-info
     sections:
       - type: grid
         cards:
@@ -3179,6 +3198,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_primary_connection_state
                   attribute: last_outage
+                  icon: mdi:vpn
                   name: Last outage — Tailscale
                   time_format: relative
               - type: conditional
@@ -3194,6 +3214,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_primary_connection_state
                   attribute: last_recovery
+                  icon: mdi:vpn
                   name: Last recovery — Tailscale
                   time_format: relative
               - type: conditional
@@ -3209,6 +3230,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_backup_connection_state
                   attribute: last_outage
+                  icon: mdi:shield-link-variant
                   name: Last outage — ZeroTier
                   time_format: relative
               - type: conditional
@@ -3224,6 +3246,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_backup_connection_state
                   attribute: last_recovery
+                  icon: mdi:shield-link-variant
                   name: Last recovery — ZeroTier
                   time_format: relative
               - type: conditional

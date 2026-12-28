@@ -3173,6 +3173,25 @@ views:
         type: markdown
         text_only: true
         content: "## Rede e backups"
+    badges:
+      - type: entity
+        entity: sensor.vpn_primary_connection_state
+        name: Tailscale
+        icon: mdi:vpn
+        show_icon: true
+        show_name: true
+        show_state: false
+        tap_action:
+          action: more-info
+      - type: entity
+        entity: sensor.vpn_backup_connection_state
+        name: ZeroTier
+        icon: mdi:shield-link-variant
+        show_icon: true
+        show_name: true
+        show_state: false
+        tap_action:
+          action: more-info
     sections:
       # Conectividade: o estado atual fica em Saúde; aqui ficam o Tuya e os relógios de queda e
       # recuperação dos monitores do Node-RED (relógio nulo não aparece).
@@ -3280,6 +3299,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_primary_connection_state
                   attribute: last_outage
+                  icon: mdi:vpn
                   name: Última queda — Tailscale
                   time_format: relative
               - type: conditional
@@ -3295,6 +3315,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_primary_connection_state
                   attribute: last_recovery
+                  icon: mdi:vpn
                   name: Última recuperação — Tailscale
                   time_format: relative
               - type: conditional
@@ -3310,6 +3331,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_backup_connection_state
                   attribute: last_outage
+                  icon: mdi:shield-link-variant
                   name: Última queda — ZeroTier
                   time_format: relative
               - type: conditional
@@ -3325,6 +3347,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_backup_connection_state
                   attribute: last_recovery
+                  icon: mdi:shield-link-variant
                   name: Última recuperação — ZeroTier
                   time_format: relative
               - type: conditional
