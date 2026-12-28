@@ -224,3 +224,9 @@ Synthetic example after a read-only query
 
 Run `node --test scripts/raspberry-mcp/ha-lights.test.mjs` to check cache,
 mismatch, invalid times, lost responses and single dispatch in simulation.
+
+## Main bedroom infrared AC
+
+Publish [the device configuration](../../../scripts/raspberry-mcp/ha-lights/bedroom-ac.json) as retained MQTT discovery at **homeassistant/device/bedroom_ac_ir_controls/config** through a reviewed administrative plan. Verify the topic is empty first. To roll back, clear only that exact unchanged discovery payload and restore the previous broker. Never retain commands.
+
+Use `ha_entities_read` with `domain=button` and `search=ar_condicionado_quarto_principal`. A climate query also points to the actual buttons under `related_controls`. Use `ha_service_call` with `button.press` and no data for a single requested command. Temperatures 17–30 °C start or adjust cooling, `desligar` turns it off and `alternar_painel` toggles the display. Node-RED checks the emitter and encodes infrared. A button timestamp only records a press. Never infer physical state or repeat an uncertain toggle.

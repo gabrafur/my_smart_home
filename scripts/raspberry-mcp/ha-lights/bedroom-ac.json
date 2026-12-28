@@ -1,0 +1,173 @@
+{
+  "device": {
+    "identifiers": [
+      "bedroom_ac_ir_controls"
+    ],
+    "name": "Ar-condicionado do quarto principal"
+  },
+  "origin": {
+    "name": "Home Assistant household controls"
+  },
+  "components": {
+    "ar_condicionado_quarto_principal_17_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_17_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_17_c",
+      "name": "Refrigerar a 17 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "17",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_18_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_18_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_18_c",
+      "name": "Refrigerar a 18 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "18",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_19_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_19_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_19_c",
+      "name": "Refrigerar a 19 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "19",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_20_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_20_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_20_c",
+      "name": "Refrigerar a 20 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "20",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_21_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_21_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_21_c",
+      "name": "Refrigerar a 21 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "21",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_22_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_22_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_22_c",
+      "name": "Refrigerar a 22 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "22",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_23_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_23_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_23_c",
+      "name": "Refrigerar a 23 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "23",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_24_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_24_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_24_c",
+      "name": "Refrigerar a 24 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "24",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_25_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_25_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_25_c",
+      "name": "Refrigerar a 25 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "25",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_26_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_26_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_26_c",
+      "name": "Refrigerar a 26 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "26",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_27_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_27_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_27_c",
+      "name": "Refrigerar a 27 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "27",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_28_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_28_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_28_c",
+      "name": "Refrigerar a 28 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "28",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_29_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_29_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_29_c",
+      "name": "Refrigerar a 29 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "29",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_30_c": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_30_c",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_30_c",
+      "name": "Refrigerar a 30 °C",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "30",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_desligar": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_desligar",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_desligar",
+      "name": "Desligar",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "off",
+      "retain": false,
+      "qos": 0
+    },
+    "ar_condicionado_quarto_principal_alternar_painel": {
+      "platform": "button",
+      "unique_id": "ar_condicionado_quarto_principal_alternar_painel",
+      "default_entity_id": "button.ar_condicionado_quarto_principal_alternar_painel",
+      "name": "Alternar luz do painel",
+      "command_topic": "home/bedroom/ac/intent",
+      "payload_press": "light",
+      "retain": false,
+      "qos": 0
+    }
+  }
+}

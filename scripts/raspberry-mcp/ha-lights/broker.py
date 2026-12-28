@@ -470,6 +470,11 @@ def temperature_since(rows, value, now, key='current_temperature'):
     return since, 'recorder_value_change'
 
 
+BEDROOM_BUTTON = re.compile(r'button\.ar_condicionado_quarto_principal_(?:1[789]_c|2[0-9]_c|30_c|desligar|alternar_painel)')
+IR_NOTE = ('Button state records a press, never the AC state. Temperatures start or adjust cooling. '
+           'The panel button toggles the display. No infrared receipt. Never retry automatically.')
+
+
 def entities_read(args, policy, ha, base):
     generic = policy['generic']
     try:
@@ -477,6 +482,7 @@ def entities_read(args, policy, ha, base):
     except Exception:
         return dict(base, state='unknown', collection_error='home_assistant_unreachable')
     needle = (args.get('search') or '').lower()
+    bedroom_buttons = []
     last_set = last_set_readings(rows)
     out = []
     for row in rows:
@@ -485,9 +491,13 @@ def entities_read(args, policy, ha, base):
         name = (row.get('attributes') or {}).get('friendly_name') or ''
         if domain not in generic['domains'] or entity in DENIED_ENTITIES or entity.endswith(DENIED_SUFFIX):
             continue
-        if args.get('domain') and domain != args['domain']:
+        bedroom = BEDROOM_BUTTON.fullmatch(entity)
+        alias = bedroom and (needle in 'ar do quarto principal' or needle in 'ar condicionado do quarto principal')
+        if needle and not alias and needle not in entity.lower() and needle not in str(name).lower():
             continue
-        if needle and needle not in entity.lower() and needle not in str(name).lower():
+        if bedroom and args.get('domain') == 'climate' and 'press' in generic['domains'][domain]:
+            bedroom_buttons.append(entity)
+        if args.get('domain') and domain != args['domain']:
             continue
         attributes = row.get('attributes') or {}
         device_class = attributes.get('device_class')
@@ -495,6 +505,10 @@ def entities_read(args, policy, ha, base):
                 'device_class': device_class if type(device_class) is str and DEVICE_CLASS.fullmatch(device_class) else None,
                 'services': generic['domains'][domain]}
         item.update(freshness(row, base['observed_at']))
+        if bedroom:
+            # A never-pressed HA button is unknown but can receive a press.
+            item.update(DEVICE_EVIDENCE, note=IR_NOTE, available=item['state'] not in ('unavailable', 'missing'),
+                        measured_at=None, age_seconds=None, age_basis='no_device_receipt')
         if is_power_switch(policy, entity):
             item.update(DEVICE_EVIDENCE)
         if domain == 'climate':
@@ -519,6 +533,9 @@ def entities_read(args, policy, ha, base):
             # The attribute has no measurement time of its own: never the entity report or the query time.
             item.update(current_temperature_measured_at=None, current_temperature_age_basis='integration_reports_no_attribute_time',
                         current_temperature_value_since=since, current_temperature_value_since_basis=basis)
+    if bedroom_buttons:
+        base['related_controls'] = {'domain': 'button', 'service': 'press', 'entity_ids': sorted(bedroom_buttons),
+                                    'note': IR_NOTE, **DEVICE_EVIDENCE}
     end = offset + size
     return dict(base, state='observed', entities=page, total=len(out), truncated=end < len(out), offset=offset,
                 page_size=size, next_offset=end if end < len(out) else None,
@@ -562,6 +579,9 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
     if before['state'] in ('missing', 'unavailable'):
         return dict(base, state='refused', reason='device_unavailable' if before['state'] == 'unavailable' else 'entity_not_found',
                     entity_id=entity, command_sent=False, collection_error=None)
+    bedroom = BEDROOM_BUTTON.fullmatch(entity)
+    if bedroom and (service != 'press' or data):
+        return dict(base, state='refused', reason='parameters_refused', command_sent=False, collection_error=None)
     power_switch = is_power_switch(policy, entity)
     per_hour, spacing = STRICT_DOMAINS.get(domain, (generic['per_hour'], generic['spacing_seconds']))
     with ledger as book:
@@ -585,7 +605,7 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
         window = max(policy['limits']['readback_seconds'], READBACK_SECONDS.get(domain, 0))
         check_target = domain == 'climate' and service == 'set_temperature'
         deadline = clock() + (window if expect or check_target else 2)
-        evidence = DEVICE_EVIDENCE if power_switch else {}
+        evidence = DEVICE_EVIDENCE if power_switch or bedroom else {}
         observed = before
         while True:
             try:
@@ -601,7 +621,7 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
             if done or clock() >= deadline:
                 break
             sleep(0.5)
-        if domain == 'climate' or power_switch:
+        if domain == 'climate' or power_switch or bedroom:
             outcome = 'uncertain' if sent == 'uncertain' else 'unconfirmed'
         elif expect:
             outcome = 'confirmed' if observed['state'] in expect else ('uncertain' if sent == 'uncertain' else 'unconfirmed')
@@ -611,7 +631,7 @@ def service_call(args, policy, ha, ledger, clock, sleep, base):
         book.save(clock())
     return dict(base, **evidence, state=outcome, entity_id=entity, service=domain + '.' + service, before_state=before['state'],
                 observed_state=observed['state'], command_sent=True, service_call=sent, collection_error=None,
-                note=None if outcome in ('confirmed', 'accepted') else 'observe with ha_entities_read; the command is never resent automatically')
+                note=IR_NOTE if bedroom else None if outcome in ('confirmed', 'accepted') else 'observe with ha_entities_read; the command is never resent automatically')
 
 
 def run_action(request, policy, ha, ledger, clock, sleep, base):

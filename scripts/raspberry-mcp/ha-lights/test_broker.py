@@ -258,6 +258,43 @@ class HouseTests(unittest.TestCase):
     def run_req(self, req, policy=POLICY):
         return b.handle(req, policy, self.ha, self.ledger, self.clock, self.clock.sleep)
 
+    def test_bedroom_buttons_match_dashboard_and_never_confirm_ir(self):
+        from pathlib import Path
+        import re
+        config = json.loads(Path(__file__).with_name('bedroom-ac.json').read_text())
+        buttons = list(config['components'].values())
+        payloads = [str(t) for t in range(17, 31)] + ['light', 'off']
+        self.assertCountEqual([x['payload_press'] for x in buttons], payloads)
+        dashboard = (Path(__file__).resolve().parents[3] / 'homeassistant/dashboards/casa.yaml').read_text()
+        self.assertCountEqual(re.findall(r'home/bedroom/ac/intent\s+payload: "([^"]+)"\s+retain: false', dashboard), payloads)
+        for button in buttons:
+            self.assertEqual(button['command_topic'], 'home/bedroom/ac/intent')
+            self.assertFalse(button['retain'])
+            self.assertEqual(button['qos'], 0)
+            self.assertEqual(button['platform'], 'button')
+            self.assertEqual(button['default_entity_id'], 'button.' + button['unique_id'])
+            self.ha.states[button['default_entity_id']] = 'unknown'
+        args = {'host': 'raspberry', 'domain': 'climate', 'search': 'quarto'}
+        req = {'name': 'ha_entities_read', 'arguments': args}
+        climate = self.run_req(req)
+        self.assertEqual(climate['total'], 0)
+        self.assertEqual(len(climate['related_controls']['entity_ids']), 16)
+        args.update(domain='button', search='ar do quarto')
+        rows = self.run_req(req)['entities']
+        self.assertEqual(len(rows), 16)
+        self.assertFalse(self.ha.calls)
+        for row in rows:
+            self.assertTrue(row['available'])
+            eid = row['entity_id']
+            self.assertEqual(row['physical_confirmation'], 'not_confirmed')
+            self.assertEqual(self.run_req(hreq('button', 'press', eid, {'temperature': 22}))['state'], 'refused')
+            result = self.run_req(hreq('button', 'press', eid))
+            self.assertEqual(result['state'], 'unconfirmed')
+            self.assertEqual(result['physical_confirmation'], 'not_confirmed')
+            self.assertFalse(result['automatic_retry'])
+            self.assertEqual(self.ha.calls.pop(), ('button', 'press', eid, {}))
+            self.assertFalse(self.ha.calls)
+
     def test_tv_service_call_with_data_and_readback_for_lights(self):
         r = self.run_req(hreq('media_player', 'volume_set', 'media_player.example_living_room_tv', {'volume_level': 0.2}))
         self.assertEqual((r['state'], r['command_sent']), ('accepted', True))

@@ -217,3 +217,9 @@ Exemplo sintético de resposta após uma consulta de leitura
 
 Execute `node --test scripts/raspberry-mcp/ha-lights.test.mjs` para verificar
 cache, divergência, horários inválidos, perda da resposta e envio único em simulação.
+
+## Ar-condicionado infravermelho do quarto principal
+
+Publique [a configuração do dispositivo](../../../scripts/raspberry-mcp/ha-lights/bedroom-ac.json) por descoberta MQTT retida em **homeassistant/device/bedroom_ac_ir_controls/config** em plano administrativo revisado. Confira antes que o tópico está vazio. Para reverter, remova somente essa configuração se ainda for idêntica e restaure o broker anterior. Nunca retenha comandos.
+
+Consulte `ha_entities_read` com `domain=button` e `search=ar_condicionado_quarto_principal`. A busca em clima também indica os botões reais em `related_controls`. Use `ha_service_call` com `button.press` sem dados para um único comando solicitado. As temperaturas de 17 a 30 °C ligam ou ajustam a refrigeração, `desligar` desliga e `alternar_painel` alterna a luz do visor. O Node-RED verifica o emissor e codifica o infravermelho. O horário do botão registra apenas o toque. Nunca deduza o estado físico nem repita uma alternância incerta.
