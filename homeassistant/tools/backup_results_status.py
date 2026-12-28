@@ -51,28 +51,35 @@ def read_result(path: Path) -> dict[str, str]:
         return parse(file.read(8192))
 
 
-def last_offsite_copy(path: Path, now: datetime) -> tuple[datetime | None, datetime | None]:
+def bundle_digest(receipt: dict[str, str]) -> str | None:
+    digest = receipt.get("bundle_sha256", "")
+    return digest if len(digest) == 64 and all(c in "0123456789abcdef" for c in digest) else None
+
+
+def last_offsite_copy(path: Path, now: datetime) -> tuple[datetime | None, datetime | None, str | None]:
     try:
         receipt = read_result(path.with_name("offsite-backup-last-success"))
     except (OSError, UnicodeError):
-        return None, None
+        return None, None, None
     copied = timestamp(receipt.get("backup_timestamp"))
     verified = timestamp(receipt.get("finished_at"))
     if (receipt.get("status") == "success" and copied and verified and copied <= verified <= now
             and all(receipt.get(key) == "true" for key in ("capture_verified", "remote_verified", "protected"))):
         captured = timestamp(receipt.get("bundle_capture_at"))
-        digest = receipt.get("bundle_sha256", "")
-        linked = (captured and captured <= copied and receipt.get("components") in {"13", "14"}
-                  and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest))
-        return verified, captured if linked else None
-    return None, None
+        digest = bundle_digest(receipt)
+        linked = captured and captured <= copied and receipt.get("components") in {"13", "14"} and digest
+        return verified, captured if linked else None, digest if linked else None
+    return None, None, None
 
 
 def result(kind: str, now: datetime) -> dict[str, object]:
     checked = now.isoformat()
     source = (SOURCES["offsite"].with_name("offsite-restore-test-last")
               if kind == "restore" else SOURCES[kind])
-    last_confirmed, captured = last_offsite_copy(source, now) if kind == "offsite" else (None, None)
+    last_copy, captured, latest_bundle = (
+        last_offsite_copy(source, now) if kind in {"offsite", "restore"} else (None, None, None)
+    )
+    last_confirmed = last_copy if kind == "offsite" else None
 
     def unknown(reason: str) -> dict[str, object]:
         return {"state": "unknown", "reason": reason, "last_attempt_at": None,
@@ -106,12 +113,19 @@ def result(kind: str, now: datetime) -> dict[str, object]:
     confirmed = finished if separate or (status == "success" and verified) else None
     last_confirmed = max(at for at in (confirmed, last_confirmed) if at) if confirmed or last_confirmed else None
     reason = "verified_separate_copy" if separate else fields.get("reason", "none")
+    state = "confirmed" if confirmed else status if status != "success" else "unconfirmed"
+    if kind == "restore" and confirmed:
+        tested_bundle = bundle_digest(fields)
+        if not latest_bundle or not tested_bundle:
+            state, reason = "unconfirmed", "restore_bundle_unidentified"
+        elif latest_bundle != tested_bundle:
+            state, reason = "unconfirmed", "latest_bundle_not_restore_tested"
     if kind == "restore" and status == "failed":
         reason = "isolated_restore_test_failed"
     if not reason.replace("_", "").isalnum():
         reason = "unclassified"
     return {
-        "state": "confirmed" if confirmed else status if status != "success" else "unconfirmed",
+        "state": state,
         "reason": reason,
         "last_attempt_at": finished.isoformat(),
         "last_confirmed_at": last_confirmed.isoformat() if last_confirmed else None,

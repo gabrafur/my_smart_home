@@ -3795,9 +3795,10 @@ views:
                 state_not: fresh
           - type: tile
             entity: sensor.backup_restore_last_attempt
-            name: Restore test · not completed
+            name: Scheduled backup · restore unconfirmed
             icon: mdi:backup-restore
             color: amber
+            hide_state: true
             grid_options:
               columns: 12
             visibility:
@@ -3851,7 +3852,7 @@ views:
                     entity: sensor.backup_result_restore
                     state_not: confirmed
           - type: entities
-            title: Last confirmed copy
+            title: Last confirmed results
             show_header_toggle: false
             grid_options:
               columns: 12
@@ -3941,7 +3942,7 @@ views:
                   type: attribute
                   entity: sensor.backup_result_restore
                   attribute: last_confirmed_at
-                  name: Restore
+                  name: Last successful restore test
                   time_format: relative
       - type: grid
         cards:

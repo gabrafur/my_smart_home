@@ -3878,7 +3878,7 @@ views:
                   - blocked
                   - unconfirmed
                   - failed
-          # Teste de restauração: resultado e frescor classificados pelo produtor; o motivo aparece quando não concluiu.
+          # O produtor verifica o vínculo entre o teste e a última cópia da rotina.
           - type: tile
             entity: sensor.backup_restore_last_attempt
             name: Teste de restauração · ok
@@ -3911,9 +3911,10 @@ views:
                 state_not: fresh
           - type: tile
             entity: sensor.backup_restore_last_attempt
-            name: Teste de restauração · não concluído
+            name: Cópia da rotina · restauração sem confirmação
             icon: mdi:backup-restore
             color: amber
+            hide_state: true
             grid_options:
               columns: 12
             visibility:
@@ -3971,7 +3972,7 @@ views:
           # Só quando alguma última tentativa não confirmou: aí a última cópia confirmada diz até quando
           # há cópia válida. Com tudo confirmado o horário já está na linha de cima.
           - type: entities
-            title: Última cópia confirmada
+            title: Últimos resultados confirmados
             show_header_toggle: false
             grid_options:
               columns: 12
@@ -4061,7 +4062,7 @@ views:
                   type: attribute
                   entity: sensor.backup_result_restore
                   attribute: last_confirmed_at
-                  name: Restauração
+                  name: Último teste bem-sucedido
                   time_format: relative
 
       - type: grid

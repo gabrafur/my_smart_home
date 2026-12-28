@@ -100,7 +100,9 @@ class BackupResultsStatusTest(unittest.TestCase):
         receipt = self.offsite.with_name("offsite-restore-test-last")
         receipt.write_text(f"finished_at={(NOW - timedelta(days=31)).isoformat()} status=success components=13")
         row = MODULE.result("restore", NOW)
-        self.assertEqual((row["state"], row["freshness"]), ("confirmed", "fresh"))
+        self.assertEqual((row["state"], row["reason"], row["freshness"]),
+                         ("unconfirmed", "restore_bundle_unidentified", "fresh"))
+        self.assertEqual(row["last_confirmed_at"], (NOW - timedelta(days=31)).isoformat())
         receipt.write_text(f"finished_at={(NOW - timedelta(days=33)).isoformat()} status=success components=13")
         self.assertEqual(MODULE.result("restore", NOW)["freshness"], "stale")
         self.git.write_text(f"status=success\nfinished_at={(NOW - timedelta(days=2)).isoformat()}\n")
@@ -138,12 +140,38 @@ class BackupResultsStatusTest(unittest.TestCase):
     def test_restore_uses_only_the_last_explicit_test(self) -> None:
         receipt = self.offsite.with_name("offsite-restore-test-last")
         receipt.write_text("status=success components=13 finished_at=2026-11-20T05:00:00Z")
-        self.assertEqual(MODULE.result("restore", NOW)["state"], "confirmed")
+        self.assertEqual(MODULE.result("restore", NOW)["state"], "unconfirmed")
         receipt.write_text("status=failed error_class=eacces finished_at=2026-11-20T06:00:00Z")
         row = MODULE.result("restore", NOW)
         self.assertEqual(row["state"], "failed")
         self.assertEqual(row["reason"], "isolated_restore_test_failed")
         self.assertIsNone(row["last_confirmed_at"])
+
+    def test_restore_confirms_only_the_latest_verified_bundle(self):
+        self.offsite.with_name("offsite-backup-last-success").write_text(
+            "status=success finished_at=2026-11-20T05:00:00Z backup_timestamp=2026-11-20T04:59:00Z "
+            "bundle_capture_at=2026-11-20T04:58:00Z components=13 "
+            "capture_verified=true remote_verified=true protected=true bundle_sha256=" + "a" * 64
+        )
+        test = self.offsite.with_name("offsite-restore-test-last")
+        receipt = "status=success components=13 finished_at=2026-11-20T06:00:00Z bundle_sha256="
+        test.write_text(receipt + "a" * 64)
+        self.assertEqual(MODULE.result("restore", NOW)["state"], "confirmed")
+        test.write_text(receipt + "b" * 64)
+        row = MODULE.result("restore", NOW)
+        self.assertEqual((row["state"], row["reason"]), ("unconfirmed", "latest_bundle_not_restore_tested"))
+        self.assertEqual(row["last_confirmed_at"], "2026-11-20T06:00:00+00:00")
+        self.assertNotIn("bundle_sha256", row)
+
+    def test_dashboard_distinguishes_scheduled_copy_and_last_successful_test(self):
+        for lang, copy_status, last_test in (
+            ("pt_backup", "Cópia da rotina · restauração sem confirmação", "Último teste bem-sucedido"),
+            ("en", "Scheduled backup · restore unconfirmed", "Last successful restore test"),
+        ):
+            dashboard = (ROOT / "dashboards" / ("en" if lang == "en" else "") / "sistema.yaml").read_text()
+            self.assertIn(copy_status, dashboard)
+            self.assertIn(last_test, dashboard)
+            self.assertIn(f"backup_notes('{lang}')", dashboard)
 
     def test_missing_invalid_or_future_results_are_unknown(self) -> None:
         self.assertEqual(MODULE.result("git", NOW)["reason"], "result_unreadable")

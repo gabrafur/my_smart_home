@@ -151,7 +151,7 @@ have their own receipts.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"backup-externo-reconcilia-recibo-exato-do-ha","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-28","evidence":[{"file":"scripts/offsite-backup.mjs","sha256":"d6d7d94e99989f98ebc47c77214799a10476defc805a4d85c3020d8c63f70952"},{"file":"scripts/offsite-backup.test.mjs","sha256":"daaa90687edf148ab98aeef8e668746507637b65987377baf4740b0233a7fdc6"},{"file":"scripts/offsite-command-result.test.mjs","sha256":"9b9115e58b3e4fbec9a660fc3b3482f534f46a9dc058860cdd3d8997c4e591f9"},{"file":"homeassistant/tools/backup_results_status.py","sha256":"c3f5fbefa3acd9b81e3c39dc32d94d8314a1aef577196d1b12f3a676cf41fa21"},{"file":"homeassistant/tests/test_backup_results_status.py","sha256":"d1ca071868745f95b805fa4f6bda7dd09c5bd8e9279164398689161c520e51d3"}]} -->
+<!-- memory-record {"id":"backup-externo-reconcilia-recibo-exato-do-ha","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-28","evidence":[{"file":"scripts/offsite-backup.mjs","sha256":"d6d7d94e99989f98ebc47c77214799a10476defc805a4d85c3020d8c63f70952"},{"file":"scripts/offsite-backup.test.mjs","sha256":"daaa90687edf148ab98aeef8e668746507637b65987377baf4740b0233a7fdc6"},{"file":"scripts/offsite-command-result.test.mjs","sha256":"9b9115e58b3e4fbec9a660fc3b3482f534f46a9dc058860cdd3d8997c4e591f9"},{"file":"homeassistant/tools/backup_results_status.py","sha256":"1588b976537d97c043411aa87fbb0a4ea8266cbdb505c974867507014e5b6207"},{"file":"homeassistant/tests/test_backup_results_status.py","sha256":"20f611c2777c446c3f9d0c61e9f9f05e65270645e3845cf768300a6da7d012ec"}]} -->
 ## Verifying the offsite backup receipt
 
 The worker sends `backup/generate` once. `backup/info` exposes Backup Manager's
@@ -174,6 +174,8 @@ Backup status treats a restore receipt as fresh for 32 days.
 The operator can request the isolated file test in an authorized cycle with `--test-files`. Compare the two bundle digests. The status producer recognizes a separate verified copy if its capture began after the last worker result. This preserves the actual worker receipt and keeps the update gate independent.
 
 The daily wrapper requires Recorder coverage before stopping services. Require the exact protected remote receipt with database inclusion. Only compare the daily result to its own release receipt. The MCP observation can refer to a special capture. Read origin and coverage separately and keep missing legacy fields unknown.
+
+The dashboard producer compares the last successful restore test with the digest of the latest verified scheduled copy. A different or unidentified digest keeps coverage unconfirmed and retains the test timestamp from that receipt. The MCP also observes separate recovery captures.
 
 <!-- /memory-record -->
 
@@ -320,7 +322,7 @@ A política fixa duas imagens e 2 GiB comprimidos por 24 horas, com gates de RAM
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"backup-externo-reconcilia-recibo-exato-do-ha-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-28","evidence":[{"file":"scripts/offsite-backup.mjs","sha256":"d6d7d94e99989f98ebc47c77214799a10476defc805a4d85c3020d8c63f70952"},{"file":"scripts/offsite-backup.test.mjs","sha256":"daaa90687edf148ab98aeef8e668746507637b65987377baf4740b0233a7fdc6"},{"file":"scripts/offsite-command-result.test.mjs","sha256":"9b9115e58b3e4fbec9a660fc3b3482f534f46a9dc058860cdd3d8997c4e591f9"},{"file":"homeassistant/tools/backup_results_status.py","sha256":"c3f5fbefa3acd9b81e3c39dc32d94d8314a1aef577196d1b12f3a676cf41fa21"},{"file":"homeassistant/tests/test_backup_results_status.py","sha256":"d1ca071868745f95b805fa4f6bda7dd09c5bd8e9279164398689161c520e51d3"}]} -->
+<!-- memory-record {"id":"backup-externo-reconcilia-recibo-exato-do-ha-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-28","evidence":[{"file":"scripts/offsite-backup.mjs","sha256":"d6d7d94e99989f98ebc47c77214799a10476defc805a4d85c3020d8c63f70952"},{"file":"scripts/offsite-backup.test.mjs","sha256":"daaa90687edf148ab98aeef8e668746507637b65987377baf4740b0233a7fdc6"},{"file":"scripts/offsite-command-result.test.mjs","sha256":"9b9115e58b3e4fbec9a660fc3b3482f534f46a9dc058860cdd3d8997c4e591f9"},{"file":"homeassistant/tools/backup_results_status.py","sha256":"1588b976537d97c043411aa87fbb0a4ea8266cbdb505c974867507014e5b6207"},{"file":"homeassistant/tests/test_backup_results_status.py","sha256":"20f611c2777c446c3f9d0c61e9f9f05e65270645e3845cf768300a6da7d012ec"}]} -->
 ## Verificação do recibo do backup externo
 
 O worker emite um único backup/generate. A consulta backup/info expõe o último evento global do Backup Manager sem ID do job. Duas leituras consecutivas, sem erro de agente, com o gerenciador idle, falha recente de geração e ausência do ID solicitado encerram a espera com backup_receipt_missing_after_failure. Um recibo válido do ID exato e do agente protegido tem precedência. O motivo não identifica a etapa interna da falha. Para distinguir falha de arquivamento e de envio, correlacione o horário do recibo com o log do Home Assistant. Sem recibo verificado, retenção e atualizações permanecem bloqueadas.
@@ -328,6 +330,8 @@ O worker emite um único backup/generate. A consulta backup/info expõe o últim
 A última tentativa e a última cópia protegida têm recibos separados. Uma falha de retenção após a prova remota mantém a cópia confirmada e bloqueia a continuação diária. O recibo de teste de restauração cobre arquivos em destino isolado. A recuperação funcional exige prova própria. Desde 11/12/2026 o ciclo noturno roda esse teste sozinho a cada 28 dias, logo após a prova remota, com piso de 3 GiB de memória disponível e sem nunca falhar o backup; o status dos backups considera o recibo de restauração fresco por 32 dias.
 
 O operador pode solicitar o teste isolado de arquivos em um ciclo autorizado com `--test-files`. Compare os hashes dos dois pacotes. O produtor de estado reconhece uma cópia avulsa verificada se a captura começou após o último resultado do worker. Isso preserva o recibo real do worker e mantém independente a autorização das atualizações.
+
+O produtor do painel compara o último teste bem-sucedido de restauração com o hash da última cópia verificada da rotina. Um hash diferente ou ausente deixa a cobertura sem confirmação e preserva a data do teste daquele recibo. O MCP também observa capturas de recuperação separadas.
 
 A cópia diária exige cobertura do Recorder antes de parar serviços. Confira o recibo remoto protegido exato com banco incluído. Compare o resultado diário apenas com seu próprio recibo de liberação. A observação do MCP pode se referir a uma captura especial. Leia origem e cobertura separadamente e trate campos antigos ausentes como desconhecidos.
 
