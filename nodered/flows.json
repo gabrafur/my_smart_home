@@ -129720,7 +129720,7 @@
         "type": "link out",
         "z": "startup_readiness_tab",
         "g": "startup_ha_group",
-        "name": "Encurtar: TESTE: HA ainda carregando após 180 s",
+        "name": "Encurtar: TESTE: HA retomada após lacuna de 180 s",
         "mode": "link",
         "links": [
             "notification_hub_wire_in_20342f71844c"
