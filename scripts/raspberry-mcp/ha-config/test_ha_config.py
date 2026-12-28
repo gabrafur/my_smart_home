@@ -30,6 +30,21 @@ class Allowed(unittest.TestCase):
                     h.call(method, path, {}, 'token')
 
 
+    def test_reload_has_no_arguments_and_requires_approved_phase(self):
+        for phase in ("apply", "rollback", "precheck", "check", "other"):
+            group = f"0::/system.slice/raspberry-admin-approval-0123456789ab-{phase}.service"
+            with patch.object(Path, "read_text", return_value=group), patch.object(h, "call") as call, \
+                    patch.object(h, "session", return_value="t") as session:
+                if phase in ("apply", "rollback"):
+                    self.assertEqual(h.reload_templates(), "reloaded")
+                    call.assert_called_once_with("POST", "/api/services/homeassistant/reload_custom_templates", {}, "t")
+                else:
+                    with self.assertRaisesRegex(ValueError, "admin_plan_required"):
+                        h.reload_templates()
+                    session.assert_not_called()
+                    call.assert_not_called()
+
+
 class Template(unittest.TestCase):
     def run_change(self, before, stored='old', final='create_entry'):
         calls, state = [], {'value': stored}

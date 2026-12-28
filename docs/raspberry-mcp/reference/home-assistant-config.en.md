@@ -17,6 +17,7 @@ All require root.
 | `template 'TITLE'` | Shows the SHA-256 of a template helper's model | Before and after a change |
 | `set-template 'TITLE' PREVIOUS_SHA FILE` | Replaces the model, only if the current one has the given hash | Only in an approved plan |
 | `reload-resources` | Reloads the dashboard resources (cards) | Only in an approved plan |
+| `reload-templates` | Reload **all** custom Jinja templates without restarting HA | Approved plan in `apply` or `rollback` only |
 | `security-views STAGE ROUTE BEFORE AFTER` | Verify, insert or remove three fixed Security views | Matching administrative plan stage only |
 | `enroll` | Exchanges the typed password for the stored access | Only the owner, in the terminal |
 

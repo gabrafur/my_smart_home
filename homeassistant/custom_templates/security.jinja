@@ -56,7 +56,11 @@
 **⚠ {{ labels.get(issue,issue) }} {{ rec.get('affected',[])|join(', ') if issue == 'channels' else '' }}**{{ '  ' }}
 {% endfor %}
 {% if rec.get('channels') %}
+{% if rec.channels.values()|reject('eq','unknown')|list|length == 0 %}
+{{ 'No individual camera ping data' if en else 'Sem dados de ping por câmera' }}{{ '  ' }}
+{% else %}
 {{ 'Camera probes' if en else 'Sondas das câmeras' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','online')|list|length) }}/{{ format_number_ptbr(rec.channels|length) }} {{ 'responding' if en else 'respondendo' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','unknown')|list|length) }} {{ 'unverified' if en else 'sem dados' }}{{ '  ' }}
+{% endif %}
 {% endif %}
 {% if view != 'notice' %}{{ 'Video and recording unverified' if en else 'Vídeo e gravação sem verificação' }}{% endif %}
 {% if view == 'recorder' %}

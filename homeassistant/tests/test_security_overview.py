@@ -7,7 +7,7 @@ HA = Path(__file__).resolve().parents[1]
 
 
 class OverviewTest(unittest.TestCase):
-    def render(self, language, available=True, role="", view="home"):
+    def render(self, language, available=True, role="", view="home", channels=None):
         try:
             import jinja2
         except ImportError:
@@ -18,7 +18,7 @@ class OverviewTest(unittest.TestCase):
             "garage": dict(position="closed", reading="closed"),
             "pedestrian": dict(position="unknown", radio="online", quality="missing", alerts=["missing"]),
             "office": dict(position="not_closed", reading="not_closed"),
-            "recorder": dict(ping="online", channels={"01": "online", "02": "unknown"})
+            "recorder": dict(ping="online", channels=channels or {"01": "online", "02": "unknown"})
         }
         env.globals.update(has_value=lambda _: available, state_attr=lambda _, key: data[key],
                            is_number=lambda v: str(v).isdigit())
@@ -37,6 +37,16 @@ class OverviewTest(unittest.TestCase):
         self.assertIn("**Office door** · Not closed", en)
         self.assertIn("Video and recording unverified", en)
         self.assertNotIn("Closed", self.render("en", role="pedestrian"))
+
+    def test_no_ping_data_is_distinct_from_all_offline(self):
+        for lang, label in (("pt", "Sem dados de ping por câmera"), ("en", "No individual camera ping data")):
+            for view in ("notice", "video", "recorder"):
+                def render(state):
+                    return self.render(lang, view=view, channels={f"{i:02}": state for i in range(1, 9)})
+                self.assertIn(label, render("unknown"))
+                self.assertNotIn("0/8", render("unknown"))
+                self.assertIn("0/8", render("offline"))
+                self.assertIn("8/8", render("online"))
 
     def test_expired_projection_ignores_surviving_attributes(self):
         text = self.render("en", False)

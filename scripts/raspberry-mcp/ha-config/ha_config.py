@@ -33,6 +33,7 @@ ALLOWED = [(method, re.compile(path)) for method, path in (
     ('GET', r'/api/states/sensor\.[a-z0-9_]{1,200}'),
     ('GET', r'/api/config/config_entries/entry\?domain=template'),
     ('POST', FLOW), ('POST', f'{FLOW}/{ID}'), ('DELETE', f'{FLOW}/{ID}'),
+    ('POST', '/api/services/homeassistant/reload_custom_templates'),
     ('POST', '/api/services/lovelace/reload_resources'))]
 MAXIMUM = 4 * 1024 * 1024
 
@@ -229,6 +230,14 @@ ws.onmessage = event => {
 """
 
 
+def reload_templates():
+    group = Path('/proc/self/cgroup').read_text().strip()
+    need(re.fullmatch(r'0::/system\.slice/raspberry-admin-approval-[0-9a-f]{12}-(apply|rollback)\.service', group),
+         'admin_plan_required')
+    call('POST', '/api/services/homeassistant/reload_custom_templates', {}, session())
+    return 'reloaded'
+
+
 def security_views(mode, route, before, after):
     need(route in SECURITY_VIEWS and mode in ('precheck', 'apply', 'check', 'rollback')
          and all(re.fullmatch('[0-9a-f]{64}', item) for item in (before, after))
@@ -252,7 +261,8 @@ def security_views(mode, route, before, after):
 def main(args):
     os.umask(0o077)
     need(os.geteuid() == 0, 'root_required')
-    actions = {'security-views': (4, security_views), 'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
+    actions = {'reload-templates': (0, reload_templates),
+               'security-views': (4, security_views), 'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
                'template': (1, lambda title: sha(template(session(), title)['state'].rstrip())),
                'state': (1, lambda name: json.dumps(call('GET', '/api/states/' + name, token=session()),
                                                     ensure_ascii=False))}

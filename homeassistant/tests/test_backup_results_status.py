@@ -41,6 +41,41 @@ class BackupResultsStatusTest(unittest.TestCase):
         self.assertEqual(row["freshness"], "fresh")
         self.assertNotIn("request_id", row)
 
+    def test_git_deferral_is_a_dated_attempt_only(self):
+        receipt = "status=deferred exit_code=75 reason=validation_busy finished_at=2026-11-20T04:00:06Z"
+        self.git.write_text(receipt)
+        row = MODULE.result("git", NOW)
+        self.assertEqual((row["state"], row["reason"], row["last_confirmed_at"]), ("deferred", "validation_busy", None))
+        self.assertEqual(row["age_seconds"], 8 * 3600 - 6)
+        self.offsite.write_text(receipt)
+        self.assertEqual(MODULE.result("offsite", NOW)["state"], "unknown")
+        for invalid in (receipt.replace("75", "0"), receipt.replace("validation_busy", "none")):
+            self.git.write_text(invalid)
+            self.assertEqual(MODULE.result("git", NOW)["state"], "unknown")
+
+    def test_deferral_is_visible_and_localized(self):
+        try:
+            import jinja2
+        except ImportError:
+            self.skipTest("Requires the Home Assistant template dependencies")
+        env = jinja2.Environment(loader=jinja2.FileSystemLoader(ROOT / "custom_templates"),
+                                 undefined=jinja2.StrictUndefined)
+        env.globals.update(is_state=lambda entity, _: not entity.endswith("_git"),
+                           state_attr=lambda *_: "validation_busy")
+        render = env.get_template("backup.jinja").module.backup_notes
+        for lang, title, reason in (("pt_backup", "Cópia no GitHub · adiada", "Aguardando validação"),
+                                    ("en", "GitHub copy · deferred", "Waiting for validation")):
+            text = render(lang)
+            self.assertEqual(text.strip(), "**GitHub** · " + reason)
+            dashboard = (ROOT / "dashboards" / ("en" if lang == "en" else "") / "sistema.yaml").read_text()
+            self.assertIn(title, dashboard)
+            self.assertIn(f"backup_notes('{lang}')", dashboard)
+            self.assertEqual(dashboard.count("- deferred"), 3)
+            self.assertEqual(dashboard.count("state: deferred"), 1)
+            self.assertNotIn("name: VPN", dashboard)
+            self.assertEqual(dashboard.count("name: Tailscale ·"), 4)
+            self.assertEqual(dashboard.count("name: ZeroTier ·"), 4)
+
     def test_failure_keeps_attempt_without_inventing_a_confirmation(self) -> None:
         self.git.write_text("status=failed\nreason=validation_failed\nfinished_at=2026-11-18T04:00:06Z\n")
         row = MODULE.result("git", NOW)

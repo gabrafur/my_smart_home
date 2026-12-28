@@ -166,7 +166,13 @@ class DashboardNumberFormattingTest(unittest.TestCase):
         if len(blocks) == 1:
             return blocks
         names = {re.search(r"(?m)^\s+name: (.+)$", block).group(1) for block in blocks}
-        self.assertEqual(len(names), 1, entity)
+        if entity in {"sensor.vpn_primary_connection_state", "sensor.vpn_backup_connection_state"}:
+            brand = "Tailscale" if "primary" in entity else "ZeroTier"
+            self.assertEqual({name.split(" · ")[0] for name in names}, {brand})
+            self.assertEqual(len(names), len(blocks))
+            self.assertTrue(all("state_content: last_changed" in block for block in blocks))
+        else:
+            self.assertEqual(len(names), 1, entity)
         conditions = [own_state_condition(block, entity) for block in blocks]
         self.assertNotIn(None, conditions, entity)
         positives = [values for kind, values in conditions if kind == "state"]
@@ -479,7 +485,9 @@ class DashboardNumberFormattingTest(unittest.TestCase):
                     self.assertEqual({re.search(r"(?m)^\s+color: (\S+)$", block).group(1) for block in blocks},
                                      {"green", "amber", "red", "grey"})
                     for block in blocks:
-                        self.assertRegex(block, r"state_content:\n\s+- state\n\s+- freshness")
+                        self.assertIn("hide_state: true", block)
+                        self.assertNotIn("state_content:", block)
+                        self.assertRegex(block, r"name: .+ · .+")
                         # Colour reads the canonical result and its published freshness, nothing else.
                         self.assertEqual(set(re.findall(r"(?m)^\s+entity: (\S+)$", block)), {f"sensor.{entity}"})
                         self.assertEqual(set(re.findall(r"(?m)^\s+attribute: (\S+)$", block)) - {"freshness"}, set())

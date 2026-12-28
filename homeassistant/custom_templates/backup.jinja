@@ -1,0 +1,24 @@
+{# Display only the producer's result. Never expose a raw error or a request ID. #}
+{% macro backup_notes(lang) -%}
+{% set en = lang == 'en' %}
+{% set labels = {'git':'GitHub', 'offsite':'Offsite copy' if en else 'Cópia externa', 'restore':'Restore test' if en else 'Teste de restauração'} %}
+{% set reasons = {
+  'validation_busy': 'Waiting for validation' if en else 'Aguardando validação',
+  'maintenance_busy': 'Maintenance in progress' if en else 'Manutenção em andamento',
+  'validation_failed': 'Validation failed' if en else 'Falha na validação',
+  'security_scan_failed': 'Security check failed' if en else 'Falha na verificação de segurança',
+  'remote_diverged': 'Repository histories differ' if en else 'Históricos do repositório divergentes',
+  'git_operation_in_progress': 'Git operation in progress' if en else 'Operação do Git em andamento',
+  'authentication_or_access': 'Access denied' if en else 'Acesso negado',
+  'isolated_restore_test_failed': 'Isolated restore failed' if en else 'Falha na restauração isolada',
+  'no_restore_evidence': 'No test record' if en else 'Sem registro do teste',
+  'result_unreadable': 'Cannot read the result' if en else 'Não foi possível ler o resultado',
+  'result_invalid': 'Invalid result' if en else 'Resultado inválido'
+} %}
+{% for key, name in labels.items() %}
+{% set id = 'sensor.backup_result_' ~ key %}
+{% if not is_state(id, 'confirmed') %}
+**{{ name }}** · {{ reasons.get(state_attr(id, 'reason'), 'No confirmed result' if en else 'Sem resultado confirmado') }}{{ '  ' }}
+{% endif %}
+{% endfor %}
+{%- endmacro %}

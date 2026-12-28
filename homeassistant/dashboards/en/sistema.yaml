@@ -645,9 +645,10 @@ views:
                   - recovering
           - type: tile
             entity: sensor.vpn_primary_connection_state
-            name: VPN
+            name: Tailscale · connected
             icon: mdi:vpn
             color: green
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -661,12 +662,10 @@ views:
                 state: online
           - type: tile
             entity: sensor.vpn_primary_connection_state
-            name: VPN
+            name: Tailscale · checking
             icon: mdi:vpn
             color: amber
-            state_content:
-              - state
-              - last_changed
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -682,12 +681,10 @@ views:
                   - recovering
           - type: tile
             entity: sensor.vpn_primary_connection_state
-            name: VPN
+            name: Tailscale · no internet
             icon: mdi:vpn
             color: grey
-            state_content:
-              - state
-              - last_changed
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -701,12 +698,10 @@ views:
                 state: suppressed_internet
           - type: tile
             entity: sensor.vpn_primary_connection_state
-            name: VPN
+            name: Tailscale · connection unconfirmed
             icon: mdi:vpn
             color: red
-            state_content:
-              - state
-              - last_changed
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -724,9 +719,10 @@ views:
                   - suppressed_internet
           - type: tile
             entity: sensor.vpn_backup_connection_state
-            name: ZeroTier
+            name: ZeroTier · connected
             icon: mdi:shield-link-variant
             color: green
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -740,12 +736,10 @@ views:
                 state: online
           - type: tile
             entity: sensor.vpn_backup_connection_state
-            name: ZeroTier
+            name: ZeroTier · checking
             icon: mdi:shield-link-variant
             color: amber
-            state_content:
-              - state
-              - last_changed
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -761,12 +755,10 @@ views:
                   - recovering
           - type: tile
             entity: sensor.vpn_backup_connection_state
-            name: ZeroTier
+            name: ZeroTier · no internet
             icon: mdi:shield-link-variant
             color: grey
-            state_content:
-              - state
-              - last_changed
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -780,12 +772,10 @@ views:
                 state: suppressed_internet
           - type: tile
             entity: sensor.vpn_backup_connection_state
-            name: ZeroTier
+            name: ZeroTier · connection unconfirmed
             icon: mdi:shield-link-variant
             color: red
-            state_content:
-              - state
-              - last_changed
+            state_content: last_changed
             grid_options:
               columns: 6
             tap_action:
@@ -1008,12 +998,10 @@ views:
               action: more-info
           - type: tile
             entity: sensor.backup_result_git
-            name: Git copy
+            name: GitHub copy · ok
             icon: mdi:source-branch-check
             color: green
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1031,12 +1019,10 @@ views:
                 state: fresh
           - type: tile
             entity: sensor.backup_result_git
-            name: Git copy
+            name: GitHub copy · check details
             icon: mdi:source-branch-check
             color: amber
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1062,14 +1048,13 @@ views:
                       - unconfirmed
                       - skipped
                       - blocked
+                      - deferred
           - type: tile
             entity: sensor.backup_result_git
-            name: Git copy
+            name: GitHub copy · failed
             icon: mdi:source-branch-check
             color: red
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1083,12 +1068,10 @@ views:
                 state: failed
           - type: tile
             entity: sensor.backup_result_git
-            name: Git copy
+            name: GitHub copy · no reading
             icon: mdi:source-branch-check
             color: grey
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1106,6 +1089,7 @@ views:
                       - unconfirmed
                       - skipped
                       - blocked
+                      - deferred
                       - failed
                   - condition: and
                     conditions:
@@ -1120,12 +1104,10 @@ views:
                           - stale
           - type: tile
             entity: sensor.backup_result_offsite
-            name: Offsite copy
+            name: Offsite copy · ok
             icon: mdi:cloud-upload-outline
             color: green
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1143,12 +1125,10 @@ views:
                 state: fresh
           - type: tile
             entity: sensor.backup_result_offsite
-            name: Offsite copy
+            name: Offsite copy · check details
             icon: mdi:cloud-upload-outline
             color: amber
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1176,12 +1156,10 @@ views:
                       - blocked
           - type: tile
             entity: sensor.backup_result_offsite
-            name: Offsite copy
+            name: Offsite copy · failed
             icon: mdi:cloud-upload-outline
             color: red
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1195,12 +1173,10 @@ views:
                 state: failed
           - type: tile
             entity: sensor.backup_result_offsite
-            name: Offsite copy
+            name: Offsite copy · no reading
             icon: mdi:cloud-upload-outline
             color: grey
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1232,12 +1208,10 @@ views:
                           - stale
           - type: tile
             entity: sensor.backup_result_restore
-            name: Restore test
+            name: Restore test · ok
             icon: mdi:backup-restore
             color: green
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1255,12 +1229,10 @@ views:
                 state: fresh
           - type: tile
             entity: sensor.backup_result_restore
-            name: Restore test
+            name: Restore test · check details
             icon: mdi:backup-restore
             color: amber
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1288,12 +1260,10 @@ views:
                       - blocked
           - type: tile
             entity: sensor.backup_result_restore
-            name: Restore test
+            name: Restore test · failed
             icon: mdi:backup-restore
             color: red
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -1307,12 +1277,10 @@ views:
                 state: failed
           - type: tile
             entity: sensor.backup_result_restore
-            name: Restore test
+            name: Restore test · no reading
             icon: mdi:backup-restore
             color: grey
-            state_content:
-              - state
-              - freshness
+            hide_state: true
             grid_options:
               columns: 12
             tap_action:
@@ -3211,7 +3179,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_primary_connection_state
                   attribute: last_outage
-                  name: Last outage — VPN
+                  name: Last outage — Tailscale
                   time_format: relative
               - type: conditional
                 conditions:
@@ -3226,7 +3194,7 @@ views:
                   type: attribute
                   entity: sensor.vpn_primary_connection_state
                   attribute: last_recovery
-                  name: Last recovery — VPN
+                  name: Last recovery — Tailscale
                   time_format: relative
               - type: conditional
                 conditions:
@@ -3643,7 +3611,7 @@ views:
               columns: 6
           - type: tile
             entity: sensor.backup_git_last_attempt
-            name: Git copy · ok
+            name: GitHub copy · ok
             icon: mdi:source-branch-check
             color: green
             grid_options:
@@ -3658,7 +3626,7 @@ views:
                 state: fresh
           - type: tile
             entity: sensor.backup_git_last_attempt
-            name: Git copy · late
+            name: GitHub copy · late
             icon: mdi:source-branch-check
             color: amber
             grid_options:
@@ -3673,12 +3641,9 @@ views:
                 state_not: fresh
           - type: tile
             entity: sensor.backup_git_last_attempt
-            name: Git copy · not completed
+            name: GitHub copy · not completed
             icon: mdi:source-branch-check
             color: amber
-            state_content:
-              - state
-              - reason
             grid_options:
               columns: 12
             visibility:
@@ -3690,12 +3655,20 @@ views:
                   - unconfirmed
           - type: tile
             entity: sensor.backup_git_last_attempt
-            name: Git copy · failed
+            name: GitHub copy · deferred
+            icon: mdi:source-branch-check
+            color: amber
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: sensor.backup_result_git
+                state: deferred
+          - type: tile
+            entity: sensor.backup_git_last_attempt
+            name: GitHub copy · failed
             icon: mdi:source-branch-check
             color: red
-            state_content:
-              - state
-              - reason
             grid_options:
               columns: 12
             visibility:
@@ -3704,7 +3677,7 @@ views:
                 state: failed
           - type: tile
             entity: sensor.backup_git_last_attempt
-            name: Git copy · no reading
+            name: GitHub copy · no reading
             icon: mdi:source-branch-check
             color: grey
             grid_options:
@@ -3717,6 +3690,7 @@ views:
                   - skipped
                   - blocked
                   - unconfirmed
+                  - deferred
                   - failed
           - type: tile
             entity: sensor.backup_offsite_last_attempt
@@ -3753,9 +3727,6 @@ views:
             name: Offsite copy · not completed
             icon: mdi:cloud-upload-outline
             color: amber
-            state_content:
-              - state
-              - reason
             grid_options:
               columns: 12
             visibility:
@@ -3770,9 +3741,6 @@ views:
             name: Offsite copy · failed
             icon: mdi:cloud-upload-outline
             color: red
-            state_content:
-              - state
-              - reason
             grid_options:
               columns: 12
             visibility:
@@ -3830,9 +3798,6 @@ views:
             name: Restore test · not completed
             icon: mdi:backup-restore
             color: amber
-            state_content:
-              - state
-              - reason
             grid_options:
               columns: 12
             visibility:
@@ -3847,9 +3812,6 @@ views:
             name: Restore test · failed
             icon: mdi:backup-restore
             color: red
-            state_content:
-              - state
-              - reason
             grid_options:
               columns: 12
             visibility:
@@ -3872,9 +3834,8 @@ views:
                   - blocked
                   - unconfirmed
                   - failed
-          - type: entities
-            title: Last confirmed copy
-            show_header_toggle: false
+          - type: markdown
+            content: "{% from 'backup.jinja' import backup_notes %} {{ backup_notes('en') }}"
             grid_options:
               columns: 12
             visibility:
@@ -3889,6 +3850,44 @@ views:
                   - condition: state
                     entity: sensor.backup_result_restore
                     state_not: confirmed
+          - type: entities
+            title: Last confirmed copy
+            show_header_toggle: false
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: or
+                conditions:
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_git
+                        state_not: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_git
+                        attribute: last_confirmed_at
+                        state_not:
+                          - null
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_offsite
+                        state_not: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_offsite
+                        attribute: last_confirmed_at
+                        state_not:
+                          - null
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.backup_result_restore
+                        state_not: confirmed
+                      - condition: state
+                        entity: sensor.backup_result_restore
+                        attribute: last_confirmed_at
+                        state_not:
+                          - null
             entities:
               - type: conditional
                 conditions:
@@ -3906,7 +3905,7 @@ views:
                   type: attribute
                   entity: sensor.backup_result_git
                   attribute: last_confirmed_at
-                  name: Git
+                  name: GitHub
                   time_format: relative
               - type: conditional
                 conditions:

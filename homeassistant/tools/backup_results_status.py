@@ -87,7 +87,10 @@ def result(kind: str, now: datetime) -> dict[str, object]:
         return unknown("result_unreadable")
     status = fields.get("status", "")
     finished = timestamp(fields.get("finished_at"))
-    if status not in STATUSES or finished is None or finished > now:
+    # Exit 75 keeps the Git request pending. A retry is not a successful copy.
+    deferred = (kind == "git" and status == "deferred" and fields.get("exit_code") == "75"
+                and fields.get("reason") not in (None, "", "none"))
+    if (status not in STATUSES and not deferred) or finished is None or finished > now:
         return unknown("result_invalid")
     # A separate recovery copy has its own receipt. Only a capture begun
     # after the terminal stage is a newer attempt. A late confirmation of

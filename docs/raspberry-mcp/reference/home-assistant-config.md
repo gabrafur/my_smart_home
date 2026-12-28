@@ -17,6 +17,7 @@ Todos exigem root.
 | `template 'TÍTULO'` | Mostra o SHA-256 do modelo de um auxiliar de modelo | Antes e depois de uma mudança |
 | `set-template 'TÍTULO' SHA_ANTERIOR ARQUIVO` | Troca o modelo, só se o atual tiver o hash informado | Só em plano aprovado |
 | `reload-resources` | Recarrega os recursos dos painéis (cartões) | Só em plano aprovado |
+| `reload-templates` | Recarregar **todos** os modelos Jinja personalizados, sem reiniciar o HA | Apenas em `apply` ou `rollback` de plano aprovado |
 | `security-views ETAPA ROTA ANTES DEPOIS` | Conferir, inserir ou retirar três abas fixas de Segurança | Só na etapa correspondente do plano administrativo |
 | `enroll` | Troca a senha digitada pelo acesso guardado | Só o proprietário, no terminal |
 
