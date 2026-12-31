@@ -100,7 +100,8 @@ no Git; um bundle privado criptografado só é aplicado depois de `plan`,
   política local. Ações residenciais passam por lista de permissões, limites
   de frequência, confirmação e verificação do estado após o comando. O registro
   de incidentes liga o alerta à tarefa, ao resultado e à verificação de
-  recuperação. O conector do Claude expõe diagnósticos somente para leitura.
+  recuperação. O conector do Claude expõe diagnósticos somente para leitura; o
+  conector opcional do Claude Duet lê os mesmos diagnósticos do ChatGPT e não age.
   [Guia do MCP](docs/raspberry-mcp/README.md) ·
   [Conector do Claude](docs/raspberry-mcp/remote-connector.md)
 - **Raspberry: cofre** usa o Bitwarden já existente para fazer login no

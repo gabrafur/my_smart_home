@@ -27,6 +27,8 @@ SALT = b'\x01' * 16
 PASSPHRASE = 'correct horse'  # PRIVACY_TEST_FIXTURE
 OWNER = {'salt': SALT.hex(), 'hash': e.scrypt_hash(PASSPHRASE, SALT).hex(), 'totp': SECRET}
 
+ANSWERS = {}  # What the shared backend says, for the tests that compare the two paths.
+
 
 class Backend:
     def __init__(self):
@@ -39,9 +41,10 @@ class Backend:
         if q['method'] == 'initialize':
             result = {'protocolVersion': g.PROTOCOL, 'capabilities': {'tools': {}}}
         elif q['method'] == 'tools/list':
-            result = {'tools': [{'name': t['name']} for t in CATALOG['tools']]}
+            names = {t['name'] for t in CATALOG['tools']} | g.EDGE_TOOLS | {'ha_light_set', 'router_action'}
+            result = {'tools': [{'name': n} for n in sorted(names)]}
         else:
-            result = {'ok': True}
+            result = ANSWERS.get(q['params']['name'], {'ok': True})
         return {'jsonrpc': '2.0', 'id': q['id'], 'result': result}
 
     def close(self):
@@ -265,7 +268,8 @@ class EdgeTests(unittest.TestCase):
         self.assertEqual(direct('b' * 64, {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/list'}, sid)[0], 404)
         _, _, listing = direct('c' * 64, {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/list'}, sid)
         self.assertEqual({t['name'] for t in listing['result']['tools']}, g.EDGE_TOOLS)
-        self.assertEqual(g.EDGE_TOOLS, e.ALLOWED_TOOLS)
+        self.assertEqual(g.EDGE_TOOLS, e.tools_for('duet'))
+        self.assertEqual((g.BASE_TOOLS, g.DIAGNOSTIC_TOOLS), (e.ALLOWED_TOOLS, e.DIAGNOSTIC_TOOLS))
         self.assertEqual([m['method'] for m in self.backends[0].messages], ['initialize', 'tools/list'])
 
     def test_totp_code_is_single_use(self):
@@ -379,14 +383,76 @@ class EdgeTests(unittest.TestCase):
         self.assertEqual(self.rpc(claude['access_token'], q, path='/duet/mcp')[0], 401)
         self.assertEqual(self.rpc(duet['access_token'], q, a, '/duet/mcp')[0], 404)
 
-    def test_duet_gets_the_same_read_only_tools(self):
+    def duet_call(self, access, sid, name, path='/duet/mcp'):
+        return self.rpc(access, {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
+                                 'params': {'name': name, 'arguments': {'host': 'raspberry'}}}, sid, path)
+
+    def test_duet_reads_every_diagnostic_and_claude_keeps_its_own_list(self):
+        claude, duet, _ = self.both()
+        a = self.init(claude['access_token'])
+        b = self.init(duet['access_token'], path='/duet/mcp')
+        q = {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}
+        listed = [{t['name'] for t in self.rpc(token['access_token'], q, sid, path)[2]['result']['tools']}
+                  for token, sid, path in ((claude, a, '/mcp'), (duet, b, '/duet/mcp'))]
+        self.assertEqual(listed, [e.ALLOWED_TOOLS, e.ALLOWED_TOOLS | e.DIAGNOSTIC_TOOLS])
+        self.assertEqual((len(listed[0]), len(listed[1])), (11, 30))
+        for name in e.DIAGNOSTIC_TOOLS:
+            self.assertEqual(self.duet_call(duet['access_token'], b, name)[2]['result'], {'ok': True}, name)
+            self.assertEqual(self.duet_call(claude['access_token'], a, name, '/mcp')[2]['error']['message'],
+                             'tool_not_enabled_remotely', name)
+        self.assertEqual([m['method'] for m in self.backends[0].messages], ['initialize', 'tools/list'])
+
+    def test_duet_cannot_act(self):
         _, duet, _ = self.both()
         sid = self.init(duet['access_token'], path='/duet/mcp')
-        listed = self.rpc(duet['access_token'], {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid, '/duet/mcp')[2]
-        self.assertEqual({t['name'] for t in listed['result']['tools']}, set(e.ALLOWED_TOOLS))
-        refused = self.rpc(duet['access_token'], {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
-                                                  'params': {'name': 'ha_light_set'}}, sid, '/duet/mcp')[2]
-        self.assertEqual(refused['error']['message'], 'tool_not_enabled_remotely')
+        for name in ('ha_light_set', 'ha_action_run', 'ha_service_call', 'router_action', 'maintenance_apply',
+                     'maintenance_prepare', 'nodered_admin_apply', 'nodered_admin_prepare', 'collector_recovery',
+                     'codex_task_create', 'project_read', 'change_apply', None, ['ha_states_read'], {}):
+            self.assertEqual(self.duet_call(duet['access_token'], sid, name)[2]['error']['message'],
+                             'tool_not_enabled_remotely', name)
+        self.assertEqual([m['method'] for m in self.backends[0].messages], ['initialize'])
+
+    def test_duet_receives_exactly_what_the_backend_told_the_dots(self):
+        # Same socket and server for both: value, reason and time must arrive untouched, also in a large page.
+        rows = [{'entity_id': 'sensor.exemplo_%d' % i, 'state': 'indisponível', 'measured_at': '2026-01-15T08:00:00+00:00',
+                 'collection_error': 'sem leitura há 3 h'} for i in range(3000)]
+        cases = {'ha_states_read': {'structuredContent': {'state': 'observed', 'entities': rows}, 'isError': False},
+                 'router_read': {'structuredContent': {'state': 'unknown', 'collection_error': 'router_unreachable'}, 'isError': True}}
+        self.assertGreater(len(json.dumps(cases['ha_states_read'])), 262144)
+        ANSWERS.update(cases)
+        self.addCleanup(ANSWERS.clear)
+        _, duet, _ = self.both()
+        sid = self.init(duet['access_token'], path='/duet/mcp')
+        for name, told in cases.items():
+            status, _, reply = self.duet_call(duet['access_token'], sid, name)
+            self.assertEqual((status, reply['result']), (200, told), name)
+
+    def test_each_layer_waits_longer_than_the_one_behind_it(self):
+        self.assertLess(40, g.DIAGNOSTIC_TIMEOUT)  # Slowest route deadline: nodered-admin-route.mjs, 40 s.
+        self.assertLess(g.DIAGNOSTIC_TIMEOUT, e.DIAGNOSTIC_TIMEOUT)
+        self.assertLess(g.BACKEND_TIMEOUT, e.GATEWAY_TIMEOUT)
+        self.assertLess(2 * e.DIAGNOSTIC_TIMEOUT, 120)  # raspberry-mcp@.service: RuntimeMaxSec=120.
+        seen = []
+        original = e.Handler.gateway_call
+
+        def spy(handler, verb, q, headers, timeout=e.GATEWAY_TIMEOUT):
+            seen.append(timeout)
+            return original(handler, verb, q, headers, timeout)
+        e.Handler.gateway_call = spy
+        self.addCleanup(setattr, e.Handler, 'gateway_call', original)
+        _, duet, _ = self.both()
+        sid = self.init(duet['access_token'], path='/duet/mcp')
+        self.duet_call(duet['access_token'], sid, 'disk_space')
+        self.duet_call(duet['access_token'], sid, 'incident_chain_read')
+        self.assertEqual(seen, [e.GATEWAY_TIMEOUT, e.GATEWAY_TIMEOUT, e.DIAGNOSTIC_TIMEOUT])
+
+    def test_the_authorization_page_says_what_duet_also_reads(self):
+        client = self.register()
+        query = {'client_id': client, 'redirect_uri': REDIRECT, 'response_type': 'code',
+                 'code_challenge': 'c' * 43, 'code_challenge_method': 'S256'}
+        self.assertNotIn(b'estado da casa', self.call('GET', '/authorize?' + urlencode(query))[2])
+        page = self.call('GET', '/authorize?' + urlencode(dict(query, resource=BASE + '/duet/mcp')))[2]
+        self.assertIn(b'tambem le o estado da casa, a rede e o texto dos avisos', page)
 
     def test_revoking_one_identity_keeps_the_other(self):
         claude, duet, _ = self.both()

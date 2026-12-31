@@ -20,15 +20,26 @@ UNIX_SOCKET = '/run/raspberry-mcp/mcp.sock'
 TOKEN_FILE = Path('/var/lib/raspberry-mcp-http/token')
 # Optional second key for the public OAuth edge: it can only list and call read-only tools.
 EDGE_TOKEN_FILE = Path('/var/lib/raspberry-mcp-edgekey/token')
-EDGE_TOOLS = frozenset({
+# The edge narrows it per identity: Claude gets the first group, Claude Duet gets both.
+BASE_TOOLS = frozenset({
     'service_health', 'service_versions', 'disk_space', 'backup_results', 'log_summary',
     'maintenance_capabilities', 'host_diagnostics', 'service_diagnostics',
     'operation_status', 'events_status', 'admin_action_status',
 })
+DIAGNOSTIC_TOOLS = frozenset({
+    'codex_account_status', 'events_delivery_receipt_read', 'ha_actions_read', 'ha_entities_read',
+    'ha_history_read', 'ha_lights_read', 'ha_notification_content', 'ha_notifications', 'ha_states_read',
+    'household_status_read', 'incident_chain_read', 'incident_timeline_read', 'infrastructure_read',
+    'maintenance_read', 'nodered_admin_read', 'nodered_admin_status', 'nodered_flow_errors_read',
+    'router_read', 'zigbee_devices_read',
+})
+EDGE_TOOLS = BASE_TOOLS | DIAGNOSTIC_TOOLS
 EDGE_METHODS = frozenset({'initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'ping'})
 PROTOCOL = '2025-06-18'
 MAX_REQUEST = 16384
-MAX_RESPONSE = 262144
+MAX_RESPONSE = 1048576  # A full page of ha_states_read passes 256 KiB: text and structured copies.
+BACKEND_TIMEOUT = 12
+DIAGNOSTIC_TIMEOUT = 45  # The routes wait up to 40 s for their source and then answer with the reason.
 SESSION_TTL = 60
 # One session per key, except the edge: Claude and Claude Duet may read at the same time. The Unix
 # listener admits four connections, so two always stay free for the existing tunnel (Eva).
@@ -71,7 +82,7 @@ def read_token(path=TOKEN_FILE):
 class UnixSession:
     def __init__(self):
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.socket.settimeout(12)
+        self.socket.settimeout(BACKEND_TIMEOUT)
         try:
             self.socket.connect(UNIX_SOCKET)
             self.reader = self.socket.makefile('rb')
@@ -84,6 +95,10 @@ class UnixSession:
                          ensure_ascii=False).encode()
         if len(raw) > MAX_REQUEST:
             raise TransportError('request_too_large')
+        params = message.get('params')
+        name = params.get('name') if isinstance(params, dict) else None
+        self.socket.settimeout(DIAGNOSTIC_TIMEOUT if message.get('method') == 'tools/call' and
+                               isinstance(name, str) and name in DIAGNOSTIC_TOOLS else BACKEND_TIMEOUT)
         # Exactly one write attempt. A response timeout is never replayed.
         self.socket.sendall(raw + b'\n')
         if 'id' not in message:
@@ -261,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             if q['method'] not in EDGE_METHODS or ('id' not in q and not q['method'].startswith('notifications/')):
                 self.error(403, 'method_not_enabled_for_this_key')
                 return
-            if q['method'] == 'tools/call' and name not in EDGE_TOOLS:
+            if q['method'] == 'tools/call' and (not isinstance(name, str) or name not in EDGE_TOOLS):
                 self.error(403, 'tool_not_enabled_for_this_key')
                 return
         created = q['method'] == 'initialize'

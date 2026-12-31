@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "files": {
-    "edge.py": "ff7fbd63d1892e07f426c99fb0e2626fe1880b0bb171a35f6eb1b8b6b59a8aba",
+    "edge.py": "a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3",
     "edge_admin.py": "f5bce402d9fb8c0800e931e0a504498575d4bd38e36d0211773bcc7a8e615d87",
     "raspberry-mcp-edge.service": "b0074d333be7df156cef38d1d6592a21087c568591118eb6e13d33e8334fbac5"
   },

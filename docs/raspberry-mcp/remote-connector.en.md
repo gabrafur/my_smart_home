@@ -31,15 +31,16 @@ Claude (Anthropic) ──HTTPS──> Tailscale Funnel ──> edge 127.0.0.1:87
 - Issues 1 h access and 30-day refresh, with rotation. Presenting an already used refresh revokes all of the
   client's tokens. Keeps only hashes in `/var/lib/raspberry-mcp-edge/state/store.json`.
 - Does not keep the full gateway key. It uses a **restricted key** (`/var/lib/raspberry-mcp-edgekey/token`,
-  created by the gateway installer) that the gateway itself limits to the same 11 read-only tools.
+  created by the gateway installer) that the gateway itself limits to the read-only tools.
   If the edge is compromised, the attacker still cannot reach writes, restarts or Codex tasks.
 - Forwards to the local gateway only `initialize`, `tools/list`, `tools/call`, `ping` and the `initialized`
   notification, and only these **read-only** tools: `service_health`, `service_versions`,
   `disk_space`, `backup_results`, `log_summary`, `maintenance_capabilities`, `host_diagnostics`,
   `service_diagnostics`, `operation_status`, `events_status`, `admin_action_status`.
   Editing, restarting, applying a change, Codex tasks, administrative actions and file reading
-  are refused before reaching the gateway. To widen the list, change `ALLOWED_TOOLS` and review
-  again (the test checks that every released tool is read-only in the catalog).
+  are refused before reaching the gateway. Claude Duet has a longer list, [below](#diagnostic-parity-with-dots).
+  To widen Claude's, change `ALLOWED_TOOLS` and review again (the test checks that every released tool is
+  read-only in the catalog).
 - At most 16 simultaneous connections (the others get 503 right away), 5 s of idleness per connection and
   `MemoryMax=96M`; password hashing runs at most 2 at a time. An attacker can still take up the connections with
   slow clients and delay login; in that case close the Funnel.
@@ -53,15 +54,16 @@ Claude (Anthropic) ──HTTPS──> Tailscale Funnel ──> edge 127.0.0.1:87
 - The gateway accepts two sessions at the same time, one per identity (Claude and Claude Duet). A new `initialize`
   closes only the previous session of the same identity: two Claude conversations still take turns. A local client
   takes one of the two slots, and whoever finds none gets 503. The other two socket connections stay free for Eva.
-  Calls are serialized, with up to 15 s per call.
+  Calls are serialized, with up to 15 s per call; Duet's diagnostic reads wait up to 50 s, and the next call queues
+  meanwhile.
 - Without the Funnel (`tailscale funnel --https=443 off`) or without the service, the connector stops right away.
   `tailscale funnel reset` also closes the vault connector (`/cofre`).
 - Tested against the real Claude on 2026-11-19 (see below).
 
 ## Claude Duet identity
 
-The `/duet/mcp` path is a second connector, with its own tokens, session, call limit, receipts and revocation and the
-**same 11 read-only tools**. It starts disabled: it answers 404 until the owner runs `edge_admin.py enable-duet`. The
+The `/duet/mcp` path is a second connector, with its own tokens, session, call limit, receipts and revocation and
+**30 read-only tools**: Claude's 11 and the 19 diagnostic tools of the Dots. It starts disabled: it answers 404 until the owner runs `edge_admin.py enable-duet`. The
 authorization page shows which identity is being authorized.
 
 - `edge_admin.py revoke duet` (or `claude`) deletes only that identity's tokens. Eva uses another path (the tunnel)
@@ -70,6 +72,38 @@ authorization page shows which identity is being authorized.
 - The identity is the authorized connector, not proof of which conversation called: another conversation of the same
   account using the Duet connector appears as `duet`.
 - This identity is read-only. Any write needs a single action register first, delivered and reviewed separately.
+
+## Diagnostic parity with Dots
+
+Owner decision, 2026-12-31: Claude Duet has **the same diagnostic tools** as the ChatGPT Dots (Eva). Besides
+Claude's 11, it reads:
+
+`ha_states_read`, `ha_entities_read`, `ha_lights_read`, `ha_actions_read`, `ha_history_read`,
+`ha_notifications`, `ha_notification_content`, `household_status_read`, `infrastructure_read`,
+`zigbee_devices_read`, `router_read`, `incident_chain_read`, `incident_timeline_read`, `maintenance_read`,
+`nodered_admin_read`, `nodered_admin_status`, `nodered_flow_errors_read`, `events_delivery_receipt_read` and
+`codex_account_status`.
+
+- **Same answer.** The Dots tunnel and the gateway talk to the same socket and the same server. Duet receives the
+  value, the reason and the time unchanged.
+- **Read-only.** Tools that act, steps of a change, project file reading and Codex conversations stay refused at
+  the edge and at the gateway.
+- **Duet only.** Claude's ordinary connector keeps its 11 tools. The edge separates the identities. There is a
+  single restricted gateway key and it accepts the 30: a compromised edge could read the 30, but not act. A second
+  key would not help, because the edge would hold both.
+- **What now leaves the house.** Through Duet, Anthropic receives the sensor states, the network clients and the
+  text of the notices, as OpenAI already does through the Dots. The authorization page says so.
+- **Time and size.** Each layer waits longer than the one behind it: 40 s in the slowest route, 45 s in the gateway
+  and 50 s in the edge. The source's reason arrives instead of a generic 504. An answer can have up to 1 MiB.
+  `household_status_read` combines several sources: past 45 s it returns 504 and can be read again, because it does not act.
+- **Receipt.** `edge_admin.py calls` records the `duet` identity. The Raspberry's internal records do not tell
+  Duet from the Dots, because the server is the same.
+- **New tool.** It enters both at the same time: `DIAGNOSTIC_TOOLS` in `edge.py` and in `gateway.py`, with its row
+  in [Tools](tools.en.md). `test_parity.py` fails until a Dots tool is released to Duet or refused with a reason.
+
+Acceptance in the house, after applying and enabling: Duet lists 30 tools, all with `readOnlyHint: true`
+(`maintenance_read` and `ha_notification_content` are declared only by the installed server, so check there). Each
+one answers in Duet and in the Dots with the same value, reason and time. Ordinary Claude keeps its 11.
 
 ## Prepare and activate
 

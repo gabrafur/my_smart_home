@@ -150,6 +150,34 @@ class GatewayTests(unittest.TestCase):
         self.assertTrue(self.backends[0].closed)
         self.assertEqual([x['method'] for x in self.backends[0].messages], ['initialize'])
 
+    def test_diagnostic_reads_get_more_time_and_room_but_only_one_attempt(self):
+        class Socket:
+            def __init__(self):
+                self.timeouts, self.sent = [], []
+
+            def settimeout(self, value):
+                self.timeouts.append(value)
+
+            def sendall(self, raw):
+                self.sent.append(json.loads(raw))
+        session = g.UnixSession.__new__(g.UnixSession)
+        session.socket = Socket()
+        text = 'x' * 400000
+
+        class Reader:
+            def readline(self, limit):
+                raw = json.dumps({'jsonrpc': '2.0', 'id': len(session.socket.sent), 'result': {'text': text}}).encode() + b'\n'
+                return raw[:limit]
+        session.reader = Reader()
+        for i, name in enumerate(['disk_space', 'ha_states_read', 'change_apply'], 1):
+            reply = session.forward({'jsonrpc': '2.0', 'id': i, 'method': 'tools/call', 'params': {'name': name}})
+            self.assertEqual(reply['result']['text'], text)
+        self.assertEqual(session.socket.timeouts, [g.BACKEND_TIMEOUT, g.DIAGNOSTIC_TIMEOUT, g.BACKEND_TIMEOUT])
+        text = 'x' * g.MAX_RESPONSE
+        with self.assertRaises(g.TransportError):
+            session.forward({'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'ha_states_read'}})
+        self.assertEqual(len(session.socket.sent), 4)
+
 
 if __name__ == '__main__':
     unittest.main()

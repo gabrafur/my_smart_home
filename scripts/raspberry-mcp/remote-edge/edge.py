@@ -42,10 +42,23 @@ ALLOWED_TOOLS = frozenset({
     'maintenance_capabilities', 'host_diagnostics', 'service_diagnostics',
     'operation_status', 'events_status', 'admin_action_status',
 })
+# What the ChatGPT Dots (Eva) also read to diagnose the house. Only the Claude Duet identity gets them;
+# the gateway key carries the same list. A new diagnostic tool enters here together with the Dots:
+# test_parity.py fails until it is released or refused with a reason.
+DIAGNOSTIC_TOOLS = frozenset({
+    'codex_account_status', 'events_delivery_receipt_read', 'ha_actions_read', 'ha_entities_read',
+    'ha_history_read', 'ha_lights_read', 'ha_notification_content', 'ha_notifications', 'ha_states_read',
+    'household_status_read', 'incident_chain_read', 'incident_timeline_read', 'infrastructure_read',
+    'maintenance_read', 'nodered_admin_read', 'nodered_admin_status', 'nodered_flow_errors_read',
+    'router_read', 'zigbee_devices_read',
+})
 # One connector per assistant. The path the owner authorized is the identity: it has its own tokens,
 # gateway session, rate limit, receipts and revocation. "duet" answers 404 until edge_admin.py enables it.
 IDENTITIES = {'claude': ('/mcp', 'Claude'), 'duet': ('/duet/mcp', 'Claude Duet')}
 LEDGER_BYTES = 262144
+MAX_RESPONSE = 2097152  # The gateway re-encodes up to 1 MiB; escaped accents take more bytes.
+GATEWAY_TIMEOUT = 15
+DIAGNOSTIC_TIMEOUT = 50  # Longer than the gateway's wait, so its own answer arrives.
 ALLOWED_METHODS = frozenset({'initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'ping'})
 MAX_BODY = 16384
 ACCESS_TTL = 3600
@@ -59,6 +72,10 @@ AUTHORIZE_PER_MINUTE = 10
 MAX_TOKENS = 50
 LOCKOUT_FAILURES = 5  # Second-factor failures after a correct passphrase only.
 LOCKOUT_WINDOW = 900
+
+
+def tools_for(identity):
+    return ALLOWED_TOOLS | DIAGNOSTIC_TOOLS if identity == 'duet' else ALLOWED_TOOLS
 
 
 def sha(value):
@@ -424,15 +441,18 @@ class Handler(BaseHTTPRequestHandler):
         hidden = ''.join('<input type="hidden" name="%s" value="%s">' % (k, html.escape(params.get(k, ''), quote=True))
                          for k in ('client_id', 'redirect_uri', 'response_type', 'code_challenge',
                                    'code_challenge_method', 'state', 'resource') if k in params)
+        identity = self.server.identity_for(params.get('resource'))
+        wider = ('<p>Esta identidade tambem le o estado da casa, a rede e o texto dos avisos.</p>'
+                 if identity == 'duet' else '')
         page = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
                 '<title>Autorizar MCP</title><style>body{font:16px system-ui;max-width:26rem;margin:3rem auto;padding:0 1rem}'
                 'input,button{font:inherit;width:100%%;padding:.6rem;margin:.4rem 0}.e{color:#b00020}</style>'
-                '<h1>Autorizar acesso ao Raspberry</h1><p>Somente leitura de diagnosticos. Confirme que e voce.</p><p>Identidade: <b>%s</b></p>'
+                '<h1>Autorizar acesso ao Raspberry</h1><p>Somente leitura de diagnosticos. Confirme que e voce.</p><p>Identidade: <b>%s</b></p>%s'
                 '<p>%s</p><p class="e">%s</p><form method="post" action="/authorize">%s'
                 '<input type="password" name="passphrase" placeholder="Senha" autocomplete="current-password" required>'
                 '<input name="code" placeholder="Codigo do autenticador" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required>'
                 '<button type="submit">Autorizar</button></form>') % (
-                    html.escape(IDENTITIES[self.server.identity_for(params.get('resource'))][1]), html.escape(notice), html.escape(error), hidden)
+                    html.escape(IDENTITIES[identity][1]), wider, html.escape(notice), html.escape(error), hidden)
         self.send(200, page.encode(), 'text/html; charset=utf-8')
 
     def authorize_submit(self):
@@ -534,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.rpc_error(rid, -32601, 'method_not_enabled_remotely')
         if method == 'tools/call':
             name = (q.get('params') or {}).get('name') if isinstance(q.get('params'), dict) else None
-            if name not in ALLOWED_TOOLS:
+            if not isinstance(name, str) or name not in tools_for(self.identity):
                 return self.rpc_error(rid, -32602, 'tool_not_enabled_remotely')
         if method == 'initialize':
             q['params'] = dict(q.get('params') or {}, protocolVersion=PROTOCOL)  # Gateway speaks one version.
@@ -549,7 +569,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'tools/list' and status == 200 and isinstance(reply, dict) and 'result' in reply:
             tools = reply['result'].get('tools') if isinstance(reply['result'], dict) else None
             if isinstance(tools, list):
-                reply['result']['tools'] = [t for t in tools if isinstance(t, dict) and t.get('name') in ALLOWED_TOOLS]
+                reply['result']['tools'] = [t for t in tools if isinstance(t, dict) and t.get('name') in tools_for(self.identity)]
         self.send(status, b'' if reply is None else reply, headers={'Mcp-Session-Id': new_sid} if new_sid else None)
 
     def forward(self, q, sid, method):
@@ -567,7 +587,9 @@ class Handler(BaseHTTPRequestHandler):
                     server.gateway_sessions.pop(self.identity, None)
                 if sid:
                     headers.update({'Mcp-Session-Id': sid, 'MCP-Protocol-Version': PROTOCOL})
-                status, body, new_sid = self.gateway_call('POST', q, headers)
+                slow = method == 'tools/call' and q['params']['name'] in DIAGNOSTIC_TOOLS
+                status, body, new_sid = self.gateway_call(
+                    'POST', q, headers, DIAGNOSTIC_TIMEOUT if slow else GATEWAY_TIMEOUT)
             except (OSError, ValueError, http.client.HTTPException):
                 return 504, {'error': 'backend_response_unconfirmed_reconcile_original_operation',
                              'automatic_retry': False}, None
@@ -575,13 +597,13 @@ class Handler(BaseHTTPRequestHandler):
                 server.gateway_sessions[self.identity] = new_sid
             return status, body, new_sid
 
-    def gateway_call(self, verb, q, headers):
-        connection = http.client.HTTPConnection(*self.server.gateway, timeout=15)
+    def gateway_call(self, verb, q, headers, timeout=GATEWAY_TIMEOUT):
+        connection = http.client.HTTPConnection(*self.server.gateway, timeout=timeout)
         try:
             connection.request(verb, '/mcp', None if q is None else json.dumps(q), headers)
             response = connection.getresponse()
-            raw = response.read(262145)
-            if len(raw) > 262144:
+            raw = response.read(MAX_RESPONSE + 1)
+            if len(raw) > MAX_RESPONSE:
                 raise ValueError('response_too_large')
             return response.status, (json.loads(raw) if raw else None), response.getheader('Mcp-Session-Id')
         finally:

@@ -99,7 +99,8 @@ confirmation. See the [Mermaid source and reproduction](docs/assets/README.en.md
   maintenance operations allowed by local policy. Household actions use an
   allowlist, rate limits, confirmation, and readback. Incident records link
   notifications to maintenance tasks, outcomes, and recovery checks. The
-  Claude connector exposes a read-only diagnostics catalog.
+  Claude connector exposes a read-only diagnostics catalog; the optional Claude
+  Duet connector reads the same diagnostics as ChatGPT and cannot act.
   [MCP guide](docs/raspberry-mcp/README.en.md) ·
   [Claude connector](docs/raspberry-mcp/remote-connector.en.md)
 - **Raspberry Vault** (`Raspberry: cofre`) uses the owner's existing Bitwarden

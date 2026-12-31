@@ -527,6 +527,20 @@ Assistant prevents overlapping runs of the same entity.
 
 <!-- /memory-record -->
 
+<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-31","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"ca5e6daa75b5c7227927c08b917a3edb64416fef814bfa1fb9f0a7984a31f54a"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
+## Claude Duet reads the same diagnostics as the Dots
+
+The ChatGPT Dots (Eva) and Claude reach the same MCP socket and server. Only the
+allowlists differ: `DIAGNOSTIC_TOOLS` in the edge (per identity) and in the
+gateway (a single restricted key). A tool released on one side only leaves the
+other assistant without the reason for a failure. `test_parity.py` requires a
+decision for every Dots tool. Each layer must wait longer than the one behind it;
+otherwise a slow source becomes a generic 504 and closes the session. A full page
+of `ha_states_read` can exceed 256 KiB because the answer carries a text copy and
+a structured copy.
+
+<!-- /memory-record -->
+
 <!-- memory-record {"id":"cofre-no-claude-pela-porta-443","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-vault/vault_edge.py","sha256":"a3eb13c795fd1153ad0871009c6c1bc133c50cbcb1b15f0c2fa91076d06cccde"},{"file":"scripts/raspberry-vault/install.py","sha256":"c4911484216d573541a1aa64aaab660040145ee518bad7539683c40911e77003"},{"file":"scripts/raspberry-vault/tests/test_vault_edge.py","sha256":"0c52319838f6c7bc7066219f8c3cc73a49252c8de80d07b6ffe9c9dff6c1553a"},{"file":"scripts/raspberry-vault/vault_broker.py","sha256":"ae980e2ac1fb5e44923c98f12025fafbb3c06d15d050a842761b18e4ff750939"},{"file":"docs/raspberry-mcp/vault.md","sha256":"6eb72a8feef2882f0d4f48f641d72b5c1b94404e89405b76c8072b85669006c2"}]} -->
 ## Raspberry vault in Claude over port 443
 
@@ -916,6 +930,13 @@ A política de tarefas fixa os hashes de `core.mjs`, `diagnostics-server.mjs`, `
 ## Margem de I/O dos coletores durante a manutenção no cartão SD
 
 O escalonador do cartão SD é mq-deadline, que atende RT e best-effort antes da classe idle. Durante pull de imagem e reinício de containers, oneshots periódicos do host em IOSchedulingClass=idle e helpers command_line do Home Assistant ficam parados na partida do interpretador por um a dois minutos. Os coletores do host usam drop-ins versionados zz-maintenance-io-budget.conf (best-effort prioridade 7 para os que eram idle e TimeoutStartSec=45), instalados com daemon-reload sem reiniciar serviços. Cada command_line do Home Assistant declara command_timeout explícito de pelo menos 8 s, e 20 s quando o intervalo é de 30 s ou mais; o prazo de rede continua dentro de cada helper e o Home Assistant não sobrepõe execuções da mesma entidade.
+
+<!-- /memory-record -->
+
+<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots-pt-br","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-31","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"ca5e6daa75b5c7227927c08b917a3edb64416fef814bfa1fb9f0a7984a31f54a"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
+## O Claude Duet lê os mesmos diagnósticos dos Dots
+
+O ChatGPT Dots (Eva) e o Claude chegam ao mesmo socket e ao mesmo servidor MCP. Só mudam as listas de permissão: `DIAGNOSTIC_TOOLS` no edge (por identidade) e no gateway (uma chave restrita única). Uma ferramenta liberada só de um lado deixa o outro assistente sem o motivo da falha. `test_parity.py` exige uma decisão para cada ferramenta dos Dots. Cada camada precisa esperar mais que a de trás; senão uma fonte lenta vira um 504 genérico e fecha a sessão. Uma página cheia de `ha_states_read` pode passar de 256 KiB, porque a resposta leva uma cópia em texto e outra estruturada.
 
 <!-- /memory-record -->
 
