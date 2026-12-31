@@ -987,6 +987,34 @@ export function verifyOffsiteBundle(backupDir, {
   const {manifest,policy} = configuration(manifestFile,policyFile);
   return verifyConfiguredBundle(backupDir,{manifest,policy});
 }
+const unpublishedCommitsFile = "unpublished-commits.bundle";
+
+// The Raspberry commits every night but only a PC publishes. Until then these
+// commits exist on one disk, so the encrypted copy carries them as a Git bundle.
+export function captureUnpublishedCommits(target, head, { repositoryRoot = repoRoot } = {}) {
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: repositoryRoot, encoding: "utf8", timeout: 60_000 });
+    if (result.status !== 0) fail("unpublished commits could not be captured");
+    return result.stdout.trim();
+  };
+  const base = git("merge-base", "refs/remotes/origin/main", head);
+  const commits = Number(git("rev-list", "--count", `${base}..${head}`));
+  if (commits === 0) return null;
+  if (git("rev-parse", "HEAD") !== head) fail("repository commit changed during capture");
+  const file = path.join(target, unpublishedCommitsFile);
+  git("bundle", "create", "--quiet", file, "HEAD", `^${base}`);
+  fs.chmodSync(file, 0o600);
+  if (!git("bundle", "list-heads", file).split("\n").includes(`${head} HEAD`)) fail("unpublished commits could not be captured");
+  return { file: unpublishedCommitsFile, base, commits, sha256: sha256File(file) };
+}
+
+function verifyUnpublishedCommits(backupDir, record) {
+  const file = path.join(backupDir, unpublishedCommitsFile);
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!record && !stat) return;
+  if (!record || !stat?.isFile() || sha256File(file) !== record.sha256) fail("unpublished commits do not match the bundle");
+}
+
 function verifyConfiguredBundle(backupDir,{manifest,policy}) {
   const expected = composeBundleManifest(manifest, policy);
   const result = verifyBundle(backupDir, {
@@ -1000,6 +1028,7 @@ function verifyConfiguredBundle(backupDir,{manifest,policy}) {
   }
   if(expected.items.some(i=>i.logical_name===mqttMetadataComponent))
     verifyBackupSnapshot(path.resolve(backupDir,'components',mqttMetadataComponent,'payload'));
+  verifyUnpublishedCommits(backupDir, result.metadata.unpublished_commits);
   return {
     operation: "offsite-backup-verify",
     valid: true,
@@ -1015,7 +1044,10 @@ export function captureOffsiteBundle(outputDir, {
   policyFile = defaultPolicyFile,
   runningServices = null,
   copyUnreadableSource = copyFromStoppedContainer,
-  repositoryCommit = currentGitValue(["rev-parse", "HEAD"], ""),
+  // Only an injected commit skips the unpublished history of this checkout.
+  capturedHead = currentGitValue(["rev-parse", "HEAD"], ""),
+  unpublishedCommits = captureUnpublishedCommits,
+  repositoryCommit = capturedHead,
   repositoryBranch = currentGitValue(["branch", "--show-current"], "detached"),
   createdAt = new Date().toISOString(),
   architecture = process.arch,
@@ -1023,12 +1055,12 @@ export function captureOffsiteBundle(outputDir, {
   mqttSnapshot = null,
 } = {}) {
   const {manifest,policy} = configuration(manifestFile,policyFile);
-  return captureConfiguredBundle(outputDir,{root,runningServices,copyUnreadableSource,repositoryCommit,repositoryBranch,createdAt,architecture,containerImageDigests,mqttSnapshot},
+  return captureConfiguredBundle(outputDir,{root,runningServices,copyUnreadableSource,capturedHead:repositoryCommit===capturedHead?capturedHead:null,unpublishedCommits,repositoryCommit,repositoryBranch,createdAt,architecture,containerImageDigests,mqttSnapshot},
     {manifest,policy},{verifyCompletion:target=>verifyOffsiteBundle(target,{manifestFile,policyFile})});
 }
 function captureConfiguredBundle(outputDir,{
   root=repoRoot,runningServices=null,copyUnreadableSource=copyFromStoppedContainer,
-  repositoryCommit=currentGitValue(['rev-parse','HEAD'],''),repositoryBranch=currentGitValue(['branch','--show-current'],'detached'),
+  repositoryCommit=currentGitValue(['rev-parse','HEAD'],''),capturedHead=null,unpublishedCommits=captureUnpublishedCommits,repositoryBranch=currentGitValue(['branch','--show-current'],'detached'),
   createdAt=new Date().toISOString(),architecture=process.arch,containerImageDigests={},mqttSnapshot=null,
 }={}, {manifest,policy}, {bootstrap=null,preserveFailure=false,verifyCompletion=null}={}) {
   const target = assertSafePrivateOutput(outputDir, root);
@@ -1107,9 +1139,11 @@ function captureConfiguredBundle(outputDir,{
       files: checksumEntries,
     };
     writePrivateJson(path.join(target, "checksums.json"), checksums);
+    const unpublished = capturedHead ? unpublishedCommits(target, capturedHead) : null;
     const metadata = {
       schema_version: 1,
       repository_commit: repositoryCommit,
+      ...(unpublished ? { unpublished_commits: unpublished } : {}),
       repository_branch_or_release: repositoryBranch || "detached",
       created_at_utc: createdAt,
       host_architecture: architecture,

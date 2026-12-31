@@ -30,6 +30,17 @@
       }
     },
     "repository_commit": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|synthetic)$" },
+    "unpublished_commits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "base", "commits", "sha256"],
+      "properties": {
+        "file": { "const": "unpublished-commits.bundle" },
+        "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "commits": { "type": "integer", "minimum": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
     "repository_branch_or_release": { "type": "string", "minLength": 1 },
     "created_at_utc": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$" },
     "host_architecture": { "type": "string", "minLength": 1 },

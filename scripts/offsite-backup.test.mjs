@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -11,6 +12,7 @@ import {
   applyComposeRetention,
   buildOffsitePlan,
   captureOffsiteBundle,
+  captureUnpublishedCommits,
   COMPOSE_BACKUP_NAME_PREFIX,
   COMPOSE_RETENTION_SERIES,
   composeBundleManifest,
@@ -787,6 +789,77 @@ test("consistent Compose capture verifies and restores only into a temp canary",
   assert.equal(restored.components, policy.compose_bundle.coverage.length);
   assert.equal(restored.functional_services_tested, false);
   assert.equal(fs.readFileSync(path.join(destination, ".env"), "utf8"), "synthetic-environment_config\n");
+});
+
+test("unpublished commits travel in the encrypted copy and rebuild the exact history", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "offsite-unpublished-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, "repo"), out = path.join(root, "out"), clone = path.join(root, "clone");
+  fs.mkdirSync(out);
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", ...args],
+    { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  git(root, "init", "-q", "-b", "main", repo);
+  fs.writeFileSync(path.join(repo, "a"), "published\n");
+  git(repo, "add", "a"); git(repo, "commit", "-qm", "test: base");
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "update-ref", "refs/remotes/origin/main", base);
+  assert.equal(captureUnpublishedCommits(out, base, { repositoryRoot: repo }), null);
+  assert.deepEqual(fs.readdirSync(out), []);
+  execFileSync("git", ["clone", "-q", repo, clone]);
+  for (const text of ["one\n", "two\n"]) {
+    fs.writeFileSync(path.join(repo, "a"), text); git(repo, "commit", "-qam", "test: night");
+  }
+  const head = git(repo, "rev-parse", "HEAD");
+  const record = captureUnpublishedCommits(out, head, { repositoryRoot: repo });
+  assert.deepEqual({ base: record.base, commits: record.commits, file: record.file }, { base, commits: 2, file: "unpublished-commits.bundle" });
+  // A clone of the published history plus this file recovers the commits.
+  git(clone, "fetch", "-q", path.join(out, record.file), "HEAD");
+  assert.equal(git(clone, "rev-parse", "FETCH_HEAD"), head);
+  assert.equal(git(clone, "show", "FETCH_HEAD:a"), "two");
+  assert.throws(() => captureUnpublishedCommits(out, git(repo, "rev-parse", "HEAD~1"), { repositoryRoot: repo }), /changed during capture/);
+  git(repo, "update-ref", "-d", "refs/remotes/origin/main");
+  assert.throws(() => captureUnpublishedCommits(out, head, { repositoryRoot: repo }), /could not be captured/);
+});
+
+test("a commit created during capture stops the copy instead of leaving it out", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "offsite-bundle-moved-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const policy = JSON.parse(fs.readFileSync(syntheticPolicyFile, "utf8"));
+  createSyntheticPrivateSources(root, loadManifest(), policy.compose_bundle.coverage);
+  const repo = path.join(root, "repo");
+  const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", ...args],
+    { cwd: repo, encoding: "utf8" }).trim();
+  fs.mkdirSync(repo); git("init", "-q", "-b", "main"); git("commit", "-q", "--allow-empty", "-m", "test: published");
+  git("update-ref", "refs/remotes/origin/main", "HEAD"); git("commit", "-q", "--allow-empty", "-m", "test: night");
+  const options = { root, policyFile: syntheticPolicyFile, runningServices: new Set(), capturedHead: git("rev-parse", "HEAD") };
+  const inRepo = (target, head) => captureUnpublishedCommits(target, head, { repositoryRoot: repo });
+  assert.equal(captureOffsiteBundle(path.join(root, "bundle"), { ...options, unpublishedCommits: inRepo }).captured, true);
+  const metadata = JSON.parse(fs.readFileSync(path.join(root, "bundle/bundle.json"), "utf8"));
+  assert.equal(metadata.unpublished_commits.commits, 1);
+  assert.throws(() => captureOffsiteBundle(path.join(root, "moved"), { ...options, unpublishedCommits: (target, head) => {
+    git("commit", "-q", "--allow-empty", "-m", "test: concurrent"); return inRepo(target, head);
+  } }), /changed during capture/);
+  assert.equal(fs.existsSync(path.join(root, "moved/bundle.json")), false);
+});
+
+test("a bundle refuses altered, missing or undeclared unpublished commits", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "offsite-bundle-unpublished-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const policy = JSON.parse(fs.readFileSync(syntheticPolicyFile, "utf8"));
+  createSyntheticPrivateSources(root, loadManifest(), policy.compose_bundle.coverage);
+  const bundle = path.join(root, "bundle"), verify = () => verifyOffsiteBundle(bundle, { policyFile: syntheticPolicyFile });
+  captureOffsiteBundle(bundle, { root, policyFile: syntheticPolicyFile, runningServices: new Set(), repositoryCommit: "0".repeat(40) });
+  assert.equal(verify().valid, true);
+  const file = path.join(bundle, "unpublished-commits.bundle"), metadataFile = path.join(bundle, "bundle.json");
+  fs.writeFileSync(file, "synthetic\n", { mode: 0o600 });
+  assert.throws(verify, /unpublished commits do not match/);
+  const metadata = JSON.parse(fs.readFileSync(metadataFile, "utf8"));
+  metadata.unpublished_commits = { file: "unpublished-commits.bundle", base: "0".repeat(40), commits: 1,
+    sha256: createHash("sha256").update("synthetic\n").digest("hex") };
+  fs.writeFileSync(metadataFile, JSON.stringify(metadata), { mode: 0o600 });
+  assert.equal(verify().valid, true);
+  fs.appendFileSync(file, "altered"); assert.throws(verify, /unpublished commits do not match/);
+  fs.unlinkSync(file); assert.throws(verify, /unpublished commits do not match/);
 });
 
 test("capture refuses to copy while a required service is running", (t) => {

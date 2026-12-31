@@ -31,6 +31,11 @@ external-bundle/
         └── payload
 ```
 
+If `bundle.json` has `unpublished_commits`, the bundle carries commits that were
+not on GitHub yet. In a clone of the public `main`, check the recorded SHA-256
+and run `git fetch PATH/unpublished-commits.bundle HEAD`. The commit in
+`FETCH_HEAD` must equal `repository_commit`.
+
 `bundle.json`, validated by `restore/bundle.schema.json`, records the schema
 version, repository commit and branch/release, UTC creation time, architecture,
 known component versions and image digests, enabled modules, included

@@ -84,10 +84,15 @@ O Git cobre somente os arquivos públicos versionáveis. Ele não substitui o
 backup privado e criptografado do estado do Home Assistant, Node-RED, Zigbee,
 MQTT, Matter ou das credenciais.
 
-No Raspberry Pi, o backup preserva os commits locais e adia a publicação com
+No Raspberry Pi, o backup preserva os commits locais e não publica. O pedido da
+ponte termina com sucesso quando o commit está salvo e a única pendência é a
+validação em outra máquina: o log registra `publication=pending`, a cópia
+externa leva os commits em `unpublished-commits.bundle` e as atualizações do dia
+seguem. Sucesso dessa etapa não prova publicação no GitHub. Quem chama o script
+sem pedido da ponte, e qualquer outra recusa do guard, ainda recebe
 `validation_busy` e saída 75. O hook também bloqueia antes de inspecionar a
 árvore de trabalho. Validação integral e publicação exigem executor isolado.
-Quando o host registra o bloqueio do Pi para aquele pedido exato, o diagnóstico
+Quando o host registra o bloqueio do Pi para um pedido adiado exato, o diagnóstico
 de backup mostra `validation_deferral.data.cause=external_validation_required`.
 O código distingue a exigência de executar fora do Pi da disputa por recursos.
 Com recibo antigo ou sem correspondência, a causa fica desconhecida.
@@ -109,7 +114,8 @@ Confronte intenção, detalhe e resultado com o recibo de execução
 dentro de `homeassistant`. Se faltar
 resultado ou houver incerteza, reconcilie a mesma operação sem repeti-la.
 A cópia cobre estado privado e registra a revisão Git como metadado.
-Guarde separadamente objetos Git inéditos e arquivos locais de proteção.
+Commits ainda não publicados vão no próprio pacote. Guarde separadamente os
+arquivos locais de proteção.
 A instalação de dependências exige recibo Git de sucesso e recibo posterior
 de backup externo normal verificado no mesmo dia local.
 

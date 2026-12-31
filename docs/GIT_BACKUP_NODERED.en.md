@@ -87,11 +87,16 @@ Git covers only the public versionable files. It does not replace the private,
 encrypted backup of the state of Home Assistant, Node-RED, Zigbee, MQTT, Matter
 or the credentials.
 
-On the Raspberry Pi the backup retains local commits and defers publication
-with `validation_busy` and exit 75. The hook also blocks before inspecting the
+On the Raspberry Pi the backup retains local commits and never publishes. The
+bridge request succeeds when the commit is saved and only validation on another
+machine is missing: the log records `publication=pending`, the external copy
+carries the commits in `unpublished-commits.bundle` and the day's updates
+proceed. Success of this step does not prove publication on GitHub. Callers
+without a bridge request, and any other guard refusal, still get
+`validation_busy` and exit 75. The hook also blocks before inspecting the
 worktree. Full validation and publication require an isolated runner. When
-the host records the Pi guard for that exact request, the backup diagnostics
-expose `validation_deferral.data.cause=external_validation_required`.
+the host records the Pi guard for an exact deferred request, the backup
+diagnostics expose `validation_deferral.data.cause=external_validation_required`.
 This code distinguishes mandatory offload from resource contention. A legacy
 or unmatched receipt leaves the cause unknown.
 
@@ -112,7 +117,8 @@ Match the intent, detail and result against the runtime receipt
 under `homeassistant`. If the
 result is absent or uncertain, reconcile the same operation without retrying.
 The copy covers private state and records the Git revision as metadata.
-Keep unpublished Git objects and local protection files separately.
+Unpublished commits travel in the bundle. Keep local protection files
+separately.
 Repository dependency installation requires both a successful Git receipt
 and a subsequent verified normal offsite receipt from the same local day.
 

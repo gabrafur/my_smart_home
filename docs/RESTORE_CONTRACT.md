@@ -31,6 +31,11 @@ bundle-externo/
         └── payload
 ```
 
+Se `bundle.json` tiver `unpublished_commits`, o pacote traz commits que ainda não
+estavam no GitHub. Num clone da `main` pública, confira o SHA-256 informado e
+rode `git fetch CAMINHO/unpublished-commits.bundle HEAD`. O commit obtido em
+`FETCH_HEAD` deve ser igual a `repository_commit`.
+
 `bundle.json`, validado por `restore/bundle.schema.json`, registra:
 
 - versão do schema;

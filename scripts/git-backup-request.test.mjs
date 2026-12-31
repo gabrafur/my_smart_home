@@ -292,11 +292,27 @@ test("backup retries an existing local commit after validation contention", () =
   const deferralEnv = { ...process.env, GIT_BACKUP_REQUEST_ID: requestId };
   fs.writeFileSync(path.join(repo, "state.txt"), "requires isolated validation\n");
   const deferred = spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo, env: deferralEnv, encoding: "utf8" });
-  assert.equal(deferred.status, 75, deferred.stderr);
-  assert.match(deferred.stdout, /git-backup-reason=validation_busy/);
-  assert.match(fs.readFileSync(path.join(repo, ".git-backup.log"), "utf8"),
+  assert.equal(deferred.status, 0, deferred.stderr);
+  assert.equal(deferred.stdout, "git-backup-publication=pending\n");
+  const pendingLog = fs.readFileSync(path.join(repo, ".git-backup.log"), "utf8");
+  assert.match(pendingLog,
     /backup deferral receipt: cause=external_validation_required request_id=20261019T135800Z-123/);
+  assert.match(pendingLog, /backup finished: saved locally publication=pending commits=1 head=[0-9a-f]+\n/);
+  assert.doesNotMatch(pendingLog.slice(pendingLog.indexOf(requestId)), /backup finished: pushed/);
   assert.equal(git("rev-list", "--count", "origin/main..HEAD").stdout.trim(), "1");
+  assert.equal(git("show", "HEAD:state.txt").stdout, "requires isolated validation\n");
+  // A second night adds to the same unpublished history instead of failing.
+  fs.writeFileSync(path.join(repo, "state.txt"), "second night\n");
+  assert.equal(spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo, env: deferralEnv, encoding: "utf8" }).status, 0);
+  assert.equal(git("rev-list", "--count", "origin/main..HEAD").stdout.trim(), "2");
+  // Callers without a bridge request, an invalid ID or any other guard refusal still defer.
+  for (const env of [process.env, { ...process.env, GIT_BACKUP_REQUEST_ID: "invalid" }]) {
+    const other = spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(other.status, 75); assert.match(other.stdout, /git-backup-reason=validation_busy/);
+  }
+  fs.writeFileSync(guard, "#!/bin/sh\necho 'resource-safe: another broad validation is already running' >&2\nexit 75\n");
+  const busy = spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo, env: deferralEnv, encoding: "utf8" });
+  assert.equal(busy.status, 75); assert.match(busy.stdout, /git-backup-reason=validation_busy/);
   fs.writeFileSync(guard, originalGuard);
   assert.equal(git("update-index", "--no-assume-unchanged", "scripts/run-resource-safe.sh").status, 0);
   assert.equal(spawnSync("bash", ["scripts/git-backup.sh"], { cwd: repo }).status, 0);

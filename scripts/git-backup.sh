@@ -581,6 +581,14 @@ defer_development_paths() {
       log "backup deferred: isolated validation required reason=validation_busy"
       if [[ "${GIT_BACKUP_REQUEST_ID:-}" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]{1,20}$ ]]; then
         log "backup deferral receipt: cause=external_validation_required request_id=$GIT_BACKUP_REQUEST_ID"
+        # This host never publishes. The commit is safe here and the encrypted
+        # copy carries it, so the bridge request is complete and the updates do
+        # not wait for a PC. Other callers still get 75 and report the deferral.
+        if [[ -z "${GIT_BACKUP_RECOVERY_JOB:-}" ]]; then
+          log "backup finished: saved locally publication=pending commits=$ahead_count head=$(git rev-parse --short HEAD)"
+          printf 'git-backup-publication=pending\n'
+          exit 0
+        fi
       fi
     else
       log "backup deferred: validation guard unavailable reason=validation_busy"
