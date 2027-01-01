@@ -262,6 +262,7 @@ test("runtime promotion waits for unrelated work and resumes Git without reinsta
     const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
     fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh
 if [ "$1" = ls-remote ] && [ "$2" = https://github.com/Hyundai-Kia-Connect/kia_uvo.git ]; then
+  [ ! -e "$KIA_UVO_MERGE_STATE_DIR/offline" ] || { echo 'Could not resolve host: github.com' >&2; exit 128; }
   echo '${upstream} refs/tags/v3.18.0'
 elif [ "$1" = push ] && [ "$3" = HEAD:main ]; then
   echo attempt >> "$KIA_TEST_PUSH_LOG"
@@ -292,6 +293,10 @@ fi
     fs.writeFileSync(stray, "local edit inside the integration\n");
     invoke(); assert.equal(status().reason_code, "working_tree_changed");
     fs.unlinkSync(stray);
+    fs.writeFileSync(path.join(state, "offline"), "");
+    invoke(); assert.equal(status().state, "applied_pending_git");
+    assert.equal(status().reason_code, "remote_unavailable");
+    fs.unlinkSync(path.join(state, "offline"));
     // A competing host update must not lose the runtime-applied checkpoint.
     fs.mkdirSync(env.DAILY_UPDATE_TRIGGER_DIR);
     fs.writeFileSync(path.join(env.DAILY_UPDATE_TRIGGER_DIR, "containers-processing"), "busy");

@@ -72,7 +72,7 @@ that failure class.
 
 Updates use `scripts/kia-uvo-safe-update.mjs`. `check` prepares and verifies the
 new version in staging. The authorized Node-RED cycle can pass a merged and
-audited candidate to the promoter. Installation requires a clean checkout,
+audited candidate to the promoter. Installation requires an empty Git index, no local edits in the integration,
 backup, preserved local changes, runtime validation, and rollback. The shared
 reader prefers the native Marketplace record and falls back to HACS only if the
 native file is absent. The legacy installer stays blocked for native records
@@ -290,7 +290,7 @@ license, trust, and `validated_compatibility`.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"kia-restored-baseline-after-uncertain-promotion","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/kia-uvo-baseline-reconciliation.mjs","sha256":"a5052cf3053754cece559f777a6c46bfdab5d399c15a2698ebbaa208148f2b46"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md","sha256":"d31bcff2ed70702bc90e791490e76cc9cb74ff13709e0a2f941b7586f7f41eb9"},{"file":"scripts/kia-uvo-baseline-reconciliation.test.mjs","sha256":"f02e5c215979d6ca0cf29ee0ff51d049807f94ed38d05bba3066ea3322f920a8"}]} -->
+<!-- memory-record {"id":"kia-restored-baseline-after-uncertain-promotion","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/kia-uvo-baseline-reconciliation.mjs","sha256":"a5052cf3053754cece559f777a6c46bfdab5d399c15a2698ebbaa208148f2b46"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md","sha256":"f067e4c0143bd93127cb3b019853d01557fc9e5722d0a9224426d8640cb520a6"},{"file":"scripts/kia-uvo-baseline-reconciliation.test.mjs","sha256":"f02e5c215979d6ca0cf29ee0ff51d049807f94ed38d05bba3066ea3322f920a8"}]} -->
 ## Restored baseline after an uncertain Kia promotion
 
 A `failed` promotion with unknown effects leaves rollback unconfirmed. A
@@ -298,7 +298,8 @@ different candidate can proceed only with a temporary root attestation of the
 current state, an exact archive of the receipt, and a fresh check of files,
 integration record, and loader before applying. The attestation preserves the
 historical result, keeps pending applying, publication, and cleanup states
-blocked, and skips replay of the terminal candidate. Deferrals before the new
+blocked, and skips replay of the terminal candidate. Only a receipt whose stage and
+effect say `runtime_not_attempted` lets the same candidate be tried again, at most hourly. Deferrals before the new
 application preserve the old receipt. Installation still goes through the normal
 promoter with backup and rollback. A native Marketplace record requires a reviewed
 installation adapter and cannot reuse the legacy HACS rollback. Inventory includes
@@ -714,7 +715,7 @@ classe de falha.
 
 Atualizações usam `scripts/kia-uvo-safe-update.mjs`: `check` prepara e verifica
 a nova versão em staging. O ciclo autorizado do Node-RED pode encaminhar uma
-candidata mesclada e auditada ao promotor; a instalação exige checkout limpo,
+candidata mesclada e auditada ao promotor; a instalação exige índice Git vazio, nenhuma edição local na integração,
 backup, preservação dos deltas locais, validação de runtime e rollback.
 O leitor compartilhado prefere o cadastro Marketplace nativo e só recorre ao
 HACS quando o arquivo nativo está ausente. O instalador legado permanece
@@ -837,10 +838,10 @@ O adaptador iCloud exige allowlist de versões Core e hash do construtor nativo.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"kia-restored-baseline-after-uncertain-promotion-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/kia-uvo-baseline-reconciliation.mjs","sha256":"a5052cf3053754cece559f777a6c46bfdab5d399c15a2698ebbaa208148f2b46"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md","sha256":"d31bcff2ed70702bc90e791490e76cc9cb74ff13709e0a2f941b7586f7f41eb9"},{"file":"scripts/kia-uvo-baseline-reconciliation.test.mjs","sha256":"f02e5c215979d6ca0cf29ee0ff51d049807f94ed38d05bba3066ea3322f920a8"}]} -->
+<!-- memory-record {"id":"kia-restored-baseline-after-uncertain-promotion-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/kia-uvo-baseline-reconciliation.mjs","sha256":"a5052cf3053754cece559f777a6c46bfdab5d399c15a2698ebbaa208148f2b46"},{"file":"docs/VEHICLE_PRIMARY_KIA_UVO_UPDATE_RUNBOOK.md","sha256":"f067e4c0143bd93127cb3b019853d01557fc9e5722d0a9224426d8640cb520a6"},{"file":"scripts/kia-uvo-baseline-reconciliation.test.mjs","sha256":"f02e5c215979d6ca0cf29ee0ff51d049807f94ed38d05bba3066ea3322f920a8"}]} -->
 ## Base restaurada após promoção Kia incerta
 
-Uma promoção failed sem efeito conhecido não comprova rollback. Uma candidata diferente pode seguir somente com atestado Root temporário do estado atual, arquivo histórico exato do recibo e nova verificação de arquivos, cadastro da integração e loader antes de aplicar. O atestado não altera o resultado histórico, não libera applying/publicação/cleanup pendentes e não repete a candidata terminal. Adiamentos anteriores à nova aplicação preservam o recibo antigo. A instalação continua no promotor normal com backup e rollback; cadastro Marketplace nativo exige um adaptador de instalação revisado e não reutiliza o rollback HACS legado. O inventário inclui todos os arquivos upstream, inclusive ícones com @2x no nome, sem omitir branding; mantém limites de tamanho, identidade estável e rejeição de links e nomes inseguros.
+Uma promoção failed sem efeito conhecido não comprova rollback. Uma candidata diferente pode seguir somente com atestado Root temporário do estado atual, arquivo histórico exato do recibo e nova verificação de arquivos, cadastro da integração e loader antes de aplicar. O atestado não altera o resultado histórico, não libera applying/publicação/cleanup pendentes e não repete a candidata terminal. Só um recibo com etapa e efeito `runtime_not_attempted` permite tentar de novo a mesma candidata, no máximo uma vez por hora. Adiamentos anteriores à nova aplicação preservam o recibo antigo. A instalação continua no promotor normal com backup e rollback; cadastro Marketplace nativo exige um adaptador de instalação revisado e não reutiliza o rollback HACS legado. O inventário inclui todos os arquivos upstream, inclusive ícones com @2x no nome, sem omitir branding; mantém limites de tamanho, identidade estável e rejeição de links e nomes inseguros.
 
 <!-- /memory-record -->
 

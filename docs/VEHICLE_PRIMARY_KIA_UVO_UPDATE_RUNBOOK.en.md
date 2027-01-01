@@ -279,7 +279,10 @@ extraction. A different candidate also cannot overwrite `runtime_applied`,
 first. An earlier `failed` does not prove a rollback. Another candidate can move
 forward when the recorded step and effect show `runtime_not_attempted`, or after
 the explicit reconciliation of the current state described below. The same
-terminal candidate stays deduplicated, without reinstallation.
+terminal candidate stays deduplicated, without reinstallation. The exception is
+a receipt with the step and effect `runtime_not_attempted`: the same candidate
+is tried again at most once an hour, with every check. A network loss before the
+application is `deferred` with `remote_unavailable` and resumes on its own.
 
 For a `failed` with an unknown effect, reconciliation requires a Root
 attestation at `/var/lib/raspberry-kia-promotion-reconciliation/current.json`,

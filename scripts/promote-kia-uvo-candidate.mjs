@@ -90,7 +90,7 @@ function writePublicStatus(status) {
 }
 
 export function publicPromotionReason(value) {
-  return ["working_tree_changed", "main_behind_remote", "host_update_in_progress", "git_publication_failed", "candidate_preparation_error", "candidate_preflight_error", "candidate_memory_evidence_changed", "runtime_application_unconfirmed", "candidate_cleanup_error", "promotion_stage_unknown"].includes(value) ? value : null;
+  return ["working_tree_changed", "main_behind_remote", "remote_unavailable", "host_update_in_progress", "git_publication_failed", "candidate_preparation_error", "candidate_preflight_error", "candidate_memory_evidence_changed", "runtime_application_unconfirmed", "candidate_cleanup_error", "promotion_stage_unknown"].includes(value) ? value : null;
 }
 
 export class PromotionDeferred extends Error {
@@ -214,8 +214,22 @@ export function protectedComparisonBase({ resumeGit, parent, appliedCommit, veri
   return appliedCommit;
 }
 
+// A short network loss before any effect is a wait. Recording it as a failure
+// would retire an approved candidate for good. Refused keys or refs still fail.
+export function remoteUnavailable(message) {
+  return /could not resolve host|temporary failure in name resolution|network is unreachable|no route to host|failed to connect to|connection (?:timed out|refused|reset)/i.test(message);
+}
+
+function remoteGit(args) {
+  try { return git(args); }
+  catch (error) {
+    if (remoteUnavailable(String(error.message))) throw new PromotionDeferred("remote_unavailable");
+    throw error;
+  }
+}
+
 function fetchAndValidate(candidate, { resumeGit = false } = {}) {
-  git([
+  remoteGit([
     "fetch",
     "--no-tags",
     "origin",
@@ -273,7 +287,7 @@ function fetchAndValidate(candidate, { resumeGit = false } = {}) {
   if (metadata.base_version !== candidate.target || !/^[0-9a-f]{40}$/.test(metadata.base_commit)) {
     throw new Error("candidate metadata does not match target");
   }
-  const refs = git([
+  const refs = remoteGit([
     "ls-remote",
     "https://github.com/Hyundai-Kia-Connect/kia_uvo.git",
     `refs/tags/${candidate.target}`,
@@ -436,6 +450,15 @@ export function promotionStageEvidence(stage) {
   return { failure_stage: stage, effect_state: effect };
 }
 
+// The same candidate may be tried again, at most hourly, only when its receipt
+// positively records that the runtime was never touched. Anything else is final.
+export function promotionRetryAllowed(promotion, now = Date.now()) {
+  const untouched = "runtime_not_attempted";
+  return promotion?.state === "failed" && promotion.effect_state === untouched &&
+    promotionStageEvidence(promotion.failure_stage).effect_state === untouched &&
+    now - Date.parse(promotion.finished_at) >= 60 * 60 * 1000;
+}
+
 export function promotionStageReason(stage) {
   const codes = { candidate_validation: "candidate_preparation_error", candidate_extract: "candidate_preparation_error",
     candidate_preflight: "candidate_preflight_error", runtime_apply: "runtime_application_unconfirmed",
@@ -503,7 +526,7 @@ export async function promote({ checkOnly = false } = {}) {
     }
   }
   if (promotion.source_commit === candidate.commit &&
-      ["completed", "failed"].includes(promotion.state)) {
+      ["completed", "failed"].includes(promotion.state) && !promotionRetryAllowed(promotion)) {
     if (!checkOnly) writePublicStatus(promotion);
     return false;
   }
