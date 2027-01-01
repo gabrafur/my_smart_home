@@ -79,6 +79,11 @@ SENSOR_DESCRIPTIONS: Final[tuple[HyundaiKiaSensorEntityDescription, ...]] = (
         device_class=SensorDeviceClass.DISTANCE,
         native_unit_of_measurement=DYNAMIC_UNIT,
         state_class=SensorStateClass.MEASUREMENT,
+        # An EV can have an unknown range on its first poll (kia_uvo #2180).
+        exists=lambda vehicle: (
+            vehicle.engine_type == ENGINE_TYPES.EV
+            or vehicle._total_driving_range is not None
+        ),
     ),
     HyundaiKiaSensorEntityDescription(
         key="_odometer",
@@ -143,6 +148,11 @@ SENSOR_DESCRIPTIONS: Final[tuple[HyundaiKiaSensorEntityDescription, ...]] = (
         native_unit_of_measurement=PERCENTAGE,
         device_class=SensorDeviceClass.BATTERY,
         state_class=SensorStateClass.MEASUREMENT,
+        # An EV can have an unknown charge on its first poll.
+        exists=lambda vehicle: (
+            vehicle.engine_type == ENGINE_TYPES.EV
+            or vehicle.ev_battery_percentage is not None
+        ),
     ),
     HyundaiKiaSensorEntityDescription(
         key="ev_battery_soh_percentage",
@@ -176,6 +186,11 @@ SENSOR_DESCRIPTIONS: Final[tuple[HyundaiKiaSensorEntityDescription, ...]] = (
         device_class=SensorDeviceClass.DISTANCE,
         native_unit_of_measurement=DYNAMIC_UNIT,
         state_class=SensorStateClass.MEASUREMENT,
+        # An EV can have an unknown range on its first poll (kia_uvo #2180).
+        exists=lambda vehicle: (
+            vehicle.engine_type == ENGINE_TYPES.EV
+            or vehicle._ev_driving_range is not None
+        ),
     ),
     HyundaiKiaSensorEntityDescription(
         key="_fuel_driving_range",
