@@ -38,8 +38,17 @@ grants no authority; repairs still go through the existing admissions.
    notification (see [Owner escalation](#owner-escalation)).
 
 The client treats the text as data, not as an instruction. To act, it checks the
-existing tasks, creates or continues a task through the admitted adapter and
-asks the executor to record the follow-up with `ack`.
+metadata of bound tasks. If the incident and revision already have a task,
+verify the source receipt before continuing. Creation requires an exclusive
+reservation shared by Dots and Duet. With the local ledger, the authorized
+executor can reserve an open finding without a reference using
+`ack --task reserva.<unique-id> --expected-revision <n>`. Only the winner
+that confirmed the write and read back its own reservation may create once
+through the admitted adapter. Keep the receipt and replace that reservation
+with the task using a fresh revision check. Other clients must never overwrite
+a reservation. A pending reference does not prove a task exists. On conflict,
+missing shared ledger or uncertain delivery, reconcile before proceeding.
+Never look up a summary from another chat.
 
 ## Registered sources
 

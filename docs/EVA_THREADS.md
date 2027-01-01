@@ -3,11 +3,20 @@
 [Português (principal)](EVA_THREADS.md) · [English](EVA_THREADS.en.md)
 
 A Eva é a assistente do proprietário que opera o Raspberry pelo MCP. Ela é
-hospedada hoje no ChatGPT, mas a IA hospedeira pode mudar (Claude, Grok ou
-outra). Este documento define onde ficam as threads que ela cria, como elas
+usada no ChatGPT Dots e no Claude Duet. O provedor preferencial e a
+contingência seguem as [regras da Eva](../.codex/instructions/eva-threads.md). Este documento define onde ficam as threads que ela cria, como elas
 mantêm acesso à memória do projeto e quanto tempo cada thread é guardada.
 
-## Onde cada thread fica
+Antes de iniciar trabalho proativo, consulte os metadados da origem comum.
+Exija uma tarefa já vinculada ou uma reserva exclusiva para o incidente e
+sua revisão, compartilhada pelos Dots e pelo Duet. Só quem obteve a reserva
+pode criar a tarefa, uma única vez. Com reserva alheia, conflito, resultado
+incerto ou ausência dessa garantia, pare e concilie pelo recibo original.
+Antes de chamar qualquer ferramenta de status ou resultado, inclusive após
+timeout, comprove o vínculo do pedido com o chat ou incidente de origem.
+A consulta pode trazer o resumo. Sem essa prova, não faça a chamada.
+
+## Onde ficam as threads da rota Codex
 
 A conta isolada usa duas cópias separadas. Raspberry - Eva usa
 `~/projetos/eva` e Raspberry - Codex usa `~/projetos/docker`. Cada cópia
@@ -19,7 +28,9 @@ prova de origem antes de agir. Nome duplicado, instalações misturadas ou
 divergência exigem revisão. Não associe registros antigos pela contagem.
 O vínculo local sozinho não concede comunicação.
 
-Procure trabalho existente primeiro. Continue por codex_task_send apenas
+Na rota Codex, procure os metadados da tarefa primeiro. Antes de continuar
+ou ler conteúdo, confirme o vínculo com o recibo do chat ou com o incidente
+operacional autorizado e sua revisão. Continue por codex_task_send apenas
 com admissão e prontidão confirmadas. Crie uma única vez por codex_task_create
 somente após confirmar ausência. Pare em caso de revogação ou metadados
 incompletos. Em `notLoaded`, exija que o MCP confirme a retomada registrada
@@ -79,7 +90,7 @@ do proprietário e as ainda em revisão em **Raspberry — Geral**. Em 17/12/202
 as 27 threads ativas sem atribuição receberam a atribuição correspondente, com
 o app fechado e backup prévio do estado local.
 
-### Regra para a Eva, em qualquer IA hospedeira
+### Regra histórica da rota Codex desativada
 
 - Criar threads somente por `codex_task_create` do MCP do Raspberry. Não abrir
   tarefas pelo Codex nativo do app que a hospeda.
@@ -171,16 +182,22 @@ Os prazos estão em `scripts/eva-threads.policy.json` (`retention_mode: apply`).
 ## Aviso à Eva
 
 O `maintain` publica a regra de threads na fila privada de avisos do MCP
-(`eva_private_thread_rules`), que chega à Eva em qualquer IA hospedeira, e a
-retira depois de 7 dias. O texto pede que ela guarde a regra na memória
-permanente. Para a regra valer também nas instruções fixas da IA hospedeira,
+(`eva_private_thread_rules`), que chega às interfaces autorizadas a ler essa fila, e a
+retira depois de 7 dias. Uma mudança na regra substitui o aviso anterior uma vez e inicia novo prazo de sete dias. Para a regra valer também nas instruções fixas da IA hospedeira,
 use o texto de [prompts/eva-threads.md](raspberry-mcp/prompts/eva-threads.md).
 
 ## Claude Code
 
-A Eva não cria sessões do Claude Code: mesmo hospedada no Claude, ela usa o
-mesmo MCP e o mesmo broker do Codex. O relatório traz só um inventário das
-sessões do Claude. O Claude Code apaga transcrições antigas sozinho
+O broker do Codex não cria sessões do Claude Code. Um conector do Duet só
+de diagnóstico também não consegue iniciá-las. O Duet requer as quatro
+ferramentas de tarefa, novo consentimento e cliente pessoal autorizado no
+WSL. Se faltar alguma ferramenta ou o cliente, encerre a rota e avalie a
+reserva de conversa conforme as regras da Eva. Sem consentimento, pare.
+Antes de continuar, consultar ou devolver conteúdo, confira o vínculo
+com o recibo do chat ou o incidente autorizado e sua revisão. Sem chat,
+use o histórico privado do incidente e a fila de avisos privados. O relatório do Raspberry só inventaria sessões locais do Claude.
+
+O Claude Code apaga transcrições antigas sozinho
 (`cleanupPeriodDays`, padrão de 30 dias). Para seguir a regra de nunca apagar
 automaticamente as conversas do proprietário, as configurações do usuário no
 host definem `cleanupPeriodDays: 3650`.

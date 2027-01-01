@@ -10,6 +10,15 @@
 - When adding a similar integration, automation, or assistant, keep the
   existing one. Removal or replacement requires an explicit request.
 
+## Eva and the production checkout
+
+The residential checkout serves the live home and daily updates. A published
+HEAD can coexist with different working files. Compare the working tree,
+the installed components and the published commit independently. Preserve
+operational state and isolate development in WSL. See the
+[Eva contract](../../instructions/eva-threads.md) for repairs, routing and
+verification of publication.
+
 ## Changes and documentation
 
 - Every nontrivial change to flows, Home Assistant packages, integrations, or
@@ -155,6 +164,15 @@ For new flow work the optional start_flow path checks a documented profile and a
   já definidas para código, documentação ou integrações prevalecem.
 - Ao adicionar uma integração, automação ou assistente semelhante, mantenha o
   existente. Remoções ou substituições exigem pedido explícito.
+
+## Eva e a cópia de produção
+
+A cópia residencial atende a casa e as atualizações diárias. Pode haver
+diferenças nos arquivos mesmo com o HEAD publicado. Compare separadamente a
+árvore de trabalho, os componentes instalados e o commit publicado. Preserve o
+estado operacional e isole o desenvolvimento no WSL. Consulte o
+[contrato da Eva](../../instructions/eva-threads.md) para correções,
+encaminhamento e conferência da publicação.
 
 ## Alterações e documentação
 

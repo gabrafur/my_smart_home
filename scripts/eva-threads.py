@@ -34,6 +34,7 @@ import base64
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -698,12 +699,25 @@ RULES_NOTICE = 'eva_private_thread_rules'
 PROPOSALS_NOTICE = 'eva_private_thread_deletion_proposals'
 RULES_TEXT = (
     'Antes de criar uma tarefa, procure trabalho existente no MCP do Raspberry. '
+    'Use só metadados até confirmar o vínculo com o recibo do chat ou o incidente autorizado e sua revisão. '
+    'Exija esse vínculo para continuar, consultar conteúdo ou devolver resumo sem dados privados. '
+    'Antes de criar por incidente e revisão, exija reserva exclusiva comum aos Dots e ao Duet. '
+    'Só o vencedor confirmado pode criar uma vez. Reuse uma tarefa já vinculada. Sem garantia, pare. '
+    'Antes de consultar status ou resultado, mesmo após timeout, comprove o vínculo original. '
+    'Recusa, revogação ou dúvida não permitem troca de provedor. '
+    'Sem chat, registre no histórico privado do incidente e use a fila de avisos operacionais privados. '
+    'No Duet, use Claude Code pessoal com consentimento, ferramentas de tarefa e cliente WSL autorizado. '
+    'Use duet_task_create, duet_task_continue, duet_task_status e duet_task_result com os recibos originais. '
+    'Se faltarem ferramentas ou cliente, encerre a rota e avalie a reserva. Nos Dots, use o Codex. A reserva só vale para conversa, uma vez, com autorização de ambos, '
+    'cota esgotada ou indisponibilidade e prova de que o pedido não foi executado. Sem consentimento, pare. '
+    'Mantenha o provedor e o perfil de origem para trabalho protegido e os dois revisores do Node-RED. '
+    'Regras exclusivas da rota Codex a seguir. '
     'Pare se a consulta for inconclusiva, o envio estiver revogado ou o projeto isolado divergir. '
     'Para um pedido novo sem tarefa existente, use codex_task_create uma única vez. '
     'Não abra tarefas pelo Codex nativo do aplicativo nem peça ao proprietário para colar mensagens. '
     'Continue na mesma tarefa com codex_task_send e o task_id do recibo. Em notLoaded, prossiga '
     'somente se o MCP confirmar a retomada registrada com nova admissão. '
-    'Em entrega incerta, consulte codex_task_status com o mesmo operation_id e não reenvie. '
+    'Em entrega incerta, exija o vínculo com a origem antes de chamar codex_task_status, que pode devolver o resumo. Sem vínculo, pare. Preserve operation_id e não reenvie. '
     'Se a thread deixou de existir, informe a ausência. Uma substituição exige novo pedido. '
     'Consulte docs/EVA_THREADS.md para a política de retenção.')
 
@@ -742,9 +756,11 @@ def sync_notices(p: dict[str, Path], policy: dict, data: dict) -> dict:
     state_path = p['state'] / 'notices.json'
     state = load_json(state_path, {'schema': 'eva-threads-notices-v1'})
     now_ms, result = data['now_ms'], {}
-    if 'rules_published_ms' not in state:
+    rules_hash = hashlib.sha256(RULES_TEXT.encode('utf-8')).hexdigest()
+    if 'rules_published_ms' not in state or state.get('rules_hash') != rules_hash:
         publish_notice(p, RULES_NOTICE, 'Regra de threads da Eva no Raspberry', RULES_TEXT, now_ms)
         state['rules_published_ms'] = now_ms
+        state['rules_hash'] = rules_hash
         result['rules'] = 'published'
     elif now_ms - state['rules_published_ms'] >= policy['notices']['rules_days'] * DAY_MS:
         result['rules'] = 'retired' if retire_notice(p, RULES_NOTICE) else 'gone'

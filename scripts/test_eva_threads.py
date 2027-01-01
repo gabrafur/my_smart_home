@@ -353,6 +353,12 @@ class EvaThreadsTest(unittest.TestCase):
         self.assertEqual(sorted(rule), ['created_at', 'message', 'notification_id', 'schema_version', 'title'])
         self.assertIn('codex_task_create', rule['message'])
         self.assertIn('codex_task_status', rule['message'])
+        notice = rule['message']
+        for tool in ('create', 'continue', 'status', 'result'):
+            self.assertIn('duet_task_' + tool, notice)
+        self.assertLess(notice.index('recibo do chat'), notice.index('duet_task_continue'))
+        self.assertLess(notice.index('exclusivas da rota Codex'), notice.index('codex_task_send'))
+        self.assertIn('incidente autorizado e sua revisão', notice)
         self.assertNotIn('crie uma nova', rule['message'])
         self.assertLessEqual(len(rule['message']), 6000)
         self.assertEqual(os.stat(spool / 'eva_private_thread_rules.json').st_mode & 0o777, 0o640)
@@ -366,6 +372,24 @@ class EvaThreadsTest(unittest.TestCase):
         result = et.sync_notices(et.paths(), self.policy, et.collect(et.paths(), self.policy, later))
         self.assertEqual(result, {'rules': 'retired', 'proposals': 'retired'})
         self.assertEqual(list(spool.iterdir()), [], 'a resolved notice is removed, never left behind')
+
+    def test_changed_rule_replaces_old_notice_once_and_keeps_its_own_expiry(self):
+        spool = self.f.root / 'spool'
+        spool.mkdir()
+        paths = et.paths()
+        old = {'schema': 'eva-threads-notices-v1', 'rules_published_ms': NOW - DAY}
+        et.write_json(paths['state'] / 'notices.json', old)
+        def publish(at):
+            return et.sync_notices(paths, self.policy, {'now_ms': at, 'threads': []})
+        self.assertEqual(publish(NOW)['rules'], 'published')
+        self.assertNotIn('rules', publish(NOW + DAY))
+        with mock.patch.object(et, 'RULES_TEXT', 'Versão de teste'):
+            self.assertEqual(publish(NOW + 2 * DAY)['rules'], 'published')
+            self.assertNotIn('rules', publish(NOW + 8 * DAY))
+            self.assertEqual(publish(NOW + 9 * DAY)['rules'], 'retired')
+            self.assertEqual(publish(NOW + 10 * DAY)['rules'], 'gone')
+        self.assertLess(et.RULES_TEXT.index('reserva exclusiva'), et.RULES_TEXT.index('duet_task_create'))
+        self.assertIn('antes de chamar codex_task_status', et.RULES_TEXT)
 
     def split_projects(self):
         roots = {EVA: self.f.root / 'projetos/eva', GERAL: self.f.root / 'projetos/docker'}

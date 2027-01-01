@@ -69,6 +69,11 @@ repository holds what runs the house and its daily updates.
 - Found unfinished work there? Copy it to the WSL repository, check the hashes,
   then remove it. Keep live files, backup references and folders in use.
 - Eva's checkout and its task files are day-to-day operation and stay there.
+- Eva may proactively handle faults from ChatGPT Dots or Claude Duet.
+  Keep evidence and operational receipts on the host. Develop and test fixes
+  in WSL. Apply the deployment controls below, verify the result on the host
+  and commit only the reviewed change. Verify GitHub and WSL synchronization.
+  See `.codex/instructions/eva-threads.md` before routing a repair.
 - The PC is off? Wait for it. Day-to-day routines keep running on their own.
 
 ## Agent model and effort
@@ -156,6 +161,12 @@ do Raspberry guarda o que faz a casa funcionar e as atualizações do dia a dia.
   hashes e só então remova. Preserve arquivos ativos, referências de backup e
   pastas em uso.
 - A cópia da Eva e os arquivos de tarefas dela são do dia a dia e ficam lá.
+- A Eva pode tratar falhas proativamente pelo ChatGPT Dots ou Claude Duet.
+  Mantenha as evidências e os recibos operacionais no host. Desenvolva e
+  teste as correções no WSL. Siga os controles de implantação abaixo, confira
+  o resultado no host e faça commit só da mudança revisada. Confira a
+  sincronização com o GitHub e o WSL. Antes de encaminhar uma correção,
+  consulte `.codex/instructions/eva-threads.md`.
 - O PC está desligado? Espere. As rotinas do dia a dia continuam sozinhas.
 
 ## Modelo e esforço dos agentes

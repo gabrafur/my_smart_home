@@ -3,11 +3,21 @@
 [Português (primary)](EVA_THREADS.md) · [English](EVA_THREADS.en.md)
 
 Eva is the owner's assistant that operates the Raspberry through the MCP. It is
-hosted on ChatGPT today, but the host AI may change (Claude, Grok or another).
+used through ChatGPT Dots and Claude Duet. Provider preference and fallback
+follow the [Eva rules](../.codex/instructions/eva-threads.md).
 This document defines where the threads it creates live, how they keep access to
 the project memory and how long each thread is kept.
 
-## Where each thread lives
+Before starting proactive work, check the common source metadata.
+Require an existing bound task or an exclusive reservation for the incident
+and revision shared by Dots and Duet. Only the reservation holder may
+create the task, once. On another holder, conflict, uncertainty or missing
+guarantee, stop and reconcile using the original receipt. Before calling
+any status or result tool, even after a timeout, verify the request binding
+to the originating chat or incident. The lookup can return a summary.
+Without that proof, do not call it.
+
+## Where Codex threads live
 
 The isolated account has two separate checkouts. Raspberry - Eva uses
 `~/projetos/eva` and Raspberry - Codex uses `~/projetos/docker`. Each checkout
@@ -19,7 +29,9 @@ origin evidence before any action. A duplicate name, mixed installations
 or a mismatch requires review. Never map legacy broker records by count.
 A local project association alone does not grant communication.
 
-Look up existing work first. Continue through codex_task_send only when
+On the Codex route, check task metadata first. Before continuing or reading
+content, verify the originating chat receipt or authorized operational
+incident and revision. Continue through codex_task_send only when
 admitted and ready. Create once through codex_task_create only when absence
 is confirmed. Stop on revocation or incomplete metadata. For
 `notLoaded`, require the MCP to confirm the registered resume path with
@@ -81,7 +93,7 @@ in **Raspberry — Eva**, the owner's and those still under review in
 assignment got the matching one, with the app closed and a backup of the local
 state taken first.
 
-### Rule for Eva, in any host AI
+### Historical rule for the retired Codex route
 
 - Create threads only through the Raspberry MCP's `codex_task_create`. Do not
   open tasks through the native Codex of the app hosting it.
@@ -170,16 +182,23 @@ The deadlines are in `scripts/eva-threads.policy.json` (`retention_mode: apply`)
 ## Notice to Eva
 
 `maintain` publishes the thread rule on the MCP's private notice queue
-(`eva_private_thread_rules`), which reaches Eva in any host AI, and withdraws it
-after 7 days. The text asks it to keep the rule in permanent memory. For the
+(`eva_private_thread_rules`), which reaches clients authorized to read that queue, and withdraws it
+after 7 days. A changed rule replaces the prior notice once and starts a new seven-day window. For the
 rule to also apply in the host AI's fixed instructions, use the text from
 [prompts/eva-threads.en.md](raspberry-mcp/prompts/eva-threads.en.md).
 
 ## Claude Code
 
-Eva does not create Claude Code sessions: even when hosted on Claude, it uses the
-same MCP and the same Codex broker. The report only carries an inventory of the
-Claude sessions. Claude Code deletes old transcripts on its own
+The Codex broker does not create Claude Code sessions. A diagnostic-only
+Duet connector cannot start them either. Duet requires the four task tools,
+a new grant and an authorized personal worker in WSL. If tools or the worker are missing,
+close the route and evaluate conversation fallback under the Eva rules.
+Stop on missing consent. Before continuing, fetching or returning content,
+match the chat receipt or authorized incident and revision. Without a chat,
+use the private incident log and private notice queue. The Raspberry
+report only inventories Claude sessions on that host.
+
+Claude Code deletes old transcripts on its own
 (`cleanupPeriodDays`, default 30 days). To follow the rule of never deleting the
 owner's conversations automatically, the user settings on the host set
 `cleanupPeriodDays: 3650`.
