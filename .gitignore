@@ -114,6 +114,9 @@ homeassistant/home-assistant_v2.db*
 homeassistant/home-assistant.log*
 homeassistant/backups/
 homeassistant/packages/private_bindings.yaml
+# Floor plan drawn from the robot vacuum map; it goes only to the encrypted off-site backup.
+homeassistant/dashboards/robot_map.yaml
+homeassistant/dashboards/en/robot_map.yaml
 homeassistant/codex_prompts/
 homeassistant/tts/
 homeassistant/custom_components/hacs/hacs_frontend/

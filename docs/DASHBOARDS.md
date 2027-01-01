@@ -68,6 +68,12 @@ O cartão de portão é o `entities` nativo, porque o `tile` não confirma um bo
   e a explicação são seções próprias para caberem sob "Agora". No celular, com
   uma coluna, a ordem não muda. Os valores foram medidos no navegador entre
   1366 e 1920 px; ao incluir ou remover seção nessas abas, meça de novo.
+- **Aspirador** repete a tela do aplicativo: mapa dos cômodos, tempo, área,
+  bateria, comandos e a área limpa em 7 dias. O mapa é um desenho fixo, sem a
+  posição do robô, e o ícone de casa marca a base. A planta não entra no Git:
+  cada idioma lê `robot_map.yaml` da própria pasta, com a imagem em
+  `data:`. Sem esse arquivo o painel não abre; numa restauração, traga-o do
+  backup.
 - **Um título por seção** (cartão `heading`); os cartões abaixo não repetem
   título.
 - **Nomes curtos no cartão**, sem renomear entidades: Alexa, Node-RED e

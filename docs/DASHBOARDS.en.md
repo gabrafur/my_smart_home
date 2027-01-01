@@ -71,6 +71,12 @@ The gate card is the native `entities` card, because a `tile` cannot confirm a b
   the phone, with one column, the order does not change. The values were
   measured in the browser between 1366 and 1920 px; when adding or removing a
   section in these tabs, measure again.
+- **Vacuum** repeats the application screen: room map, time, area, battery,
+  commands and the area cleaned over 7 days. The map is a fixed drawing without
+  the position of the robot, and the house icon marks the dock. The floor plan
+  stays out of Git: each language reads `robot_map.yaml` from its own folder,
+  with the image as `data:`. Without that file the dashboard does not open; in a
+  restore, bring it from the backup.
 - **One title per section** (`heading` card); the cards below do not repeat a
   title.
 - **Short names on the card**, without renaming entities: Alexa, Node-RED and

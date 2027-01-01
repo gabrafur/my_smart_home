@@ -15,6 +15,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(path.join(root, "nodered", "package.json"));
 const yaml = require("js-yaml");
 
+// "!include file" stays as it is; Home Assistant resolves the path from the folder of each copy.
+class Include { constructor(file) { this.file = file; } }
+const SCHEMA = yaml.DEFAULT_SCHEMA.extend([new yaml.Type("!include", {
+  kind: "scalar", resolve: (file) => typeof file === "string" && /^[\w/.-]+$/.test(file) && !file.includes(".."),
+  construct: (file) => new Include(file), instanceOf: Include, represent: (value) => value.file,
+})]);
+
 const DASHBOARDS = path.join(root, "homeassistant", "dashboards");
 const CATALOG = path.join(DASHBOARDS, "i18n", "en.json");
 const TEXT_KEYS = new Set(["title", "heading", "name", "label", "text", "content", "action_name"]);
@@ -84,6 +91,7 @@ function translateString(value, key, where, problems) {
 
 function walk(node, where, problems, parentKey) {
   if (Array.isArray(node)) return node.map((item, index) => walk(item, `${where}[${index}]`, problems, parentKey));
+  if (node instanceof Include) return node;
   if (node && typeof node === "object") {
     const out = {};
     for (const [key, value] of Object.entries(node)) {
@@ -112,12 +120,12 @@ export function build() {
   const problems = [];
   const files = [];
   for (const [source, target] of Object.entries(catalog.outputs)) {
-    const parsed = yaml.load(fs.readFileSync(path.join(DASHBOARDS, source), "utf8"));
+    const parsed = yaml.load(fs.readFileSync(path.join(DASHBOARDS, source), "utf8"), { schema: SCHEMA });
     const translated = walk(parsed, source, problems);
     if (JSON.stringify(structure(parsed)) !== JSON.stringify(structure(translated))) {
       problems.push(`${source}: English copy diverges from the source structure`);
     }
-    const body = yaml.dump(translated, { lineWidth: -1, noRefs: true, quotingType: '"' });
+    const body = yaml.dump(translated, { lineWidth: -1, noRefs: true, quotingType: '"', schema: SCHEMA });
     files.push({ target: path.join(DASHBOARDS, target), text: HEADER.replace("{source}", source) + body });
   }
   return { files, problems };

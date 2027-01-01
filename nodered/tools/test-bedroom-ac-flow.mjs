@@ -70,8 +70,10 @@ for (const payload of commands) {
   frames.add(hex);
 }
 assert.equal(frames.size, 16);
+// Included files can be private to the house; only the card structure matters here.
+const schema = yaml.DEFAULT_SCHEMA.extend([new yaml.Type("!include", { kind: "scalar", construct: file => file })]);
 for (const lang of ["", "en/"]) {
-  const dash = yaml.load(read("../../homeassistant/dashboards/" + lang + "casa.yaml"));
+  const dash = yaml.load(read("../../homeassistant/dashboards/" + lang + "casa.yaml"), { schema });
   const view = dash.views.find(v => v.path === "ambientes");
   const section = view.sections.find(s => s.cards.some(c => c.type === "heading" && c.icon === "mdi:air-conditioner"));
   const start = section.cards.findIndex(c => c.icon === "mdi:air-conditioner");

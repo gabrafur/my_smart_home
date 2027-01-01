@@ -1344,6 +1344,29 @@ views:
           - type: heading
             heading: Aspirador
             icon: mdi:robot-vacuum
+          - type: picture-elements
+            image: !include robot_map.yaml
+            elements: []
+          - type: tile
+            entity: sensor.sala_de_estar_robo_aspirador_cleaning_time
+            name: Tempo
+            icon: mdi:timer-outline
+            vertical: true
+            grid_options:
+              columns: 4
+          - type: tile
+            entity: sensor.sala_de_estar_robo_aspirador_cleaned_area
+            name: Área
+            icon: mdi:texture-box
+            vertical: true
+            grid_options:
+              columns: 4
+          - type: tile
+            entity: sensor.sala_de_estar_robo_aspirador_battery
+            name: Bateria
+            vertical: true
+            grid_options:
+              columns: 4
           - type: tile
             entity: vacuum.sala_de_estar_robo_aspirador
             name: Robô aspirador
@@ -1356,11 +1379,13 @@ views:
                   - return_home
                   - locate
           - type: tile
-            entity: sensor.sala_de_estar_robo_aspirador_battery
-            name: Bateria
-          - type: tile
             entity: select.sala_de_estar_robo_aspirador_mode
             name: Modo
+          - type: history-graph
+            hours_to_show: 168
+            entities:
+              - entity: sensor.sala_de_estar_robo_aspirador_cleaned_area
+                name: Área limpa
 
       - type: grid
         cards:
