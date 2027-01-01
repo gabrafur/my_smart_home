@@ -161,6 +161,7 @@ class EntryPoints(unittest.TestCase):
         plan = '0' * 32
         admin = namespace('admin_approval.py', ('queued_run', 'reserve_administrative', 'AdministrativeQueueRefused', 'safe_queue_reason'),
             dict(queue_input=lambda: None, load=lambda _: (self.store, {'schema': 1}),
+                 check_program_unchanged=lambda _: None,
                  plan_resources=lambda *a: ['nodered'], digest=lambda _: INTENT, raw=lambda v: json.dumps(v).encode(),
                  time=SimpleNamespace(time=lambda: self.fixture.now), re=__import__('re'), need=self.need, os=os,
                  requests=lambda _: [], outcome=lambda _: None, declined=lambda _: False, exclusive=lambda _: contextlib.nullcontext(),
@@ -190,6 +191,7 @@ class EntryPoints(unittest.TestCase):
         state = {'value': None}
         admin = namespace('admin_approval.py', ('observe_administrative_queue',),
             dict(load=lambda _: (self.store, {'files': []}), outcome=lambda _:state['value'],
+                 exceptional=lambda _: False,
                  declined=lambda _: state['value'] == 'declined', requests=lambda _: []))
         job = {'plan_id': '0' * 32, 'expires': self.fixture.now, 'resume_state': None}
         for source, expected in (('applied', 'completed'), ('rolled_back', 'reconciled'),

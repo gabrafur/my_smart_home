@@ -388,7 +388,7 @@ Router collector freshness uses the snapshot observation time. Rewriting the fil
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-25","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"88d7f77699566e7845aa1a403e7e6e7eab209245671268869b6946b2f0f9a014"},{"file":".codex/instructions/codex-general.md","sha256":"82bb59517e8550f72f630b1fe2560df25e3764214db02f1d9f35c7fd3e01a301"}]} -->
+<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2027-01-01","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"88d7f77699566e7845aa1a403e7e6e7eab209245671268869b6946b2f0f9a014"},{"file":".codex/instructions/codex-general.md","sha256":"69c34cc234bf3da251dc3434f664aa718dbef99d12f80875954ca0fb8a8ac805"}]} -->
 ## Scope of MCP installer diagnostics
 
 To diagnose package publication, identify the family, target, and revision in
@@ -783,7 +783,7 @@ A frescura do coletor do roteador usa o horário de observação do retrato. Reg
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2026-12-25","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"88d7f77699566e7845aa1a403e7e6e7eab209245671268869b6946b2f0f9a014"},{"file":".codex/instructions/codex-general.md","sha256":"82bb59517e8550f72f630b1fe2560df25e3764214db02f1d9f35c7fd3e01a301"}]} -->
+<!-- memory-record {"id":"escopo-do-diagnostico-do-instalador-mcp-pt-br","category":"OPERATING_PROCEDURE","kind":"PROJECT_DECISION","last_verified":"2027-01-01","evidence":[{"file":"docs/raspberry-mcp/installation.md","sha256":"88d7f77699566e7845aa1a403e7e6e7eab209245671268869b6946b2f0f9a014"},{"file":".codex/instructions/codex-general.md","sha256":"69c34cc234bf3da251dc3434f664aa718dbef99d12f80875954ca0fb8a8ac805"}]} -->
 ## Escopo do diagnóstico do instalador MCP
 
 Para diagnosticar a publicação de um pacote, identifique família, alvo e revisão no catálogo e confira a operação no pré-voo correspondente. A validade do bootstrap, a configuração do provedor, a autorização vigente e a confirmação de interface respondem a perguntas distintas. Nomeie a etapa que emitiu a recusa.

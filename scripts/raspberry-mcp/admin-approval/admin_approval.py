@@ -7,22 +7,31 @@ A plan may carry a precheck, reviewed to only read. It runs as root before the
 owner is asked and again before the approval is spent. If it fails, nothing is
 installed and the approval stays usable until it expires.
 """
+import ast
+import base64
 import contextlib
 import ctypes
 import fcntl
 import hashlib
 import hmac
 import json
+import math
 import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import signal
+import sqlite3
 import stat
 import types
 import subprocess
 import sys
+import tempfile
 import time
+
+PROTOCOL = 'casa-admin-protocol-1'
+LOADED_PROGRAM_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 ADMIN = Path('/usr/local/lib/raspberry-nodered-admin')
 sys.path.insert(0, str(ADMIN))
@@ -36,6 +45,7 @@ HOUSE = Path('/mnt/data/docker')
 HOUSE_LOCK = HOUSE / '.daily-maintenance.lock'
 DOMAINS = ('backup', 'home-assistant', 'maintenance', 'diagnostics', 'deployment', 'access')
 WAIT = 900
+HELD_LOCKS = []
 PLAN_DAILY, DAY = 3, 86400
 CHANNEL_DAILY = None  # No aggregate quota. The owner still decides each request.
 ROOTS = (HOUSE, Path('/usr/local/lib'), Path('/usr/local/sbin'), Path('/etc/systemd/system'))
@@ -62,6 +72,20 @@ PRECHECK_RETRY, PRECHECK_PAUSE = 120, 10
 PRECHECK_LIMITS = ['-p', 'RuntimeMaxSec=60', '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=read-only', '-p', 'PrivateTmp=yes',
                    '-p', 'NoNewPrivileges=yes', '-p', 'InaccessiblePaths=-/run/dbus/system_bus_socket -/run/systemd/private']
 LEFT = 'admin-approval'
+EXCEPTION_SCHEMA = 3
+CONTINUITY_PROTOCOL = 'admin-schema3-recovery-v5'
+CORRECTION_TEXTS = ('changes', 'checks', 'remaining')
+CORRECTION_NOTICE = {'pt-BR': 'Correções após a última revisão.', 'en': 'Changes after the last review.'}
+LEGACY_DRAFT_REVIEW = {'verdict': 'approved', 'reviewer': 'codex gpt-6.2-sol high (casa-revisao)',
+                       'source': 'parecer.md', 'sha256': '0' * 64}
+TERMINAL_PUBLIC_KEY = Path('/etc/raspberry-nodered-owner/terminal.pub')
+PC_INSTALL_MARKER = re.compile(r'/usr/local/lib/pc-install-[0-9a-f]{64}\.json')
+REVIEW_VERDICT = re.compile(r'(?im)^[ \t#>*_-]*(?:veredito|verdict)[ \t*_]*:[ \t*_]*([^\n]+)$')
+SUDO_RULE_PATH_SHA256 = '9a2e11b82ebec2c1314607500d32bf5edd3be5a8454afb29a7d53c2072f5f7f1'
+SUDO_MODE_NOTICE = {
+    'pt-BR': 'Trocar a permissão de 0640 para 0440 da regra sudo autorizada e conferir a política efetiva.',
+    'en': 'Change the authorized sudo rule mode from 0640 to 0440 and verify the effective policy.',
+}
 
 # Installed separately by an access plan. A request cannot supply the driver.
 GATE_DRIVER = Path('/usr/local/lib/raspberry-admin-approval/gate-hold-v1.sh')
@@ -126,7 +150,16 @@ def read_regular(path, maximum=8 * 1024 * 1024, folder=None):
 
 
 def read_json(path):
-    return c.decode(read_regular(path, 262144)[0])
+    body, _ = read_regular(path, 262144)
+    need(len(body) <= 262144, 'file_refused')
+    return decode_json(body)
+
+
+def decode_json(body):
+    try:
+        return c.decode(body)
+    except (RecursionError, UnicodeError):
+        raise ValueError('json_refused') from None
 
 
 @contextlib.contextmanager
@@ -161,8 +194,9 @@ def live(path):
 
 
 def target(text):
+    need(type(text) is str, 'target_refused')
     path = Path(text)
-    need(type(text) is str and text.isprintable() and path.is_absolute() and str(path) == text
+    need(text.isprintable() and path.is_absolute() and str(path) == text
          and '..' not in path.parts and any(root in path.parents for root in ROOTS)
          and not REFUSED.search(text), 'target_refused')
     return path
@@ -182,9 +216,12 @@ def level(plan):
 
 def coherent(plan):
     """The title the owner reads must match what is touched."""
-    for item in plan['files']:
-        path, domain = Path(item['path']), plan['domain']
-        need(not CONTROL.search(item['path']) or domain == 'access', 'domain_refused')
+    paths = [item['path'] for item in plan['files']]
+    if exceptional(plan):
+        paths += plan.get('script_targets', [])
+    for name in paths:
+        path, domain = Path(name), plan['domain']
+        need(not CONTROL.search(name) or domain == 'access', 'domain_refused')
         need(HOUSE in path.parents or domain not in ('backup', 'home-assistant'), 'domain_refused')
         need(domain != 'home-assistant' or HOUSE / 'homeassistant' in path.parents, 'domain_refused')
 
@@ -211,7 +248,7 @@ def gate_driver(plan):
 
 def gate_check(plan):
     marker = STATE / GATE_MARKER
-    if plan['schema'] == 1:
+    if plan['schema'] != 2:
         # Keep the release path intact during a maintenance window.
         if os.path.lexists(marker):
             need(not any(GATE_DRIVER.parent in Path(i['path']).parents or
@@ -230,15 +267,35 @@ def gate_check(plan):
 
 
 def facts(plan):
+    if 'operation' in plan:
+        return SUDO_MODE_NOTICE
     if plan.get('schema') == 2:
         gate = plan['gate_hold']
         ref = gate['engagement'] or digest(plan)
         suffix = f" {GATE_COPY} {gate['driver_sha256'][:12]} / {ref[:12]}."
         return {'pt-BR': 'Executa como administrador a proteção dos dois portões.' + suffix,
                 'en': 'Runs the two-gate protection as administrator.' + suffix}
+    if controller_successor(plan):
+        return {'pt-BR': f'Troca apenas o controlador {PROGRAM}. Verificações isoladas após o aceite.',
+                'en': f'Replaces only the controller {PROGRAM}. Isolated checks after approval.'}
     files = plan['files']
     ordered = sorted(files, key=lambda i: (not CONTROL.search(i['path']), HOUSE in Path(i['path']).parents, i['after'] is not None))
-    names = [str(Path(i['path']).relative_to(HOUSE)) if HOUSE in Path(i['path']).parents else i['path'] for i in ordered][:3]
+    names = [str(Path(i['path']).relative_to(HOUSE)) if HOUSE in Path(i['path']).parents else i['path']
+             for i in (ordered if exceptional(plan) else ordered[:3])]
+    if exceptional(plan):
+        targets = plan.get('script_targets', [])
+        folders = {}
+        for name in names:
+            path = Path(name)
+            folders.setdefault(str(path.parent), []).append(path.name)
+        names = [folder + '/' + ('{' + ', '.join(group) + '}' if len(group) > 1 else group[0])
+                 for folder, group in folders.items()]
+        return {'pt-BR': 'Alcance: ' + ', '.join(names or ['sem arquivos diretos']) +
+                ('. Scripts após aceite (root): ' + ', '.join(targets or ['conferência'])
+                 if plan['scripts'] else ''),
+                'en': 'Scope: ' + ', '.join(names or ['no direct files']) +
+                ('. Scripts after approval (root): ' + ', '.join(targets or ['checks'])
+                 if plan['scripts'] else '')}
     more = len(files) - len(names)
     gone = sum(i['after'] is None for i in files)
     control = any(CONTROL.search(i['path']) for i in files)
@@ -249,22 +306,282 @@ def facts(plan):
         parts += [script] if plan['scripts'] else []
         parts += [own] if control else []
         return '; '.join(parts) + '.'
+    pt, en = 'executa programa como administrador', 'runs a program as administrator'
     value = {'pt-BR': 'Alcance: ' + text('{} arquivo(s)', ' e mais {}', '{} removido(s)',
-                                         'executa programa como administrador', 'altera o controle de aprovação'),
+                                         pt, 'altera o controle de aprovação'),
              'en': 'Scope: ' + text('{} file(s)', ' and {} more', '{} removed',
-                                    'runs a program as administrator', 'changes the approval control')}
+                                    en, 'changes the approval control')}
+    if 'recovery' in plan:
+        incident = plan['recovery']['plan_sha256'][:32]
+        value['pt-BR'] += f' Recuperação do incidente {incident}.'
+        value['en'] += f' Recovery of incident {incident}.'
     need(all(len(v) <= 400 for v in value.values()), 'summary_refused')
     return value
 
 
-def validate(plan):
-    need(type(plan) is dict and type(plan.get('schema')) is int and plan['schema'] in (1, 2), 'plan_refused')
+def notice_reference(plan):
+    return digest(['admin-owner-notice-v1', plan, facts(plan)])
+
+
+def notice(plan):
+    scope = facts(plan)
+    if not exceptional(plan):
+        return plan['summary'], scope
+    full = exception_notice(plan, scope)
+    if len(raw(full)) <= 3400:
+        return full
+    return exception_notice(plan, scope, compact=True)
+
+
+def exception_notice(plan, scope, *, compact=False):
+    def excerpt(text, limit):
+        text = text.strip()
+        return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+
+    summary, detail = {}, {}
+    review = plan['review']
+    rounds = review['rounds']
+    correction = review.get('correction')
+    version = (correction if correction is not None else rounds[-1])['candidate_sha256'][:12]
+    for lang, warning in (
+            ('pt-BR', f'ATENÇÃO: {len(rounds)} PARECERES DESFAVORÁVEIS. Decisão excepcional.'),
+            ('en', f'WARNING: {len(rounds)} UNFAVOURABLE REVIEWS. Exceptional decision.')):
+        labels = ('Ajustes', 'Testes', 'Riscos') if lang == 'pt-BR' else ('Changes', 'Checks', 'Risks')
+        if correction is not None:
+            warning += ' ' + CORRECTION_NOTICE[lang]
+        warning += f" {'Versão' if lang == 'pt-BR' else 'Version'} {version}."
+        effects = review.get('owner_summary', plan['summary'])[lang]
+        entries = [warning]
+        for round_ in rounds:
+            entries.append(f"[{round_['round']}] " + ' / '.join(o[lang] for o in round_['objections']))
+        if correction is not None:
+            entries.extend(f'{label} {correction[key][lang]}' for label, key in zip(labels, CORRECTION_TEXTS))
+        entries += [effects, scope[lang]]
+        # Keep the alert and the objections ahead of the proposed effect.
+        # Never discard or truncate a supplied objection to fit the channel.
+        message = ' '.join(entries)
+        split = message.rfind(' ', len(warning), 241)
+        if compact or split <= 0 or len(message) - split - 1 > 400 or not message[split + 1:].strip():
+            ref = f'inspect {digest(plan)[:32]} {notice_reference(plan)}'
+            added = sum(item['before'] is None for item in plan['files'])
+            removed = sum(item['after'] is None for item in plan['files'])
+            changed = len(plan['files']) - added - removed
+            targets = len(plan.get('script_targets', ()))
+            counts = (f'{added} adições, {changed} alterações, {removed} remoções'
+                      if lang == 'pt-BR' else f'{added} additions, {changed} changes, {removed} removals')
+            if controller_successor(plan):
+                counts += ', troca do controlador' if lang == 'pt-BR' else ', controller replacement'
+            elif plan['scripts']:
+                counts += (f', scripts root com {targets} alvos'
+                           if lang == 'pt-BR' else f', root scripts with {targets} targets')
+            guidance = 'Leia íntegra antes de decidir' if lang == 'pt-BR' else 'Read full evidence before deciding'
+            if correction is not None:
+                summary[lang] = f'{warning} {excerpt(effects, 100)}'
+                changes = excerpt(correction['changes'][lang], 70)
+                remaining = excerpt(correction['remaining'][lang], 70)
+                detail[lang] = f'{labels[0]} {changes} {labels[2]} {remaining} ({counts}). {guidance}. {ref}'
+                continue
+            message = f'{warning} {effects} ({counts}). {guidance}. {ref}'
+            # Keep the command and both identifiers in one field.
+            split = message.rfind(' ', len(warning), min(241, message.index(ref)))
+            need(split > 0, 'exception_notice_too_long')
+        summary[lang], detail[lang] = message[:split], message[split + 1:]
+    bilingual(summary, 240, 'exception_notice_too_long')
+    bilingual(detail, 400, 'exception_notice_too_long')
+    return summary, detail
+
+
+def sudo_rule(path):
+    # Pin the installed rule without embedding the local account identifier.
+    need(type(path) is str and path.isascii() and sha(path.encode()) == SUDO_RULE_PATH_SHA256,
+         'operation_refused')
+    rule = Path(path)
+    need(re.fullmatch(r'99-[a-z_][a-z0-9_-]*-admin', rule.name), 'operation_refused')
+    return rule
+
+
+def validate_operation(plan):
+    operation = plan['operation']
+    exact(operation, ('name',), 'operation_refused')
+    need(operation['name'] == 'sudo-mode'
+         and plan['schema'] == 1 and plan['domain'] == 'access' and plan['risk'] == 'high'
+         and plan['scripts'] == {} and not {'script_targets', 'rollback_flow_sha256'} & plan.keys()
+         and type(plan['files']) is list, 'operation_refused')
+    files = plan['files']
+    need(len(files) == 1, 'operation_refused')
+    item, = files
+    exact(item, ('path', 'source', 'before', 'after'), 'operation_refused')
+    before, after = item['before'], item['after']
+    need(sudo_rule(item['path']) and item['source'] is None
+         and type(before) is list and len(before) == 4 and valid_id(before[0], SHA)
+         and before[1:] == [0o640, 0, 0] and after == [before[0], 0o440, 0, 0]
+         and all(type(n) is int for n in before[1:] + after[1:]), 'operation_refused')
+
+
+def exceptional(plan):
+    return plan.get('schema') == EXCEPTION_SCHEMA
+
+
+def bilingual(item, limit, reason):
+    exact(item, ('pt-BR', 'en'), reason)
+    need(all(type(v) is str and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= limit
+             for v in item.values()), reason)
+
+
+def exception_draft(plan):
+    return {key: value for key, value in plan.items() if key != 'review'}
+
+
+def candidate_sha256(review, draft):
+    return digest(['admin-exception-draft-v1', review['delivery_id'], review['author_id'], draft])
+
+
+def exception_scope(plan):
+    files = {item['path'] for item in plan['files']}
+    if len(files) == 1 and not plan['scripts'] and plan['files'][0]['before'] is None:
+        path, = files
+        if PC_INSTALL_MARKER.fullmatch(path):
+            files = {'/usr/local/lib/pc-install-<sha256>.json'}
+    return files, set(plan.get('script_targets', ())), set(plan['scripts'])
+
+
+def same_or_narrower_scope(previous, current):
+    return previous['domain'] == current['domain'] and all(
+        new <= old for old, new in zip(exception_scope(previous), exception_scope(current)))
+
+
+def validate_correction_scope(reviewed, plan):
+    need(same_or_narrower_scope(reviewed, plan) and reviewed['baseline'] == plan['baseline'],
+         'exception_correction_scope')
+    old = {item['path']: item for item in reviewed['files']}
+    if len(old) == 1 and len(plan['files']) == 1 and all(
+            PC_INSTALL_MARKER.fullmatch(item['path']) for item in [*old.values(), *plan['files']]):
+        old = {plan['files'][0]['path']: reviewed['files'][0]}
+    for item in plan['files']:
+        prior = old.get(item['path'])
+        after = item['after']
+        need(prior is not None and item['before'] == prior['before']
+             and (after is None) == (prior['after'] is None)
+             and (after is None or (after[2:] == prior['after'][2:] and not after[1] & ~prior['after'][1])),
+             'exception_correction_scope')
+
+
+def declared_targets(plan):
+    return {item['path'] for item in plan['files']} | set(plan.get('script_targets', ()))
+
+
+def overlaps_targets(one, two):
+    return any(a == b or a in b.parents or b in a.parents for a in map(Path, one) for b in map(Path, two))
+
+
+def validate_exception_scope(plan, *, draft=False, legacy_early_draft=False):
+    need((draft or plan['risk'] == 'high') and ('apply' not in plan['scripts'] or 'script_targets' in plan),
+         'exception_scope_refused')
+    if not legacy_early_draft and controller_successor(plan):
+        return
+    paths = declared_targets(plan)
+    protected = exception_protected_paths()
+    if legacy_early_draft:
+        root = HOUSE / 'nodered'
+        node_red_paths = {path for path in paths if overlaps_targets((path,), (root,))}
+        need(all(root in Path(path).parents for path in node_red_paths)
+             and node_red_paths.isdisjoint(item['path'] for item in plan['files']), 'exception_scope_refused')
+        protected -= {str(root)}
+    need(not overlaps_targets(paths, protected)
+         and not any(CONTROL.search(path) or NODERED_SELECTION_CONTROL.search(path) for path in paths)
+         and all(item['source'] != 'release.json' for item in plan['files']), 'exception_scope_refused')
+
+
+def controller_successor(plan):
+    if not exceptional(plan) or plan['domain'] != 'access' or len(plan['files']) != 1:
+        return False
+    item, = plan['files']
+    return (item['path'] == str(PROGRAM) and item['source'] == 'admin_approval.py'
+            and item['before'] is not None and item['after'] is not None
+            and item['before'][1:] == item['after'][1:] == [0o644, 0, 0]
+            and set(plan['scripts']) == {PRECHECK, 'check'} and 'script_targets' not in plan)
+
+
+def exception_protected_paths():
+    return authorizer_targets() | {str(RELEASE_DIR), str(ADMIN), str(NODERED_DOSSIER), str(STATE),
+                                   str(REQUESTS), str(c.OWNER_STATE), str(c.POLICY), str(HOUSE / 'nodered'),
+                                   '/usr/local/lib/raspberry-nodered-owner', '/etc/raspberry-nodered-owner',
+                                   '/var/lib/raspberry-nodered-review-pc'}
+
+
+def validate_exception_review(plan):
+    review = plan['review']
+    fields = ('verdict', 'delivery_id', 'author_id', 'rounds')
+    if type(review) is dict and 'owner_summary' in review:
+        fields += ('owner_summary',)
+        bilingual(review['owner_summary'], 240, 'exception_review_refused')
+    if type(review) is dict and 'correction' in review:
+        fields += ('correction',)
+    exact(review, fields, 'exception_review_refused')
+    rounds = review['rounds']
+    need(review['verdict'] == 'objected' and valid_id(review['delivery_id']) and valid_id(review['author_id'])
+         and type(rounds) is list and len(rounds) >= 3, 'exception_review_refused')
+    correction = review.get('correction')
+    final_sha256 = candidate_sha256(review, exception_draft(plan))
+    if 'correction' in review:
+        exact(correction, ('candidate_sha256', *CORRECTION_TEXTS), 'exception_correction_refused')
+        need(correction['candidate_sha256'] == final_sha256, 'exception_candidate_changed')
+        for key in CORRECTION_TEXTS:
+            bilingual(correction[key], 400, 'exception_correction_refused')
+    reviewers, review_ids, reports = {review['author_id']}, set(), set()
+    previous = None
+    for number, round_ in enumerate(rounds, 1):
+        exact(round_, ('round', 'previous_sha256', 'review_id', 'reviewer_id', 'verdict',
+                       'candidate_sha256', 'draft', 'source', 'sha256', 'objections'), 'exception_review_refused')
+        need(type(round_['round']) is int and round_['round'] == number
+             and round_['previous_sha256'] == previous and round_['verdict'] == 'objected'
+             and all(valid_id(round_[k]) for k in ('review_id', 'reviewer_id'))
+             and all(valid_id(round_[k], SHA) for k in ('candidate_sha256', 'sha256'))
+             and valid_id(round_['source'], NAME), 'exception_review_refused')
+        reviewer, review_id, report = (round_[k] for k in ('reviewer_id', 'review_id', 'sha256'))
+        need(reviewer not in reviewers and review_id not in review_ids and report not in reports,
+             'exception_review_duplicate')
+        reviewers.add(reviewer)
+        review_ids.add(review_id)
+        reports.add(report)
+        objections = round_['objections']
+        need(type(objections) is list and objections, 'exception_review_refused')
+        for objection in objections:
+            bilingual(objection, 400, 'exception_review_refused')
+        if number == len(rounds):
+            if correction is None:
+                need(round_['candidate_sha256'] == final_sha256, 'exception_candidate_changed')
+            else:
+                need(round_['draft'] is not None and round_['candidate_sha256'] != final_sha256,
+                     'exception_correction_refused')
+        if number != len(rounds) or round_['draft'] is not None:
+            exact(round_['draft'], ('source', 'sha256'), 'exception_review_refused')
+            need(valid_id(round_['draft']['source'], NAME) and valid_id(round_['draft']['sha256'], SHA),
+                 'exception_review_refused')
+        previous = digest(round_)
+
+
+def validate(plan, *, draft=False, legacy_early_draft=False):
+    need(type(plan) is dict and type(plan.get('schema')) is int and plan['schema'] in (1, 2, EXCEPTION_SCHEMA),
+         'plan_refused')
+    exception = exceptional(plan)
+    need(not draft or exception, 'exception_scope_refused')
+    need(not legacy_early_draft or draft, 'exception_scope_refused')
     gate_plan = plan['schema'] == 2
-    fields = ('schema', 'domain', 'risk', 'reason', 'baseline', 'summary', 'review', 'files', 'scripts')
-    extra = ('gate_hold',) if gate_plan else tuple(
-        key for key in ('script_targets', 'rollback_flow_sha256') if key in plan)
+    fields = ('schema', 'domain', 'risk', 'reason', 'baseline', 'summary', 'files', 'scripts')
+    if not draft:
+        fields += ('review',)
+    extra = ('gate_hold',) if gate_plan else ()
+    if exception and 'script_targets' in plan:
+        extra += ('script_targets',)
+    elif not exception:
+        extra += tuple(key for key in ('script_targets', 'rollback_flow_sha256', 'operation', 'recovery')
+                       if key in plan and (not gate_plan or key == 'operation'))
     exact(plan, fields + extra)
-    need(plan['domain'] in DOMAINS and plan['risk'] in ('medium', 'high'), 'plan_refused')
+    if 'operation' in plan:
+        validate_operation(plan)
+    need(plan['domain'] in DOMAINS and plan['risk'] in (('low', 'medium', 'high') if draft else ('medium', 'high')),
+         'plan_refused')
     if gate_plan:
         gate = plan['gate_hold']
         exact(gate, ('action', 'driver_plan', 'driver_sha256', 'baseline_sha256', 'engagement'))
@@ -275,17 +592,16 @@ def validate(plan):
              (gate['engagement'] is None if gate['action'] == 'engage' else valid_id(gate['engagement'], SHA)) and
              plan['summary'] == GATE_NOTICE[gate['action']], 'gate_plan_refused')
     need(all(type(plan[k]) is str and 1 <= len(plan[k].strip()) <= 2000 for k in ('reason', 'baseline')), 'plan_refused')
-    exact(plan['summary'], ('pt-BR', 'en'))
-    need(all(type(v) is str and v.isprintable() and 1 <= len(v.strip()) <= len(v) <= 240
-             for v in plan['summary'].values()), 'summary_refused')
-    review = plan['review']
-    exact(review, ('verdict', 'reviewer', 'source', 'sha256'))
-    need(review['verdict'] == 'approved' and type(review['reviewer']) is str and review['reviewer'].strip()
-         and type(review['source']) is str and NAME.fullmatch(review['source']) and valid_id(review['sha256'], SHA),
-         'review_missing')
+    bilingual(plan['summary'], 240, 'summary_refused')
+    if not exception:
+        review = plan['review']
+        exact(review, ('verdict', 'reviewer', 'source', 'sha256'))
+        need(review != LEGACY_DRAFT_REVIEW and review['verdict'] == 'approved'
+             and type(review['reviewer']) is str and review['reviewer'].strip()
+             and valid_id(review['source'], NAME) and valid_id(review['sha256'], SHA), 'review_missing')
     files, scripts = plan['files'], plan['scripts']
     need(type(files) is list and len(files) <= 64 and type(scripts) is dict and set(scripts) <= {*SCRIPTS, PRECHECK}
-         and (gate_plan or files or 'apply' in scripts), 'plan_refused')
+         and (gate_plan or files or 'apply' in scripts or 'recovery' in plan), 'plan_refused')
     need(set(scripts) - {PRECHECK} in (set(), {'check'}, set(SCRIPTS)), 'check_and_rollback_required')
     if 'script_targets' in plan:
         paths = plan['script_targets']
@@ -295,7 +611,7 @@ def validate(plan):
         for path in paths:
             target(path)
     seen = set()
-    for item in files:
+    for item in (() if 'operation' in plan else files):
         exact(item, ('path', 'before', 'after', 'source'))
         target(item['path'])
         need(item['path'] not in seen, 'target_refused')
@@ -304,7 +620,7 @@ def validate(plan):
             need(entry is None or type(entry) is list and len(entry) == 4 and valid_id(entry[0], SHA)
                  and all(type(n) is int and n >= 0 for n in entry[1:]) and entry[1] <= 0o777, 'file_refused')
         need(item['before'] != item['after'] and (item['after'] is None) == (item['source'] is None), 'file_refused')
-        need(item['source'] is None or NAME.fullmatch(item['source']), 'file_refused')
+        need(item['source'] is None or valid_id(item['source'], NAME), 'file_refused')
     if 'rollback_flow_sha256' in plan:
         graphs = plan['rollback_flow_sha256']
         need(plan['domain'] == 'access' and plan['risk'] == 'high'
@@ -314,17 +630,30 @@ def validate(plan):
              and len(set(graphs)) == len(graphs), 'rollback_flow_scope_invalid')
     for item in scripts.values():
         exact(item, ('source', 'sha256'))
-        need(NAME.fullmatch(item['source']) and valid_id(item['sha256'], SHA), 'script_refused')
+        need(valid_id(item['source'], NAME) and valid_id(item['sha256'], SHA), 'script_refused')
     need(not gate_plan or review['source'] != GATE_COPY, 'reserved_name')
     coherent(plan)
+    if 'recovery' in plan:
+        repair = plan['recovery']
+        exact(repair, ('plan_sha256', 'attempt_sha256'), 'recovery_scope')
+        need(all(valid_id(value, SHA) for value in repair.values()) and plan['schema'] == 1
+             and 'check' in scripts and not {'operation', 'rollback_flow_sha256'} & plan.keys(), 'recovery_scope')
+        validate_exception_scope(plan)
+    if exception:
+        validate_exception_scope(plan, draft=draft, legacy_early_draft=legacy_early_draft)
+        if draft:
+            return plan
+        validate_exception_review(plan)
     # The transport takes one line of up to 4096 bytes.
-    need(len(raw([plan['summary'], facts(plan)])) <= 3400, 'summary_refused')
+    need(len(raw(notice(plan))) <= 3400, 'summary_refused')
     return plan
 
 
 def sources(plan):
+    reviews = ([ref for r in plan['review']['rounds'] for ref in (r, r['draft']) if ref]
+               if exceptional(plan) else [plan['review']])
     return ([(i['source'], i['after'][0]) for i in plan['files'] if i['source']] +
-            [(i['source'], i['sha256']) for i in [*plan['scripts'].values(), plan['review']]])
+            [(i['source'], i['sha256']) for i in [*plan['scripts'].values(), *reviews]])
 
 
 def sealed(folder, name, expected):
@@ -333,31 +662,248 @@ def sealed(folder, name, expected):
     return body
 
 
+def check_exception_sources(folder, plan):
+    review = plan['review']
+    drafts = {(r['draft']['source'], r['draft']['sha256']) for r in review['rounds'] if r['draft'] is not None}
+    uses = list(sources(plan))
+    for round_ in review['rounds']:
+        if round_['draft'] is not None:
+            uses.remove((round_['draft']['source'], round_['draft']['sha256']))
+    names = [name for name, _ in [*uses, *drafts]]
+    need(len(names) == len(set(names)), 'exception_source_duplicate')
+    originals = []
+    for round_ in review['rounds']:
+        report = sealed(folder, round_['source'], round_['sha256'])
+        validate_exception_report(report)
+        ref = round_['draft']
+        if ref is None:
+            originals.append(exception_draft(plan))
+            continue
+        body = sealed(folder, ref['source'], ref['sha256'])
+        need(len(body) <= 262144, 'exception_review_refused')
+        originals.append(decode_json(body))
+
+    legacy_import = len(originals) == 4 and all(
+        type(draft) is dict and type(draft.get('schema')) is int
+        and draft['schema'] == 1 and draft.get('review') == LEGACY_DRAFT_REVIEW for draft in originals)
+    if legacy_import:
+        need(not controller_successor(plan), 'exception_scope_refused')
+    previous = None
+    for index, (round_, draft) in enumerate(zip(review['rounds'], originals)):
+        if type(draft) is dict and type(draft.get('schema')) is int and draft['schema'] == 1:
+            need('review' in draft and draft['review'] in (None, LEGACY_DRAFT_REVIEW), 'exception_review_refused')
+            draft = {**exception_draft(draft), 'schema': EXCEPTION_SCHEMA}
+        validate(draft, draft=True, legacy_early_draft=legacy_import and index < 2)
+        need(candidate_sha256(review, draft) == round_['candidate_sha256'], 'exception_candidate_changed')
+        if previous is not None:
+            if legacy_import and index == 1:
+                # The first two sealed drafts are evidence, not admissible candidates.
+                need(previous['domain'] == draft['domain'], 'exception_scope_changed')
+            else:
+                prior_scope = previous
+                if legacy_import and index == 2:
+                    # Map only the retired telemetry target, only for this comparison.
+                    retired = str(HOUSE / 'nodered/mcp-connections')
+                    current = str(HOUSE / 'homeassistant/.mcp-connections')
+                    prior_scope = {**previous, 'script_targets': [
+                        current if path == retired else path for path in previous.get('script_targets', ())]}
+                need(same_or_narrower_scope(prior_scope, draft), 'exception_scope_changed')
+            if legacy_import and index == 3:
+                need(same_or_narrower_scope(draft, previous), 'exception_scope_changed')
+        previous = draft
+    if 'correction' in review:
+        validate_correction_scope(previous, plan)
+    self_update = controller_successor(plan)
+    if self_update:
+        item, = plan['files']
+        validate_successor_source(sealed(folder, item['source'], item['after'][0]))
+    for item in plan['scripts'].values():
+        body = sealed(folder, item['source'], item['sha256'])
+        if not self_update:
+            need(not CONTROL.search(body.decode('utf-8', errors='replace'))
+                 and not NODERED_SELECTION_REFERENCE.search(body), 'exception_scope_refused')
+
+
+def validate_exception_report(report):
+    need(len(report) <= 262144, 'exception_review_refused')
+    try:
+        text = report.decode('utf-8-sig')
+    except UnicodeError:
+        raise ValueError('exception_review_refused') from None
+    lines = list(REVIEW_VERDICT.finditer(text))
+    need(lines and all(line[1].strip(' \t*_.\r').casefold() in (
+        'desfavorável', 'desfavoravel', 'unfavourable', 'unfavorable', 'objected', 'reprovado') for line in lines),
+         'exception_review_refused')
+    body = REVIEW_VERDICT.sub('', text)
+    need(len(re.findall(r'\w+', body)) >= 12
+         and sum(len(re.findall(r'\w+', line)) >= 4 for line in body.splitlines()) >= 2,
+         'exception_review_refused')
+
+
+def check_exception_delivery(base, plan):
+    review = plan['review']
+    ids = {r['review_id'] for r in review['rounds']}
+    reports = {r['sha256'] for r in review['rounds']}
+    prior = []
+    expired = []
+    for folder in STATE.iterdir():
+        if folder == base or not valid_id(folder.name) or not os.path.lexists(folder / 'plan.json'):
+            continue
+        other = read_json(folder / 'plan.json')
+        if not exceptional(other):
+            continue
+        evidence = validate(other)['review']
+        if evidence['delivery_id'] == review['delivery_id']:
+            need(extends_history(evidence, review) and outcome(folder) is None
+                 and not any(os.path.lexists(folder / marker) for marker in ('script-started', 'precheck-start'))
+                 and not any((folder / 'backup').iterdir()) and not any(folder.glob('*.log')),
+                 'exception_delivery_sealed')
+            expired.extend((folder, request) for request in requests(folder))
+            prior.append(folder.name)
+            continue
+        need(not any(r['review_id'] in ids or r['sha256'] in reports for r in evidence['rounds']),
+             'exception_review_duplicate')
+    return sorted(prior), expired
+
+
+def close_expired_requests(expired, *, allow_declined=False):
+    if not expired:
+        return []
+    # Both installed voting routes lock this exact directory before publishing
+    # a decision. Their create-only writes cannot replace the expiry receipt.
+    with locked(c.OWNER_STATE, time.time() + 10, 'owner_channel_busy', os.O_DIRECTORY):
+        info = os.lstat(c.OWNER_STATE)
+        need(stat.S_ISDIR(info.st_mode) and info.st_uid == responder()
+             and stat.S_IMODE(info.st_mode) == 0o700, 'owner_channel_unconfirmed')
+        audit = []
+        for folder, request in expired:
+            operation = request['operation_id']
+            now = time.time()
+            need(valid_id(operation) and finite_time(request['issued_at']) and finite_time(request['expires_at'])
+                 and request['issued_at'] <= now
+                 and request['issued_at'] < request['expires_at'] <= request['issued_at'] + WAIT,
+                 'exception_delivery_sealed')
+            envelope = REQUESTS / (operation + '.json')
+            published = os.path.lexists(envelope)
+            if published:
+                need(read_json(envelope) == {'uid': responder(), 'request': request}, 'owner_request_envelope_changed')
+            witness = REQUESTS.parent / 'terminal-witnesses' / (operation + '.json')
+            reply = c.OWNER_STATE / (operation + '.json')
+            record = expiry_receipt(request)
+            if os.path.lexists(reply) and not expired_without_vote(request):
+                last = min(now, math.nextafter(request['expires_at'], -math.inf))
+                decision = c.read_owner_decision(request, responder(), last) if published else None
+                need((allow_declined and decision == 'declined')
+                     or (decision == 'approved' and now >= request['expires_at']), 'exception_delivery_sealed')
+                vote = read_json(reply)
+                if vote['channel'] == 'terminal':
+                    need(os.path.lexists(witness) and c.sealed_json(witness) == vote, 'exception_delivery_sealed')
+                else:
+                    need(not os.path.lexists(witness), 'exception_delivery_sealed')
+                record = {'decision': 'expired_after_approval' if decision == 'approved' else 'declined',
+                          'request_sha256': digest(request),
+                          ('approval_sha256' if decision == 'approved' else 'decline_sha256'): digest(vote)}
+            else:
+                need(now >= request['expires_at'] and not os.path.lexists(witness), 'exception_delivery_sealed')
+            audit.append((folder, operation, reply, record))
+        for folder, operation, reply, record in audit:
+            if record['decision'] != 'expired_without_vote' or allow_declined:
+                marker = folder / ('retired-' + operation + '.json')
+                if os.path.lexists(marker):
+                    need(read_json(marker) == record, 'exception_delivery_sealed')
+                else:
+                    write_new(marker, raw(record) + b'\n')
+            if record['decision'] == 'expired_without_vote' and not os.path.lexists(reply):
+                write_new(reply, raw(record) + b'\n')
+        return [dict(record, operation_id=operation) for _, operation, _, record in audit]
+
+
+def expiry_receipt(request):
+    return {'decision': 'expired_without_vote', 'request_sha256': digest(request)}
+
+
+def expired_without_vote(request):
+    path = c.OWNER_STATE / (request['operation_id'] + '.json')
+    if not os.path.lexists(path):
+        return False
+    info = os.lstat(path)
+    return info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o600 and read_json(path) == expiry_receipt(request)
+
+
+def extends_history(old, new):
+    if old['author_id'] != new['author_id'] or len(old['rounds']) > len(new['rounds']):
+        return False
+    if len(old['rounds']) == len(new['rounds']):
+        prior = old.get('correction', old['rounds'][-1])
+        if 'correction' not in new or new['correction']['candidate_sha256'] == prior['candidate_sha256']:
+            return False
+    for previous, current in zip(old['rounds'], new['rounds']):
+        excluded = {'previous_sha256'}
+        if previous['draft'] is None:
+            excluded.add('draft')
+        if any(previous[k] != current[k] for k in previous.keys() - excluded):
+            return False
+    return True
+
+
+def current_exception(base, plan):
+    if exceptional(plan):
+        for folder in STATE.iterdir():
+            if folder != base and valid_id(folder.name):
+                history = optional_record(folder / 'supersedes.json')
+                need(history is None or base.name not in history, 'exception_superseded')
+        for request in requests(base):
+            operation = request['operation_id']
+            need(valid_id(operation) and not os.path.lexists(base / ('retired-' + operation + '.json')),
+                 'exception_delivery_sealed')
+
+
 def prepare(folder):
     """Seal a reviewed plan. Changes nothing in the house."""
     folder = Path(folder)
     plan = validate(read_json(folder / 'plan.json'))
+    with exclusive(time.time() + 10):
+        return seal_plan(folder, plan)
+
+
+def seal_plan(folder, plan):
     plan_id = digest(plan)[:32]
     base = STATE / plan_id
-    if base.exists():
-        load(plan_id)
+    if os.path.lexists(base):
+        _, stored = load(plan_id)
+        need(stored == plan, 'plan_changed')
         return plan_id
+    prior, expired = check_exception_delivery(base, plan) if exceptional(plan) else ([], [])
     driver = gate_driver(plan) if plan['schema'] == 2 else None
     scripts = {i['source'] for i in plan['scripts'].values()}
     temp = STATE / ('.' + secrets.token_hex(8))
-    for name in ('', 'backup', 'requests', 'source'):
-        (temp / name).mkdir(0o700)
-    for name, expected in sources(plan):
-        body = sealed(folder, name, expected)
-        need(name not in scripts or not LOCKED.search(body), 'script_needs_house_lock')
-        if not (temp / 'source' / name).exists():
-            write_new(temp / 'source' / name, body)
-    if driver is not None:
-        write_new(temp / 'source' / GATE_COPY, driver)
-    write_new(temp / 'plan.json', raw(plan) + b'\n')
-    os.rename(temp, base)
-    sync_folder(STATE)
-    load(plan_id)
+    temp.mkdir(0o700)
+    try:
+        for name in ('backup', 'requests', 'source'):
+            (temp / name).mkdir(0o700)
+        for name, expected in sources(plan):
+            body = sealed(folder, name, expected)
+            need(name not in scripts or not LOCKED.search(body), 'script_needs_house_lock')
+            path = temp / 'source' / name
+            if path.exists():
+                sealed(temp, name, expected)
+            else:
+                write_new(path, body)
+        if exceptional(plan):
+            check_exception_sources(temp, plan)
+        if prior:
+            write_new(temp / 'supersedes.json', raw(prior) + b'\n')
+        if driver is not None:
+            write_new(temp / 'source' / GATE_COPY, driver)
+        write_new(temp / 'plan.json', raw(plan) + b'\n')
+        closures = close_expired_requests(expired)
+        if closures:
+            write_new(temp / 'expired-requests.json', raw(closures) + b'\n')
+        os.rename(temp, base)
+        sync_folder(STATE)
+    finally:
+        if temp.exists():
+            shutil.rmtree(temp)
     return plan_id
 
 
@@ -368,8 +914,14 @@ def load(plan_id):
     need(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700, 'state_refused')
     plan = validate(read_json(base / 'plan.json'))
     need(digest(plan)[:32] == plan_id, 'plan_changed')
-    for name, expected in sources(plan):
-        sealed(base, name, expected)
+    if exceptional(plan):
+        check_exception_sources(base, plan)
+        for item in plan['files']:
+            if item['source'] is not None:
+                sealed(base, item['source'], item['after'][0])
+    else:
+        for name, expected in sources(plan):
+            sealed(base, name, expected)
     if plan['schema'] == 2:
         sealed(base, GATE_COPY, plan['gate_hold']['driver_sha256'])
     return base, plan
@@ -398,8 +950,21 @@ def mounted(paths):
 
 def untouched(plan):
     gate_check(plan)
-    need(all(live(target(i['path'])) == i['before'] for i in plan['files']), 'baseline_changed')
+    if exceptional(plan):
+        check_exception_script_targets(plan)
+    need(all(file_image(plan, item) == item['before'] for item in plan['files']), 'baseline_changed')
     need('apply' in plan['scripts'] or not mounted([i['path'] for i in plan['files']]), 'container_mount_needs_script')
+
+
+def check_exception_script_targets(plan):
+    for name in plan.get('script_targets', ()):
+        path = target(name)
+        with parent(path) as directory:
+            try:
+                info = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'script_target_scope_invalid')
 
 
 @contextlib.contextmanager
@@ -415,7 +980,11 @@ def locked(path, deadline, busy, flags=0):
             except BlockingIOError:
                 need(time.time() < deadline, busy)
                 time.sleep(1)
-        yield
+        HELD_LOCKS.append(fd)
+        try:
+            yield
+        finally:
+            HELD_LOCKS.remove(fd)
     finally:
         os.close(fd)
 
@@ -473,7 +1042,7 @@ def channel_requests():
     return [r for folder in STATE.glob('[0-9a-z]*') if (folder / 'requests').is_dir() for r in requests(folder)]
 
 
-def send(base, domain, risk, summary, binding, scope=None):
+def check_channel_slot(base):
     now = time.time()
     sent = channel_requests()
     need(not any(now < r['expires_at'] and answered(r) not in ('approved', 'declined') for r in sent),
@@ -486,6 +1055,11 @@ def send(base, domain, risk, summary, binding, scope=None):
             need(used + 3 <= CHANNEL_DAILY, 'gate_release_capacity')
         need(used < CHANNEL_DAILY, 'request_limit')
     need(sum(now - r['issued_at'] < DAY for r in requests(base)) < PLAN_DAILY, 'request_limit')
+    return now
+
+
+def send(base, domain, risk, summary, binding, scope=None):
+    now = check_channel_slot(base)
     request = {'operation_id': secrets.token_hex(16), 'level': risk, 'summary': summary, 'domain': domain,
                'issued_at': now, 'expires_at': now + WAIT, 'binding_sha256': digest(binding)}
     if risk == 'high':
@@ -517,19 +1091,67 @@ def binding(plan):
     return [plan, c.owner_identities(), sha(Path(__file__).read_bytes())]
 
 
+def check_program_unchanged(plan):
+    try:
+        current = Path(__file__).read_bytes()
+    except OSError:
+        raise ValueError('program_changed') from None
+    need(sha(current) == LOADED_PROGRAM_SHA256 and PROTOCOL.encode() in current, 'program_changed')
+
+
+def overlapping_exception_effect(left, right):
+    if not (exceptional(left) or exceptional(right)):
+        return False
+    for a in left['files']:
+        for b in right['files']:
+            if a['path'] == b['path'] and (a['after'] == b['after'] or
+                                          a['after'] and b['after'] and a['after'][0] == b['after'][0]):
+                return True
+    for phase in ('apply', 'check'):
+        a, b = left['scripts'].get(phase), right['scripts'].get(phase)
+        if a and b and a['sha256'] == b['sha256'] and (
+                not left.get('script_targets') or not right.get('script_targets')
+                or overlaps_targets(left['script_targets'], right['script_targets'])):
+            return True
+    return False
+
+
 def check_declines(base, plan):
     now = time.time()
     for folder in STATE.glob('[0-9a-f]*'):
-        if declined(folder) and (folder == base or effect(read_json(folder / 'plan.json')) == effect(plan)
-                                 and any(now - r['issued_at'] < DAY for r in requests(folder))):
+        if not declined(folder):
+            continue
+        if folder == base:
             raise ValueError('plan_declined')
+        if any(now - r['issued_at'] < DAY for r in requests(folder)):
+            other = read_json(folder / 'plan.json')
+            need(effect(other) != effect(plan) and not overlapping_exception_effect(other, plan), 'plan_declined')
+
+
+def check_exception_requests(base, plan):
+    paths = declared_targets(plan)
+    for folder in STATE.glob('[0-9a-f]*'):
+        if folder == base or os.path.lexists(folder / 'attempt.json'):
+            continue
+        pending = [r for r in requests(folder) if time.time() < r['expires_at'] and
+                   answered(r) in (None, 'approved')]
+        if pending:
+            other = read_json(folder / 'plan.json')
+            need(not (exceptional(other) or exceptional(plan))
+                 or not overlaps_targets(paths, declared_targets(other)), 'exception_request_conflict')
 
 
 def check_request_preconditions(base, plan):
     untouched(plan)
     check_dossier_rounds(base, plan)
     check_rollback_flow(plan)
-    script(base, plan, PRECHECK)
+    check_release_children(base, plan)
+    check_program_unchanged(plan)
+    if overlaps_targets(declared_targets(plan), authorizer_targets()):
+        with house_lock(time.time() + 10):
+            check_controller_transition(base, plan)
+    if not exceptional(plan) and 'recovery' not in plan:
+        script(base, plan, PRECHECK)
 
 
 def recover_owner_request(base, plan, request):
@@ -548,9 +1170,19 @@ def recover_owner_request(base, plan, request):
 def ask(plan_id):
     with exclusive(time.time() + 10):
         base, plan = load(plan_id)
+        current_exception(base, plan)
+        if exceptional(plan):
+            need(not any(expired_without_vote(r) for r in requests(base)), 'exception_delivery_sealed')
+        check_program_unchanged(plan)
         need(not os.path.lexists(base / 'attempt.json'), 'plan_consumed')
+        check_operation_reconciled(base, plan)
         check_declines(base, plan)
+        check_exception_requests(base, plan)
         request = reusable_request(base, plan)
+        if not request:
+            check_channel_slot(base)
+            check_request_preconditions(base, plan)
+        require_administrative_turn(base, plan)
         if request:
             path = REQUESTS / (request['operation_id'] + '.json')
             if os.path.lexists(path):
@@ -558,8 +1190,9 @@ def ask(plan_id):
             else:
                 recover_owner_request(base, plan, request)
             return request
-        check_request_preconditions(base, plan)
-        return send(base, plan['domain'], level(plan), plan['summary'], binding(plan), facts(plan))
+        check_program_unchanged(plan)
+        summary, scope = notice(plan)
+        return send(base, plan['domain'], level(plan), summary, binding(plan), scope)
 
 
 def reusable_request(base, plan):
@@ -567,10 +1200,18 @@ def reusable_request(base, plan):
     matching = sorted(requests(base), key=lambda r: r['issued_at'], reverse=True)
     for request in matching:
         now = time.time()
-        if (now < request['expires_at'] and request['binding_sha256'] == expected
+        if (now < request['expires_at'] and request_matches(plan, request, expected)
                 and c.read_owner_decision(request, responder(), now) in ('pending', 'approved')):
             return request
     return None
+
+
+def request_matches(plan, request, expected):
+    summary, scope = notice(plan)
+    return (request['binding_sha256'] == expected and request['level'] == level(plan)
+            and request['summary'] == summary and request.get('domain') == plan['domain']
+            and request.get('facts') == scope
+            and (not exceptional(plan) or request.get('confirmation') == 'single_v1'))
 
 
 def reusable(plan_id):
@@ -689,12 +1330,13 @@ def unit(base, name):
 
 def systemd(*args):
     return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          timeout=330, env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C.UTF-8'})
+                          timeout=330, pass_fds=tuple(HELD_LOCKS) if args[0] == '/usr/bin/systemd-run' else (),
+                          env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C.UTF-8'})
 
 
-def stopped(base):
+def stopped(base, *, include_precheck=False):
     """The unit outlives a killed client, so its end is confirmed, not assumed."""
-    for name in SCRIPTS:
+    for name in (*SCRIPTS, PRECHECK) if include_precheck else SCRIPTS:
         systemd('/usr/bin/systemctl', 'stop', unit(base, name))
         state = systemd('/usr/bin/systemctl', 'is-active', unit(base, name)).stdout.strip()
         need(state in (b'inactive', b'failed', b'unknown'), 'script_still_running')
@@ -703,14 +1345,33 @@ def stopped(base):
 def execute(base, name, path):
     """Capped, so that a reviewed script cannot take the house down by load."""
     # Even if the client disappears, systemd must not overlap gate operations.
-    service = GATE_UNIT if name == 'gate' else unit(base, name)
+    phase = name.removeprefix('exception-').removeprefix('controller-')
+    service = GATE_UNIT if phase == 'gate' else unit(base, phase)
     # The review guarantees that a precheck only reads. These limits stop direct file
     # writes by mistake; root with the Docker socket could still act on purpose.
-    limits = PRECHECK_LIMITS if name == PRECHECK else []
+    limits = PRECHECK_LIMITS if phase == PRECHECK else []
+    command = ('/bin/bash', '-o', 'pipefail', '-c', '/bin/bash "$1" 2>&1 | /usr/bin/tail -c 16384', name, str(path))
+    if name.startswith('controller-'):
+        # The manager loads the sealed script for an isolated, non-root unit.
+        # No privileged sockets or host-writable directories are available.
+        limits = ['-p', f'LoadCredential=stage.sh:{path}', '-p', 'DynamicUser=yes',
+                  '-p', 'NoNewPrivileges=yes', '-p', 'CapabilityBoundingSet=',
+                  '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes',
+                  '-p', 'PrivateTmp=yes', '-p', 'PrivateDevices=yes', '-p', 'PrivateNetwork=yes',
+                  '-p', 'RestrictNamespaces=yes', '-p', 'ProtectProc=invisible',
+                  '-p', 'ProtectKernelTunables=yes', '-p', 'ProtectControlGroups=yes',
+                  '-p', 'SystemCallArchitectures=native', '-p', 'SystemCallFilter=~@network-io io_uring_setup',
+                  '-p', 'RuntimeMaxSec=60']
+        command = ('/bin/bash', '-o', 'pipefail', '-c',
+                   '/bin/bash "$CREDENTIALS_DIRECTORY/stage.sh" 2>&1 | /usr/bin/tail -c 16384')
+    elif phase != name:
+        readonly = ' '.join('-' + path for path in sorted(exception_protected_paths()))
+        limits = [*limits, '-p', f'ReadOnlyPaths={readonly}', '-p',
+                  'CapabilityBoundingSet=~CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_SYS_MODULE CAP_SYS_RAWIO']
     result = systemd('/usr/bin/systemd-run', '--expand-environment=no', '--quiet', '--wait', '--pipe', '--collect', '--unit', service,
                      '-p', 'CPUQuota=50%', '-p', 'MemoryMax=512M', '-p', 'MemorySwapMax=0', '-p', 'TasksMax=64',
                      '-p', 'IOWeight=20', '-p', 'RuntimeMaxSec=240', '-p', 'TimeoutStopSec=10', *limits,
-                     '/bin/bash', '-o', 'pipefail', '-c', '/bin/bash "$1" 2>&1 | /usr/bin/tail -c 16384', name, str(path))
+                     *command)
     write_new(base / f'{name}-{secrets.token_hex(4)}.log', result.stdout[-16384:])
     return result.returncode
 
@@ -718,8 +1379,91 @@ def execute(base, name, path):
 def script(base, plan, name):
     if name in plan['scripts']:
         item = plan['scripts'][name]
-        sealed(base, item['source'], item['sha256'])
-        need(execute(base, name, base / 'source' / item['source']) == 0, name + '_failed')
+        body = sealed(base, item['source'], item['sha256'])
+        if controller_successor(plan):
+            target, = plan['files']
+            image = target['before' if name == PRECHECK else 'after']
+            need(file_image(plan, target) == image, 'controller_image_changed')
+            need(execute(base, 'controller-' + name, base / 'source' / item['source']) == 0, name + '_failed')
+            need(file_image(plan, target) == image, 'controller_image_changed')
+            return
+        protected = exceptional(plan) or 'recovery' in plan
+        if protected:
+            need(not CONTROL.search(body.decode('utf-8', errors='replace'))
+                 and not NODERED_SELECTION_REFERENCE.search(body),
+                 'exception_scope_refused')
+            check_program_unchanged(plan)
+            check_exception_script_targets(plan)
+        execution = 'exception-' + name if protected else name
+        status = execute(base, execution, base / 'source' / item['source'])
+        if protected:
+            check_program_unchanged(plan)
+            check_exception_script_targets(plan)
+        need(status == 0, name + '_failed')
+
+
+def operation_command(*args):
+    try:
+        return subprocess.run(args, env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'},
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError('operation_command_failed') from None
+
+
+def sudo_policy(rule):
+    principal = rule.name.removeprefix('99-').removesuffix('-admin')
+    result = operation_command('/usr/bin/sudo', '-n', '-ll', '-U', principal)
+    need(result.returncode == 0, 'sudo_policy_unconfirmed')
+    return sha(result.stdout)
+
+
+def change_sudo_mode(rule, expected, entry):
+    with parent(rule) as folder:
+        fd = os.open(rule.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(fd)
+            need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 8 * 1024 * 1024
+                 and not os.listxattr(fd), 'sudo_rule_refused')
+            before = [sha(stream.read(8 * 1024 * 1024 + 1)), stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid]
+            current = os.stat(rule.name, dir_fd=folder, follow_symlinks=False)
+            need(before == expected and os.path.samestat(info, current), 'baseline_changed')
+            if expected[1] != entry[1]:
+                os.fchmod(fd, entry[1])
+            os.fsync(fd)
+        need(entry_at(folder, rule.name) == entry
+             and os.path.samestat(info, os.stat(rule.name, dir_fd=folder, follow_symlinks=False)),
+             'readback_failed')
+
+
+def operation_record(base, name):
+    try:
+        return read_json(base / (name + '.json'))
+    except FileNotFoundError:
+        return None
+
+
+def record_operation(base, name, value):
+    write_new(base / (name + '.json'), raw(value) + b'\n')
+
+
+def file_image(plan, item):
+    return live(sudo_rule(item['path']) if 'operation' in plan else target(item['path']))
+
+
+def matches_afterimage(plan):
+    try:
+        return all(file_image(plan, item) == item['after'] for item in plan['files'])
+    except (OSError, ValueError):
+        return False
+
+
+def apply_sudo_mode(plan):
+    item, = plan['files']
+    rule = sudo_rule(item['path'])
+    policy = sudo_policy(rule)
+    change_sudo_mode(rule, item['before'], item['after'])
+    need(operation_command('/usr/sbin/visudo', '-c').returncode == 0, 'sudo_policy_invalid')
+    need(sudo_policy(rule) == policy, 'sudo_policy_changed')
 
 
 def place(path, body, entry, expected):
@@ -770,7 +1514,7 @@ def place(path, body, entry, expected):
 
 
 def reversible(plan):
-    now = [live(target(item['path'])) for item in plan['files']]
+    now = [file_image(plan, item) for item in plan['files']]
     need(all(n in (i['before'], i['after']) for n, i in zip(now, plan['files'])), 'baseline_changed')
     return now
 
@@ -785,20 +1529,34 @@ def check_rollback_flow(plan):
              'rollback_flow_changed')
 
 
+def backup_body(base, index, before):
+    if before is None:
+        return None
+    body, _ = read_regular(base / 'backup' / str(index))
+    need(sha(body) == before[0], 'backup_changed')
+    return body
+
+
 def restore(base, plan):
     """The reviewed way back. Refuses to overwrite somebody else's change."""
-    need(plan['schema'] == 1, 'separate_gate_plan_required')
+    need(plan['schema'] != 2, 'separate_gate_plan_required')
     gate_check(plan)
-    stopped(base)
+    stopped(base, include_precheck=exceptional(plan) or 'recovery' in plan)
     check_rollback_flow(plan)
     now = reversible(plan)
+    check_controller_transition(base, plan, reverting=True)
+    if 'operation' in plan:
+        item, = plan['files']
+        change_sudo_mode(sudo_rule(item['path']), now[0], item['before'])
+        return
     for index, item in reversed(list(enumerate(plan['files']))):
         if now[index] != item['before']:
-            body = None if item['before'] is None else read_regular(base / 'backup' / str(index))[0]
-            need(body is None or sha(body) == item['before'][0], 'backup_changed')
+            body = backup_body(base, index, item['before'])
             place(target(item['path']), body, item['before'], item['after'])
     if (base / 'script-started').exists():
         script(base, plan, 'rollback')
+    if exceptional(plan):
+        need(all(file_image(plan, item) == item['before'] for item in plan['files']), 'rollback_readback_failed')
     for item in plan['files']:
         clear(target(item['path']), (item['before'], item['after']))
 
@@ -846,22 +1604,55 @@ def apply(plan_id, request):
     deadline = request['expires_at'] - 5
     with exclusive(deadline):
         base, plan = load(plan_id)
+        current_exception(base, plan)
+        check_program_unchanged(plan)
         need(not os.path.lexists(base / 'attempt.json'), 'plan_consumed')
+        check_operation_reconciled(base, plan)
         check_dossier_rounds(base, plan)
+        require_administrative_turn(base, plan)
         with house_lock(deadline), uninterrupted():
+            check_program_unchanged(plan)
+            need(request_matches(plan, request, digest(binding(plan))), 'plan_changed')
+            if exceptional(plan) or 'recovery' in plan:
+                operation = request['operation_id']
+                need(valid_id(operation) and read_json(base / 'requests' / (operation + '.json')) == request
+                     and read_json(REQUESTS / (operation + '.json')) ==
+                     {'uid': responder(), 'request': request}, 'owner_request_envelope_changed')
             # The decision is read before the precheck and again after it.
             need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
             need(not (base / 'attempt.json').exists(), 'plan_consumed')
+            untouched(plan)
+            check_declines(base, plan)
+            check_exception_requests(base, plan)
+            need(time.time() < deadline, 'request_expired')
+            if 'recovery' in plan:
+                incident, original = recovery_incident(base, plan)
+                link = plan['recovery']
+                check_recovery_images(original, plan)
+                if recorded_outcome(incident) == 'applied':
+                    if not os.path.lexists(incident / 'recovery-required.json'):
+                        record_operation(incident, 'recovery-required', link)
+                    need(read_json(incident / 'recovery-required.json') == link, 'recovery_incident_changed')
+                if not os.path.lexists(base / 'recovery-start.json'):
+                    record_operation(base, 'recovery-start', link)
+                stop_recovery_units(incident, link)
+            if exceptional(plan) and PRECHECK in plan['scripts'] and not os.path.lexists(base / 'precheck-start'):
+                write_new(base / 'precheck-start', b'')
             ready(base, plan, deadline)
             need(time.time() < deadline, 'request_expired')
-            need(request['binding_sha256'] == digest(binding(plan)) and request['level'] == level(plan)
-                 and request['summary'] == plan['summary'] and request.get('domain') == plan['domain']
-                 and request.get('facts') == facts(plan), 'plan_changed')
+            check_program_unchanged(plan)
+            need(request_matches(plan, request, digest(binding(plan))), 'plan_changed')
             need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
             need(not (base / 'attempt.json').exists(), 'plan_consumed')
             untouched(plan)
+            if 'recovery' in plan:
+                _, original = recovery_incident(base, plan)
+                check_recovery_images(original, plan)
             # An unspent approval may be older than a refusal of the same content.
             check_declines(base, plan)
+            check_exception_requests(base, plan)
+            check_release_children(base, plan)
+            check_controller_transition(base, plan)
             if CHANNEL_DAILY is not None and plan['schema'] == 2 and plan['gate_hold']['action'] == 'engage':
                 # A concurrent request may have used a slot since the phone answered.
                 now = time.time()
@@ -871,31 +1662,61 @@ def apply(plan_id, request):
 
 
 def commit_stage(base, plan, request, release=None):
+    if release:
+        need(not exceptional(plan) and 'recovery' not in plan, 'release_scope')
+        check_operation_reconciled(base, plan)
+        check_controller_transition(base, plan)
     for index, item in enumerate(plan['files']):
-        if item['before'] is not None:
+        if item['before'] is not None and 'operation' not in plan:
             body, _ = read_regular(target(item['path']))
             need(sha(body) == item['before'][0], 'baseline_changed')
             kept = base / 'backup' / str(index)
             kept.unlink(missing_ok=True)
             write_new(kept, body)
+    if controller_successor(plan):
+        require_administrative_turn(base, plan)
+        check_operation_reconciled(base, plan)
+        check_dossier_rounds(base, plan)
+        check_controller_transition(base, plan)
     # From here on the approval is spent, whatever happens next.
-    write_new(base / 'attempt.json', raw({'operation_id': request['operation_id'], 'at': time.time(), **({'release': release} if release else {})}) + b'\n')
+    now = time.time()
+    attempt = {'operation_id': request['operation_id'], 'at': now, 'program_sha256': LOADED_PROGRAM_SHA256}
+    if not release:
+        need(now < request['expires_at'] - 5, 'request_expired')
+    if exceptional(plan) or 'recovery' in plan:
+        check_program_unchanged(plan)
+        need(request_matches(plan, request, digest(binding(plan)))
+             and c.read_owner_decision(request, responder(), now) == 'approved', 'not_approved')
+    if exceptional(plan):
+        attempt['owner_exception'] = exception_acceptance(plan, request)
+    if release:
+        attempt['release'] = release
+    record_operation(base, 'attempt', attempt)
     if plan['schema'] == 2:
         try:
             apply_gate(base, plan)
             result, why = 'applied', None
         except Exception:
             result, why = 'needs_person', 'gate_not_verified'
-        write_new(base / 'result.json', raw({'result': result, 'reason': why, 'at': time.time()}) + b'\n')
+        record_operation(base, 'result', {'result': result, 'reason': why, 'at': time.time(),
+                                          'program_sha256': LOADED_PROGRAM_SHA256})
         return result
     try:
-        for item in plan['files']:
-            body = None if item['source'] is None else sealed(base, item['source'], item['after'][0])
-            place(target(item['path']), body, item['after'], item['before'])
+        if 'operation' in plan:
+            apply_sudo_mode(plan)
+        else:
+            for item in plan['files']:
+                body = None if item['source'] is None else sealed(base, item['source'], item['after'][0])
+                place(target(item['path']), body, item['after'], item['before'])
         if 'apply' in plan['scripts']:
             write_new(base / 'script-started', b'')
         script(base, plan, 'apply')
         script(base, plan, 'check')
+        if exceptional(plan):
+            need(matches_afterimage(plan), 'readback_failed')
+        if 'recovery' in plan:
+            incident, original = recovery_incident(base, plan)
+            need(matches_afterimage(plan) and original_images_match(original), 'recovery_readback_failed')
         result, why = 'applied', None
     except Exception as error:
         why = str(error) if isinstance(error, ValueError) else type(error).__name__
@@ -905,8 +1726,132 @@ def commit_stage(base, plan, request, release=None):
         except Exception as second:
             result, why = 'needs_person', why + '; ' + (str(second) if isinstance(second, ValueError)
                                                         else type(second).__name__)
-    write_new(base / 'result.json', raw({'result': result, 'reason': why, 'at': time.time()}) + b'\n')
+    record_operation(base, 'result', {'result': result, 'reason': why, 'at': time.time(),
+                                      'program_sha256': LOADED_PROGRAM_SHA256})
+    if result == 'applied' and 'recovery' in plan:
+        coverage = stop_recovery_units(incident, plan['recovery'])
+        need(original_images_match(original), 'recovery_readback_failed')
+        record_operation(incident, 'reconciliation', {'at': time.time(), 'recovery_plan_sha256': digest(plan),
+                         'recovery_attempt_sha256': digest(attempt), 'corrections': coverage})
     return result
+
+
+def original_images_match(plan):
+    return all(file_image(plan, item) == item['before'] for item in plan['files'])
+
+
+def check_recovery_images(original, correction):
+    reviewed = {item['path']: item['before'] for item in correction['files']}
+    for item in original['files']:
+        observed = file_image(original, item)
+        if item['path'] in reviewed:
+            need(observed == reviewed[item['path']], 'baseline_changed')
+        else:
+            need(observed == item['before'], 'recovery_image_not_sealed')
+
+
+def recovery_incident(base, plan):
+    link = plan['recovery']
+    need(not os.path.lexists(base / 'recovery-retired.json')
+         and not any(expired_without_vote(r) or os.path.lexists(base / ('retired-' + r['operation_id'] + '.json'))
+                     for r in requests(base)), 'recovery_request_retired')
+    incident, original = load(link['plan_sha256'][:32])
+    need(exceptional(original) and digest(original) == link['plan_sha256']
+         and outcome(incident) in ('needs_person', 'uncertain')
+         and not os.path.lexists(incident / 'reconciliation.json'), 'recovery_incident_changed')
+    attempt = read_attempt(incident)
+    need(digest(attempt) == link['attempt_sha256'] and type(attempt.get('owner_exception')) is dict,
+         'recovery_incident_changed')
+    marker = incident / 'recovery-required.json'
+    need(not os.path.lexists(marker) or read_json(marker) == link, 'recovery_incident_changed')
+    images = {item['path']: item['before'] for item in original['files']}
+    need(all(item['path'] in images and item['after'] == images[item['path']] for item in plan['files'])
+         and set(plan.get('script_targets', ())) <= set(original.get('script_targets', ()))
+         and ('apply' not in original['scripts'] or 'check' in plan['scripts']), 'recovery_scope')
+    report = sealed(base, plan['review']['source'], plan['review']['sha256'])
+    need(report.strip(), 'review_missing')
+    return incident, original
+
+
+def incident_link(base, plan, attempt):
+    return {'plan_sha256': digest(plan), 'attempt_sha256': digest(attempt)}
+
+
+def related_corrections(incident, link):
+    coverage = {}
+    for folder in STATE.iterdir():
+        if folder == incident or not valid_id(folder.name):
+            continue
+        started = operation_record(folder, 'recovery-start')
+        if started is not None and started != link:
+            continue
+        if started is None and not (os.path.lexists(folder / 'attempt.json') or requests(folder)):
+            continue
+        plan = read_json(folder / 'plan.json')
+        need(type(plan) is dict, 'state_refused')
+        if plan.get('recovery') != link:
+            need(started is None, 'recovery_scope')
+            continue
+        need(digest(plan)[:32] == folder.name, 'plan_changed')
+        if os.path.lexists(folder / 'recovery-retired.json') and valid_recovery_retirement(folder):
+            continue
+        attempt = read_attempt(folder) if os.path.lexists(folder / 'attempt.json') else None
+        coverage[folder.name] = {'plan_sha256': digest(plan), 'attempt_sha256': digest(attempt) if attempt is not None else None}
+    return coverage
+
+
+def recovery_execution_started(base):
+    markers = ('recovery-start.json', 'precheck-start', 'script-started', 'attempt.json',
+               'rollback-started', 'rollback.json', 'result.json', 'reconciliation.json')
+    return (any(os.path.lexists(base / name) for name in markers)
+            or any((base / 'backup').iterdir()) or any(base.glob('*.log')))
+
+
+def valid_recovery_retirement(base):
+    rows = requests(base)
+    if recovery_execution_started(base) or read_json(base / 'recovery-retired.json') != sorted({digest(r) for r in rows}):
+        return False
+    for request in rows:
+        op = request['operation_id']
+        if not valid_id(op):
+            return False
+        record = read_json(base / ('retired-' + op + '.json'))
+        if record['request_sha256'] != digest(request):
+            return False
+        decision = record['decision']
+        if decision == 'expired_without_vote':
+            if not expired_without_vote(request):
+                return False
+            continue
+        vote = read_json(c.OWNER_STATE / (op + '.json'))
+        if decision == 'declined' and vote['decision'] == 'declined' and record['decline_sha256'] == digest(vote):
+            continue
+        if (decision == 'expired_after_approval' and vote['decision'] == 'approved'
+                and record['approval_sha256'] == digest(vote)):
+            continue
+        return False
+    return True
+
+
+def retire_unused_corrections(incident, plan):
+    link = incident_link(incident, plan, read_attempt(incident))
+    pending = []
+    for ident in related_corrections(incident, link):
+        folder = STATE / ident
+        need(not recovery_execution_started(folder), 'recovery_requires_correction')
+        pending.append((folder, requests(folder)))
+    close_expired_requests([(folder, request) for folder, rows in pending for request in rows],
+                           allow_declined=True)
+    for folder, rows in pending:
+        write_new(folder / 'recovery-retired.json', raw(sorted({digest(request) for request in rows})) + b'\n')
+
+
+def stop_recovery_units(incident, link):
+    coverage = related_corrections(incident, link)
+    stopped(incident, include_precheck=True)
+    for ident in sorted(coverage):
+        stopped(STATE / ident, include_precheck=True)
+    return coverage
 
 
 # A release is one high-risk administrative request with ordered stages.
@@ -922,6 +1867,21 @@ PROGRAM = RELEASE_DIR / 'admin_approval.py'
 # own reviews, owner decision and much shorter deadlines.
 RELEASE_WINDOW = 4 * 3600
 STAGES = {'package': ('pacote', 'package'), 'panels': ('painéis', 'dashboards')}
+
+
+def check_release_children(base, plan):
+    for ref in plan['files']:
+        if ref['source'] != 'release.json' or Path(ref['path']).parent != RELEASE_DIR:
+            continue
+        item = c.decode(sealed(base, ref['source'], ref['after'][0]))
+        need(type(item) is dict, 'release_scope')
+        for stage in STAGES:
+            child = item.get(stage)
+            if child is not None:
+                need(valid_id(child, SHA), 'release_scope')
+                _, candidate = load(child[:32])
+                need(digest(candidate) == child and not exceptional(candidate) and 'recovery' not in candidate,
+                     'release_scope')
 
 
 def release_record(parent):
@@ -1004,6 +1964,7 @@ def finish_release(plan_id, stage):
     deadline = time.time() + 30
     with exclusive(deadline), house_lock(deadline), uninterrupted():
         base, parent = load(plan_id)
+        check_program_unchanged(parent)
         item, request, until = release_consent(base, parent)
         need(stage in STAGES and item[stage] is not None and not os.path.lexists(STATE / GATE_MARKER), 'release_stage')
         children = {}
@@ -1052,24 +2013,215 @@ def reverse_order(base, plan):
         need(digest(subplan) == item[key] and outcome(folder) in (None, 'rolled_back'), 'rollback_dependents')
 
 
+def authorizer_targets():
+    return {str(PROGRAM), str(QUEUE_PROGRAM), str(QUEUE_ORDER), '/usr/local/sbin/raspberry-admin-approval'}
+
+
+def supports_continuity(body):
+    if body is None:
+        return False
+    try:
+        nodes = ast.parse(body).body
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    operations = {'load', 'status', 'receipt', 'rollback', 'recovery_incident',
+                  'verified_rollback', 'inspect_notice', 'check_controller_transition',
+                  'stop_recovery_units', 'read_attempt', 'read_result', 'proved_succession',
+                  'valid_recovery_retirement', 'controller_successor', 'validate_correction_scope'}
+    definitions = {node.name for node in nodes if isinstance(node, ast.FunctionDef)}
+    return operations <= definitions and any(isinstance(node, ast.Assign) and len(node.targets) == 1
+               and isinstance(node.targets[0], ast.Name) and node.targets[0].id == 'CONTINUITY_PROTOCOL'
+               and isinstance(node.value, ast.Constant) and node.value.value == CONTINUITY_PROTOCOL
+               for node in nodes)
+
+
+def validate_successor_source(body):
+    need(supports_continuity(body), 'controller_incompatible')
+    try:
+        compile(body, str(PROGRAM), 'exec', dont_inherit=True)
+        nodes = ast.parse(body).body
+    except (SyntaxError, ValueError, RecursionError):
+        raise ValueError('controller_incompatible') from None
+    pins = [node.value for node in nodes if isinstance(node, ast.Assign)
+            and any(isinstance(key, ast.Name) and key.id == 'PROTOCOL' for key in node.targets)]
+    need(len(pins) == 1 and isinstance(pins[0], ast.Constant) and pins[0].value == PROTOCOL,
+         'controller_incompatible')
+
+
+def check_controller_transition(base, plan, *, reverting=False):
+    """Run under the administrative and house locks immediately before a write."""
+    paths = declared_targets(plan)
+    if not overlaps_targets(paths, authorizer_targets()):
+        return
+    changes = [(i, f) for i, f in enumerate(plan['files']) if f['path'] == str(PROGRAM)]
+    direct_tools = authorizer_targets() - {str(PROGRAM)}
+    indirect = overlaps_targets(plan.get('script_targets', ()), authorizer_targets()) or overlaps_targets(
+        (item['path'] for item in plan['files']), direct_tools)
+    changing = bool(changes) or indirect
+    if not changing:
+        return
+    destination = None
+    compatible = False
+    if changes:
+        index, item = changes[0]
+        if controller_successor(plan) and not reverting:
+            check_program_unchanged(plan)
+            need(item['before'][0] == LOADED_PROGRAM_SHA256 and live(PROGRAM) == item['before'],
+                 'controller_image_changed')
+        entry = item['before' if reverting else 'after']
+        if not indirect and live(PROGRAM) == entry:
+            return
+        if entry is not None:
+            destination = entry[0]
+            body = backup_body(base, index, entry) if reverting else sealed(base, item['source'], destination)
+            compatible = not indirect and supports_continuity(body)
+            if controller_successor(plan) and not reverting:
+                validate_successor_source(body)
+    now = time.time()
+    for folder in STATE.iterdir():
+        if folder == base or not valid_id(folder.name):
+            continue
+        state = outcome(folder)
+        open_request = any(now < r['expires_at'] and answered(r) != 'declined' for r in requests(folder))
+        if state in (None, 'rolled_back') and not open_request:
+            continue
+        other = read_json(folder / 'plan.json')
+        attempt = operation_record(folder, 'attempt')
+        if 'recovery' in other and recovery_closed(folder, other):
+            continue
+        if exceptional(other) or 'recovery' in other:
+            if controller_successor(plan) and not reverting:
+                need(not open_request and state not in ('needs_person', 'uncertain'),
+                     'controller_exception_in_use')
+            if not compatible:
+                need(not open_request
+                     and state not in ('needs_person', 'uncertain')
+                     and (state not in ('applied', 'superseded')
+                          or finite_time(attempt.get('at')) and now - attempt['at'] >= DAY),
+                     'controller_exception_in_use')
+        for ref in other['files']:
+            if ref['source'] != 'release.json' or Path(ref['path']).parent != RELEASE_DIR:
+                continue
+            if state == 'rolled_back':
+                continue
+            record = decode_json(sealed(folder, ref['source'], ref['after'][0]))
+            if record['controller'] == destination:
+                continue
+            need(state == 'applied' and finite_time(attempt.get('at')), 'controller_release_in_use')
+            for key in STAGES:
+                child = record[key]
+                if child is None:
+                    continue
+                child_folder, child_plan = load(child[:32])
+                need(digest(child_plan) == child, 'release_scope')
+                child_state = outcome(child_folder)
+                if child_state == 'rolled_back':
+                    continue
+                if child_state == 'applied':
+                    stamp = read_json(child_folder / 'attempt.json')['at']
+                    need(finite_time(stamp) and now - stamp >= DAY, 'controller_release_in_use')
+                else:
+                    need(child_state is None and now - attempt['at'] >= RELEASE_WINDOW,
+                         'controller_release_in_use')
+    if not compatible and os.path.lexists(QUEUE_PROGRAM) and os.path.lexists(QUEUE_ORDER):
+        with deployment_queue() as queue:
+            queue.refresh()
+            for job in queue.active():
+                ident = job.get('plan_id')
+                if ident is None or ident == base.name:
+                    continue
+                _, manifest = load(ident)
+                need(not exceptional(manifest) and 'recovery' not in manifest, 'controller_exception_in_use')
+
+
+def finite_time(value):
+    return type(value) in (int, float) and 0 <= value < 10**12
+
+
+def recovery_closed(base, plan):
+    link = plan['recovery']
+    incident = STATE / link['plan_sha256'][:32]
+    proof = operation_record(incident, 'reconciliation')
+    return (type(proof) is dict and type(proof.get('corrections')) is dict
+            and base.name in proof['corrections'] and outcome(incident) == 'rolled_back')
+
+
+def check_operation_reconciled(base, plan, *, reverting=False):
+    paths = {item['path'] for item in plan['files']} | set(plan.get('script_targets', ()))
+    if not paths & authorizer_targets():
+        return
+    in_use = False
+    for other in STATE.iterdir():
+        if other == base or not valid_id(other.name) or not any(
+                os.path.lexists(other / name) for name in ('attempt.json', 'rollback-started')):
+            continue
+        try:
+            state = outcome(other)
+            if state == 'applied' and not reverting and str(PROGRAM) not in paths:
+                continue
+            candidate = read_json(other / 'plan.json')
+            if type(candidate) is dict:
+                if 'operation' not in candidate:
+                    continue
+                if state == 'applied':
+                    in_use = True
+                    continue
+                if state == 'rolled_back':
+                    rollback = other / 'rollback.json'
+                    proof = read_json(rollback if os.path.lexists(rollback) else other / 'result.json')
+                    when = proof['at']
+                    if type(when) in (int, float) and math.isfinite(when):
+                        continue
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            pass  # An attempted plan without readable proof cannot be cleared.
+        raise ValueError('operation_unresolved')
+    if in_use and str(PROGRAM) in paths:
+        index, item = next(((n, f) for n, f in enumerate(plan['files']) if f['path'] == str(PROGRAM)), (None, None))
+        need(item is not None, 'operation_in_use')
+        if reverting:
+            try:
+                body = backup_body(base, index, item['before'])
+            except (OSError, ValueError):
+                raise ValueError('operation_in_use') from None
+        else:
+            need(item['after'] is not None, 'operation_in_use')
+            body = sealed(base, item['source'], item['after'][0])
+        need(body is not None and PROTOCOL.encode() in body, 'operation_in_use')
+
+
 def rollback(plan_id):
     deadline = time.time() + 60
     with exclusive(deadline):
         base, plan = load(plan_id)
-        need(plan['schema'] == 1, 'separate_gate_plan_required')
+        check_program_unchanged(plan)
+        need(plan['schema'] != 2, 'separate_gate_plan_required')
         state = outcome(base)
         need(state in ('applied', 'uncertain', 'needs_person'), 'nothing_to_roll_back')
+        need('recovery' not in plan or state != 'applied', 'new_plan_required')
+        if 'recovery' in plan:
+            recovery_incident(base, plan)
+        if exceptional(plan):
+            need(not os.path.lexists(base / 'rollback.json')
+                 and not os.path.lexists(base / 'reconciliation.json'),
+                 'recovery_requires_correction')
+        else:
+            need(not os.path.lexists(base / 'rollback.json'), 'state_refused')
         # Incomplete attempts already hold the reservation. The rollback must
         # remain available if their partial changes broke the review tooling.
-        if state == 'applied':
+        applied = recorded_outcome(base) == 'applied'
+        if applied:
+            check_operation_reconciled(base, plan, reverting=True)
             check_dossier_rounds(base, plan)
         with house_lock(deadline), uninterrupted():
             gate_check(plan)
             reverse_order(base, plan)
-            if state == 'applied':
+            check_controller_transition(base, plan, reverting=True)
+            if applied:
                 need(time.time() - read_json(base / 'attempt.json')['at'] < DAY, 'new_plan_required')
             reversible(plan)
             check_rollback_flow(plan)
+            if exceptional(plan):
+                retire_unused_corrections(base, plan)
             if not (base / 'rollback-started').exists():
                 write_new(base / 'rollback-started', b'')
             restore(base, plan)
@@ -1077,40 +2229,324 @@ def rollback(plan_id):
     return 'rolled_back'
 
 
-def outcome(base):
-    if (base / 'rollback.json').exists():
-        return 'rolled_back'
-    if not (base / 'attempt.json').exists():
-        return None
-    if (base / 'rollback-started').exists():
-        return 'uncertain'
+def read_attempt(base):
+    value = read_json(base / 'attempt.json')
+    fields = {'operation_id', 'at'}
+    optional = {'program_sha256', 'release', 'owner_exception'}
+    need(type(value) is dict and fields <= value.keys() <= fields | optional
+         and finite_time(value['at']) and valid_id(value['operation_id'])
+         and ('release' not in value or valid_id(value['release']))
+         and ('program_sha256' not in value or valid_id(value['program_sha256'], SHA)), 'state_refused')
+    plan = read_json(base / 'plan.json')
+    need(exceptional(plan) == ('owner_exception' in value), 'state_refused')
+    if exceptional(plan):
+        request = read_json(base / 'requests' / (value['operation_id'] + '.json'))
+        need(digest(plan)[:32] == base.name and request['operation_id'] == value['operation_id']
+             and request['issued_at'] <= value['at'] < request['expires_at']
+             and value['owner_exception'] == exception_acceptance(plan, request), 'state_refused')
+    if 'release' in value:
+        parent = read_json(STATE / value['release'] / 'attempt.json')
+        need(parent['operation_id'] == value['operation_id'] and finite_time(parent['at'])
+             and parent['at'] <= value['at'], 'state_refused')
+    return value
+
+
+def read_result(base, attempt):
+    value = read_json(base / 'result.json')
+    fields = {'result', 'reason', 'at'}
+    need(type(value) is dict and fields <= value.keys() <= fields | {'program_sha256'}
+         and ('program_sha256' in value) == ('program_sha256' in attempt)
+         and value.get('program_sha256') == attempt.get('program_sha256')
+         and finite_time(value['at']) and value['at'] >= attempt['at'], 'state_refused')
+    state, reason = value['result'], value['reason']
+    need((state == 'applied' and reason is None) or
+         (state in ('rolled_back', 'needs_person') and type(reason) is str and reason.strip()), 'state_refused')
+    return value
+
+
+def recorded_outcome(base):
     try:
-        state = read_json(base / 'result.json')['result']
-        return state if state in ('applied', 'rolled_back', 'needs_person') else 'uncertain'
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        rollback_file = base / 'rollback.json'
+        reconciliation = base / 'reconciliation.json'
+        if not os.path.lexists(base / 'attempt.json'):
+            markers = (rollback_file, reconciliation, base / 'rollback-started', base / 'result.json')
+            return 'uncertain' if any(os.path.lexists(path) for path in markers) else None
+        attempt = read_attempt(base)
+        if os.path.lexists(reconciliation):
+            return 'rolled_back' if verified_rollback(base, attempt, reconciliation) else 'uncertain'
+        if os.path.lexists(rollback_file):
+            return 'rolled_back' if verified_rollback(base, attempt, rollback_file) else 'uncertain'
+        if os.path.lexists(base / 'rollback-started'):
+            return 'uncertain'
+        return read_result(base, attempt)['result']
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return 'uncertain'
+
+
+def outcome(base):
+    state = recorded_outcome(base)
+    if state in ('applied', 'rolled_back'):
+        try:
+            plan = read_json(base / 'plan.json')
+            if exceptional(plan):
+                if state == 'applied':
+                    if os.path.lexists(base / 'recovery-required.json'):
+                        return 'needs_person'
+                    if not matches_afterimage(plan):
+                        return 'superseded' if proved_succession(base, plan) else 'needs_person'
+                if (state == 'rolled_back' and not os.path.lexists(base / 'reconciliation.json')
+                        and related_corrections(base, incident_link(base, plan, read_attempt(base)))):
+                    return 'uncertain'
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            return 'uncertain'
+    return state
+
+
+def queue_completion_records():
+    """Read committed evidence only. A queue refresh may itself be a caller."""
+    path = STATE / '.deployment-queue.sqlite3'
+    info = os.lstat(path)
+    need(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+         and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1, 'queue_store_unprotected')
+    with contextlib.closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0)) as database:
+        rows = []
+        for state, record in database.execute('SELECT state, record FROM queue'):
+            row = decode_json(record)
+            need(type(row) is dict and row.get('state') == state, 'queue_receipt_invalid')
+            rows.append(row)
+    open_plans = {row.get('plan_id') for row in rows if row['state'] not in ('completed', 'cancelled', 'expired', 'reconciled')}
+    return {row['plan_id']: row for row in rows
+            if row['state'] == 'completed' and row.get('plan_id') and row['plan_id'] not in open_plans
+            and row.get('events') and row['events'][-1]['reason'] == 'administrative_effect_confirmed'
+            and row['events'][-1].get('effect') == 'confirmed' and finite_time(row['events'][-1]['at'])}
+
+
+def confirmed_image(job, plan, result, paths):
+    return (job and job['intent'] == digest(plan) and result['at'] <= job['events'][-1]['at']
+            and all('target:' + sha(path.encode()) in job['resources'] for path in paths))
+
+
+def proved_succession(base, plan):
+    """Attribute drift only to a proved chain of already-closed approved writes."""
+    try:
+        changes = {item['path']: (item['after'], file_image(plan, item)) for item in plan['files']}
+        changes = {path: pair for path, pair in changes.items() if pair[0] != pair[1]}
+        if not changes:
+            return None
+        jobs = queue_completion_records()
+        original = read_result(base, read_attempt(base))
+        origin = jobs.get(base.name)
+        if not confirmed_image(origin, plan, original, changes):
+            return None
+        cutoff = origin['events'][-1]['at']
+        successors = []
+        for folder in STATE.iterdir():
+            if folder == base or not valid_id(folder.name) or not os.path.lexists(folder / 'attempt.json'):
+                continue
+            stamp = None
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                stamp = read_json(folder / 'attempt.json')['at']
+            if finite_time(stamp) and stamp < cutoff:
+                continue
+            candidate = read_json(folder / 'plan.json')
+            if not overlaps_targets(declared_targets(candidate), changes):
+                continue
+            state = recorded_outcome(folder)
+            if state == 'rolled_back':
+                need(outcome(folder) == 'rolled_back', 'succession_unconfirmed')
+                continue
+            attempt = read_attempt(folder)
+            result = read_result(folder, attempt)
+            files = {item['path']: item for item in candidate['files'] if item['path'] in changes}
+            touched = {path for path in changes if overlaps_targets(declared_targets(candidate), (path,))}
+            closed = jobs.get(folder.name)
+            need(state == 'applied' and files.keys() == touched and attempt['at'] >= cutoff
+                 and not os.path.lexists(folder / 'recovery-required.json')
+                 and 'release' not in attempt and not {'recovery', 'operation'} & candidate.keys()
+                 and digest(candidate)[:32] == folder.name
+                 and confirmed_image(closed, candidate, result, files), 'succession_unconfirmed')
+            request = read_json(folder / 'requests' / (attempt['operation_id'] + '.json'))
+            need(request['operation_id'] == attempt['operation_id']
+                 and request_matches(candidate, request, digest([candidate, c.owner_identities(), attempt['program_sha256']]))
+                 and c.read_owner_decision(request, responder(), attempt['at']) == 'approved', 'succession_unconfirmed')
+            successors.append((attempt['at'], closed['events'][-1]['at'], folder.name, files))
+        chains = {path: [] for path in changes}
+        for path, (image, live_image) in changes.items():
+            latest = cutoff
+            for started, finished, ident, files in sorted(successors, key=lambda row: row[:3]):
+                if path not in files:
+                    continue
+                item = files[path]
+                need(latest <= started and item['before'] == image, 'succession_unconfirmed')
+                image, latest = item['after'], finished
+                chains[path].append(ident)
+            need(chains[path] and image == live_image, 'succession_unconfirmed')
+        return chains
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error):
+        return None
+
+
+def verified_rollback(base, attempt, path):
+    proof = read_json(path)
+    when = proof['at']
+    if not (finite_time(when) and finite_time(attempt.get('at')) and attempt['at'] <= when):
+        return False
+    if path.name == 'rollback.json' and os.path.lexists(base / 'result.json'):
+        need(read_result(base, attempt)['at'] <= when, 'state_refused')
+    if path.name == 'rollback.json' and set(proof) == {'at'}:
+        marker, info = read_regular(base / 'rollback-started', maximum=0)
+        need(not marker and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o600, 'state_refused')
+        return True
+    fields = ('at', 'recovery_plan_sha256', 'recovery_attempt_sha256')
+    reconciliation = path.name == 'reconciliation.json'
+    exact(proof, fields + (('corrections',) if reconciliation else ()), 'state_refused')
+    pin = proof['recovery_plan_sha256']
+    need(valid_id(pin, SHA) and valid_id(proof['recovery_attempt_sha256'], SHA), 'state_refused')
+    correction = STATE / pin[:32]
+    plan = read_json(correction / 'plan.json')
+    reviewed_attempt = read_attempt(correction)
+    result = read_result(correction, reviewed_attempt)
+    link = {'plan_sha256': digest(read_json(base / 'plan.json')), 'attempt_sha256': digest(attempt)}
+    if reconciliation:
+        coverage = related_corrections(base, link)
+        need(proof['corrections'] == coverage and correction.name in coverage, 'state_refused')
+    return (digest(plan) == pin and plan.get('recovery') == link and attempt['at'] <= reviewed_attempt['at']
+            and digest(reviewed_attempt) == proof['recovery_attempt_sha256']
+            and result['result'] == 'applied' and result['at'] <= when)
 
 
 def status(plan_id):
-    base, _ = load(plan_id)
+    base, plan = load(plan_id)
     state = outcome(base)
     if state == 'uncertain':
         try:
             with exclusive(0):
-                return outcome(base)
+                state = outcome(base)
         except ValueError:
             return 'applying'
     if state:
+        if state == 'applied' and ('operation' in plan or exceptional(plan)) and not matches_afterimage(plan):
+            return 'needs_person'
         return state
     if declined(base):
         return 'declined'
     now = time.time()
-    for request in requests(base):
+    for request in sorted(requests(base), key=lambda r: r['issued_at'], reverse=True):
         if now < request['expires_at']:
+            if not request_matches(plan, request, digest(binding(plan))):
+                return f"waiting_owner:stale_until_{math.ceil(request['expires_at'])}"
             if not os.path.lexists(REQUESTS / (request['operation_id'] + '.json')):
                 return f"waiting_owner:registration_pending_until_{int(request['expires_at'] + 0.999)}"
             return 'waiting_owner:' + c.read_owner_decision(request, responder(), now)
     return 'prepared'
+
+
+def exception_acceptance(plan, request):
+    review = plan['review']
+    return {'decision': 'approved', 'kind': 'owner_exception_v1', 'review_verdict': review['verdict'],
+            'delivery_id': review['delivery_id'], 'review_sha256': digest(review),
+            'candidate_sha256': review.get('correction', review['rounds'][-1])['candidate_sha256'],
+            'request_sha256': digest(request)}
+
+
+def receipt(plan_id):
+    base, plan = load(plan_id)
+    now = time.time()
+    state = outcome(base)
+    attempt = result = proof = None
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, OverflowError):
+        attempt = read_attempt(base)
+        result = read_result(base, attempt)
+    if state == 'rolled_back':
+        proof = operation_record(base, 'reconciliation') or operation_record(base, 'rollback')
+    issued = []
+    accepted = None
+    for request in sorted(requests(base), key=lambda r: (r['issued_at'], r['operation_id'])):
+        decision = None
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            moment = min(now, math.nextafter(request['expires_at'], -math.inf))
+            if attempt and attempt.get('operation_id') == request['operation_id']:
+                moment = attempt['at']
+            decision = ('expired_without_vote' if expired_without_vote(request)
+                        else c.read_owner_decision(request, responder(), moment))
+        if exceptional(plan) and attempt and attempt.get('operation_id') == request['operation_id']:
+            filed = attempt.get('owner_exception')
+            at = attempt.get('at')
+            if (filed == exception_acceptance(plan, request) and valid_id(attempt.get('program_sha256'), SHA)
+                    and type(at) in (int, float) and request['issued_at'] <= at < request['expires_at'] - 5):
+                accepted = filed
+        issued.append({'id': request['operation_id'], 'issued_at': request['issued_at'],
+                       'expires_at': request['expires_at'], 'decision': decision})
+    answer = {'plan': plan_id, 'plan_sha256': digest(plan), 'domain': plan['domain'], 'risk': level(plan),
+              'operation': plan.get('operation', {}).get('name'), 'program_sha256': (attempt or {}).get('program_sha256'),
+              'requests': issued, 'attempt': None if attempt is None else {
+                  k: attempt.get(k) for k in ('operation_id', 'at', 'release', 'program_sha256')},
+              'result': state, 'reason': (result or {}).get('reason'), 'result_at': (result or {}).get('at'),
+              'rollback': proof, 'rollback_started': (base / 'rollback-started').exists(),
+              'afterimage': (state == 'applied' and matches_afterimage(plan)
+                             if plan['files'] else None)}
+    if exceptional(plan):
+        answer.update(review=plan['review'], owner_exception=accepted, owner_override=accepted is not None,
+                      attempt_sha256=digest(attempt) if attempt else None)
+        if state == 'superseded':
+            answer['successors'] = proved_succession(base, plan)
+    if 'recovery' in plan and recovery_closed(base, plan):
+        incident = STATE / plan['recovery']['plan_sha256'][:32]
+        answer['reconciled_by'] = read_json(incident / 'reconciliation.json')['recovery_plan_sha256']
+    return raw(answer).decode()
+
+
+def inspect_request(plan_id, notice_sha256):
+    base, plan = load(plan_id)
+    current_exception(base, plan)
+    need(exceptional(plan) and valid_id(notice_sha256, SHA) and notice_sha256 == notice_reference(plan),
+         'notice_mismatch')
+    matches = [r for r in requests(base) if time.time() < r['expires_at']
+               and request_matches(plan, r, digest(binding(plan)))
+               and os.path.lexists(REQUESTS / (r['operation_id'] + '.json'))
+               and read_json(REQUESTS / (r['operation_id'] + '.json')) == {'uid': responder(), 'request': r}]
+    need(len(matches) == 1 and not os.path.lexists(base / 'attempt.json'), 'notice_inactive')
+    return base, plan, matches[0]
+
+
+def authenticate_inspection(plan_id, notice_sha256, request):
+    need(sys.stdin.isatty() and sys.stdout.isatty(), 'owner_terminal_required')
+    key = TERMINAL_PUBLIC_KEY
+    mode = stat.S_IMODE(key.lstat().st_mode)
+    need(mode in (0o600, 0o644), 'owner_terminal_key_invalid')
+    line = c.checked_read(key, mode, maximum=1024).strip()
+    need(re.fullmatch(rb'ssh-ed25519 [a-zA-Z0-9+/=]{60,100}( [^\r\n]+)?', line),
+         'owner_terminal_key_invalid')
+    allowed = b'owner ' + b' '.join(line.split()[:2]) + b'\n'
+    need(hmac.compare_digest(sha(allowed), c.owner_identities()['terminal']), 'owner_terminal_key_invalid')
+    payload = raw(['admin-inspect-v1', plan_id, notice_sha256, digest(request), secrets.token_hex(32)])
+    challenge = base64.b64encode(payload).decode()
+    response = input(f'Consulta somente leitura. Desafio para assinatura admin-inspect-v1\n{challenge}\n'
+                     'Cole a assinatura em base64 ou pressione Enter para cancelar. ').strip()
+    need(0 < len(response) <= 4096, 'owner_inspection_unconfirmed')
+    with tempfile.TemporaryDirectory() as directory:
+        signers, signature = (Path(directory) / name for name in ('allowed', 'signature'))
+        signers.write_bytes(allowed)
+        signature.write_bytes(base64.b64decode(response, validate=True))
+        result = subprocess.run(['/usr/bin/ssh-keygen', '-Y', 'verify', '-f', str(signers), '-I', 'owner',
+                                 '-n', 'admin-inspect-v1', '-s', str(signature)], input=payload,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        need(result.returncode == 0, 'owner_inspection_unconfirmed')
+
+
+def inspect_notice(plan_id, notice_sha256):
+    _, _, request = inspect_request(plan_id, notice_sha256)
+    authenticate_inspection(plan_id, notice_sha256, request)
+    with exclusive(time.time() + 10):
+        base, plan, current = inspect_request(plan_id, notice_sha256)
+        need(current == request, 'notice_inactive')
+        reports = [sealed(base, item['source'], item['sha256']).decode('utf-8')
+                   for item in plan['review']['rounds']]
+        result = {'plan': plan, 'notice_sha256': notice_sha256, 'request': request, 'reports': reports}
+        if 'correction' in plan['review']:
+            ref = plan['review']['rounds'][-1]['draft']
+            result['last_reviewed_draft'] = decode_json(sealed(base, ref['source'], ref['sha256']))
+        return json.dumps(result, ensure_ascii=True, indent=2)
 
 
 QUEUE_PROGRAM = Path('/usr/local/lib/raspberry-admin-approval/deployment_queue.py')
@@ -1139,7 +2575,9 @@ def observe_administrative_queue(job, now):
             return 'expired', 'rollback_expired_without_attempt'
         return None
     if state == 'applied':
-        if all(live(target(item['path'])) == item['after'] for item in plan['files']):
+        matches = (matches_afterimage(plan) if 'operation' in plan or exceptional(plan) else
+                   all(live(target(item['path'])) == item['after'] for item in plan['files']))
+        if matches:
             return job.get('resume_state') or 'completed', 'administrative_effect_confirmed'
         return 'reconcile', 'administrative_afterimage_changed'
     if state == 'rolled_back':
@@ -1370,14 +2808,17 @@ def check_nodered_round(queue, profile, challenge):
 
 def plan_resources(base, plan):
     resources = set()
-    if affects_dossier_selection(base, plan) or any(
-            NODERED_SELECTION_CONTROL.search(path) for path in plan.get('script_targets', ())):
+    script_targets = plan.get('script_targets', ())
+    controls = authorizer_targets()
+    if ('operation' in plan or affects_dossier_selection(base, plan) or controls.intersection(script_targets)
+            or any(NODERED_SELECTION_CONTROL.search(path) for path in script_targets)):
         resources.add('nodered')
-    paths = [item['path'] for item in plan['files']] + plan.get('script_targets', [])
+    paths = [item['path'] for item in plan['files']] + list(script_targets)
     for path in paths:
-        if (path not in (str(PROGRAM), str(QUEUE_PROGRAM), str(QUEUE_ORDER), '/usr/local/sbin/raspberry-admin-approval')
-                and not NODERED_SELECTION_CONTROL.search(path)):
+        if path not in controls and not NODERED_SELECTION_CONTROL.search(path):
             resources.add('target:' + sha(path.encode()))
+    if controller_successor(plan):
+        resources.add('target:' + sha(str(PROGRAM).encode()))
     if not resources or ('apply' in plan['scripts'] and 'script_targets' not in plan):
         resources.add('admin:unspecified')
     return sorted(resources)
@@ -1412,12 +2853,19 @@ def administrative_queue(plan_id):
             return raw(queue.command(request, 'admin', digest(plan), resources)).decode()
 
 
-def reserve_administrative(plan_id, credentials):
-    with exclusive(time.time() + 10):
+def reserve_administrative(plan_id, credentials, *, already_locked=False):
+    with contextlib.nullcontext() if already_locked else exclusive(time.time() + 10):
         base, plan = load(plan_id)
+        check_program_unchanged(plan)
         resources = plan_resources(base, plan)
         with deployment_queue() as queue:
             queue.refresh()
+            if already_locked:
+                reserved = next((row for row in queue.active() if row['state'] == 'admin'
+                                 and row.get('plan_id') == plan_id and row['resources'] == resources), None)
+                if reserved is not None:
+                    reply = queue.public(reserved)
+                    return (reserved if reply['position'] == 1 else None), reply
             if credentials is None:
                 retryable = outcome(base) is None and not declined(base)
                 job = queue.legacy('admin', digest(plan), resources, retry_without_effect=retryable)
@@ -1439,14 +2887,55 @@ def reserve_administrative(plan_id, credentials):
             return job, queue.public(job)
 
 
+def require_administrative_turn(base, plan):
+    paths = {item['path'] for item in plan['files']} | set(plan.get('script_targets', ()))
+    # Legacy recovery can run before the queue has been installed.
+    queue_installed = os.path.lexists(QUEUE_PROGRAM) or os.path.lexists(STATE / '.deployment-queue.sqlite3')
+    if 'recovery' in plan:
+        incident, original = recovery_incident(base, plan)
+        check_recovery_images(original, plan)
+        with deployment_queue() as queue:
+            queue.refresh()
+            resources = plan_resources(incident, original)
+            jobs = [row for row in queue.active() if row.get('plan_id') == incident.name
+                    and row['state'] == 'reconcile']
+            if not jobs:
+                # A legacy receipt may have released the reservation before a
+                # previous correction was stopped. Rejoin the same resources.
+                scope = digest(['recover-legacy-closure-v1', plan['recovery']])
+                job = queue.legacy('followup', scope, resources, retry_without_effect=True)
+                if job['state'] in ('offered', 'claimed') and queue.public(job)['position'] == 1:
+                    queue.claim(job)
+                    queue.update(job, 'reconcile', 'administrative_recovery_reservation_restored',
+                                 plan_id=incident.name, followup='recovery')
+                    jobs = [job]
+            need(any(row['resources'] == resources and queue.public(row)['position'] == 1
+                     for row in jobs), 'recovery_turn_required')
+        return
+    if exceptional(plan) or 'operation' in plan or (paths & authorizer_targets() and queue_installed):
+        job, reply = reserve_administrative(base.name, None, already_locked=True)
+        if job is None:
+            raise QueueBlocked(reply)
+
+
 def queued_run(plan_id, explicit=False):
     credentials = queue_input() if explicit else None
+    _, plan = load(plan_id)
+    if 'recovery' in plan:
+        need(not explicit, 'recovery_turn_required')
+        result = run(plan_id)
+        if result == 'applied':
+            with exclusive(time.time() + 10), deployment_queue() as queue:
+                queue.refresh()
+        return result
     job, reply = reserve_administrative(plan_id, credentials)
     if not job:
         return raw(reply).decode()
     try:
         result = run(plan_id)
     except Exception as error:
+        if isinstance(error, ValueError) and str(error) == 'program_changed':
+            raise
         with exclusive(time.time() + 10), deployment_queue() as queue:
             current = queue.lookup('id', job['id'])
             reason = safe_queue_reason(error)
@@ -1469,9 +2958,13 @@ def queued_run(plan_id, explicit=False):
 
 
 def queued_followup(command, plan_id, stage=None):
-    with exclusive(time.time() + 10), deployment_queue() as queue:
-        queue.refresh()
+    with exclusive(time.time() + 10), contextlib.ExitStack() as stack:
         base, plan = load(plan_id)
+        if command == 'rollback':
+            check_program_unchanged(plan)
+            need(outcome(base) != 'superseded', 'nothing_to_roll_back')
+        queue = stack.enter_context(deployment_queue())
+        queue.refresh()
         child_id = plan_id
         if stage is not None:
             record = release_record(plan)
@@ -1505,7 +2998,7 @@ def queued_followup(command, plan_id, stage=None):
         else:
             result = finish_release(plan_id, stage)
     except Exception as error:
-        if job is None:
+        if job is None or (isinstance(error, ValueError) and str(error) == 'program_changed'):
             raise
         reason = safe_queue_reason(error)
         with exclusive(time.time() + 10), deployment_queue() as queue:
@@ -1545,11 +3038,14 @@ def transport_test(risk):
 def main(args):
     os.umask(0o077)
     need(os.geteuid() == 0, 'root_required')
+    if len(args) == 3 and args[0] == 'inspect':
+        print(inspect_notice(args[1], args[2]))
+        return
     actions = {'finish-package': lambda p: queued_followup('finish', p, 'package'),
                'finish-panels': lambda p: queued_followup('finish', p, 'panels'),
                'prepare': prepare, 'run': queued_run, 'run-queued': lambda p: queued_run(p, True),
                'queue': administrative_queue, 'status': status, 'rollback': lambda p: queued_followup('rollback', p),
-               'test': transport_test}
+               'receipt': receipt, 'test': transport_test}
     need(len(args) == 2 and args[0] in actions, 'usage')
     print(actions[args[0]](args[1]))
 

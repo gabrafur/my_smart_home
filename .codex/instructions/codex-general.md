@@ -154,6 +154,27 @@ describes only that route. See the
 MCP replies and notifications cite the concrete cause (e.g. AI credits used up
 and the reset), with static codes and no private data.
 
+## Owner decision on review objections
+
+Limit each delivery to three review rounds across clients, machines
+and subsystems, including changes to the controller. Ask reviewers to
+report every necessary correction in each round. Fix and test what is
+feasible after each round, including the third. An earlier favorable
+review follows the normal process. Preserve the original drafts and
+reviews when correcting a delivery or reducing scope.
+
+After three unfavorable reviews, submit the exact final version for
+one owner decision in Home Assistant. Explain the changes since the
+last review, checks and remaining objections. Never start a fourth
+review, reset the count or mistake a technical failure for an objection.
+An authenticated acceptance covers deployment and, after installation
+and verification, commit and normal push of the same package to main.
+A change invalidates the decision. For Git alone, record the owner's
+explicit decision on the version and destination. Preserve tests,
+privacy, authorship, publication checks and host protection. If the
+installed channel blocks submission, report the blocker and keep the
+package ready.
+
 ## Branches
 
 In interactive tasks, publish directly on `main`, without pull requests. When
@@ -430,6 +451,26 @@ Siga docs/ESTRATEGIA_DE_TESTES.md.
 Em diagnósticos do instalador MCP, identifique a família, o alvo, a revisão e a etapa consultada. Verifique o catálogo e a admissão efetiva antes de classificar um serviço como desabilitado. Uma recusa ou validade expirada do bootstrap descreve somente aquela rota. Consulte o [procedimento de diagnóstico](../../docs/raspberry-mcp/installation.md#diagnóstico-do-instalador-em-uma-instalação-ativa).
 
 Respostas MCP e notificações citam a causa concreta (ex.: créditos de IA esgotados e reset), com códigos estáticos, sem dados privados.
+
+## Decisão do proprietário sobre objeções
+
+Limite cada entrega a três rodadas de revisão em qualquer cliente,
+máquina e subsistema, inclusive nas mudanças do controlador. Peça aos
+revisores que indiquem todas as correções necessárias em cada rodada.
+Faça e teste os ajustes possíveis após cada rodada, inclusive a terceira.
+Parecer favorável anterior segue o processo normal. Preserve minutas e
+pareceres originais ao corrigir ou reduzir o escopo.
+
+Depois de três negativas, envie a versão final exata para uma decisão
+do proprietário no Home Assistant. Explique as mudanças desde o último
+parecer, os testes e as objeções restantes. Nunca abra uma quarta
+revisão, reinicie a contagem ou conte falha técnica como objeção.
+O aceite autenticado cobre a implantação e, após aplicação e conferência,
+commit e push normal do mesmo pacote na main. Qualquer alteração invalida
+o aceite. Para publicação apenas no Git, registre a decisão explícita do
+proprietário sobre a versão e o destino. Preserve testes, privacidade,
+autoria, controles de publicação e proteção do host. Se o canal instalado
+impedir o envio, informe o bloqueio e mantenha o pacote pronto.
 
 ## Branch
 

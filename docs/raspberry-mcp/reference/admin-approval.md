@@ -309,6 +309,353 @@ A volta direta e a recuperação automática conferem o fluxo antes de restaurar
 os arquivos de controle. Se o grafo da ida ainda estiver ativo, mantenha seus
 controles e use primeiro a reversão protegida do Node-RED.
 
+## Decisão excepcional após pareceres desfavoráveis
+
+O esquema 3 permite enviar ao proprietário uma entrega de alto risco com três
+ou mais pareceres independentes desfavoráveis. O mesmo pedido autenticado no
+Home Assistant ou no terminal exige uma confirmação por operação. Ele abre
+com um alerta de reprovação, mostra os impedimentos de cada rodada na ordem e
+lista o alcance. O canal recebe português e inglês. O aviso curto e a
+consulta autenticada da íntegra cobrem excedentes de caracteres ou de
+bytes. Uma recusa do proprietário encerra o plano mesmo que todas as
+rodadas de revisão estejam completas.
+
+### Contrato para o coordenador protegido no WSL
+
+Use os mesmos campos do esquema 1, com `schema: 3`, `risk: "high"` e esta
+estrutura de `review`:
+
+```json
+{
+  "verdict": "objected",
+  "delivery_id": "<32 hex>",
+  "author_id": "<32 hex>",
+  "rounds": [{
+    "round": 1,
+    "previous_sha256": null,
+    "review_id": "<32 hex>",
+    "reviewer_id": "<32 hex>",
+    "verdict": "objected",
+    "candidate_sha256": "<64 hex>",
+    "draft": {"source": "draft-1.json", "sha256": "<64 hex>"},
+    "source": "review-1.md",
+    "sha256": "<64 hex>",
+    "objections": [{"pt-BR": "Impedimento concreto.", "en": "Specific blocker."}]
+  }]
+}
+```
+
+O exemplo mostra a primeira entrada. Inclua todas as rodadas da entrega, em
+ordem, com três ou mais entradas. Cada rodada traz ao menos um impedimento,
+com textos curtos nos dois idiomas. O aviso comporta até 240 e 400 caracteres
+por idioma nos dois campos do canal. O programa inclui os números das rodadas,
+todas as objeções, o resumo e os caminhos. Mantenha também todos os pareceres
+integrais em `source/`, com nomes distintos e SHA-256 dos bytes originais.
+Use referências de revisão e identificadores opacos, estáveis para cada
+autoria ou revisor ao longo da entrega. Mantenha o cadastro e os pareceres
+reais na área privada do coordenador. Os sumários enviados ao canal devem
+conter as objeções concretas sem dados pessoais ou credenciais.
+Se o resumo original ocupar espaço demais, inclua `review.owner_summary`
+bilíngue e fiel ao efeito. Ele compõe o aviso e o vínculo da decisão sem
+alterar o resumo selado das minutas.
+
+- Cada rodada anterior leva a minuta em `draft.source` e o SHA-256 dos
+  bytes originais em `draft.sha256`. Preserve a minuta de esquema 1 como
+  foi revisada. Sua projeção aceita `review: null` ou o marcador inerte exato
+  `{"verdict":"approved","reviewer":"codex gpt-6.2-sol high (casa-revisao)","source":"parecer.md","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}`.
+  Esse marcador serve apenas para identificar uma minuta. Cada rodada exige
+  o parecer desfavorável original, com seu próprio SHA-256. Para calcular
+  `candidate_sha256`, projete a minuta para esquema 3 e retire `review`. Os
+  demais campos, inclusive resumo, scripts, ordem dos arrays e metadados,
+  seguem idênticos.
+  Uma minuta criada diretamente no esquema 3 omite `review` desde o início.
+  Quando a candidata permanece igual à última revisada, use `draft: null`
+  na última rodada ou anexe a minuta original correspondente. Quando a
+  candidata muda, anexe a última minuta original na íntegra e preserve seu
+  hash na rodada. Rodadas independentes podem referir a mesma minuta quando
+  só a evidência de recuperação evoluiu.
+- Em todas as rodadas, `candidate_sha256` é o SHA-256 do JSON canônico de
+  `["admin-exception-draft-v1", delivery_id, author_id, minuta_projetada]`.
+  Ordene recursivamente as chaves, preserve arrays, use UTF-8 sem escapes
+  Unicode e separadores sem espaços. O SHA-256 do arquivo original e o da
+  projeção são verificados separadamente. Minutas históricas podem ter
+  risco baixo ou médio. Seus bytes e o risco original continuam selados.
+  A candidata final exige risco alto e o escopo só pode ser mantido ou
+  reduzido entre rodadas, salvo a importação legada descrita abaixo.
+- A partir da segunda rodada, `previous_sha256` é o SHA-256 do JSON canônico
+  de toda a entrada anterior em `rounds`. Inclua a quarta rodada quando ela
+  já existir no histórico. Para novas entregas, encerre na terceira revisão
+  e preserve a última rodada vinculada à sua minuta. Preserve
+  entrega, autoria e domínio. Cada rodada pode retirar caminhos de arquivos,
+  alvos de scripts ou fases. A ampliação ou substituição exige uma cadeia
+  para o novo escopo. Na regra geral, a equivalência de caminho é a adição isolada,
+  sem scripts, de `/usr/local/lib/pc-install-<sha256>.json`. O sufixo pode
+  mudar entre rodadas e continua no digest exato da candidata.
+- A importação legada se aplica a um histórico existente de exatamente
+  quatro negativas, com as quatro minutas originais do esquema 1 seladas e
+  com o marcador exato acima. As duas primeiras minutas são evidência
+  inerte. Nelas, somente `script_targets` pode registrar um alvo obsoleto
+  estritamente abaixo de `/mnt/data/docker/nodered/`, sujeito às demais
+  proteções de caminho. Arquivos sob esse diretório, fluxos e alvos do
+  autorizador continuam vedados. A segunda minuta pode registrar as ampliações
+  históricas. Entre a segunda e a terceira, o controlador aceita redução de
+  escopo e considera apenas a troca de `/mnt/data/docker/nodered/mcp-connections`
+  por `/mnt/data/docker/homeassistant/.mcp-connections` na comparação de alvos
+  de script. Novos arquivos, fases e outros novos alvos continuam impedidos
+  após a segunda. A terceira e a quarta têm o mesmo escopo válido sob as
+  verificações completas. A candidata final segue essas verificações, os
+  filtros de comandos e, se corrigida, a regra de manter ou reduzir o escopo
+  com a base revisada. A comparação preserva os caminhos e hashes originais.
+  Scripts das minutas históricas ficam apenas referenciados pelos metadados.
+- Guarde o parecer completo em UTF-8, com uma linha de veredicto desfavorável
+  explícito, como `VEREDITO: DESFAVORÁVEL`, e corpo substantivo. O controlador
+  recusa texto vazio, mero carimbo ou veredicto favorável ou ambíguo. O formato
+  não comprova autoria ou fidelidade. Nomes em `source/` usam de 1 a 64
+  caracteres de `[a-z0-9._-]`, começando com letra minúscula ou algarismo.
+- O coordenador protegido confere a autenticidade, a independência dos
+  revisores distintos da autoria, a condução das rodadas e a fidelidade e
+  completude dos sumários. Também confere que os consumidores dos arquivos
+  respeitam o alcance. O controlador confere a estrutura, a distinção dos
+  IDs declarados, a sequência, os hashes, os artefatos e a candidata final.
+  Os IDs são referências emitidas pelo coordenador. O controlador não
+  verifica quem emitiu um parecer nem se um sumário o representa fielmente.
+  O ingresso do esquema 3 deve permanecer restrito ao coordenador protegido.
+- Após a terceira negativa, aplique os ajustes possíveis, teste e encaminhe
+  a candidata exata para aceite pessoal de alto risco no Home Assistant.
+  O coordenador preserva as rodadas existentes, inclusive uma quarta
+  histórica. `prepare` pode selar a candidata corrigida com a mesma
+  cadeia para o mesmo `delivery_id`
+  antes de qualquer pedido ou após o vencimento sem tentativa, execução
+  ou efeito. Isso inclui pedido aceito que venceu sem ser aplicado. Sob
+  a trava do canal, o autorizador preserva o voto autenticado e registra
+  seu vínculo no encerramento. Para pedido sem voto, usa gravação
+  exclusiva que impede resposta tardia. Recusa, pedido vigente ou
+  comprovante sem vínculo verificável impedem a substituição. A nova
+  candidata exige seu próprio aceite. Os encerramentos ficam em
+  `expired-requests.json` e os IDs superados em `supersedes.json`.
+  Preserve todas as rodadas, relatórios e hashes, anexando a minuta da
+  antiga última rodada se ela estava no próprio plano. Os planos superados
+  continuam legíveis. O controlador recusa reabrir seus pedidos e reutilizar
+  pareceres de outra entrega.
+
+### Correções após a última revisão
+
+Se a minuta mudou depois do último parecer, incluindo elevar o risco
+de baixo ou médio para alto, use um objeto `review.correction` com quatro
+chaves exatas.
+
+- `candidate_sha256` usa a mesma função das rodadas, sobre a minuta final.
+  O digest final deve ser diferente do digest da última minuta revisada.
+- `changes`, `checks` e `remaining` são textos bilíngues de até 400
+  caracteres por idioma. Descreva o que mudou, o que foi verificado e
+  o que ficou pendente. Escreva “Nenhuma” e “None” quando aplicável.
+
+A correção mantém ou reduz os alvos e as fases, sem mudar domínio, base
+ou imagens anteriores dos arquivos mantidos. Ela preserva dono e grupo
+da imagem aprovada na revisão e pode apenas reduzir suas permissões.
+A equivalência do marcador versionado do PC continua válida para a
+adição isolada no mesmo escopo. O voto e o recibo vinculam a candidata
+final. A última rodada preserva a candidata que foi de fato revisada.
+
+| Recusa | Significado |
+| --- | --- |
+| `exception_review_refused`, `exception_review_duplicate` | Cadeia inválida, incompleta ou com evidência duplicada |
+| `exception_candidate_changed`, `exception_scope_changed` | A minuta diverge do hash declarado ou o escopo mudou entre rodadas |
+| `exception_delivery_sealed`, `exception_request_conflict` | Já há candidata selada para a entrega ou pedido vigente com alvo em comum |
+| `exception_scope_refused`, `exception_notice_too_long` | O plano excede o escopo desta via ou a mensagem excede o canal |
+
+### Consulta antes de decidir
+
+Nos avisos do esquema 3, o alerta termina com “Versão <12 hex>.”. Com
+correções, esse identificador vem após “Correções após a última revisão.”
+e usa `review.correction.candidate_sha256`. Sem correções, vem do
+`candidate_sha256` da última rodada. O aviso completo mostra os textos
+integrais de `changes`, `checks` e `remaining` com os rótulos “Ajustes”,
+“Testes” e “Riscos”, nessa ordem, entre as objeções e o resumo.
+
+Quando o aviso completo couber, o canal mostra as objeções e os efeitos
+diretamente. Se ultrapassar 240 ou 400 caracteres nos campos de um idioma,
+ou 3.400 bytes no JSON dos dois idiomas em UTF-8, o aviso curto mantém o
+alerta, o efeito, as quantidades de adições, alterações, remoções e alvos
+de scripts, e a referência `inspect ID HASH`. Com correções, o campo
+`summary` traz o alerta seguido de até 100 caracteres do efeito. O campo
+`facts` traz “Ajustes” e “Riscos”, cada um com até 70 caracteres do texto
+correspondente, seguidos das quantidades, da orientação de leitura e da
+referência. Cada trecho tem os espaços externos removidos e termina com
+“…” quando cortado, dentro do limite indicado. Comece os resumos curtos
+pelos riscos mais graves. O hash vincula o plano e o conteúdo integral do
+aviso. No terminal autorizado, use
+`sudo raspberry-admin-approval inspect ID HASH` enquanto o pedido estiver
+vigente. O comando emite um desafio de leitura. Decodifique o desafio base64
+para um arquivo temporário no terminal pessoal, assine seus bytes com a chave
+do proprietário e o namespace SSH `admin-inspect-v1` e cole a assinatura
+armorizada codificada em base64. A autenticação de leitura não emite voto.
+O comando relê o pedido e mostra a minuta selada, as objeções e todos os
+pareceres. Com correções, mostra os campos integrais no plano e a minuta
+`last_reviewed_draft` para comparação. A saída exclui conteúdos de arquivos
+implantáveis e scripts.
+O coordenador deve excluir credenciais e segredos dos pareceres antes de
+selá-los.
+
+### Alcance e recuperação
+
+O esquema 3 usa os domínios administrativos e os destinos usuais. Aceita
+criação, troca e remoção de arquivos e planos só com scripts, inclusive de
+serviço como Dotts e Duet. Um `apply` exige `check`, `rollback` e
+`script_targets` com caminhos exatos dos recursos de serviço. O aviso mostra
+também esses alvos. A travessia desses caminhos usa a conferência de
+diretórios sem seguir links e recusa um alvo existente que não seja arquivo
+regular com um único vínculo. O `precheck` roda somente depois do aceite
+autenticado e da conferência de vínculo, prazo, fila e base. Se falhar,
+a tentativa de instalação ainda não foi consumida.
+
+A via excepcional recusa alvos protegidos do Node-RED, registros de
+liberação conjunta e alterações de controles de aprovação fora da troca
+estrita do controlador descrita abaixo. Operações como permissões
+nativas e portões preservam seus controles. Os dois revisores do
+Node-RED continuam obrigatórios.
+
+Os scripts de serviço usam a unidade administrativa existente com limites de
+recursos. Nesta via, os caminhos dos controles ficam somente leitura para
+o processo e são retiradas as capacidades de montagem, depuração privilegiada,
+módulos e acesso bruto de E/S. A unidade ainda pode acionar serviços
+privilegiados. Uma declaração de caminhos e a proteção da unidade não provam
+o alcance de ações indiretas por Docker, systemd, programas chamados ou
+unidades ativadas. O coordenador protegido tem de conferir o efeito das
+quatro fases e dessas delegações. Um script capaz de alterar o controle
+de aprovação ou de delegar fora do alcance selado não é admissível por
+esta via.
+
+`uncertain` e `needs_person` descrevem incidentes de execução. A aplicação
+confere a imagem final dos arquivos depois de `check`. Na volta, o controlador
+interrompe as unidades ativas, confere as imagens e backups, repõe os arquivos
+e executa o `rollback` selado se a aplicação do script tiver começado. Confira os
+efeitos de serviço dentro desse script. Ele precisa tolerar execução parcial
+e repetição. Se a volta falhar, a fila conserva apenas os recursos pendentes.
+Se um arquivo apresentar uma terceira imagem, inclusive depois de
+`applied`, a volta comum preserva essa imagem. Use a correção selada
+abaixo. O incidente mantém a reserva dos recursos afetados.
+
+### Sucessão de arquivos aprovada
+
+Planos posteriores podem trocar arquivos de um pedido excepcional cuja
+vaga já foi confirmada como encerrada. O controlador verifica a sucessão
+pela sequência exata das imagens, pelos aceites e pelos fechamentos de
+fila em ordem. Para cada arquivo divergente, a imagem atual tem de
+corresponder à última imagem aprovada. Se faltar uma prova ou houver
+conciliação em aberto, o desvio continua pendente. O recibo
+`superseded` mostra a cadeia em `successors`. A volta original preserva
+a versão sucessora. A troca do controlador respeita a janela de volta.
+
+### Correção de divergência ou reversão persistente
+
+Prepare um novo plano de esquema 1, de alto risco e com parecer independente
+favorável. Inclua `recovery: {"plan_sha256": "...", "attempt_sha256": "..."}`.
+O primeiro hash é o plano excepcional do incidente. O segundo é o SHA-256
+do JSON canônico de seu `attempt.json`, exibido como `attempt_sha256` no
+recibo do incidente. O plano de correção só pode repor imagens originais nos
+arquivos da tentativa e agir nos alvos de serviço já reservados. Para
+cada imagem divergente, sele a imagem observada em `before` e a original
+em `after`. O controlador confere a imagem observada novamente antes
+da troca. Se ela mudar, é preciso selar e aprovar um novo plano.
+O `check` revisado comprova também os efeitos do serviço. Quando as imagens e o
+serviço já estiverem restaurados, a correção pode conter apenas esse
+`check`. O pedido segue `prepare` e `run` e exige um novo aceite. O original
+mantém sua vaga de conciliação, que a correção usa sob as travas. O
+autorizador registra o início de cada correção vinculada antes da
+pré-checagem. Para prosseguir, ele para e confere as unidades de todas as
+fases do incidente e das correções anteriores, inclusive se o processo
+que iniciou uma delas caiu. Uma unidade ainda ativa mantém a vaga e
+interrompe a correção. Se um recibo antigo já tiver liberado a vaga,
+o autorizador recupera a vez pelos mesmos recursos.
+
+Um pedido de correção recusado ou vencido pode ser encerrado sem efeito
+para retomar a volta original. Sob as travas, o autorizador comprova
+a ausência de início, tentativa e efeito e retira o pedido de circulação.
+O histórico conserva o voto e a prova do encerramento. Um pedido ainda
+utilizável ou uma execução incerta continua bloqueando a volta comum.
+O encerramento não prorroga a janela de reversão original.
+
+Confira `receipt` do incidente e da correção. Com as unidades paradas e
+as imagens e efeitos verificados, `reconciliation.json` vincula a correção
+confirmada e todas as tentativas abrangidas. Os recibos anteriores retêm
+seu resultado original e mostram `reconciled_by` quando cobertos. Uma
+interrupção antes desse registro mantém o incidente aberto. Nesse caso,
+prepare outra correção favorável vinculada à mesma tentativa, com uma
+conferência atual. Para desfazer uma correção já confirmada, use outro
+plano revisado e aprovado.
+
+A troca do controlador é conferida também na aplicação e na volta, sob
+as duas travas. Uma versão compatível, com o contrato
+`CONTINUITY_PROTOCOL` comprovado pela revisão favorável, pode preservar
+incidentes do esquema 3. Uma versão anterior incompatível exige resolver
+pedidos, reservas, tentativas e janelas de reversão ainda vivas. Uma
+liberação conjunta vinculada ao hash do controlador exige terminar as
+etapas ou afastar suas dependências pela ordem oficial de volta. A fila
+e a guarda de troca usam o mesmo leitor de recibos. Ele confere os campos
+do formato instalado, o vínculo da tentativa, os hashes do programa
+quando presentes e a ordem dos horários da tentativa, do resultado e da
+volta. Isso vale para a volta explícita, que exige um marcador válido
+`rollback-started`, para o resultado automático
+`rolled_back` e a conciliação firmada por outra correção. Recibo inválido
+ou correção sem conciliação mantém a dependência em aberto.
+
+A observação de espaço no script multifase do Duet continua recusada se
+menciona o diretório protegido. Uma linha `os.statvfs` no texto de um script
+arbitrário não prova que o argumento resolvido e os efeitos daquele
+processo se limitam a essa consulta. Use uma observação separada com efeito
+somente leitura verificável e submeta os bytes corrigidos à via de revisão
+aplicável.
+
+O vínculo nos esquemas 1 e 2 usa os mesmos três elementos da versão
+instalada, `[plano, identidades, hash_do_programa]`. Uma etapa de liberação
+conjunta já consumida usa o hash do controlador anterior preservado no backup.
+Antes de voltar para uma versão que não lê o esquema 3, encerre ou deixe
+vencer os pedidos excepcionais e conclua as voltas pendentes. Preserve o
+controlador compatível enquanto a janela de volta for necessária. Depois de
+um retorno a uma versão anterior, restaure um controlador compatível pela
+via com parecer favorável para ler o recibo ou retomar a recuperação. A
+adoção inicial depende do controlador já instalado. Se o controlador
+em uso recusar o esquema 3 ou a troca excepcional, a candidata permanece
+preparada e a implantação para. Código candidato não concede a si mesmo
+autorização de entrada.
+
+### Atualização do controlador já instalado
+
+Um controlador que já reconhece esta via aceita apenas um plano de
+esquema 3, domínio `access`, risco alto, para trocar exclusivamente
+o `PROGRAM` instalado. O arquivo regular permanece `0644 root:root`.
+Use `source: "admin_approval.py"`, com `precheck` e `check`, sem
+`apply` ou `script_targets`.
+
+Antes do pedido e na gravação, a versão ativa confere o próprio pin,
+as imagens e a fonte seladas, o protocolo e a estrutura de continuidade.
+Também aplica as travas, a vez na fila, os controles preexistentes e
+a guarda de tentativas e liberações em curso. Depois do aceite,
+`precheck` e `check` rodam sem privilégios de administrador, em
+unidades isoladas. O controlador antigo que está executando realiza
+a troca e a conferência. Se a conferência falhar, ele tenta restaurar
+o backup conferido pelas regras de reversão.
+
+A checagem de continuidade e compilação lê o candidato sem executá-lo
+e não comprova equivalência semântica de código novo. O coordenador
+confere o comportamento do sucessor e preserva essa evidência para
+a decisão no Home Assistant.
+
+`receipt ID` consulta pedido, tentativa, resultado e reversão sem gravar.
+No esquema 3, preserva `review.verdict: "objected"` e o histórico. A tentativa
+registra `owner_exception` com os hashes do pedido, candidata e histórico.
+O recibo mostra `owner_override: true` somente quando encontra essa decisão
+no registro durável de uma tentativa para o pedido exato. `result` informa
+se ela foi aplicada, revertida ou ainda exige reconciliação. Uma recusa,
+expiração ou aprovação ainda sem tentativa não marca a decisão como consumida.
+
+A operação nativa `sudo-mode` permanece no esquema 1 e exige risco alto,
+parecer favorável e aceite autenticado. Valida o único caminho autorizado,
+mantém conteúdo e titularidade, muda o modo de 0640 para 0440 e compara a
+política efetiva. O recibo registra o hash do controlador e a conferência da
+imagem final sem copiar o conteúdo da regra.
+
 ## Instalação
 
 A instalação é uma mudança de acesso, de alto risco. Ela troca

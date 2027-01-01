@@ -76,6 +76,12 @@ before it triggers. Access to an administrator session grants no approval.
   or possible service loss) each require one owner decision in Home Assistant.
   The authenticated owner terminal can record a signed decision for the same
   plan. Apply the stricter applicable classification.
+- Stop at three reviews. After three unfavorable reviews, fix what is
+  feasible and test the final version. Preserve the original drafts and
+  objections. Show corrections, test results and outstanding issues. Submit
+  that exact version for one high-risk owner decision in Home Assistant.
+  Keep all technical checks and the separate Node-RED process. If the
+  installed controller blocks submission, report it and stop deployment.
 - Check resource headroom and expected load, preserve a recoverable baseline
   and verify the rollback procedure. Recheck the plan before applying once.
   Read back the result and verify service health, resource use and effects.
@@ -170,6 +176,13 @@ regra antes do disparo. Acesso a uma sessão administrativa não dá aprovação
   proprietário no Home Assistant. O terminal autenticado pode registrar uma
   decisão assinada para o mesmo plano. Aplique a classificação mais rigorosa
   cabível.
+- Encerre a revisão na terceira rodada. Após três negativas, faça os
+  ajustes possíveis e teste a versão final. Guarde minutas e objeções
+  originais. Mostre as correções, os resultados dos testes e as pendências.
+  Envie essa versão exata para uma decisão de alto risco do proprietário
+  no Home Assistant. Preserve as verificações técnicas e o processo próprio
+  do Node-RED. Se o controlador instalado impedir o envio, informe o
+  bloqueio e pare a implantação.
 - Confira a folga de recursos e a carga esperada, preserve uma base recuperável
   e verifique o procedimento de reversão. Reconfira o plano antes de aplicar
   uma vez. Releia o resultado e confira saúde, consumo de recursos e efeitos.

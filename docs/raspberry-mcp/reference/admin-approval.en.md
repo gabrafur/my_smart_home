@@ -310,6 +310,351 @@ Both direct and automatic recovery check it before restoring the control files.
 If the forward graph is still active, keep its controls and use the protected
 Node-RED reversal first.
 
+## Exceptional decision after unfavourable reviews
+
+Schema 3 lets the owner consider a high-risk delivery with three or more
+independent unfavourable reviews. The same authenticated Home Assistant or
+terminal request requires one confirmation per operation. It opens with an
+alert about the negative verdicts, shows the blockers from each round in order
+and lists the scope. The channel receives Portuguese and English. The
+compact notice and authenticated full inspection cover character or byte
+overflows. An owner decline closes the plan even after all review rounds
+are complete.
+
+### Contract for the protected WSL coordinator
+
+Use the same fields as schema 1, with `schema: 3`, `risk: "high"` and this
+`review` structure:
+
+```json
+{
+  "verdict": "objected",
+  "delivery_id": "<32 hex>",
+  "author_id": "<32 hex>",
+  "rounds": [{
+    "round": 1,
+    "previous_sha256": null,
+    "review_id": "<32 hex>",
+    "reviewer_id": "<32 hex>",
+    "verdict": "objected",
+    "candidate_sha256": "<64 hex>",
+    "draft": {"source": "draft-1.json", "sha256": "<64 hex>"},
+    "source": "review-1.md",
+    "sha256": "<64 hex>",
+    "objections": [{"pt-BR": "Impedimento concreto.", "en": "Specific blocker."}]
+  }]
+}
+```
+
+The example shows the first entry. Include all rounds of the delivery in
+order, with three or more entries. Each round contains at least one blocker,
+with short text in both languages. The notice fits up to 240 and 400
+characters per language in the channel's two fields. The program includes
+round numbers, every objection, the summary and the paths. Keep the complete
+reports in `source/` with distinct names and SHA-256 of their original bytes.
+Use opaque review and participant references that remain stable throughout
+the delivery. Keep identity records and actual reports in the coordinator's
+private area. Summaries sent to the approval channel must describe the
+specific blockers without personal data or credentials.
+If the original summary takes too much space, supply a faithful bilingual
+`review.owner_summary` for the notice. It is bound to the owner's decision
+while the sealed drafts retain their original summaries.
+
+- Each earlier round supplies its draft in `draft.source` and SHA-256 of
+  the original bytes in `draft.sha256`. Keep a schema 1 draft as reviewed.
+  Projection accepts `review: null` or the exact inert marker
+  `{"verdict":"approved","reviewer":"codex gpt-6.2-sol high (casa-revisao)","source":"parecer.md","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}`.
+  This marker identifies a draft only. Each round requires the original
+  unfavourable report with its own SHA-256. To calculate `candidate_sha256`,
+  project the draft to schema 3 and remove `review`. Keep every other field,
+  including summary, scripts, array order and metadata. A native schema 3 draft starts
+  without `review`. When the last reviewed candidate remains unchanged,
+  use `draft: null` in the last round or attach its original draft. If
+  the candidate changes, attach the full original last reviewed draft
+  and preserve its round hash. Independent rounds may refer to identical
+  drafts when only recovery evidence changed.
+- For every round, `candidate_sha256` is SHA-256 of canonical JSON for
+  `["admin-exception-draft-v1", delivery_id, author_id, projected_draft]`.
+  Sort object keys recursively, preserve arrays, use UTF-8 without Unicode
+  escapes and omit separator whitespace. The original file and the projection
+  are verified with separate hashes. Historical drafts may be low or
+  medium risk. Their original bytes and risk remain sealed. The final
+  candidate requires high risk, and scope may stay the same or narrow
+  between rounds, subject to the legacy import below.
+- Starting in round two, `previous_sha256` is SHA-256 of the canonical JSON
+  for the entire preceding entry in `rounds`. Include a fourth round if one
+  already occurred in the history. For new deliveries, stop at the third
+  review and keep the last round bound to its own draft. Keep the delivery,
+  author and domain. A round may remove file paths, script
+  targets or phases. Widening or replacing scope requires a chain covering the
+  new scope. The general path equivalence is a standalone file addition without
+  scripts at `/usr/local/lib/pc-install-<sha256>.json`. Its suffix may
+  change between rounds and remains part of the exact candidate digest.
+- Legacy import applies to an existing history of exactly four unfavourable
+  reviews with all four original schema 1 drafts sealed and carrying the
+  exact marker above. The first two drafts are inert evidence. In those
+  drafts, only `script_targets` may record an obsolete target strictly below
+  `/mnt/data/docker/nodered/`, subject to the other path protections. Files
+  under that directory, flows and approval controller targets remain blocked. The
+  second draft may record the historical additions. Between the second and
+  third drafts, the controller allows narrowing and accounts only for the
+  move from `/mnt/data/docker/nodered/mcp-connections` to
+  `/mnt/data/docker/homeassistant/.mcp-connections` when comparing script
+  targets. New files, phases and other new targets remain blocked after the
+  second draft. The third and fourth drafts must have the same valid scope
+  under the full checks. The final candidate remains subject to those checks,
+  command filters and, if corrected, the reviewed baseline and same or
+  narrower scope. The comparison preserves original paths and hashes.
+  Historical script references are retained as metadata only.
+- Keep the full report in UTF-8 with an explicit unfavourable verdict line,
+  such as `VERDICT: UNFAVOURABLE`, and a substantive body. The controller
+  refuses empty text, a bare stamp and favourable or ambiguous verdicts.
+  The format cannot prove authenticity or fidelity. Names in `source/` have
+  1 to 64 characters from `[a-z0-9._-]` and start with a lowercase letter
+  or digit.
+- The protected coordinator verifies authenticity, independence from the
+  author and among reviewers, the sequence of actual reviews and the fidelity
+  and completeness of their summaries. It also checks that the files'
+  consumers respect the scope. The controller verifies structure, distinct
+  declared IDs, order, hashes, artefacts and the final candidate. The IDs
+  are references issued by the coordinator. The controller cannot verify
+  who issued a review or whether its summary faithfully represents it.
+  Keep schema 3 submission restricted to the protected coordinator.
+- After the third unfavourable review, make the feasible corrections,
+  test them and submit the exact candidate for personal high-risk
+  acceptance in Home Assistant. The coordinator preserves earlier
+  rounds, including any historical fourth round. `prepare` can seal the
+  corrected candidate with the same chain under the same `delivery_id`
+  before any request or after expiry without an attempt,
+  execution or effect. This includes an approved request that expired
+  before application. Under the channel lock, the controller preserves
+  the authenticated vote and records its binding in the closure. For
+  an unanswered request it writes a create-only record that blocks late
+  votes. A decline, an active request or evidence without a verifiable
+  binding prevents replacement. The new candidate requires its own
+  acceptance. Closures are in `expired-requests.json` and superseded
+  IDs in `supersedes.json`.
+  Preserve all rounds, reports and hashes. Attach the previous final
+  draft if it was inline. Superseded plans remain readable. The controller
+  refuses to reopen their requests or reuse another delivery's reviews.
+
+### Changes after the last review
+
+If the draft changes after the last report, including raising its
+risk from low or medium to high, use a `review.correction` object with
+four exact keys.
+
+- `candidate_sha256` uses the same function as the rounds, over the
+  final draft. Its digest must differ from the last reviewed draft's digest.
+- `changes`, `checks` and `remaining` are bilingual texts of up to 400
+  characters per language. Describe what changed, what was checked and
+  what remains. Write “Nenhuma” and “None” where applicable.
+
+The correction keeps or narrows targets and phases, with the same
+domain, baseline and prior images for the retained files. It preserves
+the reviewed afterimage's owner and group and may only reduce its
+permissions. The versioned PC marker equivalence still applies to a
+standalone addition in the same scope. The vote and receipt bind the
+final candidate. The last round preserves the candidate actually reviewed.
+
+| Refusal | Meaning |
+| --- | --- |
+| `exception_review_refused`, `exception_review_duplicate` | The chain is invalid, incomplete or uses duplicate evidence |
+| `exception_candidate_changed`, `exception_scope_changed` | The draft differs from the declared hash or the scope changed between rounds |
+| `exception_delivery_sealed`, `exception_request_conflict` | The delivery already has a sealed candidate or a live request overlaps |
+| `exception_scope_refused`, `exception_notice_too_long` | The plan exceeds this route's scope or the message exceeds the channel's limits |
+
+### Inspection before deciding
+
+In schema 3 notices, the warning ends with “Version <12 hex>.”. For a
+correction, the identifier follows “Changes after the last review.” and
+comes from `review.correction.candidate_sha256`. When there is no correction,
+it comes from the last round's `candidate_sha256`. The full notice shows
+the complete `changes`, `checks` and `remaining` texts with the labels
+“Changes”, “Checks” and “Risks”, in that order, between the objections
+and the summary.
+
+When the complete notice fits, the channel shows the objections and
+effects directly. If either language exceeds 240 or 400 characters in
+its fields, or the serialized UTF-8 JSON for both languages exceeds
+3,400 bytes, the compact notice keeps the warning, effect, counts of
+additions, changes, removals and script targets, and the `inspect ID HASH`
+reference. For a correction, `summary` shows the warning followed by up
+to 100 characters describing the effect. `facts` shows “Changes” and
+“Risks” with up to 70 characters of each text, followed by the counts,
+reading guidance and reference. Each excerpt trims surrounding whitespace
+and ends in “…” when shortened, within its character limit. Put the most
+serious risks first in short summaries. The hash binds the plan and full
+notice content. In the authorized terminal, use
+`sudo raspberry-admin-approval inspect ID HASH` while the request is active.
+The command issues a read challenge. Decode the base64 challenge
+to a temporary file in the personal terminal, sign those bytes with the
+owner key and SSH namespace `admin-inspect-v1`, then paste the armored
+signature encoded in base64. Authentication for inspection does not cast a
+vote. The command rereads the request and shows the sealed plan, objections
+and every full report. For a correction, it shows the full fields in the
+plan and `last_reviewed_draft` for comparison. It excludes deployable file
+and script bodies.
+The coordinator must exclude credentials and secrets from reports before
+sealing them.
+
+### Scope and recovery
+
+Schema 3 uses the usual administrative domains and destinations. It covers
+file creation, replacement and removal, and script-only plans, including
+service plans such as Dotts and Duet. An `apply` requires `check`, `rollback`
+and `script_targets` listing the exact service resource paths. The notice
+also shows those paths. The controller walks directories without following
+links and refuses an existing script target unless it is a regular file
+with one link. The `precheck` runs only after authenticated approval and
+checks of the binding, deadline, queue and baseline. A failed precheck leaves
+the installation attempt unspent.
+
+The exceptional route refuses protected Node-RED targets, joint-release
+records and approval-control changes outside the narrow controller
+replacement described below. Operations such as native permission
+changes and gates keep their controls. Both Node-RED reviewers remain
+mandatory.
+
+Service scripts use the existing resource-capped administrative unit.
+Under this route the process sees control paths as read-only and loses mount,
+privileged debugging, module and raw I/O capabilities. The unit can still
+start privileged services. Declared paths and unit protections cannot
+prove the scope of indirect actions through Docker, systemd, invoked
+programs or activated units. The protected coordinator must verify effects
+across all four phases and those delegations. Scripts capable of changing
+the approval mechanism or delegating outside the sealed scope are
+inadmissible through this route.
+
+`uncertain` and `needs_person` describe execution incidents. Application verifies
+the file afterimages after `check`. Rollback stops active units, verifies
+the file images and backups, restores the files and runs the sealed
+`rollback` if script application started. Verify service effects within
+that script and design it to tolerate partial application and repetition.
+A failed rollback keeps only the affected resources reserved. If a file
+has a third image, including after `applied`, ordinary rollback preserves
+that image. Use the sealed correction below. The incident keeps the
+affected resources reserved.
+
+### Approved file succession
+
+Later plans may replace files from an exceptional request whose queue
+reservation is confirmed closed. The controller verifies succession
+using the exact sequence of file images, owner acceptances and recorded
+queue completions. For each changed file, the live image must match the
+last approved image. Missing evidence or open reconciliation keeps the
+drift unresolved. A `superseded` receipt shows the chain in `successors`.
+The original rollback preserves the successor. Controller changes still
+respect the rollback window.
+
+### Correcting drift or a persistent rollback failure
+
+Prepare a new, high-risk schema 1 plan with favourable independent review.
+Set `recovery: {"plan_sha256": "...", "attempt_sha256": "..."}` to the
+exceptional incident plan digest and SHA-256 of canonical JSON for its
+`attempt.json`, shown as `attempt_sha256` in the incident receipt. The correction may only
+restore original images for files in the incident and act on the service
+targets already reserved. For each divergent image, seal the observed
+image in `before` and the original in `after`. The controller checks the
+observed image again before replacement. If it changes, seal and approve
+a new plan. Its reviewed `check` also proves the service effects. If the files and service are already restored, the correction can
+contain only that `check`. Use the usual `prepare` and `run` and obtain a new
+owner acceptance. The incident keeps its reconciliation reservation,
+which the correction uses under the locks. The controller records each
+linked correction before its precheck. Before continuing, it stops and
+checks the units for all phases of the incident and earlier corrections,
+including those whose launching process was interrupted. A unit that
+remains active stops the correction and holds the reservation. If an
+older receipt released the reservation, the controller rejoins the queue
+for the same resources.
+
+A declined or expired correction request can be closed without effect
+so the original rollback may resume. Under the locks, the controller
+verifies that the correction never started, attempted an effect or
+changed anything, then retires the request. The vote and closure evidence
+remain in history. A usable request or uncertain execution still blocks
+ordinary rollback. Closing a request does not extend the original
+rollback window.
+
+Check `receipt` for the incident and the correction. Once the units stop
+and the file images and effects are verified, `reconciliation.json` binds
+the confirmed correction and every covered attempt. Earlier receipts keep
+their original outcomes and show `reconciled_by` when covered. An
+interruption before that record leaves the incident open. Prepare another
+favourably reviewed correction for the same attempt with current
+verification. Reversing a confirmed correction requires another reviewed
+and approved plan.
+
+Controller changes are checked again at application and rollback under both
+locks. A compatible version whose `CONTINUITY_PROTOCOL` contract has passed
+favourable review can preserve schema 3 incidents. A return to an incompatible
+version requires closing live requests, reservations, attempts and rollback
+windows. A joint release bound to an exact controller hash requires completing
+its stages or clearing dependencies in the official rollback order. The
+queue and the controller transition guard use the same receipt reader.
+It checks the installed fields, attempt linkage, program hashes when
+present and the order of attempt, result and rollback timestamps. This
+covers explicit rollback with a valid `rollback-started` marker,
+automatic `rolled_back` results and
+reconciliation by another correction. An invalid receipt or an
+unreconciled correction leaves the dependency open.
+
+The space observation in the Duet multiphase script is still refused if it
+references the protected directory. An `os.statvfs` line in an arbitrary
+script cannot prove that the resolved argument and process effects are
+limited to that observation. Use separately verifiable read-only
+observation and submit the corrected bytes through the applicable review
+route.
+
+Schemas 1 and 2 keep the same three binding elements as the installed version,
+`[plan, identities, program_hash]`. A joint release stage uses the previous
+controller hash preserved in the backup for the consumed parent decision.
+Before returning to a version that cannot read schema 3, close or let
+exceptional requests expire and complete outstanding rollbacks. Keep the
+compatible controller while its rollback window is needed. After a
+downgrade, reinstall a compatible controller through the favourable-review
+route to read the receipt or resume recovery. Initial adoption depends
+on the installed controller. If it refuses schema 3 or exceptional
+replacement, keep the candidate staged and stop deployment. Candidate
+code cannot grant itself admission.
+
+### Updating an already installed controller
+
+A controller that already recognizes this route accepts only a
+high-risk schema 3 plan in the `access` domain that replaces the
+installed `PROGRAM` alone. The regular file remains `0644 root:root`.
+Use `source: "admin_approval.py"` with `precheck` and `check`, without
+`apply` or `script_targets`.
+
+Before the request and at the write, the active version checks its own
+pin, the sealed images and source, protocol and continuity structure.
+It also enforces the locks, queue turn, existing controls and guards
+for live attempts and releases. After acceptance, `precheck` and
+`check` run without administrator privileges in isolated units. The
+old controller still running performs the replacement and readback.
+A failed check triggers an attempt to restore the verified backup
+under the rollback rules.
+
+Continuity checks and compilation read the candidate without running
+it and cannot prove semantic equivalence of new code. The coordinator
+verifies the successor's behaviour and retains that evidence for the
+Home Assistant decision.
+
+`receipt ID` reads the request, attempt, result and rollback without writing.
+For schema 3 it preserves `review.verdict: "objected"` and the history.
+The attempt records `owner_exception` with the hashes of the request, final
+candidate and review history. The receipt displays `owner_override: true`
+only if it finds that decision recorded in a durable attempt for the exact
+request. `result` reports whether it applied, rolled back or still needs
+reconciliation. An owner decline, expiry or unspent approval leaves the
+decision unconsumed.
+
+The native `sudo-mode` operation remains in schema 1 and requires high risk,
+a favourable review and authenticated approval. It validates the single
+authorised path, preserves content and ownership, changes mode from 0640
+to 0440 and compares the effective policy. The receipt records the controller
+hash and afterimage check without copying the rule contents.
+
 ## Installation
 
 Installation is a high-risk access change. It replaces

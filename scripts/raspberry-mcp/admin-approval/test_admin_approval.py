@@ -129,8 +129,8 @@ class Approval(unittest.TestCase):
                 return os.stat_result(values)
             return info
         self.enterContext(patch.object(os, 'fstat', simulated_root))
-        a.write_new(self.registration / 'attempt.json', b'{}')
-        a.write_new(self.registration / 'result.json', b'{"result":"applied"}')
+        a.write_new(self.registration / 'attempt.json', a.raw({'operation_id': '1' * 32, 'at': time.time()}))
+        a.write_new(self.registration / 'result.json', a.raw({'result': 'applied', 'reason': None, 'at': time.time()}))
         self.hold = dict(action='engage', driver_plan=ident, driver_sha256=a.sha(b'new\n'),
                          baseline_sha256='b' * 64, engagement=None)
 
@@ -355,7 +355,7 @@ class Approval(unittest.TestCase):
         request = a.ask(plan)
         base = a.STATE / plan
         a.write_new(base / 'attempt.json', a.raw({'operation_id': request['operation_id'], 'at': time.time()}))
-        a.write_new(base / 'result.json', a.raw({'result': 'needs_person'}))
+        a.write_new(base / 'result.json', a.raw({'result': 'needs_person', 'reason': 'fixture', 'at': time.time()}))
         result = self.dossier_conflict()
         self.assertEqual((result['plan_id'], result['state']), (plan, 'needs_person'))
         self.assertNotIn('retry_after', result)

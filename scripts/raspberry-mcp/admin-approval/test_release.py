@@ -1,3 +1,4 @@
+import importlib.util
 import os,time,json,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -87,6 +88,44 @@ class Release(original.Approval):
   now=time.time();self.receipt['completed_at']=now;self.review.update(observed_at=now,expires_at=now+900)
   with self.assertRaisesRegex(ValueError,'release_stage'):self.finish('panels')
   self.assertEqual(self.finish(),'applied')
+ def test_consumed_parent_binding_in_both_directions(self):
+     path = os.environ.get('ADMIN_APPROVAL_INSTALLED_FIXTURE')
+     if not path:
+         self.skipTest('requires the separately supplied installed controller fixture')
+     spec = importlib.util.spec_from_file_location('installed_admin_approval', path)
+     installed = importlib.util.module_from_spec(spec)
+     spec.loader.exec_module(installed)
+     self.assertEqual(a.rollback(self.parent), 'rolled_back')
+     keys = ('STATE', 'REQUESTS', 'HOUSE', 'HOUSE_LOCK', 'ROOTS', 'PROC', 'responder', 'systemd',
+             'execute', 'NODERED_DOSSIER', 'NODERED_SELECTION_CONTROL', 'RELEASE_DIR', 'PROGRAM')
+     settings = {key: getattr(a, key) for key in keys}
+     with (patch.multiple(installed, **settings), patch.object(installed, 'require_administrative_turn'),
+           patch.object(a, 'require_administrative_turn')):
+         for number, (writer, reader) in enumerate(((installed, a), (a, installed)), 1):
+             with self.subTest(writer=writer.__name__, reader=reader.__name__):
+                 prior = Path(writer.__file__).read_bytes()
+                 replacement = Path(reader.__file__).read_bytes()
+                 a.PROGRAM.write_bytes(prior)
+                 a.PROGRAM.chmod(0o644)
+                 operation = f'{number:032x}'
+                 record = {**self.doc, 'operation': operation, 'controller': a.sha(replacement)}
+                 data = a.raw(record)
+                 (self.package / 'source/controller').write_bytes(replacement)
+                 (self.package / 'source/release.json').write_bytes(data)
+                 files = [
+                     dict(path=str(a.PROGRAM), before=a.live(a.PROGRAM),
+                          after=[a.sha(replacement), 0o644, 0, 0], source='controller'),
+                     dict(path=str(a.RELEASE_DIR / f'release-{operation}.json'), before=None,
+                          after=[a.sha(data), 0o600, 0, 0], source='release.json'),
+                 ]
+                 parent = self.plan(domain='access', files=files, summary=self.s)
+                 base, plan = reader.load(parent)
+                 self.assertEqual(writer.run(parent), 'applied')
+                 loaded, vote, _ = reader.release_consent(base, plan)
+                 self.assertEqual(loaded, record)
+                 expected = a.digest([plan, a.c.owner_identities(), a.sha(prior)])
+                 self.assertEqual(vote['binding_sha256'], expected)
+                 self.assertEqual(reader.rollback(parent), 'rolled_back')
  def test_record_needs_a_stage_and_matching_notice(self):
   parent=a.load(self.parent)[1]
   for change in (dict(package=None,panels=None),dict(package=None),dict(controller='9'*64),dict(profile=None)):
@@ -108,6 +147,38 @@ class Release(original.Approval):
     if ok:self.assertEqual(self.finish(),'applied')
     else:
      with self.assertRaises(ValueError):self.finish()
+ def test_other_controller_transition_keeps_live_release_open_and_reversible(self):
+     update = self.plan(domain='access', files=[
+         dict(path=str(a.PROGRAM), source='tool.sh', before=a.live(a.PROGRAM),
+              after=[a.sha(b'new\n'), 0o644, 0, 0])
+     ])
+     with patch.object(a, 'check_controller_transition'):
+         request = a.ask(update)
+     with self.assertRaisesRegex(ValueError, 'controller_release_in_use'):
+         a.apply(update, request)
+     self.assertEqual(self.finish('package'), 'applied')
+     self.assertEqual(self.finish('panels'), 'applied')
+     with self.assertRaisesRegex(ValueError, 'controller_release_in_use'):
+         a.apply(update, request)
+     for ident in (self.ui, self.pkg, self.parent):
+         self.assertEqual(a.rollback(ident), 'rolled_back')
+ def test_rollback_of_prior_adoption_waits_for_a_later_release(self):
+     self.assertEqual(a.rollback(self.parent), 'rolled_back')
+     a.PROGRAM.write_bytes(b'legacy fixture\n')
+     code = Path(a.__file__).read_bytes()
+     (self.package / 'source' / 'current.py').write_bytes(code)
+     adoption = self.plan(domain='access', files=[
+         dict(path=str(a.PROGRAM), source='current.py', before=a.live(a.PROGRAM),
+              after=[a.sha(code), 0o644, 0, 0])
+     ])
+     self.assertEqual(a.run(adoption), 'applied')
+     self.parent = self.reparent(self.doc)
+     self.assertEqual(a.run(self.parent), 'applied')
+     with self.assertRaisesRegex(ValueError, 'controller_release_in_use'):
+         a.rollback(adoption)
+     self.assertFalse((a.STATE / adoption / 'rollback-started').exists())
+     self.assertEqual(a.rollback(self.parent), 'rolled_back')
+     self.assertEqual(a.rollback(adoption), 'rolled_back')
  def test_missing(self):
   with patch.object(a.c,'sealed_json',side_effect=FileNotFoundError):
    with self.assertRaises(FileNotFoundError):self.finish()
