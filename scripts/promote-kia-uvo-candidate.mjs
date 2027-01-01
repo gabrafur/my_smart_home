@@ -450,13 +450,15 @@ export function promotionStageEvidence(stage) {
   return { failure_stage: stage, effect_state: effect };
 }
 
-// The same candidate may be tried again, at most hourly, only when its receipt
-// positively records that the runtime was never touched. Anything else is final.
+// The same candidate may be tried again only when its receipt positively records
+// that the runtime was never touched. Anything else is final. The wait starts at
+// five minutes and doubles up to one hour, so a lasting fault stays cheap.
 export function promotionRetryAllowed(promotion, now = Date.now()) {
   const untouched = "runtime_not_attempted";
   return promotion?.state === "failed" && promotion.effect_state === untouched &&
     promotionStageEvidence(promotion.failure_stage).effect_state === untouched &&
-    now - Date.parse(promotion.finished_at) >= 60 * 60 * 1000;
+    now - Date.parse(promotion.finished_at) >=
+      Math.min(60, 5 * 2 ** (Math.max(1, Number(promotion.failures) || 1) - 1)) * 60 * 1000;
 }
 
 export function promotionStageReason(stage) {
@@ -636,7 +638,9 @@ export async function promote({ checkOnly = false } = {}) {
       : ["runtime_applied", "applied_pending_git"].includes(current.state)
         ? "applied_pending_git"
         : "failed";
-    writeStatus({ state, source_commit: candidate.commit, target: candidate.target, reason: String(error.message).slice(0, 800), reason_code: state === "applied_pending_git" ? "git_publication_failed" : promotionStageReason(failureStage), ...promotionStageEvidence(failureStage), finished_at: new Date().toISOString() });
+    const failures = state !== "failed" ? undefined :
+      current.state === "failed" && current.source_commit === candidate.commit ? (Number(current.failures) || 1) + 1 : 1;
+    writeStatus({ state, failures, source_commit: candidate.commit, target: candidate.target, reason: String(error.message).slice(0, 800), reason_code: state === "applied_pending_git" ? "git_publication_failed" : promotionStageReason(failureStage), ...promotionStageEvidence(failureStage), finished_at: new Date().toISOString() });
     log(`Kia UVO candidate promotion failed target=${candidate.target}: ${error.message}`);
     throw error;
   } finally {

@@ -281,7 +281,8 @@ forward when the recorded step and effect show `runtime_not_attempted`, or after
 the explicit reconciliation of the current state described below. The same
 terminal candidate stays deduplicated, without reinstallation. The exception is
 a receipt with the step and effect `runtime_not_attempted`: the same candidate
-is tried again at most once an hour, with every check. A network loss before the
+is tried again with every check, after five minutes and then doubling the wait up
+to one hour. A network loss before the
 application is `deferred` with `remote_unavailable` and resumes on its own.
 
 For a `failed` with an unknown effect, reconciliation requires a Root

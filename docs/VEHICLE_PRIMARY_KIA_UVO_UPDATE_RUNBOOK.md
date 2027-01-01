@@ -278,8 +278,8 @@ Um `failed` anterior não comprova rollback. Outra candidata pode avançar quand
 etapa e o efeito registrados demonstrarem `runtime_not_attempted`, ou após a
 reconciliação explícita do estado atual descrita abaixo. A mesma candidata
 terminal continua deduplicada, sem reinstalação. A exceção é o recibo com etapa
-e efeito `runtime_not_attempted`: a mesma candidata é tentada de novo no máximo
-uma vez por hora, com todas as conferências. Queda de rede antes da aplicação
+e efeito `runtime_not_attempted`: a mesma candidata é tentada de novo com todas
+as conferências, após cinco minutos e depois dobrando a espera até uma hora. Queda de rede antes da aplicação
 fica `deferred` com `remote_unavailable` e é retomada sozinha.
 
 Para um `failed` com efeito desconhecido, a reconciliação exige atestado Root

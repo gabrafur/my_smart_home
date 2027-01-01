@@ -30,16 +30,20 @@ test('actual public writer exports only fixed fields and stage enums',()=>{
  assert.ok(!JSON.stringify(publicRow).includes('PRIVATE'));
  assert.deepEqual(Object.keys(publicRow).sort(),['schema_version','state','target','updated_at','reason_code','failure_stage','effect_state'].sort());
 });
-test('the same candidate is retried hourly only when the runtime was never touched',()=>{
+test('the same candidate is retried only when the runtime was never touched',()=>{
  const now=Date.parse('2027-01-01T15:00:00Z');
  const row={state:'failed',failure_stage:'candidate_validation',effect_state:'runtime_not_attempted',finished_at:'2027-01-01T13:50:40Z'};
  assert.equal(promotionRetryAllowed(row,now),true);
- for(const change of [{finished_at:'2027-01-01T14:30:00Z'},{finished_at:'2027-01-02T00:00:00Z'},{finished_at:undefined},
+ for(const change of [{finished_at:'2027-01-01T14:56:00Z'},{finished_at:'2027-01-02T00:00:00Z'},{finished_at:undefined},
   {state:'completed'},{state:'applying'},{effect_state:undefined},{effect_state:'unknown'},{failure_stage:undefined},
   {failure_stage:'runtime_apply'},{failure_stage:'runtime_apply',effect_state:'runtime_outcome_unknown'},
   {failure_stage:'git_publication'},{failure_stage:'candidate_cleanup'}])
   assert.equal(promotionRetryAllowed({...row,...change},now),false,JSON.stringify(change));
  assert.equal(promotionRetryAllowed(undefined,now),false);
+ for(const [failures,minutes] of [[undefined,5],[1,5],[2,10],[4,40],[5,60],[90,60],['x',5]]){
+  const after=m=>promotionRetryAllowed({...row,failures},Date.parse(row.finished_at)+m*60000);
+  assert.equal(after(minutes-0.1),false);assert.equal(after(minutes),true);
+ }
 });
 test('a short network loss waits and refused access still fails',()=>{
  for(const text of ['Could not resolve host: github.com','ssh: Could not resolve hostname ssh.github.com: Temporary failure in name resolution','Failed to connect to github.com port 443','connect to host ssh.github.com port 443: Connection timed out'])assert.equal(remoteUnavailable(text),true,text);
