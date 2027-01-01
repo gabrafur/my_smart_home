@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 
 import {
@@ -31,7 +31,7 @@ test("candidate must pass public evidence verification before touching runtime",
   const projected = path.join(staging, evidence);
   try {
     fs.mkdirSync(path.dirname(projected), { recursive: true });
-    fs.copyFileSync(path.join(root, evidence), projected);
+    fs.writeFileSync(projected, execFileSync("git", ["show", `HEAD:${evidence}`], { cwd: root }));
     await assert.doesNotReject(assertCandidatePublicMemory(staging, [evidence], root));
     fs.appendFileSync(projected, "\nFixture amendment.\n");
     await assert.rejects(assertCandidatePublicMemory(staging, [evidence], root), /candidate_memory_evidence_changed/);
@@ -39,6 +39,24 @@ test("candidate must pass public evidence verification before touching runtime",
     await assert.rejects(assertCandidatePublicMemory(staging, [evidence], root), /candidate_memory_evidence_changed/);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
+  }
+});
+
+test("live files awaiting activation do not count as candidate evidence", async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-live-evidence-"));
+  const candidate = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-promotion-check-"));
+  const evidence = "docs/VEHICLE_PRIMARY_KIA_UVO_INTEGRATION.md";
+  try {
+    execFileSync("git", ["clone", "-q", "--shared", path.dirname(scriptDir), work]);
+    fs.appendFileSync(path.join(work, evidence), "\nPrevious revision still active in the house.\n");
+    fs.unlinkSync(path.join(work, "docs/GIT_BACKUP_NODERED.md"));
+    fs.writeFileSync(path.join(work, "scripts/public-memory-check.mjs"),
+      'export const checkPublicMemory = () => ({ errors: ["previous checker still active"] });\n');
+    fs.copyFileSync(promotionScript, path.join(work, "scripts/promote-kia-uvo-candidate.mjs"));
+    const active = await import(pathToFileURL(path.join(work, "scripts/promote-kia-uvo-candidate.mjs")));
+    await assert.doesNotReject(active.assertCandidatePublicMemory(candidate, [], work));
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true }); fs.rmSync(candidate, { recursive: true, force: true });
   }
 });
 
@@ -259,14 +277,21 @@ fi
       KIA_UVO_SAFE_UPDATER: path.join(root, "must-never-be-invoked.mjs") };
     const invoke = () => execFileSync(process.execPath, [path.join(work, "scripts/promote-kia-uvo-candidate.mjs")], { cwd: work, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     const status = () => JSON.parse(fs.readFileSync(path.join(state, "promotion-status.json")));
+    // Unrelated edits stay on disk and out of the commit; staged ones still wait.
+    fs.writeFileSync(path.join(work, "pending-release.txt"), "awaiting activation");
     fs.writeFileSync(path.join(work, "busy.txt"), "concurrent user work");
+    git("add", "busy.txt");
     invoke();
     assert.equal(status().state, "applied_pending_git");
     assert.equal(status().reason_code, "working_tree_changed");
     assert.equal(fs.readFileSync(path.join(work, "busy.txt"), "utf8"), "concurrent user work");
     invoke(); // Repeated polls remain a wait, never a missing-commit failure.
     assert.equal(status().reason_code, "working_tree_changed");
-    fs.unlinkSync(path.join(work, "busy.txt"));
+    git("rm", "--cached", "--quiet", "busy.txt"); fs.unlinkSync(path.join(work, "busy.txt"));
+    const stray = path.join(work, path.dirname(component), "stray.py");
+    fs.writeFileSync(stray, "local edit inside the integration\n");
+    invoke(); assert.equal(status().reason_code, "working_tree_changed");
+    fs.unlinkSync(stray);
     // A competing host update must not lose the runtime-applied checkpoint.
     fs.mkdirSync(env.DAILY_UPDATE_TRIGGER_DIR);
     fs.writeFileSync(path.join(env.DAILY_UPDATE_TRIGGER_DIR, "containers-processing"), "busy");
@@ -291,7 +316,7 @@ fi
     assert.equal(status().state, "completed");
     assert.equal(status().reason_code, null);
     assert.equal(status().candidate_branch_deleted, true);
-    assert.equal(git("status", "--porcelain"), "");
+    assert.equal(git("status", "--porcelain"), "?? pending-release.txt");
     assert.equal(git("show", "-s", "--format=%s"), "fix(kia-uvo): merge upstream v3.18.0");
     assert.equal(git("rev-parse", "HEAD"), git("rev-parse", "origin/main"));
     assert.equal(status().component_commit, git("rev-parse", "HEAD"));

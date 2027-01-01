@@ -19,7 +19,8 @@ prompt and the limits below.
   publish only one unique candidate branch under `codex/kia-uvo-*`; `main` is
   never a direct destination of the Codex worker.
 - After the worker succeeds, `scripts/promote-kia-uvo-candidate.mjs` must
-  revalidate the candidate on the host, require a clean checkout, apply with
+  revalidate the candidate on the host, require an empty
+  Git index and no local edits in the integration, apply with
   backup and rollback, confirm the runtime and only then commit and push
   `main`.
 - If a safe merge cannot be proven, stop with a failure and leave the installed
@@ -43,7 +44,8 @@ respeitando integralmente o prompt versionado e os limites abaixo.
   somente uma branch candidata única sob `codex/kia-uvo-*`; `main` nunca é
   destino direto do worker Codex.
 - Depois do sucesso do worker, `scripts/promote-kia-uvo-candidate.mjs` deve
-  revalidar a candidata no host, exigir checkout limpo, aplicar com backup e
+  revalidar a candidata no host, exigir índice
+  Git vazio e nenhuma edição local na integração, aplicar com backup e
   rollback, confirmar o runtime e somente então commitar e enviar `main`.
 - Se o merge seguro não puder ser comprovado, pare com falha e deixe a versão
   instalada intacta.

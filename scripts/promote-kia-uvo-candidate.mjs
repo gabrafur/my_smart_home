@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { currentBaselineReconciled } from "./kia-uvo-baseline-reconciliation.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -177,10 +177,12 @@ function changedPaths(commit) {
 }
 
 function workingTreePaths() {
-  const tracked = git(["diff", "--name-only"]).split("\n").filter(Boolean);
-  const staged = git(["diff", "--cached", "--name-only"]).split("\n").filter(Boolean);
+  // Published releases can wait for activation for days, so files outside the
+  // integration never block it. Anything staged does: a commit would carry it.
+  const tracked = git(["diff", "--no-renames", "--name-only"]).split("\n").filter(Boolean);
+  const staged = git(["diff", "--cached", "--no-renames", "--name-only"]).split("\n").filter(Boolean);
   const untracked = git(["ls-files", "--others", "--exclude-standard"]).split("\n").filter(Boolean);
-  return [...new Set([...tracked, ...staged, ...untracked])].sort();
+  return [...new Set([...staged, ...[...tracked, ...untracked].filter(isAllowedCandidatePath)])].sort();
 }
 
 function samePaths(left, right) {
@@ -295,9 +297,22 @@ function extractCandidate(candidate, destination) {
   run("tar", ["-x", "-C", destination], { input: archive });
 }
 
+// The promotion commit is HEAD plus the candidate. Live files can still await
+// activation, so they say nothing about the evidence that would be published.
 export async function assertCandidatePublicMemory(candidateRoot, changed, root = repoRoot) {
-  const { checkPublicMemory } = await import("./public-memory-check.mjs");
-  const tracked = new Set(run("git", ["ls-files", "-z"], { cwd: root }).split("\0").filter(Boolean));
+  const published = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-published-"));
+  try {
+    run("tar", ["-x", "-C", published], { input: run("git", ["archive", "HEAD"], { cwd: root, encoding: null }) });
+    const tracked = new Set(run("git", ["ls-tree", "-r", "-z", "--name-only", "HEAD"], { cwd: root }).split("\0").filter(Boolean));
+    await assertPublishedMemory(candidateRoot, changed, published, tracked);
+  } finally {
+    fs.rmSync(published, { recursive: true, force: true });
+  }
+}
+
+export async function assertPublishedMemory(candidateRoot, changed, root, tracked) {
+  // The active checker can also await activation; use the one being published.
+  const { checkPublicMemory } = await import(pathToFileURL(path.join(root, "scripts/public-memory-check.mjs")));
   const contentsOverrides = new Map();
   for (const file of changed) {
     const candidateFile = path.join(candidateRoot, file);

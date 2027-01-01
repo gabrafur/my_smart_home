@@ -212,9 +212,18 @@ test(`unverified offline wheels never reach the isolated loader for ${version}`,
     assert.equal(args[0], "inspect");
     return "sha256:" + "a".repeat(64);
   };
-  assert.throws(() => isolatedLoader(candidate, inspectOnly, cache), /candidate_dependency_missing/);
+  const delivered = fixture(t);
+  const load = () => isolatedLoader(candidate, inspectOnly, cache, delivered);
+  assert.throws(load, /candidate_dependency_missing/);
+  // The delivered folder is a fallback with the same hash and no-symlink rules.
+  const fallback = path.join(delivered, filename);
+  fs.writeFileSync(fallback, Buffer.alloc(size));
+  assert.throws(load, /candidate_dependency_unverified/);
+  fs.unlinkSync(fallback); fs.symlinkSync(path.join(candidate, "manifest.json"), fallback);
+  assert.throws(load, /candidate_dependency_unverified/);
+  fs.unlinkSync(fallback);
   fs.writeFileSync(wheel, Buffer.alloc(size));
-  assert.throws(() => isolatedLoader(candidate, inspectOnly, cache), /candidate_dependency_unverified/);
+  assert.throws(load, /candidate_dependency_unverified/);
 });
 }
 

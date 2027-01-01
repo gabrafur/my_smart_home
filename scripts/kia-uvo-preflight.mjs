@@ -115,6 +115,9 @@ export function verifyBackup(active,backup,marketplace) {
 }
 
 const wheelCache = fileURLToPath(new URL("../.local-state/kia-uvo-wheel-cache/", import.meta.url));
+// Approved plans cannot write private state. They deliver a wheel here instead,
+// used only when the cache does not have it. The pinned hash decides, not the folder.
+const deliveredWheels = "/usr/local/lib";
 
 // Public PyPI wheel hashes for the Raspberry's aarch64 musl image.
 const apiWheels = new Map([
@@ -135,14 +138,24 @@ const cryptoWheel = {
     sha256: "9f8a311825b56b6d60169d75e71b68f11d882a77f1d1b042b8f35a80b4943cbd",
 };
 
-function snapshotWheels(cache, staging, uid, gid, apiWheel) {
+function openWheel(folders, name) {
+  for (const [index, folder] of folders.entries()) {
+    try {
+      return fs.openSync(path.join(folder, name),
+        fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    } catch (error) {
+      if (error.code !== "ENOENT" || index === folders.length - 1) throw error;
+    }
+  }
+}
+
+function snapshotWheels(cache, delivered, staging, uid, gid, apiWheel) {
   const cacheStat = fs.lstatSync(cache);
   if (!cacheStat.isDirectory() || (cacheStat.mode & 0o077) !== 0) {
     blocked("candidate_dependency_unverified", "candidate_load");
   }
   for (const wheel of [apiWheel, cryptoWheel]) {
-    const fd = fs.openSync(path.join(cache, wheel.name),
-      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const fd = openWheel([cache, delivered], wheel.name);
     let bytes;
     try {
       const stat = fs.fstatSync(fd);
@@ -222,7 +235,7 @@ except ModuleNotFoundError:
 print("loaded")`;
 
 export function isolatedLoader(directory, execute = execFileSync,
-  cache = process.env.KIA_UVO_OFFLINE_WHEEL_DIR || wheelCache) {
+  cache = process.env.KIA_UVO_OFFLINE_WHEEL_DIR || wheelCache, delivered = deliveredWheels) {
   const opts={encoding:"utf8",stdio:["ignore","pipe","pipe"],timeout:90000};
   let requirements;
   try {
@@ -245,7 +258,7 @@ export function isolatedLoader(directory, execute = execFileSync,
     if (apiWheel) {
       staging = fs.mkdtempSync(path.join(os.tmpdir(), "kia-uvo-wheels-"));
       try {
-        snapshotWheels(path.resolve(cache), staging, uid, gid, apiWheel);
+        snapshotWheels(path.resolve(cache), delivered, staging, uid, gid, apiWheel);
       } catch (error) {
         blocked(error.code === "ENOENT" ? "candidate_dependency_missing" :
           "candidate_dependency_unverified", "candidate_load");

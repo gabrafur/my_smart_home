@@ -89,9 +89,10 @@ promotor existente confere a candidata, os insumos de rollback e o runtime.
 Para Kia UVO 4.3.0 (API 5.5.3) ou 4.4.0 (API 5.11.0), coloque os wheels verificados da API e da biblioteca
 criptográfica no diretório privado `.local-state/kia-uvo-wheel-cache` antes de
 executar o carregador isolado. Ele confere os dois SHA-256 e monta os pacotes
-somente no preflight com rede desativada.
+somente no preflight com rede desativada. Um wheel ausente desse diretório pode
+vir de `/usr/local/lib`, destino aceito pelo plano administrativo.
 
-O fluxo `home-assistant-candidates.yml` testa no GitHub Actions a candidata pública mais recente do worker Kia e a versão estável mais recente do Alexa Media. Roda às 05h00 e às 06h37 UTC, sob demanda e ao alterar o validador. Sem versão nova, a etapa de validação fica marcada como ignorada. Confira a base, a origem e a árvore no resumo da execução. A CI não envia arquivos da casa, não publica na main nem autoriza instalação. A versão exata continua vindo do Home Assistant. Preserve a exigência de cópia limpa do promotor.
+O fluxo `home-assistant-candidates.yml` testa no GitHub Actions a candidata pública mais recente do worker Kia e a versão estável mais recente do Alexa Media. Roda às 05h00 e às 06h37 UTC, sob demanda e ao alterar o validador. Sem versão nova, a etapa de validação fica marcada como ignorada. Confira a base, a origem e a árvore no resumo da execução. A CI não envia arquivos da casa, não publica na main nem autoriza instalação. A versão exata continua vindo do Home Assistant. Preserve a exigência do promotor: índice Git vazio e integração sem edição local.
 
 A primeira execução antecede a janela das 03h de Brasília. A segunda pode encontrar uma candidata criada nessa janela. Mesmo sem candidata nova, a tarefa `inventory` simula o inventário diário, os caminhos de firmware e a restauração de registros do Marketplace. Confere também a origem, a lista de arquivos, a dependência e a sintaxe da última versão numerada do Moni Mobile sem executar o código do alarme.
 
@@ -150,7 +151,8 @@ desconhecidas falham fechadas. O
 modo direto `docker-auto-update.mjs ha-updates` foi aposentado. Sem autorização,
 o resultado Kia é apenas registrado. Em uma janela autorizada, `compatible` e
 `conflict` encaminham o alvo exato ao worker Codex; ele cria uma candidata
-isolada, e o host a promove somente com checkout limpo, backup, rollback e
+isolada, e o host a promove somente sem edição local na integração nem
+arquivos no índice Git, com backup, rollback e
 validação completa. O Node-RED não chama `update.install` genericamente.
 
 Estados possiveis: `compatible`, `conflict`, `applying`, `applied` e
@@ -218,12 +220,13 @@ deve ser removida do delta local e validada usando o upstream.
 ## Adiamento e alertas da promoção
 
 No canvas `atualizacoes_diarias`, `deferred` indica que a promoção aguarda um
-pré-requisito, como checkout limpo ou término de outra atualização. Esse estado
+pré-requisito, como integração sem edição local ou término de outra atualização. Esse estado
 fica amarelo e não emite erro nem push. O polling pode atualizar `updated_at`
 a cada leitura; esse horário não identifica um incidente novo.
 
 Depois de validar o runtime, `applied_pending_git` preserva esse checkpoint:
-`working_tree_changed` informa arquivos de outro trabalho; `main_behind_remote`
+`working_tree_changed` informa arquivos no índice Git ou edição local na
+integração (arquivos alheios fora do índice não bloqueiam); `main_behind_remote`
 informa main local atrasada; `host_update_in_progress` informa outra etapa do
 host. A espera fica amarela e não reinstala o componente. A retomada só publica
 quando a worktree foi reconciliada; não executa reset, stash nem merge automático.
