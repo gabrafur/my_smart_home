@@ -32,6 +32,19 @@ smallest operation Node-RED cannot perform. Document why it is necessary.
 
 Persistence and full validation do not authorize sacrificing the house.
 
+## Where to develop
+
+Development lives only in the WSL copy on the owner's PC. The Raspberry
+repository holds what runs the house and its daily updates.
+
+- Do not create branches, worktrees, stashes, extra clones, drafts or review
+  trees on the Raspberry. There, read, prepare and run approved plans.
+- Remove the temporary plan folder from the host when the plan ends.
+- Found unfinished work there? Copy it to the WSL repository, check the hashes,
+  then remove it. Keep live files, backup references and folders in use.
+- Eva's checkout and its task files are day-to-day operation and stay there.
+- The PC is off? Wait for it. Day-to-day routines keep running on their own.
+
 ## Agent model and effort
 
 For Codex and Claude Code, read `.codex/instructions/codex-general.md` before
@@ -104,6 +117,20 @@ Documente por que ele é necessário.
 - Troca de disco: `.agents/skills/ssd-usb-migration/SKILL.md`.
 
 Persistência e validação completa não autorizam sacrificar a casa.
+
+## Onde desenvolver
+
+O desenvolvimento fica só na cópia do WSL, no PC do proprietário. O repositório
+do Raspberry guarda o que faz a casa funcionar e as atualizações do dia a dia.
+
+- Não crie no Raspberry ramos, worktrees, stashes, outros clones, rascunhos nem
+  árvores de revisão. Lá, só leia, prepare e execute planos aprovados.
+- Remova do host a pasta temporária do plano quando ele terminar.
+- Achou trabalho inacabado lá? Copie para o repositório do WSL, confira os
+  hashes e só então remova. Preserve arquivos ativos, referências de backup e
+  pastas em uso.
+- A cópia da Eva e os arquivos de tarefas dela são do dia a dia e ficam lá.
+- O PC está desligado? Espere. As rotinas do dia a dia continuam sozinhas.
 
 ## Modelo e esforço dos agentes
 
